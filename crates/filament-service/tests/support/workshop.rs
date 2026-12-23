@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::{
     Router,
-    extract::Request,
+    extract::{Request, State},
     http::HeaderMap,
     middleware::{self, Next},
 };
@@ -97,22 +97,25 @@ impl Workshop {
         )
         .await
         .expect("start split Filament fixture");
-        let issuer = self.issuer.clone();
-        let router = router.layer(middleware::from_fn(
-            move |mut request: Request, next: Next| {
-                let issuer = issuer.clone();
-                async move {
-                    if let Some(identity) = ForwardedIdentity::from_headers(request.headers()) {
-                        request
-                            .extensions_mut()
-                            .insert(Arc::new(issuer.issue(identity)));
-                    }
-                    next.run(request).await
-                }
-            },
+        let router = router.layer(middleware::from_fn_with_state(
+            self.issuer.clone(),
+            issue_fixture_caller,
         ));
         (listener, router)
     }
+}
+
+async fn issue_fixture_caller(
+    State(issuer): State<Arc<CallerIssuer>>,
+    mut request: Request,
+    next: Next,
+) -> axum::response::Response {
+    if let Some(identity) = ForwardedIdentity::from_headers(request.headers()) {
+        request
+            .extensions_mut()
+            .insert(Arc::new(issuer.issue(identity)));
+    }
+    next.run(request).await
 }
 
 struct FixtureAuthority(CallerAudience);

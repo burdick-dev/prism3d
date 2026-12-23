@@ -388,8 +388,11 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
     let spool = one(&service, &code).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 1", "nothing moved");
     assert_eq!(moves(&spool), 0);
+}
 
-    // A multicolor spool is no mismatch when the printer reports any one of its colors.
+#[tokio::test]
+async fn a_multicolor_spool_is_not_flagged_when_the_printer_reports_one_of_its_colors() {
+    let (service, ams) = h2d().await;
     service
         .add(json!({
             "color_id": BLUE_PURPLE,
@@ -405,15 +408,9 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
         ..Content::default()
     };
     report(&service, H2D, (None, 2), purple).await;
-    let positions: Vec<Value> = place(&places(&service).await, "H2D A")["reported"]
-        .as_array()
-        .expect("reported")
-        .iter()
-        .map(|spot| spot["position"].clone())
-        .collect();
     assert_eq!(
-        positions,
-        [json!(1)],
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([]),
         "the purple in Blue Purple is its own"
     );
 }

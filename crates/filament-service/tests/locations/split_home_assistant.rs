@@ -228,21 +228,21 @@ async fn samples(split: &Split) -> PgListener {
 }
 
 async fn expect_sample(listener: &mut PgListener, value: Option<f64>) {
-    tokio::time::timeout(Duration::from_secs(12), async {
+    let energy = tokio::time::timeout(Duration::from_secs(12), async {
         loop {
             let notice = listener.recv().await.unwrap();
             let (watts, energy): (Option<f64>, Option<f64>) =
                 serde_json::from_str(notice.payload()).unwrap();
             if watts == value {
-                if watts.is_some() {
-                    assert_eq!(energy, Some(1.2));
-                }
-                break;
+                return energy;
             }
         }
     })
     .await
     .expect("Home Assistant's bound snapshot reaches the dryer inbox");
+    if value.is_some() {
+        assert_eq!(energy, Some(1.2));
+    }
 }
 
 #[tokio::test]

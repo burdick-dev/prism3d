@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { fireEvent, waitFor, waitForElementToBeRemoved, within } from "@testing-library/dom";
 import { Masonry } from "../../../apps/printers/web/src/elements/fleet/masonry";
 import { printerFixture } from "../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
 import { placePublished, setLitSession } from "../lit-slice/document";
@@ -251,9 +251,12 @@ test("closing a camera does not send automatic light-off after the member loses 
 test("a guest can open a mounted printer's camera after access changes without operating its light", async () => {
   const { api, node, page } = await mount({ [camera]: { body: preferences } });
   await cameraOn(page, false);
-  expect(page.getByRole("button", { name: "Add printer" }).isConnected).toBe(true);
+  // Observe removal without having Bun format the still-mounted button on each retry.
+  const addRemoved = waitForElementToBeRemoved(() => page.queryAllByRole("button", { name: "Add printer" }), {
+    container: node,
+  });
   setLitSession({ epoch: 2, access: { role: "guest" } });
-  await waitFor(() => expect(page.queryByRole("button", { name: "Add printer" })).toBeNull());
+  await addRemoved;
   fireEvent.click(await cameraOn(page, false));
   await live(page);
   expect(node.isConnected).toBe(true);

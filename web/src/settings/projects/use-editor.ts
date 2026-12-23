@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { putDiscoverSettings, type SettingsAction } from "../../projects/data/api";
+import { putDiscoverSettings, type SettingsAction } from "./legacy/discover-api";
 
 /** `code` names which failure the message stands for; a success has none. */
 type Feedback = { kind: "success" | "error" | "provider-error" | "reload-error"; message: string; code?: string };

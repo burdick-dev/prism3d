@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from "../../__tests__/as-admin";
-import { settings, settingsPath, storageSettingsPath as storagePath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi } from "./home-assistant-fixtures";
+import { settings, settingsPath, storageSettingsPath as storagePath } from "./projects-fixtures";
 
 function open(path = "/settings") {
   const api = homeAssistantApi();

@@ -44,14 +44,20 @@ A test that searches a string passes for the wrong reasons and fails for harmles
 - **Configuration and source.** Do not assert on the text of a workflow, a Dockerfile, a manifest or a source file. Run it and assert what it does.
 - **What a person sees.** Assert the state, not the copy: that an alert is shown, which error it stands for, that a control is disabled. Wording can change without breaking a test. See [web component tests](#web-component-tests).
 
-A literal is the right expected value when it is the independently known answer. `assert_eq!(remaining_grams, 750)` is correct. Membership of a typed value in a collection is also a value assertion.
+**Review question: would rewording alone break this test?** That includes exact equality on an error sentence and finding an element by its message just to prove the message appeared. Moving the expected sentence into a constant does not make it a value assertion. Use the error code, the record or control affected, or a visible state such as `data-error="upload_needed_for_print"`.
 
-Two cases may compare text:
+If the warning or recovery advice is itself important, check which consequence or ordered steps the person is shown, and that the content is visible or exposed as an accessible description. An identifier on an empty warning is not enough. Rewording should leave the test green; removing the warning, showing the wrong consequence or dropping a recovery step should fail it.
+
+A literal is the right expected value when it is the independently known answer. `assert_eq!(remaining_grams, 750)` is correct. Membership of a typed value in a collection is also a value assertion. Fixture values such as a file name or spool code are data, not copy. Finding a control by its accessible name is appropriate when the name identifies the control you use, rather than serving as proof of the outcome.
+
+Production policy numbers have names, units and reasons. Tests can assert an independently known number directly; don't import the production timeout, limit or retry count to calculate the expected result of the policy it controls.
+
+Beyond value assertions, two cases may compare text:
 
 - The exact text is the contract with something outside this code, such as a label payload, a QR payload or a file name a printer requires. Compare the whole string for equality.
 - The test proves that a secret or an untrusted input is absent from an output. Say so in the test name.
 
-Existing tests that search strings are replaced when the test is next changed. A pull request must not add one.
+Replace assertions that search or pin prose when you next change the test. Do not add new ones.
 
 ## Trophy
 

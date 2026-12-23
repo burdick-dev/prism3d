@@ -17,7 +17,17 @@ from pathlib import Path
 from tools.ci.lit_publications import check_publications
 from tools.process import ROOT, ToolError, exit_status, run
 
-WORKSPACE = (".gitignore", "package.json", "bun.lock", "biome.json", "apps/sample/web", "host/web", "shared/web")
+WORKSPACE = (
+    ".gitignore",
+    "package.json",
+    "bun.lock",
+    "biome.json",
+    # Biome loads local plugins even when their file filters don't match the sample.
+    "tools/ci/biome",
+    "apps/sample/web",
+    "host/web",
+    "shared/web",
+)
 # The shared stylesheet also imports the legacy token values.
 STYLES = ("web/src/tokens.css",)
 SOURCE = "apps/sample/web/src"

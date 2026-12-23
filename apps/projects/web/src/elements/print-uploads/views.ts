@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { projectLink, UPLOADS, WORKSPACE } from "../../screen/navigation";
 import { banner } from "../../screen/ui";
-import type { Change, KeptReason, PrintUpload } from "./api";
+import type { Change, ChangeFailure, KeptReason, PrintUpload } from "./api";
 import { keptReason, onDay, recoverableUntil, soon, status } from "./status";
 
 export const listTitle = "Your print uploads";
@@ -36,7 +36,12 @@ type Actions = {
   ask: (open: boolean) => void;
 };
 
-export function uploadDetails(upload: PrintUpload, actions: Actions, error: string | undefined, recovered: boolean) {
+export function uploadDetails(
+  upload: PrintUpload,
+  actions: Actions,
+  error: ChangeFailure | undefined,
+  recovered: boolean,
+) {
   const sha = upload.original.sha256;
   return frame(
     detailTitle,
@@ -44,7 +49,7 @@ export function uploadDetails(upload: PrintUpload, actions: Actions, error: stri
     <section class="card projects-print-uploads-panel" aria-label=${upload.original.file_name}>
       <h2 class="projects-print-uploads-heading">${upload.original.file_name}</h2>
       <p class="projects-print-uploads-note" title=${sha}>${`${sha.slice(0, 8)}…${sha.slice(-8)}`}</p>
-      ${error ? uploadBanner(error) : nothing}
+      ${error ? uploadBanner(error.message, error.code) : nothing}
       ${detailBody(upload, actions, recovered)}
     </section>${note(upload)}`,
   );
@@ -85,7 +90,7 @@ const blocked: Record<KeptReason, unknown> = {
 function detailBody(upload: PrintUpload, { change, busy, ask }: Actions, recovered: boolean) {
   if (upload.state === "kept") {
     const reason = keptReason(upload);
-    return html`<p>${status(upload)}</p>${reason ? blocked[reason] : nothing}
+    return html`<p>${status(upload)}</p>${reason ? html`<div role="status" data-kept-reason=${reason}>${blocked[reason]}</div>` : nothing}
       ${upload.reasons.includes("pinned") ? action("Unpin", () => change({ pinned: false }), busy, true) : nothing}`;
   }
   if (upload.state === "discarded") {

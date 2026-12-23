@@ -68,6 +68,15 @@ Two files predate this layout and stay where they are until the catalog build re
 - A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.
 - `text-assert` matches by pattern. A line that is one of the two cases the testing guide allows carries a comment with `allow-text-assert:` and the reason.
 
+The Projects print-upload slice also has two blocking Biome plugins: compare alert or status feedback by reason and outcome, and name literal production timer delays in milliseconds. They are scoped in `biome.json`. Lint fixtures check what the rules reject, what they allow, and where they apply. Widen a plugin's scope only after fixing its findings in the new scope.
+
+Projects discovery has a blocking ast-grep rule for literal `Duration::from_*` values passed directly to timeout calls. The pinned CLI parses Rust syntax, so comments and strings do not become findings. The rule lives under `tools/ci/ast-grep/`; it does not lint all numbers or change the ratchet budget. To run the rule and its fixtures locally after `bun install --frozen-lockfile`:
+
+```sh
+bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-snapshot-tests
+bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml crates/project-service/src/discover
+```
+
 ## Writing workflows
 
 - **No logic in YAML.** A `run:` step calls a script that has tests. Keep an inline step to a few commands. The `Repository` gate is inline because that job has no checkout; its test runs the step itself against each combination of job results. Any other inline logic needs the same kind of test.

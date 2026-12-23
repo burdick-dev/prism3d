@@ -58,7 +58,9 @@ example, `inventory` needs its own `auth` Secret with `DATABASE_URL` and
 `PRISM3D_SESSION_KEY`. The workshop requires Kubernetes 1.33 or later and
 separate settings and Projects storage encryption keys. Its `auth` Secret
 also needs `PRISM3D_FILAMENT_DATABASE_URL` pointing to the workshop's
-dedicated Filament database.
+dedicated Filament database. With the workflow enabled it also needs
+`PRISM3D_PRODUCTION_DATABASE_URL` and `PRISM3D_HOST_GRANT_HISTORY`; see the
+[deployment guide](deployment.md#install-with-helm).
 
 ```sh
 version=0.1.0-alpha.1

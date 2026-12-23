@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Action, AppState};
-use crate::error::{ApiResult, internal};
 use crate::permissions;
+use prism3d_http::{ApiResult, internal};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/api/production/queue", get(list))
@@ -87,7 +87,7 @@ async fn begin_view(
             .identity
             .legacy_session(headers)
             .await
-            .ok_or(crate::error::ApiError::Status(
+            .ok_or(prism3d_http::ApiError::Status(
                 axum::http::StatusCode::UNAUTHORIZED,
             ))?;
     let mut tx = state
@@ -99,7 +99,7 @@ async fn begin_view(
         .await
         .map_err(internal("hold permission"))?
     {
-        return Err(crate::error::ApiError::Status(
+        return Err(prism3d_http::ApiError::Status(
             axum::http::StatusCode::FORBIDDEN,
         ));
     }

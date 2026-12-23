@@ -35,6 +35,13 @@ OTLP_HOST = "collector.example.org:4318"
 DATABASE_URL = "postgres://db.example.org/prism3d"
 FILAMENT_DATABASE_URL = "postgres://filament-db.example.org/filament"
 FILAMENT_DATABASE = "PRISM3D_FILAMENT_DATABASE_URL"
+PRODUCTION_DATABASE = "PRISM3D_PRODUCTION_DATABASE_URL"
+PRODUCTION_DATABASE_URL = "postgres://production-db.example.org/production"
+HOST_HISTORY = "PRISM3D_HOST_GRANT_HISTORY"
+SANDBOX_PRODUCTION_URL = "postgres://production@production-postgres/production"
+SANDBOX_HOST_HISTORY = "805d3506-d941-42e7-9d10-472bf1fd9f44"
+EXTERNAL_HOST_HISTORY = "50538d0c-6696-4b3a-865d-85e5d93a5208"
+PRODUCTION_POSTGRES = "production-postgres"
 SOCKET_ENV = "PRISM3D_FILAMENT_PROXY_SOCKET"
 SESSION_KEY = "PRISM3D_SESSION_KEY"
 SETTINGS_KEY_FILE = "PRISM3D_SETTINGS_KEY_FILE"
@@ -47,10 +54,11 @@ SOCKET = f"{SOCKET_DIR}/workshop.sock"
 CADDY_HOME = {"XDG_CONFIG_HOME": "/tmp", "XDG_DATA_HOME": "/tmp"}
 INGRESS_OWNER = "10001:10001"
 LEGACY_FILAMENT_ENV = {"FILAMENT_BIND", "FILAMENT_MODE", "FILAMENT_UPSTREAM"}
-PRIVATE_ENV = {FILAMENT_DATABASE, SOCKET_ENV, SESSION_KEY, SETTINGS_KEY_FILE}
+PRIVATE_ENV = {FILAMENT_DATABASE, SOCKET_ENV, SESSION_KEY, SETTINGS_KEY_FILE, PRODUCTION_DATABASE, HOST_HISTORY}
 SANDBOX_POSTGRES = {
     "postgres": ("database", "postgres_data", "prism3d"),
     "filament-postgres": ("filament_database", "filament_data", "filament"),
+    PRODUCTION_POSTGRES: ("production_database", "production_data", "production"),
 }
 CORE_SERVICES = {"prism3d", "proxy", "workshop-schema"}
 PROJECTS_SERVICES = {"projects", "project-storage-init", "rustfs", "searxng"}
@@ -80,13 +88,13 @@ class Rule(Enum):
     POSTGRES_ENVIRONMENT = "local Postgres must initialize the database and user used by its consumers"
     PROXY_NETWORK = "the proxy must be on the default network only"
     SCHEMA_SERVICE = "workshop-schema must run only the migration command in the workshop image"
-    SCHEMA_DATABASE = "workshop-schema must receive the two database URLs and no other environment variables"
-    SCHEMA_WAITS = "workshop-schema must wait for both local databases, or neither when external"
+    SCHEMA_DATABASE = "workshop-schema must receive exactly the selected database and workflow configuration"
+    SCHEMA_WAITS = "workshop-schema must wait for installed local databases only"
     APP_WAITS_FOR_SCHEMA = "the app must wait only for successful workshop schema completion"
     PROXY_WAITS = "the proxy must wait for healthy Prism3D, plus Tailscale startup if present"
     COMPOSE_PROBE = "the service must keep its local health check"
-    COMPOSE_APP_ENV = "Prism3D must receive the two database URLs and its keys"
-    PRIVATE_ENVIRONMENT = "only the designated process may receive the workshop key or mounted Filament settings"
+    COMPOSE_APP_ENV = "Prism3D must receive its database settings and keys"
+    PRIVATE_ENVIRONMENT = "only the designated process may receive private settings"
     PROXY_RUNTIME = "Caddy must run as the ingress directory owner with writable XDG homes"
     SOCKET_MOUNTS = "only Prism3D, Caddy (read-only) and the Helm directory initializer may mount the private ingress"
     SOCKET_PATH = "Prism3D must listen on the private ingress socket"
@@ -100,7 +108,7 @@ class Rule(Enum):
     STAGING_VOLUME = "without the workflow there must be no staging volume"
     PROJECTS_KEPT = "without the workflow Projects must still run"
     STAGING_DIRECTORY = "without the workflow Projects must not get a staging directory"
-    WORKFLOW_PROFILE = "the proxy must be told the workflow is off"
+    WORKFLOW_PROFILE = "Production registration and proxy routing must use the selected workflow profile"
     SERVICES = "unexpected set of services"
     VOLUMES = "unexpected set of volumes"
     PROXY_PROFILES = "the proxy must be told Projects and the workflow are off, and nothing else"
@@ -115,7 +123,7 @@ class Rule(Enum):
     SERVICE = "the Service must be ClusterIP, target only the proxy, and publish before ready"
     PROXY_PROBE = "the proxy must be ready on /health"
     PRINTER_CONTAINER = "Prism3D must be a normal server container with its startup probe"
-    SCHEMA_INIT = "workshop-schema must be a migration-only init container with only the two database Secret keys"
+    SCHEMA_INIT = "workshop-schema must only run migrations for the selected configuration"
     IMAGE = "the container must use the image it was given"
     APP_PROBE = "the app must probe its own listener for readiness"
     APP_DATABASE_SECRET = "the app must read its database URL from the existing Secret"
@@ -165,7 +173,7 @@ def _check_compose_startup(
         "proxy": ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"],
     }
     if sandbox:
-        for service, (_, _, db) in SANDBOX_POSTGRES.items():
+        for service, (_, _, db) in _local_postgres(bool(databases.get(PRODUCTION_DATABASE))).items():
             probes[service] = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", db, "-d", db]
     for app, probe in probes.items():
         found.expect(Rule.COMPOSE_PROBE, at(services, app, "healthcheck", "test") == probe, app)
@@ -187,14 +195,16 @@ def _check_schema_service(
         and {key: at(schema, key) for key in one_shot} == one_shot
         and not any(at(schema, key) for key in ("ports", "healthcheck", "volumes")),
     )
+    postgres = _local_postgres(bool(databases.get(PRODUCTION_DATABASE))) if sandbox else {}
     found.expect(
         Rule.SCHEMA_DATABASE,
         at(schema, "environment") == databases
-        and keys(at(schema, "networks")) == (["database", "filament_database"] if sandbox else ["default"]),
+        and keys(at(schema, "networks"))
+        == (sorted(network for network, _, _ in postgres.values()) if sandbox else ["default"]),
     )
     found.expect(
         Rule.SCHEMA_WAITS,
-        _waits_for(schema, dict.fromkeys(SANDBOX_POSTGRES, "service_healthy") if sandbox else {}),
+        _waits_for(schema, dict.fromkeys(postgres, "service_healthy")),
     )
 
 
@@ -255,14 +265,24 @@ def _check_compose_workshop(
     found.expect(Rule.COMPOSE_APP_ENV, all(at(services, "prism3d", "environment", k) == v for k, v in expected.items()))
     found.expect(Rule.SOCKET_PATH, at(services, "prism3d", "environment", SOCKET_ENV) == SOCKET)
     for name, service in services.items():
-        if name == "workshop-schema":  # Already checked against the exact two-variable environment.
+        if name == "workshop-schema":  # Already checked against its exact environment.
             continue
         forbidden = LEGACY_FILAMENT_ENV if name == "prism3d" else PRIVATE_ENV | LEGACY_FILAMENT_ENV
         found.expect(Rule.PRIVATE_ENVIRONMENT, not forbidden.intersection(keys(at(service, "environment"))), name)
 
 
-def _check_sandbox_databases(found: Findings, config: object) -> None:
-    for name, (network, volume, db) in SANDBOX_POSTGRES.items():
+def _local_postgres(workflow: bool) -> dict[str, tuple[str, str, str]]:
+    return {name: data for name, data in SANDBOX_POSTGRES.items() if workflow or name != PRODUCTION_POSTGRES}
+
+
+def _workflow_settings(url: str, history: str, enabled: bool) -> dict[str, str]:
+    if enabled:
+        return {"WORKFLOW_PROFILE": "with_workflow", PRODUCTION_DATABASE: url, HOST_HISTORY: history}
+    return {"WORKFLOW_PROFILE": "without_workflow", PRODUCTION_DATABASE: "", HOST_HISTORY: ""}
+
+
+def _check_sandbox_databases(found: Findings, config: object, workflow: bool) -> None:
+    for name, (network, volume, db) in _local_postgres(workflow).items():
         service = at(config, "services", name)
         found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", network, "internal") is True, network)
         found.expect(
@@ -283,13 +303,18 @@ def _check_sandbox_databases(found: Findings, config: object) -> None:
 def _sandbox_workshop(config: object, services: set[str]) -> Findings:
     found = Findings()
     found.expect(Rule.SERVICES, keys(at(config, "services")) == sorted(services))
-    _check_sandbox_databases(found, config)
-    _check_compose_workshop(found, config, SANDBOX_DATABASES, "", sandbox=True)
+    workflow = PRODUCTION_POSTGRES in services
+    _check_sandbox_databases(found, config, workflow)
+    expected = {**SANDBOX_DATABASES, **_workflow_settings(SANDBOX_PRODUCTION_URL, SANDBOX_HOST_HISTORY, workflow)}
+    _check_compose_workshop(found, config, expected, "", sandbox=True)
+    if not workflow:
+        found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", "production_data") is None, "production_data")
+        found.expect(Rule.APP_DATABASE_NETWORK, "production_database" not in keys(at(config, "networks")), "production")
     return found
 
 
 def check_default(config: object, public_url: str) -> list[Problem]:
-    """The default workshop: one loopback port and separate private databases for Prism3D and Filament."""
+    """The default workshop: one loopback port and private owner databases."""
     found = _sandbox_workshop(config, SANDBOX_SERVICES)
     services = mapping(at(config, "services"))
     published = [at(port, "host_ip") for service in services.values() for port in sequence(at(service, "ports"))]
@@ -308,7 +333,7 @@ def check_default(config: object, public_url: str) -> list[Problem]:
 
 
 def check_no_workflow(config: object) -> list[Problem]:
-    found = _sandbox_workshop(config, SANDBOX_SERVICES)
+    found = _sandbox_workshop(config, SANDBOX_SERVICES - {PRODUCTION_POSTGRES})
     found.expect(Rule.STAGING_VOLUME, at(config, "volumes", "project_staging") is None)
     found.expect(Rule.PROJECTS_KEPT, at(config, "services", "projects") is not None)
     found.expect(
@@ -321,7 +346,7 @@ def check_no_workflow(config: object) -> list[Problem]:
 
 
 def check_no_projects(config: object) -> list[Problem]:
-    found = _sandbox_workshop(config, CORE_SERVICES | SANDBOX_POSTGRES.keys())
+    found = _sandbox_workshop(config, CORE_SERVICES | _local_postgres(False).keys())
     _check_no_projects_compose(found, config, sandbox=True)
     return found.problems
 
@@ -350,7 +375,7 @@ def check_external_database(
     found.expect(
         Rule.APP_DATABASE_NETWORK,
         keys(at(services, "prism3d", "networks")) == ["default"]
-        and "filament_database" not in keys(at(config, "networks")),
+        and not {"filament_database", "production_database"}.intersection(keys(at(config, "networks"))),
         "prism3d",
     )
     if projects:
@@ -365,7 +390,11 @@ def check_external_database(
     _check_compose_workshop(
         found,
         config,
-        {"DATABASE_URL": database_url, FILAMENT_DATABASE: filament_database_url},
+        {
+            "DATABASE_URL": database_url,
+            FILAMENT_DATABASE: filament_database_url,
+            **_workflow_settings(PRODUCTION_DATABASE_URL, EXTERNAL_HOST_HISTORY, projects),
+        },
         session_key,
         sandbox=False,
     )
@@ -401,10 +430,10 @@ def _auth_secret(key: str) -> dict[str, object]:
     return {"name": key, "valueFrom": {"secretKeyRef": {"name": "auth", "key": key}}}
 
 
-def _check_helm_startup(found: Findings, pod: object) -> None:
+def _check_helm_startup(found: Findings, pod: object, workflow: bool) -> None:
     init = index(at(pod, "initContainers"))
     apps = _containers(pod)
-    _check_schema_init(found, at(init, "workshop-schema"), apps)
+    _check_schema_init(found, at(init, "workshop-schema"), apps, workflow)
     prism3d = at(apps, "prism3d")
     found.expect(
         Rule.PRINTER_CONTAINER,
@@ -426,15 +455,25 @@ def _check_helm_startup(found: Findings, pod: object) -> None:
     )
 
 
-def _check_schema_init(found: Findings, schema: object, apps: dict[str, object]) -> None:
+def _helm_workflow(workflow: bool) -> dict[str, object]:
+    env: dict[str, object] = {
+        "WORKFLOW_PROFILE": {"name": "WORKFLOW_PROFILE", "value": "with_workflow" if workflow else "without_workflow"},
+    }
+    if workflow:
+        env.update({name: _auth_secret(name) for name in (PRODUCTION_DATABASE, HOST_HISTORY)})
+    return env
+
+
+def _check_schema_init(found: Findings, schema: object, apps: dict[str, object], workflow: bool) -> None:
     prism3d = at(apps, "prism3d")
+    env = [_auth_secret("DATABASE_URL"), _auth_secret(FILAMENT_DATABASE), *_helm_workflow(workflow).values()]
     found.expect(
         Rule.SCHEMA_INIT,
         at(schema, "command") == ["prism3d", "migrate"]
         and at(schema, "image") == at(prism3d, "image")
         and at(schema, "securityContext") == {"runAsUser": 10001, "allowPrivilegeEscalation": False}
         and sorted(sequence(at(schema, "env")), key=lambda var: str(at(var, "name")))
-        == [_auth_secret("DATABASE_URL"), _auth_secret(FILAMENT_DATABASE)]
+        == sorted(env, key=lambda var: str(at(var, "name")))
         and not at(schema, "envFrom")
         and not any(
             at(schema, key)
@@ -521,10 +560,16 @@ def _check_helm_identity(found: Findings, workshop: object, volumes: object) -> 
     )
 
 
-def _check_helm_workshop(found: Findings, pod: object) -> None:
-    _check_helm_startup(found, pod)
+def _check_helm_workshop(found: Findings, pod: object, *, workflow: bool) -> None:
+    _check_helm_startup(found, pod, workflow)
     _check_helm_ingress(found, pod)
     _check_helm_identity(found, at(_containers(pod), "prism3d"), at(pod, "volumes"))
+    env = index(at(_containers(pod), "prism3d", "env"))
+    found.expect(
+        Rule.WORKFLOW_PROFILE,
+        {name: env[name] for name in ("WORKFLOW_PROFILE", PRODUCTION_DATABASE, HOST_HISTORY) if name in env}
+        == _helm_workflow(workflow),
+    )
     for container in (*sequence(at(pod, "containers")), *sequence(at(pod, "initContainers"))):
         name = str(at(container, "name"))
         if name == "workshop-schema":
@@ -556,7 +601,7 @@ def _check_pod(
     found.expect(
         Rule.PROXY_PROBE, at(containers, "proxy", "readinessProbe", "httpGet") == {"path": "/health", "port": "proxy"}
     )
-    _check_helm_workshop(found, pod)
+    _check_helm_workshop(found, pod, workflow=True)
 
 
 def _check_apps(
@@ -624,7 +669,7 @@ def check_minimal_chart(rendered: Sequence[object]) -> list[Problem]:
     pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
     proxy = index(at(index(at(pod, "containers")), "proxy", "env"))
     found.expect(Rule.CONTAINERS, field(at(pod, "containers"), "name") == ["prism3d", "proxy"])
-    _check_helm_workshop(found, pod)
+    _check_helm_workshop(found, pod, workflow=False)
     found.expect(Rule.VOLUMES, field(at(pod, "volumes"), "name") == ["ingress", "workshop-ingress", "settings"])
     found.expect(
         Rule.PROXY_PROFILES,
@@ -639,7 +684,7 @@ def check_chart_without_workflow(rendered: Sequence[object]) -> list[Problem]:
     pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
     projects = index(at(index(at(pod, "containers")), "projects", "env"))
     found.expect(Rule.CONTAINERS, field(at(pod, "containers"), "name") == ["prism3d", "projects", "proxy"])
-    _check_helm_workshop(found, pod)
+    _check_helm_workshop(found, pod, workflow=False)
     found.expect(Rule.STAGING_MOUNT, "staging" not in field(at(pod, "volumes"), "name"))
     found.expect(Rule.STAGING_DIRECTORY, "PROJECT_STAGING_DIR" not in projects)
     return found.problems
@@ -765,6 +810,8 @@ def _check_compose_packages() -> str:
     )
     env["PRISM3D_DATABASE_URL"] = DATABASE_URL
     env[FILAMENT_DATABASE] = FILAMENT_DATABASE_URL
+    env[PRODUCTION_DATABASE] = PRODUCTION_DATABASE_URL
+    env[HOST_HISTORY] = EXTERNAL_HOST_HISTORY
     session_key = base64.b64encode(secrets.token_bytes(32)).decode()
     env[SESSION_KEY] = session_key
     require(
@@ -820,7 +867,7 @@ def _check_chart_packages(telemetry: str) -> None:
             Rule.ACCEPTED_INVALID,
         ),
     )
-    for product in ("prism3d", "filament"):
+    for product in ("prism3d", "filament", "production"):
         values = f"database={product},existingSecret=db"
         run(["helm", "lint", "--strict", CHARTS / "postgres", "--set", values], cwd=ROOT)
         require(f"{product} database chart", check_database_chart(helm_template("local", CHARTS / "postgres", values)))

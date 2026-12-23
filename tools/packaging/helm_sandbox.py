@@ -10,6 +10,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -57,6 +58,7 @@ TABLES = (
     "drying_entries",
     "drying_entry_spools",
     "_filament_migrations",
+    "plate_requests",
 )
 SCHEMA_QUERY = "SELECT " + ", ".join(f"to_regclass('public.{table}') IS NOT NULL" for table in TABLES)
 
@@ -122,15 +124,23 @@ class Database:
 
 def databases(product: str) -> tuple[Database, ...]:
     if product == "prism3d":
-        return (Database("prism3d"), Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"))
+        return (
+            Database("prism3d"),
+            Database("production", "production-db", "production-", "PRISM3D_PRODUCTION_DATABASE_URL"),
+            Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"),
+        )
     return (Database("filament"),)
 
 
 def check_schema(database: Database, answer: str) -> list[Problem]:
-    """The workshop database has Machines and Projects. Both Filament databases have only Filament inventory."""
-    expected = "t|t|t|t|f|f|f|f|f" if database.name == "prism3d" else "f|f|f|f|t|t|t|t|t"
+    """None of the provisioned stores may contain an app's peer tables."""
+    expected = {
+        "prism3d": "t|t|t|t|f|f|f|f|f|f",
+        "production": "f|t|f|f|f|f|f|f|f|t",
+        "filament": "f|f|f|f|t|t|t|t|t|f",
+    }
     found = Findings()
-    found.expect(Rule.SCHEMA, answer.strip() == expected, database.name)
+    found.expect(Rule.SCHEMA, answer.strip() == expected[database.name], database.name)
     return found.problems
 
 
@@ -217,6 +227,8 @@ class Cluster:
             )
         for phase in ("original", "restored"):
             content = f"PRISM3D_SESSION_KEY={session}\n"
+            if product == "prism3d":
+                content += f"PRISM3D_HOST_GRANT_HISTORY={uuid.uuid4()}\n"
             for database, password in passwords.items():
                 content += f"{database.key}=postgres://{database.name}:{password}@{database.address(phase)}\n"
             self.secret(product, phase, env_file, content)

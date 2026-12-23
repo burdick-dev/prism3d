@@ -1,5 +1,5 @@
-//! Only a separate operator confirmation creates a start instruction.
-//! The trusted workflow owns writes; shared queue views remain read-only.
+//! Historical integration fixture for the pre-cutover workflow. This shared
+//! database path is not compiled into the workshop binary or its library.
 mod jobs;
 #[cfg(unix)]
 mod projects;
@@ -10,9 +10,9 @@ mod transfer;
 use axum::http::HeaderMap;
 use sqlx::PgTransaction;
 
-use crate::app::AppState;
 use crate::permissions::{self, Action};
 use crate::sign_in::AuthenticatedSession;
+use prism3d::AppState;
 
 #[cfg(unix)]
 pub use crate::printers::PlateAdvisory;

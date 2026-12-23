@@ -50,6 +50,7 @@ pub struct App {
     web_root: std::path::PathBuf,
     ai_reach: prism3d::AiReach,
     home_assistant: prism3d::HomeAssistantMonitor,
+    app_routes: AppRoutes,
 }
 
 impl App {
@@ -66,9 +67,12 @@ impl App {
             &self.web_root,
             settings,
             self.state.clone(),
+            (self.app_routes)(&self.state, &self.host),
         )
     }
 }
+
+type AppRoutes = Arc<dyn Fn(&AppState, &Host) -> axum::Router + Send + Sync>;
 
 pub struct Options {
     pub sessions: Sessions,
@@ -85,6 +89,7 @@ pub struct Options {
     pub prusa: prism3d::prusa::Connector,
     /// Where the native AI providers are: fakes in tests, never the real APIs.
     pub ai_reach: prism3d::AiReach,
+    pub app_routes: AppRoutes,
 }
 
 impl Default for Options {
@@ -99,6 +104,7 @@ impl Default for Options {
             providers: Vec::new(),
             settings_key: prism3d::SettingsKey::from_hex(&"ab".repeat(32)),
             prusa: prism3d::prusa::Connector::default(),
+            app_routes: Arc::new(|_, _| axum::Router::new()),
             ai_reach: prism3d::AiReach {
                 endpoints: prism3d::AiEndpoints {
                     anthropic: "http://127.0.0.1:9/v1".to_string(),
@@ -190,6 +196,7 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
             .await
             .expect("start Home Assistant monitor"),
         ai_reach: options.ai_reach,
+        app_routes: options.app_routes,
     };
     let mut router = app.router();
     if let Some(cookie) = cookie {

@@ -53,7 +53,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | `crates/prism3d`: `printers`, `prusa`, `jpeg`, and the printer power bindings in `home_assistant` | `apps/printers/service` | `printer-service` |
 | `crates/prism3d`: release composition | `host/` release entry point | `prism3d` |
 | `crates/home-assistant` | `host/service` | part of `prism3d-host` |
-| `crates/prism3d`: `production` | `apps/production/service` | Production library |
+| Production queue | `apps/production/service` | `production-service` |
 | `crates/identity` | `host/service` | part of `prism3d-host` |
 | `crates/ai` | `host/service` | part of `prism3d-host` |
 | `crates/filament-service` | `apps/filament/service` | `filament-service` |
@@ -65,7 +65,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 
 - Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
 - The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.
-- Production runs inside the full bundle. [#569](https://github.com/burdick-dev/prism3d/issues/569) names its Cargo member and implements its [module boundary](../adr/0010-running-services.md#the-services).
+- Production runs inside the full bundle. The [read-only queue](production-queue.md) is registered now. [#569](https://github.com/burdick-dev/prism3d/issues/569) tracks the rest of the [module boundary](../adr/0010-running-services.md#the-services).
 - `designs` in `apps/projects/service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)). Artifact inspection and the protected-input adapter are also Projects responsibilities: they identify and retain existing inputs, not prepare plates.
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 
@@ -95,7 +95,7 @@ The server is grouped by domain, and each module has one job.
 
 `host/service` owns the shell, shared settings, session checks and the adapters for the versioned Host contracts. Its sign-in implementation (`prism3d-identity`) is not linked into `printer-service`. The release supplies installed app routes; the no-build workshop fallback is a Printer route, which only runs after Host admits the page.
 
-`apps/printers/service` (`printer-service`) initializes the catalog and change feed, resumes the one session registry and owns the equipment routes and workers. Tests can start it with explicit identity, source configuration and provider ports and a disposable database, without a Host listener, Settings, or another app. The Production queue contributes a transfer continuation (authorization and durable receipts); only the printer session can perform the device I/O.
+`apps/printers/service` (`printer-service`) initializes the catalog and change feed, resumes the one session registry and owns the equipment routes and workers. Tests can start it with explicit identity, source configuration and provider ports and a disposable database, without a Host listener, Settings, or another app. The legacy Production fixture contributes a transfer continuation for authorization and durable receipts. Only the printer session can perform device I/O, and the released queue does not send any commands.
 
 The bundle still uses the existing shared Postgres schema. Until its owners have separate stores, the release's compatibility adapters keep the existing same-transaction grant and configuration fences. Host v1 admission is not such a fence, nor is a decision cached in a stream; the current identity must be rechecked. Filament and Printers read the configured source through Host v1 without the Settings screens. Existing Caddy routing and private listeners are unchanged.
 
@@ -106,7 +106,7 @@ The bundle still uses the existing shared Postgres schema. Until its owners have
 | `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
 | `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
 | `printer_service` | Equipment route admission, printer protocols, sessions, cameras, readings and history; catalog enrichment and profile-scoped fleet and camera preferences. |
-| `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |
+| `production-service` | Owner database for grouped plate requests and reservations; the bundled queue reads progress. No printer connections, machine history writes or direct access to Projects storage. |
 
 Inside `printers`:
 

@@ -14,6 +14,7 @@ class BrowserApps(unittest.TestCase):
             ("filament", "crates/filament-service/src/access.rs"),
             ("printers", "apps/printers/service/src/startup_tests.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
+            ("projects", "apps/projects/service/src/discover/provider.rs"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
             ("projects", "e2e/projects-downloads.owner.browser.ts"),

@@ -49,12 +49,9 @@ pub struct Service {
     _postgres: test_support::Postgres,
     pub pool: PgPool,
     /// The Host owns this database; standalone keeps Host and Filament together.
-    #[allow(dead_code)]
     pub host_pool: PgPool,
     /// Machines shares the workshop database with Host, not the Filament owner.
-    #[allow(dead_code)]
     pub machines_pool: PgPool,
-    #[allow(dead_code)]
     workshop: Option<workshop::Workshop>,
     #[allow(dead_code)]
     url: String,
@@ -85,16 +82,6 @@ pub async fn service_with(
 ) -> Service {
     let settings = settings(&postgres.url, catalog);
     let workshop = test_support::migrated_by_prism3d().await;
-    started(postgres, workshop, settings).await
-}
-
-/// Starts the service on already prepared, separate owner databases.
-#[allow(dead_code)]
-pub async fn service_on_databases(
-    postgres: test_support::Postgres,
-    workshop: test_support::Postgres,
-) -> Service {
-    let settings = settings(&postgres.url, test_support::catalog().to_path_buf());
     started(postgres, workshop, settings).await
 }
 
@@ -177,20 +164,17 @@ pub async fn start_again(first: &Service, catalog: std::path::PathBuf) {
 
 impl Service {
     /// Use a different admitted browser for this fixture's default requests.
-    #[allow(dead_code)]
     pub fn with_client(mut self, client: reqwest::Client) -> Self {
         self.client = client;
         self
     }
 
     /// Simulates the native wake from Machines after a fixture report commits.
-    #[allow(dead_code)]
     pub fn wake_materials(&self) {
         self.workshop.as_ref().expect("bundled fixture").wake();
     }
 
     /// Runs the same catch-up as the worker and waits for its Filament writes.
-    #[allow(dead_code)]
     pub async fn catch_up_materials(&self) {
         self.workshop
             .as_ref()
@@ -307,7 +291,6 @@ impl Service {
     }
 
     /// Commits a changed current tag and its retained occupancy fact together.
-    #[allow(dead_code)]
     pub async fn report_tag(&self, printer: uuid::Uuid, holder: &str, position: i32, tag: &str) {
         let mut tx = self
             .machines_pool
@@ -321,7 +304,6 @@ impl Service {
     }
 
     /// Reads the requested position the same way a browser prepares a placement.
-    #[allow(dead_code)]
     pub async fn slot_review(
         &self,
         printer: uuid::Uuid,

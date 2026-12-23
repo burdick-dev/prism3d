@@ -2,7 +2,7 @@ use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 
-use prism3d_contracts::storage::objects_v1::{ByteStream, ObjectId, StorageError};
+use prism3d_contracts::storage::objects_v1::{ByteStream, ObjectId, Operation, StorageError};
 use rustix::fs::{self, AtFlags, Mode, OFlags, StatVfsMountFlags};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
@@ -17,7 +17,7 @@ const HEADROOM: u64 = 64 * 1024 * 1024;
 pub(super) const MIN_CHARGE: i64 = 4096;
 const CHUNK: usize = 16 * 1024;
 
-type Stamp = [u8; 32];
+pub(super) type Stamp = [u8; 32];
 
 pub(super) enum Stage {
     Complete(Stamp),
@@ -30,21 +30,22 @@ pub(super) struct Evidence {
 }
 
 pub(super) async fn available(root: File) -> Result<i64, StorageError> {
-    blocking(move || {
-        let stat = fs::fstatvfs(root).map_err(io_error)?;
-        if stat.f_flag.contains(StatVfsMountFlags::RDONLY) || stat.f_frsize == 0 {
-            return Err(StorageError::Unavailable);
-        }
-        let free = stat
-            .f_bavail
-            .checked_mul(stat.f_frsize)
-            .ok_or(StorageError::Unavailable)?;
-        let Ok(available) = i64::try_from(free.saturating_sub(HEADROOM)) else {
-            return Err(StorageError::Unavailable);
-        };
-        Ok(available)
-    })
-    .await
+    blocking(move || capacity(&root)).await
+}
+
+pub(super) fn capacity(dir: &File) -> Result<i64, StorageError> {
+    let stat = fs::fstatvfs(dir).map_err(io_error)?;
+    if stat.f_flag.contains(StatVfsMountFlags::RDONLY) || stat.f_frsize == 0 {
+        return Err(StorageError::Unavailable);
+    }
+    let free = stat
+        .f_bavail
+        .checked_mul(stat.f_frsize)
+        .ok_or(StorageError::Unavailable)?;
+    let Ok(available) = i64::try_from(free.saturating_sub(HEADROOM)) else {
+        return Err(StorageError::Unavailable);
+    };
+    Ok(available)
 }
 
 pub(super) async fn stage(
@@ -64,7 +65,10 @@ pub(super) async fn stage(
     })
     .await?;
     let mut file = tokio::fs::File::from_std(file);
-    let result = copy(size, source, &mut file).await;
+    let result = match copy(size, source, &mut file).await {
+        Ok(()) => file.flush().await.map_err(io_error),
+        Err(error) => Err(error),
+    };
     // Wait for Tokio's last blocking write before either fsync or cleanup.
     let file = file.into_std().await;
     blocking(move || match result {
@@ -84,10 +88,20 @@ pub(super) async fn stage(
     .await
 }
 
-async fn copy(
+pub(super) trait StageSink: Send {
+    fn append<'a>(&'a mut self, bytes: &'a [u8]) -> Operation<'a, ()>;
+}
+
+impl StageSink for tokio::fs::File {
+    fn append<'a>(&'a mut self, bytes: &'a [u8]) -> Operation<'a, ()> {
+        Box::pin(async move { self.write_all(bytes).await.map_err(io_error) })
+    }
+}
+
+pub(super) async fn copy(
     mut remaining: u64,
     source: &mut dyn ByteStream,
-    file: &mut tokio::fs::File,
+    output: &mut dyn StageSink,
 ) -> Result<(), StorageError> {
     let mut chunk = vec![0; CHUNK];
     loop {
@@ -99,13 +113,13 @@ async fn copy(
             if remaining != 0 {
                 return Err(StorageError::Unverified);
             }
-            return file.flush().await.map_err(io_error);
+            return Ok(());
         }
         let data = buffer.get(..count).ok_or(StorageError::Unverified)?;
         remaining = remaining
             .checked_sub(count as u64) // The validated chunk fits on all supported targets.
             .ok_or(StorageError::Unverified)?;
-        file.write_all(data).await.map_err(io_error)?;
+        output.append(data).await?;
     }
 }
 
@@ -118,26 +132,52 @@ pub(super) async fn verify(
         let leaf = name(object);
         let file = regular_file(&root, leaf.as_ref()).map_err(uncertain)?;
         let before = file.metadata().map_err(uncertain)?;
-        let mut sha256 = Sha256::new();
-        let count =
-            io::copy(&mut (&file).take(size.saturating_add(1)), &mut sha256).map_err(io_error)?;
-        if count != size {
-            return Err(StorageError::Unverified);
-        }
+        let sha256 = digest(&file, size)?;
         let after = linked_stamp(&root, &leaf, &file)?;
         if stamp(&before) != after {
             return Err(StorageError::Uncertain);
         }
         Ok(Evidence {
-            sha256: sha256.finalize().into(),
+            sha256,
             stamp: after,
         })
     })
     .await
 }
 
+pub(super) fn digest(file: &File, size: u64) -> Result<[u8; 32], StorageError> {
+    let mut sha256 = Sha256::new();
+    let count = io::copy(&mut file.take(size.saturating_add(1)), &mut sha256).map_err(io_error)?;
+    if count != size {
+        return Err(StorageError::Unverified);
+    }
+    Ok(sha256.finalize().into())
+}
+
 fn name(object: ObjectId) -> String {
     format!(".prism3d-stage-{}", Uuid::from(object))
+}
+
+pub(super) fn candidate(
+    root: &File,
+    object: ObjectId,
+    size: u64,
+    expected: Stamp,
+) -> Result<File, StorageError> {
+    let file = regular_file(root, name(object).as_ref()).map_err(uncertain)?;
+    confirm(&file, size, expected)?;
+    Ok(file)
+}
+
+pub(super) fn confirm(file: &File, size: u64, expected: Stamp) -> Result<(), StorageError> {
+    let metadata = file.metadata().map_err(uncertain)?;
+    if metadata.len() != size {
+        return Err(StorageError::Unverified);
+    }
+    if stamp(&metadata) != expected {
+        return Err(StorageError::Uncertain);
+    }
+    Ok(())
 }
 
 fn linked_stamp(root: &File, leaf: &str, file: &File) -> Result<Stamp, StorageError> {
@@ -151,7 +191,7 @@ fn linked_stamp(root: &File, leaf: &str, file: &File) -> Result<Stamp, StorageEr
 
 // A conservative local check, not a proof against a privileged editor or a
 // cloned filesystem. If the mount changes these attributes, fail closed.
-fn stamp(metadata: &Metadata) -> Stamp {
+pub(super) fn stamp(metadata: &Metadata) -> Stamp {
     let mut evidence = [0; 32];
     for (out, field) in evidence.as_chunks_mut::<8>().0.iter_mut().zip([
         metadata.dev().to_be_bytes(),
@@ -164,7 +204,7 @@ fn stamp(metadata: &Metadata) -> Stamp {
     evidence
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, StorageError> + Send + 'static,
 ) -> Result<T, StorageError> {
     tokio::task::spawn_blocking(work).await.map_err(uncertain)?

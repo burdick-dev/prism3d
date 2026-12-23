@@ -21,6 +21,9 @@ pub(super) struct Binding {
     pub revision: Uuid,
     pub root_key: String,
     pub marker: Uuid,
+    pub bucket_binding: Option<Vec<u8>>,
+    pub bucket_credentials: Option<Vec<u8>>,
+    pub bucket_ready: bool,
 }
 
 impl Binding {
@@ -35,6 +38,7 @@ impl Binding {
 
 const LOCATIONS: &str = "storage_locations";
 const BINDING_COLUMNS: [&str; 5] = ["id", "name", "revision", "root_key", "marker"];
+const BUCKET_COLUMNS: [&str; 3] = ["bucket_binding", "bucket_credentials", "bucket_ready"];
 
 // SQLx keeps native UUID/row codecs and transactions on both engines. Dispatch
 // only the builder and executor; the statement and its execution stay shared.
@@ -61,8 +65,9 @@ macro_rules! with_pool {
     };
 }
 
+mod buckets;
 mod writes;
-pub(super) use writes::{State, Write};
+pub(super) use writes::{Budget, Disposition, State, Write};
 
 impl Store {
     pub(super) async fn register(
@@ -71,17 +76,7 @@ impl Store {
         path: PathBuf,
     ) -> Result<Location, RegistryError> {
         let mut insert = Query::insert();
-        insert
-            .into_table(LOCATIONS)
-            .columns(BINDING_COLUMNS.into_iter().chain(["name_key"]))
-            .values_panic([
-                binding.id.into(),
-                binding.name.as_str().into(),
-                binding.revision.into(),
-                binding.root_key.as_str().into(),
-                binding.marker.into(),
-                binding.name.to_lowercase().into(),
-            ]);
+        binding_insert(&mut insert, &binding);
         with_pool!(self, insert, |pool, sql, args| {
             let mut tx = pool.begin().await?;
             // Claim the root key and name before touching the directory. If
@@ -99,7 +94,7 @@ impl Store {
     pub(super) async fn binding(&self, id: LocationId) -> Result<Binding, RegistryError> {
         let mut select = Query::select();
         select
-            .columns(BINDING_COLUMNS)
+            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
             .from(LOCATIONS)
             .and_where(Expr::col("id").eq(Uuid::from(id)));
         self.fetch(&select).await?.ok_or(RegistryError::Missing)
@@ -119,7 +114,14 @@ impl Store {
             .value("revision", Uuid::new_v4())
             .and_where(Expr::col("id").eq(Uuid::from(id)))
             .and_where(Expr::col("revision").eq(revision.0))
-            .returning(Query::returning().columns(BINDING_COLUMNS));
+            .and_where(
+                Expr::col("bucket_binding")
+                    .is_null()
+                    .or(Expr::col("bucket_ready").eq(true)),
+            )
+            .returning(
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS)),
+            );
         self.fetch(&update)
             .await?
             .map(Binding::location)
@@ -134,6 +136,26 @@ impl Store {
                 .map_err(edit_error)
         })
     }
+}
+
+fn binding_insert(insert: &mut sea_query::InsertStatement, binding: &Binding) {
+    insert
+        .into_table(LOCATIONS)
+        .columns(BINDING_COLUMNS.into_iter().chain([
+            "name_key",
+            "bucket_binding",
+            "bucket_credentials",
+        ]))
+        .values_panic([
+            binding.id.into(),
+            binding.name.as_str().into(),
+            binding.revision.into(),
+            binding.root_key.as_str().into(),
+            binding.marker.into(),
+            binding.name.to_lowercase().into(),
+            binding.bucket_binding.clone().into(),
+            binding.bucket_credentials.clone().into(),
+        ]);
 }
 
 fn edit_error(error: sqlx::Error) -> RegistryError {

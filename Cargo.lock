@@ -5088,14 +5088,20 @@ dependencies = [
 name = "prism3d-storage"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "aws-sdk-s3",
+ "aws-smithy-http-client",
+ "getrandom 0.4.4",
  "prism3d-contracts",
  "rustix",
  "sea-query",
  "sea-query-sqlx",
+ "serde_json",
  "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "test-support",
+ "testcontainers",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

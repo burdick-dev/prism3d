@@ -8,9 +8,17 @@ description = "Prism3D managed storage."
 
 [features]
 default = ["registry"]
-registry = ["dep:prism3d-contracts", "dep:sea-query", "dep:sea-query-sqlx", "dep:sha2", "dep:sqlx", "dep:tokio", "dep:tracing", "uuid/v4"]
+registry = [
+    "dep:aes-gcm", "dep:aws-sdk-s3", "dep:aws-smithy-http-client", "dep:getrandom",
+    "dep:prism3d-contracts", "dep:sea-query", "dep:sea-query-sqlx",
+    "dep:sha2", "dep:sqlx", "dep:tempfile", "dep:tokio", "dep:tracing", "uuid/v4",
+]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+aes-gcm = { version = "0.11", optional = true }
+aws-sdk-s3 = { version = "1.166", default-features = false, features = ["rt-tokio"], optional = true }
+aws-smithy-http-client = { version = "1.6.1", default-features = false, features = ["rustls-aws-lc"], optional = true }
+getrandom = { version = "0.4", optional = true }
 prism3d-contracts = { path = "../../crates/contracts", optional = true }
 rustix = { version = "1", features = ["fs"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite", "with-uuid"], optional = true }
@@ -18,13 +26,16 @@ sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sql
 sha2 = { version = "0.10", optional = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "macros", "migrate", "uuid"], optional = true }
 thiserror = "2"
-tokio = { version = "1.54.1", features = ["fs", "io-util", "rt"], optional = true }
+tempfile = { version = "3", optional = true }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "rt", "sync", "time"], optional = true }
 tracing = { version = "0.1", optional = true }
 uuid = "1"
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"
 test-support = { path = "../../crates/test-support" }
+testcontainers = { version = "0.27", features = ["http_wait"] }
 tokio = { version = "1.54.1", features = ["macros"] }
 
 [lints]

@@ -491,6 +491,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
+  const proof = "64dbae62-8cbd-48d9-84fb-4dc40b45cb41";
   await page.route("**/api/filament/rfid-tags/unlinked", (route) =>
     route.fulfill({
       json: {
@@ -506,7 +507,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
             position: 3,
             filament: "Orange PLA Basic",
             brand: "Bambu Lab",
-            placement_review: "64dbae62-8cbd-48d9-84fb-4dc40b45cb41",
+            placement_review: proof,
           },
         ],
       },
@@ -533,6 +534,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   );
   release();
   const response = await refused;
+  expect(response.request().headers()["x-filament-placement-review"]).toBe(proof);
   expect(response.status()).toBe(409);
   expect(await response.json()).toMatchObject({ code: "stale_placement_review" });
   await expect(dialog.getByRole("alert")).toBeVisible();

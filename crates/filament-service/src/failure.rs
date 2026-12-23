@@ -8,6 +8,10 @@ use axum::response::Response;
 use prism3d_contracts::host::configuration_v1::SourceError;
 use serde_json::json;
 
+use crate::network::Overlap;
+use crate::network::OverlapCode;
+use crate::tailscale::api::ReadFailure;
+
 #[derive(Debug)]
 pub enum Failure {
     /// The caller no longer has permission to make this change.
@@ -21,6 +25,14 @@ pub enum Failure {
     Refused(String),
     /// The request clashes with what is stored. 409, with words the app can show.
     Conflict(String),
+    /// 409, identifying the settings list and, when still present, the entry that blocked a write.
+    NetworkOverlap {
+        code: OverlapCode,
+        overlap: Option<Overlap>,
+        message: String,
+    },
+    /// The tailnet could not be read with the proposed credential. 422, with a stable reason.
+    TailscaleRead(ReadFailure),
     /// 409 with a code telling Settings to reload the Home Assistant picker.
     HomeAssistantSourceChanged,
     /// The Host could not prove which Home Assistant source currently applies.
@@ -70,6 +82,24 @@ impl IntoResponse for Failure {
             Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
+            Self::NetworkOverlap {
+                code,
+                overlap,
+                message,
+            } => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": message, "code": code, "overlap": overlap })),
+                )
+                    .into_response();
+            }
+            Self::TailscaleRead(failure) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "error": failure.to_string(), "code": failure.code() })),
+                )
+                    .into_response();
+            }
             Self::HomeAssistantSourceChanged => {
                 return (
                     StatusCode::CONFLICT,

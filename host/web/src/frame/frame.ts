@@ -158,9 +158,8 @@ export class Prism3dFrame extends LitElement {
       <a class=${phoneSettings ? "sidebar-link sidebar-menu-settings" : "sidebar-link"}
         href=${appHref(path, this.ownerDocument)} aria-label=${label} data-sidebar-tooltip=${tip ? path : nothing}
         aria-current=${label === this.current ? "page" : nothing}
-        @click=${this.#menu.dismiss} @pointerenter=${tip ? tips.enter : nothing}
-        @pointerleave=${tip ? tips.leave : nothing} @focus=${tip ? tips.focus : nothing}
-        @blur=${tip ? tips.blur : nothing} @pointerdown=${tip ? tips.pointerDown : nothing}>${
+        @click=${this.#menu.dismiss} @pointerenter=${tips.enter} @pointerleave=${tips.leave}
+        @focus=${tips.focus} @blur=${tips.blur} @pointerdown=${tips.pointerDown}>${
           icon ? sidebarIcon(icon) : nothing
         }<span class="sidebar-link-label">${label}</span>${tip ? tips.label(path, label) : nothing}</a>`;
   }

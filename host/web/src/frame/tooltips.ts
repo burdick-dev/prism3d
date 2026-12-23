@@ -14,7 +14,7 @@ export class SidebarTooltips {
 
   enter = (event: PointerEvent) => {
     const target = event.currentTarget;
-    if (event.pointerType === "touch" || !(target instanceof HTMLElement)) return;
+    if (event.pointerType === "touch" || !tooltipControl(target)) return;
     this.#hover = target;
     this.frame.requestUpdate();
   };
@@ -27,7 +27,7 @@ export class SidebarTooltips {
 
   focus = (event: FocusEvent) => {
     const target = event.currentTarget;
-    if (!(target instanceof HTMLElement) || !target.matches(":focus-visible")) return;
+    if (!tooltipControl(target) || !target.matches(":focus-visible")) return;
     this.#focus = target;
     this.frame.requestUpdate();
   };
@@ -52,4 +52,8 @@ export class SidebarTooltips {
     this.#focus = null;
     this.frame.requestUpdate();
   }
+}
+
+function tooltipControl(target: EventTarget | null): target is HTMLElement {
+  return target instanceof HTMLElement && target.hasAttribute("data-sidebar-tooltip");
 }

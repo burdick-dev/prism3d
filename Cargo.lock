@@ -5092,11 +5092,13 @@ dependencies = [
  "rustix",
  "sea-query",
  "sea-query-sqlx",
+ "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "test-support",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

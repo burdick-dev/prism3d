@@ -1,94 +1,21 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use common::{OTHER, ROOT, on_both_engines};
 use prism3d_contracts::storage::objects_v1::LocationId;
 use prism3d_storage::registry::{LocalRegistry, Location, RegistryError};
 use prism3d_storage::regular_file;
-use sqlx::PgPool;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use uuid::Uuid;
 
 const MARKER: &str = ".prism3d-storage";
-const ROOT: &str = "primary";
-const OTHER: &str = "secondary";
 const SAMPLE: &str = "sample";
 const BYTES: &[u8] = b"bytes at the original binding";
-
-#[derive(Clone, Copy)]
-enum Engine {
-    Sqlite,
-    Postgres,
-}
-
-enum Database {
-    Sqlite(PathBuf),
-    Postgres(test_support::Postgres),
-}
-
-struct Fixture {
-    _temp: tempfile::TempDir,
-    database: Database,
-    roots: BTreeMap<String, PathBuf>,
-}
-
-impl Fixture {
-    async fn new(engine: Engine) -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        // In particular, do not pass macOS's temporary-directory symlink.
-        let base = temp.path().canonicalize().unwrap();
-        let roots = [ROOT, OTHER].map(|key| {
-            let path = base.join(key);
-            fs::create_dir(&path).unwrap();
-            (key.to_owned(), path)
-        });
-        let database = match engine {
-            Engine::Sqlite => Database::Sqlite(base.join("storage.sqlite")),
-            Engine::Postgres => Database::Postgres(test_support::postgres().await),
-        };
-        Self {
-            _temp: temp,
-            database,
-            roots: roots.into(),
-        }
-    }
-
-    async fn connect(&self) -> LocalRegistry {
-        self.connect_with(self.roots.clone()).await
-    }
-
-    async fn connect_with(&self, roots: BTreeMap<String, PathBuf>) -> LocalRegistry {
-        match &self.database {
-            Database::Sqlite(path) => {
-                let pool = SqlitePoolOptions::new()
-                    .connect_with(
-                        SqliteConnectOptions::new()
-                            .filename(path)
-                            .create_if_missing(true),
-                    )
-                    .await
-                    .unwrap();
-                LocalRegistry::sqlite(pool, roots).await.unwrap()
-            }
-            Database::Postgres(postgres) => {
-                let pool = PgPool::connect(&postgres.url).await.unwrap();
-                LocalRegistry::postgres(pool, roots).await.unwrap()
-            }
-        }
-    }
-
-    fn path(&self, key: &str) -> &Path {
-        &self.roots[key]
-    }
-}
-
-async fn on_both_engines(scenario: impl AsyncFn(Fixture)) {
-    let run = async |engine| scenario(Fixture::new(engine).await).await;
-    tokio::join!(run(Engine::Sqlite), run(Engine::Postgres));
-}
 
 async fn expect_original(registry: &LocalRegistry, id: LocationId) {
     let dir = registry.open(id).await.unwrap();

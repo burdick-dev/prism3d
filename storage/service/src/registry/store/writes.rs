@@ -1,0 +1,162 @@
+use prism3d_contracts::storage::objects_v1::{
+    LocationId, ObjectId, OwnerId, StorageError, WriteId, WriteRequest,
+};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store};
+use crate::registry::writes::uncertain;
+
+const WRITES: &str = "storage_writes";
+const BUDGET: &str = "storage_write_budget";
+const WRITE_COLUMNS: [&str; 8] = [
+    "owner_id",
+    "write_id",
+    "object_id",
+    "location_id",
+    "bytes",
+    "sha256",
+    "state",
+    "stamp",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[repr(i16)]
+pub(in crate::registry) enum State {
+    Reserved = 0,
+    Staging = 1,
+    Staged = 2,
+    Verified = 3,
+}
+
+#[derive(FromRow)]
+pub(in crate::registry) struct Write {
+    owner_id: Uuid,
+    write_id: Uuid,
+    object_id: Uuid,
+    location_id: Uuid,
+    pub bytes: i64,
+    pub sha256: Vec<u8>,
+    pub state: State,
+    pub stamp: Option<Vec<u8>>,
+}
+
+impl Write {
+    pub fn object(&self) -> ObjectId {
+        self.object_id.into()
+    }
+
+    pub fn location(&self) -> LocationId {
+        self.location_id.into()
+    }
+
+    pub fn matches(&self, request: WriteRequest) -> bool {
+        self.location() == request.location
+            && u64::try_from(self.bytes) == Ok(request.content.bytes)
+            && self.sha256 == request.content.sha256
+    }
+}
+
+impl Store {
+    pub(in crate::registry) async fn write(
+        &self,
+        owner: OwnerId,
+        id: WriteId,
+    ) -> Result<Option<Write>, StorageError> {
+        let mut select = Query::select();
+        select
+            .columns(WRITE_COLUMNS)
+            .from(WRITES)
+            .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
+            .and_where(Expr::col("write_id").eq(Uuid::from(id)));
+        with_pool!(self, select, |pool, sql, args| {
+            sqlx::query_as_with(sql, args)
+                .fetch_optional(pool)
+                .await
+                .map_err(uncertain)
+        })
+    }
+
+    /// Insert the intent and charge it in one transaction. The budget row
+    /// serializes charges even when the locations or owners differ.
+    pub(in crate::registry) async fn reserve(
+        &self,
+        owner: OwnerId,
+        request: WriteRequest,
+        bytes: i64,
+        charge: i64,
+        available: i64,
+    ) -> Result<bool, StorageError> {
+        let mut insert = Query::insert();
+        insert
+            .into_table(WRITES)
+            .columns(WRITE_COLUMNS)
+            .values_panic([
+                Uuid::from(owner).into(),
+                Uuid::from(request.id).into(),
+                Uuid::new_v4().into(),
+                Uuid::from(request.location).into(),
+                bytes.into(),
+                request.content.sha256.to_vec().into(),
+                (State::Reserved as i16).into(),
+                Option::<Vec<u8>>::None.into(),
+            ])
+            .on_conflict(
+                OnConflict::columns(["owner_id", "write_id"])
+                    .do_nothing()
+                    .to_owned(),
+            );
+        let mut debit = Query::update();
+        debit
+            .table(BUDGET)
+            .value("reserved_bytes", Expr::col("reserved_bytes").add(charge))
+            .and_where(Expr::col("reserved_bytes").lte(available - charge));
+
+        with_pool!(self, insert, |pool, sql, args, builder| {
+            let mut tx = pool.begin().await.map_err(uncertain)?;
+            let row = sqlx::query_with(sql, args)
+                .execute(&mut *tx)
+                .await
+                .map_err(uncertain)?;
+            if row.rows_affected() == 0 {
+                return Ok(false);
+            }
+            let (sql, args) = debit.build_sqlx(builder());
+            let budget = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                .execute(&mut *tx)
+                .await
+                .map_err(uncertain)?;
+            if budget.rows_affected() == 0 {
+                return Err(StorageError::Capacity);
+            }
+            tx.commit().await.map_err(uncertain)?;
+            Ok(true)
+        })
+    }
+
+    pub(in crate::registry) async fn transition(
+        &self,
+        write: &Write,
+        from: &[State],
+        to: State,
+        stamp: Option<&[u8]>,
+    ) -> Result<bool, StorageError> {
+        let mut update = Query::update();
+        update
+            .table(WRITES)
+            .value("state", to as i16)
+            .value("stamp", stamp.map(<[u8]>::to_vec))
+            .and_where(Expr::col("owner_id").eq(write.owner_id))
+            .and_where(Expr::col("write_id").eq(write.write_id))
+            .and_where(Expr::col("object_id").eq(write.object_id))
+            .and_where(Expr::col("state").is_in(from.iter().map(|state| *state as i16)));
+        with_pool!(self, update, |pool, sql, args| {
+            sqlx::query_with(sql, args)
+                .execute(pool)
+                .await
+                .map(|result| result.rows_affected() == 1)
+                .map_err(uncertain)
+        })
+    }
+}

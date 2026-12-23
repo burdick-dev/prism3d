@@ -2,6 +2,7 @@
 image: ""
 publicUrl: ""
 # Dedicated Secret with DATABASE_URL, PRISM3D_FILAMENT_DATABASE_URL and PRISM3D_SESSION_KEY.
+# Also include PRISM3D_PROJECTS_DATABASE_URL when Projects is enabled.
 # With workflow enabled, also provide PRISM3D_PRODUCTION_DATABASE_URL and PRISM3D_HOST_GRANT_HISTORY.
 existingSecret: ""
 # Separate Secret with a 64-hex-digit "key". Never generate a replacement on upgrade.

@@ -3,7 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { notInCatalog } from "../../add-spool/not-in-catalog";
 import { filamentCard } from "../../catalog/card";
 import { filterLists, filterRows } from "../../catalog/filters";
-import { chip, syncSelects } from "../../catalog/presentation";
+import { syncSelects } from "../../catalog/presentation";
 import { CatalogResults } from "../../catalog/results";
 import { type Filters, filtersFrom, getOverview, type Overview, searchOf } from "../../data/catalog";
 import { counted, thousands } from "../../data/format";
@@ -69,7 +69,6 @@ class FilamentCatalog extends LitElement {
       ${overview ? (narrow ? filterLists(overview, filters, change) : filterRows(overview, filters, change)) : nothing}
       <div class="result-bar filament-catalog-results">
         <p class="filament-catalog-result-count" aria-live="polite">${found ? counted(found.total, "filament", "filaments") : resultsError ? "" : "Looking…"}</p>
-        ${chip(filters.owned, () => change({ owned: !filters.owned }), "Only what I own")}
       </div>
       ${failure ? banner(found ? `${failure} The results shown may be out of date.` : failure, "catalog_unread") : nothing}
       ${found ? this.cards(found) : nothing}

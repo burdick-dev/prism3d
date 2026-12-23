@@ -149,6 +149,7 @@ CHECK_VALUES = {
     "PRISM3D_FILAMENT_DATABASE_URL": "postgres://check.invalid/workshop-filament",
     "PRISM3D_PRODUCTION_DATABASE_URL": "postgres://check.invalid/workshop-production",
     "PRISM3D_HOST_GRANT_HISTORY": "03b03b86-d6cd-494b-a78a-9351b53ac48e",
+    "PRISM3D_PROJECTS_DATABASE_URL": "postgres://check.invalid/workshop-projects",
     "FILAMENT_STANDALONE_DATABASE_URL": "postgres://check.invalid/filament",
     "USB_CAMERA_DEVICE": "/dev/video0",
     "USB_CAMERA_GID": "44",

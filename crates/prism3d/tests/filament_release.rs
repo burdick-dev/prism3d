@@ -317,6 +317,74 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
 }
 
 #[tokio::test]
+async fn a_shared_library_is_refused_without_modifying_data_or_migration_history() {
+    let (workshop, filament) = tokio::join!(
+        test_support::migrated_by_prism3d(),
+        test_support::postgres(),
+    );
+    let mut projects = sqlx::migrate!("../../apps/projects/service/migrations");
+    projects.dangerous_set_table_name("_project_migrations");
+    projects.run(&workshop.pool).await.unwrap();
+    sqlx::query(
+        "with location as (
+            insert into project_storage_locations (name, kind)
+            values ('Legacy fixture', 'deployment') returning id
+         )
+         insert into projects (id, title, location_id)
+         select gen_random_uuid(), 'Saved bracket', id from location",
+    )
+    .execute(&workshop.pool)
+    .await
+    .unwrap();
+    let read = || async {
+        let history: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
+            "select 'workshop', version, checksum from _sqlx_migrations
+             union all select 'projects', version, checksum from _project_migrations order by 1, 2",
+        )
+        .fetch_all(&workshop.pool)
+        .await
+        .unwrap();
+        let library: Vec<(uuid::Uuid, String, uuid::Uuid)> =
+            sqlx::query_as("select id, title, location_id from projects")
+                .fetch_all(&workshop.pool)
+                .await
+                .unwrap();
+        (history, library)
+    };
+    let prior = read().await;
+    assert_eq!(prior.1[0].1, "Saved bracket");
+    let error = prism3d::migrate(&workshop.pool).await.unwrap_err();
+    assert!(
+        matches!(error, sqlx::migrate::MigrateError::Execute(ref source)
+            if source.as_database_error().and_then(|e| e.code()).as_deref() == Some("55000")),
+        "{error}"
+    );
+
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    for args in [&["migrate"][..], &[]] {
+        let output = tokio::time::timeout(
+            Duration::from_secs(15),
+            workshop_command(&workshop.url, &filament.url, &socket)
+                .args(args)
+                .output(),
+        )
+        .await
+        .expect("the workshop must refuse before serving")
+        .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+    }
+    assert!(!socket.exists());
+    assert_eq!(read().await, prior);
+    let untouched: bool =
+        sqlx::query_scalar("select to_regclass('public._filament_migrations') is null")
+            .fetch_one(&filament.pool)
+            .await
+            .unwrap();
+    assert!(untouched);
+}
+
+#[tokio::test]
 async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
     let (legacy, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
     sqlx::migrate!("./migration-history")

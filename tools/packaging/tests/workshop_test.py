@@ -23,6 +23,8 @@ DATABASE = "postgres://db.example.org/prism3d"
 LOCAL_DATABASE = "postgres://prism3d@postgres/prism3d"
 LOCAL_FILAMENT_DATABASE = "postgres://filament@filament-postgres/filament"
 FILAMENT_DATABASE = "postgres://filament-db.example.org/filament"
+LOCAL_PROJECTS_DATABASE = "postgres://projects@projects-postgres/projects"
+PROJECTS_DATABASE = "postgres://projects-db.example.org/projects"
 SESSION = "test-workshop-session-key"
 OTLP = "collector.example.org:4318"
 COLLECTOR = "otel/collector:1"
@@ -96,6 +98,22 @@ def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
     return topology
 
 
+def project_service(*, external: bool) -> dict[str, object]:
+    dependencies = {"workshop-schema": {"condition": "service_completed_successfully"}}
+    networks = {"default": None, "project_storage": None}
+    if not external:
+        networks["projects_database"] = None
+        dependencies["projects-postgres"] = {"condition": "service_healthy"}
+    return {
+        "environment": {
+            "PRISM3D_PUBLIC_URL": URL,
+            "DATABASE_URL": PROJECTS_DATABASE if external else LOCAL_PROJECTS_DATABASE,
+        },
+        "networks": networks,
+        "depends_on": dependencies,
+    }
+
+
 def default(*, external: bool = False, projects: bool = True, workflow: bool = True) -> dict[str, object]:
     healthy = "http://127.0.0.1:8080/health"
     db_env = {
@@ -138,11 +156,12 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
         "workshop-schema": schema_job(db_env, networks, external=external),
     }
     if projects:
+        if not external:
+            networks["projects_database"] = {"internal": True}
+            volumes["projects_data"] = {}
+            services["projects-postgres"] = postgres("projects_database", "projects_data", "projects")
         services.update(
-            projects={
-                "environment": {"PRISM3D_PUBLIC_URL": URL, "DATABASE_URL": db_env["DATABASE_URL"]},
-                "networks": {"database": None, "default": None},
-            },
+            projects=project_service(external=external),
             rustfs={},
             searxng={},
         )
@@ -216,6 +235,27 @@ class DefaultWorkshop(unittest.TestCase):
         for config in cases:
             with self.subTest(config=config):
                 self.assertEqual(check_default(config, URL), [Problem(Rule.APP_WAITS_FOR_SCHEMA, "prism3d")])
+
+    def test_projects_waits_for_its_database_and_legacy_fence_not_for_app_health(self) -> None:
+        valid = default()
+        path = ("services", "projects", "depends_on")
+        for config in (
+            without(valid, *path, "workshop-schema"),
+            changed(valid, *path, "workshop-schema", "condition", to="service_started"),
+            without(valid, *path, "projects-postgres"),
+            changed(valid, *path, "prism3d", to={"condition": "service_healthy"}),
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(check_default(config, URL), [Problem(Rule.PROJECTS_STARTUP)])
+
+    def test_projects_postgres_is_private_to_projects(self) -> None:
+        valid = default()
+        for config in (
+            changed(valid, "services", "projects", "networks", "database", to=None),
+            changed(valid, "services", "prism3d", "networks", "projects_database", to=None),
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(check_default(config, URL), [Problem(Rule.APP_DATABASE_NETWORK, "projects")])
 
     def test_schema_is_one_shot_after_postgres_and_proxy_waits_for_the_server(self) -> None:
         valid = default()
@@ -374,7 +414,13 @@ class WorkshopOverlays(unittest.TestCase):
 
     def test_an_external_database_replaces_postgres_for_every_app(self) -> None:
         valid = default(external=True)
-        self.assertEqual(check_external_database(valid, DATABASE, FILAMENT_DATABASE, SESSION), [])
+
+        def check(config: object) -> list[Problem]:
+            return check_external_database(
+                config, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=PROJECTS_DATABASE, workflow=True
+            )
+
+        self.assertEqual(check(valid), [])
         local = "postgres://prism3d@postgres/prism3d"
         cases: list[tuple[Problem, object]] = [
             (Problem(Rule.POSTGRES_VOLUME_REMOVED, "filament_data"), changed(valid, "volumes", "filament_data", to={})),
@@ -406,21 +452,44 @@ class WorkshopOverlays(unittest.TestCase):
             ),
             (
                 Problem(Rule.COMPOSE_APP_ENV),
+                changed(
+                    valid, "services", "prism3d", "environment", "PRISM3D_PRODUCTION_DATABASE_URL", to=PROJECTS_DATABASE
+                ),
+            ),
+            (
+                Problem(Rule.COMPOSE_APP_ENV),
                 without(valid, "services", "prism3d", "environment", "PRISM3D_SESSION_KEY"),
             ),
         ]
         for problem, config in cases:
             with self.subTest(problem=problem):
-                self.assertEqual(check_external_database(config, DATABASE, FILAMENT_DATABASE, SESSION), [problem])
+                self.assertEqual(check(config), [problem])
 
     def test_an_external_database_without_projects_keeps_the_schema_service(self) -> None:
         valid = default(external=True, projects=False, workflow=False)
-        self.assertEqual(check_external_database(valid, DATABASE, FILAMENT_DATABASE, SESSION, projects=False), [])
+        self.assertEqual(
+            check_external_database(valid, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None, workflow=False),
+            [],
+        )
         kept = changed(valid, "services", "filament-postgres", to={})
         self.assertEqual(
-            check_external_database(kept, DATABASE, FILAMENT_DATABASE, SESSION, projects=False),
+            check_external_database(kept, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None, workflow=False),
             [Problem(Rule.POSTGRES_REMOVED, "filament-postgres"), Problem(Rule.SERVICES)],
         )
+
+    def test_external_projects_is_independent_of_workflow_configuration(self) -> None:
+        valid = default(external=True, workflow=False)
+
+        def check(config: object) -> list[Problem]:
+            return check_external_database(
+                config, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=PROJECTS_DATABASE, workflow=False
+            )
+
+        self.assertEqual(check(valid), [])
+        overridden = changed(
+            valid, "services", "workshop-schema", "environment", "PRISM3D_PRODUCTION_DATABASE_URL", to=DATABASE
+        )
+        self.assertEqual(check(overridden), [Problem(Rule.SCHEMA_DATABASE)])
 
     def test_the_collector_image_comes_from_the_telemetry_overlay(self) -> None:
         self.assertEqual(telemetry_image({"services": {"telemetry": {"image": COLLECTOR}}}), COLLECTOR)
@@ -564,7 +633,7 @@ def proxy_container(**values: object) -> dict[str, object]:
 
 
 def full_chart() -> list[object]:
-    database = secret("auth", "DATABASE_URL")
+    database = secret("auth", "PRISM3D_PROJECTS_DATABASE_URL")
     projects = {
         "name": "projects",
         "image": "projects:alpha",

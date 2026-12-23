@@ -1,7 +1,10 @@
 # Project migrations
 
 The project service applies these migrations before it listens, with history in
-`_project_migrations`. It does not require the printer or filament migrations.
+`_project_migrations`. Both bundled and standalone Projects use this same path
+on a dedicated Postgres database. It does not require the printer or filament
+migrations. See [Upgrade and restore](../../../../docs/guides/deployment.md#upgrade-and-restore)
+if Projects was installed in the old shared workshop database.
 `discover_settings` holds each profile's custom communities. `discover_credentials`
 holds its encrypted hosted search keys. Neither stores queries or search results.
 
@@ -91,7 +94,7 @@ Stop older Projects instances **before** starting any instance that applies
 migration 14. SQLx checks `_project_migrations` at startup, even if no local
 design has been saved yet. An older instance left running can fail to read a
 member's entire Library once a project has no listing. Follow the
-[upgrade and recovery procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs)
+[upgrade and recovery procedure](../../../../docs/guides/projects-library.md#upgrading-to-local-designs)
 instead of editing migration history or reinstating the old constraints.
 
 Migration 15 adds private grouped import receipts. Each records the reviewed
@@ -120,7 +123,7 @@ edit parents and inputs. Existing revisions have no source pointer. Stop all
 older instances before upgrading: their restore query omits the required
 pointer when copying a snapshot that contains this origin. The transaction
 fails without committing a restore receipt. Retry on a compatible instance
-using the [upgrade procedure](../../../docs/guides/projects-library.md#upgrading-to-local-designs).
+using the [upgrade procedure](../../../../docs/guides/projects-library.md#upgrading-to-local-designs).
 
 Migration 18 records the last observed Discover connection health for each
 saved provider. Previously saved providers start unchecked. Provider edits
@@ -133,7 +136,7 @@ Migration 19 moves the existing Brave ciphertext, revision and health unchanged
 to a row per profile and provider. No personal credential is needed for built-in
 search. The retired provider's key is discarded, not recycled. Stop older writers
 and back up the database and the deployment key separately before upgrading.
-See [Discover setup](../../../docs/guides/discover.md).
+See [Discover setup](../../../../docs/guides/discover.md).
 
 Migration 20 keeps community authorization separate from hosted search. Each
 profile and service has at most one sealed access token and one pending

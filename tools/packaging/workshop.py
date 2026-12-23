@@ -42,6 +42,8 @@ SANDBOX_PRODUCTION_URL = "postgres://production@production-postgres/production"
 SANDBOX_HOST_HISTORY = "805d3506-d941-42e7-9d10-472bf1fd9f44"
 EXTERNAL_HOST_HISTORY = "50538d0c-6696-4b3a-865d-85e5d93a5208"
 PRODUCTION_POSTGRES = "production-postgres"
+PROJECTS_DATABASE_URL = "postgres://projects-db.example.org/projects"
+PROJECTS_DATABASE = "PRISM3D_PROJECTS_DATABASE_URL"
 SOCKET_ENV = "PRISM3D_FILAMENT_PROXY_SOCKET"
 SESSION_KEY = "PRISM3D_SESSION_KEY"
 SETTINGS_KEY_FILE = "PRISM3D_SETTINGS_KEY_FILE"
@@ -54,7 +56,15 @@ SOCKET = f"{SOCKET_DIR}/workshop.sock"
 CADDY_HOME = {"XDG_CONFIG_HOME": "/tmp", "XDG_DATA_HOME": "/tmp"}
 INGRESS_OWNER = "10001:10001"
 LEGACY_FILAMENT_ENV = {"FILAMENT_BIND", "FILAMENT_MODE", "FILAMENT_UPSTREAM"}
-PRIVATE_ENV = {FILAMENT_DATABASE, SOCKET_ENV, SESSION_KEY, SETTINGS_KEY_FILE, PRODUCTION_DATABASE, HOST_HISTORY}
+PRIVATE_ENV = {
+    FILAMENT_DATABASE,
+    PROJECTS_DATABASE,
+    PRODUCTION_DATABASE,
+    HOST_HISTORY,
+    SOCKET_ENV,
+    SESSION_KEY,
+    SETTINGS_KEY_FILE,
+}
 SANDBOX_POSTGRES = {
     "postgres": ("database", "postgres_data", "prism3d"),
     "filament-postgres": ("filament_database", "filament_data", "filament"),
@@ -62,7 +72,10 @@ SANDBOX_POSTGRES = {
 }
 CORE_SERVICES = {"prism3d", "proxy", "workshop-schema"}
 PROJECTS_SERVICES = {"projects", "project-storage-init", "rustfs", "searxng"}
-SANDBOX_SERVICES = {*CORE_SERVICES, *SANDBOX_POSTGRES, *PROJECTS_SERVICES}
+PROJECTS_POSTGRES = "projects-postgres"
+PROJECTS_NETWORK = "projects_database"
+PROJECTS_STORE = (PROJECTS_NETWORK, "projects_data", "projects")
+SANDBOX_SERVICES = {*CORE_SERVICES, *SANDBOX_POSTGRES, *PROJECTS_SERVICES, PROJECTS_POSTGRES}
 PROJECT = "workshop-check"
 KUBE_VERSION = "1.33.0"
 CHART = CHARTS / "prism3d"
@@ -115,7 +128,7 @@ class Rule(Enum):
     POSTGRES_REMOVED = "an external database must remove the Postgres service"
     POSTGRES_VOLUME_REMOVED = "an external database must remove the Postgres volume"
     APP_DATABASE_URL = "the app must use the external database URL"
-    APP_WAITS_FOR_POSTGRES = "the app must not wait for the removed Postgres"
+    PROJECTS_STARTUP = "Projects must pass the workshop migration gate and use only its own database"
     INGRESS_POLICY = "the chart must ship the checked-in Caddyfile"
     HEALTH_POLICY = "the chart must ship the checked-in health.yaml"
     ONE_REPLICA = "the workshop must run one replica"
@@ -142,8 +155,9 @@ class Rule(Enum):
     DATABASE_SECRET = "the database chart must not create a Secret"
 
 
-def _waits_for(service: object, expected: dict[str, str]) -> bool:
-    depends = at(service, "depends_on")
+def _waits_for(service: object, expected: dict[str, str], *, except_for: str = "") -> bool:
+    depends = mapping(at(service, "depends_on"))
+    depends.pop(except_for, None)
     return keys(depends) == sorted(expected) and all(
         at(depends, name, "condition") == condition and at(depends, name, "required") is not False
         for name, condition in expected.items()
@@ -281,8 +295,11 @@ def _workflow_settings(url: str, history: str, enabled: bool) -> dict[str, str]:
     return {"WORKFLOW_PROFILE": "without_workflow", PRODUCTION_DATABASE: "", HOST_HISTORY: ""}
 
 
-def _check_sandbox_databases(found: Findings, config: object, workflow: bool) -> None:
-    for name, (network, volume, db) in _local_postgres(workflow).items():
+def _check_sandbox_databases(found: Findings, config: object, *, projects: bool, workflow: bool) -> None:
+    stores = _local_postgres(workflow)
+    if projects:
+        stores[PROJECTS_POSTGRES] = PROJECTS_STORE
+    for name, (network, volume, db) in stores.items():
         service = at(config, "services", name)
         found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", network, "internal") is True, network)
         found.expect(
@@ -297,19 +314,47 @@ def _check_sandbox_databases(found: Findings, config: object, workflow: bool) ->
             at(service, "environment", "POSTGRES_DB") == at(service, "environment", "POSTGRES_USER") == db,
             name,
         )
-        found.expect(Rule.APP_DATABASE_NETWORK, network in keys(at(config, "services", "prism3d", "networks")), network)
+        if name != PROJECTS_POSTGRES:
+            found.expect(
+                Rule.APP_DATABASE_NETWORK, network in keys(at(config, "services", "prism3d", "networks")), network
+            )
+
+
+def _check_projects_database(found: Findings, config: object, url: str, *, sandbox: bool) -> None:
+    services = mapping(at(config, "services"))
+    projects = at(services, "projects")
+    if projects is None:
+        return  # The service-set check already reports an omitted Projects service.
+    networks = {"default", "project_storage"}
+    expected_peers: set[str] = set()
+    gates = {"workshop-schema": "service_completed_successfully"}
+    if sandbox:
+        networks.add(PROJECTS_NETWORK)
+        expected_peers.update(("projects", PROJECTS_POSTGRES))
+        gates[PROJECTS_POSTGRES] = "service_healthy"
+    peers = {name for name, service in services.items() if PROJECTS_NETWORK in keys(at(service, "networks"))}
+    found.expect(
+        Rule.APP_DATABASE_NETWORK,
+        set(keys(at(projects, "networks"))) == networks and peers == expected_peers,
+        "projects",
+    )
+    found.expect(Rule.APP_DATABASE_URL, at(projects, "environment", "DATABASE_URL") == url, "projects")
+    found.expect(Rule.PROJECTS_STARTUP, _waits_for(projects, gates, except_for="project-storage-init"))
 
 
 def _sandbox_workshop(config: object, services: set[str]) -> Findings:
     found = Findings()
     found.expect(Rule.SERVICES, keys(at(config, "services")) == sorted(services))
     workflow = PRODUCTION_POSTGRES in services
-    _check_sandbox_databases(found, config, workflow)
+    projects = PROJECTS_POSTGRES in services
+    _check_sandbox_databases(found, config, projects=projects, workflow=workflow)
     expected = {**SANDBOX_DATABASES, **_workflow_settings(SANDBOX_PRODUCTION_URL, SANDBOX_HOST_HISTORY, workflow)}
     _check_compose_workshop(found, config, expected, "", sandbox=True)
     if not workflow:
         found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", "production_data") is None, "production_data")
         found.expect(Rule.APP_DATABASE_NETWORK, "production_database" not in keys(at(config, "networks")), "production")
+    if projects:
+        _check_projects_database(found, config, "postgres://projects@projects-postgres/projects", sandbox=True)
     return found
 
 
@@ -327,7 +372,6 @@ def check_default(config: object, public_url: str) -> list[Problem]:
     found.expect(Rule.PROXY_NETWORK, keys(at(services, "proxy", "networks")) == ["default"])
     for app in ("prism3d", "projects"):
         found.expect(Rule.APP_PUBLIC_URL, at(services, app, "environment", "PRISM3D_PUBLIC_URL") == public_url, app)
-    found.expect(Rule.APP_DATABASE_NETWORK, "database" in keys(at(services, "projects", "networks")), "projects")
     found.expect(Rule.NO_TELEMETRY, "telemetry" not in services)
     return found.problems
 
@@ -364,27 +408,32 @@ def _check_no_projects_compose(found: Findings, config: object, *, sandbox: bool
 
 
 def check_external_database(
-    config: object, database_url: str, filament_database_url: str, session_key: str, *, projects: bool = True
+    config: object,
+    database_url: str,
+    filament_database_url: str,
+    session_key: str,
+    *,
+    projects_url: str | None,
+    workflow: bool,
 ) -> list[Problem]:
     found = Findings()
     services = mapping(at(config, "services"))
-    for name, (_, volume, _) in SANDBOX_POSTGRES.items():
+    for name, (_, volume, _) in {**SANDBOX_POSTGRES, PROJECTS_POSTGRES: PROJECTS_STORE}.items():
         found.expect(Rule.POSTGRES_REMOVED, name not in services, name)
         found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", volume) is None, volume)
-    found.expect(Rule.SERVICES, sorted(services) == sorted(CORE_SERVICES | (PROJECTS_SERVICES if projects else set())))
+    found.expect(
+        Rule.SERVICES, sorted(services) == sorted(CORE_SERVICES | (PROJECTS_SERVICES if projects_url else set()))
+    )
     found.expect(
         Rule.APP_DATABASE_NETWORK,
         keys(at(services, "prism3d", "networks")) == ["default"]
-        and not {"filament_database", "production_database"}.intersection(keys(at(config, "networks"))),
+        and not {"filament_database", PROJECTS_NETWORK, "production_database"}.intersection(
+            keys(at(config, "networks"))
+        ),
         "prism3d",
     )
-    if projects:
-        found.expect(
-            Rule.APP_DATABASE_URL, at(services, "projects", "environment", "DATABASE_URL") == database_url, "projects"
-        )
-        found.expect(
-            Rule.APP_WAITS_FOR_POSTGRES, at(services, "projects", "depends_on", "postgres") is None, "projects"
-        )
+    if projects_url is not None:
+        _check_projects_database(found, config, projects_url, sandbox=False)
     else:
         _check_no_projects_compose(found, config, sandbox=False)
     _check_compose_workshop(
@@ -393,7 +442,7 @@ def check_external_database(
         {
             "DATABASE_URL": database_url,
             FILAMENT_DATABASE: filament_database_url,
-            **_workflow_settings(PRODUCTION_DATABASE_URL, EXTERNAL_HOST_HISTORY, projects),
+            **_workflow_settings(PRODUCTION_DATABASE_URL, EXTERNAL_HOST_HISTORY, workflow),
         },
         session_key,
         sandbox=False,
@@ -622,7 +671,8 @@ def _check_apps(
     )
     found.expect(
         Rule.APP_DATABASE_SECRET,
-        at(env.get("projects"), "DATABASE_URL", "valueFrom", "secretKeyRef") == {"name": "auth", "key": "DATABASE_URL"},
+        at(env.get("projects"), "DATABASE_URL", "valueFrom", "secretKeyRef")
+        == {"name": "auth", "key": PROJECTS_DATABASE},
         "projects",
     )
     for app in ("prism3d", "projects"):
@@ -812,14 +862,33 @@ def _check_compose_packages() -> str:
     env[FILAMENT_DATABASE] = FILAMENT_DATABASE_URL
     env[PRODUCTION_DATABASE] = PRODUCTION_DATABASE_URL
     env[HOST_HISTORY] = EXTERNAL_HOST_HISTORY
+    env[PROJECTS_DATABASE] = PROJECTS_DATABASE_URL
     session_key = base64.b64encode(secrets.token_bytes(32)).decode()
     env[SESSION_KEY] = session_key
     require(
         "workshop Compose with an external database",
         check_external_database(
-            compose("deploy/compose/external-db.yaml"), DATABASE_URL, FILAMENT_DATABASE_URL, session_key
+            compose("deploy/compose/external-db.yaml"),
+            DATABASE_URL,
+            FILAMENT_DATABASE_URL,
+            session_key,
+            projects_url=PROJECTS_DATABASE_URL,
+            workflow=True,
         ),
     )
+    del env[PRODUCTION_DATABASE], env[HOST_HISTORY]
+    require(
+        "workshop Compose with external databases and no workflow",
+        check_external_database(
+            compose("deploy/compose/external-db.yaml", "deploy/compose/no-workflow.yaml"),
+            DATABASE_URL,
+            FILAMENT_DATABASE_URL,
+            session_key,
+            projects_url=PROJECTS_DATABASE_URL,
+            workflow=False,
+        ),
+    )
+    del env[PROJECTS_DATABASE]
     require(
         "workshop Compose with an external database and no Projects",
         check_external_database(
@@ -827,7 +896,8 @@ def _check_compose_packages() -> str:
             DATABASE_URL,
             FILAMENT_DATABASE_URL,
             session_key,
-            projects=False,
+            projects_url=None,
+            workflow=False,
         ),
     )
     return telemetry
@@ -867,7 +937,7 @@ def _check_chart_packages(telemetry: str) -> None:
             Rule.ACCEPTED_INVALID,
         ),
     )
-    for product in ("prism3d", "filament", "production"):
+    for product in ("prism3d", "filament", "projects", "production"):
         values = f"database={product},existingSecret=db"
         run(["helm", "lint", "--strict", CHARTS / "postgres", "--set", values], cwd=ROOT)
         require(f"{product} database chart", check_database_chart(helm_template("local", CHARTS / "postgres", values)))

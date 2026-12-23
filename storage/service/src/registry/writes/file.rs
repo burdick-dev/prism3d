@@ -2,6 +2,7 @@ use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 
+use digest_io::IoWrapper;
 use prism3d_contracts::storage::objects_v1::{ByteStream, ObjectId, StorageError};
 use rustix::fs::{self, AtFlags, Mode, OFlags, StatVfsMountFlags};
 use rustix::io::Errno;
@@ -118,7 +119,7 @@ pub(super) async fn verify(
         let leaf = name(object);
         let file = regular_file(&root, leaf.as_ref()).map_err(uncertain)?;
         let before = file.metadata().map_err(uncertain)?;
-        let mut sha256 = Sha256::new();
+        let mut sha256 = IoWrapper(Sha256::new());
         let count =
             io::copy(&mut (&file).take(size.saturating_add(1)), &mut sha256).map_err(io_error)?;
         if count != size {
@@ -129,7 +130,7 @@ pub(super) async fn verify(
             return Err(StorageError::Uncertain);
         }
         Ok(Evidence {
-            sha256: sha256.finalize().into(),
+            sha256: sha256.0.finalize().into(),
             stamp: after,
         })
     })

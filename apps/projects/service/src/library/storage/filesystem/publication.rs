@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::MetadataExt;
 
+use digest_io::IoWrapper;
 use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
@@ -179,7 +180,7 @@ fn matches_working_copy(existing: File, size: u64, sha256: [u8; 32]) -> io::Resu
     if existing.metadata()?.len() != size {
         return Ok(false);
     }
-    let mut hash = Sha256::new();
+    let mut hash = IoWrapper(Sha256::new());
     let count = io::copy(&mut Reader(existing).take(size + 1), &mut hash)?;
-    Ok(count == size && hash.finalize()[..] == sha256)
+    Ok(count == size && hash.0.finalize()[..] == sha256)
 }

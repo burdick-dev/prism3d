@@ -8,9 +8,10 @@ description = "Prism3D managed storage."
 
 [features]
 default = ["registry"]
-registry = ["dep:prism3d-contracts", "dep:sea-query", "dep:sea-query-sqlx", "dep:sha2", "dep:sqlx", "dep:tokio", "dep:tracing", "uuid/v4"]
+registry = ["dep:digest-io", "dep:prism3d-contracts", "dep:sea-query", "dep:sea-query-sqlx", "dep:sha2", "dep:sqlx", "dep:tokio", "dep:tracing", "uuid/v4"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+digest-io = { version = "0.1", optional = true }
 prism3d-contracts = { path = "../../crates/contracts", optional = true }
 rustix = { version = "1", features = ["fs"] }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite", "with-uuid"], optional = true }

@@ -27,7 +27,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use prism3d_contracts::storage::objects_v1::{LocationId, OwnerAccess};
+use prism3d_contracts::storage::objects_v1::{LocationId, OwnerAccess, StorageError};
 use sqlx::{PgPool, SqlitePool, migrate::MigrateError};
 use uuid::Uuid;
 
@@ -91,6 +91,18 @@ impl From<OpenRootError> for RegistryError {
         match error {
             OpenRootError::Unavailable(cause) => Self::Unavailable(cause),
             OpenRootError::WrongRoot(cause) => Self::WrongRoot(cause),
+        }
+    }
+}
+
+fn destination_error(error: RegistryError) -> StorageError {
+    tracing::warn!(%error, "cannot open storage destination");
+    match error {
+        RegistryError::Missing => StorageError::Missing,
+        RegistryError::WrongRoot(_) => StorageError::WrongRoot,
+        RegistryError::Unavailable(_) | RegistryError::Worker(_) => StorageError::Unavailable,
+        RegistryError::InvalidName | RegistryError::Conflict | RegistryError::Database(_) => {
+            StorageError::Uncertain
         }
     }
 }

@@ -5,11 +5,11 @@ use prism3d_contracts::storage::objects_v1::{
     ByteStream, LocationId, ObjectRef, OwnerGrant, OwnerId, StorageError,
 };
 
-use crate::registry::LocalRegistry;
 use crate::registry::buckets::{RemoteBucket, ScratchCharge};
 use crate::registry::store::Budget;
+use crate::registry::{LocalRegistry, destination_error};
 
-use super::{LocalObjects, file, local_error, remote};
+use super::{LocalObjects, file, remote};
 
 pub(super) enum Destination {
     Local(File),
@@ -53,7 +53,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             .store
             .binding(location)
             .await
-            .map_err(local_error)?;
+            .map_err(destination_error)?;
         if binding.bucket_binding.is_some() {
             let deployment = self.registry.s3.as_ref().ok_or(StorageError::Unavailable)?;
             return Ok(Destination::Bucket(deployment.open(&binding).await?, owner));
@@ -62,7 +62,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             .registry
             .open_local(&binding)
             .await
-            .map_err(local_error)?;
+            .map_err(destination_error)?;
         Ok(Destination::Local(root))
     }
 }

@@ -43,15 +43,6 @@ pub enum OpenWorkspaceError {
     Directory(#[source] io::Error),
 }
 
-impl From<OpenWorkspaceError> for io::Error {
-    fn from(error: OpenWorkspaceError) -> Self {
-        match error {
-            OpenWorkspaceError::Root(cause) => cause.into(),
-            OpenWorkspaceError::Directory(cause) => cause,
-        }
-    }
-}
-
 impl LocalWorkspace {
     pub(super) fn new(path: PathBuf, marker: &'static str, expected: RootMarkerId) -> Self {
         Self {

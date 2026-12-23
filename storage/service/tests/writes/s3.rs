@@ -12,7 +12,7 @@ use aws_sdk_s3::config::{
 };
 use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_contracts::storage::objects_v1::{
@@ -20,6 +20,7 @@ use prism3d_contracts::storage::objects_v1::{
 };
 use prism3d_storage::registry::{
     AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment, S3Transport,
+    Workspace,
 };
 use uuid::Uuid;
 
@@ -177,6 +178,58 @@ impl BucketFixture {
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_remote_workspace_requires_deployment_custody_before_scanning() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = Arc::new(
+            fixture
+                .connect()
+                .await
+                .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name)),
+        );
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let location = registry
+            .admin(&host)
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Native", s3.credentials())
+            .await
+            .unwrap();
+
+        let unconfigured = Arc::new(fixture.connect().await);
+        assert_eq!(
+            unconfigured
+                .projects_workspace()
+                .at(location.id)
+                .await
+                .err(),
+            Some(StorageError::Unavailable)
+        );
+        let workspaces = registry.projects_workspace();
+        s3.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            workspaces.at(location.id).await.err(),
+            Some(StorageError::Uncertain)
+        );
+
+        s3.custody.0.store(false, Ordering::Release);
+        let Workspace::Remote(workspace) = workspaces.at(location.id).await.unwrap() else {
+            panic!("the saved location is a bucket");
+        };
+        let directory = "Projects/Part [abcd1234abcd]";
+        let key = format!("{directory}/part.step");
+        s3.mutate(&key, b"native").await;
+        let listing = workspace.list(directory).await.unwrap();
+        let [entry] = listing.as_slice() else {
+            panic!("the workspace contains one native file");
+        };
+        assert_eq!(entry.key(), key);
+        assert_eq!(entry.size(), 6);
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use prism3d_contracts::storage::objects_v1::{LocationId, StorageError};
 
-use super::{LocalRegistry, RegistryError, root};
+use super::{LocalRegistry, destination_error, root};
 use crate::RootMarkerId;
 
 pub use local::{
@@ -55,28 +55,16 @@ impl ProjectsWorkspace {
             .store
             .binding(location)
             .await
-            .map_err(binding_error)?;
+            .map_err(destination_error)?;
         if binding.bucket_binding.is_some() {
             let deployment = self.0.s3.as_ref().ok_or(StorageError::Unavailable)?;
             let remote = deployment.open(&binding).await?;
             return Ok(Workspace::Remote(RemoteWorkspace::new(remote)));
         }
         Ok(Workspace::Local(LocalWorkspace::new(
-            self.0.path(&binding.root_key).map_err(binding_error)?,
+            self.0.path(&binding.root_key).map_err(destination_error)?,
             root::MARKER,
             RootMarkerId(binding.marker),
         )))
-    }
-}
-
-fn binding_error(error: RegistryError) -> StorageError {
-    tracing::warn!(%error, "cannot resolve Projects workspace binding");
-    match error {
-        RegistryError::Missing => StorageError::Missing,
-        RegistryError::WrongRoot(_) => StorageError::WrongRoot,
-        RegistryError::Unavailable(_) | RegistryError::Worker(_) => StorageError::Unavailable,
-        RegistryError::InvalidName | RegistryError::Conflict | RegistryError::Database(_) => {
-            StorageError::Uncertain
-        }
     }
 }

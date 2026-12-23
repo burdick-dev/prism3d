@@ -17,8 +17,8 @@ use prism3d_contracts::storage::objects_v1::{
     ByteStream, OwnerAccess, OwnerGrant, OwnerId, StorageError, WriteId, WriteRequest, WriteStatus,
 };
 
+use super::LocalRegistry;
 use super::store::{Disposition, State, Write};
-use super::{LocalRegistry, RegistryError};
 
 /// Storage-internal lifecycle bound to one registered owner's verifier.
 ///
@@ -219,18 +219,6 @@ fn saved_stamp(write: &Write) -> Result<file::Stamp, StorageError> {
         .ok_or(StorageError::Uncertain)?
         .try_into()
         .map_err(uncertain)
-}
-
-fn local_error(error: RegistryError) -> StorageError {
-    tracing::warn!(%error, "cannot open storage destination");
-    match error {
-        RegistryError::Missing => StorageError::Missing,
-        RegistryError::WrongRoot(_) => StorageError::WrongRoot,
-        RegistryError::Unavailable(_) | RegistryError::Worker(_) => StorageError::Unavailable,
-        RegistryError::InvalidName | RegistryError::Conflict | RegistryError::Database(_) => {
-            StorageError::Uncertain
-        }
-    }
 }
 
 fn retry(write: &Write, request: WriteRequest) -> Result<WriteStatus, StorageError> {

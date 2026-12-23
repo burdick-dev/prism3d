@@ -54,6 +54,7 @@ describe("the shell's navigation", () => {
       "/filament",
       "/library",
       "/workspace",
+      "/production",
     ]);
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Expand sidebar" }));

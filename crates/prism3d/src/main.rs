@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use printer_service::{Equipment, Runtime};
 use prism3d::AppState;
-use prism3d_host::{BundleConfig, LocalIdentity, StartupError};
+use prism3d_host::{BundleConfig, LocalIdentity, StartupError, WorkshopProfile};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -75,6 +75,7 @@ async fn run() -> Result<(), RunError> {
     let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
     let (pool, inventory) = prepare_databases(&config.database_url, filament_url).await?;
     let production = prepare_production(&pool).await?;
+    let workshop = WorkshopProfile::configured(production.is_some());
     let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
@@ -94,12 +95,12 @@ async fn run() -> Result<(), RunError> {
     let web_root = prism3d::web_root();
     let host = config
         .identity
-        .into_host(pool.clone(), &web_root)
+        .into_host(pool.clone(), &web_root, workshop.document())
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
     let printer = initialize_printers(&pool, &identity).await?;
     let (filament_routes, home_assistant) =
-        filament_mount::configure(inventory, &host, &identity, &printer).await?;
+        filament_mount::configure(inventory, &host, &identity, &printer, workshop).await?;
     let settings_key = settings_key.map(Arc::new);
     let settings = prism3d_host::settings_routes(
         &host,
@@ -126,8 +127,8 @@ async fn run() -> Result<(), RunError> {
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
     let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
-    let router =
-        prism3d::router(host, &web_root, settings, state, production).merge(filament_routes);
+    let router = prism3d::router(host, &web_root, settings, state, workshop, production)
+        .merge(filament_routes);
     server::serve(listener, proxy, router)
         .await
         .map_err(RunError::Other)

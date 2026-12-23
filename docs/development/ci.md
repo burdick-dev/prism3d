@@ -267,6 +267,7 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | Affected surface | Command from the repository root |
 | --- | --- |
 | Bundled workshop browser behavior | `sh e2e/run.sh` |
+| Production route in a reduced Workshop | `python3 -m tools.e2e.sandbox without-projects` and `python3 -m tools.e2e.sandbox without-workflow` |
 | Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
 | Home Assistant App ingress | `sh e2e/run-ingress.sh` |
 | Package install, upgrade or restore | `python3 -m tools.packaging.recovery` |
@@ -293,6 +294,10 @@ bun run --cwd apps/projects/web build
 bun run --cwd apps/settings/web build
 (cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts)
 (cd e2e && bunx playwright test -c contracts.config.ts --project='*-settings-stand-in')
+
+bun run --cwd apps/production/web build
+PRISM3D_BARE_APP=production bun run --filter @prism3d/host build
+(cd e2e && PRISM3D_BROWSER_APP=production bunx playwright test -c apps.config.ts)
 ```
 
 The conformance runs above use the same browser assertions for owner builds and stand-ins. To also use actual

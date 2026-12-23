@@ -56,6 +56,19 @@ SUITES = {
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
     ),
+    "without-projects": Suite(
+        files=(*BUNDLED.files, "deploy/compose/no-projects.yaml"),
+        ports=BUNDLED.ports,
+        environment=BUNDLED.environment,
+        config="reduced-release.config.ts",
+    ),
+    "without-workflow": Suite(
+        # Apply the deployment reset before adding the browser's Projects fixture settings.
+        files=("compose.yaml", "deploy/compose/no-workflow.yaml", "e2e/compose.yaml"),
+        ports=BUNDLED.ports,
+        environment={**BUNDLED.environment, "PRISM3D_E2E_PROJECTS_INSTALLED": "true"},
+        config="reduced-release.config.ts",
+    ),
     "printers": Suite(
         files=(
             *BUNDLED.files,

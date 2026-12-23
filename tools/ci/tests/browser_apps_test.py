@@ -16,6 +16,8 @@ class BrowserApps(unittest.TestCase):
             ("filament", "e2e/bare-host.filament.config.ts"),
             ("printers", "apps/printers/service/src/startup_tests.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
+            ("production", "apps/production/web/src/elements/page/page.ts"),
+            ("production", "e2e/bare-host.production.config.ts"),
             ("projects", "apps/projects/service/src/discover/provider.rs"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
@@ -60,8 +62,12 @@ class BrowserApps(unittest.TestCase):
             ".github/workflows/repo.yml",
         ):
             with self.subTest(path=path):
-                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "projects", "settings"])
-        self.assertEqual(browser_apps([], self.consumers), ["filament", "printers", "projects", "settings"])
+                self.assertEqual(
+                    browser_apps([path], self.consumers), ["filament", "printers", "production", "projects", "settings"]
+                )
+        self.assertEqual(
+            browser_apps([], self.consumers), ["filament", "printers", "production", "projects", "settings"]
+        )
 
     def test_independent_paths_are_combined_without_duplicates(self) -> None:
         self.assertEqual(

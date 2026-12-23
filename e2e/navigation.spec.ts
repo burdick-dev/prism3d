@@ -129,7 +129,7 @@ test("a short window can reach every rail link, and the rail survives reload and
   const logoTop = (await bounds(logo)).y;
   expect(210 - toggleTop).toBeLessThan(72);
   await nav.getByRole("link", { name: "Printers" }).focus();
-  for (const name of ["Filament", "Library", "Workspace"]) {
+  for (const name of ["Filament", "Library", "Workspace", "Production"]) {
     await page.keyboard.press("Tab");
     const link = nav.getByRole("link", { name });
     await expect(link).toBeFocused();
@@ -154,7 +154,7 @@ test("a short window can reach every rail link, and the rail survives reload and
   expect((await bounds(expand)).y).toBe(toggleTop);
   expect((await bounds(logo)).y).toBe(logoTop);
   await page.keyboard.press("Shift+Tab");
-  await expect(nav.getByRole("link", { name: "Workspace" })).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Production" })).toBeFocused();
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await nav.getByRole("link", { name: "Library" }).click();
   await expect(nav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
@@ -173,7 +173,7 @@ test("desktop Settings sits below About and reappears selected after expanding t
   const settings = sidebar.getByRole("link", { name: "Settings" });
   const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
   const expand = sidebar.getByRole("button", { name: "Expand sidebar" });
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace"]);
+  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/production"]);
   await expect(sidebar.getByText("Documentation Soon")).toBeVisible();
   await expect(sidebar.getByRole("link", { name: /documentation/i })).toHaveCount(0);
   expect((await bounds(about)).y).toBeLessThan((await bounds(settings)).y);
@@ -248,9 +248,11 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(nav).toBeHidden();
   await menu.press("Enter");
   await expect(close).toBeFocused();
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/settings"]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual(["/", "/filament", "/library", "/workspace", "/production", "/settings"]);
   // The open menu spells each destination out, not only its icon.
-  for (const name of ["Printers", "Filament", "Library", "Workspace", "Settings"]) {
+  for (const name of ["Printers", "Filament", "Library", "Workspace", "Production", "Settings"]) {
     await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
   }
   await expect(nav.getByRole("link", { name: "Printers" })).toHaveAttribute("aria-current", "page");

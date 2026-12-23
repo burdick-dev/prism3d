@@ -6,6 +6,7 @@ import { PrintersPage } from "../lit-slice/printers-route";
 import { render, screen } from "./as-admin";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./lit-document";
+import { releaseFixture } from "./release-fixture";
 
 describe("the app", () => {
   test("shows the workshop at / with Printers marked as the current page", async () => {
@@ -37,6 +38,32 @@ describe("the app", () => {
       expect(failure.getAttribute("data-error")).toBe("publication_unavailable");
       expect(screen.queryByRole("status")).toBeNull();
       expect(api.sent("GET", "/api/printers")).toEqual([]);
+    });
+  });
+
+  test("Production places the owner's shell without reading production or printers", async () => {
+    window.history.replaceState(null, "", "/production");
+    const api = fakeApi();
+    await inComposition(releaseFixture(["printers", "projects", "production"]), async () => {
+      const mounted = render(<App />);
+      const heading = await screen.findByRole("heading", { name: "Production" });
+      expect(heading.closest("production-page")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Production" }).getAttribute("aria-current")).toBe("page");
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(api.sent("GET", "/api/production/queue")).toEqual([]);
+      expect(api.sent("GET", "/api/printers")).toEqual([]);
+      mounted.unmount();
+      expect(document.querySelector("production-page")).toBeNull();
+    });
+  });
+
+  test("a missing Production publication reports failure instead of mounting the fleet", async () => {
+    window.history.replaceState(null, "", "/production");
+    await inComposition(releaseFixture(["printers", "projects"]), async () => {
+      render(<App />);
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(document.querySelector("printers-workshop")).toBeNull();
     });
   });
 

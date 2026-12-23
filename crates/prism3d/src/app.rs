@@ -5,7 +5,7 @@ use std::{path::Path, sync::Arc};
 
 use axum::Router;
 use printer_service::{Runtime, permissions::Action};
-use prism3d_host::LocalIdentity;
+use prism3d_host::{LocalIdentity, WorkshopProfile};
 use prism3d_identity::Host;
 use sqlx::PgPool;
 
@@ -49,6 +49,7 @@ pub fn router(
     web_root: &Path,
     settings: Router,
     state: AppState,
+    workshop: WorkshopProfile,
     production: Router,
 ) -> Router {
     let apps = crate::prusa::routes(&state)
@@ -59,7 +60,7 @@ pub fn router(
     prism3d_host::bundle_routes(
         host,
         web_root,
-        Some(state.printer.workshop_fallback()),
+        Some((workshop, state.printer.workshop_fallback())),
         apps,
     )
 }

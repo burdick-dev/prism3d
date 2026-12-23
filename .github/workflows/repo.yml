@@ -92,8 +92,8 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           python3 -B -m unittest tools.ci.tests.openapi_compatibility_test
           python3 -m tools.ci.openapi_compatibility --base HEAD^1
-      - name: Test the catalog build script and the benchmark summary
-        run: bun test scripts e2e/benchmarks
+      - name: Test browser tooling and the catalog build script
+        run: bun test scripts e2e/benchmarks e2e/apps/__tests__
       - name: Type-check the behavioral tests
         working-directory: e2e
         run: |
@@ -105,6 +105,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       web: ${{ steps.filter.outputs.web }}
+      browser-apps: ${{ steps.filter.outputs.browser-apps }}
       coverage-toolchain: ${{ steps.coverage-toolchain.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -318,6 +319,42 @@ jobs:
           rust-report: ${{ needs.changes.outputs.rust == 'true' && format('{0}/coverage/rust/lcov.info', runner.temp) || '' }}
           web-report: ${{ needs.changes.outputs.web == 'true' && format('{0}/coverage/web/lcov.info', runner.temp) || '' }}
 
+  app-browser:
+    needs: changes
+    if: needs.changes.outputs.browser-apps != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.browser-apps) }}
+    env:
+      PRISM3D_BROWSER_APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Install frozen browser and web dependencies
+        run: |
+          bun install --frozen-lockfile
+          bun install --cwd e2e --frozen-lockfile
+          (cd e2e && bunx playwright install --with-deps chromium)
+      - name: Build the selected publication
+        run: bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build
+      - name: Run the selected standalone browser suite
+        working-directory: e2e
+        run: bunx playwright test -c apps.config.ts --workers=2
+      - name: Run the same conformance tests against the owner and stand-in
+        if: matrix.app != 'settings'
+        working-directory: e2e
+        run: bunx playwright test -c contracts.config.ts --workers=2 --project="$PRISM3D_BROWSER_APP-*"
+      - name: Run Settings against contributed stand-ins
+        if: matrix.app == 'settings'
+        working-directory: e2e
+        run: bunx playwright test -c contracts.config.ts --workers=2 --project='*-settings-stand-in'
+
   # #573: E2E runs locally during the refactor. Restore change-based selection with the gate and cache warm-up.
   e2e:
     needs: changes
@@ -415,7 +452,7 @@ jobs:
   # This is the one GitHub Actions check Protect main should require from this workflow.
   repository:
     name: Repository
-    needs: [changes, scripts, lint, rust-lint, rust-shard, rust-build, rust, web-build, web, e2e, coverage]
+    needs: [changes, scripts, lint, rust-lint, rust-shard, rust-build, rust, web-build, web, app-browser, e2e, coverage]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

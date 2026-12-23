@@ -1,0 +1,8 @@
+{
+  "id": "projects",
+  "routes": [],
+  "sidebar": [],
+  "settingsSections": ["projects-settings", "projects-connected-account"],
+  "elements": [{ "tag": "projects-settings" }, { "tag": "projects-connected-account" }],
+  "uses": []
+}

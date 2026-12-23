@@ -1,5 +1,6 @@
 import socket
 import unittest
+from unittest.mock import patch
 
 from tools.e2e.sandbox import SUITES, main, project_name, published, setup_code, take_turn, unused_ports
 from tools.process import ToolError
@@ -30,6 +31,18 @@ class Ports(unittest.TestCase):
 
     def test_a_suite_without_ports_still_gets_its_settings(self) -> None:
         self.assertEqual(published(SUITES["ingress"], [])["FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE"], "false")
+
+    def test_printers_owner_uses_both_disposable_ports_and_only_the_test_camera(self) -> None:
+        chosen = published(SUITES["printers"], [41000, 41001])
+        self.assertEqual(
+            chosen,
+            {
+                "PRISM3D_E2E_PORT": "41000",
+                "PRISM3D_E2E_MOCKS_PORT": "41001",
+                "PRISM3D_PUBLIC_URL": "http://localhost:41000",
+                "PRISM3D_E2E_USB_PATTERN": "true",
+            },
+        )
 
 
 class SetupCode(unittest.TestCase):
@@ -70,3 +83,8 @@ class Arguments(unittest.TestCase):
         for argv in ([], ["workshop"]):
             with self.subTest(argv=argv):
                 self.assertEqual(main(argv), 2)
+
+    def test_printers_without_a_built_document_fails_before_starting_tools(self) -> None:
+        with patch.dict("os.environ", {"PRISM3D_E2E_PRINTERS_DIST": ""}), patch("tools.e2e.sandbox.run") as run:
+            self.assertEqual(main(["printers"]), 1)
+        run.assert_not_called()

@@ -505,7 +505,7 @@ async fn without_a_settings_key_no_key_is_saved() {
     assert_eq!(read["keeps_keys"], false);
     let (status, refused) = workshop.add(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert!(refused["error"].as_str().unwrap().contains("settings key"));
+    assert_eq!(refused["code"], "no_settings_key");
     let local = workshop.local("v1", None);
     assert_eq!(workshop.add(&ada, local).await.0, StatusCode::CREATED);
 }
@@ -554,11 +554,12 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
     assert_eq!(read["keeps_keys"], false);
     let (status, refused) = second.add(&ada, anthropic(Some(KEY))).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert!(refused["error"].as_str().unwrap().contains("settings key"));
-    let (status, _) = second
+    assert_eq!(refused["code"], "no_settings_key");
+    let (status, refused) = second
         .change(&ada, &shared["id"], anthropic(Some(KEY)))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["code"], "no_settings_key");
     assert_eq!(first.sealed_keys().await, kept);
     // A save that seals nothing needs no settings key.
     let local = second.local("v1", None);

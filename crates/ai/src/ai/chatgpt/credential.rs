@@ -10,7 +10,7 @@ use sqlx::types::chrono::Utc;
 use super::store;
 use super::tokens;
 use super::tokens::Tokens;
-use crate::ai::http::NO_SETTINGS_KEY;
+use crate::ai::http::NO_SETTINGS_KEY_ERROR;
 use crate::ai::reach::Failure;
 use crate::ai::store::Saved;
 use crate::ai::vault::Bound;
@@ -66,8 +66,6 @@ impl Credential {
         serde_json::from_str(&json).map_err(error::internal("read a sign-in"))
     }
 }
-
-const NO_SETTINGS_KEY_ERROR: ApiError = ApiError::Conflict(NO_SETTINGS_KEY);
 
 /// An access token for the connected ChatGPT provider, refreshed first if it is about to expire.
 pub async fn access_token(state: &AppState, caller: &SignedIn, saved: &Saved) -> ApiResult<String> {

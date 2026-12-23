@@ -231,10 +231,11 @@ async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
 
     let keyless = Workshop::new(&db.pool, None).await;
     let ada = keyless.person().await;
-    let (status, _) = keyless
+    let (status, refusal) = keyless
         .send(&ada, Method::POST, "/chatgpt/sign-in", Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refusal["code"], "no_settings_key");
     let wrong = Some(json!({ "replacing": { "id": "x" } }));
     let (status, _) = keyless
         .send(&ada, Method::POST, "/chatgpt/sign-in", wrong)

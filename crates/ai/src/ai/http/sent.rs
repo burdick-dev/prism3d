@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use super::NO_SETTINGS_KEY;
+use super::NO_SETTINGS_KEY_ERROR;
 use super::refused;
 use super::sent_key;
 use crate::ai::check;
@@ -122,10 +122,7 @@ pub(super) fn sealed(
 
 pub(super) fn seal(state: &AppState, bound: Bound, new: &str) -> ApiResult<Vec<u8>> {
     let key = provider::key(new).map_err(refused)?;
-    let vault = state
-        .settings_key
-        .as_ref()
-        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))?;
+    let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY_ERROR)?;
     vault.seal(bound, &key).ok_or_else(|| {
         tracing::error!("sealing an AI provider key failed");
         ApiError::Internal

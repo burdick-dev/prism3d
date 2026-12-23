@@ -9,15 +9,6 @@ use axum::routing::{MethodRouter, get};
 use prism3d_identity::{Host, error::ApiError, sign_in};
 use sign_in::see_other;
 
-pub(super) fn settings_document<S>(host: Host) -> Router<S>
-where
-    S: Clone + Send + Sync + 'static,
-{
-    Router::new()
-        .route("/settings", get(settings))
-        .with_state(host)
-}
-
 pub(crate) fn routes<S>(host: Host, workshop_fallback: MethodRouter<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -27,7 +18,6 @@ where
         .route("/plate-check/{id}", get(plate_check))
         .route("/overlay", get(overlay))
         .with_state(host.clone())
-        .merge(settings_document(host.clone()))
         .route(
             "/",
             workshop_fallback.route_layer(middleware::from_fn_with_state(host, home)),
@@ -88,7 +78,7 @@ async fn home(State(state): State<Host>, request: Request, next: Next) -> Respon
     next.run(request).await
 }
 
-async fn settings(
+pub(super) async fn settings(
     State(state): State<Host>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,

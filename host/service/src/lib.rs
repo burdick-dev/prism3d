@@ -20,8 +20,13 @@ mod release;
 pub use config::{BundleConfig, StartupError, web_root};
 
 /// Serve the current release's Settings document only to a verified profile.
-pub fn settings_document(host: Host) -> Router {
-    pages::settings_document(host)
+pub fn settings_document<S>(host: Host) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route("/settings", get(pages::settings))
+        .with_state(host)
 }
 
 /// Mount the bundle's shared AI and Home Assistant settings routes.
@@ -49,6 +54,7 @@ where
     S: Clone + Send + Sync + 'static,
 {
     pages::routes(host.clone(), workshop_fallback)
+        .merge(settings_document(host.clone()))
         .merge(app_routes)
         .merge(release::WorkshopProfile::configured().pages(web_root))
         // The same URL can return different data after a grant or session change.

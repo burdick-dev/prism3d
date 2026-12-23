@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { workshopClient } from "../../workshop/data/query";
-import { useOneAtATime } from "../../workshop/data/use-one-at-a-time";
+import { useOneAtATime } from "../../use-one-at-a-time";
+import { workshopClient } from "../legacy-printers/query";
 import {
   type Connection,
   type ConnectionInput,

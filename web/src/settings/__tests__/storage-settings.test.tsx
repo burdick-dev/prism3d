@@ -3,10 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "../../__tests__/as-admin";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
-import { settings as discover, settingsPath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
+import { settings as discover, storageSettingsPath as path, settingsPath } from "./projects-fixtures";
 
-const path = "/api/projects/storage/settings";
 const bundled = {
   id: "local",
   name: "Workshop Library",

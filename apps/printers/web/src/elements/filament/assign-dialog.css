@@ -1,0 +1,112 @@
+printers-filament .printers-filament-assign {
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100% - 4rem);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
+}
+
+printers-filament .printers-filament-assign::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+printers-filament .printers-filament-assign-body {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.5rem;
+}
+
+printers-filament .printers-filament-assign-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 620;
+}
+
+printers-filament .printers-filament-assign-reported,
+printers-filament .printers-filament-assign-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-assign-reported {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+printers-filament .printers-filament-assign-swatch {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+printers-filament .printers-filament-only {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-assign-list {
+  display: grid;
+  gap: 0.25rem;
+  max-height: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+}
+
+printers-filament .printers-filament-assign-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+printers-filament .printers-filament-assign-row:is(:hover, :has(input:checked)) {
+  background: var(--sunken);
+}
+
+printers-filament .printers-filament-candidate {
+  display: grid;
+  min-width: 0;
+}
+
+printers-filament .printers-filament-candidate-reading {
+  color: var(--muted);
+}
+
+printers-filament .printers-filament-assign-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+printers-filament .printers-filament-assign-button {
+  padding: 0.55rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+printers-filament .printers-filament-assign-button:is(.secondary, :disabled) {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+printers-filament .printers-filament-assign-button:disabled {
+  cursor: default;
+}

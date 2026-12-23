@@ -2,8 +2,9 @@ import { createServer, type ServerResponse } from "node:http";
 import { setTimeout } from "node:timers/promises";
 import { type CDPSession, expect, type Page } from "@playwright/test";
 import { required } from "../required";
-import { showSpool, verifyFleet } from "./workshop-browser";
+import { firstCard, showSpool, verifyFleet } from "./workshop-browser";
 import { FLEET_SIZE } from "./workshop-fixture";
+import { observeUpdates, verifyTick } from "./workshop-update-scope";
 
 const PERIOD_MS = 1000;
 const WARMUPS = 3;
@@ -70,30 +71,11 @@ function telemetryFrame(printers: readonly Record<string, unknown>[], progress: 
     .join("");
 }
 
-async function observeUpdates(page: Page) {
-  await page.evaluate((size) => {
-    let previous = "40";
-    const observer = new MutationObserver(() => {
-      const bars = Array.from(document.querySelectorAll('main [role="progressbar"][aria-valuenow]'));
-      const now = bars[0]?.getAttribute("aria-valuenow");
-      if (!now || now === previous || bars.length !== size) return;
-      if (bars.every((bar) => bar.getAttribute("aria-valuenow") === now)) {
-        previous = now;
-        performance.mark(`fleet-progress:${now}`);
-      }
-    });
-    observer.observe(document.querySelector("main") ?? document, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["aria-valuenow"],
-    });
-  }, FLEET_SIZE);
-}
-
 async function measureTicks(
   cdp: CDPSession,
   printers: readonly Record<string, unknown>[],
   send: (frames: string) => void,
+  scope: Awaited<ReturnType<typeof observeUpdates>>,
 ) {
   const samples = [];
   for (let round = 0; round < WARMUPS + ROUNDS; round++) {
@@ -106,11 +88,13 @@ async function measureTicks(
     await setTimeout(PERIOD_MS);
     const after = await readCounters(cdp);
     const windowMs = performance.now() - started;
+    const outcome = await scope.evaluate((audit, reading) => audit.read(reading, 51 + (reading % 2)), progress);
+    verifyTick(outcome, progress);
     if (round >= WARMUPS) {
       const durations = Object.fromEntries(
         COUNTERS.map((name, index) => [name, required(after[index], name) - required(before[index], name)]),
       );
-      samples.push({ progress, windowMs, bytes: Buffer.byteLength(frames), durations });
+      samples.push({ progress, windowMs, bytes: Buffer.byteLength(frames), durations, outcome });
     }
   }
   return samples;
@@ -128,21 +112,18 @@ export async function measureTelemetry(
     await page.goto("/");
     await verifyFleet(page);
     await showSpool(page);
+    const slot = firstCard(page).getByRole("button", { name: "Ext 1 PLA", exact: true });
+    await slot.focus();
+    await expect(slot).toBeFocused();
     await expect.poll(fixture.opened).toBe(true);
-    await observeUpdates(page);
+    const scope = await observeUpdates(page);
     await cdp.send("Performance.enable");
     let deliveries = 0;
     cdp.on("Network.eventSourceMessageReceived", (event) => {
       if (event.eventName === "printer") deliveries++;
     });
-    const samples = await measureTicks(cdp, printers, fixture.send);
-    const rendered = await page.evaluate(() =>
-      performance.getEntriesByType("mark").flatMap(({ name }) => {
-        const [prefix, progress] = name.split(":");
-        return prefix === "fleet-progress" ? [Number(progress)] : [];
-      }),
-    );
-    expect(rendered).toEqual(Array.from({ length: WARMUPS + ROUNDS }, (_, round) => START_PROGRESS + round));
+    const samples = await measureTicks(cdp, printers, fixture.send, scope);
+    await scope.evaluate((audit) => audit.close());
     expect(deliveries).toBe((WARMUPS + ROUNDS) * FLEET_SIZE);
     await expect(page.getByRole("region", { name: "Filament in External 1", exact: true })).toBeVisible();
     return { periodMs: PERIOD_MS, warmups: WARMUPS, samples };

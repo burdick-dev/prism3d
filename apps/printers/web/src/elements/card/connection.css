@@ -1,0 +1,87 @@
+printers-card .printers-card-u1-connection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+printers-card .printers-card-connection-anchor {
+  position: relative;
+}
+
+printers-card .printers-card-connection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.55rem;
+  color: var(--muted);
+  background: var(--sunken);
+  font: var(--type-secondary);
+}
+
+printers-card .printers-card-connection-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+printers-card .printers-card-connection-dialog {
+  position: absolute;
+  z-index: 5;
+  inset: 100% auto auto var(--connection-shift, 0);
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: var(--connection-room, 75vh);
+  margin: 0.45rem 0 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+printers-card .printers-card-connection-dialog[data-above] {
+  inset: auto auto 100% var(--connection-shift, 0);
+  margin: 0 0 0.45rem;
+}
+
+printers-card .printers-card-connection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+printers-card .printers-card-connection-body {
+  padding: 0.75rem;
+}
+
+printers-card .printers-card-connection-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.35rem 0.75rem;
+  margin: 0 0 0.65rem;
+}
+
+printers-card .printers-card-connection-term {
+  color: var(--muted);
+}
+printers-card .printers-card-connection-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 720px) {
+  printers-card .printers-card-connection-sheet {
+    position: fixed;
+    inset: auto 1rem 1rem;
+    width: auto;
+    max-height: min(75vh, var(--connection-room, 75vh));
+    margin: 0;
+  }
+}

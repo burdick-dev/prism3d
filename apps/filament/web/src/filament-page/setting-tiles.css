@@ -1,0 +1,45 @@
+filament-filament-detail .filament-filament-detail-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+filament-filament-detail .filament-filament-detail-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+filament-filament-detail .filament-filament-detail-tile-label {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+filament-filament-detail .filament-filament-detail-tile-value {
+  margin: 0;
+  font: var(--type-reading-small);
+}
+filament-filament-detail .filament-filament-detail-tile-source {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-filament-detail .filament-filament-detail-source-link {
+  color: var(--accent);
+}
+filament-filament-detail .filament-filament-detail-tile.from-type {
+  outline: 1px dashed var(--line);
+  outline-offset: -1px;
+}
+filament-filament-detail .filament-filament-detail-tile.unusual {
+  outline: 1.5px solid var(--status-paused);
+  outline-offset: -1.5px;
+}
+filament-filament-detail .filament-filament-detail-tile-warning {
+  margin: 0;
+  color: var(--status-paused);
+  font: var(--type-secondary);
+  font-weight: 600;
+}

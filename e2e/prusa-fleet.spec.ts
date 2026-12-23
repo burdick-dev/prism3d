@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 const base = "/api/printers/prusa-connect";
@@ -21,16 +22,14 @@ const telemetry = {
 };
 
 async function mixedFleet(page: Page) {
-  const shared = {
+  const shared = printerFixture({
     id: "atlas",
     name: "Atlas",
-    model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+    model: snapmakerU1,
     status: "connected",
     job_state: "standby",
-    toolheads: [],
-    light_on: null,
     bed_temp: 25,
-  };
+  });
   let removed = false;
   const printer = {
     ...target,

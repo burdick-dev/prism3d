@@ -48,6 +48,33 @@ pub struct Tailnet {
     pub devices: Vec<Device>,
 }
 
+/// Why Tailscale could not supply the tailnet. Never carries a credential or upstream body.
+#[derive(Debug, thiserror::Error)]
+pub enum ReadFailure {
+    #[error("Tailscale's API could not be reached.")]
+    Unreachable,
+    #[error("Tailscale's API answered something Prism3D could not read.")]
+    InvalidReply,
+    #[error(
+        "Tailscale refused the credential. It may have expired, been revoked, or not be \
+         allowed to read devices."
+    )]
+    CredentialRefused,
+    #[error("Tailscale's API answered {0}. Try again later.")]
+    UpstreamStatus(u16),
+}
+
+impl ReadFailure {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unreachable => "tailscale_unreachable",
+            Self::InvalidReply => "tailscale_invalid_reply",
+            Self::CredentialRefused => "tailscale_credential_refused",
+            Self::UpstreamStatus(_) => "tailscale_upstream_error",
+        }
+    }
+}
+
 /// A device as Tailscale's API lists it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,8 +120,8 @@ impl Api {
         }
     }
 
-    /// The tailnet's devices, or why they could not be read, in words Settings can show.
-    pub async fn tailnet(&self, credential: &Credential) -> Result<Tailnet, String> {
+    /// The tailnet's devices, or why they could not be read.
+    pub async fn tailnet(&self, credential: &Credential) -> Result<Tailnet, ReadFailure> {
         let token = match &credential.client_id {
             Some(client_id) => self.exchange(client_id, &credential.secret).await?,
             None => credential.secret.clone(),
@@ -111,7 +138,7 @@ impl Api {
     }
 
     /// An access token for an OAuth client.
-    async fn exchange(&self, client_id: &str, secret: &str) -> Result<String, String> {
+    async fn exchange(&self, client_id: &str, secret: &str) -> Result<String, ReadFailure> {
         let response = self
             .http
             .post(format!("{}/api/v2/oauth/token", self.base))
@@ -125,26 +152,22 @@ impl Api {
 }
 
 /// Why goes to the log, without the address; Settings shows only that the API was not reached.
-fn unreachable_api(error: reqwest::Error) -> String {
+fn unreachable_api(error: reqwest::Error) -> ReadFailure {
     tracing::warn!(error = %error.without_url(), "Tailscale's API was not reached");
-    "Tailscale's API could not be reached.".into()
+    ReadFailure::Unreachable
 }
 
 /// The body of a successful answer, or why the answer was not one.
-async fn answered<T: for<'de> Deserialize<'de>>(response: reqwest::Response) -> Result<T, String> {
+async fn answered<T: for<'de> Deserialize<'de>>(
+    response: reqwest::Response,
+) -> Result<T, ReadFailure> {
     match response.status().as_u16() {
         200..=299 => response
             .json()
             .await
-            .map_err(|_unread| "Tailscale's API answered something Prism3D could not read.".into()),
-        401 | 403 => Err(
-            "Tailscale refused the credential. It may have expired, been revoked, or not be \
-             allowed to read devices."
-                .into(),
-        ),
-        status => Err(format!(
-            "Tailscale's API answered {status}. Try again later."
-        )),
+            .map_err(|_unread| ReadFailure::InvalidReply),
+        401 | 403 => Err(ReadFailure::CredentialRefused),
+        status => Err(ReadFailure::UpstreamStatus(status)),
     }
 }
 

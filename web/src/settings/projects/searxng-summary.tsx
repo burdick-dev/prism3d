@@ -1,6 +1,6 @@
-import { missingEngines } from "../../projects/data/searxng";
-import type { useSearxngEngines } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
+import { missingEngines } from "./legacy/providers";
+import type { useSearxngEngines } from "./legacy/use-discover";
 import { requestLimit } from "./use-editor";
 import type { useBuiltInCheck } from "./use-provider-check";
 

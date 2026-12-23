@@ -1,0 +1,107 @@
+/* Record a historical run from the Places list. */
+filament-places .filament-places-drying-spools {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+filament-places .filament-places-drying-legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-places .filament-places-drying-picked-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-places .filament-places-drying-picked-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+filament-places .filament-places-drying-picked-chip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+filament-places .filament-places-drying-chip-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font: var(--type-body-strong);
+}
+
+filament-places .filament-places-drying-chip-detail {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-places .filament-places-drying-remove {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-decoration: none;
+}
+
+filament-places .filament-places-drying-pick {
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  text-align: left;
+}
+
+filament-places .filament-places-drying-timing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+filament-places .filament-places-drying-suggestion {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+filament-places .filament-places-drying-suggestion-title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+filament-places .filament-places-drying-suggestion-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+@media (max-width: 719px) {
+  filament-places .filament-places-drying-timing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  filament-places .filament-places-drying-started {
+    grid-column: 1 / -1;
+  }
+}

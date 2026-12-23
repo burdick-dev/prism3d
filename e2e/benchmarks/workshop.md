@@ -91,3 +91,71 @@ Built from the exact baseline tree above and measured with Playwright 1.65.2, Ch
 | Style recalculation per full-fleet tick | 0.41 ms | 0.20–5.41 ms | 15 |
 
 All 432 events (three warmups and 15 measured ticks × 24 printers) were received, and each tick changed all 24 progress readings. The measured windows were 1,003–1,013 ms and carried 53,612–53,636 bytes of SSE payload each.
+
+## #556: full Lit Workshop checkpoint
+
+This run compared the landed release-frame baseline `fe994f5005798f76d98bafb6f8bb5319dfa62ad9`
+with the full Lit Workshop checkpoint `c0f0890c644a4f402ab257e120339927ead1971a`.
+Both were production images built from `git archive`, on the same Apple ARM64
+OrbStack host using Playwright 1.65.2 Chromium 159.0.8154.6. The two fresh
+disposable projects used loopback ports 18656 and 18657 and were removed after
+testing. The workload was the same as above: 24 printing U1s with 24 assigned
+spools, with the first spool panel open for telemetry.
+
+Each cell shows the median and observed min–max, not a single timing run.
+
+| Metric | Baseline | Lit checkpoint | Samples each |
+| --- | ---: | ---: | ---: |
+| First usable fleet, ms | 5,446.2 (5,360.4–5,578.3) | 6,477.7 (6,272.6–6,582.8) | 7 |
+| Startup transferred bytes | 778,541 (778,241–778,920) | 704,836 (constant) | 7 |
+| First-spool additional transferred bytes | 9,242 (7,778–9,242) | 8,304 (7,778–8,304) | 7 |
+| Renderer task time per tick, ms | 25.86 (14.40–44.86) | 38.10 (22.22–77.68) | 15 |
+| Script time per tick, ms | 12.74 (7.04–29.44) | 3.41 (0.90–12.81) | 15 |
+| Layout time per tick, ms | 4.37 (1.23–6.75) | 4.94 (1.18–10.15) | 15 |
+
+Each run received all 432 events. Every tick changed the progress and Bed
+reading on every card, and kept the same 24 article nodes in the same order.
+In every measured window, both builds changed 72 progress parts and 24 Bed
+parts. The baseline also wrote 107 attributes across unchanged spool or filter
+controls. The Lit checkpoint wrote none of those attributes. Both runs changed
+288 text parts for time left or finish time, values computed from progress for
+this fixture. The baseline and checkpoint carried 53,613–53,637 bytes per tick.
+
+This checkpoint transferred fewer bytes and ran less script per tick, but had
+slower startup and higher total renderer task time. It is not evidence of an
+overall speedup, or evidence for a later head. Reuse the same harness, with the
+dedicated estimate-mutation bucket, and record fresh exact-head runs before
+acceptance.
+
+### #556 repeated comparison
+
+The corrected update-scope audit was run serially on the same machine and pinned
+Chromium: baseline A, candidate A, candidate B, baseline B. Each trial used a
+fresh database, unique Compose project and OS-selected loopback port. The
+baseline remained `fe994f5005798f76d98bafb6f8bb5319dfa62ad9`; the candidate
+images were built from `6e80ef6699f2d2d319b032415baaaee535e7acce`.
+
+| Median (minimum–maximum) | Baseline A | Candidate A | Baseline B | Candidate B |
+| --- | ---: | ---: | ---: | ---: |
+| Usable fleet, ms (7 each) | 5,487.5 (5,363.4–5,654.5) | 6,432.2 (6,310.5–6,471.0) | 5,388.2 (5,369.5–5,753.6) | 6,465.9 (6,253.3–6,585.1) |
+| Transferred startup bytes (7 each) | 778,920 | 715,448 | 778,917 | 715,450 |
+| Additional first-spool bytes (7 each) | 9,242 | 8,304 | 9,242 | 8,304 |
+| Renderer task ms/tick (15 each) | 21.38 (8.91–52.22) | 50.17 (18.21–100.04) | 23.33 (13.15–62.10) | 33.99 (14.37–56.17) |
+| Script ms/tick (15 each) | 11.40 (3.01–24.20) | 4.57 (1.01–21.36) | 11.54 (6.81–20.61) | 1.62 (0.77–8.88) |
+| Layout ms/tick (15 each) | 4.31 | 5.73 | 4.27 | 5.23 |
+
+All four trials received 432 events each. Every tick showed the expected
+progress and Bed values on all 24 cards, with the original card nodes and the
+focused slot button retained. Both candidate trials recorded 72 progress and
+24 Bed mutations on each measured tick. Each also recorded 24 estimate mutations
+on the 12 ticks when all 24 displayed estimates changed, and none on the
+other three ticks. The candidate recorded no unrelated DOM mutations or
+same-value writes. Each baseline trial recorded 107 mutations to unrelated
+attributes on spool publications and filter inputs.
+
+The candidate used fewer transferred bytes but took about one second longer to
+become usable; both candidate trials completed requests for more separate
+scripts and stylesheets. `TaskDuration` rose while `ScriptDuration` fell.
+The counters and resource inventory do not identify the startup critical path
+or break down the remaining renderer task time. This proves narrower DOM
+updates, not a speedup.

@@ -1,0 +1,220 @@
+"""Run one browser suite against its own disposable Compose sandbox. Builds images and starts containers.
+
+Any number of checkouts can do this at once on one Docker engine. Images build in parallel, then the
+sandboxes take turns. Each run has a new project name and unused host ports, and removes its containers,
+volumes and images afterwards, also when it fails.
+"""
+
+import base64
+import os
+import re
+import secrets
+import signal
+import socket
+import sys
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from tools.packaging.checks import exit_on_signals
+from tools.process import ROOT, ToolError, exit_status, run
+
+E2E = ROOT / "e2e"
+CODE = re.compile(r"Setup code: ([A-Z0-9-]+)")
+# Bound, never listened on, while a sandbox is up. Two suites testing at once slow each other enough to
+# fail, and Home Assistant fixes the ingress suite's network address. The kernel frees the port however
+# the process ends, and unlike a lock file it does not depend on TMPDIR.
+TURN_PORT = 18082
+TURN_WAIT = 30 * 60
+
+
+@dataclass(frozen=True)
+class Suite:
+    """A sandbox's Compose files and what its browser tests need to know about it."""
+
+    files: tuple[str, ...]
+    # Variables that each get an unused host port.
+    ports: tuple[str, ...] = ()
+    # Values to set once the ports are known, as templates over them.
+    environment: Mapping[str, str] = field(default_factory=dict)
+    secrets: tuple[str, ...] = ()
+    # The variable the tests read the setup code from, and the service that prints it.
+    setup_code: tuple[str, str] | None = None
+    config: str = "playwright.config.ts"
+
+
+BUNDLED = Suite(
+    files=("compose.yaml", "e2e/compose.yaml"),
+    ports=("PRISM3D_E2E_PORT", "PRISM3D_E2E_MOCKS_PORT"),
+    environment={"PRISM3D_PUBLIC_URL": "http://localhost:{PRISM3D_E2E_PORT}"},
+)
+SUITES = {
+    "bundled": BUNDLED,
+    "usb": Suite(
+        files=(*BUNDLED.files, "compose.camera-test.yaml"),
+        ports=BUNDLED.ports,
+        environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
+    ),
+    "standalone": Suite(
+        files=("compose.filament.yaml", "e2e/standalone.yaml"),
+        ports=("FILAMENT_STANDALONE_PORT",),
+        environment={
+            "FILAMENT_STANDALONE_PUBLIC_URL": "http://localhost:{FILAMENT_STANDALONE_PORT}",
+            "FILAMENT_STANDALONE_PROVIDERS_FILE": "",
+            "FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE": "false",
+        },
+        secrets=("FILAMENT_STANDALONE_SESSION_KEY",),
+        setup_code=("FILAMENT_SETUP_CODE", "filament"),
+        config="standalone.config.ts",
+    ),
+    "projects": Suite(
+        files=("e2e/projects-standalone.yaml",),
+        ports=("PROJECTS_E2E_PORT",),
+        secrets=("PROJECTS_E2E_SESSION_KEY",),
+        setup_code=("PROJECTS_SETUP_CODE", "identity-host"),
+        config="projects-standalone.config.ts",
+    ),
+    "ingress": Suite(
+        files=("compose.filament.yaml", "e2e/standalone.yaml", "e2e/ingress.yaml"),
+        environment={
+            # Compose interpolates the base file before applying !reset in the overlay.
+            "FILAMENT_STANDALONE_PROVIDERS_FILE": "",
+            "FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE": "false",
+        },
+        secrets=("SUPERVISOR_TOKEN", "FILAMENT_STANDALONE_SESSION_KEY"),
+        config="ingress.config.ts",
+    ),
+}
+USAGE = f"Usage: python3 -m tools.e2e.sandbox {'|'.join(SUITES)} [PLAYWRIGHT_ARGUMENT...]"
+
+
+def project_name(suite: str) -> str:
+    return f"prism3d-e2e-{suite}-{secrets.token_hex(4)}"
+
+
+def unused_ports(count: int) -> list[int]:
+    """Distinct loopback ports nothing is using. Hold them all until the last is known."""
+    held = [socket.socket() for _ in range(count)]
+    try:
+        for each in held:
+            each.bind(("127.0.0.1", 0))
+        return [int(each.getsockname()[1]) for each in held]
+    finally:
+        for each in held:
+            each.close()
+
+
+def published(suite: Suite, ports: Sequence[int]) -> dict[str, str]:
+    """The port variables, and the values that depend on them."""
+    chosen = {name: str(port) for name, port in zip(suite.ports, ports, strict=True)}
+    return chosen | {name: value.format(**chosen) for name, value in suite.environment.items()}
+
+
+def setup_code(log: str) -> str | None:
+    """The last code the service printed: it prints another when it restarts."""
+    codes = CODE.findall(log)
+    return codes[-1] if codes else None
+
+
+def take_turn(
+    place: socket.socket, port: int = TURN_PORT, wait: float = TURN_WAIT, pause: Callable[[float], None] = time.sleep
+) -> None:
+    """Hold the one place on this machine until the socket closes, waiting for another run to give it up."""
+    deadline = time.monotonic() + wait
+    waiting = False
+    while True:
+        try:
+            place.bind(("127.0.0.1", port))
+            return
+        except OSError as busy:
+            if time.monotonic() >= deadline:
+                raise ToolError(f"another sandbox still holds 127.0.0.1:{port} after {wait:.0f}s") from busy
+        if not waiting:
+            print("Waiting for another sandbox to finish", flush=True)
+            waiting = True
+        pause(2)
+
+
+class Sandbox:
+    """One suite in its own Compose project."""
+
+    def __init__(self, name: str, image: str | None) -> None:
+        self.suite = SUITES[name]
+        self.project = project_name(name)
+        self.image = image
+        # The tests find containers by project name. Another workshop's Compose settings must not apply.
+        ambient = {key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")}
+        generated = {key: base64.b64encode(secrets.token_bytes(32)).decode() for key in self.suite.secrets}
+        self.env = ambient | generated | {"COMPOSE_PROJECT_NAME": self.project}
+
+    def compose(self, *arguments: str, capture: bool = False, check: bool = True) -> str:
+        files = [part for name in self.suite.files for part in ("-f", name)]
+        command = ["docker", "compose", "--env-file", "/dev/null", "-p", self.project, *files, *arguments]
+        return run(command, cwd=ROOT, env=self.env, capture=capture, check=check).stdout or ""
+
+    def build(self) -> None:
+        if self.image:
+            # CI has already built this exact target for the bundled scenarios.
+            run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
+        else:
+            self.compose("build")
+
+    def start(self) -> None:
+        # Building can take minutes. Choose ports only now, so that nothing else takes them meanwhile.
+        self.env |= published(self.suite, unused_ports(len(self.suite.ports)))
+        try:
+            self.compose("up", "--no-build", "-d", "--wait")
+        except ToolError:
+            self.explain()
+            raise
+        if self.suite.setup_code:
+            variable, service = self.suite.setup_code
+            code = setup_code(self.compose("logs", "--no-color", service, capture=True))
+            if code is None:
+                raise ToolError(f"{service} printed no setup code")
+            self.env[variable] = code
+
+    def explain(self) -> None:
+        """Show why it failed: removing the sandbox removes the evidence."""
+        self.compose("ps", "--all", check=False)
+        self.compose("logs", "--no-color", "--tail", "40", check=False)
+
+    def test(self, arguments: Sequence[str]) -> None:
+        private = {*self.suite.secrets, "FILAMENT_E2E_IMAGE"}
+        env = {key: value for key, value in self.env.items() if key not in private}
+        run(["bunx", "playwright", "test", "-c", self.suite.config, *arguments], cwd=E2E, env=env)
+
+    def remove(self) -> None:
+        # A second interrupt must not leave half a sandbox behind.
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        self.compose("down", "--volumes", "--rmi", "local", "--remove-orphans", "--timeout", "2")
+
+
+def check(name: str, arguments: Sequence[str]) -> None:
+    exit_on_signals()
+    run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
+    run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
+    uses_image = name in ("standalone", "ingress")
+    sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None)
+    print(f"Sandbox {sandbox.project}", flush=True)
+    # The place outlives the sandbox: the next run may start only once this one's network is gone.
+    with socket.socket() as place:
+        try:
+            sandbox.build()
+            take_turn(place)
+            sandbox.start()
+            sandbox.test(arguments)
+        finally:
+            sandbox.remove()
+
+
+def main(argv: Sequence[str]) -> int:
+    if not argv or argv[0] not in SUITES:
+        print(USAGE, file=sys.stderr)
+        return 2
+    return exit_status(lambda: check(argv[0], argv[1:]))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

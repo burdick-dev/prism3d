@@ -1,0 +1,281 @@
+printers-camera {
+  display: block;
+  min-width: 0;
+}
+
+printers-camera .printers-camera-card {
+  display: grid;
+  gap: 0.4rem;
+}
+
+printers-camera[presentation="card"] .printers-camera-feed {
+  border-radius: 0.6rem;
+}
+
+printers-camera .printers-camera-feed {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  aspect-ratio: var(--camera-ratio, 16 / 9);
+  overflow: hidden;
+  background: var(--scrim);
+  color: var(--on-scrim);
+}
+
+printers-camera .printers-camera-media-slot,
+printers-camera .printers-camera-status,
+printers-camera .printers-camera-placeholder,
+printers-camera .printers-camera-snapshot {
+  grid-area: 1 / 1;
+}
+
+/* Size containment keeps the rotated frame from expanding the grid. Only media rotates. */
+printers-camera .printers-camera-feed[data-oriented] {
+  container-type: size;
+}
+
+printers-camera .printers-camera-media-slot {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  pointer-events: none;
+}
+
+printers-camera .printers-camera-media-frame {
+  place-self: center;
+  width: var(--media-width, 100%);
+  height: var(--media-height, 100%);
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: auto;
+  transform: var(--camera-zoom, translate(0, 0)) var(--camera-transform, scale(1));
+}
+
+printers-camera[presentation="card"] .printers-camera-media-frame,
+printers-camera[presentation="floating"] .printers-camera-media-frame {
+  touch-action: none;
+}
+
+printers-camera .printers-camera-feed:fullscreen {
+  aspect-ratio: auto;
+}
+
+/* The browser top layer keeps this independent of the card's containing block. */
+printers-camera .printers-camera-feed[data-camera-fullscreen],
+printers-camera .printers-camera-tile[data-camera-fullscreen] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  z-index: 30;
+  overscroll-behavior: contain;
+}
+
+printers-camera .printers-camera-feed-controls {
+  position: absolute;
+  bottom: 0.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.25rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  color: var(--on-scrim);
+}
+
+printers-camera .printers-camera-feed-button {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+
+printers-camera .printers-camera-feed-button:disabled {
+  opacity: 0.4;
+}
+
+printers-camera[presentation="card"] .printers-camera-feed-button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+printers-camera .printers-camera-light {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+printers-camera .printers-camera-light:not([data-overlay]) {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: none;
+  border-radius: 50%;
+}
+
+printers-camera .printers-camera-light:focus-visible {
+  outline-color: var(--on-scrim);
+  outline-offset: -2px;
+}
+
+printers-camera .printers-camera-glyph {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+printers-camera .printers-camera-zoom-level {
+  min-width: 2.6rem;
+  text-align: center;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+printers-camera .printers-camera-control-divider {
+  width: 1px;
+  height: 1rem;
+  margin: 0 0.2rem;
+  background: color-mix(in srgb, var(--on-scrim) 30%, transparent);
+}
+
+printers-camera .printers-camera-status {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 1.5rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+printers-camera .printers-camera-status-message {
+  color: var(--on-scrim);
+}
+
+printers-camera .printers-camera-retry {
+  background: var(--on-scrim);
+  color: var(--scrim);
+  border-radius: 0.45rem;
+  padding: 0.4rem 0.85rem;
+}
+
+printers-camera .printers-camera-live {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+printers-camera .printers-camera-live::before {
+  content: "● ";
+}
+
+printers-camera .printers-camera-feed {
+  --camera-age-top: 0.75rem;
+}
+
+printers-camera .printers-camera-feed:has(.printers-camera-identity) {
+  --camera-age-top: 3.25rem;
+}
+
+printers-camera .printers-camera-snapshot-age {
+  position: absolute;
+  top: var(--camera-age-top);
+  left: 0.75rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  color: var(--on-scrim);
+  background: color-mix(in srgb, var(--scrim) 72%, transparent);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+printers-camera .printers-camera-footer {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+printers-camera .printers-camera-snapshot,
+printers-camera .printers-camera-placeholder {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  margin: 0;
+}
+
+printers-camera .printers-camera-placeholder {
+  place-items: center;
+  align-self: stretch;
+  color: var(--on-scrim);
+  font: var(--type-body-strong);
+}
+
+printers-camera .printers-camera-play-button {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  padding: 0;
+  color: var(--on-scrim);
+  background: transparent;
+  font: var(--type-secondary);
+}
+
+printers-camera .printers-camera-play-icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 50%;
+  font-size: 1.25rem;
+}
+
+printers-camera .printers-camera-light-action {
+  position: relative;
+  pointer-events: auto;
+  --camera-light-hint: hidden;
+}
+
+printers-camera .printers-camera-light-hint {
+  position: absolute;
+  inset: auto 0 100% auto;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.4rem;
+  background: var(--scrim);
+  color: var(--on-scrim);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  visibility: var(--camera-light-hint);
+}
+
+printers-camera .printers-camera-light-action:is(:hover, :has(.printers-camera-light:focus-visible)) {
+  --camera-light-hint: visible;
+}

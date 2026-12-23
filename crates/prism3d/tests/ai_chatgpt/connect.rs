@@ -120,12 +120,7 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
         .finish(&ada, "http://127.0.0.1:1455/auth/callback")
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(
-        wrong["error"]
-            .as_str()
-            .expect("a reason")
-            .starts_with("That isn't the address")
-    );
+    assert_eq!(wrong["code"], "wrong_address");
     let declined = "http://127.0.0.1:1455/auth/callback?error=access_denied&state=x";
     assert_eq!(
         workshop.finish(&ada, declined).await.1["code"],
@@ -151,6 +146,7 @@ async fn a_sign_in_finishes_once_and_only_from_its_own_address() {
     );
     let moved = workshop.approved(&ada, "moved").await;
     assert_eq!(workshop.finish(&ada, &moved).await.1["code"], "redirect");
+    assert!(workshop.listed(&ada).await.is_empty());
 
     let later = workshop.approved(&ada, "second").await;
     assert_eq!(workshop.finish(&ada, &later).await.0, StatusCode::CREATED);

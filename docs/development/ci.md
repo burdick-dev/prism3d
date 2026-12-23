@@ -28,6 +28,7 @@ Two files predate this layout and stay where they are until the catalog build re
 | Area | Holds |
 | --- | --- |
 | `tools/ci/` | What every pull request runs: the change filter, the `Repository` gate, migration numbers, attribution, Rust shards, the [ratchet](#ratchet), and coverage under `tools/ci/coverage/` |
+| `tools/e2e/` | Running a browser suite against its own disposable Compose sandbox |
 | `tools/packaging/` | Checks of the Compose and Helm packages under `deploy/` |
 | `tools/release/` | Staging the alpha downloads and publishing to GHCR |
 | `tools/profiling/` | Turning a `perf` recording into the profile Repowise receives |
@@ -163,7 +164,17 @@ For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` 
 
 `docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
 
-After installing the Playwright dependencies and Chromium in `e2e/`, run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament on `localhost:18080`. It uses a separate Compose project, key and database, then removes the sandbox. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
+### Browser sandboxes
+
+`e2e/run.sh`, `run-standalone.sh`, `run-projects-standalone.sh` and `run-ingress.sh` call [`tools/e2e/sandbox.py`](../../tools/e2e/sandbox.py). Any number of checkouts can run them at once beside a running workshop:
+
+- Images build in parallel. The sandboxes then take turns, because browser tests time out when two suites run together. A waiting run says so, for up to 30 minutes, and has no containers yet.
+- Each run has a new Compose project, `prism3d-e2e-<suite>-<random>`, and unused loopback ports, chosen after the images are built.
+- Each run installs the locked `e2e/` dependencies and Chromium, builds this checkout's images, and removes its containers, volumes, networks and images at the end, also after a failure or an interrupt. The build cache stays, so an unchanged layer is not rebuilt. `kill -9` skips the cleanup: remove that project by name.
+- When a sandbox does not start, the run prints its state and recent logs before removing it.
+- Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories.
+
+Run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament. It uses a separate Compose project, key and database, then removes the sandbox. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
 
 Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This starts disposable Postgres, the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
 
@@ -186,7 +197,7 @@ free and use a fresh project name. First start just bundled Filament and its
 dependencies. `workshop-schema` should show `Exited (0)` and Filament should
 be healthy without a Prism3D server container. The second `up` verifies
 Prism3D and Caddy can start with that database. The cleanup removes only
-this temporary project's containers and volumes.
+this temporary project's containers, volumes and images.
 
 ```sh
 project="workshop-schema-smoke-$(openssl rand -hex 6)"
@@ -194,7 +205,7 @@ docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-
 docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml ps --all
 docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml up --build -d --wait proxy
 docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml ps --all
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml down -v
+docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml down -v --rmi local
 ```
 
 Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It checks database readiness with and without application ownership and exercises workshop ingress while Filament and Projects are unavailable and as they recover. It does not install a TLS controller or contact phones, printers or Home Assistant.
@@ -215,13 +226,13 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 ## Plate checks
 
-Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. Run `cd web && bun test src/workshop/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
 
 ## Timelapse checks
 
-With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.
+With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun run test:elements apps/printers/web/src/elements/timelapses` from the root covers the user controls.
 
 The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
@@ -233,13 +244,10 @@ Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check
 
 ## USB camera check
 
-`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, start a fresh E2E sandbox on a machine with ports 8080 and 9090 free. Do not use a running workshop. From the repository root, with Chromium and the `e2e` dependencies installed:
+`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, run this from the repository root:
 
 ```sh
-export COMPOSE_PROJECT_NAME=prism3d-usb-e2e
-docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml up --build -d --wait
-(cd e2e && PRISM3D_E2E_USB_PATTERN=true bunx playwright test usb-camera.spec.ts)
-docker compose -f compose.yaml -f e2e/compose.yaml -f compose.camera-test.yaml down -v
+python3 -m tools.e2e.sandbox usb usb-camera.spec.ts
 ```
 
 The extra scenario sets **Maximum frame rate** to 2 fps, reloads and tests the pattern before saving a mock printer. It verifies a persisted quarter turn and measures the arrival times of four WebSocket messages. A separate check compares successive snapshot responses to confirm the picture changes. The scenario disables the camera and restores **Original**. `cargo test --locked -p prism3d --test camera frame_rate::` also exercises simultaneous limited and full-rate viewers with fakes.
@@ -250,7 +258,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted packaged E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host sample fixture. Its main-branch cache warm-up is paused too. The isolated `app-browser` matrix does not build or start those packages.
 
-Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials, no existing `prism3d-e2e` Compose project, and the local sandbox ports free (8080, 9090, 18080 and 18081). Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
+Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
 ```sh
 (cd e2e && bun install --frozen-lockfile && bunx playwright install chromium)
@@ -309,7 +317,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 
 These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
 
-CI installs Chromium and the test dependencies while Compose starts the sandbox. Playwright runs only after both succeed. Cleanup always runs and gives the disposable containers two seconds to stop before forcing them down. Local `e2e/run.sh` and production shutdown settings are unchanged.
+CI installs Chromium and the test dependencies while Compose starts the sandbox. Playwright runs only after both succeed. Cleanup always runs and gives the disposable containers two seconds to stop before forcing them down, as the local sandboxes do. Production shutdown settings are unchanged.
 
 To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
 

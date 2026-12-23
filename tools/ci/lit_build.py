@@ -25,6 +25,7 @@ RECORD = f"{SOURCE}/elements/record/record.ts"
 STYLE = f"{SOURCE}/elements/record/record.css"
 MANIFEST = "apps/sample/web/manifest.json"
 CONFIG = "shared/web/app.config.ts"
+EXTERNAL = 'external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]'
 PROBE = f"{SOURCE}/probe.ts"
 BUILD = ("bun", "run", "build:bare")
 APP_BUILD = ("bun", "run", "--cwd", "apps/sample/web", "vite", "build")
@@ -145,14 +146,27 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
                 CONFIG: edited(
                     CONFIG,
                     config,
-                    'external: ["lit", "@prism3d/shared/runtime"]',
-                    'external: ["@prism3d/shared/runtime"]',
+                    EXTERNAL,
+                    'external: [...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]',
                 )
             },
         ),
         Gate(
             "bundled copy of the runtime",
-            {CONFIG: edited(CONFIG, config, 'external: ["lit", "@prism3d/shared/runtime"]', 'external: ["lit"]')},
+            {CONFIG: edited(CONFIG, config, EXTERNAL, 'external: ["lit", ...Object.keys(hostLitPaths)]')},
+            command=APP_BUILD,
+        ),
+        Gate(
+            "unsupported Lit subpath",
+            {
+                RECORD: 'import { classMap } from "lit/directives/class-map.js";\n'
+                + edited(
+                    RECORD,
+                    record,
+                    "Loading record…",
+                    "<span class=${classMap({ loading: true })}>Loading record…</span>",
+                ),
+            },
             command=APP_BUILD,
         ),
         Gate("TypeScript type mismatch", {PROBE: "export const wrongType: string = 42;\n"}),

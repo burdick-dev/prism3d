@@ -1,9 +1,9 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { DialogVisibility } from "../../dialog-visibility";
-import type { SearxngEngines } from "../../projects/data/api";
-import { useSearxngEngines } from "../../projects/data/use-discover";
 import { Button } from "../../ui";
 import { providerRowId } from "./default-provider-options";
+import type { SearxngEngines } from "./legacy/discover-api";
+import { useSearxngEngines } from "./legacy/use-discover";
 import { EnginePicker } from "./searxng-picker";
 import { EngineOverview } from "./searxng-summary";
 import { useBuiltInCheck } from "./use-provider-check";

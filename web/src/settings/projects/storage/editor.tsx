@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Banner, Button } from "../../../ui";
-import { useOneAtATime } from "../../../workshop/data/use-one-at-a-time";
+import { useOneAtATime } from "../../../use-one-at-a-time";
 import { ScopeBadge } from "../../heading";
 import {
   StorageConflict,

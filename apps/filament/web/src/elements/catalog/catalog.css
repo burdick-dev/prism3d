@@ -1,0 +1,197 @@
+filament-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+filament-catalog .filament-catalog-heading {
+  font: var(--type-page-title);
+}
+
+filament-catalog .filament-catalog-heading:focus {
+  outline: none;
+}
+
+filament-catalog .filament-catalog-heading-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-catalog .filament-catalog-search {
+  width: min(620px, 100%);
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+filament-catalog .filament-catalog-search::placeholder {
+  color: var(--muted);
+}
+filament-catalog .filament-catalog-filter-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+filament-catalog .filament-catalog-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-catalog .filament-catalog-filter-label {
+  width: 80px;
+  flex: none;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-catalog .filament-catalog-dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+filament-catalog .filament-catalog-dot[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+filament-catalog .filament-catalog-dot.red {
+  background: var(--family-red);
+}
+filament-catalog .filament-catalog-dot.orange {
+  background: var(--family-orange);
+}
+filament-catalog .filament-catalog-dot.yellow {
+  background: var(--family-yellow);
+}
+filament-catalog .filament-catalog-dot.green {
+  background: var(--family-green);
+}
+filament-catalog .filament-catalog-dot.blue {
+  background: var(--family-blue);
+}
+filament-catalog .filament-catalog-dot.purple {
+  background: var(--family-purple);
+}
+filament-catalog .filament-catalog-dot.black {
+  background: var(--family-black);
+}
+filament-catalog .filament-catalog-dot.white {
+  background: var(--family-white);
+}
+filament-catalog .filament-catalog-filter-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+filament-catalog .filament-catalog-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+filament-catalog .filament-catalog-result-count {
+  font: var(--type-body-strong);
+}
+
+filament-catalog .filament-catalog-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-catalog .filament-catalog-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-catalog .filament-catalog-card:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+filament-catalog .filament-catalog-swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+filament-catalog .filament-catalog-meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-catalog .filament-catalog-name {
+  font: var(--type-card-title);
+}
+filament-catalog .filament-catalog-link {
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+/* The name's link covers the card, so the whole card opens the filament. */
+filament-catalog .filament-catalog-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+filament-catalog .filament-catalog-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+filament-catalog .filament-catalog-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+filament-catalog .filament-catalog-tile-label {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+filament-catalog .filament-catalog-tile-value {
+  margin: 0;
+  font: var(--type-body-strong);
+  white-space: nowrap;
+}
+filament-catalog .filament-catalog-owned {
+  font: var(--type-body-strong);
+}
+filament-catalog .filament-catalog-more {
+  align-self: center;
+}
+
+@media (max-width: 719px) {
+  filament-catalog {
+    gap: 18px;
+  }
+
+  filament-catalog .filament-catalog-search {
+    width: 100%;
+  }
+  filament-catalog .filament-catalog-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

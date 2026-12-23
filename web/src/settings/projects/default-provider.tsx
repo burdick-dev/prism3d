@@ -1,8 +1,8 @@
 import { type ReactNode, useId } from "react";
-import type { DiscoverSettings, SearxngEngines } from "../../projects/data/api";
 import { Banner, Button } from "../../ui";
 import { defaultProviderOptions, type ProviderOption } from "./default-provider-options";
 import { DefaultProviderPicker, DefaultProviderSummary } from "./default-provider-views";
+import type { DiscoverSettings, SearxngEngines } from "./legacy/discover-api";
 import { useDefaultProvider } from "./use-default-provider";
 import type { useEditor } from "./use-editor";
 import "./default-provider.css";

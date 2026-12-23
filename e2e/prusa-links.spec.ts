@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { printerFixture, prusaCoreOneL } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 const base = "/api/printers/prusa-connect";
@@ -7,19 +8,17 @@ const target = {
   account_id: "7855e38b-aca9-4274-9dde-48fc3b2f477a",
   revision: "829ce57d-3071-4355-815a-e4ba1014b763",
 };
-const local = {
+const local = printerFixture({
   id: "fbe3208a-86ec-47b0-8fd8-5e355a506652",
   connection_revision: "4a401490-1927-4210-ba0a-b14ecabe8035",
-  model: { id: "prusa-core-one-l", name: "Prusa CORE One L", protocol: "prusalink", drawing: "enclosed" },
+  model: prusaCoreOneL,
   name: "Workshop Core",
   address: "http://printer.local",
   job_state: "printing",
   job_name: "Fixture.gcode",
   job_progress: 0.39,
-  toolheads: [],
-  light_on: null,
   has_token: true,
-};
+});
 
 /** The facts a card's lines state, each line being facts joined by " · ". */
 function facts(card: Locator) {
@@ -39,6 +38,13 @@ function route(card: Locator) {
 
 function progress(card: Locator) {
   return card.getByRole("progressbar", { name: "Job progress" });
+}
+
+async function expectEstimate(estimate: Locator, endsAt: number) {
+  await expect(estimate.getByRole("strong")).toBeVisible();
+  const finish = estimate.locator("time");
+  await expect(finish).toHaveAttribute("datetime", new Date(endsAt).toISOString());
+  await expect(finish).toBeVisible();
 }
 
 async function setup(page: Page) {
@@ -114,14 +120,14 @@ for (const width of [390, 1356]) {
     await page.setViewportSize({ width, height: 844 });
     const now = Date.now();
     await page.clock.install({ time: new Date(now) });
-    const shared = {
+    const shared = printerFixture({
       ...local,
       status: "connected",
       job_started_at: now / 1000 - 300,
       remaining_seconds: null,
       bed_temp: 56,
       toolheads: [{ label: "T1", temperature: 212, target: 215, active: false }],
-    };
+    });
     let polls = 0;
     await page.route("**/api/printers/events", (route) => route.abort());
     await page.route("**/api/printers", (route) => route.fulfill({ json: [shared] }));
@@ -166,7 +172,7 @@ for (const width of [390, 1356]) {
     });
     await signIn(page);
     const card = page.getByRole("article", { name: local.name });
-    const finish = card.locator(`time[datetime="${new Date(now + 1_800_000).toISOString()}"]`);
+    const estimate = card.getByRole("region", { name: "Job" }).locator(".prusa-estimate");
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     const sync = card.getByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
     await expect(sync.locator("svg")).toHaveCount(1);
@@ -179,8 +185,7 @@ for (const width of [390, 1356]) {
     await sources.getByRole("button", { name: "Close" }).click();
     await expect(sync).toBeFocused();
     await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
-    await expect(card).toContainText("30 m left");
-    await expect(finish).toBeVisible();
+    await expectEstimate(estimate, now + 1_800_000);
     await expect(card.getByRole("button", { name: /250°|260°|85°/ })).toHaveCount(0);
     await expect(card).not.toContainText("Private account"); // allow-text-assert: the private account's name is absent
     await expect(card.getByRole("button", { name: "Pause" })).toBeEnabled();
@@ -193,9 +198,8 @@ for (const width of [390, 1356]) {
     await expect(route(card)).toHaveAttribute("data-state", "stale");
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
-    await expect(finish).toHaveCount(0);
+    await expect(estimate).toHaveCount(0);
     await expect(card.getByRole("button", { name: /60°/ })).toHaveCount(0);
-    await expect(card).not.toContainText("30 m left");
     expect(polls).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

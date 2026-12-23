@@ -1,0 +1,128 @@
+filament-place-detail {
+  display: contents;
+}
+
+filament-place-detail .filament-place-detail-spool-shelf {
+  container-type: inline-size;
+}
+
+filament-place-detail .filament-place-detail-spool-groups {
+  --columns: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 480px);
+  align-items: start;
+  gap: 16px;
+}
+
+filament-place-detail .filament-place-detail-spool-groups[data-packed] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+
+@container (min-width: 700px) {
+  filament-place-detail .filament-place-detail-spool-groups {
+    --columns: 2;
+    grid-template-columns: repeat(var(--columns), minmax(0, 480px));
+  }
+}
+
+@container (min-width: 1180px) {
+  filament-place-detail .filament-place-detail-spool-groups {
+    --columns: 3;
+  }
+}
+
+@container (min-width: 1580px) {
+  filament-place-detail .filament-place-detail-spool-groups {
+    --columns: 4;
+  }
+}
+
+filament-place-detail .filament-place-detail-spool-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-place-detail .filament-place-detail-spool-group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+filament-place-detail .filament-place-detail-spool-group-title {
+  font: var(--type-card-title);
+}
+filament-place-detail .filament-place-detail-spool-meta,
+filament-place-detail .filament-place-detail-spool-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-place-detail .filament-place-detail-spool-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+filament-place-detail .filament-place-detail-spool-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+filament-place-detail .filament-place-detail-spool-row:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+filament-place-detail .filament-place-detail-spool-name {
+  min-width: 0;
+  flex: 1;
+}
+filament-place-detail .filament-place-detail-spool-title {
+  display: flex;
+  align-items: baseline;
+}
+
+filament-place-detail .filament-place-detail-spool-link,
+filament-place-detail .filament-place-detail-spool-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+filament-place-detail .filament-place-detail-spool-link {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-place-detail .filament-place-detail-spool-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+filament-place-detail .filament-place-detail-spool-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font: var(--type-body-strong);
+}
+
+@media (max-width: 719px) {
+  filament-place-detail .filament-place-detail-spool-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  filament-place-detail .filament-place-detail-spool-group {
+    gap: 2px;
+    padding: 14px 16px 6px;
+  }
+}

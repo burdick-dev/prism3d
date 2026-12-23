@@ -1,8 +1,39 @@
 {
   "id": "filament",
-  "routes": [{ "path": "/filament", "legacy": true }],
+  "routes": [
+    { "path": "/filament", "element": "filament-inventory" },
+    { "path": "/filament/spools", "element": "filament-inventory" },
+    { "path": "/filament/spools/new", "element": "filament-inventory" },
+    { "path": "/filament/spools/{code}", "element": "filament-inventory" },
+    { "path": "/filament/s/{code}", "element": "filament-inventory" },
+    { "path": "/filament/catalog", "element": "filament-inventory" },
+    { "path": "/filament/catalog/{id}", "element": "filament-inventory" },
+    { "path": "/filament/catalog/colors/{id}", "element": "filament-inventory" },
+    { "path": "/filament/places", "element": "filament-inventory" },
+    { "path": "/filament/places/{code}", "element": "filament-inventory" },
+    { "path": "/filament/import", "element": "filament-inventory" },
+    { "path": "/filament/invoice", "element": "filament-inventory" },
+    { "path": "/filament/receive", "element": "filament-inventory" }
+  ],
   "sidebar": [{ "path": "/filament", "label": "Filament" }],
   "settingsSections": ["filament-settings"],
-  "elements": [{ "tag": "filament-spool" }, { "tag": "filament-settings" }],
+  "elements": [
+    { "tag": "filament-spool" },
+    { "tag": "filament-settings" },
+    { "tag": "filament-inventory" },
+    { "tag": "filament-my-spools" },
+    { "tag": "filament-catalog" },
+    { "tag": "filament-filament-detail" },
+    { "tag": "filament-color-detail" },
+    { "tag": "filament-your-spools" },
+    { "tag": "filament-label-card" },
+    { "tag": "filament-spool-detail" },
+    { "tag": "filament-places" },
+    { "tag": "filament-place-detail" },
+    { "tag": "filament-add-spool" },
+    { "tag": "filament-receive" },
+    { "tag": "filament-import" },
+    { "tag": "filament-invoice" }
+  ],
   "uses": []
 }

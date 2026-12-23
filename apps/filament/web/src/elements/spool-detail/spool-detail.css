@@ -1,0 +1,255 @@
+@import "./spool-dialogs.css";
+@import "./spool-catalog.css";
+@import "./spool-lists.css";
+@import "../../drying/history.css";
+
+filament-spool-detail,
+filament-spool-detail .filament-spool-detail-content,
+filament-spool-detail .filament-spool-detail-main,
+filament-spool-detail .filament-spool-detail-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+}
+
+filament-spool-detail .filament-spool-detail-title,
+filament-spool-detail .filament-spool-detail-archive-row,
+filament-spool-detail .filament-spool-detail-holder {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+filament-spool-detail .filament-spool-detail-identity,
+filament-spool-detail .filament-spool-detail-holder-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+filament-spool-detail .filament-spool-detail-code,
+filament-spool-detail .filament-spool-detail-meta,
+filament-spool-detail .filament-spool-detail-meta-link {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-spool-detail .filament-spool-detail-name {
+  margin: 0;
+  font: var(--type-page-title);
+}
+
+filament-spool-detail .filament-spool-detail-name:focus {
+  outline: none;
+}
+
+filament-spool-detail .filament-spool-detail-back {
+  align-self: flex-start;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-secondary);
+}
+
+filament-spool-detail .filament-spool-detail-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+filament-spool-detail .filament-spool-detail-dot.used {
+  background: var(--danger);
+}
+filament-spool-detail .filament-spool-detail-dot.printing {
+  background: var(--status-printing);
+}
+filament-spool-detail .filament-spool-detail-dot.drying {
+  background: var(--status-paused);
+}
+
+filament-spool-detail .filament-spool-detail-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+filament-spool-detail .filament-spool-detail-main {
+  flex: 1;
+}
+
+filament-spool-detail .filament-spool-detail-side {
+  width: 360px;
+  flex: none;
+}
+
+filament-spool-detail .filament-spool-detail-panel,
+filament-spool-detail .filament-spool-detail-datasheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-spool-detail .filament-spool-detail-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+filament-spool-detail .filament-spool-detail-panel-title {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+filament-spool-detail .filament-spool-detail-key {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-spool-detail .filament-spool-detail-note,
+filament-spool-detail .filament-spool-detail-rfid-note,
+filament-spool-detail .filament-spool-detail-list-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-spool-detail .filament-spool-detail-tiles {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  margin: 0;
+}
+
+filament-spool-detail .filament-spool-detail-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-tile-value {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-reading-small);
+}
+
+filament-spool-detail .filament-spool-detail-meter {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-level {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+}
+
+filament-spool-detail .filament-spool-detail-level.low {
+  background: var(--danger);
+}
+
+filament-spool-detail .filament-spool-detail-head-actions,
+filament-spool-detail .filament-spool-detail-where-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+filament-spool-detail .filament-spool-detail-archive,
+filament-spool-detail .filament-spool-detail-now-in-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-now-in-catalog {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding-block: 14px;
+}
+
+@media (max-width: 1023px) {
+  filament-spool-detail .filament-spool-detail-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  filament-spool-detail .filament-spool-detail-side {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  filament-spool-detail .filament-spool-detail-title {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  filament-spool-detail .filament-spool-detail-head-actions {
+    width: 100%;
+  }
+  filament-spool-detail .filament-spool-detail-identity {
+    gap: 2px;
+  }
+  filament-spool-detail .filament-spool-detail-name {
+    font: var(--type-headline);
+  }
+  filament-spool-detail .filament-spool-detail-code,
+  filament-spool-detail .filament-spool-detail-meta {
+    font: var(--type-secondary);
+  }
+  filament-spool-detail .filament-spool-detail-columns,
+  filament-spool-detail .filament-spool-detail-main,
+  filament-spool-detail .filament-spool-detail-side {
+    gap: 16px;
+  }
+  filament-spool-detail .filament-spool-detail-panel,
+  filament-spool-detail .filament-spool-detail-datasheet {
+    padding: 16px;
+  }
+  filament-spool-detail .filament-spool-detail-tile {
+    padding: 8px 10px;
+  }
+  filament-spool-detail .filament-spool-detail-archive-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

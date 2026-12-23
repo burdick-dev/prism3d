@@ -84,16 +84,44 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
 }
 
 #[tokio::test]
-async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() {
-    let missing = std::process::Command::new(env!("CARGO_BIN_EXE_filament-service"))
-        .env_remove("DATABASE_URL")
+async fn the_program_requires_a_database_url_before_connecting() {
+    const PUBLIC_URL: &str = "https://prism3d.example";
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_filament-service"));
+    command.env_clear();
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let missing = command
+        .env("PRISM3D_PUBLIC_URL", PUBLIC_URL)
+        .env("FILAMENT_CATALOG", "/nonexistent/catalog")
         .env("RUST_LOG", "error")
         .output()
         .expect("start without a database URL");
-    let log = String::from_utf8_lossy(&missing.stdout);
-    assert_eq!(missing.status.code(), Some(1), "{log}");
-    assert!(log.contains("DATABASE_URL is required"), "{log}");
+    assert_eq!(
+        missing.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&missing.stdout)
+    );
 
+    let run = |database_url: Option<&'static str>| {
+        filament_service::run(move |name| match name {
+            "DATABASE_URL" => database_url.map(str::to_owned),
+            "PRISM3D_PUBLIC_URL" => Some(PUBLIC_URL.into()),
+            "FILAMENT_CATALOG" => Some("/nonexistent/catalog".into()),
+            _ => None,
+        })
+    };
+    // Changing only DATABASE_URL moves the refusal from configuration to connection.
+    assert!(matches!(run(None).await, Err(StartError::Refused(_))));
+    assert!(matches!(
+        run(Some("not a database url")).await,
+        Err(StartError::Database(_))
+    ));
+}
+
+#[tokio::test]
+async fn the_program_refuses_to_start_on_an_invalid_public_origin_or_bind_address() {
     // prism3d's rule, so both services agree on the address a label opens.
     let public = "PRISM3D_PUBLIC_URL must be an https origin, or http on localhost";
     for url in [
@@ -121,13 +149,6 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
     })
     .await;
     assert_eq!(logged(bad_bind), "FILAMENT_BIND must be an ip:port address");
-    let unusable = filament_service::run(|name| match name {
-        "DATABASE_URL" => Some("not a database url".to_string()),
-        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
-        _ => None,
-    })
-    .await;
-    assert!(matches!(unusable, Err(StartError::Database(_))));
 }
 
 #[test]

@@ -143,6 +143,8 @@ RUN apt-get update \
 COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
+COPY --from=web /src/web/dist-filament/index.html /src/web/dist-filament/without-projects.html /app/web/dist/filament/
+COPY --from=web /src/web/dist-projects/index.html /app/web/dist/projects/index.html
 COPY --from=filaments /out/ /usr/share/prism3d/
 RUN chmod +x /entrypoint.sh \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \

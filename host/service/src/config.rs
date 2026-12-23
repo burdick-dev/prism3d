@@ -14,6 +14,8 @@ use prism3d_identity::{
 };
 use sqlx::PgPool;
 
+use crate::release::WorkshopProfile;
+
 /// Why the bundle could not configure or prepare its sign-in Host.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
@@ -125,9 +127,11 @@ impl BundleIdentity {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
                 .build()?,
-            web_index: std::fs::read_to_string(web_root.join("index.html"))
-                .ok()
-                .map(Into::into),
+            web_index: std::fs::read_to_string(
+                web_root.join(WorkshopProfile::configured().document()),
+            )
+            .ok()
+            .map(Into::into),
         })
     }
 }

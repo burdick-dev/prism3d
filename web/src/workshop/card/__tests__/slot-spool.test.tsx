@@ -53,7 +53,7 @@ async function open(slot: Slot, unitId?: number, overrides: Partial<Printer> = {
 test("without Filament, a printer still reports its filament but cannot look up a spool", async () => {
   const api = fakeApi();
   await inComposition(
-    { apps: [{ id: "printers", apiBase: "/api/printers/", sidebar: [], elements: [] }] },
+    { apps: [{ id: "printers", apiBase: "/api/printers/", sidebar: [], settingsSections: [], elements: [] }] },
     async () => {
       const shown = await open(orange, 0);
       await shown.findByRole("status", { name: "Filament not installed" });

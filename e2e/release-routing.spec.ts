@@ -1,0 +1,30 @@
+import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
+
+test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
+  await signIn(page);
+  const pageResponse = await page.goto("/filament/catalog");
+  expect(pageResponse?.status()).toBe(200);
+  expect(pageResponse?.headers()["x-prism3d-document"]).toBe("host");
+  await expect(page.getByRole("searchbox", { name: "Search the catalog" })).toBeVisible();
+  const missing = await page.request.get("/filament/assets/missing-release-file.js");
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()["x-prism3d-document"]).toBeUndefined();
+});
+
+test("the Projects gate controls the Host's document, not the public fallback route", async ({ page, request }) => {
+  const signedOut = await request.get("/projects/discover?from=bookmark", { maxRedirects: 0 });
+  expect(signedOut.status()).toBe(302);
+  expect(signedOut.headers()["location"]).toBe("/login/return/projects/discover?from=bookmark");
+
+  await signIn(page);
+  const pageResponse = await page.goto("/projects/discover?from=bookmark");
+  expect(pageResponse?.status()).toBe(200);
+  expect(pageResponse?.headers()["x-prism3d-document"]).toBe("host");
+  await expect(page.getByRole("link", { name: "Library", exact: true }).first()).toBeVisible();
+  for (const path of ["/library/not-a-project-id", "/projects/assets/missing.js", "/_prism3d/release/projects"]) {
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(404);
+    expect(response.headers()["x-prism3d-document"]).toBeUndefined();
+  }
+});

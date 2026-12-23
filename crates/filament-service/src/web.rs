@@ -17,7 +17,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::header::CACHE_CONTROL;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::middleware::Next;
 use axum::response::Redirect;
@@ -63,7 +63,10 @@ pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
     let page = get_service(ServeFile::new(root.join("index.html"))).layer(
         SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")),
     );
-    pages(page, state)
+    pages(page, state).layer(SetResponseHeaderLayer::overriding(
+        HeaderName::from_static("x-prism3d-document"),
+        HeaderValue::from_static("filament"),
+    ))
 }
 
 /// Serve the same entry document for standalone inventory, settings and login.

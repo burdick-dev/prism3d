@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { isAppId, readPublishedApp } from "../../shared/web/src/manifest.ts";
+import { isAppId, readAppManifest, readPublishedApp } from "../../shared/web/src/manifest.ts";
 
 function appDirectory(id: string) {
   if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
@@ -14,10 +14,12 @@ function readManifest(id: string, path: string) {
   return manifest;
 }
 
-export function readLegacyManifest(id: string) {
-  const manifest = readManifest(id, resolve(appDirectory(id), "manifest.json"));
-  if (manifest.elements.length) throw new Error(`Release needs the built manifest for ${id}`);
-  return manifest;
+export function readReleaseApp(id: string) {
+  const declared: unknown = JSON.parse(readFileSync(resolve(appDirectory(id), "manifest.json"), "utf8"));
+  const manifest = readAppManifest(declared);
+  if (manifest.id !== id) throw new Error(`Expected manifest for app ${id}, found ${manifest.id}`);
+  if (manifest.elements.length) return readAppBuild(id);
+  return { manifest: { ...manifest, elements: [] }, artifacts: null };
 }
 
 export function readAppBuild(id: string) {

@@ -15,6 +15,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 mod config;
 mod pages;
+mod release;
 
 pub use config::{BundleConfig, StartupError, web_root};
 
@@ -44,6 +45,7 @@ where
 {
     pages::routes(host.clone(), workshop_fallback)
         .merge(app_routes)
+        .merge(release::WorkshopProfile::configured().pages(web_root))
         // The same URL can return different data after a grant or session change.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,

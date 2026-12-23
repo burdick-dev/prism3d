@@ -8,10 +8,11 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
   return {
     importMap: { imports: importsFor(apps, shared) },
     manifest: {
-      apps: apps.map(({ manifest: { id, sidebar, elements }, base }) => ({
+      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections }, base }) => ({
         id,
         apiBase: `/api/${id}/`,
         sidebar,
+        settingsSections,
         elements: elements.map(({ tag, module, stylesheet }) => ({ tag, module, stylesheet: `${base}${stylesheet}` })),
       })),
     } satisfies ReleaseManifest,

@@ -99,6 +99,13 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   expect(projects.manifest).toEqual(workshop.manifest);
 });
 
+test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {
+  const workshop = await readDocument("dist", "/", "without-projects.html");
+  const filament = await readDocument("dist-filament", "/filament/", "without-projects.html");
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "settings"]);
+  expect(filament.manifest).toEqual(workshop.manifest);
+});
+
 test("standalone Projects retains its Library and Workspace destinations without other workshop apps", async () => {
   const { manifest, importMap } = await readDocument("dist-projects-standalone", "/projects/");
   expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "settings"]);

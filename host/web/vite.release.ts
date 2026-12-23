@@ -32,6 +32,16 @@ function bootstrap(document: ReturnType<typeof releaseDocument>) {
   ] as const;
 }
 
+type Bootstrap = ReturnType<typeof bootstrap>;
+
+function substituteBootstrap(html: string, built: Bootstrap, selected: Bootstrap) {
+  const [importMap, manifest] = built;
+  const [selectedMap, selectedManifest] = selected;
+  // Vite can move the import map next to the first module.
+  if (!html.includes(importMap) || !html.includes(manifest)) throw new Error("Missing release document bootstrap");
+  return html.replace(importMap, () => selectedMap).replace(manifest, () => selectedManifest);
+}
+
 const mime = new Map([
   [".js", "text/javascript"],
   [".mjs", "text/javascript"],
@@ -69,14 +79,23 @@ function localPublications(surface: AssetSurface, apps: ReturnType<typeof releas
 export function releaseElements(surface: AssetSurface, selection: keyof typeof releases): Plugin[] {
   let apps: ReturnType<typeof releaseApps> = [];
   let entries: { lit: string; runtime: string } | undefined;
-  let primary: ReturnType<typeof bootstrap> | undefined;
-  let standalone: ReturnType<typeof bootstrap> | undefined;
+  let primary: Bootstrap | undefined;
+  const variants = new Map<string, Bootstrap>();
   const composition: Plugin = {
     name: "prism3d-release-elements",
     config: (_, { command }) =>
-      command === "build" ? { build: { rolldownOptions: { external: ["@prism3d/shared/runtime"] } } } : undefined,
+      command === "build"
+        ? {
+            build: {
+              rolldownOptions: {
+                external: (name, importer) =>
+                  name === "@prism3d/shared/runtime" || (name === "lit" && importer !== sharedEntries.lit),
+              },
+            },
+          }
+        : undefined,
     configureServer(server) {
-      const apps = releaseApps(releases[selection]);
+      const apps = releaseApps(releases[selection], surface);
       serveAppBuilds(server, apps);
       const fsUrl = (path: string) => encodeURI(posix.join(server.config.base, "/@fs/", path.split(sep).join("/")));
       primary = bootstrap(
@@ -85,7 +104,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
     },
     buildStart() {
       if (this.environment.mode !== "build") return;
-      apps = releaseApps(releases[selection]);
+      apps = releaseApps(releases[selection], surface);
       entries = {
         lit: this.emitFile({ type: "chunk", id: sharedEntries.lit, name: "prism3d-lit", preserveSignature: "strict" }),
         runtime: this.emitFile({
@@ -109,9 +128,13 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
         };
         primary = bootstrap(releaseDocument(apps, shared));
+        if (selection === "workshop" && surface !== "/projects/assets/") {
+          const reduced = apps.filter(({ manifest }) => releases.withoutProjects.some((id) => id === manifest.id));
+          variants.set("without-projects.html", bootstrap(releaseDocument(reduced, shared)));
+        }
         if (surface === "/filament/assets/") {
-          const standaloneApps = apps.filter(({ manifest }) => releases.filament.some((id) => id === manifest.id));
-          standalone = bootstrap(releaseDocument(standaloneApps, shared));
+          const standalone = apps.filter(({ manifest }) => releases.filament.some((id) => id === manifest.id));
+          variants.set("standalone.html", bootstrap(releaseDocument(standalone, shared)));
         }
       },
     },
@@ -124,27 +147,19 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
       },
     },
   };
-  const standaloneOutput: Plugin = {
-    name: "prism3d-standalone-document",
+  const releaseVariants: Plugin = {
+    name: "prism3d-release-documents",
     generateBundle: {
       order: "post",
       handler(_options, bundle) {
-        if (!standalone || !primary) return;
+        if (!variants.size || !primary) return;
         const index = bundle["index.html"];
-        if (index?.type !== "asset" || typeof index.source !== "string") throw new Error("Missing Filament document");
-        const [importMap, manifest] = primary;
-        const [standaloneMap, standaloneManifest] = standalone;
-        // Vite can move the import map next to the first module; replace the two scripts independently.
-        if (!index.source.includes(importMap) || !index.source.includes(manifest)) {
-          throw new Error("Missing Filament document bootstrap");
+        if (index?.type !== "asset" || typeof index.source !== "string") throw new Error("Missing release document");
+        for (const [fileName, scripts] of variants) {
+          this.emitFile({ type: "asset", fileName, source: substituteBootstrap(index.source, primary, scripts) });
         }
-        this.emitFile({
-          type: "asset",
-          fileName: "standalone.html",
-          source: index.source.replace(importMap, () => standaloneMap).replace(manifest, () => standaloneManifest),
-        });
       },
     },
   };
-  return [composition, standaloneOutput];
+  return [composition, releaseVariants];
 }

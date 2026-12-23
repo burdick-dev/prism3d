@@ -2,6 +2,7 @@ import { type ReleaseManifest, readReleaseManifest } from "../../../host/web/src
 import { elementLoader } from "../../../shared/web/src/element-loader";
 import type { BrowserRuntime, Session } from "../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
+import { releaseFetch } from "./transport";
 
 const runtimeModule = "@prism3d/shared/runtime";
 type LoadRuntime = () => Promise<typeof import("../../../shared/web/src/runtime")>;
@@ -39,8 +40,9 @@ function start(declarations: ReleaseManifest) {
   const ingressPath = appHref("/").slice(0, -1);
   return modules.runtime().then(({ installRuntime }) => {
     const loaded = installRuntime(document, {
-      installed: declarations.apps,
+      installed: [{ id: "host", apiBase: "/api/" }, ...declarations.apps],
       ingressPath,
+      fetch: releaseFetch,
       placeElement: (owner, tag) => {
         const element = publication(declarations, owner, tag);
         if (!element) return Promise.reject(new Error(`No publication for ${tag}`));

@@ -5,7 +5,7 @@ import { LitSpool } from "../spool";
 
 test("a missing publication reports an unavailable spool without a misleading link", async () => {
   await inComposition(
-    { apps: [{ id: "filament", apiBase: "/api/filament/", sidebar: [], elements: [] }] },
+    { apps: [{ id: "filament", apiBase: "/api/filament/", sidebar: [], settingsSections: [], elements: [] }] },
     async () => {
       const view = render(<LitSpool code="K7Q2M" />);
       await screen.findByRole("alert", { name: "Filament unavailable" });

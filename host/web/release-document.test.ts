@@ -55,6 +55,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
           id: "printers",
           apiBase: "/api/printers/",
           sidebar: [{ path: "/", label: "Printers" }],
+          settingsSections: [],
           elements: [
             {
               tag: "printers-card",
@@ -67,6 +68,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
           id: "filament",
           apiBase: "/api/filament/",
           sidebar: [{ path: "/filament", label: "Filament" }],
+          settingsSections: [],
           elements: [
             {
               tag: "filament-spool",

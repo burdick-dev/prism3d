@@ -5,6 +5,7 @@ import type { InstalledApi } from "../../../shared/web/src/runtime/addresses.ts"
 export interface ReleaseApp extends InstalledApi {
   readonly sidebar: readonly Destination[];
   readonly elements: readonly ElementPublication[];
+  readonly settingsSections: readonly string[];
 }
 
 export interface ReleaseManifest {

@@ -12,7 +12,13 @@ const publications: Readonly<Record<string, readonly ReleaseApp["elements"][numb
 export function releaseFixture(selection?: readonly string[]) {
   const apps = [printers, filament, projects, settings]
     .filter(({ id }) => !selection || selection.includes(id))
-    .map(({ id, sidebar }) => ({ id, sidebar, apiBase: `/api/${id}/`, elements: publications[id] ?? [] }));
+    .map(({ id, sidebar, settingsSections }) => ({
+      id,
+      sidebar,
+      settingsSections,
+      apiBase: `/api/${id}/`,
+      elements: publications[id] ?? [],
+    }));
   return { apps };
 }
 

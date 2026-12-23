@@ -5018,9 +5018,15 @@ dependencies = [
 name = "prism3d-storage"
 version = "0.1.0"
 dependencies = [
+ "prism3d-contracts",
  "rustix",
+ "sea-query",
+ "sea-query-sqlx",
+ "sqlx",
  "tempfile",
+ "test-support",
  "thiserror 2.0.21",
+ "tokio",
  "uuid",
 ]
 
@@ -6381,6 +6387,25 @@ dependencies = [
  "fallible-iterator 0.3.0",
  "hex",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sea-query"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "546040c653a705e60ec65ecd3191a809603734bebbc225775916dea9ae409b31"
+dependencies = [
+ "uuid",
+]
+
+[[package]]
+name = "sea-query-sqlx"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4eaa419cdb9157da1361186b1959983eb2ea0dcb9a3c69dc45c449ecb2af8fef"
+dependencies = [
+ "sea-query",
+ "sqlx",
 ]
 
 [[package]]

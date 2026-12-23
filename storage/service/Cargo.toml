@@ -7,12 +7,19 @@ publish.workspace = true
 description = "Prism3D managed storage."
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+prism3d-contracts = { path = "../../crates/contracts" }
 rustix = { version = "1", features = ["fs"] }
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite", "with-uuid"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "sqlx-sqlite", "with-uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "macros", "migrate", "uuid"] }
 thiserror = "2"
-uuid = "1"
+tokio = { version = "1.54.1", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tempfile = "3"
+test-support = { path = "../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["macros"] }
 
 [lints]
 workspace = true

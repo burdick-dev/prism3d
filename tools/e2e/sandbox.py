@@ -52,15 +52,15 @@ BUNDLED = Suite(
 SUITES = {
     "bundled": BUNDLED,
     "usb": Suite(
-        files=(*BUNDLED.files, "compose.camera-test.yaml"),
+        files=(*BUNDLED.files, "e2e/camera-test.compose.yaml"),
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
     ),
     "printers": Suite(
         files=(
             *BUNDLED.files,
-            "compose.no-projects.yaml",
-            "compose.camera-test.yaml",
+            "deploy/compose/no-projects.yaml",
+            "e2e/camera-test.compose.yaml",
             "e2e/workshop-without-filament.compose.yaml",
         ),
         ports=BUNDLED.ports,

@@ -111,7 +111,7 @@ class Package:
 
 WORKSHOP = Package(
     name="workshop",
-    files=("compose.yaml", "compose.no-projects.yaml"),
+    files=("compose.yaml", "deploy/compose/no-projects.yaml"),
     services=("filament-postgres", "postgres", "prism3d", "proxy", "workshop-schema"),
     app="prism3d",
     port=8080,

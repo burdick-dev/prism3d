@@ -111,13 +111,13 @@ BUNDLES = (
         "compose.yaml",
         (
             "compose.yaml",
-            "compose.external-db.yaml",
-            "compose.no-projects.yaml",
-            "compose.no-searxng.yaml",
-            "compose.no-workflow.yaml",
-            "compose.tailscale.yaml",
-            "compose.telemetry.yaml",
-            "compose.usb-camera.yaml",
+            "deploy/compose/external-db.yaml",
+            "deploy/compose/no-projects.yaml",
+            "deploy/compose/no-searxng.yaml",
+            "deploy/compose/no-workflow.yaml",
+            "deploy/compose/tailscale.yaml",
+            "deploy/compose/telemetry.yaml",
+            "deploy/compose/usb-camera.yaml",
             "deploy/charts/prism3d/Caddyfile",
             "deploy/charts/prism3d/health.yaml",
             "deploy/container/provision-project-storage.sh",
@@ -129,13 +129,13 @@ BUNDLES = (
                 " .services.prism3d.image = strenv(PRINTER) | .services.workshop-schema.image = strenv(PRINTER) |"
                 " .services.projects.image = strenv(PROJECTS)"
             ),
-            "compose.usb-camera.yaml": "del(.services.prism3d.build) | .services.prism3d.image = strenv(USB)",
+            "deploy/compose/usb-camera.yaml": "del(.services.prism3d.build) | .services.prism3d.image = strenv(USB)",
         },
     ),
     Bundle(
         "filament",
         "compose.filament.yaml",
-        ("compose.filament.yaml", "compose.filament.external-db.yaml", "deploy/charts/filament/Caddyfile"),
+        ("compose.filament.yaml", "deploy/compose/filament.external-db.yaml", "deploy/charts/filament/Caddyfile"),
         {"compose.filament.yaml": "del(.services.filament.build) | .services.filament.image = strenv(FILAMENT)"},
     ),
 )
@@ -173,7 +173,7 @@ def images(version: str) -> dict[str, str]:
 
 def overlays(bundle: Bundle) -> list[str]:
     """List the Compose files a person adds to the base, each of which is rendered with it."""
-    return [name for name in bundle.files if re.fullmatch(r"compose\..*\.yaml", name) and name != bundle.base]
+    return [name for name in bundle.files if name.startswith("deploy/compose/")]
 
 
 def port_problems(service: Mapping[str, Any], is_entry: bool) -> list[Problem]:

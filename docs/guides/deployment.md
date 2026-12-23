@@ -46,14 +46,15 @@ the appropriate overlay:
 
 | Additional file (after the product file) | Required URL variables |
 |---|---|
-| `compose.external-db.yaml` | `PRISM3D_DATABASE_URL`, `PRISM3D_FILAMENT_DATABASE_URL` |
-| `compose.filament.external-db.yaml` | `FILAMENT_STANDALONE_DATABASE_URL` |
+| `deploy/compose/external-db.yaml` | `PRISM3D_DATABASE_URL`, `PRISM3D_FILAMENT_DATABASE_URL` |
+| `deploy/compose/filament.external-db.yaml` | `FILAMENT_STANDALONE_DATABASE_URL` |
 
 These omit the bundled databases. Supply `postgres://` URLs from a secret
 manager, percent-encoding the credentials. The workshop's URLs must point
 to different databases; use a separate role for each. Only `prism3d` and
 `workshop-schema` receive the Filament URL. Keep the same `-p` and ordered
-`-f` arguments for every operation, including logs and backups. Add profile overlays **after**
+`-f` arguments for every operation, including logs and backups. Always list the
+product file first: Compose resolves every file's relative paths from its folder. Add profile overlays **after**
 the database choice and local custom mounts last. For an existing project,
 follow [Upgrade and restore](#upgrade-and-restore) before changing overlays.
 
@@ -164,10 +165,10 @@ policy. No chart provisions an external bucket or a public endpoint.
 
 | Choice | Compose overlay | Workshop Helm values |
 |---|---|---|
-| Without Projects or workflow | `compose.no-projects.yaml` | `projects.enabled=false,workflow=false` |
-| Keep Projects, omit queue access and staging | `compose.no-workflow.yaml` | `workflow=false` |
-| Without local search | `compose.no-searxng.yaml` | Already omitted |
-| Service health export | `compose.telemetry.yaml` plus `PRISM3D_OTLP_HOST` | `otlpHost` |
+| Without Projects or workflow | `deploy/compose/no-projects.yaml` | `projects.enabled=false,workflow=false` |
+| Keep Projects, omit queue access and staging | `deploy/compose/no-workflow.yaml` | `workflow=false` |
+| Without local search | `deploy/compose/no-searxng.yaml` | Already omitted |
+| Service health export | `deploy/compose/telemetry.yaml` plus `PRISM3D_OTLP_HOST` | `otlpHost` |
 
 The full Compose sandbox includes private RustFS storage and SearXNG;
 Helm uses operator-supplied object storage and no local search engine.
@@ -279,7 +280,7 @@ separately backed-up databases.
    new list before reopening traffic. Expect neither `postgres` nor
    `filament-postgres` after switching the workshop to external Postgres,
    and no `projects`, `project-storage-init`, `rustfs`
-   or `searxng` with `compose.no-projects.yaml`. Keep the old volumes and
+   or `searxng` with `deploy/compose/no-projects.yaml`. Keep the old volumes and
    backups until recovery is verified.
 6. To recover, restore into **fresh** dedicated databases, restore the
    matching files and keys, and start compatible images with the original

@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime, type FetchApi, installRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { spoolResource } from "../../../spool-resource";
 import { element } from "../spool";
 
-customElements.define("filament-spool", element);
+customElements.define("filament-spool-fixture", element);
 
 const code = "K7Q2M";
 const other = "B3XR9";
@@ -67,21 +68,25 @@ test("uses the same stock reading in the existing Weight panel without a link ba
   expect(screen.queryByRole("link")).toBeNull();
 });
 
-test("the temporary standalone snapshot is not a second stock read", async () => {
+test("Weight and the inventory details share one verified spool request", async () => {
   const requests: string[] = [];
-  const { runtime } = fixture(async (url) => {
+  const pending = Promise.withResolvers<Response>();
+  const { runtime } = fixture((url) => {
     requests.push(url);
-    return answer(18);
+    return pending.promise;
   });
-  const shown = mount(runtime, code, "weight");
-  shown.snapshot = { code, color: null, grams: 265, startingGrams: 1000, archived: true };
+  const detail = runtime.watch(spoolResource(code), () => {});
+  mount(runtime, code, "weight");
+  await screen.findByRole("status", { name: "Loading spool" });
+  pending.resolve(answer(265, code, null, "2026-01-20"));
   await waitFor(() => expect(remaining()).toBe("265"));
-  expect(requests).toEqual([]);
+  expect(requests).toEqual(["/api/filament/spools/K7Q2M"]);
+  detail.unsubscribe();
 });
 
 test("uses the document runtime and sends the verified profile precondition", async () => {
   const usedProfile = Promise.withResolvers<string | null>();
-  const runtime = installRuntime(document, {
+  const runtime = installRuntime(document.implementation.createHTMLDocument(), {
     installed: [{ id: "filament", apiBase: "/api/filament/" }],
     ingressPath: "/api/hassio_ingress/fixture",
     fetch: async (url, init) => {
@@ -92,7 +97,7 @@ test("uses the document runtime and sends the verified profile precondition", as
   });
   runtimes.add(runtime);
   runtime.setSession(member);
-  mount(undefined);
+  mount(runtime);
   await screen.findByRole("link", { name: "Open spool →" });
   expect(await usedProfile.promise).toBe("fixture");
 });

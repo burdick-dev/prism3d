@@ -2,6 +2,7 @@ import "@fontsource-variable/figtree";
 import { elementLoader } from "@prism3d/shared/elements";
 import { installRuntime } from "@prism3d/shared/runtime";
 import "@prism3d/shared/tokens.css";
+import "../../../shared/web/document.css";
 import type { PublishedApp, PublishedElement } from "../../../shared/web/src/manifest";
 import "./bare.css";
 
@@ -10,6 +11,7 @@ declare const __BARE_SAMPLE__: boolean;
 
 const app = __BARE_APP__;
 const sample = __BARE_SAMPLE__ ? await import("../fixtures/sample") : undefined;
+// A placed route may change history before it needs its next publication.
 const assetBase = new URL(".", document.baseURI);
 const load = elementLoader();
 const runtime = installRuntime(document, {
@@ -36,6 +38,7 @@ function placement(publication: PublishedElement) {
   const show = document.createElement("button");
   const outlet = document.createElement("div");
   show.type = "button";
+  show.className = "bare-place";
   show.textContent = `Show ${publication.tag}`;
   show.addEventListener("click", () => {
     show.disabled = true;

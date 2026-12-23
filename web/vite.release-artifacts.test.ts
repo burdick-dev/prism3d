@@ -100,10 +100,13 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
   expect(Object.keys(standalone.importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
-    "@prism3d/filament/spool",
-    "@prism3d/filament/settings",
+    ...readAppBuild("filament").manifest.elements.map(({ module }) => module),
     "@prism3d/settings/page",
   ]);
+  expect(standalone.importMap.imports["@prism3d/filament/inventory"]).toBe(
+    "/filament/assets/apps/filament/elements/filament-inventory.js",
+  );
+  expectOwnerAssets(standalone, "filament", "/filament/");
   expectOwnerAssets(standalone, "settings", "/filament/");
   expect(standalone.entry).toBe(bundle.entry);
 });

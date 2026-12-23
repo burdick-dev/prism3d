@@ -25,6 +25,7 @@ RECORD = f"{SOURCE}/elements/record/record.ts"
 STYLE = f"{SOURCE}/elements/record/record.css"
 MANIFEST = "apps/sample/web/manifest.json"
 CONFIG = "shared/web/app.config.ts"
+EXTERNAL = 'external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]'
 PROBE = f"{SOURCE}/probe.ts"
 BUILD = ("bun", "run", "build:bare")
 APP_BUILD = ("bun", "run", "--cwd", "apps/sample/web", "vite", "build")
@@ -141,11 +142,18 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
         ),
         Gate(
             "bundled copy of Lit",
-            {CONFIG: edited(CONFIG, config, 'external: ["lit", ', "external: [")},
+            {
+                CONFIG: edited(
+                    CONFIG,
+                    config,
+                    EXTERNAL,
+                    'external: [...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]',
+                )
+            },
         ),
         Gate(
             "bundled copy of the runtime",
-            {CONFIG: edited(CONFIG, config, ', "@prism3d/shared/runtime"]', "]")},
+            {CONFIG: edited(CONFIG, config, EXTERNAL, 'external: ["lit", ...Object.keys(hostLitPaths)]')},
             command=APP_BUILD,
         ),
         Gate(
@@ -157,7 +165,7 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
                     record,
                     "Loading record…",
                     "<span class=${classMap({ loading: true })}>Loading record…</span>",
-                )
+                ),
             },
             command=APP_BUILD,
         ),

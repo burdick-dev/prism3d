@@ -9,7 +9,6 @@
     "includes": [
       "web/src/**",
       "web/*.ts",
-      "web/filament/*.ts",
       "web/*.json",
       "!web/bun.lock",
       "apps/*/web/**",

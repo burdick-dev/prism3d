@@ -1,0 +1,117 @@
+filament-invoice .filament-invoice-action.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font: var(--type-body-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+filament-invoice .filament-invoice-action.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+filament-invoice .filament-invoice-action.secondary {
+  border: 1px solid var(--field);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+filament-invoice .filament-invoice-action.link,
+filament-invoice .filament-invoice-action.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+filament-invoice .filament-invoice-action:disabled {
+  opacity: 0.55;
+}
+
+filament-invoice .filament-invoice-reusable-spools,
+filament-invoice .filament-invoice-reusable-name,
+filament-invoice .filament-invoice-move-spot {
+  display: flex;
+  flex-direction: column;
+}
+
+filament-invoice .filament-invoice-reusable-spools {
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+filament-invoice .filament-invoice-reusable-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+filament-invoice .filament-invoice-reusable-option:has(input:checked) {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+filament-invoice .filament-invoice-radio {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+filament-invoice .filament-invoice-reusable-name {
+  gap: 2px;
+}
+
+filament-invoice .filament-invoice-move-spot {
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+filament-invoice .filament-invoice-spot-title {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+filament-invoice .filament-invoice-move-spot-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-invoice .filament-invoice-spot-label {
+  width: 56px;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-invoice .filament-invoice-chip {
+  padding: 6px 12px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-invoice .filament-invoice-chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}

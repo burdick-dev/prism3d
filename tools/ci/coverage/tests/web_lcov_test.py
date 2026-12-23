@@ -60,7 +60,7 @@ class WebLcov(unittest.TestCase):
             "web/src/card.test.tsx",
             "web/src/api.test.ts",
             "web/src/__tests__/fake-api.ts",
-            "web/src/filament/main.tsx",
+            "web/src/projects/main.tsx",
             "web/src/vendor.d.ts",
             "web/src/styles.css",
         ]:

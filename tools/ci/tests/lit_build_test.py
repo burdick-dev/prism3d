@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.ci.lit_build import CONFIG, MANIFEST, PROBE, RECORD, Gate, StaleGateError, check_gate, gates
+from tools.ci.lit_build import CONFIG, EXTERNAL, MANIFEST, PROBE, RECORD, Gate, StaleGateError, check_gate, gates
 from tools.process import ROOT, ToolError
 
 SOURCES = [(ROOT / name).read_text() for name in (RECORD, MANIFEST, CONFIG)]
@@ -31,7 +31,7 @@ class Gates(unittest.TestCase):
     def test_a_source_the_edit_no_longer_matches_is_reported_and_not_skipped(self) -> None:
         record, manifest, config = SOURCES
         with self.assertRaises(StaleGateError) as stale:
-            gates(record, manifest, config.replace('external: ["lit", ', "external: [lit, "))
+            gates(record, manifest, config.replace(EXTERNAL, "external: [lit]"))
         self.assertEqual(stale.exception.path, CONFIG)
 
 

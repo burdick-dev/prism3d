@@ -104,6 +104,23 @@ test("the twenty consumers share a read and get one update each when its answer 
   }
 });
 
+test("only opted-in readers see a cached answer refreshing without a data change", async () => {
+  const { runtime, http, streamAt } = fixture();
+  const answer = record("red");
+  const normal = reader(runtime, answer);
+  const pagination = reader(runtime, { ...answer, reportRefreshing: true });
+  (await http.at(0)).reply({ name: "Before" });
+  await pagination.until((value) => value.status === "ready" && value.refreshing === false);
+  streamAt().change(["red"]);
+  const pending = await http.at(1);
+  expect(pagination.values.at(-1)).toEqual({ status: "ready", data: { name: "Before" }, refreshing: true });
+  expect(normal.values).toHaveLength(2);
+  pending.reply({ name: "Before" });
+  await settle();
+  expect(pagination.values.at(-1)).toEqual({ status: "ready", data: { name: "Before" }, refreshing: false });
+  expect(normal.values).toHaveLength(2);
+});
+
 test("caller cancellation and query teardown both abort a read with a caller signal", async () => {
   const { runtime, http } = fixture();
   const caller = new AbortController();

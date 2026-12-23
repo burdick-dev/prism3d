@@ -150,7 +150,7 @@ export class BrowserRuntime {
       lifetime.client,
       updates ? { ...resource, read: updates.read } : resource,
       (signal) => this.#context(lifetime, base, signal),
-      () => Boolean(owner.changes) && !lifetime.streams.isOpen(owner.id),
+      () => !lifetime.streams.isOpen(owner.id),
       publish,
     );
     return {

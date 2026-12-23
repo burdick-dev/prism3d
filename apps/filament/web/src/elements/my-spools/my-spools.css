@@ -1,0 +1,138 @@
+@import "../../my-spools/cards.css";
+@import "../../my-spools/controls.css";
+@import "../../my-spools/suggestions.css";
+
+filament-my-spools {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+filament-my-spools .filament-my-spools-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+filament-my-spools .filament-my-spools-page-title {
+  font: var(--type-page-title);
+}
+
+filament-my-spools .filament-my-spools-page-title:focus {
+  outline: none;
+}
+
+filament-my-spools .filament-my-spools-heading-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+filament-my-spools .filament-my-spools-actions {
+  display: flex;
+  gap: 8px;
+}
+filament-my-spools .filament-my-spools-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+}
+filament-my-spools .filament-my-spools-count-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 150px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+}
+filament-my-spools .filament-my-spools-count-tile[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+filament-my-spools .filament-my-spools-count-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-my-spools .filament-my-spools-count-label.on {
+  color: var(--ink);
+}
+filament-my-spools .filament-my-spools-count {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-headline);
+}
+filament-my-spools .filament-my-spools-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+filament-my-spools .filament-my-spools-dot.printing {
+  background: var(--status-printing);
+}
+filament-my-spools .filament-my-spools-dot.drying {
+  background: var(--status-paused);
+}
+filament-my-spools .filament-my-spools-dot.low {
+  background: var(--danger);
+}
+filament-my-spools .filament-my-spools-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+filament-my-spools .filament-my-spools-view-label {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-my-spools .filament-my-spools-sign-in {
+  align-self: flex-start;
+  white-space: nowrap;
+}
+filament-my-spools .filament-my-spools-start {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 20px;
+  font: var(--type-body);
+  color: var(--muted);
+}
+filament-my-spools .filament-my-spools-start-title {
+  font: var(--type-card-title);
+  color: var(--ink);
+}
+filament-my-spools .filament-my-spools-start-link {
+  padding: 9px 2px;
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+@media (max-width: 719px) {
+  filament-my-spools {
+    gap: 18px;
+  }
+  filament-my-spools .filament-my-spools-heading-note {
+    margin-top: 1rem;
+    font: var(--type-secondary);
+  }
+  filament-my-spools .filament-my-spools-counts {
+    gap: 8px;
+  }
+  filament-my-spools .filament-my-spools-count-tile {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+  }
+  filament-my-spools .filament-my-spools-count {
+    font: var(--type-body-strong);
+  }
+}

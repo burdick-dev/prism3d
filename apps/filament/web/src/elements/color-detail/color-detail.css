@@ -1,0 +1,226 @@
+@import "../../color-page/product.css";
+
+filament-color-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+filament-color-detail .filament-color-detail-back {
+  align-self: flex-start;
+  color: var(--muted);
+  font: var(--type-body);
+  text-decoration: none;
+}
+filament-color-detail .filament-color-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+filament-color-detail .filament-color-detail-page-title {
+  font: var(--type-page-title);
+}
+
+filament-color-detail .filament-color-detail-page-title:focus {
+  outline: none;
+}
+
+filament-color-detail .filament-color-detail-brand,
+filament-color-detail .filament-color-detail-heading-note {
+  font: var(--type-body);
+}
+filament-color-detail .filament-color-detail-heading-text {
+  min-width: 0;
+  flex: 1;
+}
+filament-color-detail .filament-color-detail-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+filament-color-detail .filament-color-detail-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+filament-color-detail .filament-color-detail-main,
+filament-color-detail .filament-color-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+filament-color-detail .filament-color-detail-main {
+  min-width: 0;
+  flex: 1;
+}
+filament-color-detail .filament-color-detail-side {
+  width: 380px;
+  flex: none;
+}
+filament-color-detail .filament-color-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+filament-color-detail .filament-color-detail-compact {
+  gap: 10px;
+}
+filament-color-detail .filament-color-detail-panel-title {
+  font: var(--type-card-title);
+}
+filament-color-detail .filament-color-detail-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+filament-color-detail .filament-color-detail-panel-heading {
+  flex: 1;
+}
+filament-color-detail .filament-color-detail-panel-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: right;
+}
+filament-color-detail .filament-color-detail-name {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+filament-color-detail .filament-color-detail-notes {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-color-detail .filament-color-detail-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+filament-color-detail .filament-color-detail-swatch {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+filament-color-detail .filament-color-detail-block {
+  display: block;
+  width: 100%;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sunken);
+  object-fit: cover;
+}
+filament-color-detail .filament-color-detail-values {
+  margin: 0;
+}
+filament-color-detail .filament-color-detail-value-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+filament-color-detail .filament-color-detail-value-label {
+  flex: 1;
+  color: var(--muted);
+  font: var(--type-body);
+}
+filament-color-detail .filament-color-detail-value-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  text-align: right;
+}
+filament-color-detail .filament-color-detail-value {
+  font: var(--type-body-strong);
+}
+filament-color-detail .filament-color-detail-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+filament-color-detail .filament-color-detail-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+filament-color-detail .filament-color-detail-tile-label {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+filament-color-detail .filament-color-detail-tile-value {
+  margin: 0;
+  font: var(--type-reading-small);
+}
+filament-color-detail .filament-color-detail-tile-source {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-color-detail .filament-color-detail-source-link {
+  color: var(--accent);
+}
+filament-color-detail .filament-color-detail-tile.from-type {
+  outline: 1px dashed var(--line);
+  outline-offset: -1px;
+}
+filament-color-detail .filament-color-detail-tile.unusual {
+  outline: 1.5px solid var(--status-paused);
+  outline-offset: -1.5px;
+}
+filament-color-detail .filament-color-detail-tile-warning {
+  margin: 0;
+  color: var(--status-paused);
+  font: var(--type-secondary);
+  font-weight: 600;
+}
+filament-color-detail .filament-color-detail-store-link {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+@media (max-width: 1199px) {
+  filament-color-detail .filament-color-detail-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  filament-color-detail .filament-color-detail-side {
+    width: auto;
+  }
+}
+@media (max-width: 719px) {
+  filament-color-detail {
+    gap: 18px;
+  }
+  filament-color-detail .filament-color-detail-heading {
+    flex-wrap: wrap;
+  }
+  filament-color-detail .filament-color-detail-heading-text {
+    flex-basis: calc(100% - 80px);
+  }
+  filament-color-detail .filament-color-detail-swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  filament-color-detail .filament-color-detail-panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  filament-color-detail .filament-color-detail-panel-note {
+    text-align: left;
+  }
+}

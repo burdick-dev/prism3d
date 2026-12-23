@@ -42,15 +42,13 @@ async fn only_a_live_token_with_catalog_read_reads_the_catalog() {
     let (status, _) = public::get(&service, Some("not-a-token"), SEARCH, SEARCH).await;
     assert_eq!(status, 401);
 
-    let (status, problem) = public::get(&service, Some(&other.token), SEARCH, SEARCH).await;
-    assert_eq!(status, 403);
-    assert_eq!(problem["type"], "urn:prism3d:problem:scope");
-    assert!(
-        problem["detail"]
-            .as_str()
-            .expect("detail")
-            .contains("catalog:read"),
-        "{problem}"
+    let search = public::Call::new(reqwest::Method::GET, SEARCH, SEARCH);
+    let refused = public::call(&service, &other.token, search).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(refused.body["type"], "urn:prism3d:problem:scope");
+    assert_eq!(
+        refused.header("www-authenticate"),
+        r#"Bearer error="insufficient_scope", scope="catalog:read""#
     );
 
     let (status, _) = public::get(&service, Some(&reader.token), SEARCH, SEARCH).await;

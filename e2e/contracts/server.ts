@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 import { releaseDocument } from "../../host/web/release-document";
 import { networkFixture } from "./network-fixture";
-import { type AppOwner, type PublicationKind, publishOwner, publishStandIn } from "./publications";
+import { type AppOwner, isAppOwner, type PublicationKind, publishOwner, publishStandIn } from "./publications";
 import { browserOrigin, ownerApiOrigin } from "./settings";
 
 const ownerOrigin = ownerApiOrigin();
@@ -17,12 +17,13 @@ function indexAssets(base: string, directory: string) {
   for (const file of new Bun.Glob("**/*").scanSync(directory)) files.set(`${base}${file}`, join(directory, file));
 }
 
-function publication(id: AppOwner, kind: PublicationKind) {
+function publication(id: AppOwner | "settings", kind: PublicationKind) {
   const key = `${kind}-${id}`;
   const built = builds.get(key);
   if (built) return built;
-  const publish = kind === "owner" ? publishOwner : publishStandIn;
-  const next = publish(id, join(scratch, key)).then((result) => {
+  const directory = join(scratch, key);
+  const build = kind === "owner" || id === "settings" ? publishOwner(id, directory) : publishStandIn(id, directory);
+  const next = build.then((result) => {
     indexAssets(result.base, result.artifacts);
     return result;
   });
@@ -34,13 +35,10 @@ async function documentResponse(
   owner: AppOwner,
   kind: PublicationKind,
   prefix: string,
-  withFilament: boolean,
+  settings: boolean,
   upstream: boolean,
 ) {
-  const apps = await Promise.all([
-    publication(owner, kind),
-    ...(withFilament ? [publication("filament", "stand-in")] : []),
-  ]);
+  const apps = await Promise.all([publication(owner, kind), ...(settings ? [publication("settings", "owner")] : [])]);
   const { importMap, manifest } = releaseDocument(apps, { lit: "/assets/lit.js", runtime: "/assets/runtime.js" });
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Publication conformance</title>
@@ -48,7 +46,7 @@ async function documentResponse(
     <script type="module">
       import * as runtime from "@prism3d/shared/runtime";
       import { prepareDocument } from "/assets/document.js";
-      await prepareDocument(runtime, ${JSON.stringify(manifest)}, ${JSON.stringify(prefix)}, ${upstream});
+      await prepareDocument(runtime, ${JSON.stringify(manifest)}, ${JSON.stringify(prefix)}, ${upstream}, ${settings});
     </script></body></html>`,
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
@@ -72,7 +70,7 @@ async function forwardRead(request: Request, path: string) {
 
 function isOwnerRead(owner: AppOwner, path: string) {
   if (path === "/api/session/permissions") return true;
-  if (owner === "printers") return path === "/api/printers";
+  if (owner === "printers") return path === "/api/printers" || path === "/api/printers/events";
   return path === "/api/filament/events" || /^\/api\/filament\/spools\/[A-Z0-9]+$/.test(path);
 }
 
@@ -91,20 +89,21 @@ async function fetchFixture(request: Request) {
   const asset = files.get(url.pathname);
   if (asset) return new Response(Bun.file(asset));
   const [, owner, kind, testId, ...api] = url.pathname.split("/");
-  if ((owner !== "filament" && owner !== "printers") || (kind !== "owner" && kind !== "stand-in") || !testId) {
+  if (!isAppOwner(owner) || (kind !== "owner" && kind !== "stand-in") || !testId) {
     return new Response(null, { status: 404 });
   }
   const prefix = `/${owner}/${kind}/${testId}`;
-  const upstream = kind === "owner" && ownerOrigin !== undefined;
-  if (api.length === 0) {
-    const withFilament = owner === "printers" && url.searchParams.has("with-filament");
-    return documentResponse(owner, kind, prefix, withFilament, upstream);
+  if (api[0] === "contributions") {
+    const settingsPrefix = `${prefix}/contributions`;
+    if (api.length === 2 && api[1] === "settings") return documentResponse(owner, kind, settingsPrefix, true, false);
+    return serveNetworkFixture(request, settingsPrefix, `/${api.slice(1).join("/")}`.replace(/\/$/, ""));
   }
-  const path = `/${api.join("/")}`;
+  const upstream = kind === "owner" && owner !== "projects" && ownerOrigin !== undefined;
+  if (api.length === 0) return documentResponse(owner, kind, prefix, false, upstream);
+  const path = `/${api.join("/")}`.replace(/\/$/, "");
   if (upstream) {
     if (isOwnerRead(owner, path)) return forwardRead(request, path);
-    // The Printers placement may use the peer stand-in, but a real-owner read must never fall back to fixture data.
-    if (owner !== "printers" || !path.startsWith("/api/filament/")) return new Response(null, { status: 404 });
+    return new Response(null, { status: 404 });
   }
   return serveNetworkFixture(request, prefix, path);
 }

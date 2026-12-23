@@ -6,6 +6,19 @@ const collection = "/api/filament/spools";
 const stock = `${collection}/${spoolCode}`;
 const printers = "/api/printers";
 
+// Just enough private HTTP for the real contributions to reach the publication assertions.
+const settingsReads: Readonly<Record<string, object>> = {
+  "/api/filament/clients": { clients: [] },
+  "/api/printers/display-preference": { default_view: "cards", profile_scope: "contract-profile" },
+  "/api/projects/discover/settings": { providers: [], communities: [], credentials_available: false },
+  "/api/projects/community-accounts/myminifactory": {
+    enabled: true,
+    status: "not_connected",
+    checked_at: null,
+    revision: "contract-revision",
+  },
+};
+
 type Spool = {
   code: string;
   color: { name: string };
@@ -13,7 +26,27 @@ type Spool = {
   remaining_grams: number;
   archived_at: null;
 };
-type Printer = { id: string; name: string; model: { id: string; name: string } };
+function printerRecord(name: string, address: string) {
+  return {
+    id: printerId,
+    name,
+    address,
+    model: { id: "snapmaker-u1", name: "Snapmaker U1", description: "", protocol: "moonraker", drawing: "toolchanger" },
+    status: "unavailable",
+    job_state: null,
+    job_name: null,
+    job_progress: null,
+    nozzle_temp: null,
+    bed_temp: null,
+    chamber_temp: null,
+    print_duration: null,
+    remaining_seconds: null,
+    light_on: null,
+    slots: null,
+    toolheads: [],
+    has_token: true,
+  };
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -22,13 +55,17 @@ function record(value: unknown): value is Record<string, unknown> {
 // Minimal test-only HTTP service. It does not implement admission, storage, or printer protocols.
 export function networkFixture() {
   let spool: Spool | undefined;
-  let printer: Printer | undefined;
+  let printer: ReturnType<typeof printerRecord> | undefined;
   const notices = eventStream();
+  const observations = eventStream();
 
   function read(path: string) {
     if (path === printers) return Response.json(printer ? [printer] : []);
+    if (path === "/api/printers/events") return observations.response();
     if (path === "/api/filament/events") return notices.response();
     if (path === stock && spool) return Response.json(spool);
+    const settings = settingsReads[path];
+    if (settings) return Response.json(settings);
     return new Response(null, { status: 404 });
   }
 
@@ -66,10 +103,15 @@ export function networkFixture() {
     if (!record(body)) return new Response(null, { status: 400 });
     if (path === collection) return addSpool(body);
     if (path === `${stock}/weight`) return weigh(body["remaining_grams"]);
-    if (path !== printers || typeof body["name"] !== "string" || body["model"] !== "snapmaker-u1") {
+    if (
+      path !== printers ||
+      typeof body["name"] !== "string" ||
+      typeof body["address"] !== "string" ||
+      body["model"] !== "snapmaker-u1"
+    ) {
       return new Response(null, { status: 400 });
     }
-    printer = { id: printerId, name: body["name"], model: { id: "snapmaker-u1", name: "Snapmaker U1" } };
+    printer = printerRecord(body["name"], body["address"]);
     return Response.json(printer, { status: 201 });
   };
 }

@@ -29,8 +29,11 @@ function readStock(body: unknown, code: string): Spool {
   if (
     !body ||
     typeof body !== "object" ||
-    !("code" in body && body.code === code) ||
-    !("remaining_grams" in body && typeof body.remaining_grams === "number" && body.remaining_grams >= 0) ||
+    !("code" in body) ||
+    body.code !== code ||
+    !("remaining_grams" in body) ||
+    typeof body.remaining_grams !== "number" ||
+    body.remaining_grams < 0 ||
     !("color" in body)
   ) {
     throw new Error("Invalid stock response");

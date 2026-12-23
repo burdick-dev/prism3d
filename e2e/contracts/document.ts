@@ -1,75 +1,31 @@
 import { publishedElement, type ReleaseManifest } from "../../host/web/src/release-manifest";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
-
-type Parts = Readonly<{
-  machine: HTMLElement;
-  tools: HTMLElement;
-  summary: HTMLElement;
-  details: HTMLElement;
-  actions: HTMLElement;
-}>;
-
-type Card = HTMLElement & {
-  setCardParts(parts: Parts): void;
-  placeSpool(): Promise<HTMLElement>;
-};
+import type { SettingsContext, SettingsRoute } from "../../shared/web/src/settings";
 
 declare global {
   interface Window {
     contractHost: {
       mountSpool(code: string, view?: "weight"): Promise<void>;
-      mountCard(printer: { name: string; model: string; state: string }): Promise<void>;
-      placeCardSpool(code: string): Promise<string>;
+      mountCard(printerId: string): Promise<void>;
     };
   }
 }
 
-function isCard(element: HTMLElement): element is Card {
-  return (
-    "setCardParts" in element &&
-    typeof element.setCardParts === "function" &&
-    "placeSpool" in element &&
-    typeof element.placeSpool === "function"
-  );
-}
-
-function part(label: string) {
-  const region = document.createElement("section");
-  region.setAttribute("aria-label", label);
-  return region;
-}
-
-function cardParts() {
-  const actions = part("Printer actions");
-  const button = document.createElement("button");
-  button.textContent = "Show printer controls";
-  button.addEventListener("click", () => {
-    const controls = part("Printer controls");
-    controls.textContent = "Controls";
-    actions.append(controls);
-  });
-  actions.append(button);
-  return {
-    machine: part("Machine badge"),
-    tools: part("Printer tools"),
-    summary: part("Printer summary"),
-    details: part("Printer material"),
-    actions,
-  };
-}
+const fixtureAccess: Runtime.Access = { role: "admin", profile: "contract-profile", version: 1 };
 
 export async function prepareDocument(
-  { installRuntime, readAccess, RuntimeError }: typeof Runtime,
+  { installRuntime, readAccess }: typeof Runtime,
   manifest: ReleaseManifest,
   apiPrefix: string,
   upstream: boolean,
+  settings: boolean,
 ) {
   const main = document.createElement("main");
   document.body.append(main);
   const load = elementLoader();
   const runtime = installRuntime(document, {
-    installed: manifest.apps,
+    installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps],
     ingressPath: apiPrefix,
     placeElement(owner, tag) {
       const publication = publishedElement(manifest, owner, tag);
@@ -77,13 +33,24 @@ export async function prepareDocument(
       return load(publication);
     },
   });
-  const permission = upstream
-    ? await readAccess(apiPrefix, new AbortController().signal)
-    : { access: { role: "guest" } as const };
+  const permission = upstream ? await readAccess(apiPrefix, new AbortController().signal) : { access: fixtureAccess };
   if (!("access" in permission)) throw new Error(`Cannot establish owner API session: ${permission.status}`);
-  runtime.setSession({ epoch: 1, access: permission.access });
+  const session = { epoch: 1, access: permission.access };
+  runtime.setSession(session);
 
-  let mounted: { card: Card; details: HTMLElement } | undefined;
+  if (settings) {
+    const context: SettingsContext = {
+      session,
+      installed: manifest.apps,
+      ingressPath: apiPrefix,
+      standaloneFilament: false,
+      climate: false,
+      invoiceAi: false,
+    };
+    const page = await runtime.place("settings", "settings-page");
+    Object.assign(page, { settingsContext: context } satisfies Pick<SettingsRoute, "settingsContext">);
+    main.append(page);
+  }
   window.contractHost = {
     async mountSpool(code, view) {
       const spool = await runtime.place("filament", "filament-spool");
@@ -91,28 +58,10 @@ export async function prepareDocument(
       if (view) spool.setAttribute("view", view);
       main.append(spool);
     },
-    async mountCard({ name, model, state }) {
+    async mountCard(printerId) {
       const card = await runtime.place("printers", "printers-card");
-      if (!isCard(card)) throw new Error("Printers card is missing its placement contract");
-      card.setAttribute("printer-name", name);
-      card.setAttribute("model-name", model);
-      card.setAttribute("state", state);
+      card.setAttribute("printer-id", printerId);
       main.append(card);
-      const parts = cardParts();
-      card.setCardParts(parts);
-      mounted = { card, details: parts.details };
-    },
-    async placeCardSpool(code) {
-      if (!mounted) throw new Error("Mount a card before placing a spool");
-      try {
-        const spool = await mounted.card.placeSpool();
-        spool.setAttribute("spool-code", code);
-        mounted.details.append(spool);
-        return spool.localName;
-      } catch (error) {
-        if (error instanceof RuntimeError) return error.code;
-        throw error;
-      }
     },
   };
 }

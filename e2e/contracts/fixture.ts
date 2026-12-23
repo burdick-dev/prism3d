@@ -1,11 +1,12 @@
 import { expect, type Page, test as playwright } from "@playwright/test";
-import type { AppOwner, PublicationKind } from "./publications";
+import { type AppOwner, isAppOwner, type PublicationKind } from "./publications";
 import { browserOrigin, ownerApiOrigin } from "./settings";
 
 export type ContractHost = {
   readonly page: Page;
   readonly prefix: string;
-  open(withFilament?: boolean): Promise<void>;
+  open(): Promise<void>;
+  openSettings(category?: "projects"): Promise<void>;
   write(path: string, data: object): ReturnType<Page["request"]["post"]>;
 };
 
@@ -26,8 +27,8 @@ async function signIn(page: Page, origin: string) {
 
 function projectPublication(project: string): { owner: AppOwner; kind: PublicationKind } {
   const [owner, ...publication] = project.split("-");
-  const kind = publication.join("-");
-  if ((owner !== "filament" && owner !== "printers") || (kind !== "owner" && kind !== "stand-in")) {
+  const kind = (publication[0] === "settings" ? publication.slice(1) : publication).join("-");
+  if (!isAppOwner(owner) || (kind !== "owner" && kind !== "stand-in")) {
     throw new Error(`Unknown conformance project: ${project}`);
   }
   return { owner, kind };
@@ -43,12 +44,15 @@ const regressions = {
   },
   printers: {
     asset: "printers-card",
-    override: "setCardParts(parts) { super.setCardParts({ ...parts, actions: document.createElement('div') }); }",
+    override: `dispatchEvent(event) {
+      if (event.type === "printers-card-disclosure") return true;
+      return super.dispatchEvent(event);
+    }`,
   },
 };
 
 async function breakPublication(page: Page, owner: AppOwner, kind: PublicationKind) {
-  if (process.env["PRISM3D_CONTRACT_DRIFT"] !== owner) return;
+  if (owner === "projects" || process.env["PRISM3D_CONTRACT_DRIFT"] !== owner) return;
   const { asset, override } = regressions[owner];
   const path = `/published/${kind}/${owner}/elements/${asset}.js`;
   // Load the same publication with one contract regression, without modifying built or source files.
@@ -67,23 +71,24 @@ export const test = playwright.extend<{ host: ContractHost }>({
   async host({ page }, use, info) {
     const { owner, kind } = projectPublication(info.project.name);
     const prefix = `/${owner}/${kind}/${info.testId}-${info.retry}-${info.repeatEachIndex}`;
-    const ownerOrigin = kind === "owner" ? ownerApiOrigin() : undefined;
-    const source = ownerOrigin ? "actual owner HTTP" : "HTTP-shaped stand-in";
-    info.annotations.push({ type: "publication", description: `${kind} element; ${source}` });
-    if (ownerOrigin) await signIn(page, ownerOrigin);
-    await breakPublication(page, owner, kind);
+    const ownerOrigin = kind === "owner" && owner !== "projects" ? ownerApiOrigin() : undefined;
+    function describe(source: string) {
+      info.annotations.push({ type: "publication", description: `${kind} element; ${source}` });
+    }
     await use({
       page,
       prefix,
-      async open(withFilament = false) {
-        if (withFilament) {
-          info.annotations.push({
-            type: "peer publication",
-            description: "Filament stand-in element and HTTP fixture",
-          });
-        }
-        const query = withFilament ? "?with-filament" : "";
-        await page.goto(`${prefix}${query}`);
+      async open() {
+        describe(ownerOrigin ? "actual owner HTTP" : "HTTP-shaped fixture");
+        if (ownerOrigin) await signIn(page, ownerOrigin);
+        await breakPublication(page, owner, kind);
+        await page.goto(prefix);
+        await page.waitForFunction(() => "contractHost" in window);
+      },
+      async openSettings(category) {
+        describe("real Settings consumer; HTTP fixtures in both projects");
+        const search = category ? `?category=${category}` : "";
+        await page.goto(`${prefix}/contributions/settings${search}`);
         await page.waitForFunction(() => "contractHost" in window);
       },
       write(path, data) {

@@ -75,7 +75,7 @@ describe("a material's name", () => {
 describe("the catalog's address", () => {
   test("a plain catalog has no query, and every filter survives the round trip", () => {
     expect(searchOf(filtersFrom(""))).toBe("");
-    const search = "?q=silk+pla&material=PLA&brand=bambu_lab&color=red&trait=silk&owned=true";
+    const search = "?q=silk+pla&material=PLA&brand=bambu_lab&color=red&trait=silk";
     expect(searchOf(filtersFrom(search))).toBe(search);
   });
 

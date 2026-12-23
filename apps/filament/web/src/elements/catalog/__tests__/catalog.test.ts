@@ -28,7 +28,7 @@ test("the catalog shows its count and a card per filament", async () => {
 });
 
 test("searching and filtering keep their choices in the address and ask the service", async () => {
-  const expected = "?q=silk&material=PETG&brand=polymaker&color=red&trait=contains_carbon_fiber&owned=true";
+  const expected = "?q=silk&material=PETG&brand=polymaker&color=red&trait=contains_carbon_fiber";
   const { user } = await open(
     catalog,
     {
@@ -43,11 +43,19 @@ test("searching and filtering keep their choices in the address and ask the serv
   expect(document.activeElement).toBe(material.getByRole("button", { name: "PETG", pressed: true }));
   expect(material.getByRole("button", { name: "Any material" }).getAttribute("aria-pressed")).toBe("false");
   await user.selectOptions(screen.getByRole("combobox", { name: "More brands" }), "polymaker");
-  for (const name of ["Red", "Carbon fiber", "Only what I own"]) await user.click(screen.getByRole("button", { name }));
+  for (const name of ["Red", "Carbon fiber"]) await user.click(screen.getByRole("button", { name }));
   expect((await screen.findByRole("link", { name: "Red Silk PETG" })).getAttribute("href")).toBe(`${catalog}/silk`);
   expect(window.location.search).toBe(expected);
   await user.click(material.getByRole("button", { name: "Any material" }));
   expect(new URLSearchParams(window.location.search).get("material")).toBeNull();
+});
+
+test("an old address that asked for only owned filaments shows the whole catalog", async () => {
+  await open(`${catalog}?owned=true`, {
+    [OVERVIEW]: { body: overview },
+    [SEARCH]: ({ query }) => ({ body: page(query === "" ? [card("pla", "PolyTerra PLA")] : []) }),
+  });
+  await screen.findByRole("link", { name: "PolyTerra PLA" });
 });
 
 test("the six commonest materials are chips and the rest are in a list", async () => {

@@ -63,7 +63,23 @@ Today the [proxy](0015-filament-service-process.md) sends `/filament` to the fil
 
 Resolve navigation and API calls under the same Home Assistant Supervisor ingress prefix as the document's assets. Never use a session-specific ingress path as a permanent label address. Embedding the release through Supervisor ingress is not an iframe between apps.
 
-Production is bundle-only. It owns plate preparation, the slicer, CAD and the queue. Compose its tools from small elements such as a viewport, object list and toolbar over shared engine state, not iframe panels or one engine per element. Load browser engines on demand in WebAssembly workers, not as pages. [The first slicing job runs on the server](#one-slicer-interface-two-execution-locations). [#557](https://github.com/burdick-dev/prism3d/issues/557) settles the worker contract. Production's [backend module](0010-running-services.md#the-services) runs inside the bundle executable.
+Production is bundle-only. It owns plate preparation, the slicer, CAD and the queue. Compose its tools from small elements such as a viewport, object list and toolbar over [one engine session](#one-worker-per-open-model-session), not iframe panels or one engine per element. Load browser engines on demand in WebAssembly workers, not as pages. [The first slicing job runs on the server](#one-slicer-interface-two-execution-locations). Production's [backend module](0010-running-services.md#the-services) runs inside the bundle executable.
+
+### One worker per open model session
+
+The app that opens a model owns its session. It opens a dedicated module worker on demand and lends the same session handle to the viewport, object list, toolbar and other elements that need that model. Their rich input is a handle, not the worker, a copy of the scene, or an engine implementation. The worker owns the model and serializes commands that change it. The app closes the session when the model closes or access changes, terminates the worker and discards any pending results. Route layouts place elements; they don't fetch geometry or keep the model in sync.
+
+Use the [runtime's notification pattern](0020-server-data-and-change-stream.md#reading-and-writing) for the session: small read-only snapshots, commands and an unsubscribe function. The session adapter relays the latest worker snapshot to each subscriber; a Lit reactive controller binds on connection, rebinds if the handle changes and unsubscribes on disconnect. Subscribe to the values an element actually displays; do not send the mesh with each update. A local engine session is not a server resource: do not put it in the document's Query Core cache, invent an SSE endpoint or install a second runtime. API-backed pickers and server jobs keep using the document runtime.
+
+Start with typed commands and snapshots over `postMessage`. Include identities when replies can race a replaced input, render target or session; late results must not update a new model. Transfer large buffers only when the sender can give up ownership. Keep commands bounded and yield between chunks if the same worker must respond to camera input during computation. Moving a monolithic call off the main thread keeps the DOM responsive, but cannot make that same worker acknowledge commands, redraw or cancel while the call is blocked.
+
+Prefer transferring a fresh canvas with `transferControlToOffscreen()` and drawing in the model worker when its render context is supported. The viewport owns DOM input, focus, sizing and the canvas lifetime. The worker owns the render target after transfer. Detach the target on teardown; attach a new canvas on remount or after a failed transfer that has already taken ownership. If direct rendering is unavailable, the smallest fallback is bounded draw data from the same worker and drawing on the main thread, not running the engine there. Use it only if a real workload fits that budget. Otherwise show preview unavailable without disabling unrelated controls. Do not silently upload a model or busy-loop retries if a local session fails.
+
+Publish the viewer once and place that tag through the manifest loader from Production (slicer and CAD), Projects and a printer plate preview. A placement supplies its own session and chooses which commands to expose; merely loading the viewer does not load a slicer or CAD kernel. Keep the provider optional in release sets that don't have it. [#557](https://github.com/burdick-dev/prism3d/issues/557) tests the seam with a stand-in worker, not a decision on the permanent publisher, engine, context type or binary format.
+
+### Composing the slicer's pickers
+
+Use the publisher-owned printer picker from Printers, spool picker from Filament and file browser from Projects when each is available. Load their published tags through the same runtime placement path, pass identifiers or selection constraints through public inputs, and handle their DOM selection events. Production turns selected identifiers into its own commands; the pickers own their reads, permissions and selection state, and never receive the engine handle. These are placements to make when those apps publish the elements, not new picker contracts in this decision. Omit optional controls for apps that are not installed; report an installed publisher failing only at its placement. Do not import picker internals or duplicate pickers in Production.
 
 Bun installs dependencies, runs scripts and runs tests. Vite builds the bundles. The [current builds](../development/code-structure.md#where-todays-web-folders-go) do not yet load elements across apps. This is a replacement, not a second UI framework to keep alongside the first.
 
@@ -83,6 +99,8 @@ Review also rejects a second UI framework, Bun's bundler in place of Vite, a sec
 [#550](https://github.com/burdick-dev/prism3d/issues/550) defines the build and manifest contract and bare host. Fail the build on duplicate or wrongly prefixed tags and on a second copy of Lit or the runtime. [#553](https://github.com/burdick-dev/prism3d/issues/553) integrates the shell document and import map with the release host and proxy.
 
 [#552](https://github.com/burdick-dev/prism3d/issues/552) proves the spool and printer card together, including Filament not installed, an installed app failing to load, and recovery after reload. Measure startup, first screen on a phone and telemetry updates. Keep the behavior asserted by existing component and browser tests.
+
+[#557](https://github.com/burdick-dev/prism3d/issues/557) uses two separately built app layouts and the same published viewer with no release shell. The [local browser proof](../../e2e/fixtures/viewport/README.md) records what Chromium exercised and what it did not establish. The fixtures have no release entry. Under [#558](https://github.com/burdick-dev/prism3d/issues/558), retire them once real app suites cover the same publication, command/subscription, rendering and failure behavior; keep that coverage rather than a demo.
 
 ## Pros and Cons of the Options
 
@@ -113,6 +131,13 @@ Review also rejects a second UI framework, Bun's bundler in place of Vite, a sec
 
 - **Native modules with an import map** keep the consumer build independent of the provider. The browser resolves the shared dependencies; we must supply the map and handle missing modules.
 - **Module federation** can provide the same isolation and negotiate shared dependencies, but ties builds to a remote loading and sharing protocol. Isolation is the requirement, not federation. The host already knows the installed builds, so it can map their modules directly.
+
+### Rendering and messaging in the worker
+
+- **Transfer the canvas to the model worker** to keep pixels and model in one place. It needs renderer support in that worker and a new canvas if ownership has already moved. It shares the model worker's scheduling budget.
+- **Keep the canvas on the main thread** and receive bounded draw data. This preserves worker ownership of the model and supports more browsers, but drawing, cloning and uploads can compete with input on large scenes. Worker-produced `ImageBitmap` frames are another option if transferring each frame is affordable and frame lifetimes and backpressure are bounded.
+- **Use a separate render worker** if the model worker can't yield during meaningful work and the renderer needs to keep moving. That buys independent scheduling at the cost of synchronizing geometry, versions and ownership. Don't add it for a stand-in that can yield.
+- **Typed `postMessage`** keeps the ownership and failure boundary explicit. An RPC layer can reduce call boilerplate but does not remove transfer costs or turn long synchronous work into cancellable work. Shared memory adds cross-origin isolation, synchronization and ingress compatibility requirements; don't require it without evidence that copying or transfer is the bottleneck.
 
 ## More Information
 

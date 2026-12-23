@@ -1,0 +1,4 @@
+plate-fixture-layout > main {
+  display: grid;
+  gap: 1rem;
+}

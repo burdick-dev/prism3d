@@ -6,13 +6,28 @@ license.workspace = true
 publish.workspace = true
 description = "Prism3D managed storage."
 
+[features]
+default = ["registry"]
+registry = ["dep:prism3d-contracts", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:tokio", "uuid/v4"]
+
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+prism3d-contracts = { path = "../../crates/contracts", optional = true }
 rustix = { version = "1", features = ["fs"] }
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite", "with-uuid"], optional = true }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "sqlx-sqlite", "with-uuid"], optional = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "macros", "migrate", "uuid"], optional = true }
 thiserror = "2"
+tokio = { version = "1.54.1", features = ["rt"], optional = true }
 uuid = "1"
 
 [dev-dependencies]
 tempfile = "3"
+test-support = { path = "../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["macros"] }
+
+[[test]]
+name = "registry"
+required-features = ["registry"]
 
 [lints]
 workspace = true

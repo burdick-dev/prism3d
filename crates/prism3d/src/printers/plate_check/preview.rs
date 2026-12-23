@@ -68,7 +68,7 @@ impl Previews {
         self.captures
             .clone()
             .try_acquire_owned()
-            .map_err(|_| ApiError::Unavailable("camera_busy"))
+            .map_err(|_no_permit| ApiError::Unavailable("camera_busy"))
     }
 
     pub(super) async fn hold(

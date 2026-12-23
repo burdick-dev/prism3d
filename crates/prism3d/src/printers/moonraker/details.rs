@@ -111,8 +111,10 @@ mod tests {
             "heater_fan hotend",
         ];
         let wanted = wanted_objects(&objects);
-        assert!(wanted.contains(&"fan") && wanted.contains(&"fan_generic exhaust_fan"));
-        assert!(!wanted.contains(&"heater_fan hotend"));
+        assert_eq!(
+            wanted,
+            ["fan", "fan_generic exhaust_fan", "fan_generic cavity"]
+        );
         let status = serde_json::json!({
             "fan": {"speed": 0.5},
             "fan_generic exhaust_fan": {"speed": 1.0},

@@ -56,6 +56,9 @@ x509-parser = "0.18"
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+# Reads served pages into elements, so page tests assert on parsed HTML. Already built for
+# project-service, which these tests depend on.
+html5ever = "0.40"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 project-service = { path = "../project-service" }
 tower = { version = "0.5", features = ["util"] }

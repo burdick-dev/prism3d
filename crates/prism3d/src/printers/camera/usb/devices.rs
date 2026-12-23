@@ -148,9 +148,13 @@ mod tests {
         assert_eq!(found.len(), 1);
         let first = &found[0];
         assert_eq!(first.path.as_deref(), Some(dev.join("video0").as_path()));
-        assert!(first.name.starts_with("Fixture camera · "));
-        let json = serde_json::to_string(&first).unwrap();
-        assert!(!json.contains("private-serial") && !json.contains("video0"));
+        let short_id = first.id.to_string()[..8].to_owned();
+        assert_eq!(first.name, format!("Fixture camera · {short_id}"));
+        // Only the id and the name are told, so neither the serial nor the device node is.
+        assert_eq!(
+            serde_json::to_value(first).unwrap(),
+            serde_json::json!({"id": first.id, "name": first.name})
+        );
         let id = first.id;
         write(dev.join("video7"), "").unwrap();
         assert_eq!(scan_as("video7")[0].id, id);

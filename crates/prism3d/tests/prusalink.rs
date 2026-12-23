@@ -296,7 +296,7 @@ async fn the_nozzle_lookup_also_identifies_the_printer_without_disclosing_its_se
     let id = core_one(&app, &address).await;
     let listed = listed_when(&app, |p| p["job_state"] == "standby").await;
     assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
-    assert!(!listed.to_string().contains(SERIAL));
+    assert!(!listed.to_string().contains(SERIAL)); // allow-text-assert: the serial is absent
     assert!(listed.get("prusa_hardware").is_none());
     let stored_serial: Option<String> = sqlx::query_scalar("select serial from printers")
         .fetch_one(&db.pool)
@@ -550,7 +550,7 @@ async fn neither_a_draft_serial_nor_an_open_endpoint_proves_hardware() {
 }
 
 #[tokio::test]
-async fn a_shared_prusalink_camera_can_be_configured_at_creation() {
+async fn a_shared_prusalink_camera_can_be_configured_at_creation_without_listing_its_token() {
     let (_db, app, address) = workshop(&Prusa::new("IDLE")).await;
     let saved = add(
         &app,
@@ -564,7 +564,7 @@ async fn a_shared_prusalink_camera_can_be_configured_at_creation() {
     let printer = listed_when(&app, |_| true).await;
     assert_eq!(printer["camera"]["kind"], "snapshot");
     assert_eq!(printer["camera"]["shown"], "https://camera.invalid");
-    assert!(!printer.to_string().contains("hidden"));
+    assert!(!printer.to_string().contains("hidden")); // allow-text-assert: the token is absent
 }
 
 #[tokio::test]
@@ -613,7 +613,7 @@ async fn a_saved_core_one_reports_its_job_and_temperatures_without_its_api_key()
     assert_eq!(listed["light_on"], Value::Null);
     assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
     assert_eq!(listed["has_token"], true);
-    assert!(!listed.to_string().contains("printer-password"));
+    assert!(!listed.to_string().contains("printer-password")); // allow-text-assert: the key is absent
 }
 
 #[tokio::test]

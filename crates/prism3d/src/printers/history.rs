@@ -206,7 +206,7 @@ pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
     } else {
         sqlx::query(
             "insert into readings (printer_id, at, series, value, target)
-         select $1, to_timestamp($2::float8), series, value, target
+         select $1, to_timestamp($2::int8), series, value, target
          from unnest($3::text[], $4::float8[], $5::float8[]) as sample (series, value, target)
          where exists (select 1 from printers where id = $1 and address = $6
                        and access_token is not distinct from $7 and serial is not distinct from $8
@@ -214,7 +214,7 @@ pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
          on conflict do nothing",
         )
         .bind(id)
-        .bind(sample.at as f64)
+        .bind(sample.at)
         .bind(&series)
         .bind(&values)
         .bind(&targets)
@@ -226,9 +226,9 @@ pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
         .map(|_| ())
     };
     let pruned =
-        sqlx::query("delete from readings where printer_id = $1 and at < to_timestamp($2::float8)")
+        sqlx::query("delete from readings where printer_id = $1 and at < to_timestamp($2::int8)")
             .bind(id)
-            .bind((sample.at - KEPT) as f64)
+            .bind(sample.at - KEPT)
             .execute(pool)
             .await
             .map(|_| ());
@@ -251,12 +251,12 @@ async fn open_job_start(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<i64>> {
 async fn samples(pool: &PgPool, id: Uuid, key: &str, from: i64) -> sqlx::Result<Vec<Point>> {
     let rows: Vec<(i64, f64, Option<f64>)> = sqlx::query_as(
         "select extract(epoch from at)::int8, value, target from readings
-         where printer_id = $1 and series = $2 and at >= to_timestamp($3::float8)
+         where printer_id = $1 and series = $2 and at >= to_timestamp($3::int8)
          order by at",
     )
     .bind(id)
     .bind(key)
-    .bind(from as f64)
+    .bind(from)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -281,7 +281,9 @@ fn next_job(
         Some((name, start)) if current && name == status.job_name => Some((name, start)),
         _ if current => {
             let printed = status.print_duration.unwrap_or(0.0).max(0.0);
-            Some((status.job_name.clone(), now - printed.round() as i64))
+            // A printed time no clock could count starts the job now.
+            let printed = crate::numbers::truncated::<i64>(printed.round()).unwrap_or(0);
+            Some((status.job_name.clone(), now - printed))
         }
         _ => None,
     }
@@ -319,7 +321,9 @@ mod shape;
 pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as i64)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
 }
 
 #[cfg(test)]

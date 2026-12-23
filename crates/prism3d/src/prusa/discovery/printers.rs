@@ -117,7 +117,7 @@ impl Verified {
             let checks = page.check(&self.session, id, schema, selection, active);
             tokio::time::timeout(std::time::Duration::from_secs(45), checks)
                 .await
-                .map_err(|_| Failure::Unavailable)??;
+                .map_err(|_elapsed| Failure::Unavailable)??;
         }
         Ok(page)
     }

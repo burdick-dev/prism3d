@@ -62,7 +62,7 @@ impl Workshop {
         let reply = request.send().await.unwrap();
         assert_eq!(reply.status(), expected);
         assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
-        assert!(!reply.text().await.unwrap().contains("rtsp://"));
+        assert!(!reply.text().await.unwrap().contains("rtsp://")); // allow-text-assert: no address is told
         assert_eq!(self.prusa.calls(), before);
     }
 }
@@ -151,7 +151,7 @@ async fn members_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera(
     let restricted = w.fleet(ada).await.remove(0);
     assert_eq!(restricted["can_manage_camera"], false);
     assert!(restricted.get("camera").is_none());
-    assert!(!restricted.to_string().contains(ADDRESS));
+    assert!(!restricted.to_string().contains(ADDRESS)); // allow-text-assert: the address is absent
     for target in [Value::Null, json!("10.2.3.4")] {
         let mut body = camera_edit(&saved, target);
         body["name"] = json!("Not saved");

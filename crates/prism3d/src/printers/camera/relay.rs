@@ -29,6 +29,7 @@ use tokio_rustls::client::TlsStream;
 
 use super::failure::Failure;
 use super::failure::Problem;
+use super::failure::Step;
 use super::{Feed, WAIT};
 use crate::printers::bambu::tls::is_certificate_error;
 
@@ -81,19 +82,13 @@ pub(super) async fn connect(
     let tcp = match tokio::time::timeout(WAIT, TcpStream::connect((host, port))).await {
         Ok(Ok(tcp)) => tcp,
         Ok(Err(error)) if error.kind() == ErrorKind::ConnectionRefused => {
-            return Err(Problem::new(Failure::Liveview, format!("connect: {error}")));
+            return Err(Problem::at(Failure::Liveview, Step::Connect, error));
         }
         Ok(Err(error)) => {
-            return Err(Problem::new(
-                Failure::Unreachable,
-                format!("connect: {error}"),
-            ));
+            return Err(Problem::at(Failure::Unreachable, Step::Connect, error));
         }
         Err(_) => {
-            return Err(Problem::new(
-                Failure::Unreachable,
-                format!("connect: no answer in {WAIT:?}"),
-            ));
+            return Err(Problem::unanswered(Failure::Unreachable, Step::Connect));
         }
     };
     feed.port_opened();
@@ -103,14 +98,11 @@ pub(super) async fn connect(
     {
         Ok(Ok(camera)) => camera,
         Ok(Err(error)) if is_certificate_error(&error) => {
-            return Err(Problem::new(Failure::Certificate, format!("TLS: {error}")));
+            return Err(Problem::at(Failure::Certificate, Step::Tls, error));
         }
-        Ok(Err(error)) => return Err(Problem::new(Failure::Unreachable, format!("TLS: {error}"))),
+        Ok(Err(error)) => return Err(Problem::at(Failure::Unreachable, Step::Tls, error)),
         Err(_) => {
-            return Err(Problem::new(
-                Failure::Unreachable,
-                format!("TLS: no answer in {WAIT:?}"),
-            ));
+            return Err(Problem::unanswered(Failure::Unreachable, Step::Tls));
         }
     };
     Ok(camera)
@@ -215,6 +207,7 @@ fn content_length(line: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::printers::camera::failure::Cause;
 
     #[test]
     fn a_request_line_says_rtsps() {
@@ -248,7 +241,8 @@ mod tests {
         // An embedded NUL fails address conversion locally, before DNS or TCP.
         let problem = connect("bad\0host", 322, tls, &feed).await.unwrap_err();
         assert_eq!(problem.failure, Failure::Unreachable);
-        assert!(problem.detail.starts_with("connect:"));
+        assert_eq!(problem.step, Some(Step::Connect));
+        assert!(matches!(problem.cause, Cause::Error(_)));
         assert!(!feed.port_open());
     }
 
@@ -282,8 +276,8 @@ mod tests {
             .unwrap();
         assert_eq!(problem.failure, Failure::Unreachable);
         assert!(feed.port_open());
-        assert!(problem.detail.starts_with("TLS:"));
-        assert_eq!(problem.detail.contains("no answer"), stall);
+        assert_eq!(problem.step, Some(Step::Tls));
+        assert_eq!(problem.cause == Cause::NoAnswer, stall);
     }
 
     // The clock is paused, so a read that would wait forever fails at once.

@@ -5,6 +5,7 @@ use super::protocol::Control;
 use super::status::AirDuct;
 use super::status::Fan;
 use super::temperatures::idle;
+use crate::numbers;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -24,9 +25,10 @@ pub fn check(fans: &[Fan], fan: &str, percent: f64) -> Result<Control, Refusal> 
     if !(0.0..=100.0).contains(&percent) {
         return Err(Refusal::OutOfRange);
     }
+    let percent = numbers::truncated(percent.round()).ok_or(Refusal::OutOfRange)?;
     Ok(Control::SetFan {
         fan: fan.to_string(),
-        percent: percent.round() as u8,
+        percent,
     })
 }
 

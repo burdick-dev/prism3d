@@ -14,6 +14,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::App;
 use common::Database;
 use common::Options;
+use html::Page;
+use html::texts;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::EncodingKey;
 use jsonwebtoken::Header;
@@ -28,6 +30,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 mod common;
+#[path = "sign_in/html.rs"]
+mod html;
 #[path = "sign_in/pages.rs"]
 mod pages;
 #[path = "sign_in/permissions.rs"]
@@ -408,6 +412,58 @@ fn location(response: &reqwest::Response) -> String {
         .to_string()
 }
 
+/// An address on this server, as its path and its query's names and values.
+fn address(relative: &str) -> (String, Vec<(String, String)>) {
+    let url = url::Url::parse("http://workshop.invalid")
+        .and_then(|base| base.join(relative))
+        .expect("an address");
+    (
+        url.path().to_string(),
+        url.query_pairs().into_owned().collect(),
+    )
+}
+
+/// Where sign-in with `provider` starts, coming back to `next` afterwards.
+fn start_of(provider: Uuid, next: &str) -> (String, Vec<(String, String)>) {
+    let pairs = [
+        ("provider", provider.to_string()),
+        ("next", next.to_string()),
+    ];
+    (
+        "/login/start".to_string(),
+        pairs
+            .map(|(name, value)| (name.to_string(), value))
+            .to_vec(),
+    )
+}
+
+/// A `Set-Cookie` header as the cookie's name, its value and its attributes.
+fn set_cookie(header: &str) -> (&str, &str, Vec<&str>) {
+    let mut parts = header.split("; ");
+    let (name, value) = parts
+        .next()
+        .and_then(|pair| pair.split_once('='))
+        .expect("a cookie");
+    (name, value, parts.collect())
+}
+
+/// The session cookie a browser at a plain `http` address is given: kept from scripts and other
+/// sites, for the whole workshop, for two weeks.
+const SESSION_ATTRIBUTES: [&str; 4] = ["HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=1209600"];
+
+/// The printers the page served without the web app lists: each card's name and its line.
+fn printer_cards(page: &Page) -> Vec<(&str, &str)> {
+    let names = texts(&page.inside("article", "h2"));
+    let lines = texts(&page.inside("article", "p"));
+    assert_eq!(names.len(), page.named("article").len());
+    names.into_iter().zip(lines).collect()
+}
+
+/// What the page served without the web app says below its heading, apart from its cards.
+fn workshop_notes(page: &Page) -> Vec<&str> {
+    texts(&page.inside("main", "p"))
+}
+
 /// The `state` an authorize URL carries back to the callback.
 fn state_of(authorize: &str) -> String {
     let state = authorize
@@ -467,17 +523,23 @@ async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
 #[tokio::test]
 async fn the_sign_in_choices_name_providers_without_their_client_details() {
     let db = common::database().await;
-    let Workshop { app, .. } = signed_in_workshop(&db).await;
+    let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
     let choices = fetch(format!("{}/api/sign-in", app.url), None).await;
     assert_eq!(choices.status(), 200);
     let choices = choices.text().await.unwrap();
-    assert!(choices.contains("Workshop"));
     assert!(!choices.contains(SECRET));
-    assert!(!choices.contains("client_secret"));
-    assert!(!choices.contains("client_id"));
-    // The address the page compares itself with is the configured one, not the one it was asked at.
+    // A provider is its id and name and nothing else. The address the page compares itself with
+    // is the configured one, not the one it was asked at.
     let choices: Value = serde_json::from_str(&choices).unwrap();
-    assert_eq!(choices["address"], app.state.public_url.as_str());
+    assert_eq!(
+        choices,
+        json!({
+            "address": app.state.public_url.as_str(),
+            "passkeys": true,
+            "providers": [{ "id": provider, "name": "Workshop" }],
+            "setup": false,
+        })
+    );
 }
 
 #[tokio::test]
@@ -488,8 +550,12 @@ async fn an_unreachable_provider_is_explained_on_a_page_without_the_web_app() {
     assert_eq!(errored.status(), 200);
     let errored = errored.text().await.unwrap();
     assert!(!errored.contains(SECRET));
-    assert!(errored.contains("could not be reached"));
-    assert!(!errored.contains("id=\"root\""));
+    let page = Page::parse(&errored);
+    assert_eq!(
+        texts(&page.having("class", "error")),
+        ["The provider could not be reached."]
+    );
+    assert!(page.having("id", "root").is_empty());
 }
 
 #[tokio::test]
@@ -505,11 +571,11 @@ async fn a_cancelled_sign_in_is_reported_as_denied() {
 #[tokio::test]
 async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
     let db = common::database().await;
-    let Workshop { app, .. } = signed_in_bare_workshop(&db).await;
+    let Workshop { app, provider, .. } = signed_in_bare_workshop(&db).await;
     let login = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(login.status(), 303);
     let start = location(&login);
-    assert!(start.starts_with("/login/start?"));
+    assert_eq!(address(&start), start_of(provider, "/"));
     let started = fetch(format!("{}{start}", app.url), None).await;
     assert_eq!(started.status(), 303);
     assert!(!location(&started).contains(SECRET));
@@ -521,7 +587,10 @@ async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
     let replay = fetch(callback, Some(&login_cookie)).await;
     assert_eq!(location(&replay), "/login?error=denied");
     let session = done.headers().get("set-cookie").unwrap().to_str().unwrap();
-    assert!(session.starts_with("prism3d_session="));
+    let (name, value, attributes) = set_cookie(session);
+    assert_eq!(name, "prism3d_session");
+    assert!(!value.is_empty());
+    assert_eq!(attributes, SESSION_ATTRIBUTES);
     assert!(!session.contains(SECRET));
     let cookie = session.split(';').next().unwrap();
 
@@ -683,11 +752,23 @@ async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
     let page = fetch(format!("{}/login?next=/printers", workshop.app.url), None).await;
     assert_eq!(page.status(), 200);
     let html = page.text().await.unwrap();
-    assert!(html.contains("Workshop"));
-    assert!(html.contains("&lt;Forge&gt;"));
-    assert!(html.contains("next=%2Fprinters"));
-    assert!(!html.contains("id=\"root\""));
     assert!(!html.contains(SECRET));
+    let page = Page::parse(&html);
+    let links: Vec<_> = page
+        .named("a")
+        .into_iter()
+        .map(|link| (link.text.as_str(), address(link.attr("href").unwrap())))
+        .collect();
+    let forge = workshop.listed("<Forge>").id;
+    assert_eq!(
+        links,
+        vec![
+            ("<Forge>", start_of(forge, "/printers")),
+            ("Workshop", start_of(workshop.provider, "/printers")),
+        ]
+    );
+    assert!(page.named("forge").is_empty(), "a name is never markup");
+    assert!(page.having("id", "root").is_empty());
 }
 
 #[tokio::test]
@@ -761,9 +842,17 @@ async fn without_a_web_build_settings_says_where_sign_in_is_set() {
     let screen = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(screen.status(), 200);
     let screen = screen.text().await.unwrap();
-    assert!(screen.contains("providers file"));
-    assert!(!screen.contains("id=\"root\""));
     assert!(!screen.contains(SECRET));
+    let page = Page::parse(&screen);
+    assert_eq!(texts(&page.named("h1")), ["Settings"]);
+    assert_eq!(
+        texts(&page.named("p")),
+        [
+            "Whether sign-in is required is set from the workshop screen. Sign-in providers come \
+          from the deployment's providers file."
+        ]
+    );
+    assert!(page.having("id", "root").is_empty());
 }
 
 #[tokio::test]
@@ -772,22 +861,24 @@ async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
     let app = common::serve(&db.pool).await;
     let page = |path: &str| fetch(format!("{}{path}", app.url), None);
     assert_eq!(page("/health").await.status(), 200);
-    assert!(
-        page("/")
-            .await
-            .text()
-            .await
-            .unwrap()
-            .contains("No printers connected")
+    let empty = Page::parse(&page("/").await.text().await.unwrap());
+    assert_eq!(printer_cards(&empty), []);
+    assert_eq!(
+        workshop_notes(&empty).last(),
+        Some(&"No printers connected.")
     );
     sqlx::query("insert into printers(id, name, address, status, job_name, job_state) values
         (gen_random_uuid(), 'Studio <A>', 'http://printer.invalid', 'connected', 'private.gcode', 'printing'),
         (gen_random_uuid(), 'Idle', 'http://other.invalid', 'connected', null, null)")
         .execute(&db.pool).await.unwrap();
-    let list = page("/").await.text().await.unwrap();
-    assert!(list.contains("Studio &lt;A&gt;"));
-    assert!(list.contains("private.gcode"));
-    assert!(list.contains("No job"));
+    let list = Page::parse(&page("/").await.text().await.unwrap());
+    assert_eq!(
+        printer_cards(&list),
+        [
+            ("Idle", "connected · No job"),
+            ("Studio <A>", "connected · private.gcode (printing)"),
+        ]
+    );
     assert_eq!(page("/overlay").await.status(), 404);
     require_sign_in(&db.pool).await;
     assert_eq!(page("/").await.status(), 303);
@@ -797,9 +888,10 @@ async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
 #[tokio::test]
 async fn a_web_build_serves_its_app_for_login_and_settings() {
     let db = common::database().await;
+    let index = "<html><body><div id=\"root\"></div></body></html>";
     let options = Options {
         web_root: prism3d::web_root(),
-        workshop_index: Some("<html><body><div id=\"root\"></div></body></html>".to_string()),
+        workshop_index: Some(index.to_string()),
         ..Default::default()
     };
     let Workshop { app, provider, .. } = workshop_with(&db, options).await;
@@ -808,17 +900,18 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
     assert_eq!(overlay.status(), 200);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["cache-control"], "private, no-store");
-    assert_eq!(
-        overlay.text().await.unwrap(),
-        "<html><body><div id=\"root\"></div></body></html>"
-    );
+    assert_eq!(overlay.text().await.unwrap(), index);
     let built_login = fetch(format!("{}/login?error=unavailable", app.url), None).await;
     assert_eq!(built_login.status(), 200);
     let built_login = built_login.text().await.unwrap();
-    assert!(built_login.contains("id=\"root\""));
-    assert!(!built_login.contains("could not be reached"));
     assert!(!built_login.contains(SECRET));
-    assert!(built_login.contains("Sign in to the workshop."));
+    let shell = Page::parse(&built_login);
+    assert_eq!(shell.having("id", "root").len(), 1);
+    assert!(shell.having("class", "error").is_empty());
+    assert_eq!(
+        texts(&shell.inside("main", "p")).first(),
+        Some(&"Sign in to the workshop.")
+    );
     for (path, destination) in [
         ("/projects/library", "Library"),
         ("/library/import?source=listing", "Library"),
@@ -830,22 +923,32 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
             app.url,
             urlencoding::encode(path)
         );
-        let page = fetch(url, None).await.text().await.unwrap();
-        assert!(
-            page.contains(&format!("{destination} requires sign-in")),
+        let page = Page::parse(&fetch(url, None).await.text().await.unwrap());
+        let intro =
+            format!("{destination} requires sign-in, even when the rest of the workshop is open.");
+        assert_eq!(
+            texts(&page.inside("main", "p")).first(),
+            Some(&intro.as_str()),
             "{path}"
         );
-        assert!(page.contains("Back to workshop"));
+        let back: Vec<_> = page
+            .named("a")
+            .into_iter()
+            .map(|link| (link.text.as_str(), link.attr("href")))
+            .collect();
+        assert_eq!(back, [("Back to workshop", Some("/"))]);
     }
     let cookie = member_cookie(&app, provider).await;
     let home = fetch(format!("{}/", app.url), Some(&cookie)).await;
     assert_eq!(home.status(), 200);
-    assert!(home.text().await.unwrap().contains("id=\"root\""));
+    assert_eq!(home.text().await.unwrap(), index);
     let built_settings = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(built_settings.status(), 200);
     let built_settings = built_settings.text().await.unwrap();
-    assert!(built_settings.contains("id=\"root\""));
-    assert!(!built_settings.contains("providers file"));
+    assert_eq!(
+        built_settings, index,
+        "the app, not the page that stands in for it"
+    );
     assert!(!built_settings.contains(SECRET));
 }
 
@@ -902,14 +1005,11 @@ async fn an_oauth_sign_in_sets_a_session() {
         .unwrap();
     let done = router.oneshot(callback).await.unwrap();
     assert_eq!(done.status(), 303);
-    assert!(
-        done.headers()
-            .get("set-cookie")
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .starts_with("prism3d_session=")
-    );
+    let session = done.headers()["set-cookie"].to_str().unwrap();
+    let (name, value, attributes) = set_cookie(session);
+    assert_eq!(name, "prism3d_session");
+    assert!(!value.is_empty());
+    assert_eq!(attributes, SESSION_ATTRIBUTES);
 }
 
 #[tokio::test]
@@ -941,8 +1041,12 @@ async fn only_an_admin_can_change_the_sign_in_switch_in_either_mode() {
     let list = fetch(format!("{}/api/identity-providers", app.url), Some(&cookie)).await;
     assert_eq!(list.status(), 200);
     let list = list.text().await.unwrap();
-    assert!(list.contains("Workshop"));
     assert!(!list.contains(SECRET));
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(
+        list,
+        json!([{ "id": provider, "name": "Workshop", "protocol": "oidc" }])
+    );
 }
 
 #[tokio::test]
@@ -972,7 +1076,13 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
         .await
         .unwrap();
     assert_eq!(page.status(), 200);
-    assert!(page.text().await.unwrap().contains("configured-root"));
+    let page = Page::parse(&page.text().await.unwrap());
+    let roots: Vec<_> = page
+        .named("div")
+        .into_iter()
+        .map(|div| div.attr("id"))
+        .collect();
+    assert_eq!(roots, [Some("configured-root")]);
     let asset = client
         .get(format!("{}/assets/mark.js", app.url))
         .send()
@@ -988,7 +1098,7 @@ async fn a_configured_web_root_serves_its_page_and_asset() {
 #[tokio::test]
 async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let db = common::database().await;
-    let Workshop { app, .. } = signed_in_bare_workshop(&db).await;
+    let Workshop { app, provider, .. } = signed_in_bare_workshop(&db).await;
 
     let page = format!(
         "{}/login/return/filament/catalog?q=bambu+basic&material=PLA",
@@ -1002,11 +1112,9 @@ async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     );
 
     let login = fetch(format!("{}{}", app.url, location(&sent)), None).await;
-    assert!(
-        location(&login)
-            .ends_with("&next=%2Ffilament%2Fcatalog%3Fq%3Dbambu%2Bbasic%26material%3DPLA"),
-        "{}",
-        location(&login)
+    assert_eq!(
+        address(&location(&login)),
+        start_of(provider, "/filament/catalog?q=bambu+basic&material=PLA")
     );
 
     let plain = fetch(format!("{}/login/return/filament", app.url), None).await;
@@ -1113,7 +1221,7 @@ async fn the_setup_code_makes_the_first_profile_once() {
 }
 
 #[tokio::test]
-async fn an_invite_code_works_once_and_not_after_it_ends_or_is_withdrawn() {
+async fn an_invite_code_works_once_is_never_listed_and_not_after_it_ends_or_is_withdrawn() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
     require_sign_in(&db.pool).await;
@@ -1133,7 +1241,7 @@ async fn an_invite_code_works_once_and_not_after_it_ends_or_is_withdrawn() {
     let listed = people(&app, Some(&cookie)).await;
     assert_eq!(listed["people"].as_array().unwrap().len(), 2);
     assert_eq!(listed["invites"], json!([]));
-    assert!(!listed.to_string().contains(code), "a code is never listed");
+    assert!(!listed.to_string().contains(code)); // allow-text-assert: proves the invite code is absent from the listing
     let used = join(&app, provider, code, "Grace").await;
     assert_eq!(location(&used), "/login?error=code&next=%2Fsettings");
 
@@ -1312,10 +1420,16 @@ async fn without_the_web_app_the_login_page_says_setup_needs_it() {
     require_sign_in(&db.pool).await;
     let page = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(page.status(), 200, "the setup page is shown, not skipped");
-    let page = page.text().await.unwrap();
-    assert!(page.contains("needs the web app"));
+    let page = Page::parse(&page.text().await.unwrap());
+    assert_eq!(
+        texts(&page.having("class", "error")),
+        [
+            "No one has signed in yet. Signing in with the setup code needs the web app, and this \
+          server was started without it."
+        ]
+    );
     assert!(
-        !page.contains("/login/start"),
+        page.named("a").is_empty(),
         "a provider is not offered when its sign-in could only be refused"
     );
 }

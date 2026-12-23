@@ -378,7 +378,7 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     assert_eq!(listed["slots"][0]["unit"], 0);
     assert_eq!(listed["slots"][0]["remaining"], 94.0);
     assert_eq!(listed["slots"][0]["filament"]["id"], "GFA00");
-    assert!(!listed.to_string().contains(CODE));
+    assert!(!listed.to_string().contains(CODE)); // allow-text-assert: the access code is absent
     Ok(())
 }
 

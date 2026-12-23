@@ -55,7 +55,7 @@ impl Cameras {
     pub(in crate::printers) async fn usb_selection(&self, value: &str) -> ApiResult<String> {
         let id = value
             .parse::<Uuid>()
-            .map_err(|_| ApiError::Refused("usb_camera"))?;
+            .map_err(|_invalid| ApiError::Refused("usb_camera"))?;
         self.usb()
             .find(id)
             .await

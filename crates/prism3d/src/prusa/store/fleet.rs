@@ -35,10 +35,10 @@ impl Accounts<'_> {
 
     pub fn require_proof(&self, action: Action, printer: &Printer, proof: &str) -> ApiResult<()> {
         let context = self.review_context(action, printer)?;
-        let sealed = URL_SAFE_NO_PAD.decode(proof).map_err(|_| STALE)?;
+        let sealed = URL_SAFE_NO_PAD.decode(proof).map_err(|_invalid| STALE)?;
         let bytes = self.key.open_bytes(&context, &sealed).ok_or(STALE)?;
-        let issued: SystemTime = serde_json::from_slice(&bytes).map_err(|_| STALE)?;
-        if issued.elapsed().map_err(|_| STALE)? >= Duration::from_secs(900) {
+        let issued: SystemTime = serde_json::from_slice(&bytes).map_err(|_malformed| STALE)?;
+        if issued.elapsed().map_err(|_issued_in_the_future| STALE)? >= Duration::from_secs(900) {
             return Err(STALE);
         }
         Ok(())

@@ -195,7 +195,9 @@ impl Printer {
             signaling,
             peer: self.peer.ip(),
             rotation: match entry.rotation {
-                Some(degrees @ (90 | 180 | 270)) => degrees as u16,
+                Some(90) => 90,
+                Some(180) => 180,
+                Some(270) => 270,
                 _ => 0,
             },
             flip_horizontal: entry.flip_horizontal.unwrap_or_default(),

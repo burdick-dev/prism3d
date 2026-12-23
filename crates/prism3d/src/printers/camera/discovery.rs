@@ -63,7 +63,7 @@ impl Orientation {
     /// Overlay clients need the transform but not the private report revision.
     pub(super) fn transform(&self, rotation: Option<i16>) -> serde_json::Value {
         serde_json::json!({
-            "rotation": rotation.unwrap_or(self.rotation as i16),
+            "rotation": rotation.map_or(i32::from(self.rotation), i32::from),
             "flip_horizontal": self.flip_horizontal,
             "flip_vertical": self.flip_vertical,
             "aspect_ratio": self.aspect_ratio,

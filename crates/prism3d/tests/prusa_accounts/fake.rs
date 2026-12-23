@@ -56,6 +56,7 @@ pub struct Prusa {
     detail: Arc<Mutex<HashMap<String, Value>>>,
     detail_failure: Arc<Mutex<Option<StatusCode>>>,
     list_failure: Arc<Mutex<Option<StatusCode>>>,
+    list_garbled: Arc<AtomicBool>,
     snapshot_schemas: Arc<Mutex<Vec<Value>>>,
     snapshot_reply: Arc<Mutex<Value>>,
     snapshot_failure: Arc<Mutex<Option<StatusCode>>>,
@@ -96,6 +97,11 @@ impl Prusa {
 
     pub fn reject_listing(&self, status: StatusCode) {
         *self.list_failure.lock().unwrap() = Some(status);
+    }
+
+    /// Answers the next printer listing with a body that is not JSON, sent as JSON.
+    pub fn garble_next_listing(&self) {
+        self.list_garbled.store(true, Ordering::Release);
     }
 
     pub fn detail(&self, id: &str, data: Value) {
@@ -237,6 +243,9 @@ async fn mcp(State(prusa): State<Prusa>, headers: HeaderMap, Json(body): Json<Va
             prusa.calls.lock().unwrap().listed.push(bearer.to_owned());
             if let Some(status) = prusa.list_failure.lock().unwrap().take() {
                 return (status, fake_error()).into_response();
+            }
+            if prusa.list_garbled.swap(false, Ordering::AcqRel) {
+                return ([("content-type", "application/json")], "{").into_response();
             }
             prusa.pause_if_requested(&prusa.hold_printers).await;
             prusa

@@ -153,7 +153,8 @@ impl Reader {
             kept.readers.insert(self.id, from);
             return Some(Read::Skipped);
         }
-        let piece = kept.pieces.get((next - kept.first) as usize)?.clone();
+        let at = usize::try_from(next - kept.first).ok()?;
+        let piece = kept.pieces.get(at)?.clone();
         kept.readers.insert(self.id, next + 1);
         kept.drop_read();
         Some(Read::Piece(piece))

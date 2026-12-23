@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::device::bits;
 use super::device::number;
 use super::nozzle;
+use crate::numbers;
 use crate::printers::status::Toolhead;
 
 const BED_TEMP: &str = "/bed/info/temp";
@@ -22,11 +23,8 @@ fn packed(value: &Value) -> Option<(f64, Option<f64>)> {
     if value <= 500.0 {
         return Some((value, None));
     }
-    // Only convert whole packed values. The range check also rejected NaN and infinities.
-    if value.fract() != 0.0 {
-        return None;
-    }
-    let raw = value as u32;
+    // Only whole packed values convert.
+    let raw = numbers::whole::<u32>(value)?;
     Some((f64::from(raw & 0xFFFF), Some(f64::from(raw >> 16))))
 }
 

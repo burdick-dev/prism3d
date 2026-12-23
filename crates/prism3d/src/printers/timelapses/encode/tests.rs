@@ -19,6 +19,9 @@ def arg(key):
     return args[args.index(key) + 1]
 if tool == "ffprobe":
     video = pathlib.Path(arg("-i")).read_bytes()
+    if video.endswith(b"binary"):
+        sys.stdout.buffer.write(b"\xff\n")
+        sys.exit()
     print("audio" if video.endswith(b"audio") else "video")
     print("86401" if video.endswith(b"long") else "2.125")
 else:
@@ -69,6 +72,14 @@ fn args(command: &Command) -> Vec<&str> {
         .as_std()
         .get_args()
         .map(|arg| arg.to_str().unwrap())
+        .collect()
+}
+
+/// The audio stream an edit maps and the filter on it, as each flag with its value.
+fn audio<'a>(args: &[&'a str]) -> Vec<[&'a str; 2]> {
+    args.windows(2)
+        .filter(|pair| pair[0] == "-af" || (pair[0] == "-map" && pair[1] != "0:V:0"))
+        .map(|pair| [pair[0], pair[1]])
         .collect()
 }
 
@@ -124,6 +135,7 @@ async fn invalid_frames_rotation_and_unsupported_containers_are_not_movies() {
         Source::Native(b"#EXTM3U\nfile:///etc/passwd".to_vec()),
         Source::Native([AVI, b"audio"].concat()),
         Source::Native([MP4, b"long"].concat()),
+        Source::Native([AVI, b"binary"].concat()),
     ] {
         assert!(matches!(job().render(source, None).await, Err(INVALID)));
     }
@@ -136,6 +148,17 @@ async fn invalid_frames_rotation_and_unsupported_containers_are_not_movies() {
         .await,
         Err(INVALID_EDIT)
     ));
+}
+
+#[tokio::test]
+async fn a_tool_that_cannot_be_started_fails_the_job_without_a_movie() {
+    let job = Job {
+        tool: |name| Command::new(format!("/nonexistent/{name}")),
+        ..job()
+    };
+    let source = Source::Native(AVI.to_vec());
+    assert!(matches!(job.render(source, None).await, Err(error) if error == FAILED));
+    assert!(*job.progress.borrow() < 100);
 }
 
 #[tokio::test]
@@ -226,10 +249,9 @@ async fn an_edit_selects_only_the_uploaded_track_or_retimes_the_existing_track()
         assert!(args.windows(2).any(|pair| pair == ["-t", "1.250000"]));
         if let Some(music) = music {
             assert_eq!(fs::read(job.dir.path().join("music")).await.unwrap(), music);
-            assert!(args.contains(&"volume=0.35"));
-            assert!(args.contains(&"1:a:0") && !args.contains(&"0:a:0?"));
+            assert_eq!(audio(&args), [["-map", "1:a:0"], ["-af", "volume=0.35"]]);
         } else {
-            assert!(args.contains(&"atempo=1.5") && args.contains(&"0:a:0?"));
+            assert_eq!(audio(&args), [["-map", "0:a:0?"], ["-af", "atempo=1.5"]]);
         }
     }
     let edit = Edit {

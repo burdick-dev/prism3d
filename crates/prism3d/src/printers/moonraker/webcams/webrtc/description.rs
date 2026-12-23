@@ -60,9 +60,9 @@ impl RemoteSdp {
             ));
         }
         let mut bytes = Vec::new();
-        session.write(&mut bytes).map_err(|_| Error::Invalid)?;
+        session.write(&mut bytes).or(Err(Error::Invalid))?;
         Ok(Negotiated {
-            text: String::from_utf8(bytes).map_err(|_| Error::Invalid)?,
+            text: String::from_utf8(bytes).map_err(|_not_utf8| Error::Invalid)?,
             address: selected.map(|(_, port)| SocketAddr::new(peer, port)),
             formats,
         })
@@ -200,7 +200,7 @@ fn parse(text: &str) -> Result<Session, Error> {
     if text.contains('\0') || !text.starts_with("v=0\r\n") || text.lines().count() > 512 {
         return Err(Error::Invalid);
     }
-    let session = Session::parse(text.as_bytes()).map_err(|_| Error::Invalid)?;
+    let session = Session::parse(text.as_bytes()).map_err(|_parse_error| Error::Invalid)?;
     if session.origin.sess_id.is_empty() || session.times.is_empty() {
         return Err(Error::Invalid);
     }
@@ -250,6 +250,21 @@ mod tests {
         Ok((negotiated.text, negotiated.address))
     }
 
+    /// The video of a description this module wrote.
+    fn video(sdp: &str) -> Media {
+        Session::parse(sdp.as_bytes()).unwrap().medias.remove(0)
+    }
+
+    /// The value of each of a media's attributes called `name`.
+    fn values<'a>(media: &'a Media, name: &str) -> Vec<&'a str> {
+        media
+            .attributes
+            .iter()
+            .filter(|attribute| attribute.attribute == name)
+            .filter_map(|attribute| attribute.value.as_deref())
+            .collect()
+    }
+
     #[test]
     fn loopback_must_use_the_configured_port_for_ice() {
         let printer = "127.0.0.1:9000".parse().unwrap();
@@ -277,8 +292,14 @@ mod tests {
         text.push_str("a=rtpmap:97 H264/90000\r\na=fmtp:97 packetization-mode=0\r\n");
         text.push_str("a=rtpmap:104 H264/90000\r\na=fmtp:104 packetization-mode=1;profile-level-id=42001f\r\na=rtcp-fb:104 nack pli\r\n");
         let (offer, _) = restrict(text.clone()).unwrap();
-        assert!(offer.contains("SAVPF 102\r\n"));
-        assert!(!offer.contains("rtpmap:104") && !offer.contains("fmtp:97"));
+        let video = video(&offer);
+        assert_eq!(video.fmt, "102");
+        assert_eq!(values(&video, "rtpmap"), ["102 H264/90000"]);
+        assert_eq!(
+            values(&video, "fmtp"),
+            ["102 packetization-mode=1;profile-level-id=42e01f"]
+        );
+        assert_eq!(values(&video, "rtcp-fb"), [""; 0]);
         let answer = RemoteSdp::parse(text)
             .unwrap()
             .restrict("192.168.1.7:80".parse().unwrap(), false)
@@ -329,8 +350,10 @@ mod tests {
             assert!(restrict(format!("{VIDEO}{bad}")).is_err());
             let (sdp, remote) = restrict(format!("{VIDEO}{bad}{HOST}")).unwrap();
             assert_eq!(remote, Some("192.168.1.7:9000".parse().unwrap()));
-            assert_eq!(sdp.matches("a=candidate:").count(), 1);
-            assert!(sdp.contains("a=candidate:1 1 udp 100 192.168.1.7 9000 typ host\r\n"));
+            assert_eq!(
+                values(&video(&sdp), "candidate"),
+                ["1 1 udp 100 192.168.1.7 9000 typ host"]
+            );
         }
     }
 

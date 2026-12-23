@@ -124,7 +124,7 @@ impl Workshop {
         let before = self.prusa.calls();
         let body = common::read_profile_preference(&self.url, &self.cookie(profile).await).await;
         assert_eq!(self.prusa.calls(), before, "GET contacted Prusa");
-        assert!(!body.to_string().contains(fake::PRIVATE));
+        assert!(!body.to_string().contains(fake::PRIVATE)); // allow-text-assert: no token is told
         serde_json::from_value(body).expect("only the public account fields")
     }
 
@@ -212,8 +212,10 @@ impl Workshop {
             .to_str()
             .unwrap()
             .to_owned();
-        assert!(location.starts_with("/settings?") || location.starts_with("/?"));
-        let target = Url::parse(&self.origin).unwrap().join(&location).unwrap();
+        let origin = Url::parse(&self.origin).unwrap();
+        let target = origin.join(&location).unwrap();
+        assert_eq!(target.origin(), origin.origin());
+        assert!(["/settings", "/"].contains(&target.path()), "{location}");
         let query: HashMap<_, _> = target.query_pairs().into_owned().collect();
         assert_eq!(query["prusa"], expected);
         for secret in [state, answer.1, fake::PRIVATE] {

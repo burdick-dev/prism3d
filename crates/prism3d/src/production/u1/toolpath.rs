@@ -29,8 +29,8 @@ impl Span {
         if min >= max {
             return Err(Blocker::Limits);
         }
-        let min = Decimal::try_from(min).map_err(|_| Blocker::Limits)?;
-        let max = Decimal::try_from(max).map_err(|_| Blocker::Limits)?;
+        let min = Decimal::try_from(min).map_err(|_invalid| Blocker::Limits)?;
+        let max = Decimal::try_from(max).map_err(|_invalid| Blocker::Limits)?;
         Ok(self.low >= min && self.high <= max)
     }
 }

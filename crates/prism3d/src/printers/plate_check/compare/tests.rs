@@ -1,5 +1,5 @@
 use super::*;
-use image::{Rgb, codecs::jpeg::JpegEncoder};
+use image::{Rgb, RgbImage, codecs::jpeg::JpegEncoder};
 
 const AREA: Area = Area([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]);
 

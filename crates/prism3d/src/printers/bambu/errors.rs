@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::device::bits;
 use super::device::number;
+use crate::numbers;
 use crate::printers::errors::Raised;
 use crate::printers::errors::SlotPlace;
 
@@ -83,7 +84,7 @@ fn ams_unit(print: &Value, module: u64, unit: u64) -> Option<usize> {
         .pointer("/ams/ams")?
         .as_array()?
         .iter()
-        .position(|listed| listed.get("id").and_then(number) == Some(id as f64))
+        .position(|listed| listed.get("id").and_then(number).and_then(numbers::whole) == Some(id))
 }
 
 /// The heater a heater fault names, as the card's tiles name it: part 01 is the bed, 02 the only

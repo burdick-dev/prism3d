@@ -78,18 +78,16 @@ async fn live(app: &App, id: Uuid) {
         };
         let start = buffered.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let headers = std::str::from_utf8(&buffered[..start]).unwrap();
-        assert!(
-            headers
-                .trim_start()
-                .starts_with("--prism3d\r\nContent-Type: image/jpeg\r\n")
-        );
+        let mut lines = headers.trim_start().split("\r\n");
+        assert_eq!(lines.next(), Some("--prism3d"));
+        assert_eq!(lines.next(), Some("Content-Type: image/jpeg"));
         image::load_from_memory(&buffered[start..end]).expect("a decodable video frame");
         buffered.drain(..end);
     }
 }
 
 #[tokio::test]
-async fn only_admins_choose_a_usb_device_but_every_workshop_viewer_can_watch_it() {
+async fn only_admins_choose_or_see_a_usb_device_but_every_workshop_viewer_can_watch_it() {
     let db = common::database().await;
     let (_, id) = super::workshop(&db, "").await;
     let app = common::serve_with(&db.pool, connected()).await;
@@ -130,7 +128,7 @@ async fn only_admins_choose_a_usb_device_but_every_workshop_viewer_can_watch_it(
         );
         assert!(shared.get("camera_config").is_none());
         assert!(shared.get("camera_choices").is_none());
-        assert!(!shared.to_string().contains(&usb.to_string()));
+        assert!(!shared.to_string().contains(&usb.to_string())); // allow-text-assert: proves the device's identifier is absent from a viewer's listing
         within(WAIT, live(&viewer, id)).await;
         jpeg(&viewer, id).await;
     }
@@ -289,7 +287,7 @@ async fn an_unplugged_device_cannot_be_newly_selected_but_can_be_cleared() {
 }
 
 #[tokio::test]
-async fn prusalink_can_use_a_separate_still_while_usb_is_unplugged() {
+async fn prusalink_can_use_a_separate_still_without_showing_its_key_while_usb_is_unplugged() {
     let db = common::database().await;
     let app = common::serve_with(&db.pool, connected()).await;
     let usb = device(&app).await;
@@ -333,7 +331,7 @@ async fn prusalink_can_use_a_separate_still_while_usb_is_unplugged() {
             .parse::<Uuid>()
             .is_ok()
     );
-    assert!(!pair.to_string().contains("hidden"));
+    assert!(!pair.to_string().contains("hidden")); // allow-text-assert: proves the still's key is absent from the listing
     within(WAIT, live(&app, id)).await;
 
     let options = common::Options {

@@ -86,7 +86,7 @@ async fn stop(server: &mut Child) {
 }
 
 #[tokio::test]
-async fn the_binary_reports_when_home_assistant_settings_cannot_be_loaded() {
+async fn the_binary_reports_unloadable_home_assistant_settings_without_the_database_error() {
     let db = test_support::migrated_by_prism3d().await;
     sqlx::query("alter table home_assistant_connection rename to unavailable_connection")
         .execute(&db.pool)
@@ -99,10 +99,10 @@ async fn the_binary_reports_when_home_assistant_settings_cannot_be_loaded() {
     .await
     .expect("prism3d should stop on a startup error")
     .expect("run prism3d");
-    assert!(!result.status.success());
+    assert_eq!(result.status.code(), Some(1));
     let logs = String::from_utf8_lossy(&result.stdout);
     assert!(logs.contains("Home Assistant settings could not be loaded"));
-    assert!(!logs.contains("unavailable_connection"));
+    assert!(!logs.contains("unavailable_connection")); // allow-text-assert: the table name is absent
 }
 
 #[tokio::test]

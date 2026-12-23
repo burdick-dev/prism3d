@@ -43,12 +43,49 @@ async fn serve(report: Value, opens: Arc<AtomicUsize>) -> String {
 
 async fn printer(app: &App) -> Value {
     let data = list_printers(app, "").await;
-    assert!(
-        !data.contains("private")
-            && !data.contains("printer-secret")
-            && !data.contains("stream_url")
-    );
     serde_json::from_str::<Value>(&data).unwrap()[0].take()
+}
+
+/// The printer list must hold no webcam address, no printer key and no camera secret.
+async fn listed_without_secrets(app: &App) {
+    let response = common::client()
+        .get(format!("{}/api/printers", app.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let data = response.text().await.unwrap();
+    let listed: Vec<Value> = serde_json::from_str(&data).unwrap();
+    assert_eq!(listed.len(), 1);
+    for secret in ["private", "printer-secret", "stream_url"] {
+        assert!(!data.contains(secret), "{secret}"); // allow-text-assert: proves the secret is absent from the listing
+    }
+}
+
+#[tokio::test]
+async fn the_printer_list_never_shows_a_webcams_address_the_printers_key_or_a_cameras_secrets() {
+    let (db, app) = common::serve_with_database().await;
+    let guest = anonymous::serve(&db.pool).await;
+    let address = serve(json!([front(), top()]), Arc::default()).await;
+    let mut body = snapmaker(&address);
+    body["camera_source"] = json!("custom");
+    body["camera"] = json!("rtsp://example:private@camera.local/live?key=private");
+    assert_eq!(add_printer(&app, "", &body).await.status(), 201);
+    wait_for_job(&app, "").await;
+    let saved = printer(&app).await;
+    assert_eq!(saved["camera"]["shown"], "rtsp://camera.local/live");
+    let id = saved["id"].as_str().unwrap().parse().unwrap();
+    for (source, shown) in [
+        ("custom", json!("rtsp://camera.local/live")),
+        ("uid:top", json!("Overhead")),
+        ("automatic", json!("Chamber")),
+        ("disabled", Value::Null),
+    ] {
+        assert_eq!(choose(&app, id, &address, source).await, 204, "{source}");
+        assert_eq!(printer(&app).await["camera"]["shown"], shown, "{source}");
+        listed_without_secrets(&app).await;
+        listed_without_secrets(&guest).await;
+    }
 }
 
 async fn snapshot(app: &App, id: Uuid) -> reqwest::Response {
@@ -106,6 +143,23 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
     assert_eq!(choose(&app, id, &address, "disabled").await, 204);
     assert!(printer(&app).await["camera"].is_null());
     assert_eq!(snapshot(&app, id).await.status(), 404);
+}
+
+#[tokio::test]
+async fn a_webcam_mounted_upside_down_is_shown_turned_half_way_round() {
+    let (_db, app) = common::serve_with_database().await;
+    let mut upside_down = front();
+    upside_down["rotation"] = json!(180);
+    let address = serve(json!([upside_down]), Arc::default()).await;
+    assert_eq!(
+        add_printer(&app, "", &snapmaker(&address)).await.status(),
+        201
+    );
+    wait_for_job(&app, "").await;
+    assert_eq!(
+        printer(&app).await["camera"]["orientation"]["rotation"],
+        180
+    );
 }
 
 #[tokio::test]

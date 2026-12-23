@@ -1,10 +1,13 @@
-//! Descriptor-relative filesystem reads for storage backends.
+//! Managed local storage: a location registry and descriptor-relative filesystem reads.
 //!
 //! The caller supplies a trusted binding and leaf name from its own metadata.
 //! These primitives do not authorize access, select an object version, or
 //! guarantee that a writer cannot mutate an open file in place.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
+
+#[cfg(feature = "registry")]
+pub mod registry;
 
 use std::ffi::OsStr;
 use std::fs::File;

@@ -296,8 +296,11 @@ async fn power_switch_provider_failure_has_no_provider_payload_and_does_not_retr
     let response = switch(&workshop, json!({"state": "off", "revision": revision})).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = response.json::<Value>().await.unwrap();
+    // The answer has one field, this service's own reason, and nowhere to put a provider's reply.
+    let fields: Vec<_> = body.as_object().unwrap().keys().collect();
+    assert_eq!(fields, ["error"]);
     assert!(body["error"].as_str().unwrap().contains("Home Assistant"));
-    assert!(!body.to_string().contains(TOKEN));
+    assert!(!body.to_string().contains(TOKEN)); // allow-text-assert: the token is absent
     assert_service(&workshop, "turn_off");
 }
 

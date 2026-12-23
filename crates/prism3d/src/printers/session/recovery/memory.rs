@@ -41,7 +41,7 @@ impl Memory {
         send: impl FnOnce() -> Result<(View, RecoveryAttempt), Error>,
     ) -> Result<View, Error> {
         let serial = printer.serial.clone().ok_or(Error::Stale)?;
-        let mut entries = self.0.lock().map_err(|_| Error::Unreachable)?;
+        let mut entries = self.0.lock().map_err(|_poisoned| Error::Unreachable)?;
         let (view, attempt) = send()?;
         entries.insert(printer.id, Remembered { serial, attempt });
         Ok(view)

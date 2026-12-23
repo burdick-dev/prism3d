@@ -127,6 +127,34 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   );
 });
 
+test("only workflow-enabled documents map the same built Production publication", async () => {
+  const workshop = await readDocument("dist", "/", "with-workflow.html");
+  const production = readAppBuild("production").manifest;
+  expect(production.routes).toEqual([{ path: "/production", element: "production-page" }]);
+  expectOwnerAssets(workshop, "production", "/");
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual([
+    "printers",
+    "filament",
+    "projects",
+    "production",
+    "settings",
+  ]);
+  for (const [root, mount] of [
+    ["dist", "/"],
+    ["dist-filament", "/filament/"],
+    ["dist-projects", "/projects/"],
+  ] as const) {
+    const selected = await readDocument(root, mount, "with-workflow.html");
+    const omitted = await readDocument(root, mount);
+    expect(selected.manifest).toEqual(workshop.manifest);
+    expect(selected.importMap.imports["@prism3d/production/page"]).toBe(
+      "/assets/apps/production/elements/production-page.js",
+    );
+    expect(omitted.importMap.imports["@prism3d/production/page"]).toBeUndefined();
+    expect(omitted.manifest.apps.some(({ id }) => id === "production")).toBe(false);
+  }
+});
+
 test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {
   const workshop = await readDocument("dist", "/", "without-projects.html");
   const filament = await readDocument("dist-filament", "/filament/", "without-projects.html");

@@ -25,7 +25,7 @@ async fn main() {
     let index = ServeFile::new(root.join("index.html"));
     let host = config
         .identity
-        .into_host(pool, &root)
+        .into_host(pool, &root, "index.html")
         .expect("serve the disposable host");
     let router = Router::new()
         .route("/health", get(|| async { "ok" }))

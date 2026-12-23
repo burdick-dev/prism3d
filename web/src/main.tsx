@@ -31,7 +31,7 @@ else if (path === "/overlay") {
 } else {
   createRoot(root).render(
     <StrictMode>
-      <WorkshopAccess requireProfile={path === "/settings"}>
+      <WorkshopAccess requireProfile={path === "/settings" || path === "/production"}>
         <App />
       </WorkshopAccess>
     </StrictMode>,

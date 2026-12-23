@@ -9,6 +9,7 @@ from tools.process import ToolError, run
 
 FILAMENT = "apps/filament/web"
 PRINTERS = "apps/printers/web"
+PRODUCTION = "apps/production/web"
 HOST = ("bun", "run", "--filter", "@prism3d/host", "build")
 SHARED_IMPORTS = {"lit": "./lit.js", "@prism3d/shared/runtime": "./runtime.js"}
 
@@ -79,6 +80,9 @@ def check_publications(fixture: Path, env: Mapping[str, str]) -> None:
     """Switch from Filament to its real consumer and reject a missing asset in that build."""
     host = fixture / "host/web/dist"
     verify_publications(fixture / FILAMENT, host)
+    run(["bun", "run", "--cwd", PRODUCTION, "build"], cwd=fixture, env=env)
+    run(HOST, cwd=fixture, env={**env, "PRISM3D_BARE_APP": "production"})
+    verify_publications(fixture / PRODUCTION, host)
     run(["bun", "run", "--cwd", PRINTERS, "build"], cwd=fixture, env=env)
     selected = {**env, "PRISM3D_BARE_APP": "printers"}
     run(HOST, cwd=fixture, env=selected)

@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.ci.lit_publications import FILAMENT, HOST, PRINTERS, check_publications
+from tools.ci.lit_publications import FILAMENT, HOST, PRINTERS, PRODUCTION, check_publications
 from tools.process import ROOT, ToolError, exit_status, run
 
 WORKSPACE = (
@@ -26,6 +26,7 @@ WORKSPACE = (
     "tools/ci/biome",
     FILAMENT,
     PRINTERS,
+    PRODUCTION,
     "host/web",
     "shared/web",
 )

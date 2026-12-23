@@ -163,6 +163,14 @@ A structural refactor that changes no screen needs no Figma work. A change to th
 
 Projects by Prism3D does not depend on Printers, Filament or Production. The shared Production Queue is Production's, not a second personal list, and is shown only where Production is installed. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
 
+### Bundle-only Production placeholder
+
+> Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.
+
+~~Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.~~
+
+[#572](https://github.com/burdick-dev/prism3d/issues/572) publishes a [Production placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/production`. The Host lists it after Workspace and admits the page under `ViewProduction` (signed-in Member or Admin). It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
+
 ### One slicer interface, two execution locations
 
 > WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker.

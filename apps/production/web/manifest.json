@@ -1,0 +1,8 @@
+{
+  "id": "production",
+  "routes": [{ "path": "/production", "element": "production-page" }],
+  "sidebar": [{ "path": "/production", "label": "Production" }],
+  "settingsSections": [],
+  "elements": [{ "tag": "production-page" }],
+  "uses": []
+}

@@ -160,6 +160,7 @@ COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=web /src/web/dist-projects/index.html /app/web/dist/projects/index.html
+COPY --from=web /src/web/dist-projects/with-workflow.html /app/web/dist/projects/with-workflow.html
 COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \

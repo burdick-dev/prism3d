@@ -14,8 +14,6 @@ use prism3d_identity::{
 };
 use sqlx::PgPool;
 
-use crate::release::WorkshopProfile;
-
 /// Why a deployment could not configure or prepare its local Host.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
@@ -115,9 +113,14 @@ impl BundleIdentity {
     ///
     /// # Errors
     /// Returns a startup diagnostic if the HTTP client cannot be built.
-    pub fn into_host(self, pool: PgPool, web_root: &Path) -> Result<Host, StartupError> {
+    pub fn into_host(
+        self,
+        pool: PgPool,
+        web_root: &Path,
+        document: &str,
+    ) -> Result<Host, StartupError> {
         let http = http_client()?;
-        let entry = web_root.join(WorkshopProfile::configured().document());
+        let entry = web_root.join(document);
         let web_index = std::fs::read_to_string(entry).ok().map(Into::into);
         Ok(self
             .sign_in

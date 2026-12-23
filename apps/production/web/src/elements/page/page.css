@@ -1,0 +1,44 @@
+production-page {
+  display: grid;
+  gap: 1rem;
+}
+
+production-page > .production-page-heading,
+production-page > .production-page-placeholder {
+  display: grid;
+  gap: 0.25rem;
+}
+
+production-page > .production-page-placeholder {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+production-page .production-page-eyebrow,
+production-page .production-page-copy,
+production-page .production-page-title,
+production-page .production-page-card-title {
+  margin: 0;
+}
+
+production-page .production-page-eyebrow {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+production-page .production-page-title {
+  font: var(--type-page-title);
+}
+
+production-page .production-page-card-title {
+  font: var(--type-card-title);
+}
+
+production-page .production-page-copy {
+  color: var(--muted);
+  font: var(--type-body);
+}

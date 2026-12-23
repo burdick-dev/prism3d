@@ -30,7 +30,7 @@ pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
-pub use release::workshop_document;
+pub use release::WorkshopProfile;
 pub use source_configuration::PostgresSourceConfiguration;
 
 /// Serve the current release's Settings document only to a verified profile.
@@ -80,17 +80,16 @@ pub fn host_routes(host: Host, web_root: &Path) -> Router {
 pub fn bundle_routes<S>(
     host: Host,
     web_root: &Path,
-    printer_fallback: Option<MethodRouter<S>>,
+    workshop: Option<(WorkshopProfile, MethodRouter<S>)>,
     app_routes: Router<S>,
 ) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    let app_documents = if printer_fallback.is_some() {
-        release::WorkshopProfile::configured().pages(web_root)
-    } else {
-        Router::new()
-    };
+    let (app_documents, printer_fallback) = workshop.map_or_else(
+        || (Router::new(), None),
+        |(profile, fallback)| (profile.pages(&host, web_root), Some(fallback)),
+    );
     pages::routes(host.clone(), printer_fallback)
         .merge(settings_document(host.clone()))
         .merge(app_routes)

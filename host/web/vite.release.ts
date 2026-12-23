@@ -106,7 +106,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
     },
     buildStart() {
       if (this.environment.mode !== "build") return;
-      apps = releaseApps(releases[selection], settingsSurface);
+      apps = releaseApps(selection === "workshop" ? releases.withWorkflow : releases[selection], settingsSurface);
       if (surface === "/filament/assets/") standaloneFilament = releaseApps(releases.filament, surface);
       entries = {
         lit: this.emitFile({ type: "chunk", id: sharedEntries.lit, name: "prism3d-lit", preserveSignature: "strict" }),
@@ -130,12 +130,21 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           lit: posix.join(surface, "..", this.getFileName(entries.lit)),
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
         };
-        primary = bootstrap(releaseDocument(apps, shared));
+        const select = (installed: readonly string[]) =>
+          bootstrap(
+            releaseDocument(
+              apps.filter(({ manifest }) => installed.includes(manifest.id)),
+              shared,
+            ),
+          );
+        primary = select(releases[selection]);
         if (selection === "printersOnly") {
           variants.set("without-projects.html", primary);
-        } else if (selection === "workshop" && surface !== "/projects/assets/") {
-          const reduced = apps.filter(({ manifest }) => releases.withoutProjects.some((id) => id === manifest.id));
-          variants.set("without-projects.html", bootstrap(releaseDocument(reduced, shared)));
+        } else if (selection === "workshop") {
+          variants.set("with-workflow.html", select(releases.withWorkflow));
+          if (surface !== "/projects/assets/") {
+            variants.set("without-projects.html", select(releases.withoutProjects));
+          }
         }
         if (standaloneFilament) {
           variants.set("standalone.html", bootstrap(releaseDocument(standaloneFilament, shared)));

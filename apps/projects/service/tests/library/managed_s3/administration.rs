@@ -16,7 +16,7 @@ struct FreshLibrary {
     storage: Rustfs,
     endpoint: String,
     _root: tempfile::TempDir,
-    _db: test_support::Postgres,
+    storage_db: test_support::Postgres,
 }
 
 impl FreshLibrary {
@@ -55,7 +55,7 @@ impl FreshLibrary {
             endpoint: relay.unwrap_or_else(|| storage.server.endpoint.clone()),
             storage,
             _root: root,
-            _db: db,
+            storage_db: db,
         }
     }
 
@@ -123,7 +123,7 @@ async fn removing_an_empty_location_is_retryable_after_the_storage_commit() {
     // Projects committed its projection. The bucket marker is left alone.
     sqlx::query("delete from storage_locations where id=$1")
         .bind(remote)
-        .execute(&f._db.pool)
+        .execute(&f.storage_db.pool)
         .await
         .unwrap();
     let destinations = f.api.endpoint.replace("/library", "/storage/destinations");

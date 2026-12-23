@@ -3,6 +3,7 @@
 
 use super::Level;
 use super::Place;
+use super::detail::{Detail, RecoveryStep};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Message {
@@ -14,7 +15,7 @@ pub struct Message {
     /// The part of the card it is about, where it shows.
     pub place: Place,
     pub title: &'static str,
-    pub detail: &'static str,
+    pub(super) detail: Detail,
 }
 
 const fn m(
@@ -31,7 +32,7 @@ const fn m(
         level,
         place,
         title,
-        detail,
+        detail: Detail::Explanation(detail),
     }
 }
 
@@ -228,14 +229,17 @@ const MESSAGES: &[Message] = &[
         "Hardware problem",
         "Part of the printer reported a fault. The printer's code says which part.",
     ),
-    m(
-        "hardware.sd_write_protected",
-        "hardware",
-        Level::Act,
-        Place::Job,
-        "SD card is write-protected",
-        "Check whether the card is writable on a computer. If it stays read-only, replace it with a compatible card.",
-    ),
+    Message {
+        id: "hardware.sd_write_protected",
+        category: "hardware",
+        level: Level::Act,
+        place: Place::Job,
+        title: "SD card is write-protected",
+        detail: Detail::Recovery(&[
+            RecoveryStep::CheckCardOnComputer,
+            RecoveryStep::ReplaceIfReadOnly,
+        ]),
+    },
     m(
         "maintenance.firmware",
         "maintenance",
@@ -319,6 +323,7 @@ pub fn message(id: &str) -> &'static Message {
 mod tests {
     use super::*;
     use crate::printers::errors::{Raised, SlotPlace, shown};
+    use std::borrow::Cow;
 
     #[test]
     fn every_known_error_reaches_the_card_with_its_catalog_guidance() {
@@ -333,15 +338,20 @@ mod tests {
             let card = shown(&[located], None);
             assert_eq!(card.len(), 1, "{}", expected.id);
             let error = &card[0];
-            let displayed = m(
-                error.message,
-                error.category,
-                error.level,
-                error.place,
-                error.title,
-                error.detail,
-            );
-            assert_eq!(&displayed, expected);
+            assert_eq!(error.recovery_steps, expected.detail.steps());
+            if let Cow::Borrowed(text) = &error.detail {
+                let displayed = m(
+                    error.message,
+                    error.category,
+                    error.level,
+                    error.place,
+                    error.title,
+                    text,
+                );
+                assert_eq!(&displayed, expected);
+            } else {
+                assert_eq!(error.detail, expected.detail.text());
+            }
         }
     }
 

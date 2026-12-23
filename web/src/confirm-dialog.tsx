@@ -10,6 +10,7 @@ import "./confirm-dialog.css";
 export function ConfirmDialog({
   title,
   children,
+  descriptionCode,
   confirm,
   busyConfirm,
   cancel = "Cancel",
@@ -21,6 +22,8 @@ export function ConfirmDialog({
 }: {
   title: string;
   children: ReactNode;
+  /** Identifies the consequence described by the dialog, independently of its wording. */
+  descriptionCode?: string | undefined;
   confirm: string;
   busyConfirm: string;
   cancel?: string;
@@ -52,7 +55,9 @@ export function ConfirmDialog({
     >
       <div className="dialog-body">
         <h2 id={titleId}>{title}</h2>
-        <p id={detailId}>{children}</p>
+        <p id={detailId} data-warning={descriptionCode}>
+          {children}
+        </p>
         {notice ? <Banner code={noticeCode}>{notice}</Banner> : null}
         <div className="actions">
           <Button type="button" variant="secondary" autoFocus onClick={onCancel}>

@@ -80,6 +80,13 @@ impl ManagedStorage {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn is_initial(&self, id: LocationId) -> bool {
+        self.initial
+            .as_ref()
+            .is_some_and(|(initial, _)| *initial == id)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) async fn workspace(&self, location: LocationId) -> Result<Workspace, Error> {
         Ok(self
             .workspace

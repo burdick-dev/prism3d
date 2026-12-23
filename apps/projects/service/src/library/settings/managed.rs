@@ -223,6 +223,14 @@ impl SettingsEdit<'_> {
     async fn remove(&self, tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
         // Check Projects links and order against active writers before asking
         // Storage to forget an empty destination. A marker is never erased.
+        if self
+            .state
+            .managed_storage
+            .as_ref()
+            .is_some_and(|storage| storage.is_initial(id.into()))
+        {
+            return Err(conflict());
+        }
         store::remove(tx, id).await?;
         match self.locations.details(id.into()).await {
             Ok(details) => self

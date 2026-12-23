@@ -6,7 +6,7 @@ use sea_query_sqlx::SqlxBinder;
 use sqlx::{PgPool, SqlitePool};
 use uuid::Uuid;
 
-use super::{Location, LocationRevision, RegistryError, root};
+use super::{Installation, Location, LocationRevision, RegistryError, root};
 use crate::RootMarkerId;
 
 pub(super) enum Store {
@@ -84,6 +84,32 @@ mod writes;
 pub(super) use writes::{Budget, Disposition, State, Write};
 
 impl Store {
+    pub(super) async fn installation(&self) -> Result<Installation, RegistryError> {
+        const INSTALLATION: &str = "storage_installation";
+        let insert = Query::insert()
+            .into_table(INSTALLATION)
+            .columns(["singleton", "lineage", "initial_location"])
+            .values_panic([1.into(), Uuid::new_v4().into(), Uuid::new_v4().into()])
+            .on_conflict(
+                sea_query::OnConflict::column("singleton")
+                    .do_nothing()
+                    .to_owned(),
+            )
+            .take();
+        with_pool!(self, insert, |pool, sql, args| {
+            sqlx::query_with(sql, args).execute(pool).await?;
+            let (lineage, location): (Uuid, Uuid) = sqlx::query_as(
+                "select lineage, initial_location from storage_installation where singleton=1",
+            )
+            .fetch_one(pool)
+            .await?;
+            Ok(Installation {
+                lineage,
+                initial: location.into(),
+            })
+        })
+    }
+
     pub(super) async fn register(
         &self,
         binding: &Binding,
@@ -146,10 +172,15 @@ impl Store {
             .from("storage_writes")
             .and_where(where_id())
             .take();
+        let initial = Query::select()
+            .column("initial_location")
+            .from("storage_installation")
+            .take();
         remove
             .from_table(LOCATIONS)
             .and_where(Expr::col("id").eq(Uuid::from(location.id)))
             .and_where(Expr::col("revision").eq(location.revision.0))
+            .and_where(Expr::col("id").not_in_subquery(initial))
             .and_where(Expr::exists(writes).not());
         with_pool!(self, remove, |pool, sql, args, builder| {
             let mut tx = pool.begin().await?;

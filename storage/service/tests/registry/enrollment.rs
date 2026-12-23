@@ -10,6 +10,33 @@ use uuid::Uuid;
 use super::{MARKER, OTHER, ROOT, marker, on_both_engines};
 
 #[tokio::test]
+async fn independent_registry_handles_share_persistent_bootstrap_ids() {
+    on_both_engines(async |fixture| {
+        let first = fixture.connect().await;
+        let second = fixture.connect().await;
+        let (left, right) = tokio::join!(first.installation(), second.installation());
+        let installation = left.unwrap();
+        assert_eq!(right.unwrap(), installation);
+        assert!(matches!(
+            first.location(installation.initial).await,
+            Err(RegistryError::Missing)
+        ));
+        let location = first
+            .initialize_fresh_local(installation.initial, ROOT, "Local")
+            .await
+            .unwrap();
+        drop((first, second));
+        let reopened = fixture.connect().await;
+        assert_eq!(reopened.installation().await.unwrap(), installation);
+        assert_eq!(
+            reopened.location(installation.initial).await.unwrap(),
+            location
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn fresh_bootstrap_reopens_only_its_saved_root_without_initializing_a_replacement() {
     on_both_engines(async |fixture| {
         let id = Uuid::from_u128(100).into();

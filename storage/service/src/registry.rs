@@ -54,6 +54,14 @@ pub struct Location {
     pub revision: LocationRevision,
 }
 
+/// Persistent Storage identity and the stable ID reserved for release bootstrap.
+/// This does not select the default of any owner and can precede enrollment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installation {
+    pub lineage: Uuid,
+    pub initial: LocationId,
+}
+
 /// Opaque edit precondition from the last observed location metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocationRevision(Uuid);
@@ -144,6 +152,14 @@ impl LocalRegistry {
     pub fn with_s3(mut self, deployment: S3Deployment) -> Self {
         self.s3 = Some(deployment);
         self
+    }
+
+    /// Obtain durable bootstrap identities from this Storage history.
+    ///
+    /// # Errors
+    /// Refuses a catalog that cannot durably record or recover these IDs.
+    pub async fn installation(&self) -> Result<Installation, RegistryError> {
+        self.store.installation().await
     }
 
     /// Get the current metadata for this ID without touching the filesystem.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d_contracts::storage::objects_v1::LocationId;
-use prism3d_storage::registry::{LocalRegistry, RegistryError};
+use prism3d_storage::registry::{Installation, LocalRegistry, RegistryError};
 use project_service::{Config, ManagedStorage};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use uuid::Uuid;
@@ -81,8 +81,8 @@ async fn open(
         .acquire_timeout(DATABASE_TIMEOUT)
         .connect_with(options)
         .await?;
-    let registry = LocalRegistry::sqlite(pool.clone(), roots).await?;
-    let (lineage, initial) = installation(&pool).await?;
+    let registry = LocalRegistry::sqlite(pool, roots).await?;
+    let Installation { lineage, initial } = registry.installation().await?;
     // On restart do not make an offline default root gate Discover or other
     // locations. Storage verifies the saved marker before each use of it.
     match registry.location(initial).await {
@@ -110,33 +110,6 @@ fn lock_directory(path: &Path) -> Result<File, Error> {
         Err(TryLockError::WouldBlock) => Err(Error::AlreadyRunning),
         Err(TryLockError::Error(error)) => Err(Error::DataDirectory(error)),
     }
-}
-
-async fn installation(pool: &sqlx::SqlitePool) -> Result<(Uuid, LocationId), sqlx::Error> {
-    // Keep both IDs in this catalog, so replacing it cannot silently rebind an
-    // existing Projects database, even if the configured paths are identical.
-    sqlx::query(
-        "create table if not exists release_installation (
-            singleton integer primary key check (singleton = 1),
-            lineage blob not null,
-            initial_location blob not null
-        )",
-    )
-    .execute(pool)
-    .await?;
-    sqlx::query(
-        "insert into release_installation (singleton, lineage, initial_location)
-         values (1, ?, ?) on conflict (singleton) do nothing",
-    )
-    .bind(Uuid::new_v4())
-    .bind(Uuid::new_v4())
-    .execute(pool)
-    .await?;
-    let (lineage, initial): (Uuid, Uuid) =
-        sqlx::query_as("select lineage, initial_location from release_installation")
-            .fetch_one(pool)
-            .await?;
-    Ok((lineage, initial.into()))
 }
 
 #[cfg(test)]

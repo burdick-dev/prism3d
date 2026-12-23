@@ -130,7 +130,13 @@ impl Location {
         let available = self.available(state).await;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(locations) = state.managed_storage.as_ref().and_then(|s| s.locations()) {
-            return self.managed_summary(locations, default, available).await;
+            let initial = state
+                .managed_storage
+                .as_ref()
+                .is_some_and(|s| s.is_initial(self.id.into()));
+            return self
+                .managed_summary(locations, default, available, initial)
+                .await;
         }
         let external = self.external();
         let kind = self.display_kind().to_owned();
@@ -152,6 +158,7 @@ impl Location {
         locations: &prism3d_storage::registry::Locations,
         default: Option<Uuid>,
         available: bool,
+        initial: bool,
     ) -> Summary {
         use prism3d_storage::registry::LocationKind;
         let (kind, root, external) = match locations.details(self.id.into()).await {
@@ -178,7 +185,7 @@ impl Location {
             kind: kind.into(),
             is_default: default == Some(self.id),
             available,
-            in_use: self.in_use,
+            in_use: self.in_use || initial,
             external,
             root,
         }

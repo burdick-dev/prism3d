@@ -3,8 +3,8 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: daily
+    open-pull-requests-limit: 5
     # A release is proposed only after it has been out for a while, so a bad or malicious one
     # can be withdrawn first.
     cooldown:
@@ -18,8 +18,8 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: daily
+    open-pull-requests-limit: 5
     cooldown:
       default-days: 7
     groups:
@@ -32,8 +32,8 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: daily
+    open-pull-requests-limit: 5
     cooldown:
       default-days: 7
 

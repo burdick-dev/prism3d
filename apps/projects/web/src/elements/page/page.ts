@@ -94,25 +94,21 @@ class ProjectsPage extends LitElement {
     this.#loading = target ? Symbol(target.tag) : undefined;
     this.#announce();
     this.requestUpdate();
-    if (!target) return;
+    if (target) void this.#load(target, this.#loading);
+  }
+
+  async #load(target: Placement, loading: symbol | undefined) {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
-    const loading = this.#loading;
-    void runtime.place("projects", target.tag).then(
-      (screen) => {
-        if (this.#loading !== loading || !this.isConnected) return;
-        Object.assign(screen, target.inputs);
-        if (this.runtime) Object.assign(screen, { runtime });
-        this.#screen = screen;
-        this.#loading = undefined;
-        this.requestUpdate();
-      },
-      () => {
-        if (this.#loading !== loading || !this.isConnected) return;
-        this.#placementFailed = true;
-        this.#loading = undefined;
-        this.requestUpdate();
-      },
-    );
+    const screen = await runtime.place("projects", target.tag).catch(() => undefined);
+    if (this.#loading !== loading || !this.isConnected) return;
+    this.#screen = screen;
+    this.#placementFailed = !screen;
+    this.#loading = undefined;
+    if (screen) {
+      Object.assign(screen, target.inputs);
+      if (this.runtime) Object.assign(screen, { runtime });
+    }
+    this.requestUpdate();
   }
 
   #announce() {

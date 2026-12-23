@@ -96,16 +96,8 @@ export function projectLink(
 }
 
 function follow(event: MouseEvent, href: string, trigger: string, context: ImportContext | undefined) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  ) {
-    return;
-  }
+  const modified = [event.metaKey, event.ctrlKey, event.shiftKey, event.altKey].some(Boolean);
+  if (event.defaultPrevented || event.button !== 0 || modified) return;
   const anchor = event.currentTarget;
   if (!(anchor instanceof HTMLAnchorElement) || !anchor.closest("projects-page")) return;
   event.preventDefault();

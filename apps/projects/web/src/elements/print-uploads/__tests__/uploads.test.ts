@@ -219,8 +219,9 @@ test("a definitively refused file is not retryable; no destination means no uplo
   expect(screen.queryByRole("button", { name: "Upload again" })).toBeNull();
   api.route(storage, { body: { locations: [] } });
   await choose();
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain("Couldn't reach the workshop's storage location."),
+  await screen.findByText(
+    "Upload didn't finish. clip.gcode wasn't queued. Couldn't reach the workshop's storage location.",
   );
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unfinished");
   expect(api.sent("POST", path)).toHaveLength(1);
 });

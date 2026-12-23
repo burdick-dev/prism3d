@@ -74,16 +74,18 @@ class ProjectsLibrary extends LitElement {
 
   protected override render() {
     const view = this.#library.value;
-    if (view?.status === "signed-out") return this.#signIn();
-    const failure = view?.status === "failed" ? view.error : undefined;
-    const denied = failure instanceof LibraryReadError && [401, 403].includes(failure.status);
-    if (failure instanceof LibraryReadError && failure.status === 401) return this.#signIn();
-    const data = view && "data" in view && !denied ? view.data : undefined;
+    const status = readFailure(view);
+    if (view?.status === "signed-out" || status === 401) return this.#signIn();
+    const data = view && "data" in view && status !== 403 ? view.data : undefined;
+    return this.#libraryView(data, view?.status);
+  }
+
+  #libraryView(data: Library | undefined, status: string | undefined) {
     return html`<header class="projects-library-heading"><div>
         <h2 class="projects-library-title" tabindex="-1">Projects</h2>
         <p class="projects-library-heading-note">Browse the projects you’ve saved.</p>
       </div>${data?.storage_configured ? importLink(undefined, "projects-library-open") : nothing}</header>
-      ${this.#feedback(view?.status, Boolean(data))}
+      ${this.#feedback(status, Boolean(data))}
       ${data ? this.#contents(data) : nothing}`;
   }
 
@@ -128,6 +130,10 @@ class ProjectsLibrary extends LitElement {
       })}
     </section>`;
   }
+}
+
+function readFailure(value: ResourceController<Library>["value"]) {
+  return value?.status === "failed" && value.error instanceof LibraryReadError ? value.error.status : undefined;
 }
 
 function libraryBanner(content: unknown, code?: string) {

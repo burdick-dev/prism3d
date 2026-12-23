@@ -165,12 +165,17 @@ class ProjectsPrintUploads extends LitElement {
     this.requestUpdate();
     const result = await runtime.mutate(changeUpload, { id, change }).catch((error: Error) => ({ error }));
     this.#working = false;
-    if (this.#session === runtime.session && this.#scope === scope && id === uploadId(this.path ?? "")) {
-      if (this.#asking) this.#ask(false);
-      this.#error = result.error?.message;
-      this.#recovered = !result.error && "discarded" in change && !change.discarded;
+    if (this.#session === runtime.session && this.#scope === scope) {
+      this.#finishChange(id, change, result.error);
     }
     this.#recheck();
+  }
+
+  #finishChange(id: string, change: Change, error?: Error) {
+    if (id !== uploadId(this.path ?? "")) return;
+    if (this.#asking) this.#ask(false);
+    this.#error = error?.message;
+    this.#recovered = !error && "discarded" in change && !change.discarded;
   }
 
   #pick = (event: Event) => {

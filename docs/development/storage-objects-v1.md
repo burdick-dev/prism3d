@@ -1,6 +1,6 @@
 # Storage lifecycle and conformance v1
 
-This is the [owner-facing Rust contract](../../crates/contracts/src/storage/objects_v1.rs) for [#616](https://github.com/burdick-dev/prism3d/issues/616) under [ADR 0029](../adr/0029-managed-storage.md). It specifies what the adapters must prove. The port is not wired to an implementation or any callers.
+This is the [owner-facing Rust contract](../../crates/contracts/src/storage/objects_v1.rs) for [#616](https://github.com/burdick-dev/prism3d/issues/616) under [ADR 0029](../adr/0029-managed-storage.md). It specifies what the adapters must prove. Storage implements it in process; no release wires it to callers yet.
 
 ## What Projects does today
 

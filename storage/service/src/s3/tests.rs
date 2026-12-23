@@ -127,6 +127,28 @@ async fn enrollment_fails_closed_if_the_empty_listing_cannot_be_checked() {
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
 }
 
+#[tokio::test]
+async fn unrepresentable_upload_length_is_rejected_before_contacting_the_destination() {
+    let fixture = Fixture::fresh().await;
+    assert_eq!(
+        fixture
+            .bucket
+            .put(Uuid::new_v4().into(), spool(b"small"), u64::MAX)
+            .await,
+        Err(StorageError::Unverified)
+    );
+    assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
+}
+
+#[test]
+fn alternate_success_statuses_cannot_acknowledge_the_exact_requested_s3_operation() {
+    assert!(require_full_response(200).is_ok());
+    assert!(require_full_response(404).is_ok());
+    for alternate in [201, 204, 206] {
+        assert!(require_full_response(alternate).is_err());
+    }
+}
+
 #[test]
 fn destination_rejects_non_origins_and_unsafe_path_components() {
     for endpoint in [

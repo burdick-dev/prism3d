@@ -346,10 +346,13 @@ impl Intercept for FullResponse {
         _: &RuntimeComponents,
         _: &mut ConfigBag,
     ) -> Result<(), BoxError> {
-        let status = context.response().status().as_u16();
-        if (201..300).contains(&status) {
-            return Err("unexpected success status for Storage S3 operation".into());
-        }
-        Ok(())
+        require_full_response(context.response().status().as_u16())
     }
+}
+
+fn require_full_response(status: u16) -> Result<(), BoxError> {
+    if (201..300).contains(&status) {
+        return Err("unexpected success status for Storage S3 operation".into());
+    }
+    Ok(())
 }

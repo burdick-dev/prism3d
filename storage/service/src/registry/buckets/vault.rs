@@ -1,5 +1,5 @@
 use aes_gcm::aead::{Aead, Payload};
-use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use aes_gcm::{Aes256Gcm, KeyInit};
 use prism3d_contracts::storage::objects_v1::StorageError;
 
 use crate::registry::store::Binding;
@@ -52,10 +52,9 @@ impl Vault {
         if getrandom::fill(&mut nonce).is_err() {
             return Err(StorageError::Unavailable);
         }
-        let plaintext = serde_json::to_vec(&credentials.pair()).map_err(|error| {
-            tracing::warn!(%error, "cannot encode bucket credentials");
-            StorageError::Unavailable
-        })?;
+        let (access, secret) = credentials.pair();
+        // Validated graphic ASCII fields cannot contain the separator.
+        let plaintext = [access.as_bytes(), &[0], secret.as_bytes()].concat();
         match self.0.encrypt(
             (&nonce).into(),
             Payload {
@@ -72,11 +71,10 @@ impl Vault {
         let (nonce, ciphertext) = binding
             .bucket_credentials
             .as_deref()
-            .and_then(|envelope| envelope.split_at_checked(NONCE_LEN))
+            .and_then(|envelope| envelope.split_first_chunk::<NONCE_LEN>())
             .ok_or(StorageError::Uncertain)?;
-        let nonce = <&Nonce<_>>::try_from(nonce).map_err(crate::registry::writes::uncertain)?;
         let result = self.0.decrypt(
-            nonce,
+            nonce.into(),
             Payload {
                 msg: ciphertext,
                 aad: &context(binding)?,
@@ -85,10 +83,18 @@ impl Vault {
         let Ok(plaintext) = result else {
             return Err(StorageError::Unavailable);
         };
-        let Ok((access, secret)) = serde_json::from_slice(&plaintext) else {
-            return Err(StorageError::Uncertain);
-        };
-        BucketCredentials::new(access, secret)
+        decode(&plaintext)
+    }
+}
+
+fn decode(plaintext: &[u8]) -> Result<BucketCredentials, StorageError> {
+    let Ok(pair) = std::str::from_utf8(plaintext) else {
+        return Err(StorageError::Uncertain);
+    };
+    if let Some((access, secret)) = pair.split_once('\0') {
+        BucketCredentials::new(access.to_owned(), secret.to_owned())
+    } else {
+        Err(StorageError::Uncertain)
     }
 }
 
@@ -164,9 +170,20 @@ mod tests {
             BucketCredentials::new("nonempty".into(), "line\nbreak".into()).err(),
             Some(StorageError::Conflict)
         );
+        assert_eq!(
+            decode(&[0xff, 0, b'a']).err(),
+            Some(StorageError::Uncertain)
+        );
+        assert_eq!(decode(b"no-separator").err(), Some(StorageError::Uncertain));
+        assert_eq!(
+            decode(b"too\0many\0fields").err(),
+            Some(StorageError::Conflict)
+        );
         binding.bucket_credentials = Some(vec![0; NONCE_LEN - 1]);
         assert_eq!(vault.open(&binding).err(), Some(StorageError::Uncertain));
         binding.bucket_credentials = Some(vec![0; NONCE_LEN + 16]);
         assert_eq!(vault.open(&binding).err(), Some(StorageError::Unavailable));
+        binding.bucket_binding = None;
+        assert_eq!(vault.open(&binding).err(), Some(StorageError::Uncertain));
     }
 }

@@ -7,10 +7,8 @@ import type { PublishedApp, PublishedElement } from "../../../shared/web/src/man
 import "./bare.css";
 
 declare const __BARE_APP__: PublishedApp;
-declare const __BARE_SAMPLE__: boolean;
 
 const app = __BARE_APP__;
-const sample = __BARE_SAMPLE__ ? await import("../fixtures/sample") : undefined;
 // A placed route may change history before it needs its next publication.
 const assetBase = new URL(".", document.baseURI);
 const load = elementLoader();
@@ -21,9 +19,7 @@ const runtime = installRuntime(document, {
     if (!publication) return Promise.reject(new Error(`No publication for ${tag}`));
     return load({ ...publication, stylesheet: new URL(publication.stylesheet, assetBase).href });
   },
-  ...sample?.transport,
 });
-if (sample) runtime.setSession({ epoch: 0, access: { role: "guest" } });
 const title = document.getElementById("app-title");
 const placements = document.getElementById("placements");
 if (!title || !placements) throw new Error("The bare host mount is missing");
@@ -51,7 +47,6 @@ function placement(publication: PublishedElement) {
 async function mount(publication: PublishedElement, show: HTMLButtonElement, outlet: HTMLElement) {
   try {
     const element = await runtime.place(app.id, publication.tag);
-    if (publication.tag === "sample-record") sample?.configureSample(element);
     outlet.append(element);
     show.disabled = false;
   } catch {

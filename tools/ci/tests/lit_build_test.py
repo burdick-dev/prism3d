@@ -10,7 +10,7 @@ from tools.ci.lit_build import (
     EXTERNAL,
     MANIFEST,
     PROBE,
-    RECORD,
+    SPOOL,
     Gate,
     StaleGateError,
     check_gate,
@@ -19,7 +19,7 @@ from tools.ci.lit_build import (
 )
 from tools.process import ROOT, ToolError
 
-SOURCES = [(ROOT / name).read_text() for name in (RECORD, MANIFEST, CONFIG)]
+SOURCES = [(ROOT / name).read_text() for name in (SPOOL, MANIFEST, CONFIG)]
 PASS = ("python3", "-c", "")
 FAIL = ("python3", "-c", "raise SystemExit(1)")
 
@@ -37,10 +37,10 @@ class Gates(unittest.TestCase):
                     with self.subTest(path=path):
                         self.assertEqual((fixture / path).read_bytes(), (ROOT / path).read_bytes())
 
-    def test_every_gate_changes_the_sample_as_it_stands_in_this_checkout(self) -> None:
-        originals = dict(zip((RECORD, MANIFEST, CONFIG), SOURCES, strict=True))
+    def test_every_gate_changes_the_workspace_as_it_stands_in_this_checkout(self) -> None:
+        originals = dict(zip((SPOOL, MANIFEST, CONFIG), SOURCES, strict=True))
         broken = gates(*SOURCES)
-        self.assertEqual(len(broken), 22)
+        self.assertEqual(len(broken), 23)
         for gate in broken:
             for name, text in gate.files.items():
                 with self.subTest(gate=gate.label, name=name):
@@ -49,12 +49,13 @@ class Gates(unittest.TestCase):
     def test_the_duplicate_tag_gate_publishes_the_same_element_twice(self) -> None:
         duplicate = next(gate for gate in gates(*SOURCES) if gate.label == "duplicate published tag")
         tags = [element["tag"] for element in json.loads(duplicate.files[MANIFEST])["elements"]]
-        self.assertEqual(tags, ["sample-record", "sample-record"])
+        self.assertEqual(tags.count("filament-spool"), 2)
+        self.assertEqual(len(tags) - len(set(tags)), 1)
 
     def test_a_source_the_edit_no_longer_matches_is_reported_and_not_skipped(self) -> None:
-        record, manifest, config = SOURCES
+        spool, manifest, config = SOURCES
         with self.assertRaises(StaleGateError) as stale:
-            gates(record, manifest, config.replace(EXTERNAL, "external: [lit]"))
+            gates(spool, manifest, config.replace(EXTERNAL, "external: [lit]"))
         self.assertEqual(stale.exception.path, CONFIG)
 
 
@@ -85,3 +86,8 @@ class CheckGate(unittest.TestCase):
     def test_a_gate_whose_other_check_stops_passing_fails(self) -> None:
         with self.assertRaises(ToolError):
             check_gate(Gate("wrong reason", {PROBE: "added"}, command=FAIL, still_passes=FAIL), self.fixture, {})
+
+    def test_a_nonzero_exit_without_the_required_diagnostic_does_not_prove_rejection(self) -> None:
+        with self.assertRaises(ToolError):
+            check_gate(Gate("wrong reason", {PROBE: "added"}, command=FAIL, diagnostic="guard"), self.fixture, {})
+        self.assertEqual(self.files(), {"kept.ts": "original"})

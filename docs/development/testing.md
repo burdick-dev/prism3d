@@ -141,12 +141,11 @@ Test a [Lit element](../adr/0008-frontend-composition.md#the-element-contract) b
 To check the built Filament app with the bare host and no shell, Settings or other app:
 
 ```sh
-bun run --cwd apps/filament/web build
-PRISM3D_BARE_APP=filament bun run --filter @prism3d/host build
+bun run build:bare
 (cd e2e && bunx playwright test -c bare-host.filament.config.ts)
 ```
 
-This smoke uses a verified guest fixture session and disposable catalog answers. It checks placement through the built manifest, not the packaged authentication or API.
+This suite checks lazy placement, style and script failure with reload recovery, and light DOM enforcement through the built manifest. Inventory navigation uses a guest fixture session and disposable catalog answers, not packaged authentication or an API service.
 
 Today Bun preloads happy-dom through `web/bunfig.toml`. Tests use Testing Library and user-event; `web/src/__tests__/fake-api.ts` answers `fetch`. Verify custom element registration, updates and disconnects in the harness before relying on them. Light DOM does not guarantee accessibility or simulated browser behavior. Check real browser behavior in Playwright. [#560](https://github.com/burdick-dev/prism3d/issues/560) covers per-app browser suites, not a change to today's commands.
 

@@ -60,11 +60,11 @@ class Lines(unittest.TestCase):
                 )
 
     def test_an_element_source_in_an_app_the_host_or_the_shared_library_is_limited_like_the_web_app(self) -> None:
-        for path in ("apps/sample/web/src/probe.ts", "host/web/src/session.ts", "shared/web/src/config.ts"):
+        for path in ("apps/filament/web/src/spool-resource.ts", "host/web/src/session.ts", "shared/web/src/config.ts"):
             with self.subTest(path=path):
                 self.assertEqual(measure_source([(path, "// line\n" * 251)]), {("lines", path): 251})
                 self.assertEqual(limit("lines", path), 250)
-        self.assertEqual(limit("lines", "apps/sample/web/src/elements/record/__tests__/record.test.ts"), 0)
+        self.assertEqual(limit("lines", "apps/filament/web/src/elements/spool/__tests__/spool.test.ts"), 0)
 
     def test_a_last_line_without_a_newline_is_counted(self) -> None:
         self.assertEqual(

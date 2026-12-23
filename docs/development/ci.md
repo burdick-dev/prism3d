@@ -113,8 +113,8 @@ The checks are:
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The fixture suite rejects broken builds and verifies that a second app publishes two independent entries and can be selected in the bare host without bundling the sample
-- `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose
+- `web`: from `web/`, `bun test src` with coverage and `bun run build`; from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The build checks reject broken copies of shipped code and verify that the bare host can switch from Filament to Printers without installing Filament alongside it
+- `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `e2e`: the [packaged sandbox is temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
@@ -167,7 +167,7 @@ cargo test
 cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
 ```
 
-For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. In `e2e/`, run `bun install --frozen-lockfile`, then `bunx playwright install chromium` if needed, and `bunx playwright test -c bare-host.config.ts`. That suite serves only the built fixture, without Compose or workshop services.
+For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. In `e2e/`, run `bun install --frozen-lockfile`, then `bunx playwright install chromium` if needed, and `bunx playwright test -c bare-host.filament.config.ts`. That suite serves only the Filament build and its bare host, without Compose or workshop services.
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
@@ -256,7 +256,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted packaged E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host sample fixture. Its main-branch cache warm-up is paused too. The isolated `app-browser` matrix does not build or start those packages.
+During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted packaged E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, and package recovery. Its main-branch cache warm-up is paused too. The isolated `app-browser` matrix does not build or start those packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -270,7 +270,7 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
 | Home Assistant App ingress | `sh e2e/run-ingress.sh` |
 | Package install, upgrade or restore | `python3 -m tools.packaging.recovery` |
-| Bare-host browser fixture | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.config.ts)` |
+| Filament bare host (also in `app-browser`) | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.filament.config.ts)` |
 
 Run the isolated suites separately. Install frozen dependencies from the root and install Chromium as above:
 

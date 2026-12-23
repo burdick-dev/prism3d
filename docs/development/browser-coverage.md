@@ -3,7 +3,7 @@
 This is the migration ledger for [#560](https://github.com/burdick-dev/prism3d/issues/560).
 It identifies **which outcome** an isolated test can replace, and which outcomes still need their original scenario.
 A matching title, an HTTP fixture, or a successful build is not evidence for a write to a real service.
-The four deployed browser apps have owner suites; the Lit sample is a build and loader fixture, not a deployed app.
+The four deployed browser apps have owner suites.
 
 | #560 criterion | Evidence | Limits |
 | --- | --- | --- |
@@ -12,6 +12,18 @@ The four deployed browser apps have owner suites; the Lit sample is a build and 
 | Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | Prove the matrix on the published head and record hosted timings. The packaged E2E job and cache stay paused under [#573](https://github.com/burdick-dev/prism3d/issues/573). |
 | Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
 | Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
+
+## Bare-host contract
+
+The [#550](https://github.com/burdick-dev/prism3d/issues/550) fixture's checks now use shipped publications:
+
+| Behavior | Evidence |
+| --- | --- |
+| Built manifest, independent assets, import map before scripts, no implicit peer installation | `tools.ci.lit_build` checks the Filament build and then selects Printers without installing Filament, even though Printers declares it. `e2e/projects-bare.browser.ts` checks unknown publications, no API or assets for peers, and placement after a nested history change. |
+| Placement is lazy and awaits scoped CSS; two instances share assets; failures recover | `e2e/bare-host.filament.browser.ts` checks the real spool and inventory with browser network failures. Only the open/closed shadow-root rejection substitutes a deliberately invalid module. The owner suite and bare host place the built Filament route without a release shell or Settings. |
+| Public inputs, light DOM, loading, missing, unavailable, uninstalled, signed out and stale replies | Filament's `spool.test.ts` checks stock by public `spool-code`, retry, disconnect and remount, invalid data, a retained answer during an outage, access loss and targeted updates. `card.test.ts` in Printers checks bubbling public events and their printer IDs. Shared runtime `reads.test.ts` checks twenty consumers sharing one read and getting one update each. |
+| Native stream opened under a prefix refreshes an already shown record | `e2e/contracts/filament.browser.ts` holds a browser `EventSource` response until a real publication shows the first stock value, then opens it without a stock notice. The prefixed private HTTP boundary is fixtured. |
+| Forbidden app, host and element imports, invalid templates, manifests, CSS and bundles | `python3 -m tools.ci.lit_build` corrupts only a disposable copy. The cross-app case type-checks the injected re-export of a real Printers type and then requires the named dependency violation. |
 
 ## Owner migration ledger
 

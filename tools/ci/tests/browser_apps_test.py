@@ -12,6 +12,8 @@ class BrowserApps(unittest.TestCase):
         for owner, path in (
             ("filament", "apps/filament/web/src/spool-resource.ts"),
             ("filament", "crates/filament-service/src/access.rs"),
+            ("filament", "e2e/bare-host.filament.browser.ts"),
+            ("filament", "e2e/bare-host.filament.config.ts"),
             ("printers", "apps/printers/service/src/startup_tests.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
             ("projects", "apps/projects/service/src/discover/provider.rs"),

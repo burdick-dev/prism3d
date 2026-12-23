@@ -296,7 +296,7 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
     if projects is None:
         return  # The service-set check already reports an omitted Projects service.
     networks = {"default", "project_storage"}
-    expected_peers = set()
+    expected_peers: set[str] = set()
     gates = {"workshop-schema": "service_completed_successfully"}
     if sandbox:
         networks.add(PROJECTS_NETWORK)

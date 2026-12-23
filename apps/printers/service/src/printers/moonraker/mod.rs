@@ -167,6 +167,11 @@ async fn status(
         .status
         .virtual_sdcard
         .and_then(|card| card.progress);
+    let mut readings = readings::readings(http, address, token, model.is_snapmaker_u1()).await;
+    // A pause or job change during the readings query must not pair its layer with this job.
+    if let (Some(stats), Some(readings)) = (&stats, &mut readings) {
+        details::read_layers(&stats.info, &mut readings.details);
+    }
     Ok(PrinterStatus {
         state: "connected".to_string(),
         errors: stats
@@ -183,7 +188,7 @@ async fn status(
             .is_some_and(|mm| mm > 0.0),
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
         remaining_seconds: None,
-        readings: readings::readings(http, address, token, model.is_snapmaker_u1()).await,
+        readings,
     })
 }
 
@@ -229,6 +234,8 @@ struct PrintStats {
     // A malformed optional counter must not break the entire device poll.
     #[serde(default)]
     filament_used: Value,
+    #[serde(default)]
+    info: Value,
     /// Klipper's words for why a print ended on an error.
     message: Option<String>,
     /// A Snapmaker extension. Unexpected shapes must not break the ordinary Moonraker poll.
@@ -273,6 +280,7 @@ mod tests {
             filename: None,
             print_duration: None,
             filament_used: serde_json::Value::Null,
+            info: serde_json::Value::Null,
             message: Some(message.to_string()),
             exception: None,
         };

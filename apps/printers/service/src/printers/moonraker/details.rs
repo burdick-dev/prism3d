@@ -79,17 +79,19 @@ pub(super) fn motion(status: &Value) -> Option<Motion> {
     })
 }
 
-/// The layer and layer count, when the slicer wrote them into the file.
-pub(super) fn details(status: &Value) -> Details {
-    let info = |key: &str| {
-        status
-            .pointer(&format!("/print_stats/info/{key}"))
+/// Layer numbers from the same `print_stats` snapshot as the job state and filename.
+pub(super) fn read_layers(info: &Value, details: &mut Details) {
+    let layer = |key: &str| {
+        info.get(key)
             .and_then(Value::as_u64)
             .and_then(|value| u32::try_from(value).ok())
     };
+    details.layer = layer("current_layer");
+    details.total_layers = layer("total_layer").filter(|total| *total > 0);
+}
+
+pub(super) fn details(status: &Value) -> Details {
     Details {
-        layer: info("current_layer"),
-        total_layers: info("total_layer").filter(|total| *total > 0),
         fans: fans(status),
         motion: motion(status),
         ..Details::default()
@@ -103,7 +105,7 @@ mod tests {
     use crate::printers::moonraker::readings::wanted_objects;
 
     #[test]
-    fn fans_and_layers_are_read_when_the_printer_has_them() {
+    fn part_and_generic_fans_are_read_when_the_printer_has_them() {
         let objects = [
             "fan",
             "fan_generic exhaust_fan",
@@ -118,8 +120,7 @@ mod tests {
         let status = serde_json::json!({
             "fan": {"speed": 0.5},
             "fan_generic exhaust_fan": {"speed": 1.0},
-            "fan_generic cavity": {"speed": 0.0},
-            "print_stats": {"info": {"current_layer": 12, "total_layer": 240}}
+            "fan_generic cavity": {"speed": 0.0}
         });
         let details = parse_readings(&status, false).details;
         let fans: Vec<_> = details
@@ -128,10 +129,22 @@ mod tests {
             .map(|fan| (fan.label.as_str(), fan.percent))
             .collect();
         assert_eq!(fans, [("Part", 50.0), ("Cavity", 0.0), ("Exhaust", 100.0)]);
+    }
+
+    #[test]
+    fn absent_or_invalid_layer_numbers_remain_unknown() {
+        let mut details = Details::default();
+        let sliced = serde_json::json!({"current_layer": 12, "total_layer": 240});
+        read_layers(&sliced, &mut details);
         assert_eq!((details.layer, details.total_layers), (Some(12), Some(240)));
-        let unsliced =
-            serde_json::json!({"print_stats": {"info": {"current_layer": null, "total_layer": 0}}});
-        assert_eq!(parse_readings(&unsliced, false).details, Details::default());
+        for unknown in [
+            Value::Null,
+            serde_json::json!({"current_layer": null, "total_layer": 0}),
+            serde_json::json!({"current_layer": "12", "total_layer": 4_294_967_296_u64}),
+        ] {
+            read_layers(&unknown, &mut details);
+            assert_eq!(details, Details::default());
+        }
     }
 
     #[test]

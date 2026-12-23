@@ -153,7 +153,7 @@ async fn checked_digest(bytes: Bytes, expected: Option<&[u8]>) -> Result<String,
     if Some(&actual[..]) != expected {
         return Err(Error::Invalid);
     }
-    Ok(format!("{actual:x}"))
+    Ok(hex::encode(actual))
 }
 
 impl Reservation {

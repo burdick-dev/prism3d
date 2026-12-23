@@ -349,7 +349,7 @@ async fn damaged_original_and_missing_service_do_not_consume_the_upload_attempt(
         .directory
         .path()
         .join("storage")
-        .join(format!("{:x}", Sha256::digest(ORIGINAL)));
+        .join(hex::encode(Sha256::digest(ORIGINAL)));
     let saved = fs::read(&path).await.unwrap();
     fs::write(&path, b"damaged").await.unwrap();
     let stage = || projects.stage.stage(&w.app.state, &w.member, job.id);

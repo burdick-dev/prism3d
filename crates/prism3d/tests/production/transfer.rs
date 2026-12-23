@@ -189,7 +189,7 @@ async fn upload(
     assert_eq!(fields.len(), 3);
     assert_eq!(fields["print"], "false");
     assert_eq!(fields["root"], "gcodes");
-    assert_eq!(fields["checksum"], format!("{:x}", Sha256::digest(&bytes)));
+    assert_eq!(fields["checksum"], hex::encode(Sha256::digest(&bytes)));
     let id = name
         .strip_prefix("prism3d-")
         .unwrap()

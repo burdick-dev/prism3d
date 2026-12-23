@@ -31,7 +31,7 @@ fn hardware_digest() -> String {
     let mut hash = sha2::Sha256::new();
     hash.update(b"prism3d:prusa:hardware:v1\0");
     hash.update(SERIAL.as_bytes());
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 /// How a printer checks its API key. Newer firmware takes `X-Api-Key`; some wants HTTP Digest,

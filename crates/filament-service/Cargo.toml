@@ -39,6 +39,7 @@ urlencoding = "2"
 prism3d-storage = { path = "../../storage/service", default-features = false }
 
 [dev-dependencies]
+html5ever = "0.40"
 prism3d-ai = { path = "../ai" }
 prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }

@@ -10,7 +10,7 @@ use sqlx::types::chrono::Utc;
 use super::store;
 use super::tokens;
 use super::tokens::Tokens;
-use crate::ai::http::NO_SETTINGS_KEY;
+use crate::ai::http::NO_SETTINGS_KEY_ERROR;
 use crate::ai::reach::Failure;
 use crate::ai::store::Saved;
 use crate::ai::vault::Bound;
@@ -50,7 +50,7 @@ impl Credential {
 
     /// Sealed for the ChatGPT connection `bound`.
     pub fn sealed(&self, state: &AppState, bound: Bound) -> ApiResult<Vec<u8>> {
-        let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY)?;
+        let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY_ERROR)?;
         let json = serde_json::to_string(self).map_err(error::internal("save a sign-in"))?;
         vault
             .seal(bound, &json)
@@ -62,7 +62,7 @@ impl Credential {
             .settings_key
             .as_ref()
             .and_then(|vault| vault.open(bound, sealed))
-            .ok_or(NO_SETTINGS_KEY)?;
+            .ok_or(NO_SETTINGS_KEY_ERROR)?;
         serde_json::from_str(&json).map_err(error::internal("read a sign-in"))
     }
 }

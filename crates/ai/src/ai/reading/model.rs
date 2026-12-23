@@ -63,13 +63,9 @@ impl From<ApiError> for Failed {
     fn from(error: ApiError) -> Self {
         match error {
             ApiError::Upstream { code, reason } => Self::Coded { code, reason },
-            ApiError::CodedConflict {
-                code: NO_SETTINGS_KEY_CODE,
-                reason,
-            } => Self::Coded {
-                code: NO_SETTINGS_KEY_CODE,
-                reason,
-            },
+            ApiError::CodedConflict { code, reason } if code == NO_SETTINGS_KEY_CODE => {
+                Self::Coded { code, reason }
+            }
             other => Self::Stopped(other.into_response()),
         }
     }

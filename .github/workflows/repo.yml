@@ -43,7 +43,7 @@ jobs:
           python3 -m tools.packaging.workshop
           python3 -m tools.packaging.filament
       - name: Check the Tailscale Compose file
-        run: docker compose -f compose.yaml -f compose.tailscale.yaml config --quiet
+        run: docker compose -f compose.yaml -f deploy/compose/tailscale.yaml config --quiet
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
         run: python3 -m tools.packaging.catalog_override
       - name: Check bundled Projects storage provisioning

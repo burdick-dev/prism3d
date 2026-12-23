@@ -1,4 +1,4 @@
-# docker compose -f compose.yaml -f compose.no-searxng.yaml up -d
+# docker compose -f compose.yaml -f deploy/compose/no-searxng.yaml up -d
 services:
   searxng: !reset null
   projects:

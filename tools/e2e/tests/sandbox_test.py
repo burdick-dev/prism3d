@@ -2,13 +2,21 @@ import socket
 import unittest
 from unittest.mock import patch
 
-from tools.e2e.sandbox import SUITES, main, project_name, published, setup_code, take_turn, unused_ports
-from tools.process import ToolError
+from tools.e2e.sandbox import SUITES, Sandbox, main, project_name, published, setup_code, take_turn, unused_ports
+from tools.process import ROOT, ToolError
 
 
 class Names(unittest.TestCase):
     def test_two_runs_of_a_suite_do_not_share_a_project(self) -> None:
         self.assertNotEqual(project_name("bundled"), project_name("bundled"))
+
+
+class Files(unittest.TestCase):
+    def test_every_suite_names_compose_files_that_exist(self) -> None:
+        for name, suite in SUITES.items():
+            for file in suite.files:
+                with self.subTest(suite=name, file=file):
+                    self.assertTrue((ROOT / file).is_file())
 
 
 class Ports(unittest.TestCase):
@@ -43,6 +51,17 @@ class Ports(unittest.TestCase):
                 "PRISM3D_E2E_USB_PATTERN": "true",
             },
         )
+
+
+class Building(unittest.TestCase):
+    def test_a_build_has_every_port_variable_before_the_ports_are_chosen(self) -> None:
+        for name, suite in SUITES.items():
+            with self.subTest(suite=name), patch.dict("os.environ", clear=True), patch("tools.e2e.sandbox.run") as run:
+                Sandbox(name, None).build()
+                given = run.call_args.kwargs["env"]
+                for port in suite.ports:
+                    # Compose refuses port 0.
+                    self.assertGreater(int(given.get(port, 0)), 0, port)
 
 
 class SetupCode(unittest.TestCase):

@@ -117,16 +117,16 @@ class ComposeBundles(unittest.TestCase):
         self.assertEqual(
             package_alpha.overlays(workshop),
             [
-                "compose.external-db.yaml",
-                "compose.no-projects.yaml",
-                "compose.no-searxng.yaml",
-                "compose.no-workflow.yaml",
-                "compose.tailscale.yaml",
-                "compose.telemetry.yaml",
-                "compose.usb-camera.yaml",
+                "deploy/compose/external-db.yaml",
+                "deploy/compose/no-projects.yaml",
+                "deploy/compose/no-searxng.yaml",
+                "deploy/compose/no-workflow.yaml",
+                "deploy/compose/tailscale.yaml",
+                "deploy/compose/telemetry.yaml",
+                "deploy/compose/usb-camera.yaml",
             ],
         )
-        self.assertEqual(package_alpha.overlays(filament), ["compose.filament.external-db.yaml"])
+        self.assertEqual(package_alpha.overlays(filament), ["deploy/compose/filament.external-db.yaml"])
 
 
 class Checksums(unittest.TestCase):
@@ -288,16 +288,16 @@ class Downloads(unittest.TestCase):
 
     def test_compose_files_change_only_by_naming_published_images_instead_of_builds(self) -> None:
         edited = {name for bundle in BUNDLES for name in bundle.edits}
-        for path in sorted(self.tmp.glob("compose*.yaml")):
-            with self.subTest(file=path.name):
-                if path.name not in edited:
-                    self.assertEqual(path.read_bytes(), (ROOT / path.name).read_bytes())
+        for name in [name for bundle in BUNDLES for name in (bundle.base, *package_alpha.overlays(bundle))]:
+            with self.subTest(file=name):
+                if name not in edited:
+                    self.assertEqual((self.tmp / name).read_bytes(), (ROOT / name).read_bytes())
                     continue
-                expected, actual = yaml(ROOT / path.name), yaml(path)
+                expected, actual = yaml(ROOT / name), yaml(self.tmp / name)
                 for each in expected["services"].values():
                     each.pop("build", None)
-                for name in ("prism3d", "filament", "projects", "workshop-schema"):
-                    actual["services"].get(name, {}).pop("image", None)
+                for each in ("prism3d", "filament", "projects", "workshop-schema"):
+                    actual["services"].get(each, {}).pop("image", None)
                 self.assertEqual(actual, expected)
 
     def test_charts_and_compose_files_name_the_published_images_for_this_version(self) -> None:
@@ -313,7 +313,7 @@ class Downloads(unittest.TestCase):
         self.assertNotIn("filament", workshop)
         standalone = yaml(self.tmp / "compose.filament.yaml")["services"]
         self.assertEqual(standalone["filament"]["image"], f"{IMAGE}-filament:{VERSION}")
-        usb = yaml(self.tmp / "compose.usb-camera.yaml")["services"]
+        usb = yaml(self.tmp / "deploy/compose/usb-camera.yaml")["services"]
         self.assertEqual(usb["prism3d"]["image"], f"{IMAGE}-usb:{VERSION}")
 
 

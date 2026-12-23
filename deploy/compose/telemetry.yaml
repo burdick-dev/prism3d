@@ -1,4 +1,4 @@
-# Workshop only: docker compose -f compose.yaml -f compose.telemetry.yaml up -d
+# Workshop only: docker compose -f compose.yaml -f deploy/compose/telemetry.yaml up -d
 # Set PRISM3D_OTLP_HOST to the receiving collector's host[:port], e.g. otel.example.org:4318.
 services:
   telemetry:

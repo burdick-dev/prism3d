@@ -21,12 +21,21 @@ struct FreshLibrary {
 
 impl FreshLibrary {
     async fn start(storage: Rustfs, relay: Option<String>) -> Self {
+        Self::start_with_slots(storage, relay, []).await
+    }
+
+    async fn start_with_slots<const N: usize>(
+        storage: Rustfs,
+        relay: Option<String>,
+        extra_slots: [(&str, ProtectedBucket); N],
+    ) -> Self {
         let root = tempfile::tempdir().unwrap();
         let db = test_support::postgres().await;
         let mut registry = Fixture::registry(&storage, &root, &db).await;
-        if let Some(endpoint) = &relay {
+        let endpoint = relay.unwrap_or_else(|| storage.server.endpoint.clone());
+        if endpoint != storage.server.endpoint || !extra_slots.is_empty() {
             let slot = ProtectedBucket::new(
-                endpoint,
+                &endpoint,
                 REGION,
                 &storage.bucket,
                 BUCKET_BUDGET,
@@ -34,8 +43,12 @@ impl FreshLibrary {
                 S3Transport::TrustedPrivateHttp,
             )
             .unwrap();
-            registry =
-                registry.with_s3(S3Deployment::new([7; 32], [("remote".into(), slot)].into()));
+            let slots = [("remote", slot)]
+                .into_iter()
+                .chain(extra_slots)
+                .map(|(key, slot)| (key.into(), slot))
+                .collect();
+            registry = registry.with_s3(S3Deployment::new([7; 32], slots));
         }
         let local = registry
             .register("Library", "Workshop Library")
@@ -52,7 +65,7 @@ impl FreshLibrary {
             api,
             admin: Uuid::new_v4(),
             local: local.into(),
-            endpoint: relay.unwrap_or_else(|| storage.server.endpoint.clone()),
+            endpoint,
             storage,
             _root: root,
             storage_db: db,
@@ -116,16 +129,13 @@ fn rotate(storage: &Rustfs, id: Uuid, current: &Value) -> Value {
 }
 
 #[tokio::test]
-async fn removing_an_empty_location_is_retryable_after_the_storage_commit() {
+async fn an_interrupted_removal_does_not_block_reusing_the_name_after_reload() {
     let f = FreshLibrary::fresh().await;
     let (initial, remote) = f.enroll().await;
-    // Replay the interruption after Storage committed removal but before
-    // Projects committed its projection. The bucket marker is left alone.
-    sqlx::query("delete from storage_locations where id=$1")
-        .bind(remote)
-        .execute(&f.storage_db.pool)
-        .await
-        .unwrap();
+    f.interrupt_projects_commit().await;
+    f.save(edit("remove", remote, &initial), 500).await;
+    f.restore_projects_commit().await;
+
     let destinations = f.api.endpoint.replace("/library", "/storage/destinations");
     let picker = f
         .api
@@ -138,9 +148,125 @@ async fn removing_an_empty_location_is_retryable_after_the_storage_commit() {
     let picker = response_json(picker, 200).await;
     assert_eq!(location(&picker, remote)["available"], false);
 
-    let removed = f.save(edit("remove", remote, &initial), 200).await;
-    assert_eq!(removed["locations"].as_array().unwrap().len(), 1);
-    assert_eq!(location(&removed, f.local)["is_default"], true);
+    f.save(rename(f.local, &initial, "Remote Library"), 409)
+        .await;
+    let repaired = f.settings().await;
+    assert_ne!(repaired["revision"], initial["revision"]);
+    assert_eq!(repaired["locations"], json!([location(&repaired, f.local)]));
+    let renamed = f
+        .save(rename(f.local, &repaired, "Remote Library"), 200)
+        .await;
+    assert_eq!(location(&renamed, f.local)["name"], "Remote Library");
+    assert_eq!(location(&renamed, f.local)["is_default"], true);
+    let contents = f
+        .storage
+        .s3
+        .list_objects_v2()
+        .bucket(&f.storage.bucket)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(contents.key_count(), Some(1)); // Storage did not erase the marker.
+}
+
+impl FreshLibrary {
+    async fn interrupt_projects_commit(&self) {
+        // Force a rollback at the Projects publish step, after Storage commits.
+        sqlx::raw_sql(
+            "create function interrupt_settings_edit() returns trigger language plpgsql as $$
+             begin raise exception 'test cut before Projects commit'; end; $$;
+             create trigger cut_settings before update of revision on project_storage_settings
+             for each row execute function interrupt_settings_edit()",
+        )
+        .execute(self.api.pool())
+        .await
+        .unwrap();
+    }
+
+    async fn restore_projects_commit(&self) {
+        sqlx::raw_sql(
+            "drop trigger cut_settings on project_storage_settings;
+             drop function interrupt_settings_edit()",
+        )
+        .execute(self.api.pool())
+        .await
+        .unwrap();
+    }
+
+    async fn registry_revision(&self, id: Uuid) -> Uuid {
+        sqlx::query_scalar("select revision from storage_locations where id=$1")
+            .bind(id)
+            .fetch_one(&self.storage_db.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_stale_form_cannot_rotate_again_after_the_first_rotation_committed_only_in_storage() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    let initial_bucket_revision = f.registry_revision(remote).await;
+    let request = rotate(&f.storage, remote, &initial);
+    f.interrupt_projects_commit().await;
+    f.save(request.clone(), 500).await;
+    f.restore_projects_commit().await;
+    let committed_bucket_revision = f.registry_revision(remote).await;
+    assert_ne!(committed_bucket_revision, initial_bucket_revision);
+
+    let other_admin = Uuid::new_v4();
+    settings::save(&f.api, Some(other_admin), request, 409).await;
+    assert_eq!(f.registry_revision(remote).await, committed_bucket_revision);
+    let refreshed = settings::read(&f.api, other_admin).await;
+    assert_ne!(refreshed["revision"], initial["revision"]);
+    assert_eq!(refreshed["locations"], initial["locations"]);
+    let retried = f.save(rotate(&f.storage, remote, &refreshed), 200).await;
+    assert_ne!(retried["revision"], refreshed["revision"]);
+    assert_ne!(f.registry_revision(remote).await, committed_bucket_revision);
+}
+
+#[tokio::test]
+async fn get_refreshes_the_settings_revision_after_an_interrupted_rotation() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    f.interrupt_projects_commit().await;
+    f.save(rotate(&f.storage, remote, &initial), 500).await;
+    f.restore_projects_commit().await;
+
+    let refreshed = f.settings().await;
+    assert_ne!(refreshed["revision"], initial["revision"]);
+    assert_eq!(refreshed["locations"], initial["locations"]);
+    assert_eq!(f.settings().await, refreshed);
+}
+
+#[tokio::test]
+async fn an_interrupted_removal_keeps_a_locked_projection_until_the_writer_leaves() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    f.interrupt_projects_commit().await;
+    f.save(edit("remove", remote, &initial), 500).await;
+    f.restore_projects_commit().await;
+    let local_revision = f.registry_revision(f.local).await;
+
+    let mut writer = f.api.pool().begin().await.unwrap();
+    sqlx::query("select id from project_storage_locations where id=$1 for key share")
+        .bind(remote)
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+    let locked = f.settings().await;
+    assert_eq!(location(&locked, remote)["available"], false);
+    let busy = rename(f.local, &locked, "Remote Library");
+    f.save(busy, 409).await;
+    assert_eq!(f.registry_revision(f.local).await, local_revision);
+    writer.rollback().await.unwrap();
+
+    let repaired = f.settings().await;
+    assert_eq!(repaired["locations"], json!([location(&repaired, f.local)]));
+    let renamed = f
+        .save(rename(f.local, &repaired, "Remote Library"), 200)
+        .await;
+    assert_eq!(location(&renamed, f.local)["name"], "Remote Library");
 }
 
 #[tokio::test]
@@ -366,6 +492,61 @@ async fn credentials_for_a_real_unapproved_bucket_do_not_allow_it_to_be_enrolled
     let accepted = f.save(f.add_s3(&initial), 200).await;
     assert_eq!(
         accepted["locations"][1]["external"],
+        json!({"endpoint":f.endpoint, "region":REGION, "bucket":f.storage.bucket})
+    );
+}
+
+struct NeverContactAws;
+
+impl super::BucketCustody for NeverContactAws {
+    fn check(&self) -> Result<(), super::StorageError> {
+        // Distinguish selecting this slot from no match, without contacting AWS.
+        Err(super::StorageError::Forbidden)
+    }
+}
+
+fn aws_slot(endpoint: &str, bucket: &str) -> ProtectedBucket {
+    ProtectedBucket::new(
+        endpoint,
+        REGION,
+        bucket,
+        BUCKET_BUDGET,
+        Arc::new(NeverContactAws),
+        S3Transport::Tls,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_null_endpoint_selects_only_a_unique_approved_amazon_s3_slot() {
+    let aws_global = "https://s3.amazonaws.com";
+    let aws_regional = "https://s3.us-east-1.amazonaws.com";
+    let f = FreshLibrary::start_with_slots(
+        Rustfs::start().await,
+        None,
+        [
+            ("unique", aws_slot(aws_regional, "unique-settings-test")),
+            (
+                "regional",
+                aws_slot(aws_regional, "ambiguous-settings-test"),
+            ),
+            ("global", aws_slot(aws_global, "ambiguous-settings-test")),
+        ],
+    )
+    .await;
+    let initial = f.settings().await;
+    let mut request = f.add_s3(&initial);
+    request["endpoint"] = Value::Null;
+    f.save(request.clone(), 409).await; // The matching RustFS slot needs its endpoint.
+    request["bucket"] = json!("ambiguous-settings-test");
+    f.save(request.clone(), 409).await;
+    request["bucket"] = json!("unique-settings-test");
+    f.save(request, 403).await; // The unique AWS slot was selected and checked custody.
+    assert_eq!(f.settings().await, initial);
+
+    let enrolled = f.save(f.add_s3(&initial), 200).await;
+    assert_eq!(
+        enrolled["locations"][1]["external"],
         json!({"endpoint":f.endpoint, "region":REGION, "bucket":f.storage.bucket})
     );
 }

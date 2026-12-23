@@ -152,11 +152,14 @@ impl S3Deployment {
         self.buckets.get(key).ok_or(StorageError::Unavailable)
     }
 
-    pub(super) fn unique_key(&self, address: &Destination) -> Result<&str, StorageError> {
+    pub(super) fn unique_key(
+        &self,
+        matches: impl Fn(&Destination) -> bool,
+    ) -> Result<&str, StorageError> {
         let mut matching = self
             .buckets
             .iter()
-            .filter(|(_, bucket)| bucket.address() == address);
+            .filter(|(_, bucket)| matches(bucket.address()));
         match (matching.next(), matching.next()) {
             (Some((key, _)), None) => Ok(key),
             _ => Err(StorageError::Conflict),

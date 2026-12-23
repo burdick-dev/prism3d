@@ -2,13 +2,17 @@ use std::sync::Arc;
 
 use prism3d_contracts::host::identity_v1::{Caller, Identity};
 use prism3d_contracts::storage::objects_v1::{LocationId, StorageError};
+use uuid::Uuid;
 
-use super::{Admin, AdminError, BucketCredentials, LocalRegistry, Location, RegistryError};
+use super::{
+    Admin, AdminError, BucketCredentials, LocalRegistry, Location, LocationRevision, RegistryError,
+};
 use crate::s3::{Destination, S3Transport};
 
 /// Non-secret address of a deployment-approved bucket, not a credential.
 pub struct BucketAddress {
-    pub endpoint: String,
+    /// Omit the endpoint to select a matching standard Amazon S3 slot.
+    pub endpoint: Option<String>,
     pub region: String,
     pub bucket: String,
 }
@@ -96,10 +100,16 @@ impl Locations {
 impl From<&Destination> for BucketAddress {
     fn from(address: &Destination) -> Self {
         Self {
-            endpoint: address.endpoint().to_owned(),
+            endpoint: Some(address.endpoint().to_owned()),
             region: address.region().to_owned(),
             bucket: address.bucket().to_owned(),
         }
+    }
+}
+
+impl From<LocationRevision> for Uuid {
+    fn from(revision: LocationRevision) -> Self {
+        revision.0
     }
 }
 
@@ -117,14 +127,23 @@ impl Admin<'_> {
         credentials: BucketCredentials,
     ) -> Result<Location, AdminError> {
         self.authorize(caller).await?;
-        let candidate = Destination::new(
-            &address.endpoint,
-            &address.region,
-            &address.bucket,
-            S3Transport::TrustedPrivateHttp,
-        )?;
+        let candidate = address
+            .endpoint
+            .as_deref()
+            .map(|endpoint| {
+                Destination::new(
+                    endpoint,
+                    &address.region,
+                    &address.bucket,
+                    S3Transport::TrustedPrivateHttp,
+                )
+            })
+            .transpose()?;
         let deployment = self.registry.s3.as_ref().ok_or(StorageError::Unavailable)?;
-        let key = deployment.unique_key(&candidate)?;
+        let key = deployment.unique_key(|configured| match &candidate {
+            Some(candidate) => configured == candidate,
+            None => matches_amazon_slot(configured, address),
+        })?;
         self.enroll_bucket(caller, key, name, credentials).await
     }
 
@@ -142,5 +161,20 @@ impl Admin<'_> {
         self.authorize(caller).await?;
         self.registry.store.remove_empty(location).await?;
         Ok(())
+    }
+}
+
+fn matches_amazon_slot(configured: &Destination, requested: &BucketAddress) -> bool {
+    let region = configured.region();
+    if region != requested.region || configured.bucket() != requested.bucket {
+        return false;
+    }
+    // The global origin is also used for us-east-1. A custom S3-compatible
+    // origin with the same region and bucket still needs an explicit endpoint.
+    let endpoint = configured.endpoint();
+    match region {
+        "aws-global" => endpoint == "https://s3.amazonaws.com",
+        "us-east-1" if endpoint == "https://s3.amazonaws.com" => true,
+        _ => endpoint == format!("https://s3.{region}.amazonaws.com"),
     }
 }

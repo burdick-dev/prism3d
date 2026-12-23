@@ -9,7 +9,8 @@ use prism3d_contracts::host::identity_v1::{
 };
 use prism3d_contracts::storage::objects_v1::StorageError;
 use prism3d_storage::registry::{
-    Admin, AdminError, BucketAddress, BucketCredentials, LocationKind, Locations, RegistryError,
+    Admin, AdminError, BucketAddress, BucketCredentials, Location, LocationKind, Locations,
+    RegistryError,
 };
 use sqlx::PgTransaction;
 use uuid::Uuid;
@@ -57,12 +58,14 @@ pub(super) async fn put(
     let identity = ProxyIdentity(audience);
     let mut tx = state.pool.begin().await?;
     let mut snapshot = store::lock(&mut tx).await?;
+    let enrolled = reconcile(state, locations, &mut tx, &mut snapshot).await?;
     if snapshot.revision != update.revision() {
+        tx.commit().await?;
         return Err(conflict());
     }
     let settings = SettingsEdit {
         state,
-        locations,
+        enrolled,
         admin: locations.admin(&identity),
         caller,
     };
@@ -80,24 +83,37 @@ pub(super) async fn put(
     super::get(State(state.clone()), admission.0).await
 }
 
-/// Reconcile an acknowledged or interrupted registry edit against the
-/// Projects display projection. The registry remains the name/ID authority.
 pub(super) async fn sync(state: &Library, locations: &Locations) -> Result<(), ApiError> {
     let mut tx = state.pool.begin().await?;
     let mut settings = store::lock(&mut tx).await?;
-    let (ids, names): (Vec<_>, Vec<_>) = locations
-        .enrolled()
-        .await
-        .map_err(registry_error)?
-        .into_iter()
-        .map(|location| (Uuid::from(location.id), location.name))
-        .unzip();
-    if store::project_destinations(&mut tx, &ids, &names).await? {
-        settings.revision = Uuid::new_v4();
-        store::replace(&mut tx, &settings).await?;
-    }
+    reconcile(state, locations, &mut tx, &mut settings).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Reconcile interrupted edits before publishing or accepting a Settings
+/// revision. Use this same Storage snapshot as the precondition for edits.
+async fn reconcile(
+    state: &Library,
+    locations: &Locations,
+    tx: &mut PgTransaction<'_>,
+    settings: &mut store::Snapshot,
+) -> Result<Vec<Location>, ApiError> {
+    let enrolled = locations.enrolled().await.map_err(registry_error)?;
+    let pruned = store::prune_destinations(tx, &enrolled, |id| is_initial(state, id)).await?;
+    let projected = store::project_destinations(tx, &enrolled).await?;
+    if pruned || projected {
+        settings.revision = Uuid::new_v4();
+        store::replace(tx, settings).await?;
+    }
+    Ok(enrolled)
+}
+
+fn is_initial(state: &Library, id: Uuid) -> bool {
+    state
+        .managed_storage
+        .as_ref()
+        .is_some_and(|storage| storage.is_initial(id.into()))
 }
 
 pub(super) async fn picker(
@@ -131,24 +147,26 @@ pub(super) async fn picker(
 
 struct SettingsEdit<'a> {
     state: &'a Library,
-    locations: &'a Locations,
+    enrolled: Vec<Location>,
     admin: Admin<'a>,
     caller: Caller,
 }
 
 impl SettingsEdit<'_> {
     async fn apply(
-        &self,
+        self,
         tx: &mut PgTransaction<'_>,
         snapshot: &mut store::Snapshot,
         update: Update,
     ) -> Result<(), ApiError> {
         let location = match update {
-            Update::AddFilesystem { name, root, .. } => self
-                .admin
-                .register_local(&self.caller, &root, &name)
-                .await
-                .map_err(admin_error)?,
+            Update::AddFilesystem { name, root, .. } => {
+                store::check_projected_name(tx, &name, None).await?;
+                self.admin
+                    .register_local(&self.caller, &root, &name)
+                    .await
+                    .map_err(admin_error)?
+            }
             Update::AddS3 {
                 name,
                 endpoint,
@@ -158,9 +176,9 @@ impl SettingsEdit<'_> {
                 secret_access_key,
                 ..
             } => {
+                store::check_projected_name(tx, &name, None).await?;
                 let address = BucketAddress {
-                    endpoint: endpoint
-                        .ok_or_else(|| ApiError::invalid("Choose a configured S3 endpoint."))?,
+                    endpoint,
                     region,
                     bucket,
                 };
@@ -175,12 +193,8 @@ impl SettingsEdit<'_> {
                     .map_err(admin_error)?
             }
             Update::Rename { id, name, .. } => {
-                let current = self
-                    .locations
-                    .details(id.into())
-                    .await
-                    .map_err(registry_error)?
-                    .location;
+                let current = self.find(id).ok_or_else(conflict)?;
+                store::check_projected_name(tx, &name, Some(id)).await?;
                 self.admin
                     .rename_location(&self.caller, current.id, current.revision, &name)
                     .await
@@ -192,12 +206,7 @@ impl SettingsEdit<'_> {
                 secret_access_key,
                 ..
             } => {
-                let current = self
-                    .locations
-                    .details(id.into())
-                    .await
-                    .map_err(registry_error)?
-                    .location;
+                let current = self.find(id).ok_or_else(conflict)?;
                 self.admin
                     .rotate_bucket(
                         &self.caller,
@@ -216,31 +225,34 @@ impl SettingsEdit<'_> {
             }
             Update::Remove { id, .. } => return self.remove(tx, id).await,
         };
-        store::project_destinations(tx, &[location.id.into()], &[location.name]).await?;
+        store::project_destinations(tx, &[location]).await?;
         Ok(())
     }
 
-    async fn remove(&self, tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
+    fn find(&self, id: Uuid) -> Option<&Location> {
+        self.enrolled
+            .iter()
+            .find(|location| Uuid::from(location.id) == id)
+    }
+
+    async fn remove(self, tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
         // Check Projects links and order against active writers before asking
         // Storage to forget an empty destination. A marker is never erased.
-        if self
-            .state
-            .managed_storage
-            .as_ref()
-            .is_some_and(|storage| storage.is_initial(id.into()))
-        {
+        if is_initial(self.state, id) {
             return Err(conflict());
         }
         store::remove(tx, id).await?;
-        match self.locations.details(id.into()).await {
-            Ok(details) => self
-                .admin
-                .remove_empty(&self.caller, details.location)
+        if let Some(current) = self
+            .enrolled
+            .into_iter()
+            .find(|location| location.id == id.into())
+        {
+            self.admin
+                .remove_empty(&self.caller, current)
                 .await
-                .map_err(admin_error),
-            Err(RegistryError::Missing) => Ok(()), // A prior Storage commit won.
-            Err(error) => Err(registry_error(error)),
+                .map_err(admin_error)?;
         }
+        Ok(())
     }
 }
 

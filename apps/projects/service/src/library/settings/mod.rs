@@ -168,7 +168,7 @@ impl Location {
                     "external",
                     None,
                     address.map(|address| Destination {
-                        endpoint: Some(address.endpoint),
+                        endpoint: address.endpoint,
                         bucket: address.bucket,
                         region: address.region,
                     }),

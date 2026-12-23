@@ -1,0 +1,85 @@
+projects-discover .discover-details {
+  width: min(40rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+projects-discover .discover-details::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+projects-discover .discover-details-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+projects-discover .discover-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+projects-discover .discover-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.65;
+  max-height: min(18.75rem, 45dvh);
+  object-fit: contain;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+}
+
+projects-discover .discover-picture-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.375rem;
+  color: var(--muted);
+}
+
+projects-discover .discover-picture-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+projects-discover .discover-picture-dot {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-radius: 50%;
+  border: 1px solid;
+}
+
+projects-discover .discover-picture-dot[data-active] {
+  background: currentColor;
+}
+
+projects-discover .discover-excerpt {
+  margin: 0;
+  white-space: pre-line;
+}
+
+projects-discover .discover-details-footer {
+  color: var(--muted);
+  font: var(--type-label);
+}
+
+@media (width < 380px) {
+  projects-discover .discover-picture-dots {
+    display: none;
+  }
+}

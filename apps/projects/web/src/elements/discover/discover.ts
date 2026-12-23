@@ -6,12 +6,12 @@ import { SubmittedSearch } from "../../discover/search";
 import { DiscoverHandoff } from "../../intake/discover-handoff";
 import { signInHref } from "../../screen/navigation";
 import { projectsHref, projectsIngress } from "../../screen/owner";
-import { banner, importLink, librarySections, pageHeader } from "../../screen/ui";
+import { banner, importLink, librarySections } from "../../screen/ui";
 import type { DiscoverSettings } from "../../settings/discover/api";
 import { DiscoverConnections } from "./connections";
 import { chip, searchForm } from "./controls";
 import { ModelDetails } from "./details";
-import { engineSetup, providerSetup, type Recovery, settingsNotice, setup } from "./feedback";
+import { engineSetup, providerSetup, type Recovery, settingsNotice, setup, signInNotice } from "./feedback";
 import type { ImportAction } from "./gallery";
 import { Masonry } from "./masonry";
 import { submittedResults } from "./results";
@@ -89,8 +89,11 @@ class ProjectsDiscover extends LitElement {
     const results = this.search.state?.matches?.results ?? [];
     const importAction: ImportAction = (result) => (canImport ? this.handoff.action(result) : nothing);
     return html`
-      ${pageHeader("Library", canImport ? importLink({ results }) : nothing)}
-      ${librarySections(true)}
+      <header class="projects-discover-view-header">
+        <h1 class="projects-discover-view-title">Library</h1>
+        ${canImport ? importLink({ results }, "projects-discover-view-primary") : nothing}
+      </header>
+      ${librarySections(true, "projects-discover-view-chip")}
       ${this.body(importAction)}
       ${this.signedOut ? nothing : this.details.render(importAction)}
       ${this.signedOut ? nothing : this.handoff.render()}
@@ -98,7 +101,7 @@ class ProjectsDiscover extends LitElement {
   }
 
   private body(importAction: ImportAction) {
-    if (this.signedOut) return this.signIn();
+    if (this.signedOut) return signInNotice(this.ownerDocument);
     const { connections } = this;
     const { configuration: settings } = connections;
     const state = connections.settings.value?.status;
@@ -111,13 +114,10 @@ class ProjectsDiscover extends LitElement {
   }
 
   private configured(settings: DiscoverSettings, importAction: ImportAction) {
-    const { catalog } = this.connections;
-    const engineState = this.connections.engines.value?.status;
-    const loading = hasBuiltIn(settings) && (engineState === undefined || engineState === "loading");
-    if (loading && !this.selected && (!settings.default_provider || settings.default_provider === "searxng")) {
+    const { catalog, checkingEngines } = this.connections;
+    if (checkingEngines && this.needsInitialEngineChoice(settings))
       return html`<p role="status">Loading search providers…</p>`;
-    }
-    const providers = providerChoices(settings, catalog, loading, this.search.blocked, this.selected);
+    const providers = providerChoices(settings, catalog, checkingEngines, this.search.blocked, this.selected);
     const settingsHref = projectsHref(this.ownerDocument, librarySettings);
     if (!providers.active) return setup(settings, settingsHref);
     const recovery = {
@@ -127,10 +127,15 @@ class ProjectsDiscover extends LitElement {
     const flags = this.renderFlags(providers.active, catalog);
     return html`
       ${this.form(settings, providers)}
-      ${this.catalogNotice(engineState === "failed" || (catalog === null && providers.active.id === "searxng"))}
+      ${this.catalogNotice(this.connections.catalogUnavailable(providers.active.id))}
       ${this.providerNotice(providers.active, flags, recovery)}
       ${this.results(settings, providers, flags.needsSetup, recovery, importAction)}
     `;
+  }
+
+  private needsInitialEngineChoice({ default_provider }: DiscoverSettings) {
+    if (this.selected) return false;
+    return !default_provider || default_provider === "searxng";
   }
 
   private form(settings: DiscoverSettings, providers: ReturnType<typeof providerChoices>) {
@@ -185,7 +190,7 @@ class ProjectsDiscover extends LitElement {
 
   private catalogNotice(unavailable: boolean) {
     return unavailable
-      ? html`<section class="discover-panel">
+      ? html`<section class="projects-discover-view-panel">
           ${banner("The built-in engine list is unavailable. Your saved choices haven’t changed.", "engine_list_unavailable")}
           ${chip("Reload engine list", () => this.connections.engines.retry())}
         </section>`
@@ -225,7 +230,7 @@ class ProjectsDiscover extends LitElement {
   }
 
   private focusControl(selector: string) {
-    this.querySelector<HTMLElement>(`.discover-search ${selector}`)?.focus();
+    this.querySelector<HTMLElement>(`.projects-discover-view-search ${selector}`)?.focus();
   }
 
   private requireSignIn() {
@@ -233,13 +238,6 @@ class ProjectsDiscover extends LitElement {
     if (this.signInRequested || projectsIngress(page)) return;
     this.signInRequested = true;
     page.location.assign(signInHref(page));
-  }
-
-  private signIn() {
-    return html`<section class="discover-panel">
-      ${banner("Sign in to use Discover.", "signed_out")}
-      <a class="discover-primary" href=${signInHref(this.ownerDocument)}>Sign in</a>
-    </section>`;
   }
 }
 

@@ -1,5 +1,4 @@
 import { html, type LitElement, nothing } from "lit";
-import { keyed } from "lit/directives/keyed.js";
 import type { SearchResult } from "../../discover/data";
 import { listingTitle } from "../../intake/listing";
 import type { ImportAction } from "./gallery";
@@ -40,17 +39,17 @@ export class ModelDetails {
   }
 
   sync(visible: boolean) {
-    const dialog = this.host.querySelector<HTMLDialogElement>(".discover-details");
+    const dialog = this.host.querySelector<HTMLDialogElement>(".projects-discover-view-details");
     if (this.preview && visible && dialog && !dialog.open) {
       dialog.showModal();
-      dialog.querySelector<HTMLElement>(".discover-details-title")?.focus();
+      dialog.querySelector<HTMLElement>(".projects-discover-view-details-title")?.focus();
     } else if (!visible) {
       dialog?.close();
     }
   }
 
   reset() {
-    this.host.querySelector<HTMLDialogElement>(".discover-details")?.close();
+    this.host.querySelector<HTMLDialogElement>(".projects-discover-view-details")?.close();
     this.preview = undefined;
   }
 
@@ -70,22 +69,22 @@ export class ModelDetails {
     if (!preview) return nothing;
     const { result, provider, community } = preview;
     const excerpt = result.details || result.snippet;
-    return html`<dialog class="discover-details" aria-labelledby=${this.titleId}
+    return html`<dialog class="projects-discover-view-details" aria-labelledby=${this.titleId}
       @cancel=${(event: Event) => {
         event.preventDefault();
         this.close();
       }}>
-      <div class="discover-details-body">
-        <header class="discover-details-header">
-          <h2 class="discover-details-title" id=${this.titleId} tabindex="-1">Model details</h2>
-          <button type="button" class="discover-chip" @click=${() => this.close()}>Close</button>
+      <div class="projects-discover-view-details-body">
+        <header class="projects-discover-view-details-header">
+          <h2 class="projects-discover-view-details-title" id=${this.titleId} tabindex="-1">Model details</h2>
+          <button type="button" class="projects-discover-view-chip" @click=${() => this.close()}>Close</button>
         </header>
         ${this.carousel(preview)}
-        <p class="discover-label">${result.domain}</p>
-        <h3 class="discover-details-listing">${listingTitle(result)}</h3>
-        ${excerpt ? html`<p class="discover-excerpt">${excerpt}</p>` : nothing}
+        <p class="projects-discover-view-label">${result.domain}</p>
+        <h3 class="projects-discover-view-details-listing">${listingTitle(result)}</h3>
+        ${excerpt ? html`<p class="projects-discover-view-excerpt">${excerpt}</p>` : nothing}
         ${resultActions(result, action, "details")}
-        <footer class="discover-details-footer">Preview from ${provider} · Open on ${community} for the full listing</footer>
+        <footer class="projects-discover-view-details-footer">Preview from ${provider} · Open on ${community} for the full listing</footer>
       </div>
     </dialog>`;
   }
@@ -95,10 +94,8 @@ export class ModelDetails {
     const src = pictures[index];
     if (!src) return nothing;
     return html`<div>
-      ${keyed(
-        src,
-        html`<img src=${src} alt=${result.title} class="discover-picture" referrerpolicy="no-referrer"
-          @error=${() => this.discard(preview, src)}>`,
+      ${(result.images ?? []).map((frame) =>
+        frame === src ? currentPicture(frame, result.title, () => this.discard(preview, frame)) : nothing,
       )}
       ${pictures.length > 1 ? this.pictureControls(preview) : nothing}
     </div>`;
@@ -106,15 +103,15 @@ export class ModelDetails {
 
   private pictureControls(preview: Preview) {
     const { pictures, index } = preview;
-    return html`<div class="discover-picture-controls">
-      <button type="button" class="discover-chip" aria-disabled=${index === 0} @click=${() => this.move(preview, -1)}>
+    return html`<div class="projects-discover-view-picture-controls">
+      <button type="button" class="projects-discover-view-chip" aria-disabled=${index === 0} @click=${() => this.move(preview, -1)}>
         <span aria-hidden="true">‹</span> Previous
       </button>
-      <span class="discover-picture-dots" aria-hidden="true">
-        ${pictures.map((_, dot) => html`<span class="discover-picture-dot" ?data-active=${dot === index}></span>`)}
+      <span class="projects-discover-view-picture-dots" aria-hidden="true">
+        ${pictures.map((_, dot) => html`<span class="projects-discover-view-picture-dot" ?data-active=${dot === index}></span>`)}
       </span>
       <span role="status" aria-label="Picture position">${index + 1} of ${pictures.length}</span>
-      <button type="button" class="discover-chip" aria-disabled=${index === pictures.length - 1} @click=${() =>
+      <button type="button" class="projects-discover-view-chip" aria-disabled=${index === pictures.length - 1} @click=${() =>
         this.move(preview, 1)}>
         Next <span aria-hidden="true">›</span>
       </button>
@@ -130,12 +127,19 @@ export class ModelDetails {
 
   private discard(preview: Preview, src: string) {
     if (preview !== this.preview || preview.pictures[preview.index] !== src) return;
-    const controls = this.host.querySelector(".discover-picture-controls");
+    const controls = this.host.querySelector(".projects-discover-view-picture-controls");
     if (preview.pictures.length === 2 && controls?.contains(this.host.ownerDocument.activeElement)) {
-      this.host.querySelector<HTMLElement>(".discover-details-title")?.focus({ preventScroll: true });
+      this.host.querySelector<HTMLElement>(".projects-discover-view-details-title")?.focus({ preventScroll: true });
     }
     preview.pictures = preview.pictures.filter((picture) => picture !== src);
     preview.index = Math.max(0, Math.min(preview.index, preview.pictures.length - 1));
     this.host.requestUpdate();
   }
+}
+
+// Each picture has a stable slot. Moving between slots removes the previous
+// image without ever mounting (or loading) the inactive previews.
+function currentPicture(src: string, title: string, broken: () => void) {
+  return html`<img src=${src} alt=${title} class="projects-discover-view-picture" referrerpolicy="no-referrer"
+    @error=${broken}>`;
 }

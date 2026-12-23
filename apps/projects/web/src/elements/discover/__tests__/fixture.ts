@@ -47,7 +47,11 @@ export function page(results: unknown[], next_page: number | null = null) {
   return { body: { results, partial: false, next_page } };
 }
 
-export function mount(routes: Parameters<typeof projectsFixture>[0] = {}, session?: Session | null) {
+export function mount(
+  routes: Parameters<typeof projectsFixture>[0] = {},
+  session?: Session | null,
+  ingressPath?: string,
+) {
   const fixture = projectsFixture(
     {
       [`GET ${settingsPath}`]: { body: settings },
@@ -56,7 +60,11 @@ export function mount(routes: Parameters<typeof projectsFixture>[0] = {}, sessio
       [`POST ${searchPath}`]: page([first]),
       ...routes,
     },
-    { path: "/library/discover", ...(session !== undefined ? { session } : {}) },
+    {
+      path: "/library/discover",
+      ...(session !== undefined ? { session } : {}),
+      ...(ingressPath ? { ingressPath } : {}),
+    },
   );
   return {
     ...fixture,

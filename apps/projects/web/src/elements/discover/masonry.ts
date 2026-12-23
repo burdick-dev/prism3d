@@ -11,7 +11,7 @@ export class Masonry implements ReactiveController {
   }
 
   hostUpdated() {
-    const grid = this.host.querySelector<HTMLElement>(".discover-gallery");
+    const grid = this.host.querySelector<HTMLElement>(".projects-discover-view-gallery");
     const cards = Array.from(grid?.children ?? []);
     if (grid === this.grid && sameCards(cards, this.cards)) return;
     this.resize?.disconnect();

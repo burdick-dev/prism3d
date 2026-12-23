@@ -5,6 +5,7 @@ import {
   isEngineIssue,
   mergePage,
   type SearchIssue,
+  type SearchReply,
   type SearchScope,
   searchDiscover,
 } from "./data";
@@ -85,14 +86,23 @@ export class SubmittedSearch {
       .mutate(searchDiscover, { id: ++nextRequest, scope, revision: previous?.searxng_revision })
       .catch(() => ({ kind: "search_unavailable" as const }));
     if (this.state !== pending || runtime.session !== session) return;
-    if (reply.kind === "results" && (!previous || previous.searxng_revision === reply.page.searxng_revision)) {
-      this.state = { request, status: "ready", matches: mergePage(reply.page, scope.page ?? 1, previous) };
-    } else {
-      const issue = reply.kind === "results" ? "searxng_engines_changed" : reply.kind;
-      if (issue === "search_provider_setup_required") this.blocked.add(scope.provider);
-      if (isEngineIssue(issue)) this.refreshEngines();
-      this.state = { ...pending, status: issue };
-    }
+    this.state = this.settled(pending, reply);
     this.host.requestUpdate();
+  }
+
+  private settled(pending: ActiveSearch, reply: SearchReply): ActiveSearch {
+    if (reply.kind !== "results") return this.refused(pending, reply.kind);
+    const { request } = pending;
+    const { scope, previous } = request;
+    if (previous && previous.searxng_revision !== reply.page.searxng_revision) {
+      return this.refused(pending, "searxng_engines_changed");
+    }
+    return { request, status: "ready", matches: mergePage(reply.page, scope.page ?? 1, previous) };
+  }
+
+  private refused(pending: ActiveSearch, status: SearchIssue): ActiveSearch {
+    if (status === "search_provider_setup_required") this.blocked.add(pending.request.scope.provider);
+    if (isEngineIssue(status)) this.refreshEngines();
+    return { ...pending, status };
   }
 }

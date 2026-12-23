@@ -54,6 +54,15 @@ export class DiscoverConnections {
     return data(this.engines.value);
   }
 
+  get checkingEngines() {
+    const status = this.engines.value?.status;
+    return hasBuiltIn(this.configuration) && (status === undefined || status === "loading");
+  }
+
+  catalogUnavailable(provider: string) {
+    return this.engines.value?.status === "failed" || (provider === "searxng" && this.catalog === null);
+  }
+
   get signedOut() {
     const session = this.runtime?.session;
     const settings = this.settings.value;

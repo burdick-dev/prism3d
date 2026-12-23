@@ -23,6 +23,14 @@ test("Discover preserves the return address when sign-in is required", async () 
   expect(view.requests).toEqual([]);
 });
 
+test("a Discover permission failure in Supervisor ingress never offers local sign-in", async () => {
+  const ingressPath = "/ingress/demo";
+  const view = mount({ [`GET ${ingressPath}${settingsPath}`]: { status: 401 } }, undefined, ingressPath);
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("signed_out");
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(view.navigations).toEqual([]);
+});
+
 test.each([settingsPath, searchPath])(
   "a 401 returns to the requested Discover route after sign-in (%s)",
   async (path) => {

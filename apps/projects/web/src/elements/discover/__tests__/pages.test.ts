@@ -55,6 +55,18 @@ test("a page containing only repeated listings stops further paging but keeps se
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
+test("appending a page keeps an existing result and its keyboard focus", async () => {
+  const view = mount({ [`POST ${searchPath}`]: page([first], 2) });
+  await submit("spool");
+  const opener = await screen.findByRole("button", { name: first.title });
+  opener.focus();
+  view.route(`POST ${searchPath}`, page([second]));
+  click("Load more");
+  await screen.findByRole("article", { name: second.title });
+  expect(screen.getByRole("button", { name: first.title })).toBe(opener);
+  expect(document.activeElement).toBe(opener);
+});
+
 test("a late continuation cannot replace the result of a newer explicit search", async () => {
   const waiting = Promise.withResolvers<ReturnType<typeof page>>();
   const started = Promise.withResolvers<void>();
@@ -120,6 +132,23 @@ test("partial engine results report the union of failed engines and never mix en
     { ...scope, page: 3, searxng_revision: "before" },
     scope,
   ]);
+});
+
+test("if a built-in continuation loses its engines, it keeps earlier matches and offers engine review", async () => {
+  const view = mount({
+    [`GET ${settingsPath}`]: { body: { ...settings, default_provider: "searxng" } },
+    [`POST ${searchPath}`]: { body: { results: [first], next_page: 2, partial: true } },
+  });
+  await submit("clip");
+  const card = await screen.findByRole("article", { name: first.title });
+  view.route(`POST ${searchPath}`, { status: 409, body: { code: "searxng_engines_missing" } });
+  click("Load more");
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("searxng_engines_missing");
+  expect(screen.getByRole("link", { name: "Review search engines" }).getAttribute("href")).toBe(
+    "/settings?category=projects#searxng-engines",
+  );
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  expect(screen.getByRole("article", { name: first.title })).toBe(card);
 });
 
 test("a scoped empty search can be edited or broadened on request", async () => {

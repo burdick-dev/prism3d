@@ -8,14 +8,14 @@ projects-discover[hidden] {
   display: none;
 }
 
-projects-discover > .project-page-heading {
+projects-discover > .projects-discover-view-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 0.75rem;
 }
 
-projects-discover > .project-page-heading > h1 {
+projects-discover .projects-discover-view-title {
   margin: 0;
   font: var(--type-page-title);
 }
@@ -27,19 +27,19 @@ projects-discover > .project-chips {
   gap: 0.5rem;
 }
 
-projects-discover .discover-panel,
-projects-discover .discover-results {
+projects-discover .projects-discover-view-panel,
+projects-discover .projects-discover-view-results {
   display: grid;
   gap: 0.75rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-projects-discover .discover-panel {
+projects-discover .projects-discover-view-panel {
   justify-items: start;
 }
 
-projects-discover .discover-card {
+projects-discover .projects-discover-view-card {
   display: grid;
   gap: 1rem;
   min-width: 0;
@@ -50,36 +50,34 @@ projects-discover .discover-card {
   overflow-wrap: anywhere;
 }
 
-projects-discover .discover-headline,
-projects-discover .discover-details-title {
+projects-discover .projects-discover-view-headline,
+projects-discover .projects-discover-view-details-title {
   margin: 0;
   font: var(--type-headline);
 }
 
-projects-discover .discover-summary,
-projects-discover .discover-query,
-projects-discover .discover-copy-status {
+projects-discover .projects-discover-view-summary,
+projects-discover .projects-discover-view-query,
+projects-discover .projects-discover-view-copy-status {
   margin: 0;
   font: var(--type-secondary);
   color: var(--muted);
 }
 
-projects-discover .discover-actions {
+projects-discover .projects-discover-view-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
-projects-discover .discover-copy-status:empty {
+projects-discover .projects-discover-view-copy-status:empty {
   position: absolute;
 }
 
-projects-discover .discover-chip,
-projects-discover .discover-primary,
-projects-discover .discover-actions > .project-open,
-projects-discover > .project-chips > .project-chip,
-projects-discover > .project-page-heading > .project-open {
+projects-discover .projects-discover-view-chip,
+projects-discover .projects-discover-view-primary,
+projects-discover .projects-discover-import-action {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -93,40 +91,39 @@ projects-discover > .project-page-heading > .project-open {
   cursor: pointer;
 }
 
-projects-discover .discover-primary,
-projects-discover .discover-actions > .project-open,
-projects-discover > .project-page-heading > .project-open {
+projects-discover .projects-discover-view-primary,
+projects-discover .projects-discover-import-action {
   border-color: var(--accent);
   color: var(--on-accent);
   background: var(--accent);
   font: var(--type-body-strong);
 }
 
-projects-discover > .project-chips > .project-chip[aria-current="page"] {
+projects-discover .projects-discover-view-chip[aria-current="page"] {
   border-color: var(--ink);
   background: var(--sunken);
   font: var(--type-body-strong);
 }
 
-projects-discover .discover-chip:disabled,
-projects-discover .discover-primary:disabled,
-projects-discover .discover-chip[aria-disabled="true"] {
+projects-discover .projects-discover-view-chip:disabled,
+projects-discover .projects-discover-view-primary:disabled,
+projects-discover .projects-discover-view-chip[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
 
-projects-discover .discover-chip:focus-visible,
-projects-discover .discover-primary:focus-visible,
-projects-discover .discover-card-preview:focus-visible {
+projects-discover .projects-discover-view-chip:focus-visible,
+projects-discover .projects-discover-view-primary:focus-visible,
+projects-discover .projects-discover-view-card-preview:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
-projects-discover .discover-search {
+projects-discover .projects-discover-view-search {
   grid-template-columns: minmax(0, 1fr);
 }
 
-projects-discover .discover-search-row {
+projects-discover .projects-discover-view-search-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.5rem;
@@ -134,7 +131,7 @@ projects-discover .discover-search-row {
   width: 100%;
 }
 
-projects-discover .discover-search-row > input {
+projects-discover .projects-discover-view-search-field {
   min-width: 0;
   padding: 0.45rem 0.75rem;
   border: 1px solid var(--field);
@@ -144,12 +141,12 @@ projects-discover .discover-search-row > input {
   font: var(--type-body);
 }
 
-projects-discover .discover-provider {
+projects-discover .projects-discover-view-provider {
   min-width: 0;
   max-width: 100%;
 }
 
-projects-discover .discover-provider > select {
+projects-discover .projects-discover-view-provider-select {
   max-width: 100%;
   padding: 0.45rem 0.75rem;
   border: 1px solid var(--field);
@@ -160,17 +157,17 @@ projects-discover .discover-provider > select {
   cursor: pointer;
 }
 
-projects-discover .discover-communities {
+projects-discover .projects-discover-view-communities {
   position: relative;
   max-width: 100%;
 }
 
-projects-discover .discover-communities > summary {
+projects-discover .projects-discover-view-communities-toggle {
   display: list-item;
   list-style-position: inside;
 }
 
-projects-discover .discover-sites {
+projects-discover .projects-discover-view-sites {
   position: absolute;
   z-index: 1;
   inset-inline-start: 0;
@@ -187,19 +184,19 @@ projects-discover .discover-sites {
   background: var(--surface);
 }
 
-projects-discover .discover-sites > legend {
+projects-discover .projects-discover-view-sites-legend {
   padding: 0.15rem 0.3rem;
   background: var(--surface);
   font: var(--type-body-strong);
 }
 
-projects-discover .discover-site {
+projects-discover .projects-discover-view-site {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-projects-discover .discover-gallery {
+projects-discover .projects-discover-view-gallery {
   --discover-columns: 3;
   display: grid;
   grid-template-columns: repeat(var(--discover-columns), minmax(0, 1fr));
@@ -207,16 +204,16 @@ projects-discover .discover-gallery {
   align-items: start;
 }
 
-projects-discover .discover-gallery[data-packed] {
+projects-discover .projects-discover-view-gallery[data-packed] {
   grid-auto-rows: 1px;
   row-gap: 0;
 }
 
-projects-discover .discover-card-main {
+projects-discover .projects-discover-view-card-main {
   position: relative;
 }
 
-projects-discover .discover-label {
+projects-discover .projects-discover-view-label {
   margin: 0;
   font: var(--type-label);
   letter-spacing: 0.04em;
@@ -224,8 +221,8 @@ projects-discover .discover-label {
   color: var(--muted);
 }
 
-projects-discover .discover-card-title,
-projects-discover .discover-details-listing {
+projects-discover .projects-discover-view-card-title,
+projects-discover .projects-discover-view-details-listing {
   margin: 0.25rem 0 0;
   color: var(--ink);
   font: var(--type-card-title);
@@ -233,7 +230,7 @@ projects-discover .discover-details-listing {
   text-transform: none;
 }
 
-projects-discover .discover-card-preview {
+projects-discover .projects-discover-view-card-preview {
   padding: 0;
   border: 0;
   color: inherit;
@@ -245,17 +242,17 @@ projects-discover .discover-card-preview {
 }
 
 /* Extend the title's hit area over the image and excerpt, not the actions. */
-projects-discover .discover-card-preview::after {
+projects-discover .projects-discover-view-card-preview::after {
   content: "";
   position: absolute;
   inset: 0;
 }
 
-projects-discover .discover-card-preview:hover {
+projects-discover .projects-discover-view-card-preview:hover {
   text-decoration: underline;
 }
 
-projects-discover .discover-thumbnail:not([hidden]) {
+projects-discover .projects-discover-view-thumbnail:not([hidden]) {
   display: block;
   width: 100%;
   height: auto;
@@ -266,7 +263,7 @@ projects-discover .discover-thumbnail:not([hidden]) {
   object-fit: contain;
 }
 
-projects-discover .discover-snippet {
+projects-discover .projects-discover-view-snippet {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -276,23 +273,23 @@ projects-discover .discover-snippet {
 }
 
 @media (width < 1100px) {
-  projects-discover .discover-gallery {
+  projects-discover .projects-discover-view-gallery {
     --discover-columns: 2;
   }
 }
 
 @media (width < 640px) {
-  projects-discover .discover-gallery {
+  projects-discover .projects-discover-view-gallery {
     --discover-columns: 1;
   }
 }
 
 @media (width < 600px) {
-  projects-discover .discover-search-row {
+  projects-discover .projects-discover-view-search-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  projects-discover .discover-provider {
+  projects-discover .projects-discover-view-provider {
     grid-row: 2;
     grid-column: 1 / -1;
   }

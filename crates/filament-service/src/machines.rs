@@ -18,8 +18,8 @@ mod selected_slot;
 
 pub(crate) use occupancy::{Evidence, SpotEvidence, active_place};
 pub(crate) use placement_review::{
-    HeldPlacement, commit_placement, header_hold, local_target, rejected, review_header,
-    rollback_placement, wired,
+    HeldPlacement, commit_placement, header_hold, local_target, lock_destination, rejected,
+    review_header, rollback_placement, wired,
 };
 pub(crate) use selected_slot::SelectedSlot;
 

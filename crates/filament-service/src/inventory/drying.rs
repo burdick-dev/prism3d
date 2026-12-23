@@ -27,14 +27,12 @@ impl DryingReader for Owner {
             self.identity
                 .admit(caller, AdmissionTarget::Inventory)
                 .await?;
-            match id {
-                DryingResultId::Entry(entry) => self.entry(subject, entry.into()).await,
-                DryingResultId::SessionReview(session) => {
-                    let DryingSubject::Place(place) = subject else {
-                        return Ok(None);
-                    };
+            match (subject, id) {
+                (subject, DryingResultId::Entry(entry)) => self.entry(subject, entry.into()).await,
+                (DryingSubject::Place(place), DryingResultId::SessionReview(session)) => {
                     self.session_review(place.into(), session.into()).await
                 }
+                (DryingSubject::Spool(_), DryingResultId::SessionReview(_)) => Ok(None),
             }
         })
     }

@@ -12,7 +12,7 @@ use prism3d_contracts::{
         },
     },
 };
-use sqlx::{PgExecutor, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Machines, SelectedSlot, occupancy};
@@ -42,11 +42,15 @@ pub(crate) struct HeldPlacement {
 
 impl HeldPlacement {
     pub(crate) async fn check_local(&mut self, tx: &mut Change<'_>) -> Result<(), Failure> {
-        crate::displace::lock(tx, self.selected.place_id).await?;
         let target = self.selected.target().map_err(rejected)?;
-        let mapped = occupancy::active_place(&mut **tx, target.machine, &target.position).await?;
-        let occupants = lock_occupants(&mut **tx, &self.selected).await?;
-        if mapped == Some(self.selected.place_id) && occupants == self.occupants {
+        let occupants = lock_destination(
+            tx,
+            &target,
+            self.selected.place_id,
+            self.selected.inventory_position(),
+        )
+        .await?;
+        if occupants.as_ref() == Some(&self.occupants) {
             Ok(())
         } else {
             Err(rejected(PlacementError::Changed))
@@ -206,18 +210,24 @@ impl Machines {
     }
 }
 
-async fn lock_occupants(
-    db: impl PgExecutor<'_>,
-    selected: &SelectedSlot,
-) -> Result<Vec<Uuid>, sqlx::Error> {
+/// The v1 and screen writers share the local transaction's exact slot and
+/// ordered-occupants check, including when there is no occupant row to lock.
+pub(crate) async fn lock_destination(
+    tx: &mut Change<'_>,
+    target: &PlacementTarget,
+    place: Uuid,
+    position: Option<i32>,
+) -> Result<Option<Vec<Uuid>>, sqlx::Error> {
+    crate::displace::lock(tx, place).await?;
+    let mapped = occupancy::active_place(&mut **tx, target.machine, &target.position).await?;
+    if mapped != Some(place) {
+        return Ok(None);
+    }
     sqlx::query_scalar(
         "select id from spools where place_id = $1 and position is not distinct from $2
          and archived_at is null and removed_at is null and not on_order order by number for update",
     )
-        .bind(selected.place_id)
-        .bind(selected.inventory_position())
-        .fetch_all(db)
-        .await
+    .bind(place).bind(position).fetch_all(&mut **tx).await.map(Some)
 }
 
 type BySlot = HashMap<(Uuid, Option<i32>), Vec<Uuid>>;

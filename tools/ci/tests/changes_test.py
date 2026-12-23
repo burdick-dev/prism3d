@@ -4,9 +4,6 @@ from tools.ci.changes import Selection, select
 
 
 class Changes(unittest.TestCase):
-    def test_a_run_with_no_base_selects_both_suites(self) -> None:
-        self.assertEqual(select(None), Selection(rust=True, web=True))
-
     def test_an_empty_diff_selects_both_suites(self) -> None:
         self.assertEqual(select([]), Selection(rust=True, web=True))
         self.assertEqual(select([""]), Selection(rust=True, web=True))

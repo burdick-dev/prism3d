@@ -23,6 +23,7 @@ from tools.ci.coverage.file_floors import (
     pr_sources,
     report_file_coverage,
 )
+from tools.ci.pr_merge import MergeComparison
 from tools.process import ROOT, output
 
 CODECOV = json.loads(output(["yq", "-o=json", ".", ROOT / "codecov.yml"]))
@@ -219,7 +220,7 @@ class FileFloors(unittest.TestCase):
             git("rm", "-q", "web/src/deleted.ts")
             git("add", ".")
             git("commit", "--no-gpg-sign", "-qm", "move")
-            self.assertEqual(pr_sources("HEAD^", IGNORE, root), [Change(WEB, old)])
+            self.assertEqual(pr_sources(MergeComparison("HEAD^", "HEAD"), IGNORE, root), [Change(WEB, old)])
 
 
 if __name__ == "__main__":

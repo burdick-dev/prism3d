@@ -251,7 +251,8 @@ test("revoking asks for confirmation, keeps a refusal with the dialog, and accep
       [`DELETE ${clients}/${scale.id}`]: () => status(500),
     },
   );
-  fireEvent.click(await findButton("Revoke Kitchen scale"));
+  const trigger = await findButton("Revoke Kitchen scale");
+  fireEvent.click(trigger);
   let dialog = await screen.findByRole("alertdialog", { name: "Revoke Kitchen scale?" });
   expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(0);
   await change({ visible: false });
@@ -265,7 +266,8 @@ test("revoking asks for confirmation, keeps a refusal with the dialog, and accep
     return status(404);
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke Kitchen scale" })).toBeNull());
+  await waitFor(() => expect(trigger.isConnected).toBe(false));
+  expect(screen.queryByRole("button", { name: "Revoke Kitchen scale" })).toBeNull();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(2);
 });

@@ -100,6 +100,8 @@ export function place(change: Pick<PlaceCard, "code" | "name" | "kind"> & Partia
 }
 
 export const storage: SpoolPlace = { ...home, name: "Cube shelf", kind: "shelf", position: null };
+export const amsReview = "ec5cc76a-44ee-44d5-81b9-01453cf6c4de";
+export const externalReview = "0f267657-0ee1-4dce-a3bc-4634a7946705";
 export const places = {
   places: [
     place({ code: "SHE", name: "Cube shelf", kind: "shelf", columns: 3, rows: 2 }),
@@ -112,6 +114,7 @@ export const places = {
       positions: 4,
       printer: { id: "printer-1", name: "Workshop", model: null, offline: false },
       attached: true,
+      placement_reviews: [{ position: 3, token: amsReview }],
     }),
     place({
       code: "EXT",
@@ -120,6 +123,7 @@ export const places = {
       label: "External",
       printer: { id: "printer-1", name: "Workshop", model: null, offline: false },
       attached: true,
+      placement_reviews: [{ position: null, token: externalReview }],
     }),
     place({ code: "OLD", name: "Former holder", kind: "external", label: "External" }),
   ],

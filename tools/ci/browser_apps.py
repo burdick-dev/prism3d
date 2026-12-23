@@ -49,6 +49,7 @@ SHARED_FILES = frozenset(
         "e2e/bun.lock",
         "e2e/package.json",
         "e2e/apps.config.ts",
+        "e2e/browser-scratch.ts",
         "e2e/contracts.config.ts",
         "e2e/owner.config.ts",
         "e2e/owner-session.config.ts",

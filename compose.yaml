@@ -15,29 +15,53 @@ services:
       timeout: 5s
       retries: 20
 
-  # Prepare the shared workshop schema without starting the host or owning printer connections.
+  filament-postgres:
+    image: postgres:17-alpine
+    networks: [filament_database]
+    volumes:
+      - filament_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: filament
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: filament
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "filament", "-d", "filament"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  # Prepare both schemas without starting the host or owning printer connections.
   workshop-schema:
-    networks: [database]
-    build:
+    networks: [database, filament_database]
+    build: &workshop_build
       context: .
       target: prism3d
+      args:
+        FILAMENT_CATALOG_REFERENCE: ${FILAMENT_CATALOG_REFERENCE:-}
     entrypoint: [prism3d, migrate]
     environment:
       DATABASE_URL: &database postgres://prism3d@postgres/prism3d
+      PRISM3D_FILAMENT_DATABASE_URL: &filament_database postgres://filament@filament-postgres/filament
     depends_on:
       postgres:
+        condition: service_healthy
+      filament-postgres:
         condition: service_healthy
     restart: "no"
 
   # The only published port. Helm ships the same policy.
   proxy:
     image: caddy:2-alpine
+    user: "10001:10001"
+    environment:
+      XDG_DATA_HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./deploy/charts/prism3d/Caddyfile:/etc/caddy/Caddyfile:ro
-    # Only prism3d gates the proxy, so the workshop and sign-in open even if filament
-    # or projects are unavailable.
+      - workshop_ingress:/run/prism3d/ingress:ro
+    # Projects availability does not gate access to the workshop or sign-in.
     depends_on:
       prism3d:
         condition: service_healthy
@@ -46,30 +70,6 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
-
-  filament:
-    networks: [default, database]
-    build:
-      context: .
-      target: filament
-      # The filament catalog the image bundles (ADR 0018): the one pinned in
-      # docker/filament-catalog.Dockerfile unless this names another reference.
-      args:
-        FILAMENT_CATALOG_REFERENCE: ${FILAMENT_CATALOG_REFERENCE:-}
-    environment:
-      FILAMENT_MODE: bundled
-      DATABASE_URL: *database
-      # The address labels' QR codes open (ADR 0017); the same as prism3d's.
-      PRISM3D_PUBLIC_URL: &origin ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
-    depends_on:
-      workshop-schema:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-    restart: on-failure
 
   projects:
     build:
@@ -80,7 +80,7 @@ services:
       PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
       # Optional per-profile account verification, independent of search credentials.
-      PRISM3D_PUBLIC_URL: *origin
+      PRISM3D_PUBLIC_URL: &origin ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
       PROJECT_COMMUNITY_KEY: ${PROJECT_COMMUNITY_KEY:-}
       PROJECT_MYMINIFACTORY_CLIENT_ID: ${PROJECT_MYMINIFACTORY_CLIENT_ID:-}
       PROJECT_MYMINIFACTORY_CLIENT_SECRET: ${PROJECT_MYMINIFACTORY_CLIENT_SECRET:-}
@@ -225,14 +225,14 @@ services:
     # Keep the normal project-scoped name, but make Compose reject --scale prism3d=2.
     container_name: ${COMPOSE_PROJECT_NAME}-prism3d-1
     scale: 1
-    networks: [default, database]
-    build:
-      context: .
-      target: prism3d
+    networks: [default, database, filament_database]
+    build: *workshop_build
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: *database
+      PRISM3D_FILAMENT_DATABASE_URL: *filament_database
+      PRISM3D_FILAMENT_PROXY_SOCKET: /run/prism3d/ingress/workshop.sock
       # Browsers offer passkeys at localhost, never at a bare IP address (ADR 0004).
       PRISM3D_PUBLIC_URL: *origin
       # The entrypoint generates an ephemeral session key for a disposable sandbox.
@@ -249,11 +249,18 @@ services:
     volumes:
       - prism3d_settings:/var/lib/prism3d/settings
       - project_staging:/run/project-staging:ro
+      - workshop_ingress:/run/prism3d/ingress
     depends_on:
       workshop-schema:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - --fail-early
+        - http://127.0.0.1:8080/health
+        - http://127.0.0.1:8080/api/filament/health
       interval: 2s
       timeout: 5s
       retries: 30
@@ -261,6 +268,14 @@ services:
 
 volumes:
   postgres_data:
+  filament_data:
+  # Only prism3d (owner) and Caddy (read-only) mount the trusted ingress directory.
+  workshop_ingress:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=10001,gid=10001,mode=0700,size=1m
   prism3d_settings:
   projects_blobs:
   project_storage_keys:
@@ -281,6 +296,8 @@ volumes:
 
 networks:
   database:
+    internal: true
+  filament_database:
     internal: true
   project_search:
   project_storage:

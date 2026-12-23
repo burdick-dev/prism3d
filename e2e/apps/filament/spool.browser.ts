@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { charcoalPage } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";
 import type { NewSpools } from "../../../apps/filament/web/src/data/add-spools";
+import { placementHeader, stalePlacement } from "../../../apps/filament/web/src/data/placement-review";
 import type { PrinterSlot } from "../../../apps/filament/web/src/data/printer-slot";
 import type { RfidTag, UnlinkedSlot } from "../../../apps/filament/web/src/data/rfid-tags";
 import type { Weighing } from "../../../apps/filament/web/src/data/spool-changes";
@@ -9,6 +10,7 @@ import { librarySpool, stockWith } from "./stock";
 
 const spool = "/filament/spools/K7Q2M";
 const printersCapability = "?printers=api";
+const review = "195b4898-fb2b-48d9-8f9c-ad98dbbec2a7";
 
 test("a scanned spool code opens its spool and the label controls select the PDF download", async ({
   context,
@@ -80,9 +82,11 @@ const seenSlot: UnlinkedSlot = {
   position: 3,
   filament: "Orange PLA",
   brand: "Fixture Filament",
+  placement_review: review,
 };
 
 const staleSlot = {
+  code: stalePlacement,
   error: "The tag is no longer read in that slot.",
 };
 
@@ -91,12 +95,14 @@ test("Add from slot keeps the reading and leaves the form open when the tag is s
     spool: null,
     color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
     place: { code: "AM6", name: "Fixture AMS A", position: 3 },
+    placement_review: review,
   };
   const tag = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
   await fixture(context, {
     "GET /api/filament/printer-slot": json(reading),
     "GET /api/filament/spools/untagged": json({ spools: [] }),
     "POST /api/filament/spools": (route, request) => {
+      expect(request.headers()[placementHeader.toLowerCase()]).toBe(review);
       expectBody<NewSpools>(request, {
         remaining_weight_grams: 800,
         place: "AM6",
@@ -136,10 +142,10 @@ test("Add from slot keeps the reading and leaves the form open when the tag is s
   await expect(place).not.toBeEditable();
   const save = page.getByRole("button", { name: "Save", exact: true });
   await save.click();
-  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "add-refused");
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", stalePlacement);
   await expect(page).toHaveURL(path);
   await expect(rfid).toHaveValue(tag);
-  await expect(save).toBeEnabled();
+  await expect(save).toBeDisabled();
 });
 
 test("the RFID dialog ignores Escape while linking and can close after a stale slot is refused", async ({
@@ -151,6 +157,7 @@ test("the RFID dialog ignores Escape while linking and can close after a stale s
     [`GET /api${spool}`]: json(librarySpool),
     "GET /api/filament/rfid-tags/unlinked": json({ slots: [seenSlot] }),
     [`POST /api${spool}/rfid-tag`]: async (route, request) => {
+      expect(request.headers()[placementHeader.toLowerCase()]).toBe(review);
       expectBody<RfidTag>(request, {
         kind: "bambu_rfid",
         value: "A1B2C3D4E5F60718293A4B5C6D7E8F90",

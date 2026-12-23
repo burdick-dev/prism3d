@@ -4,7 +4,6 @@
 
 use crate::support;
 
-use filament_service::MIGRATION_HISTORY;
 use serde_json::json;
 use sqlx::PgPool;
 use support::BASIC_RED;
@@ -28,10 +27,8 @@ async fn codes(pool: &PgPool) -> Vec<String> {
 
 #[tokio::test]
 async fn every_spool_already_here_gets_its_own_code_and_so_does_each_new_one() {
-    let postgres = test_support::migrated_by_prism3d().await;
-    let mut before = sqlx::migrate!("./migrations");
-    before.dangerous_set_table_name(MIGRATION_HISTORY);
-    before
+    let postgres = test_support::postgres().await;
+    filament_service::bundled_migrator()
         .run_to(16, &postgres.pool)
         .await
         .expect("migrations to 0016");

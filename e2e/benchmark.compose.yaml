@@ -4,8 +4,6 @@ services:
     ports: !override
       - "127.0.0.1:18080:8080"
   prism3d:
-    environment:
-      PRISM3D_PUBLIC_URL: http://127.0.0.1:18080
-  filament:
+    # The bundled Filament routes use the Host's public origin.
     environment:
       PRISM3D_PUBLIC_URL: http://127.0.0.1:18080

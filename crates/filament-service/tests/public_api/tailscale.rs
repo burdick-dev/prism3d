@@ -270,11 +270,25 @@ async fn an_oauth_client_is_exchanged_for_a_token_on_each_read() {
     .await;
     assert_eq!(status, 200);
     assert_eq!(body["connection"]["kind"], "oauth_client");
+    let before = fake.lock().expect("fake").asked.len();
     read_again(&service).await;
-    assert_eq!(
-        fake.lock().expect("fake").asked,
-        ["token", "devices", "token", "devices"]
-    );
+    let tailnet = fake.lock().expect("fake");
+    // The periodic watcher may start a concurrent read after the save. Each
+    // completed read still requires its own token exchange.
+    assert!(tailnet.asked[before..].iter().any(|call| call == "devices"));
+    let mut tokens = 0;
+    let mut reads = 0;
+    for call in &tailnet.asked {
+        match call.as_str() {
+            "token" => tokens += 1,
+            "devices" => {
+                reads += 1;
+                assert!(tokens >= reads, "a device read reused an OAuth token");
+            }
+            other => panic!("unexpected Tailscale call: {other}"),
+        }
+    }
+    assert!(reads >= 2);
 }
 
 #[tokio::test]

@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createServer, type Plugin } from "vite";
+import { browserScratch } from "../browser-scratch";
 import { isolatedPublications } from "./publications";
 import { appPorts, browserApp } from "./selection";
 
@@ -34,25 +34,14 @@ function appDocument(): Plugin {
   };
 }
 
-const scratch = await mkdtemp(join(tmpdir(), "prism3d-app-browser-"));
-const cleanup = () => rm(scratch, { recursive: true, force: true });
-try {
-  const server = await createServer({
-    root: import.meta.dirname,
-    configFile: false,
-    appType: "custom",
-    plugins: [appDocument(), isolatedPublications(selected, scratch)],
-    optimizeDeps: { noDiscovery: true },
-    resolve: { alias: { "@fontsource-variable/figtree": hostRequire.resolve("@fontsource-variable/figtree") } },
-    server: { host: "127.0.0.1", port: appPorts[selected], strictPort: true, fs: { allow: [repository] } },
-  });
-  await server.listen();
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
-      void server.close().finally(cleanup);
-    });
-  }
-} catch (error) {
-  await cleanup();
-  throw error;
-}
+const scratch = browserScratch("prism3d-app-browser-");
+const server = await createServer({
+  root: import.meta.dirname,
+  configFile: false,
+  appType: "custom",
+  plugins: [appDocument(), isolatedPublications(selected, scratch)],
+  optimizeDeps: { noDiscovery: true },
+  resolve: { alias: { "@fontsource-variable/figtree": hostRequire.resolve("@fontsource-variable/figtree") } },
+  server: { host: "127.0.0.1", port: appPorts[selected], strictPort: true, fs: { allow: [repository] } },
+});
+await server.listen();

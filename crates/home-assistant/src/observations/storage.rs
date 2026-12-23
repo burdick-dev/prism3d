@@ -3,15 +3,19 @@
 
 use std::collections::HashSet;
 
+use prism3d_contracts::host::configuration_v1::SourceId;
 use serde::Serialize;
 use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::devices::{DeviceReadings, Kind};
+use crate::place_sensors::Places;
 use crate::store;
 
+/// The exact assignment to check before using a provider measurement.
+#[cfg_attr(test, derive(Clone))]
 #[derive(Eq, Hash, PartialEq, sqlx::FromRow)]
-pub(crate) struct Binding {
+pub struct Binding {
     place_id: Uuid,
     revision: Uuid,
     pub(crate) device_id: String,
@@ -36,7 +40,7 @@ impl Binding {
     fn observations<'a>(
         &'a self,
         readings: &'a DeviceReadings,
-    ) -> impl Iterator<Item = Observation<'a>> {
+    ) -> impl Iterator<Item = Observation> {
         self.sensors().map(|(role, entity_id)| {
             let (value, unit) = readings
                 .measurement(&self.device_id, entity_id, role)
@@ -45,7 +49,7 @@ impl Binding {
                 place_id: self.place_id,
                 revision: self.revision,
                 role,
-                entity_id,
+                entity_id: entity_id.to_owned(),
                 value,
                 unit,
             }
@@ -53,17 +57,43 @@ impl Binding {
     }
 }
 
+/// A measurement (or explicit unavailability) for one observed binding revision.
 #[derive(Serialize)]
-struct Observation<'a> {
+pub struct Observation {
     place_id: Uuid,
     revision: Uuid,
     role: Kind,
-    entity_id: &'a str,
+    entity_id: String,
     value: Option<f64>,
     unit: Option<String>,
 }
 
-pub(super) type Bindings = HashSet<Binding>;
+/// Place assignments scoped to one Host source.
+pub type Bindings = HashSet<Binding>;
+
+pub(crate) async fn shared_bindings(
+    db: &mut sqlx::PgConnection,
+    source: SourceId,
+    address: &str,
+) -> sqlx::Result<Bindings> {
+    // Older shared releases may not have places or the meter migration yet.
+    if !sqlx::query_scalar::<_, bool>("select to_regclass('place_climate_bindings') is not null")
+        .fetch_one(&mut *db)
+        .await?
+    {
+        return Ok(Bindings::new());
+    }
+    sqlx::query_as(
+        "select place_id, device_id, revision, humidity, temperature,
+                to_jsonb(b)->>'power' as power, to_jsonb(b)->>'energy' as energy
+         from place_climate_bindings b where source_id=$1 and source=$2",
+    )
+    .bind(Uuid::from(source))
+    .bind(address)
+    .fetch_all(db)
+    .await
+    .map(|rows| rows.into_iter().collect())
+}
 
 pub(super) fn entities(bindings: &Bindings) -> HashSet<String> {
     bindings
@@ -73,11 +103,11 @@ pub(super) fn entities(bindings: &Bindings) -> HashSet<String> {
         .collect()
 }
 
-fn observations<'a>(
-    previous: &'a Bindings,
-    current: &'a Bindings,
-    readings: &'a DeviceReadings,
-) -> Vec<Observation<'a>> {
+fn observations(
+    previous: &Bindings,
+    current: &Bindings,
+    readings: &DeviceReadings,
+) -> Vec<Observation> {
     current
         .intersection(previous)
         .flat_map(|binding| binding.observations(readings))
@@ -86,8 +116,10 @@ fn observations<'a>(
 
 pub(super) struct Source<'a> {
     pool: &'a PgPool,
+    places: &'a Places,
     revision: Uuid,
     source_id: Uuid,
+    address: String,
 }
 
 impl<'a> Source<'a> {
@@ -96,47 +128,30 @@ impl<'a> Source<'a> {
     /// conflicting locks here lets the UPDATE see even its first INSERT.
     pub(super) async fn reset(
         pool: &'a PgPool,
+        places: &'a Places,
         revision: Uuid,
     ) -> sqlx::Result<Option<(Self, Bindings)>> {
-        // The printer host may start first, or run without Filament entirely.
-        let installed: bool = sqlx::query_scalar(
-            "select to_regclass('place_climate_bindings') is not null
-                and to_regclass('place_sensor_observations') is not null",
-        )
-        .fetch_one(pool)
-        .await?;
-        if !installed {
-            return Ok(None);
-        }
         let mut tx = pool.begin().await?;
-        let Some(source_id) = store::current_source(&mut *tx, revision).await? else {
+        let Some((source_id, address)) = store::current_selection(&mut tx, revision).await? else {
             return Ok(None);
         };
-        let rows = sqlx::query_as(
-            "select place_id, revision, device_id, humidity, temperature, power, energy
-             from place_climate_bindings where source_id = $1 for no key update",
-        )
-        .bind(source_id)
-        .fetch_all(&mut *tx)
-        .await?;
-        if rows.is_empty() {
+        let bindings = match places {
+            Places::Absent => return Ok(None),
+            Places::Shared => shared_reset(&mut tx, source_id, &address).await?,
+            Places::Separate { sensors, .. } => sensors.reset(source_id.into(), &address).await?,
+        };
+        tx.commit().await?;
+        if bindings.is_empty() {
             return Ok(None);
         }
-        sqlx::query(
-            "update place_sensor_observations
-             set value = null, unit = null, observed_at = clock_timestamp()
-             where source_id = $1 and value is not null",
-        )
-        .bind(source_id)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
         let source = Self {
             pool,
+            places,
             revision,
             source_id,
+            address,
         };
-        Ok(Some((source, rows.into_iter().collect())))
+        Ok(Some((source, bindings)))
     }
 
     pub(super) async fn publish(
@@ -148,31 +163,93 @@ impl<'a> Source<'a> {
         if store::current_source(&mut *tx, self.revision).await? != Some(self.source_id) {
             return Ok(Bindings::new());
         }
-        let rows = sqlx::query_as(
-            "select place_id, revision, device_id, humidity, temperature, power, energy
-             from place_climate_bindings where source_id = $1 for share",
-        )
-        .bind(self.source_id)
-        .fetch_all(&mut *tx)
-        .await?;
-        let current: Bindings = rows.into_iter().collect();
-        sqlx::query(
-            "insert into place_sensor_observations
-                (place_id, revision, role, entity_id, value, unit, source_id)
-             select o.*, $2 from jsonb_to_recordset($1) as o(
-                 place_id uuid, revision uuid, role text, entity_id text, value float8, unit text)
-             on conflict (place_id, role) do update set
-                revision = excluded.revision, entity_id = excluded.entity_id,
-                value = excluded.value, unit = excluded.unit, source_id = excluded.source_id,
-                observed_at = excluded.observed_at",
-        )
-        .bind(Json(observations(previous, &current, readings)))
-        .bind(self.source_id)
-        .execute(&mut *tx)
-        .await?;
+        let current = match self.places {
+            Places::Absent => return Ok(Bindings::new()),
+            Places::Shared => {
+                shared_publish(&mut tx, self.source_id, &self.address, previous, readings).await?
+            }
+            Places::Separate { sensors, .. } => {
+                let pending = previous
+                    .iter()
+                    .flat_map(|row| row.observations(readings))
+                    .collect();
+                sensors
+                    .publish(self.source_id.into(), &self.address, pending)
+                    .await?
+            }
+        };
         tx.commit().await?;
         Ok(current)
     }
+}
+
+async fn shared_reset(
+    db: &mut sqlx::PgConnection,
+    source: Uuid,
+    address: &str,
+) -> sqlx::Result<Bindings> {
+    // The legacy printer Host can start before the shared Filament schema is installed.
+    let installed: bool = sqlx::query_scalar(
+        "select to_regclass('place_climate_bindings') is not null
+            and to_regclass('place_sensor_observations') is not null",
+    )
+    .fetch_one(&mut *db)
+    .await?;
+    if !installed {
+        return Ok(Bindings::new());
+    }
+    let rows = sqlx::query_as(
+        "select place_id, revision, device_id, humidity, temperature, power, energy
+         from place_climate_bindings where source_id = $1 and source = $2 for no key update",
+    )
+    .bind(source)
+    .bind(address)
+    .fetch_all(&mut *db)
+    .await?;
+    if !rows.is_empty() {
+        sqlx::query(
+            "update place_sensor_observations
+             set value = null, unit = null, observed_at = clock_timestamp()
+             where source_id = $1 and value is not null",
+        )
+        .bind(source)
+        .execute(db)
+        .await?;
+    }
+    Ok(rows.into_iter().collect())
+}
+
+async fn shared_publish(
+    db: &mut sqlx::PgConnection,
+    source: Uuid,
+    address: &str,
+    previous: &Bindings,
+    readings: &DeviceReadings,
+) -> sqlx::Result<Bindings> {
+    let rows = sqlx::query_as(
+        "select place_id, revision, device_id, humidity, temperature, power, energy
+         from place_climate_bindings where source_id = $1 and source = $2 for share",
+    )
+    .bind(source)
+    .bind(address)
+    .fetch_all(&mut *db)
+    .await?;
+    let current = rows.into_iter().collect();
+    sqlx::query(
+        "insert into place_sensor_observations
+            (place_id, revision, role, entity_id, value, unit, source_id)
+         select o.*, $2 from jsonb_to_recordset($1) as o(
+             place_id uuid, revision uuid, role text, entity_id text, value float8, unit text)
+         on conflict (place_id, role) do update set
+            revision = excluded.revision, entity_id = excluded.entity_id,
+            value = excluded.value, unit = excluded.unit, source_id = excluded.source_id,
+            observed_at = excluded.observed_at",
+    )
+    .bind(Json(observations(previous, &current, readings)))
+    .bind(source)
+    .execute(db)
+    .await?;
+    Ok(current)
 }
 
 #[cfg(test)]

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use filament_service::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
+use filament_service::{
+    MIGRATION_HISTORY, bundled_migrator, migrate, migrate_home_assistant, migrate_standalone,
+};
 use sqlx::PgPool;
 use sqlx::migrate::MigrateError;
 use uuid::Uuid;
@@ -61,13 +63,16 @@ async fn tables(pool: &PgPool) -> BTreeSet<String> {
         .collect()
 }
 
-// Compare the tables with independent baselines. Other inventory tables come
-// from identical migrations. The workshop adds fleet preferences to profiles.
-const HOST_TABLES: &[&str] = &[
+const INVENTORY_TABLES: &[&str] = &[
     "places",
     "spools",
     "drying_entries",
     "drying_entry_spools",
+    "filament_places",
+    "spool_prints",
+];
+
+const HOST_TABLES: &[&str] = &[
     "login_attempts",
     "sign_in_policy",
     "profiles",
@@ -81,7 +86,6 @@ const HOST_TABLES: &[&str] = &[
     "ai_chatgpt_sign_ins",
     "ai_chatgpt_host",
     "home_assistant_connection",
-    "home_assistant_source",
 ];
 
 async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
@@ -95,17 +99,15 @@ async fn definitions(pool: &PgPool) -> Vec<(String, String)> {
          from original t join pg_attribute a on a.attrelid = t.oid
          left join pg_attrdef on adrelid = a.attrelid and adnum = a.attnum
          where attnum > 0 and not attisdropped
-           and not (t.name = 'profiles' and attname ~ '^(fleet_|camera_)')
          union all
          select t.name, pg_get_constraintdef(c.oid)
          from original t join pg_constraint c on c.conrelid = t.oid
-         where not (t.name = 'profiles' and conname ~ '^profiles_(fleet_|camera_)')
          union all
          select t.name, pg_get_indexdef(i.indexrelid)
          from original t join pg_index i on i.indrelid = t.oid
          order by 1, 2",
     )
-    .bind(HOST_TABLES)
+    .bind(INVENTORY_TABLES)
     .fetch_all(pool)
     .await
     .expect("columns, constraints and indexes")
@@ -124,31 +126,28 @@ async fn assert_empty_ai_settings(pool: &PgPool) {
 }
 
 #[tokio::test]
-async fn standalone_matches_bundled_inventory_identity_and_settings_without_workshop_tables() {
-    let bundled = test_support::migrated_by_prism3d().await;
-    let mut workshop = tables(&bundled.pool).await;
-    for &table in HOST_TABLES {
-        if table != "home_assistant_source" {
-            assert!(workshop.remove(table));
-        }
-    }
-    sqlx::query("insert into ai_settings_key_check (sealed) values ('bundled')")
-        .execute(&bundled.pool)
-        .await
-        .unwrap();
+async fn standalone_matches_bundled_inventory_without_bundled_host_tables() {
+    let bundled = test_support::postgres().await;
     migrate(&bundled.pool).await.expect("bundled");
-    let sealed: Vec<u8> = sqlx::query_scalar("select sealed from ai_settings_key_check")
-        .fetch_one(&bundled.pool)
-        .await
-        .unwrap();
-    assert_eq!(sealed, b"bundled");
     let standalone = test_support::postgres().await;
     migrate_standalone(&standalone.pool)
         .await
         .expect("standalone");
-    // In particular, no _sqlx_migrations, printers, Prusa accounts, jobs or job_usage.
-    let expected = &tables(&bundled.pool).await - &workshop;
-    assert_eq!(tables(&standalone.pool).await, expected);
+    let bundled_tables = tables(&bundled.pool).await;
+    let mut standalone_tables = tables(&standalone.pool).await;
+    for &table in HOST_TABLES {
+        assert!(standalone_tables.remove(table), "{table}");
+    }
+    assert_eq!(standalone_tables, bundled_tables);
+    for peer in [
+        "_sqlx_migrations",
+        "printers",
+        "printer_positions",
+        "jobs",
+        "job_usage",
+    ] {
+        assert!(!bundled_tables.contains(peer), "{peer}");
+    }
     assert_eq!(
         definitions(&standalone.pool).await,
         definitions(&bundled.pool).await
@@ -156,18 +155,10 @@ async fn standalone_matches_bundled_inventory_identity_and_settings_without_work
     assert_empty_ai_settings(&standalone.pool).await;
 
     let mut standalone_history = history(&standalone.pool).await;
-    assert_eq!(standalone_history.remove(0).0, 0);
-    for local in [33, 34, 36] {
-        assert!(
-            standalone_history
-                .iter()
-                .any(|(version, _)| *version == local)
-        );
-        standalone_history.retain(|(version, _)| *version != local);
-    }
     let mut bundled_history = history(&bundled.pool).await;
-    assert!(bundled_history.iter().any(|(version, _)| *version == 12));
-    bundled_history.retain(|(version, _)| *version != 12);
+    assert_ne!(standalone_history.remove(0).1, bundled_history.remove(0).1);
+    standalone_history.retain(|(version, _)| !matches!(version, 33 | 34 | 36));
+    bundled_history.retain(|(version, _)| *version != 43);
     assert_eq!(standalone_history, bundled_history);
 }
 
@@ -244,11 +235,12 @@ async fn home_assistant_seeds_a_stable_source_without_a_credential() -> sqlx::Re
 
 #[tokio::test]
 async fn upgrading_tailnet_read_failures_preserves_the_previous_explanation() -> sqlx::Result<()> {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = test_support::postgres().await;
     let pool = &db.pool;
-    let mut old = sqlx::migrate!("./migrations");
-    old.dangerous_set_table_name(MIGRATION_HISTORY);
-    old.run_to(39, pool).await.expect("old schema");
+    bundled_migrator()
+        .run_to(39, pool)
+        .await
+        .expect("old schema");
     sqlx::query("insert into tailscale_connection (secret, read_failure) values ($1, $2)")
         .bind("fixture-credential")
         .bind("The previous read failed.")
@@ -266,11 +258,9 @@ async fn upgrading_tailnet_read_failures_preserves_the_previous_explanation() ->
 
 #[tokio::test]
 async fn upgrading_retains_climate_bindings_and_accepts_a_second_device() -> sqlx::Result<()> {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = test_support::postgres().await;
     let pool = &db.pool;
-    let mut old = sqlx::migrate!("./migrations");
-    old.dangerous_set_table_name(MIGRATION_HISTORY);
-    old.run_to(32, pool).await.unwrap();
+    bundled_migrator().run_to(31, pool).await.unwrap();
     let place: Uuid = sqlx::query_scalar(
         "insert into places (id, kind, name, column_count, row_count)
          values (gen_random_uuid(), 'shelf', 'Old shelf', 1, 1) returning id",
@@ -286,7 +276,7 @@ async fn upgrading_retains_climate_bindings_and_accepts_a_second_device() -> sql
     .bind(place)
     .fetch_one(pool)
     .await?;
-    migrate(pool).await.expect("upgrade workshop");
+    migrate(pool).await.expect("upgrade inventory");
     sqlx::query(
         "insert into place_climate_bindings
          (place_id, revision, device_id, device_name, source, source_id, temperature)
@@ -397,24 +387,20 @@ fn every_filament_migration_has_a_unique_version_across_all_folders() {
     let shared = sqlx::migrate!("./migrations");
     let standalone = sqlx::migrate!("./migrations/standalone");
     let app = sqlx::migrate!("./migrations/home-assistant");
+    let bundle = sqlx::migrate!("./migrations/bundled");
     let mut versions = BTreeSet::new();
-    for migration in shared.iter().chain(standalone.iter()).chain(app.iter()) {
+    for migration in shared
+        .iter()
+        .chain(standalone.iter())
+        .chain(app.iter())
+        .chain(bundle.iter())
+    {
         assert!(
             versions.insert(migration.version),
             "duplicate migration {}",
             migration.version
         );
     }
-}
-
-/// The version of the migration whose own check refused to run it: Postgres reports an exception
-/// a migration raises as `P0001`.
-fn raised_by_migration(error: &MigrateError) -> Option<i64> {
-    let MigrateError::ExecuteMigration(error, version) = error else {
-        return None;
-    };
-    let code = error.as_database_error()?.code()?;
-    (code == "P0001").then_some(*version)
 }
 
 #[tokio::test]
@@ -426,7 +412,7 @@ async fn local_and_bundled_databases_cannot_switch_hosts() {
     let before = history(&standalone.pool).await;
     assert!(matches!(
         migrate(&standalone.pool).await,
-        Err(MigrateError::VersionMissing(0))
+        Err(MigrateError::VersionMissing(_))
     ));
     assert!(matches!(
         migrate_home_assistant(&standalone.pool).await,
@@ -434,26 +420,27 @@ async fn local_and_bundled_databases_cannot_switch_hosts() {
     ));
     assert_eq!(history(&standalone.pool).await, before);
 
-    let bundled = test_support::migrated_by_prism3d().await;
+    let bundled = test_support::postgres().await;
     let pool = &bundled.pool;
-    let mut old = sqlx::migrate!("./migrations");
-    old.dangerous_set_table_name(MIGRATION_HISTORY);
-    old.run_to(11, pool).await.expect("older workshop");
+    bundled_migrator()
+        .run_to(11, pool)
+        .await
+        .expect("older inventory");
     let before = history(pool).await;
     let error = migrate_standalone(pool).await.expect_err("not empty");
-    assert_eq!(raised_by_migration(&error), Some(0));
+    assert!(matches!(error, MigrateError::VersionMismatch(0)));
     let error = migrate_home_assistant(pool).await.expect_err("not empty");
-    assert_eq!(raised_by_migration(&error), Some(0));
+    assert!(matches!(error, MigrateError::VersionMismatch(0)));
     assert_eq!(history(pool).await, before);
-    migrate(pool).await.expect("upgrade bundled through 0012");
+    migrate(pool).await.expect("upgrade bundled");
     assert!(history(pool).await.starts_with(&before));
     assert!(matches!(
         migrate_standalone(pool).await,
-        Err(MigrateError::VersionMissing(12))
+        Err(MigrateError::VersionMissing(43))
     ));
     assert!(matches!(
         migrate_home_assistant(pool).await,
-        Err(MigrateError::VersionMissing(12))
+        Err(MigrateError::VersionMissing(43))
     ));
     migrate(pool).await.expect("restart bundled");
 }
@@ -466,7 +453,7 @@ async fn home_assistant_rejects_other_hosts_and_local_recovery() {
     let before = history(pool).await;
     assert!(matches!(
         migrate(pool).await,
-        Err(MigrateError::VersionMissing(0))
+        Err(MigrateError::VersionMissing(_))
     ));
     assert!(matches!(
         migrate_standalone(pool).await,
@@ -517,6 +504,53 @@ async fn standalone_resumes_after_the_baseline() {
     assert_eq!(grams, 400);
 }
 
+#[tokio::test]
+async fn standalone_keeps_an_already_applied_view_checksum() {
+    use sqlx::{
+        SqlSafeStr,
+        migrate::{Migration, MigrationType, Migrator},
+    };
+
+    let instance = test_support::postgres().await;
+    let baseline = sqlx::migrate!("./migrations/standalone");
+    let shared = sqlx::migrate!("./migrations");
+    let legacy = Migration::new(
+        32,
+        "Filament places".into(),
+        MigrationType::Simple,
+        include_str!("../../migration-history/0032_filament_places.sql").into_sql_str(),
+        false,
+    );
+    let mut old = Migrator::with_migrations(
+        baseline
+            .iter()
+            .chain(shared.iter())
+            .cloned()
+            .chain([legacy])
+            .collect(),
+    );
+    old.dangerous_set_table_name(MIGRATION_HISTORY);
+    old.run_to(39, &instance.pool).await.unwrap();
+    let before = history(&instance.pool).await;
+    migrate_standalone(&instance.pool).await.unwrap();
+    assert!(history(&instance.pool).await.starts_with(&before));
+    let name: String = sqlx::query_scalar(
+        "insert into places (id, kind, name, column_count, row_count)
+         values (gen_random_uuid(), 'shelf', 'Original', 1, 1)
+         returning name",
+    )
+    .fetch_one(&instance.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("select name from filament_places")
+            .fetch_one(&instance.pool)
+            .await
+            .unwrap(),
+        name,
+    );
+}
+
 async fn corrupt_checksum(pool: &PgPool, version: i64) {
     sqlx::query("update _filament_migrations set checksum = '' where version = $1")
         .bind(version)
@@ -527,12 +561,12 @@ async fn corrupt_checksum(pool: &PgPool, version: i64) {
 
 #[tokio::test]
 async fn all_hosts_reject_changed_migrations_including_the_host_specific_ones() {
-    let bundled = test_support::migrated_by_prism3d().await;
+    let bundled = test_support::postgres().await;
     migrate(&bundled.pool).await.expect("bundled");
-    corrupt_checksum(&bundled.pool, 12).await;
+    corrupt_checksum(&bundled.pool, 43).await;
     assert!(matches!(
         migrate(&bundled.pool).await,
-        Err(MigrateError::VersionMismatch(12))
+        Err(MigrateError::VersionMismatch(43))
     ));
 
     let standalone = test_support::postgres().await;

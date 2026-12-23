@@ -8,6 +8,7 @@ description = "Home Assistant connections and sensor readings shared by Prism3D 
 
 [dependencies]
 axum = "0.8"
+prism3d-contracts = { path = "../contracts" }
 prism3d-home-assistant-protocol = { path = "../../shared/home-assistant" }
 prism3d-identity = { path = "../identity" }
 serde = { version = "1", features = ["derive"] }
@@ -21,6 +22,8 @@ uuid = { version = "1.29.3", features = ["v4", "serde"] }
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }
 futures = "0.3"
+prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }
+test-support = { path = "../test-support" }
 tokio = { version = "1.54.1", features = ["test-util"] }
 tokio-tungstenite = "0.30"
 

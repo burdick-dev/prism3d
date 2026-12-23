@@ -19,6 +19,7 @@ type Draft = {
   only: boolean;
   code: string;
   busy: boolean;
+  stale: boolean;
   refusal: string | null;
 };
 
@@ -49,6 +50,7 @@ export class AssignmentDialog implements ReactiveController {
       only: true,
       code: "",
       busy: false,
+      stale: false,
       refusal: null,
     };
     this.candidates.use(runtime, candidatesResource);
@@ -87,7 +89,7 @@ export class AssignmentDialog implements ReactiveController {
   }
 
   private async assign(draft: Draft, chosen: Candidate) {
-    if (this.draft !== draft || draft.busy || draft.session !== draft.runtime.session) return;
+    if (this.draft !== draft || blocked(draft) || draft.session !== draft.runtime.session) return;
     draft.busy = true;
     draft.refusal = null;
     this.host.requestUpdate();
@@ -95,7 +97,10 @@ export class AssignmentDialog implements ReactiveController {
       const outcome = await draft.runtime.mutate(assignSpool, { code: chosen.code, place: draft.place });
       if (this.draft !== draft) return;
       if (outcome.status === "assigned") this.close();
-      else draft.refusal = outcome.reason;
+      else {
+        draft.refusal = outcome.reason;
+        draft.stale = outcome.status === "stale";
+      }
     } catch {
       if (this.draft === draft) draft.refusal = assignmentFailed;
     } finally {
@@ -147,7 +152,7 @@ export class AssignmentDialog implements ReactiveController {
           ${draft.refusal ? html`<p role="alert">${draft.refusal}</p>` : nothing}
           <div class="printers-filament-assign-actions">
             <button class="printers-filament-assign-button secondary" type="button" @click=${() => this.close()}>Cancel</button>
-            <button class="printers-filament-assign-button" type="button" ?disabled=${!chosen || draft.busy}
+            <button class="printers-filament-assign-button" type="button" ?disabled=${!chosen || blocked(draft)}
               @click=${() => {
                 if (chosen) void this.assign(draft, chosen);
               }}>${draft.busy ? "Assigning…" : "Assign"}</button>
@@ -190,6 +195,10 @@ export class AssignmentDialog implements ReactiveController {
       )}
     </fieldset>`;
   }
+}
+
+function blocked({ busy, stale }: Draft) {
+  return busy || stale;
 }
 
 function reportedWords(slot: Slot) {

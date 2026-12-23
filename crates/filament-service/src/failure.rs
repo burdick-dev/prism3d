@@ -37,6 +37,11 @@ pub enum Failure {
     HomeAssistantSourceChanged,
     /// The Host could not prove which Home Assistant source currently applies.
     HomeAssistantSourceUnavailable,
+    /// A conditional operation couldn't verify the registered Machines owner.
+    MachinesUnavailable,
+    /// Latest usage or the local restoration history could not be verified.
+    InventoryHistoryUnavailable,
+    StalePlacementReview(&'static str),
     /// What the request names does not exist. 404, with words the app can show.
     NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
@@ -93,33 +98,29 @@ impl IntoResponse for Failure {
                 )
                     .into_response();
             }
-            Self::TailscaleRead(failure) => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(json!({ "error": failure.to_string(), "code": failure.code() })),
-                )
-                    .into_response();
-            }
-            Self::HomeAssistantSourceChanged => {
-                return (
-                    StatusCode::CONFLICT,
-                    Json(json!({
-                        "error": "The Home Assistant connection changed. Choose a device again.",
-                        "code": "home_assistant_source_changed"
-                    })),
-                )
-                    .into_response();
-            }
-            Self::HomeAssistantSourceUnavailable => {
-                return (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(json!({
-                        "error": "The Home Assistant source is temporarily unavailable.",
-                        "code": "home_assistant_source_unavailable"
-                    })),
-                )
-                    .into_response();
-            }
+            Self::TailscaleRead(failure) => return coded(
+                StatusCode::UNPROCESSABLE_ENTITY, &failure.to_string(), failure.code(),
+            ),
+            Self::HomeAssistantSourceChanged => return coded(
+                StatusCode::CONFLICT,
+                "The Home Assistant connection changed. Choose a device again.",
+                "home_assistant_source_changed",
+            ),
+            Self::HomeAssistantSourceUnavailable => return coded(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The Home Assistant source is temporarily unavailable.",
+                "home_assistant_source_unavailable",
+            ),
+            Self::MachinesUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The printer service could not verify the current slot.".into(),
+            ),
+            Self::InventoryHistoryUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The service could not verify the latest inventory history. Try again after it recovers.".into(),
+            ),
+            Self::StalePlacementReview(message) =>
+                return coded(StatusCode::CONFLICT, message, "stale_placement_review"),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Self::Catalog(filament::catalog::Error::Refused(message)) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, message)
@@ -147,6 +148,10 @@ impl IntoResponse for Failure {
         };
         (status, Json(json!({ "error": message }))).into_response()
     }
+}
+
+fn coded(status: StatusCode, message: &str, code: &str) -> Response {
+    (status, Json(json!({ "error": message, "code": code }))).into_response()
 }
 
 /// Whether Postgres ended the change because it waited on another (deadlock_detected,

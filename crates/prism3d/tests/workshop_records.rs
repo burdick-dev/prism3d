@@ -13,7 +13,7 @@ async fn migrations_apply_once_and_a_restart_applies_nothing() {
 
 #[tokio::test]
 async fn moving_a_spool_does_not_record_drying() {
-    let db = database().await;
+    let db = filament_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let shelf = insert_place(&mut tx, "shelf", "Shelf").await;
     let dryer = insert_place(&mut tx, "dryer", "Sunlu").await;
@@ -36,7 +36,7 @@ async fn moving_a_spool_does_not_record_drying() {
 
 #[tokio::test]
 async fn drying_entry_names_the_spools_and_place() {
-    let db = database().await;
+    let db = filament_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let dryer = insert_place(&mut tx, "dryer", "Sunlu").await;
     let spool = insert_spool(&mut tx, dryer).await;
@@ -73,7 +73,7 @@ async fn drying_entry_names_the_spools_and_place() {
 
 #[tokio::test]
 async fn drying_entry_rejects_a_shelf() {
-    let db = database().await;
+    let db = filament_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let shelf = insert_place(&mut tx, "shelf", "Shelf").await;
     let rejected = sqlx::query(
@@ -92,7 +92,7 @@ async fn drying_entry_rejects_a_shelf() {
 async fn job_events_keep_filament_use_separate_from_status() {
     let db = database().await;
     let mut tx = db.pool.begin().await.expect("begin");
-    let place = insert_place(&mut tx, "printer", "Bench").await;
+    let place = Uuid::new_v4();
     let printer = Uuid::new_v4();
     sqlx::query("insert into printers (id, name, place_id) values ($1, $2, $3)")
         .bind(printer)
@@ -121,7 +121,7 @@ async fn job_events_keep_filament_use_separate_from_status() {
         .unwrap_or_else(|_| panic!("insert {kind}"));
     }
 
-    let spool = insert_spool(&mut tx, place).await;
+    let spool = Uuid::new_v4();
     sqlx::query(
         "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_grams)
          values ($1, $2, 'filament_used', now(), $3, $4)",
@@ -147,7 +147,7 @@ async fn job_events_keep_filament_use_separate_from_status() {
 
 #[tokio::test]
 async fn place_kind_must_be_known() {
-    let db = database().await;
+    let db = filament_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let rejected =
         sqlx::query("insert into places (id, kind, name) values ($1, 'closet', 'Closet')")
@@ -160,12 +160,12 @@ async fn place_kind_must_be_known() {
 
 #[tokio::test]
 async fn price_requires_a_currency() {
-    let db = database().await;
+    let db = filament_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let place = insert_place(&mut tx, "shelf", "Shelf").await;
     let rejected = sqlx::query(
-        "insert into spools (id, place_id, price, remaining_weight_grams)
-         values ($1, $2, 19.99, 1000)",
+        "insert into spools (id, place_id, price, remaining_weight_grams, starting_weight_grams, bought_as)
+         values ($1, $2, 19.99, 1000, 1000, 'spool')",
     )
     .bind(Uuid::new_v4())
     .bind(place)
@@ -181,21 +181,25 @@ async fn insert_place(
     name: &str,
 ) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("insert into places (id, kind, name) values ($1, $2, $3)")
-        .bind(id)
-        .bind(kind)
-        .bind(name)
-        .execute(&mut **tx)
-        .await
-        .expect("insert place");
+    sqlx::query(
+        "insert into places (id, kind, name, column_count, row_count)
+         values ($1, $2, $3, case when $2 = 'shelf' then 1 end, case when $2 = 'shelf' then 1 end)",
+    )
+    .bind(id)
+    .bind(kind)
+    .bind(name)
+    .execute(&mut **tx)
+    .await
+    .expect("insert place");
     id
 }
 
 async fn insert_spool(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, place_id: Uuid) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
-        "insert into spools (id, place_id, seller, price, currency, remaining_weight_grams)
-         values ($1, $2, 'Printed Solid', 19.99, 'USD', 1000)",
+        "insert into spools (id, place_id, seller, price, currency, remaining_weight_grams,
+                             starting_weight_grams, bought_as)
+         values ($1, $2, 'Printed Solid', 19.99, 'USD', 1000, 1000, 'spool')",
     )
     .bind(id)
     .bind(place_id)
@@ -203,4 +207,63 @@ async fn insert_spool(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, place_id: 
     .await
     .expect("insert spool");
     id
+}
+
+async fn filament_database() -> test_support::Postgres {
+    let db = test_support::postgres().await;
+    filament_service::migrate(&db.pool)
+        .await
+        .expect("migrate Filament");
+    db
+}
+
+#[tokio::test]
+async fn separated_owners_have_no_peer_relations_even_after_restart() {
+    let workshop = database().await;
+    let filament = filament_database().await;
+    for (pool, peers) in [
+        (
+            &workshop.pool,
+            ["spools", "places", "drying_entries", "spool_prints"],
+        ),
+        (
+            &filament.pool,
+            ["printers", "job_events", "printer_positions", "job_usage"],
+        ),
+    ] {
+        for name in peers {
+            let visible: Option<String> = sqlx::query_scalar("select to_regclass($1)::text")
+                .bind(name)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+            assert_eq!(
+                visible, None,
+                "{name} must not be accessible in the peer store"
+            );
+        }
+    }
+    for (pool, statement) in [
+        (&workshop.pool, "select id from spools"),
+        (
+            &workshop.pool,
+            "update spools set remaining_weight_grams = 0",
+        ),
+        (&filament.pool, "select id from printers"),
+        (&filament.pool, "update printers set name = 'peer write'"),
+    ] {
+        let error = sqlx::query(statement)
+            .execute(pool)
+            .await
+            .expect_err("peer table is inaccessible");
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("42P01"),
+        );
+    }
+    prism3d::migrate(&workshop.pool).await.unwrap();
+    filament_service::migrate(&filament.pool).await.unwrap();
 }

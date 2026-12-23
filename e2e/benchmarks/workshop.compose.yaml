@@ -9,9 +9,6 @@ services:
     environment:
       PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}
       PRISM3D_PROVIDERS_FILE: ""
-  filament:
-    environment:
-      PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}
   projects:
     environment:
       PRISM3D_PUBLIC_URL: http://localhost:${WORKSHOP_BENCH_PORT:-18652}

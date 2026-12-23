@@ -26,7 +26,8 @@ const RETURN_SOURCE_ID: Uuid = Uuid::from_u128(3);
 async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str, source_id: Uuid) {
     sqlx::query(
         "insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only') \
-         on conflict (singleton) do update set url = excluded.url, source_id = excluded.source_id",
+         on conflict (singleton) do update set url = excluded.url, source_id = excluded.source_id,
+             revision = default",
     )
     .bind(source)
     .bind(source_id)
@@ -37,7 +38,7 @@ async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str, sourc
 
 async fn connected_service() -> Service {
     let service = service().await;
-    set_source(&service.pool, SOURCE, SOURCE_ID).await;
+    set_source(&service.host_pool, SOURCE, SOURCE_ID).await;
     service
 }
 
@@ -314,7 +315,7 @@ async fn competing_devices_cannot_both_bind_the_same_roles_at_one_place() {
     other_source["device_id"] = saved.1["device_id"].clone();
     other_source["source"] = json!(OTHER_SOURCE);
     other_source["source_id"] = json!(OTHER_SOURCE_ID);
-    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
+    set_source(&service.host_pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
     let (status, body) = put(&service, &cabinet, other_source.clone()).await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["code"], Value::Null, "{body}");
@@ -353,7 +354,7 @@ async fn a_switch_preserves_existing_bindings_but_refuses_old_source_saves() {
     let (status, saved) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{saved}");
 
-    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
+    set_source(&service.host_pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
     assert_stale_source(put(&service, &shelf, device()).await);
     assert_stale_source(put(&service, &cabinet, device()).await);
     let mut wrong_address = device();
@@ -372,8 +373,8 @@ async fn returning_to_an_address_requires_removing_and_relinking_its_old_binding
     let (status, old) = put(&service, &shelf, device()).await;
     assert_eq!(status, 200, "{old}");
 
-    set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
-    set_source(&service.pool, SOURCE, RETURN_SOURCE_ID).await;
+    set_source(&service.host_pool, OTHER_SOURCE, OTHER_SOURCE_ID).await;
+    set_source(&service.host_pool, SOURCE, RETURN_SOURCE_ID).await;
     assert_stale_source(put(&service, &shelf, device()).await);
 
     // Fresh discovery can report an identical URL and device ID from a different HA.
@@ -403,7 +404,11 @@ async fn an_unconfigured_workshop_cannot_bind_a_sensor() {
 async fn a_binding_waits_for_an_in_flight_connection_switch() {
     let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
-    let mut switch = service.pool.begin().await.expect("connection transaction");
+    let mut switch = service
+        .host_pool
+        .begin()
+        .await
+        .expect("connection transaction");
     let switch_pid: i32 = sqlx::query_scalar("select pg_backend_pid()")
         .fetch_one(&mut *switch)
         .await
@@ -414,7 +419,7 @@ async fn a_binding_waits_for_an_in_flight_connection_switch() {
     tokio::pin!(save);
     tokio::select! {
         response = &mut save => panic!("binding finished before the switch committed: {response:?}"),
-        _ = wait_until_blocked_by(&service.pool, switch_pid) => (),
+        _ = wait_until_blocked_by(&service.host_pool, switch_pid) => (),
     }
     switch.commit().await.expect("commit connection switch");
     assert_stale_source(save.await);
@@ -440,15 +445,27 @@ async fn a_connection_switch_waits_for_a_binding_to_commit() {
 
     let save = put(&service, &shelf, device());
     tokio::pin!(save);
-    let save_pid = tokio::select! {
+    tokio::select! {
         response = &mut save => panic!("save finished despite locked binding: {response:?}"),
-        pid = wait_until_blocked_by(&service.pool, blocker) => pid,
+        _ = wait_until_blocked_by(&service.pool, blocker) => (),
+    }
+    let mut source_tx = service
+        .host_pool
+        .begin()
+        .await
+        .expect("connection transaction");
+    let switch_pid: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *source_tx)
+        .await
+        .expect("connection pid");
+    let switch = async {
+        set_source(&mut *source_tx, OTHER_SOURCE, OTHER_SOURCE_ID).await;
+        source_tx.commit().await.expect("commit connection switch");
     };
-    let switch = set_source(&service.pool, OTHER_SOURCE, OTHER_SOURCE_ID);
     tokio::pin!(switch);
     tokio::select! {
         () = &mut switch => panic!("switch finished before the binding committed"),
-        _ = wait_until_blocked_by(&service.pool, save_pid) => (),
+        _ = wait_until_blocked(&service.host_pool, switch_pid) => (),
     }
 
     hold_binding.commit().await.expect("release binding lock");
@@ -478,6 +495,24 @@ async fn wait_until_blocked_by(pool: &PgPool, blocker: i32) -> i32 {
     })
     .await
     .expect("transactions should serialize")
+}
+
+async fn wait_until_blocked(pool: &PgPool, waiter: i32) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("select cardinality(pg_blocking_pids($1)) > 0")
+                .bind(waiter)
+                .fetch_one(pool)
+                .await
+                .expect("inspect source lock wait");
+            if blocked {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("source change waits for the binding's source hold");
 }
 
 #[tokio::test]
@@ -572,7 +607,7 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
     let ams = Uuid::new_v4();
     sqlx::query("insert into printers (id, name) values ($1, 'Workshop printer')")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .unwrap();
     let ams: String = sqlx::query_scalar(

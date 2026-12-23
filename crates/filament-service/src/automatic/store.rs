@@ -3,16 +3,22 @@ use sqlx::{PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use super::{Config, Time, Visit, assisted, worker};
+use crate::place_climate::{MeterScope, MeterSource};
 use crate::{Failure, access::Admin, places};
 
 pub(super) async fn clock_and_meter(
     db: &mut PgConnection,
     place: Uuid,
+    meter: MeterScope,
 ) -> sqlx::Result<(Time, Option<Uuid>)> {
+    let (legacy, source) = meter.filter();
     sqlx::query_as(
-        "select clock_timestamp(), (select revision from dryer_meters where place_id = $1)",
+        "select clock_timestamp(), (select revision from dryer_meters
+         where place_id = $1 and ($2 or source_id = $3))",
     )
     .bind(place)
+    .bind(legacy)
+    .bind(source)
     .fetch_one(db)
     .await
 }
@@ -34,17 +40,19 @@ pub(super) async fn configure(
     admin: Admin,
     code: &str,
     config: Option<Config>,
+    source: impl Future<Output = Result<MeterSource, Failure>>,
 ) -> Result<(), Failure> {
-    let mut tx = admin.begin().await?;
+    let (mut tx, source) = admin.begin_after(source).await?;
+    let meter = source.scope();
     let place = lock_dryer(&mut tx, code).await?;
-    let mut detector = worker::advance(&mut tx, place).await?;
+    let mut detector = worker::advance(&mut tx, place, meter).await?;
     if detector.active().is_some() || assisted::active(&mut tx, place).await?.is_some() {
         return Err(Failure::Conflict(
             "Wait until this drying session ends before changing detection.".into(),
         ));
     }
     if let Some(config) = config {
-        if clock_and_meter(&mut tx, place).await?.1.is_none() {
+        if clock_and_meter(&mut tx, place, meter).await?.1.is_none() {
             return Err(Failure::Conflict(
                 "Link a power meter to this dryer first.".into(),
             ));
@@ -140,17 +148,26 @@ async fn sessions(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Vec<Sessio
     .await
 }
 
-pub(super) async fn load(pool: &PgPool, code: &str, admin: bool) -> Result<Dryer, Failure> {
+pub(super) async fn load(
+    pool: &PgPool,
+    code: &str,
+    admin: bool,
+    meter: MeterScope,
+) -> Result<Dryer, Failure> {
     let mut tx = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
     let place = places::known(&mut *tx, code).await?;
-    let meter: Option<String> =
-        sqlx::query_scalar("select device_name from dryer_meters where place_id = $1")
-            .bind(place)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let (legacy, source) = meter.filter();
+    let meter: Option<String> = sqlx::query_scalar(
+        "select device_name from dryer_meters where place_id = $1 and ($2 or source_id = $3)",
+    )
+    .bind(place)
+    .bind(legacy)
+    .bind(source)
+    .fetch_optional(&mut *tx)
+    .await?;
     let settings: Option<worker::Settings> =
         sqlx::query_as("select * from dryer_settings where place_id = $1")
             .bind(place)

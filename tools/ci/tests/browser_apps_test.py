@@ -53,6 +53,7 @@ class BrowserApps(unittest.TestCase):
             "crates/contracts/src/host/identity_v1.rs",
             "crates/contracts/src/future-port.rs",
             "e2e/apps/host.ts",
+            "e2e/browser-scratch.ts",
             ".github/workflows/repo.yml",
         ):
             with self.subTest(path=path):

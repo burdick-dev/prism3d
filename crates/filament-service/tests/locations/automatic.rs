@@ -144,10 +144,12 @@ async fn only_a_dryer_with_current_power_and_valid_settings_can_be_configured() 
     assert_eq!(service.send(Method::DELETE, path, None).await.0, 204);
     assert_eq!(service.get(path).await["config"], Value::Null);
 
-    sqlx::query("update home_assistant_connection set source_id=gen_random_uuid()")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "update home_assistant_connection set source_id=gen_random_uuid(), revision=default",
+    )
+    .execute(&service.host_pool)
+    .await
+    .unwrap();
     assert_eq!(service.get(path).await["power_linked"], false);
     assert_eq!(service.send(Method::PUT, path, Some(config())).await.0, 409);
 }

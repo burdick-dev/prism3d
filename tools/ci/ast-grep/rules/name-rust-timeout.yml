@@ -1,0 +1,39 @@
+id: name-rust-timeout
+language: Rust
+severity: error
+message: Pass a named Duration to this timeout and document why the policy uses that value.
+files:
+  - crates/project-service/src/discover/**/*.rs
+ignores:
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+rule:
+  all:
+    - any:
+        - pattern: $CLIENT.timeout($DELAY)
+        - pattern: timeout($DELAY, $FUTURE)
+        - pattern: tokio::time::timeout($DELAY, $FUTURE)
+    - not:
+        inside:
+          stopBy: end
+          all:
+            - any:
+                - kind: function_item
+                - kind: mod_item
+            - follows:
+                kind: attribute_item
+                regex: '^#\[\s*(?:cfg\(\s*test\s*\)|(?:tokio::)?test(?:\([^]]*\))?)\s*\]$'
+constraints:
+  DELAY:
+    all:
+      - kind: call_expression
+      - has:
+          field: function
+          regex: '^(?:(?:std|core|tokio)\s*::\s*time\s*::\s*)?Duration\s*::\s*from_(?:secs(?:_f(?:32|64))?|millis|micros|nanos)$'
+      - has:
+          field: arguments
+          has:
+            any:
+              - kind: integer_literal
+              - kind: float_literal

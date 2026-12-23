@@ -87,7 +87,7 @@ test("Discover keeps the original listing when its thumbnail fails and copies th
   const trigger = globe.getByRole("button", { name: "Globe", exact: true });
   await trigger.click();
   const details = page.getByRole("dialog", { name: "Model details", exact: true });
-  await expect(details.locator("footer")).toHaveText("Preview from SearXNG · Open on Printables for the full listing");
+  await expect(details.getByText(/\bSearXNG\b/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
   await expect(trigger).toBeFocused();

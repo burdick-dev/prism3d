@@ -53,7 +53,7 @@ const bareWithPeer = "/?filament=stand-in";
 
 async function usePlacedSpool(page: Page) {
   await setupPrinterWithSlot(page);
-  const place: SlotPlace = { code: "FLOOR", name: "Atlas external one", position: null };
+  const place: Omit<SlotPlace, "placementReview"> = { code: "FLOOR", name: "Atlas external one", position: null };
   await page.route("**/api/filament/printer-slot?*", (route) => {
     const request = route.request();
     if (request.method() !== "GET") return route.fallback();
@@ -62,7 +62,7 @@ async function usePlacedSpool(page: Page) {
     if (params.get("printer") !== "atlas" || params.get("holder") !== "external:1") {
       return route.fulfill({ status: 404 });
     }
-    return route.fulfill({ json: { spool: null, placed: spool, place } });
+    return route.fulfill({ json: { spool: null, placed: spool, place, placement_review: null } });
   });
 }
 

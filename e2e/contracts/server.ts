@@ -1,14 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { releaseDocument } from "../../host/web/release-document";
+import { browserScratch } from "../browser-scratch";
 import { networkFixture } from "./network-fixture";
 import { type AppOwner, isAppOwner, type PublicationKind, publishOwner, publishStandIn } from "./publications";
 import { browserOrigin, ownerApiOrigin } from "./settings";
 
 const ownerOrigin = ownerApiOrigin();
-const scratch = mkdtempSync(join(tmpdir(), "prism3d-contracts-"));
+const scratch = browserScratch("prism3d-contracts-");
 const files = new Map<string, string>();
 const builds = new Map<string, ReturnType<typeof publishOwner>>();
 const fixtures = new Map<string, ReturnType<typeof networkFixture>>();
@@ -126,16 +125,9 @@ await build({
 });
 indexAssets("/assets/", join(scratch, "shared"));
 
-const server = Bun.serve({
+Bun.serve({
   hostname: new URL(browserOrigin).hostname,
   port: Number(new URL(browserOrigin).port),
   idleTimeout: 0,
   fetch: fetchFixture,
 });
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    void server.stop(true);
-    rmSync(scratch, { recursive: true, force: true });
-    process.exit(0);
-  });
-}

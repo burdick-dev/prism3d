@@ -30,6 +30,7 @@ pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
+pub use release::workshop_document;
 pub use source_configuration::PostgresSourceConfiguration;
 
 /// Serve the current release's Settings document only to a verified profile.

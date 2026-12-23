@@ -1,0 +1,13 @@
+language js
+
+or {
+  `expect($scope.getByRole($role).textContent).$matcher($expected)`,
+  `expect($scope.getByRole($role).textContent?.trim()).$matcher($expected)`,
+  `expect((await $scope.findByRole($role)).textContent).$matcher($expected)`,
+  `expect((await $scope.findByRole($role)).textContent?.trim()).$matcher($expected)`,
+  `expect(await $scope.getByRole($role).innerText()).$matcher($expected)`
+} where {
+  $role <: or { `"alert"`, `"status"` },
+  $matcher <: or { `toBe`, `toEqual`, `toStrictEqual` },
+  register_diagnostic(span = $expected, message = "Check the feedback reason and outcome, not its wording.")
+}

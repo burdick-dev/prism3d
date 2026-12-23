@@ -68,6 +68,16 @@
       }
     }
   },
+  "plugins": [
+    {
+      "path": "./tools/ci/biome/test-feedback-state.grit",
+      "includes": ["apps/projects/web/src/elements/print-uploads/__tests__/**"]
+    },
+    {
+      "path": "./tools/ci/biome/name-timer-delay.grit",
+      "includes": ["apps/projects/web/src/elements/print-uploads/**/*.ts", "!**/__tests__/**"]
+    }
+  ],
   "overrides": [
     {
       "includes": ["**/*.config.ts", "e2e/global-setup.ts", "shared/web/dependency-cruiser.mjs"],

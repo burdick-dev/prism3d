@@ -403,9 +403,17 @@ test("receiving one of two ordered spools puts only that spool in Holding", asyn
   await expect(
     page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding", { exact: true }),
   ).toBeVisible();
+  const showingPlaces = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `${api}/places` && response.request().method() === "GET",
+  );
   await page.goto("/filament/places");
+  const places = await showingPlaces;
+  expect(places.status()).toBe(200);
+  expect(await places.json()).toMatchObject({
+    not_placed: expect.arrayContaining([expect.objectContaining({ code: first })]),
+  });
   const holding = page.getByRole("region", { name: "Holding" });
-  await expect(holding.getByRole("link", { name: `· ${first}` })).toBeVisible();
+  await expect(holding.locator(`a[href="/filament/spools/${first}"]`)).toBeVisible();
 
   await page.goto(orders);
   await expect(list.getByRole("listitem")).toHaveCount(1);

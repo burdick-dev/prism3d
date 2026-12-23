@@ -14,7 +14,7 @@
     - name: PRISM3D_HEALTH_URL
       value: http://127.0.0.1:8082/health
     - name: FILAMENT_HEALTH_URL
-      value: http://127.0.0.1:8083/api/filament/health
+      value: http://127.0.0.1:8082/api/filament/health
     - name: CADDY_HEALTH_URL
       value: http://127.0.0.1:8080/health
     - name: PRISM3D_OTLP_HOST

@@ -42,7 +42,8 @@ class Read<T> {
   }
 
   get data() {
-    return readValue(this.controller.value);
+    const value = this.controller.value;
+    return readValue(value?.status === "ready" && value.refreshing ? undefined : value);
   }
 
   get missing() {
@@ -54,7 +55,10 @@ class Read<T> {
 const definitions = {
   filament: (id: string) => resource([...keys.catalog, "filament", id], (context) => getFilament(id, context)),
   slot: (search: string) =>
-    resource(keys.printerSlot(search), (context) => getPrinterSlot(new URLSearchParams(search), context)),
+    resource(keys.printerSlot(search), (context) => getPrinterSlot(new URLSearchParams(search), context), {
+      staleTime: 0,
+      reportRefreshing: true,
+    }),
   spool: spoolResource,
   values: (code: string) => resource(keys.spoolDetails(code), (context) => getSpoolValues(code, context)),
   untagged: () => resource(keys.untaggedSpools, getUntaggedSpools),
@@ -87,7 +91,7 @@ export class AddReads {
     this.slot.use(runtime, kind === "slot" ? slotOnly(params) : null, definitions.slot);
     const id = this.filamentId(source, start);
     this.filament.use(runtime, id ?? null, definitions.filament);
-    this.untagged.use(runtime, kind === "slot" && id && tagOfParams(params) ? "untagged" : null, definitions.untagged);
+    this.untagged.use(runtime, kind === "slot" && tagOfParams(params) ? "untagged" : null, definitions.untagged);
   }
 
   private filamentId({ kind, params }: Source, start: Start) {

@@ -1,8 +1,26 @@
 # Add after the regular E2E overlay in a fresh, privately named Compose project.
 # PRISM3D_E2E_PRINTERS_DIST is the complete output from web/vite.printers-only.config.ts.
 services:
-  filament: !reset null
+  filament-postgres: !reset null
+  workshop-schema:
+    depends_on:
+      filament-postgres: !reset null
+    environment:
+      PRISM3D_FILAMENT_DATABASE_URL: ""
+    networks:
+      filament_database: !reset null
+  proxy:
+    ports: !override
+      - "127.0.0.1:${PRISM3D_E2E_PORT:?Choose an unused loopback port}:8080"
   prism3d:
+    environment:
+      PRISM3D_FILAMENT_DATABASE_URL: ""
+      PRISM3D_FILAMENT_PROXY_SOCKET: ""
+      PRISM3D_PUBLIC_URL: http://localhost:${PRISM3D_E2E_PORT:?Choose an unused loopback port}
+    networks:
+      filament_database: !reset null
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
     volumes:
       - type: bind
         source: ${PRISM3D_E2E_PRINTERS_DIST:?Build the Printers-only Workshop web output first}
@@ -10,3 +28,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+volumes:
+  filament_data: !reset null
+networks:
+  filament_database: !reset null

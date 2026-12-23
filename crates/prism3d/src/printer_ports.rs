@@ -22,6 +22,10 @@ use uuid::Uuid;
 
 struct PrinterIdentity(Arc<LocalIdentity>);
 
+pub fn printer_authority(identity: Arc<LocalIdentity>) -> Arc<dyn Authority> {
+    Arc::new(PrinterIdentity(identity))
+}
+
 type Check<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
 
 impl Identity for PrinterIdentity {
@@ -92,7 +96,7 @@ pub fn printer_ports(
         power_provider: Arc::new(Provider(pool.clone())),
         pool,
         http,
-        identity: Arc::new(PrinterIdentity(identity)),
+        identity: printer_authority(identity),
     }
 }
 

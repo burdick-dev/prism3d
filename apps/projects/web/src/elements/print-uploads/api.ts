@@ -6,6 +6,10 @@ import { importScopeHeader, upload } from "../../screen/upload";
 
 const path = "artifacts";
 const listKey = ["print-uploads"] as const;
+// Give the server time to persist the change without leaving the action pending indefinitely.
+const CHANGE_TIMEOUT_MS = 30_000;
+// A destination must be resolved before any file is sent; a stalled lookup is retryable.
+const DESTINATION_LOOKUP_TIMEOUT_MS = 30_000;
 
 export type KeptReason = "pinned" | "library" | "print" | "unconfirmed_print" | "recorded_print";
 export type PrintUpload = {
@@ -48,7 +52,13 @@ async function message(response: Response, fallback: string) {
 
 type Outcome = { error?: Error };
 
-export const changeUpload: Mutation<{ id: string; change: Change }, Outcome> = {
+export type ChangeFailure = { code: "change_refused" | "change_unconfirmed"; message: string };
+
+export function unconfirmedChange(message = unconfirmed): ChangeFailure {
+  return { code: "change_unconfirmed", message };
+}
+
+export const changeUpload: Mutation<{ id: string; change: Change }, { error?: ChangeFailure }> = {
   owner: projectsOwner,
   record: ({ id }) => [...listKey, id],
   async write({ id, change }, context) {
@@ -56,10 +66,18 @@ export const changeUpload: Mutation<{ id: string; change: Change }, Outcome> = {
     const response = await context
       .request(`${path}/${encodeURIComponent(id)}/${action}`, {
         ...json("PUT", change),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(CHANGE_TIMEOUT_MS),
       })
       .catch(() => undefined);
-    return response?.ok ? {} : { error: new Error(response ? await message(response, unconfirmed) : unconfirmed) };
+    if (!response) return { error: unconfirmedChange() };
+    if (response.ok) return {};
+    const reason = await message(response, unconfirmed);
+    return {
+      error:
+        response.status < 500 && response.status !== 408
+          ? { code: "change_refused", message: reason }
+          : unconfirmedChange(reason),
+    };
   },
   effects(_outcome, _input, cache) {
     cache.invalidate(listKey);
@@ -67,7 +85,7 @@ export const changeUpload: Mutation<{ id: string; change: Change }, Outcome> = {
 };
 
 async function defaultLocation(context: RequestContext) {
-  const locations = await readDestinations(context, AbortSignal.timeout(30_000)).catch(() => []);
+  const locations = await readDestinations(context, AbortSignal.timeout(DESTINATION_LOOKUP_TIMEOUT_MS)).catch(() => []);
   const location = locations.find(({ is_default, available }) => is_default && available);
   if (!location) throw new Error("Couldn't reach the workshop's storage location.");
   return location;

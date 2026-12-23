@@ -1,12 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import type {
-  moveSpool,
-  OnePlace,
-  PlaceCard,
-  PlaceForm,
-  Places,
-  SpotChoice,
-} from "../../../apps/filament/web/src/data/places";
+import type { OnePlace, PlaceCard, PlaceForm, Places } from "../../../apps/filament/web/src/data/places";
+import type { moveSpool, SpotChoice } from "../../../apps/filament/web/src/data/spool-changes";
 import type { SpoolPlace } from "../../../apps/filament/web/src/data/spools";
 import { place } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { emptyStock, expectBody, fixture, json } from "./api";
@@ -96,7 +90,7 @@ test("a pending move cannot be canceled and a refused move can be retried", asyn
   await expect(where.getByText("Holding", { exact: true })).toBeVisible();
   await where.getByRole("button", { name: "Move" }).click();
   const move = page.getByRole("dialog", { name: /^Move spool / });
-  const destination = move.getByRole("radio", { name: "Fixture shelf" });
+  const destination = move.getByRole("radio", { name: "Fixture shelf Shelf", exact: true });
   const submit = move.getByRole("button", { name: "Move", exact: true });
   try {
     await destination.check();

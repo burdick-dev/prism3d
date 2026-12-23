@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { stalePlacement } from "../data/placement-review";
 import { banner } from "../ui";
 import { field, filamentCard, sizeCard, tagsCard, thisSpoolCard } from "./cards";
 import { customPreview, MAIN, MORE, resultsOf, sizedOf, textsOf } from "./custom-form";
@@ -11,7 +12,10 @@ export type Draft = {
   form: Form;
   typed: Record<string, string>;
   details: "closed" | "some" | "all";
-  save: { kind: "idle" } | { kind: "sending" } | { kind: "refused"; error: string; field?: keyof Form | undefined };
+  save:
+    | { kind: "idle" }
+    | { kind: "sending" }
+    | { kind: "refused"; error: string; field?: keyof Form | undefined; code?: typeof stalePlacement | undefined };
 };
 
 export function startDraft(screen: FormScreen): Draft {
@@ -38,7 +42,8 @@ type Options = {
 
 export function editor(screen: FormScreen, options: Options) {
   const { draft, intro, notice, held, onSave } = options;
-  const disabled = held || draft.save.kind === "sending";
+  const disabled =
+    held || draft.save.kind === "sending" || (draft.save.kind === "refused" && draft.save.code === stalePlacement);
   const label =
     screen.kind === "custom"
       ? { custom: customPreview(screen.values, draft.typed, screen.start) }
@@ -132,6 +137,16 @@ function valuesCard(screen: CustomForm, draft: Draft, onDraft: Options["onDraft"
   </section>`;
 }
 
-export function refused(draft: Draft, failure: Extract<Checked, { ok: false }>): Draft {
-  return { ...draft, save: { kind: "refused", error: failure.error, field: failure.field } };
+export function refused(
+  draft: Draft,
+  failure: Extract<Checked, { ok: false }> & { code?: typeof stalePlacement },
+): Draft {
+  return { ...draft, save: { kind: "refused", error: failure.error, field: failure.field, code: failure.code } };
+}
+
+export function saveNotice(draft: Draft) {
+  const { save } = draft;
+  return save.kind === "refused"
+    ? banner(save.error, save.field ? `invalid-${save.field}` : (save.code ?? "add-refused"))
+    : nothing;
 }

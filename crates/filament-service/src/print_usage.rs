@@ -1,356 +1,337 @@
-//! The grams a print used (#12). The printer service records in `job_usage` what each job used at
-//! each AMS position and external holder; this service finds the spool that was there, takes the
-//! grams off what is left of it, and keeps the print in `spool_prints` for its Recent prints.
-//!
-//! - A spool the AMS reports a percent left for: the drop in that percent over the job, as a share
-//!   of the spool's net weight when new. Taken off as the job runs, and for however it ended.
-//! - Any other spool: the slicer's grams for that spot, only once the job finished. A job that
-//!   failed or was stopped is listed with no grams, and the spool keeps its weight.
-//!
-//! Nothing is scaled by the job's progress. The spool is the one with the RFID tag the printer read
-//! there, else the one this service has in that spot when it first sees the job's record; when it
-//! has none, the print stays with no spool. Each print keeps the grams it used and what was taken
-//! off, so applying again takes off only what changed and never gives back what a spool at 0 g did
-//! not lose. A record changed after it was applied, even once its job ended, is applied again.
-//!
-//! Applied with the printer moves: on the printer service's notice, every 30 seconds, at start,
-//! and before a spool is read.
+//! Machines reports a full usage revision. Filament commits attribution and only the stock delta.
 
-use chrono::DateTime;
-use chrono::Utc;
-use serde::Serialize;
-use sqlx::PgPool;
-use sqlx::Postgres;
-use sqlx::Transaction;
+use std::num::NonZeroU64;
+
+use prism3d_contracts::{
+    filament::{
+        ledger_v1::{
+            Attribution, Charge, InventoryDelta, Mapping, RevisionDecision, Unassigned, UsageKey,
+        },
+        stock_v1::{Mass, SpoolId},
+    },
+    machines::usage_v1::{FeedId, UsageOutcome, UsageRevision},
+};
+use rust_decimal::{
+    Decimal,
+    prelude::{FromPrimitive, ToPrimitive},
+};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::printer_moves::report_place;
+use crate::{
+    history::Change,
+    machines::{CatchUpError, Evidence, SpotEvidence},
+    printer_places,
+};
 
-/// The channel the printer service notifies after it writes `job_usage`.
-pub const CHANNEL: &str = "job_usage";
+mod payload;
 
-/// The channel this service notifies after it applied a print's usage.
-pub const APPLIED: &str = "print_usage";
+use payload::Payload;
 
-/// One spot's record of a job, with what this service already applied for it.
-#[derive(Debug, sqlx::FromRow)]
-struct Used {
-    job_id: Uuid,
-    holder: String,
-    position: i32,
-    /// The place the spot is in now; `None` once it is gone, such as with its printer.
-    place_id: Option<Uuid>,
-    place_kind: Option<String>,
-    tag_kind: Option<String>,
-    tag: Option<String>,
-    percent_at_start: Option<f64>,
-    percent_now: Option<f64>,
-    slicer_grams: Option<f64>,
-    updated_at: DateTime<Utc>,
-    /// `None` while the job runs; once it ended, whether it finished.
-    ending: Option<bool>,
-    /// Whether the print is stored already, and with it the spool and what was applied.
-    known: bool,
-    spool_id: Option<Uuid>,
-    applied: Option<f64>,
-    taken: f64,
-    /// The starting weight of the spool the print was first charged to, once a delete moved it
-    /// to a replacement.
-    charged_net: Option<f64>,
-    usage_at: Option<DateTime<Utc>>,
-    settled: bool,
-}
-
-impl Used {
-    /// Whether storing the print with `grams` and `taken` would change nothing.
-    fn unchanged(&self, grams: Option<f64>, taken: f64) -> bool {
-        self.known
-            && self.applied.map(thousandths) == grams
-            && self.taken == taken
-            && self.settled == self.ending.is_some()
-            && self.usage_at == Some(self.updated_at)
-    }
-
-    fn write(&self, spool_id: Option<Uuid>, grams: Option<f64>, taken: f64) -> PrintWrite<'_> {
-        PrintWrite {
-            job_id: self.job_id,
-            holder: &self.holder,
-            position: self.position,
-            spool_id,
-            grams,
-            taken,
-            usage_at: self.updated_at,
-            settled: self.ending.is_some(),
-        }
-    }
-}
-
-#[derive(Serialize)]
-struct PrintWrite<'a> {
-    job_id: Uuid,
-    holder: &'a str,
-    position: i32,
-    spool_id: Option<Uuid>,
-    grams: Option<f64>,
-    taken: f64,
-    usage_at: DateTime<Utc>,
-    settled: bool,
-}
-
-/// A spool, with its net weight when new and what is left of it.
-#[derive(Debug, sqlx::FromRow)]
-pub(crate) struct Spool {
-    pub(crate) id: Uuid,
-    net: f64,
-    remaining: f64,
-}
-
-/// The most grams the slicer may say one spot fed; more is no real print.
-const MAX_GRAMS: f64 = 100_000.0;
-
-/// Applies every job record not applied since it last changed. Answers how many prints changed.
-pub async fn apply(pool: &PgPool) -> Result<u64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    lock(&mut tx).await?;
-    // A print already stored keeps its spool, so only a new one needs the spot's place.
-    let records: Vec<Used> = sqlx::query_as(concat!(
-        "select pp.job_id, pp.holder, pp.position, p.id as place_id, p.kind as place_kind, \
-         pp.tag_kind, pp.tag, pp.percent_at_start, pp.percent_now, pp.slicer_grams, \
-         pp.updated_at, case when j.ended_at is not null then exists (select 1 from job_events e \
-           where e.job_id = j.id and e.kind = 'finished') end as ending, \
-         sp.job_id is not null as known, sp.spool_id, sp.grams::float8 as applied, \
-         coalesce(sp.taken, 0)::float8 as taken, sp.charged_net_grams::float8 as charged_net, \
-         sp.usage_at, coalesce(sp.settled, false) as settled \
-         from job_usage pp join jobs j on j.id = pp.job_id left ",
-        report_place!(),
-        " left join spool_prints sp on sp.job_id = pp.job_id and sp.holder = pp.holder \
-           and sp.position = pp.position \
-         where pp.fed and (sp.job_id is not null or p.id is not null) \
-           and (sp.job_id is null or not sp.settled or sp.usage_at is null \
-                or pp.updated_at > sp.usage_at) \
-         order by j.started_at, pp.holder, pp.position",
-    ))
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut prints = Vec::new();
-    // Later records can use the same spool and must see earlier deductions.
-    for record in &records {
-        if let Some(print) = apply_one(&mut tx, record).await? {
-            prints.push(print);
-        }
-    }
-    if !prints.is_empty() {
-        keep(&mut tx, &prints).await?;
-        sqlx::query("select pg_notify($1, '')")
-            .bind(APPLIED)
-            .execute(&mut *tx)
-            .await?;
-    }
-    tx.commit().await?;
-    Ok(u64::try_from(prints.len()).unwrap_or(u64::MAX))
-}
-
-/// Waits for any other change to what prints took off spools: one apply at a time, so a print's
-/// grams are never taken off twice, and a delete that moves prints to a replacement never runs
-/// while their usage is being worked out.
-pub(crate) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+/// Serialize receiver updates, deletion/replacement and human attribution.
+pub(crate) async fn lock(tx: &mut Change<'_>) -> Result<(), sqlx::Error> {
     sqlx::query("select pg_advisory_xact_lock(hashtext('filament: print usage'))")
         .execute(&mut **tx)
-        .await
-        .map(|_| ())
-}
-
-/// Applies one spot's weight change and returns the print to store when it changed.
-async fn apply_one<'a>(
-    tx: &mut Transaction<'_, Postgres>,
-    used: &'a Used,
-) -> Result<Option<PrintWrite<'a>>, sqlx::Error> {
-    let spool = match (used.known, used.spool_id) {
-        (true, Some(id)) => by_id(tx, id).await?,
-        (true, None) => None,
-        (false, _) => match tagged(tx, used.tag_kind.as_deref(), used.tag.as_deref()).await? {
-            Some(spool) => Some(spool),
-            None => in_spot(tx, used.place_id, used.place_kind.as_deref(), used.position).await?,
-        },
-    };
-    let Some(spool) = spool else {
-        // No spool of yours was there when the job was first seen: none is charged later.
-        return Ok((!used.unchanged(None, 0.0)).then(|| used.write(None, None, 0.0)));
-    };
-    let grams = grams(used, used.charged_net.unwrap_or(spool.net)).map(thousandths);
-    let taken = thousandths(taking(used, grams, spool.remaining));
-    if used.unchanged(grams, taken) {
-        return Ok(None);
-    }
-    if taken != used.taken {
-        sqlx::query(
-            "update spools set remaining_weight_grams = \
-             greatest(0, remaining_weight_grams - $2::float8::numeric(12, 3)) where id = $1",
-        )
-        .bind(spool.id)
-        .bind(taken - used.taken)
-        .execute(&mut **tx)
         .await?;
-    }
-    Ok(Some(used.write(Some(spool.id), grams, taken)))
-}
-
-/// What should have been taken off a spool with `remaining` grams left once the print used
-/// `grams`: more use takes off more, down to 0 g; less use gives back only what was taken.
-fn taking(used: &Used, grams: Option<f64>, remaining: f64) -> f64 {
-    let (now, before) = (grams.unwrap_or(0.0), used.applied.unwrap_or(0.0));
-    if now >= before {
-        used.taken + (now - before).min(remaining.max(0.0))
-    } else {
-        used.taken.min(now)
-    }
-}
-
-/// The grams the print used from a spool of `net` grams when new, or `None` when not measured.
-fn grams(used: &Used, net: f64) -> Option<f64> {
-    match (used.percent_at_start, used.percent_now) {
-        (Some(start), Some(now)) => Some((start - now).max(0.0) / 100.0 * net),
-        _ if used.ending == Some(true) => used
-            .slicer_grams
-            .filter(|grams| grams.is_finite() && (0.0..=MAX_GRAMS).contains(grams)),
-        _ => None,
-    }
-}
-
-fn thousandths(grams: f64) -> f64 {
-    (grams * 1000.0).round() / 1000.0
-}
-
-/// Stores the changed prints. Applying the batch reads print records only at the start of the scan.
-async fn keep(
-    tx: &mut Transaction<'_, Postgres>,
-    prints: &[PrintWrite<'_>],
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, usage_at, \
-         settled) select job_id, holder, position, spool_id, grams::numeric(12, 3), \
-         taken::numeric(12, 3), usage_at, settled \
-         from jsonb_to_recordset($1) as p(job_id uuid, holder text, position int, spool_id uuid, \
-             grams float8, taken float8, usage_at timestamptz, settled boolean) \
-         on conflict (job_id, holder, position) do update set grams = excluded.grams, \
-         taken = excluded.taken, usage_at = excluded.usage_at, settled = excluded.settled",
-    )
-    .bind(Json(prints))
-    .execute(&mut **tx)
-    .await?;
     Ok(())
 }
 
-async fn by_id(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Option<Spool>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, starting_weight_grams::float8 as net, \
-         remaining_weight_grams::float8 as remaining from spools where id = $1 for update",
-    )
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await
-}
-
-/// The spool with the RFID tag of `kind` the printer read in a spot, held until the change is
-/// stored.
-pub(crate) async fn tagged(
-    tx: &mut Transaction<'_, Postgres>,
-    kind: Option<&str>,
-    tag: Option<&str>,
-) -> Result<Option<Spool>, sqlx::Error> {
-    let (Some(kind), Some(tag)) = (kind, tag) else {
-        return Ok(None);
-    };
-    sqlx::query_as(
-        "select s.id, s.starting_weight_grams::float8 as net, \
-         s.remaining_weight_grams::float8 as remaining from spool_tags t \
-         join spools s on s.id = t.spool_id \
-         where t.kind = $1 and t.value = $2 and t.released_at is null for update of s",
-    )
-    .bind(kind)
-    .bind(tag.trim().to_ascii_uppercase())
-    .fetch_optional(&mut **tx)
-    .await
-}
-
-/// The one spool in use this service has at `position` of `place`, a place of `kind`; none when
-/// it has none, or several.
-pub(crate) async fn in_spot(
-    tx: &mut Transaction<'_, Postgres>,
-    place: Option<Uuid>,
-    kind: Option<&str>,
+#[derive(sqlx::FromRow)]
+pub(crate) struct Print {
+    job_id: Uuid,
+    holder: String,
     position: i32,
-) -> Result<Option<Spool>, sqlx::Error> {
-    let Some(place) = place else {
-        return Ok(None);
-    };
-    let position = (kind == Some("ams")).then_some(position);
-    let spools: Vec<Spool> = sqlx::query_as(
-        "select id, starting_weight_grams::float8 as net, \
-         remaining_weight_grams::float8 as remaining from spools \
-         where place_id = $1 and position is not distinct from $2 and archived_at is null \
-         for update",
-    )
-    .bind(place)
-    .bind(position)
-    .fetch_all(&mut **tx)
-    .await?;
-    Ok(match <[Spool; 1]>::try_from(spools) {
-        Ok([spool]) => Some(spool),
-        Err(_) => None,
-    })
+    spool_id: Option<Uuid>,
+    grams: Option<Decimal>,
+    taken: Decimal,
+    charged_net_grams: Option<Decimal>,
+    usage_source: Option<Uuid>,
+    usage_fact: Option<Uuid>,
+    usage_evidence: Option<Json<Payload>>,
+    attribution_revision: Option<Uuid>,
+    attribution_gap: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) async fn history_verified(tx: &mut Change<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select not receipts_fenced from filament_inventory_history")
+        .fetch_one(&mut **tx)
+        .await
+}
 
-    fn record(percents: Option<(f64, f64)>, slicer: Option<f64>, end: Option<bool>) -> Used {
-        Used {
-            job_id: Uuid::nil(),
-            holder: "ams:0".to_string(),
-            position: 1,
-            place_id: Some(Uuid::nil()),
-            place_kind: Some("ams".to_string()),
-            tag_kind: None,
-            tag: None,
-            percent_at_start: percents.map(|p| p.0),
-            percent_now: percents.map(|p| p.1),
-            slicer_grams: slicer,
-            ending: end,
-            known: false,
-            spool_id: None,
-            applied: None,
-            taken: 0.0,
-            charged_net: None,
-            updated_at: DateTime::<Utc>::MIN_UTC,
-            usage_at: None,
-            settled: false,
+impl Print {
+    pub(crate) fn attribution(&self) -> Result<Attribution, CatchUpError> {
+        let source = self.usage_source.ok_or(CatchUpError::Conflict)?;
+        let fact = self.usage_fact.ok_or(CatchUpError::Conflict)?;
+        let evidence = self.usage_evidence.as_ref().ok_or(CatchUpError::Conflict)?;
+        let revision = self.attribution_revision.ok_or(CatchUpError::Conflict)?;
+        let mapping = if let Some(spool) = self.spool_id {
+            let net = self.charged_net_grams.ok_or(CatchUpError::Conflict)?;
+            Mapping::Assigned(self.charge(spool.into(), basis(net)?)?)
+        } else {
+            Mapping::Unassigned(match self.attribution_gap.as_deref() {
+                Some("ambiguous") => Unassigned::AmbiguousOccupancy,
+                Some("spool") => Unassigned::MissingSpool,
+                _ => Unassigned::MissingOccupancy,
+            })
+        };
+        Ok(Attribution {
+            key: UsageKey {
+                source: source.into(),
+                fact: fact.into(),
+            },
+            revision: revision.into(),
+            evidence: evidence
+                .0
+                .decode(fact, self.job_id, &self.holder, self.position)?,
+            mapping,
+        })
+    }
+
+    fn charge(&self, spool: SpoolId, basis: NonZeroU64) -> Result<Charge, CatchUpError> {
+        Charge::new(
+            spool,
+            basis,
+            self.grams.map(mass).transpose()?,
+            mass(self.taken)?,
+        )
+        .map_err(crate::machines::invalid_evidence)
+    }
+}
+
+pub(crate) async fn find(
+    db: impl sqlx::PgExecutor<'_>,
+    key: UsageKey,
+) -> Result<Option<Print>, sqlx::Error> {
+    sqlx::query_as("select * from spool_prints where (usage_source, usage_fact) = ($1, $2)")
+        .bind(Uuid::from(key.source))
+        .bind(Uuid::from(key.fact))
+        .fetch_optional(db)
+        .await
+}
+
+pub(crate) async fn apply(
+    tx: &mut Change<'_>,
+    source: FeedId,
+    fact: &UsageRevision,
+) -> Result<(), CatchUpError> {
+    let spot = printer_places::number(fact.position.slot.get())?;
+    let mut old = find(
+        &mut **tx,
+        UsageKey {
+            source,
+            fact: fact.fact_id,
+        },
+    )
+    .await?;
+    if let Some(prior) = &old {
+        let revision = prior
+            .attribution()?
+            .check_revision(source, fact)
+            .map_err(crate::machines::invalid_evidence)?;
+        if revision != RevisionDecision::Apply {
+            return Ok(());
+        }
+    } else {
+        old = sqlx::query_as(
+            "select * from spool_prints where (job_id, holder, position) = ($1, $2, $3)",
+        )
+        .bind(Uuid::from(fact.job_id))
+        .bind(fact.position.holder.as_ref())
+        .bind(spot)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if old.as_ref().is_some_and(|row| row.usage_source.is_some()) {
+            return Err(CatchUpError::Conflict);
         }
     }
+    let found = match old.as_ref().and_then(|row| row.spool_id) {
+        Some(spool) => Evidence::Assigned(spool),
+        None => evidence(tx, fact).await?,
+    };
+    apply_mapping(tx, source, fact, old.as_ref(), found).await
+}
 
-    #[test]
-    fn a_percent_drop_is_a_share_of_the_net_weight_and_the_slicer_counts_only_a_finished_print() {
-        let running = None;
-        let (finished, failed) = (Some(true), Some(false));
-        assert_eq!(
-            grams(&record(Some((80.0, 76.0)), None, running), 1000.0),
-            Some(40.0)
-        );
-        assert_eq!(
-            grams(&record(Some((80.0, 74.0)), Some(5.0), failed), 500.0),
-            Some(30.0)
-        );
-        assert_eq!(
-            grams(&record(Some((80.0, 81.0)), None, finished), 1000.0),
-            Some(0.0)
-        );
-        assert_eq!(
-            grams(&record(None, Some(41.5), finished), 1000.0),
-            Some(41.5)
-        );
-        assert_eq!(grams(&record(None, Some(41.5), running), 1000.0), None);
-        assert_eq!(grams(&record(None, Some(41.5), failed), 1000.0), None);
+pub(crate) async fn resolve(
+    tx: &mut Change<'_>,
+    key: UsageKey,
+    row: &Print,
+    spool: Uuid,
+) -> Result<Attribution, CatchUpError> {
+    let fact = row.attribution()?.evidence;
+    apply_mapping(tx, key.source, &fact, Some(row), Evidence::Assigned(spool)).await?;
+    find(&mut **tx, key)
+        .await?
+        .ok_or(CatchUpError::Conflict)?
+        .attribution()
+}
+
+async fn evidence(tx: &mut Change<'_>, fact: &UsageRevision) -> Result<Evidence, sqlx::Error> {
+    let Some(at) = fact.occupancy_observed_at else {
+        return Ok(Evidence::MissingOccupancy);
+    };
+    SpotEvidence {
+        machine: fact.machine_id,
+        position: &fact.position,
+        at,
+        tag: fact.tag.as_ref(),
     }
+    .resolve(tx, true)
+    .await
+    .map(|(_, evidence)| evidence)
+}
+
+pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, CatchUpError> {
+    // Each newly arrived historical observation queues only the relevant waiters.
+    // A mismatch is exhausted on this attempt, without endlessly scanning it.
+    const BATCH: u16 = 256;
+    let pending: Vec<Print> = sqlx::query_as(
+        "select p.* from filament_usage_reconcile q join spool_prints p using (usage_source, usage_fact)
+         order by p.created_at, p.job_id, p.holder, p.position limit $1",
+    )
+    .bind(i64::from(BATCH))
+    .fetch_all(&mut **tx)
+    .await?;
+    let more = pending.len() == usize::from(BATCH);
+    for row in pending {
+        let old = row.attribution()?;
+        if matches!(
+            old.mapping,
+            Mapping::Unassigned(Unassigned::MissingOccupancy)
+        ) {
+            let found = evidence(tx, &old.evidence).await?;
+            if !matches!(found, Evidence::MissingOccupancy) {
+                apply_mapping(tx, old.key.source, &old.evidence, Some(&row), found).await?;
+            }
+        }
+        sqlx::query(
+            "delete from filament_usage_reconcile where (usage_source, usage_fact) = ($1, $2)",
+        )
+        .bind(Uuid::from(old.key.source))
+        .bind(Uuid::from(old.key.fact))
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(more)
+}
+
+async fn apply_mapping(
+    tx: &mut Change<'_>,
+    source: FeedId,
+    fact: &UsageRevision,
+    old: Option<&Print>,
+    mut found: Evidence,
+) -> Result<(), CatchUpError> {
+    let mut charge = None;
+    if let Some(spool) = found.spool() {
+        charge = revise_charge(tx, spool, old, fact).await?;
+        if charge.is_none() {
+            found = Evidence::MissingSpool;
+        }
+    }
+    save(tx, source, fact, charge, found).await
+}
+
+async fn revise_charge(
+    tx: &mut Change<'_>,
+    spool: Uuid,
+    old: Option<&Print>,
+    fact: &UsageRevision,
+) -> Result<Option<Charge>, CatchUpError> {
+    let stock: Option<(Decimal, Decimal)> = sqlx::query_as(
+        "select starting_weight_grams, remaining_weight_grams from spools where id = $1
+         and (not on_order and removed_at is null and archived_at is null or $2) for update",
+    )
+    .bind(spool)
+    .bind(old.is_some_and(|row| row.spool_id == Some(spool)))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((net, remaining)) = stock else {
+        return Ok(None);
+    };
+    if net.is_zero() && old.is_none_or(|row| row.spool_id.is_none()) {
+        return Ok(None);
+    }
+    let basis = basis(old.and_then(|row| row.charged_net_grams).unwrap_or(net))?;
+    let spool_id = SpoolId::from(spool);
+    let before = if let Some(old) = old.filter(|row| row.spool_id.is_some()) {
+        old.charge(spool_id, basis)?
+    } else {
+        Charge::new(spool_id, basis, None, Mass(0)).map_err(crate::machines::invalid_evidence)?
+    };
+    let change = before.revise(reported(fact, basis)?, mass(remaining)?);
+    let delta = match change.delta {
+        InventoryDelta::None => return Ok(Some(change.charge)),
+        InventoryDelta::Deduct(amount) => -grams(amount),
+        InventoryDelta::Refund(amount) => grams(amount),
+    };
+    sqlx::query(
+        "update spools set remaining_weight_grams = remaining_weight_grams + $2 where id = $1",
+    )
+    .bind(spool)
+    .bind(delta)
+    .execute(&mut **tx)
+    .await?;
+    Ok(Some(change.charge))
+}
+
+async fn save(
+    tx: &mut Change<'_>,
+    source: FeedId,
+    fact: &UsageRevision,
+    charge: Option<Charge>,
+    evidence: Evidence,
+) -> Result<(), CatchUpError> {
+    sqlx::query(
+        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, charged_net_grams,
+             usage_source, usage_fact, usage_evidence, attribution_revision, attribution_gap, settled, usage_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, gen_random_uuid(), $11, $12, $13)
+         on conflict (job_id, holder, position) do update set spool_id = excluded.spool_id,
+           grams = excluded.grams, taken = excluded.taken, charged_net_grams = excluded.charged_net_grams,
+           usage_source = excluded.usage_source, usage_fact = excluded.usage_fact,
+           usage_evidence = excluded.usage_evidence, attribution_revision = excluded.attribution_revision,
+           attribution_gap = excluded.attribution_gap, settled = excluded.settled, usage_at = excluded.usage_at",
+    )
+    .bind(Uuid::from(fact.job_id)).bind(fact.position.holder.as_ref())
+    .bind(printer_places::number(fact.position.slot.get())?)
+    .bind(charge.map(|charge| Uuid::from(charge.spool())))
+    .bind(charge.and_then(Charge::reported).map(grams))
+    .bind(charge.map_or(Decimal::ZERO, |charge| grams(charge.deducted())))
+    .bind(charge.map(|charge| grams(Mass(charge.original_net_milligrams().get()))))
+    .bind(Uuid::from(source)).bind(Uuid::from(fact.fact_id)).bind(Json(Payload::from(fact)))
+    .bind(evidence.gap()).bind(fact.outcome != UsageOutcome::InProgress)
+    .bind(fact.occupancy_observed_at)
+    .execute(&mut **tx).await?;
+    Ok(())
+}
+
+fn reported(fact: &UsageRevision, basis: NonZeroU64) -> Result<Option<Mass>, CatchUpError> {
+    if let (Some(_), Some(percents)) = (&fact.tag, fact.percentages) {
+        let decimal = |value| Decimal::from_f64(f64::from(value)).ok_or(CatchUpError::Conflict);
+        let fraction = (decimal(percents.at_start)? - decimal(percents.latest)?).max(Decimal::ZERO);
+        let milligrams = (fraction * Decimal::from(basis.get()) / Decimal::from(100)).round();
+        return Ok(Some(Mass(
+            milligrams.to_u64().ok_or(CatchUpError::Conflict)?,
+        )));
+    }
+    fact.planned_grams
+        .map(f64::from)
+        .filter(|weight| fact.outcome == UsageOutcome::Finished && *weight <= 100_000.0)
+        .map(|weight| mass(Decimal::from_f64(weight).ok_or(CatchUpError::Conflict)?))
+        .transpose()
+}
+
+pub(crate) fn mass(grams: Decimal) -> Result<Mass, CatchUpError> {
+    (grams * Decimal::from(1000))
+        .round()
+        .to_u64()
+        .map(Mass)
+        .ok_or(CatchUpError::Conflict)
+}
+
+fn basis(net: Decimal) -> Result<NonZeroU64, CatchUpError> {
+    NonZeroU64::new(mass(net)?.0).ok_or(CatchUpError::Conflict)
+}
+
+pub(crate) fn grams(mass: Mass) -> Decimal {
+    Decimal::from(mass.0) / Decimal::from(1000)
 }

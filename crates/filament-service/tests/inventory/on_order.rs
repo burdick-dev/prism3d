@@ -381,7 +381,7 @@ async fn several_spools_are_not_received_into_one_external_holder() {
     sqlx::query(
         "insert into printers (id, name, model) values (gen_random_uuid(), 'Voron', 'Voron 2.4')",
     )
-    .execute(&service.pool)
+    .execute(&service.machines_pool)
     .await
     .expect("printer");
     let places = service.get("/api/filament/places").await;
@@ -401,6 +401,14 @@ async fn several_spools_are_not_received_into_one_external_holder() {
     let list = service.get("/api/filament/spools/on-order").await;
     assert_eq!(codes(&list).len(), 2, "both still on order");
 
-    let (status, body) = receive(&service, &[&first], json!({ "place": holder })).await;
+    let review = places["places"][0]["placement_reviews"][0]["token"].as_str();
+    let (status, body) = service
+        .send_reviewed(
+            reqwest::Method::POST,
+            "/api/filament/spools/receive",
+            Some(json!({ "spools": [first], "to": { "place": holder } })),
+            review,
+        )
+        .await;
     assert_eq!(status, 200, "{body}");
 }

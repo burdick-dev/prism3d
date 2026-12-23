@@ -88,7 +88,10 @@ pub async fn with_settings(
         .expect("start standalone");
     let admin = Person::seed(&postgres.pool, key, "Ada", "admin").await;
     let member = Person::seed(&postgres.pool, key, "Grace", "member").await;
-    (super::serving(postgres, server, admin.client(0)), member)
+    (
+        super::serving(postgres, None, server, admin.client(0)),
+        member,
+    )
 }
 
 pub async fn set_required(service: &Service, required: bool) {

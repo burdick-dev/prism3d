@@ -51,7 +51,7 @@ The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owne
 | Stock lifecycle and moves | Weight writes, Used up list, removal, restore and the weight after a fresh read; shelf → dryer → Holding → saved home and stock at the destination. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
 | NFC and manual drying | A real duplicate-tag conflict leaves the second spool untagged; the tag can be removed. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
 | Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
-| Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order and shows the received spool in Holding. Exact upload bytes are also checked in the isolated invoice suite. |
+| Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order; the real Places response includes the received spool and Holding links to it. Exact upload bytes are also checked in the isolated invoice suite. |
 
 ## Crossings that need a release
 
@@ -68,8 +68,8 @@ The remaining bundled specs use these boundaries:
 | Spec | Boundary that needs the release |
 | --- | --- |
 | `community-accounts.spec.ts`, `default-search-provider.spec.ts`, `searxng-engines.spec.ts` | Settings credential consent/revocation or saved provider/engine preferences applied by Projects and Discover. |
-| `filament-api.spec.ts`, `spoolman.spec.ts` | Settings-to-Filament client lifecycle, proxy-to-Filament address provenance, and Host network policy. |
-| `filament.spec.ts` | Host admission and bookmarks, Machines slot checks used by Filament, and the missing AI provider link into Settings. |
+| `filament-api.spec.ts`, `spoolman.spec.ts` | Settings-to-Filament client lifecycle, Workshop gateway issuance and refusal after revocation without a Workshop session, trusted caller address provenance, and Host network policy. Detailed client-token semantics are tested in standalone Filament. |
+| `filament.spec.ts` | Host admission and bookmarks, real Machines/Filament refusal of stale and missing slot reviews without saving a spool or tag, and the missing AI provider link into Settings. The linking case keeps the dialog open while the real write is pending. |
 | `fleet-display.spec.ts`, `prusa-accounts.spec.ts` | Settings-to-fleet preferences and scoped Prusa consent/discovery across Host return, Settings, and the fleet. |
 | `navigation.spec.ts`, `workshop.spec.ts` | Release shell, installed links, app navigation, preference propagation and the actual Filament spool publication on a printer. |
 | `passkeys.spec.ts`, `people.spec.ts`, `projects.spec.ts`, `release-routing.spec.ts` | Host identity and session revocation, admission and exact return destinations, invite/setup/device transitions, and shared Lit release assets. |

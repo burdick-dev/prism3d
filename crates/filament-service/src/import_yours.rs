@@ -37,7 +37,7 @@ pub async fn yours(
     Ok(Yours {
         places: places(connection).await?,
         printers: if mode.has_printers() {
-            sqlx::query_scalar("select name from printers order by name")
+            sqlx::query_scalar("select name from filament_machine_display order by name")
                 .fetch_all(&mut *connection)
                 .await?
         } else {

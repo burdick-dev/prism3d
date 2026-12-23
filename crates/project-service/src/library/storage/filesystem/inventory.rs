@@ -67,8 +67,7 @@ impl Filesystem {
                 let manifest = project.check_manifest(&expected)?;
                 let result = read(&project, &directory)?;
                 // The open project may no longer be reachable by its old name.
-                let root = Root::open(&path)?;
-                root.verify(id)?;
+                let root = Root::verified(&path, id)?;
                 let current = root.descend(&directory)?;
                 unchanged(&before, &fs::fstat(&current.0)?)?;
                 unchanged(&manifest, &current.check_manifest(&expected)?)?;

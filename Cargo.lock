@@ -5012,6 +5012,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism3d-storage"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5045,6 +5055,7 @@ dependencies = [
  "html5ever",
  "image",
  "percent-encoding",
+ "prism3d-storage",
  "quick-xml",
  "reqwest 0.12.28",
  "roxmltree 0.21.3",

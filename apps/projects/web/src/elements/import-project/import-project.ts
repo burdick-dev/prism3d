@@ -15,6 +15,7 @@ import {
   signInHref,
   WORKSPACE,
 } from "../../screen/navigation";
+import { projectsIngress } from "../../screen/owner";
 import "./import-project.css";
 
 class ImportProject extends LitElement {
@@ -114,7 +115,11 @@ class ImportProject extends LitElement {
   private content() {
     if (needsSignIn(this.library.value)) {
       return html`${alert("sign_in", "Library requires sign-in. Sign in again to continue.")}
-        <a class=${intakeClass("button")} href=${signInHref(this.ownerDocument)}>Sign in</a>`;
+        ${
+          projectsIngress(this.ownerDocument)
+            ? nothing
+            : html`<a class=${intakeClass("button")} href=${signInHref(this.ownerDocument)}>Sign in</a>`
+        }`;
     }
     const library = this.current;
     const runtime = this.activeRuntime;

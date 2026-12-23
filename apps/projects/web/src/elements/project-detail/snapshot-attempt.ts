@@ -1,4 +1,4 @@
-import type { Session } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import type { Capture, Restore, Result, Summary } from "../../project-files/snapshots-api";
 import { banner } from "./ui";
@@ -19,31 +19,39 @@ class AttemptState<Body, Outcome> {
 
 // Preserve only submitted requests and restore receipts, not an unsubmitted editor
 // or a server record. The verified session bounds the lifetime; nothing is persisted.
-const captures = new WeakMap<Session, Map<string, AttemptState<Capture, Summary>>>();
-const restores = new WeakMap<Session, Map<string, AttemptState<Restore, string>>>();
-
-function stateFor<Body, Outcome>(
-  index: WeakMap<Session, Map<string, AttemptState<Body, Outcome>>>,
-  session: Session | null,
-  key: string,
-) {
-  if (!session) return undefined;
-  let records = index.get(session);
-  if (!records) {
-    records = new Map();
-    index.set(session, records);
+type Attempts<Body, Outcome> = WeakMap<
+  BrowserRuntime,
+  {
+    session: Session;
+    records: Map<string, AttemptState<Body, Outcome>>;
   }
-  let state = records.get(key);
+>;
+
+const captures: Attempts<Capture, Summary> = new WeakMap();
+const restores: Attempts<Restore, string> = new WeakMap();
+
+function stateFor<Body, Outcome>(index: Attempts<Body, Outcome>, runtime: BrowserRuntime, key: string) {
+  const session = runtime.session;
+  if (!session) {
+    index.delete(runtime);
+    return undefined;
+  }
+  let active = index.get(runtime);
+  if (active?.session !== session) {
+    active = { session, records: new Map() };
+    index.set(runtime, active);
+  }
+  let state = active.records.get(key);
   if (!state) {
     state = new AttemptState();
-    records.set(key, state);
+    active.records.set(key, state);
   }
   return state;
 }
 
-export const captureState = (session: Session | null, project: string) => stateFor(captures, session, project);
-export const restoreState = (session: Session | null, project: string, snapshot: string) =>
-  stateFor(restores, session, JSON.stringify([project, snapshot]));
+export const captureState = (runtime: BrowserRuntime, project: string) => stateFor(captures, runtime, project);
+export const restoreState = (runtime: BrowserRuntime, project: string, snapshot: string) =>
+  stateFor(restores, runtime, JSON.stringify([project, snapshot]));
 
 /** An uncertain write retains the submitted body for replay, even if the detail remounts. */
 export class SnapshotAttempt<Body, Outcome> {

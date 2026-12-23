@@ -6,6 +6,7 @@ import {
   file,
   grouped,
   headers,
+  knownSaveId,
   library,
   listing,
   multipart,
@@ -14,6 +15,7 @@ import {
   receiptEntry,
   selectValue,
   value,
+  withSaveIdEntropy,
 } from "../../../intake/__tests__/fixtures";
 import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
 import { open } from "./fixture";
@@ -72,14 +74,25 @@ test("a receipt hit opens the committed project without replaying bytes", async 
 test("the manual form retries the exact listing request only after the original profile's confirmed miss", async () => {
   const api = open({ [`POST ${library}`]: { status: 503 } }, "/library/import?source=listing");
   await screen.findByLabelText("3MF file");
-  choose("3MF file", file(project.file_name));
+  choose("3MF file", file(project.file_name, "local package"));
   value("Original listing URL", listing.url);
+  value("Creator (optional)", "Invented author");
   const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save project" });
   await waitFor(() => expect(save.disabled).toBe(false));
-  fireEvent.submit(screen.getByRole("form", { name: "Import 3MF" }));
+  withSaveIdEntropy(() => {
+    fireEvent.submit(screen.getByRole("form", { name: "Import 3MF" }));
+  });
   const retry = await screen.findByRole("button", { name: "Retry import" });
   const [initial] = api.sent("POST", library);
-  const receipt = `${library}/receipts/${multipart(initial).get("import_id")}`;
+  const uploaded = multipart(initial).get("file");
+  if (!(uploaded instanceof File)) throw new Error("Expected a multipart original");
+  expect(await uploaded.text()).toBe("local package");
+  expect(Object.fromEntries(multipart(initial))).toMatchObject({
+    import_id: knownSaveId,
+    source_url: listing.url,
+    creator: "Invented author",
+  });
+  const receipt = `${library}/receipts/${knownSaveId}`;
   api.route(`GET ${receipt}`, { status: 404, headers: { "X-Prism3D-Import-Scope": "someone-else" } });
   fireEvent.click(retry);
   await screen.findByRole("alert");

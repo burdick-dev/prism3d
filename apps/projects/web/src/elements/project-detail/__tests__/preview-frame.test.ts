@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderFrame } from "../preview/frame";
+import { draw } from "../preview/load";
 
 const front = [0, 0, 0, 10, 0, 0, 10, 0, 10];
 const straight = { turn: 0, tilt: 0 };
@@ -38,4 +39,62 @@ test("rotation reveals new faces; edge-on geometry has no area", () => {
 test("bounds overdraw even for a mesh made of thousands of overlapping faces", () => {
   const repeated = Array.from({ length: 10_000 }, () => front).flat();
   expect(() => frame(repeated)).toThrow(/too large/i);
+});
+
+test("the preview gives the canvas projected pixels and applies the current theme only to the model mask", () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 100;
+  canvas.height = 80;
+  canvas.style.color = "rgb(16, 32, 48)";
+  document.body.append(canvas);
+  let image: ImageData | undefined;
+  let area: number[] | undefined;
+  const brush = {
+    putImageData: (data: ImageData) => {
+      image = data;
+    },
+    globalCompositeOperation: "source-over" as GlobalCompositeOperation,
+    fillStyle: "",
+    fillRect: (...bounds: number[]) => {
+      area = bounds;
+    },
+    clearRect: () => {
+      throw new Error("Drawing a valid model should not clear the canvas");
+    },
+  };
+  try {
+    expect(draw(canvas, new Float32Array(front), straight, brush)).toBe("");
+  } finally {
+    canvas.remove();
+  }
+  expect(image && [image.width, image.height]).toEqual([100, 80]);
+  expect(image?.data[(75 * 100 + 16) * 4 + 3]).toBeGreaterThan(0);
+  expect(image?.data[3]).toBe(0);
+  expect(brush.globalCompositeOperation).toBe("source-in");
+  expect(brush.fillStyle).toBe("rgb(16, 32, 48)");
+  expect(area).toEqual([0, 0, 100, 80]);
+});
+
+test("a model beyond the rendering budget clears the old pose instead of displaying stale pixels", () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 100;
+  canvas.height = 80;
+  let cleared: number[] | undefined;
+  const brush = {
+    putImageData: () => {
+      throw new Error("Over-budget pixels must never be drawn");
+    },
+    globalCompositeOperation: "source-over" as GlobalCompositeOperation,
+    fillStyle: "",
+    fillRect: () => {
+      throw new Error("Over-budget pixels must never be colored");
+    },
+    clearRect: (...bounds: number[]) => {
+      cleared = bounds;
+    },
+  };
+  const repeated = Array.from({ length: 10_000 }, () => front).flat();
+  const error = draw(canvas, new Float32Array(repeated), straight, brush);
+  expect(error).not.toBe("");
+  expect(cleared).toEqual([0, 0, 100, 80]);
 });

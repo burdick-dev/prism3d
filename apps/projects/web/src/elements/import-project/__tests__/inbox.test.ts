@@ -68,3 +68,26 @@ test("a rejected manual Inbox version needs another selection and preserves ente
   expect(body.get("inbox_version")).toBe("version-1");
   expect(body.has("file")).toBe(false);
 });
+
+test("the selected Inbox stays explicit when separate folders have an empty or partial listing", async () => {
+  const api = open({
+    [`GET ${library}`]: {
+      body: { storage_configured: true, projects: [], inboxes: ["Desk", "Others"] },
+      headers: { "X-Prism3D-Import-Scope": "scope-1" },
+    },
+    [`GET ${inbox}`]: ({ query }) =>
+      new URLSearchParams(query).get("name") === "Desk"
+        ? { body: { files: [], truncated: false } }
+        : { body: { ...inboxReply.body, truncated: true } },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Choose from Inbox" }));
+  await screen.findByText("No 3MF files in this Inbox.");
+  const folder = screen.getByRole<HTMLSelectElement>("combobox", { name: "Inbox folder" });
+  expect(folder.value).toBe("Desk");
+  fireEvent.change(folder, { target: { value: "Others" } });
+  const select = await screen.findByRole("button", { name: "Select inbox.3mf" });
+  expect(folder.value).toBe("Others");
+  fireEvent.click(select);
+  await screen.findByRole("form", { name: "Review import" });
+  expect(api.sent("POST", grouped)).toEqual([]);
+});

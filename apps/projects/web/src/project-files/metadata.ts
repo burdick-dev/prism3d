@@ -57,10 +57,6 @@ function operation(id: string, action: MetadataAction) {
       };
     case "inputs":
       return { path: `${revisionPath(id, action.revisionId)}/inputs`, method: "PUT" as const, body: action.inputs };
-    default: {
-      const exhaustive: never = action;
-      return exhaustive;
-    }
   }
 }
 
@@ -121,10 +117,6 @@ function confirm(action: MetadataAction, data: unknown): Apply | undefined {
           if (revision.id === action.revisionId) return { ...revision, derivation: data };
           return data.revision_ids.includes(revision.id) ? { ...revision, retention: undefined } : revision;
         });
-    default: {
-      const exhaustive: never = action;
-      return exhaustive;
-    }
   }
 }
 

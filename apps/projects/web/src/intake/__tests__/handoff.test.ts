@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { html, LitElement } from "lit";
@@ -31,6 +31,51 @@ class DiscoverControls extends LitElement {
       <article aria-label="Profile 221">${this.handoff.action(other)}</article>${this.handoff.render()}`;
   }
 }
+
+class ExternalListing extends LitElement {
+  private readonly handoff = new DiscoverHandoff(this);
+  runtime?: BrowserRuntime;
+
+  protected override createRenderRoot() {
+    return this;
+  }
+  protected override willUpdate() {
+    this.handoff.use(this.runtime, { projects: [], storage_configured: true });
+  }
+  protected override render() {
+    const printables = {
+      title: "Clip",
+      url: "https://www.printables.com/model/clip",
+      domain: "printables.com",
+      snippet: "",
+    };
+    return html`${this.handoff.action(printables)}${this.handoff.render()}`;
+  }
+}
+
+test("a browser opens the original site in the click gesture, without beginning a transfer or trapping drops after Escape", async () => {
+  const tab = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const api = fixture();
+    api.mount("test-project-external-listing", ExternalListing);
+    const button = await screen.findByRole("button", { name: "Import this model" });
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Import from Printables" });
+    const view = within(dialog);
+    const url = "https://www.printables.com/model/clip";
+    expect(tab).toHaveBeenCalledWith(url, "_blank", expect.stringContaining("noopener,noreferrer"));
+    expect(view.getByRole("link", { name: "Open Printables" }).getAttribute("href")).toBe(url);
+    expect(view.getByRole("alert").getAttribute("data-error")).toBe("no_scope");
+    expect(document.dispatchEvent(new Event("drop", { cancelable: true }))).toBe(false);
+    expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(button);
+    expect(document.dispatchEvent(new Event("drop", { cancelable: true }))).toBe(true);
+    expect(api.sent("POST", grouped)).toEqual([]);
+  } finally {
+    tab.mockRestore();
+  }
+});
 
 async function discover() {
   const api = fixture({}, "/library/discover");

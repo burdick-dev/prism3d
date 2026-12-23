@@ -20,9 +20,5 @@ export function draftTitle(draft: Draft) {
       return "Revision lineage";
     case "preview":
       return `Preview ${revisionLabel(draft.target)}`;
-    default: {
-      const exhaustive: never = draft;
-      return exhaustive;
-    }
   }
 }

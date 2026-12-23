@@ -12,16 +12,18 @@ interface Entry {
   readonly name: string;
   readonly attributes?: number;
   readonly declared?: number;
+  readonly deferred?: boolean;
+  readonly wide?: boolean;
 }
 
-function entry({ name, attributes, declared }: Entry, offset: number) {
+function entry({ name, attributes, declared, deferred, wide }: Entry, offset: number) {
   const path = Buffer.from(name);
   const plain = Buffer.from(name.endsWith("/") ? "" : "mesh");
   const data = deflateRawSync(plain);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50);
   local.writeUInt16LE(20, 4);
-  local.writeUInt16LE(0x800, 6);
+  local.writeUInt16LE(deferred ? 0x808 : 0x800, 6);
   local.writeUInt16LE(8, 8);
   local.writeUInt32LE(crc32(plain), 14);
   local.writeUInt32LE(data.length, 18);
@@ -33,7 +35,17 @@ function entry({ name, attributes, declared }: Entry, offset: number) {
   local.copy(central, 6, 4);
   central.writeUInt32LE(attributes ?? (name.endsWith("/") ? 0x41ed0010 : 0x81a40000), 38);
   central.writeUInt32LE(offset, 42);
-  return { data: Buffer.concat([local, path, data]), index: Buffer.concat([central, path]) };
+  const parts = [local, path, data];
+  if (deferred) {
+    const trailer = Buffer.alloc(wide ? 24 : 16);
+    trailer.writeUInt32LE(0x08074b50);
+    trailer.writeUInt32LE(crc32(plain), 4);
+    trailer.writeUInt32LE(data.length, 8);
+    trailer.writeUInt32LE(plain.length, wide ? 16 : 12);
+    local.fill(0, 14, 26);
+    parts.push(trailer);
+  }
+  return { data: Buffer.concat(parts), index: Buffer.concat([central, path]) };
 }
 
 function archive(entries: Entry[]) {
@@ -121,4 +133,44 @@ test("ZIP64 directory offsets are read without confusing legacy sentinels for fi
     size: 8,
     file: original,
   });
+});
+
+test.each([false, true])("streamed ZIP metadata keeps the member's original size (wide: %s)", async (wide) => {
+  const original = archive([{ name: "shape.stl", deferred: true, wide }]);
+  expect(await inspectSelection([original])).toEqual([
+    { name: "shape.stl", member: "shape.stl", size: 4, file: original },
+  ]);
+  const damaged = Buffer.from(await original.arrayBuffer());
+  damaged[damaged.indexOf("PK\x07\x08") + 4] = 0xff;
+  await expect(inspectSelection([new File([damaged], "bad.zip")])).rejects.toMatchObject({ code: "invalid_archive" });
+});
+
+test("an interrupted device read is not reported as a corrupt or unsupported ZIP", async () => {
+  const unplugged = archive([{ name: "shape.obj" }]);
+  unplugged.slice = () => {
+    throw new DOMException("removed volume", "NotReadableError");
+  };
+  await expect(inspectSelection([unplugged])).rejects.toMatchObject({ code: "unreadable_archive" });
+});
+
+test("ZIP entry limits include directories, and the limit on reviewed designs spans loose files and the archive", async () => {
+  const folders = Array.from({ length: 96 }, (_, index) => ({ name: `folder-${index}/` }));
+  const designs = Array.from({ length: 32 }, (_, index) => ({ name: `part-${index}.stl` }));
+  const complete = archive([...folders, ...designs]);
+  expect((await inspectSelection([complete])).map(({ name }) => name)).toEqual(designs.map(({ name }) => name));
+  await expect(inspectSelection([file("loose.stl"), complete])).rejects.toMatchObject({ code: "design_count" });
+  await expect(inspectSelection([archive([...folders, ...designs, { name: "one-more/" }])])).rejects.toMatchObject({
+    code: "archive_limit",
+  });
+});
+
+test("empty bundles, nested bundles and unfinished members invalidate the entire selection", async () => {
+  for (const [members, code] of [
+    [[{ name: "sub/" }], "empty_archive"],
+    [[{ name: "shape.stl" }, { name: "nested.zip" }], "nested_archive"],
+    [[{ name: "shape.stl" }, { name: "pending.part" }], "unfinished"],
+    [[{ name: "shape.stl" }, { name: "shape.stl" }], "unsafe_archive"],
+  ] as const) {
+    await expect(inspectSelection([archive([...members])])).rejects.toMatchObject({ code });
+  }
 });

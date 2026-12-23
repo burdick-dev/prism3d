@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { html, LitElement } from "lit";
 import { cleanupProjectsFixture } from "../../screen/__tests__/fixture";
 import { FileActions } from "../file-actions";
+import { saveFile } from "../file-save";
 import {
   alternate,
   choose,
@@ -12,6 +13,7 @@ import {
   files,
   fixture,
   history,
+  knownSaveId,
   listing,
   multipart,
   original,
@@ -20,6 +22,7 @@ import {
   savedRevision,
   selectValue,
   value,
+  withSaveIdEntropy,
 } from "./fixtures";
 
 afterEach(cleanupProjectsFixture);
@@ -47,6 +50,36 @@ async function show(trigger: string, overrides?: Parameters<typeof fixture>[0]) 
   const modal = await screen.findByRole<HTMLDialogElement>("dialog");
   return { api, modal, dialog: within(modal) };
 }
+
+test("file save distinguishes a definite refusal from a dropped connection so the caller can preserve its exact attempt", async () => {
+  const api = fixture();
+  const draft = {
+    id: project.id,
+    saveId: "fixed-id",
+    file: file("clip.stl"),
+    listing: "",
+    parentId: undefined,
+    modelId: "",
+    derivation: undefined,
+  };
+  api.route(`POST ${files}`, { status: 422, body: { error: "Incorrect file type" } });
+  expect(await saveFile(api.runtime, draft, false)).toMatchObject({
+    status: "rejected",
+    problem: { code: "rejected" },
+  });
+  api.route(`POST ${files}`, () => Promise.reject(new TypeError("connection lost")));
+  expect(await saveFile(api.runtime, draft, false)).toMatchObject({
+    status: "uncertain",
+    problem: { code: "uncertain" },
+  });
+  api.route(`POST ${files}`, { status: 201, body: { file_id: "part", revision_id: "new" } });
+  expect(await saveFile(api.runtime, draft, true)).toEqual({ status: "saved" });
+  expect(api.sent("POST", files).map((request) => multipart(request).get("save_id"))).toEqual([
+    "fixed-id",
+    "fixed-id",
+    "fixed-id",
+  ]);
+});
 
 test("Save revision does not silently switch the chosen older parent to the matching download's revision", async () => {
   const { api, dialog, modal } = await show("Save revision from clip.3mf, revision 1", {
@@ -126,7 +159,10 @@ test("a rejected replay still keeps the original upload ID, file and listing pin
   choose("Project file", file("new.3mf"));
   value("Listing URL (optional)", listing.url);
   const form = dialog.getByRole("form", { name: "Add file" });
-  fireEvent.submit(form);
+  withSaveIdEntropy(() => {
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
   await dialog.findByRole("alert");
   const replay = Promise.withResolvers<{ status: number; body: unknown }>();
   api.route(`POST ${files}`, () => replay.promise);
@@ -140,7 +176,12 @@ test("a rejected replay still keeps the original upload ID, file and listing pin
   await waitFor(() => expect(modal.isConnected).toBe(false));
   const bodies = api.sent("POST", files).map(multipart);
   expect(bodies).toHaveLength(3);
-  expect(new Set(bodies.map((body) => body.get("save_id"))).size).toBe(1);
+  expect(bodies.map((body) => body.get("save_id"))).toEqual([knownSaveId, knownSaveId, knownSaveId]);
+  expect(bodies.every((body) => !body.has("parent_revision_id"))).toBe(true);
+  const [first] = bodies;
+  const uploaded = first?.get("file");
+  if (!(uploaded instanceof File)) throw new Error("Expected a multipart original");
+  expect(await uploaded.text()).toBe("mesh");
   expect(bodies.map((body) => body.get("source_url"))).toEqual([listing.url, listing.url, listing.url]);
 });
 

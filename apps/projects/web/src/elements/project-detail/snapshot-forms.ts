@@ -39,7 +39,7 @@ export class SnapshotCapture {
   }
 
   render(project: Project, generation: number, context: Context, select: (id: string) => void) {
-    this.attempt.use(captureState(context.runtime.session, project.id));
+    this.attempt.use(captureState(context.runtime, project.id));
     const submitted = this.attempt.submitted;
     const name = submitted?.name ?? this.name.trim();
     const notes = submitted?.description ?? this.notes.trim();
@@ -120,7 +120,7 @@ export class SnapshotActions {
   }
 
   render(project: Project, snapshot: Detail, context: Context) {
-    this.attempt.use(restoreState(context.runtime.session, project.id, snapshot.id));
+    this.attempt.use(restoreState(context.runtime, project.id, snapshot.id));
     return html`${
       snapshot.release
         ? nothing

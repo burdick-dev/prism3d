@@ -76,3 +76,15 @@ test("a legacy revision without a retained original cannot be selected to start 
   expect(save.disabled).toBe(true);
   expect(api.sent("POST", savedRevision)).toEqual([]);
 });
+
+test("cancelling a revision copy restores the device chooser and focuses its invoking control", async () => {
+  const api = open();
+  await startCopy();
+  selectValue("Saved revision", original.id);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await screen.findByLabelText("Choose files");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "From a saved revision" })),
+  );
+  expect(api.sent("POST", savedRevision)).toEqual([]);
+});

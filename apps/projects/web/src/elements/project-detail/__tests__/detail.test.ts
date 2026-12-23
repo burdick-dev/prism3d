@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import { fireEvent, waitFor } from "@testing-library/dom";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
 import { detail, fixture, project } from "./fixture";
 
@@ -96,4 +96,49 @@ test("a temporary detail error offers a retry in place", async () => {
   fireEvent.click(ui.getByRole("button", { name: "Try again" }));
   await ui.findByRole("heading", { name: project.title });
   expect(ui.queryByRole("alert")).toBeNull();
+});
+
+test("the original digest can be copied before the delayed cover metadata is available", async () => {
+  const { ui } = fixture({ record: { ...project, details_pending: true } });
+  const initial = within(await ui.findByRole("region", { name: "Files" }));
+  fireEvent.click(initial.getByText("SHA-256"));
+  fireEvent.click(initial.getByRole("button", { name: "Copy SHA-256" }));
+  await waitFor(() => expect(initial.getByRole("status").getAttribute("data-state")).toBe("copied"));
+  expect(await navigator.clipboard.readText()).toBe("a".repeat(64));
+});
+
+test("when clipboard access is denied the original digest remains available to select manually", async () => {
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+    new DOMException("Denied", "NotAllowedError"),
+  );
+  try {
+    const { ui } = fixture();
+    const initial = within(await ui.findByRole("region", { name: "Files" }));
+    fireEvent.click(initial.getByText("SHA-256"));
+    fireEvent.click(initial.getByRole("button", { name: "Copy SHA-256" }));
+    await waitFor(() => expect(initial.getByRole("status").getAttribute("data-state")).toBe("failed"));
+    expect(initial.getByText("a".repeat(64)).textContent).toBe("a".repeat(64));
+  } finally {
+    clipboard.mockRestore();
+  }
+});
+
+test("a pending project cover appears on the next verified read and stops polling once ready", async () => {
+  const first = Promise.withResolvers<{ body: unknown }>();
+  const { ui, root, route, sent } = fixture({ routes: { [`GET ${detail}`]: () => first.promise } });
+  jest.useFakeTimers();
+  try {
+    first.resolve({ body: { ...project, details_pending: true } });
+    await ui.findByRole("heading", { name: project.title });
+    expect(ui.queryByRole("img", { name: "Cover for Desk bracket" })).toBeNull();
+    route(`GET ${detail}`, { body: { ...project, details_pending: false, details: { has_cover: true } } });
+    jest.advanceTimersByTime(1500);
+    const image = await ui.findByRole("img", { name: "Cover for Desk bracket" });
+    expect(image.getAttribute("src")).toBe(`${detail}/cover`);
+    await root.updateComplete;
+    jest.advanceTimersByTime(6000);
+    expect(sent("GET", detail)).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });

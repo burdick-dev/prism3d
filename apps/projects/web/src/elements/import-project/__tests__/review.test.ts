@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import {
   archive,
@@ -13,7 +13,8 @@ import {
   storage,
   value,
 } from "../../../intake/__tests__/fixtures";
-import { cleanupProjectsFixture } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
+import { element } from "../import-project";
 import { open } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
@@ -146,4 +147,84 @@ test("an unavailable location permits review but does not authorize another dest
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("none_available");
   expect(save().disabled).toBe(true);
   expect(api.sent("POST", grouped)).toEqual([]);
+});
+
+test("an expired import offers the exact local return, but never local sign-in beneath Supervisor", async () => {
+  const path = "/library/import?source=listing#download";
+  const local = projectsFixture({ [`GET ${library}`]: { status: 401 } }, { path });
+  const shown = local.mount("projects-import-project", element);
+  const link = await screen.findByRole("link", { name: "Sign in" });
+  expect(new URL(link.getAttribute("href") ?? "", location.origin).searchParams.get("next")).toBe(path);
+  shown.remove();
+  const ingressPath = "/api/hassio_ingress/fixture";
+  const ingress = projectsFixture({ [`GET ${ingressPath}${library}`]: { status: 401 } }, { path, ingressPath });
+  ingress.mount("projects-import-project", element);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("sign_in");
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(screen.queryByLabelText("Choose files")).toBeNull();
+});
+
+test("import without configured storage offers setup but no device or Inbox chooser", async () => {
+  open({ [`GET ${library}`]: { body: { storage_configured: false, projects: [] } } });
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_storage_location");
+  expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
+    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
+  );
+  expect(screen.queryByLabelText("Choose files")).toBeNull();
+});
+
+test("removing the initial file reassigns the review to a remaining original, then clearing it returns to the chooser", async () => {
+  const api = open();
+  await start(file("Clip.step"), file("Clip.stl"));
+  const first = row("Clip.step").getByRole("button", { name: "Remove" });
+  fireEvent.click(first);
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Clip.step" }) === null).toBe(true));
+  expect(screen.queryByRole("combobox", { name: "Initial file" })).toBeNull();
+  fireEvent.click(row("Clip.stl").getByRole("button", { name: "Remove" }));
+  await screen.findByLabelText("Choose files");
+  expect(screen.queryByRole("form", { name: "Review import" })).toBeNull();
+  expect(api.sent("POST", grouped)).toEqual([]);
+});
+
+test("an empty drop refuses links locally while keeping the file chooser enabled", async () => {
+  open();
+  const zone = await screen.findByRole("group", { name: "Design files" });
+  fireEvent.dragEnter(zone);
+  await waitFor(() => expect(zone.getAttribute("data-over")).toBe("true"));
+  fireEvent.dragLeave(zone);
+  await waitFor(() => expect(zone.getAttribute("data-over")).toBe("false"));
+  fireEvent.drop(zone, { dataTransfer: { files: [], items: [] } });
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_files");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Choose files" }).disabled).toBe(false);
+});
+
+test("the device drop area and the keyboard-accessible button open the same native picker only once each", async () => {
+  open();
+  const field = await screen.findByLabelText<HTMLInputElement>("Choose files");
+  const picker = spyOn(field, "click");
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    expect(picker).toHaveBeenCalledTimes(1);
+    const zone = within(screen.getByRole("group", { name: "Design files" }));
+    fireEvent.click(zone.getByText("Drop files here"));
+    expect(picker).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("form", { name: "Review import" })).toBeNull();
+  } finally {
+    picker.mockRestore();
+  }
+});
+
+test("a definite grouped-import refusal allows refreshing the chosen destination without uploading again", async () => {
+  const api = open({ [`POST ${grouped}`]: { status: 422 } });
+  await start(file("clip.stl"));
+  await screen.findByRole("combobox", { name: "Save to" });
+  selectValue("Save to", archive.id);
+  const submit = save();
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(save());
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("rejected");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh locations" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Refresh locations" }) === null).toBe(true));
+  expect(api.sent("POST", grouped)).toHaveLength(1);
+  expect(screen.getByRole("form", { name: "Review import" })).toBeInstanceOf(HTMLFormElement);
 });

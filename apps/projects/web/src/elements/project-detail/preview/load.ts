@@ -3,9 +3,18 @@ import { PreviewProblem } from "./limits";
 
 export { previewResource } from "./read-preview";
 
-export function draw(canvas: HTMLCanvasElement, mesh: Float32Array, pose: Pose) {
+type PaintContext = Pick<
+  CanvasRenderingContext2D,
+  "putImageData" | "globalCompositeOperation" | "fillStyle" | "fillRect" | "clearRect"
+>;
+
+export function draw(
+  canvas: HTMLCanvasElement,
+  mesh: Float32Array,
+  pose: Pose,
+  context: PaintContext | null = canvas.getContext("2d"),
+) {
   const { width, height } = canvas;
-  const context = canvas.getContext("2d");
   if (!context) return "This browser cannot draw a 3D preview.";
   try {
     const pixels = renderFrame(mesh, pose, width, height);

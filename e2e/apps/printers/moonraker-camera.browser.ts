@@ -1,7 +1,7 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
-import { printerFixture, snapmakerU1 } from "./printer-fixture";
-import { required } from "./required";
-import { signIn } from "./sign-in";
+import { printerFixture, snapmakerU1 } from "../../printer-fixture";
+import { required } from "../../required";
+import { openWorkshop } from "./workshop-fixture";
 
 test("a capped camera stops claiming Live between sparse key frames and resumes on the same socket", async ({
   page,
@@ -33,7 +33,7 @@ test("a capped camera stops claiming Live between sparse key frames and resumes 
   await page.routeWebSocket("**/api/printers/sparse/camera/stream?fps=2", (socket) => {
     sockets.push(socket);
   });
-  await signIn(page);
+  await openWorkshop(page);
   await page.getByRole("button", { name: "Camera on Sparse camera" }).click();
   await expect.poll(() => sockets.length).toBe(1);
   const socket = required(sockets[0], "the camera stream");
@@ -106,6 +106,7 @@ for (const width of [390, 1356]) {
     const relays: WebSocketRoute[] = [];
     await page.route("**/api/printers/events", (route) => route.abort());
     await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
+    await page.route("**/api/printer-models", (route) => route.fulfill({ json: [snapmakerU1] }));
     await page.routeWebSocket("**/api/printers/camera-fixture/camera/stream", (socket) => {
       socket.onClose(() => {
         relayClosed = true;
@@ -119,7 +120,7 @@ for (const width of [390, 1356]) {
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="green"/></svg>',
       });
     });
-    await signIn(page);
+    await openWorkshop(page);
     await page.getByRole("button", { name: "Add printer" }).first().click();
     await expect(page.getByRole("radio", { name: "Automatic" })).toBeChecked();
     await expect(page.getByText("A specific camera")).toHaveCount(0);

@@ -112,6 +112,11 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   const projects = await readDocument("dist-projects", "/projects/");
   const workshop = await readDocument("dist");
   expect(projects.manifest).toEqual(workshop.manifest);
+  const { manifest } = readAppBuild("projects");
+  expect(manifest.routes.every((route) => "element" in route && route.element === "projects-page")).toBe(true);
+  expect(manifest.routes.map(({ path }) => path)).toEqual(
+    expect.arrayContaining(["/library/{id}", "/workspace/uploads/{id}", "/projects/library/{id}", "/projects/workspace"]),
+  );
 });
 
 test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {

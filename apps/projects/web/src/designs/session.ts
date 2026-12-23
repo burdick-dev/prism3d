@@ -96,7 +96,7 @@ export class DesignSession {
 
   async save(runtime: BrowserRuntime, queue: DesignQueue, change: DesignWrite, next?: Next, focus?: string) {
     const editor = this.editor;
-    if (!editor || editor.write.status === "saving" || editor.stale(queue)) return;
+    if (!editor || !canWrite(editor, queue)) return;
     const session = runtime.session;
     editor.write = { status: "saving" };
     this.effects.render();
@@ -138,6 +138,10 @@ export class DesignSession {
     const screen = this.navigation?.screen;
     if (screen && !this.editor) this.editor = new Editor(screen, queue);
   }
+}
+
+function canWrite(editor: Editor, queue: DesignQueue) {
+  return editor.write.status !== "saving" && !editor.stale(queue);
 }
 
 function needsCheck(status: number, change: DesignWrite) {

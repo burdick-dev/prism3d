@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { releaseFetch } from "../lit-slice/transport";
+import { releaseFetch } from "../release/transport";
 import { fakeApi } from "./fake-api";
 
 test.each([

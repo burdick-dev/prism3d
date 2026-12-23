@@ -262,7 +262,7 @@ jobs:
         working-directory: web
         run: |
           bun run vite build -c vite.printers-only.config.ts
-          bun test ./vite.release-artifacts.test.ts
+          bun test ./check-no-react.test.ts ./vite.release-artifacts.test.ts
       - name: Test the Lit elements and build the default Filament bare host
         run: |
           bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage

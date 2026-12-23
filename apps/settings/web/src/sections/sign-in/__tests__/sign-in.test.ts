@@ -14,10 +14,9 @@ function mount(context: SectionContext) {
   return place(element);
 }
 
-function workshop(passkeys: boolean, save: FetchApi = async () => status(500)): FetchApi {
+function workshop(passkeys: boolean, save: FetchApi = async () => status(500), required = false): FetchApi {
   return async (url, init) => {
-    if (url === "/api/sign-in-policy")
-      return init.method === "POST" ? save(url, init) : Response.json({ required: false });
+    if (url === "/api/sign-in-policy") return init.method === "POST" ? save(url, init) : Response.json({ required });
     if (url === "/api/identity-providers") return Response.json([{ id: "example", name: "Sandbox", protocol: "oidc" }]);
     if (url === "/api/sign-in") return Response.json({ passkeys });
     return status(404);
@@ -56,6 +55,45 @@ test("enables standalone policy for API clients only after the switch succeeds",
 test("does not offer to require sign-in when passkeys are unavailable", async () => {
   mount(settings(workshop(false)));
   expect((await screen.findByRole("switch", { ...requireSignIn, checked: false })).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("link", { name: /Give the workshop an https address/ }).getAttribute("href")).toBe(
+    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/https-address.md",
+  );
+});
+
+test("a deployment without passkeys can still turn off a saved sign-in requirement", async () => {
+  let posted: unknown;
+  mount(
+    settings(
+      workshop(
+        false,
+        async (_url, init) => {
+          if (typeof init.body === "string") posted = JSON.parse(init.body);
+          return status(204);
+        },
+        true,
+      ),
+    ),
+  );
+  fireEvent.click(await screen.findByRole("switch", { ...requireSignIn, checked: true }));
+  await screen.findByRole("switch", { ...requireSignIn, checked: false });
+  expect(posted).toEqual({ required: false });
+});
+
+test("deployment-configured OIDC and OAuth providers are shown without local editing controls", async () => {
+  mount(
+    settings(async (url, init) =>
+      url === "/api/identity-providers"
+        ? Response.json([
+            { id: "one", name: "Example Workshop", protocol: "oidc" },
+            { id: "two", name: "Example Forge", protocol: "oauth2" },
+          ])
+        : workshop(true)(url, init),
+    ),
+  );
+  await screen.findByRole("switch", requireSignIn);
+  expect(screen.getByText("Example Workshop")).toBeInstanceOf(HTMLElement);
+  expect(screen.getByText("Example Forge")).toBeInstanceOf(HTMLElement);
+  expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
 test("a conflict leaves the switch off and enabled for another try", async () => {
@@ -93,6 +131,35 @@ test("a refused policy change leaves the confirmed value in place", async () => 
   fireEvent.click(await screen.findByRole("switch", requireSignIn));
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("failed");
   expect(screen.getByRole("switch", { ...requireSignIn, checked: false }).hasAttribute("disabled")).toBe(false);
+});
+
+test("a dropped policy write leaves the confirmed value in place and the switch can retry", async () => {
+  let online = false;
+  mount(
+    settings(
+      workshop(true, async () => {
+        if (!online) throw new TypeError("Disconnected");
+        return status(204);
+      }),
+    ),
+  );
+  const toggle = await screen.findByRole("switch", { ...requireSignIn, checked: false });
+  fireEvent.click(toggle);
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("failed");
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  online = true;
+  fireEvent.click(toggle);
+  await screen.findByRole("switch", { ...requireSignIn, checked: true });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("an expired policy read cannot offer edits and returns to the complete Settings bookmark", async () => {
+  const next = "/settings?category=filament#clients";
+  const destination = await signInReturn(next, async () => {
+    mount(settings(async (url, init) => (url === "/api/sign-in-policy" ? status(401) : workshop(true)(url, init))));
+  });
+  expect(destination).toBe(`/login?next=${encodeURIComponent(next)}`);
+  expect(screen.queryByRole("switch", requireSignIn)).toBeNull();
 });
 
 test("a caller who loses permission to change sign-in returns to the current Settings URL", async () => {

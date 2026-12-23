@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
-import { accessTransport, type FailureStatus, trackAccess } from "../release-access";
+import { accessTransport, type FailureStatus, trackAccess } from "../../release-access";
 
 const member = { role: "member", profile: "ada", version: 0, printer_ids: null } as const;
 const prefix = "/api/hassio_ingress/opaque";
@@ -51,6 +51,31 @@ test("Settings requires a verified profile and preserves the full local bookmark
   expect(runtime.session).toBeNull();
   expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]);
 });
+
+test.each(["GET", "POST", "DELETE"])(
+  "a local Settings %s refusal rechecks the session, then returns to the exact bookmark if expired",
+  async (method) => {
+    const next = "/settings?category=filament#clients";
+    const endpoint = "/api/filament/spoolman/addresses";
+    window.history.replaceState(null, "", next);
+    const permissionsRoute = `GET ${permissions}`;
+    const api = fakeApi({ [permissionsRoute]: { body: member }, [`${method} ${endpoint}`]: { status: 401 } });
+    const { runtime, failed, deny } = guard(true);
+    await settle();
+    const transport = accessTransport(deny, () => runtime.session?.access);
+    expect((await transport(endpoint, { method })).status).toBe(401);
+    await settle();
+    expect(runtime.session?.access).toEqual(member);
+    expect(api.navigations()).toEqual([]);
+
+    api.route(permissionsRoute, { status: 401 });
+    expect((await transport(endpoint, { method })).status).toBe(401);
+    await settle();
+    expect(runtime.session).toBeNull();
+    expect(failed).toEqual([401]);
+    expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]);
+  },
+);
 
 test("ingress retries the permissions check without a local sign-in and drops old reads on denial", async () => {
   ingress("/filament/spools/K7Q2M?from=label");

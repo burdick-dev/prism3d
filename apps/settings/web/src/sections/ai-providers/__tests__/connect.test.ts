@@ -50,6 +50,7 @@ test("the list and native connections use the ingress-prefixed host API with onl
   edit(f.ui.getByLabelText("API key"), ` ${key} `);
   click(f.ui.getByRole("button", { name: "Connect" }));
   await f.ui.findByRole("heading", { name: "xAI" });
+  expect((await f.ui.findByRole("status")).dataset["state"]).toBe("checked");
   expect(f.calls.filter(({ method }) => method === "POST")).toEqual([
     { method: "POST", path: `${ingress}${list}`, body: { kind: "xai", key }, credentials: "same-origin" },
   ]);
@@ -88,11 +89,10 @@ test("a dropped network is distinct from a refused check", async () => {
 
 test("confirmation only sends the local host on the explicit second request", async () => {
   const f = fixture();
+  const check = delay();
   f.listed();
   f.route("POST", list, ({ body }) =>
-    body && typeof body === "object" && "confirmed_host" in body
-      ? Response.json(ollama, { status: 201 })
-      : refusal(409, "confirm_host"),
+    body && typeof body === "object" && "confirmed_host" in body ? check.promise : refusal(409, "confirm_host"),
   );
   f.mount();
   await choose(f, /^OpenAI-compatible/);
@@ -104,12 +104,15 @@ test("confirmation only sends the local host on the explicit second request", as
   expect(input(await f.ui.findByLabelText("Address")).value).toBe("http://ollama:11434/v1");
   click(f.ui.getByRole("button", { name: "Connect" }));
   click(await f.ui.findByRole("button", { name: "Confirm host & connect" }));
-  await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${ollama.address}` });
+  expect((await f.ui.findByRole("status")).dataset["state"]).toBe("checking_new");
+  expect(f.ui.queryByRole("button", { name: "Confirm host & connect" })).toBeNull();
   expect(f.sent("POST", list).at(-1)).toEqual({
     kind: "openai_compatible",
     address: ollama.address,
     confirmed_host: "ollama:11434",
   });
+  check.resolve(Response.json(ollama, { status: 201 }));
+  await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${ollama.address}` });
 });
 
 test("Members can confirm a credentialed local host but cannot confirm a keyless shared host", async () => {
@@ -127,6 +130,21 @@ test("Members can confirm a credentialed local host but cannot confirm a keyless
   click(f.ui.getByRole("button", { name: "Connect" }));
   await f.ui.findByRole("button", { name: "Confirm host & connect" });
   expect(f.sent("POST", list).at(-1)).toEqual({ kind: "openai_compatible", address: ollama.address, key });
+  const personal = { ...ollama, shared: false, has_key: true };
+  f.route("POST", list, () => {
+    f.listed([personal]);
+    return Response.json(personal, { status: 201 });
+  });
+  click(f.ui.getByRole("button", { name: "Confirm host & connect" }));
+  await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${ollama.address}` });
+  expect(f.sent("POST", list).at(-1)).toEqual({
+    kind: "openai_compatible",
+    address: ollama.address,
+    key,
+    confirmed_host: "ollama:11434",
+  });
+  click(f.ui.getByRole("button", { name: "Done" }));
+  expect((await f.ui.findByRole("button", { name: /^OpenAI-compatible/ })).dataset["saved"]).toBe("key");
 });
 
 test("a native kind cannot be chosen twice, and compatible connections can", async () => {

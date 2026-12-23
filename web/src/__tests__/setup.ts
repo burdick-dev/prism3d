@@ -22,15 +22,8 @@ GlobalRegistrator.register({
   },
 });
 
-const { cleanup } = await import("@testing-library/react");
 const { fakeApi, resetFakeApi } = await import("./fake-api");
-const { notifyManager } = await import("@tanstack/react-query");
-// TanStack Query batches its updates on a zero timeout. A test that runs the app's clock on fake
-// timers would hold that batch, and every update after it, until it moved the clock; batching on
-// a microtask leaves the app's timers the test's alone.
-notifyManager.setScheduler(queueMicrotask);
-const { workshopClient } = await import("../settings/legacy-printers/query");
-const { initializeLitSlice, placePublished, setLitSession } = await import("../lit-slice/document");
+const { initializeRelease, placePublished, setReleaseSession } = await import("../release/document");
 const { appHref } = await import("../app-path");
 
 const publications: Readonly<Record<string, () => Promise<unknown>>> = {
@@ -63,7 +56,7 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
 
 // Bun's DOM has no import map. Resolve the test document's publications to the real entry modules.
 setReleaseFixture();
-initializeLitSlice({
+initializeRelease({
   async runtime() {
     const runtime = await import("../../../shared/web/src/runtime");
     return {
@@ -89,15 +82,14 @@ await placePublished("filament", "filament-spool");
 // Even a plain printer card can look up a holder. Unconfigured reads must stay off the network.
 beforeEach(() => {
   fakeApi();
-  setLitSession({ epoch: 0, access: { role: "admin", profile: "ada", version: 0 } });
+  setReleaseSession({ epoch: 0, access: { role: "admin", profile: "ada", version: 0 } });
 });
 
 afterEach(() => {
-  cleanup();
+  document.body.replaceChildren();
   setReleaseFixture();
-  setLitSession(null);
+  setReleaseSession(null);
   resetFakeApi();
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
-  workshopClient.clear();
 });

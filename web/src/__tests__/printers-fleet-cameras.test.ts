@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, waitForElementToBeRemoved, within } from "@testing-library/dom";
 import { Masonry } from "../../../apps/printers/web/src/elements/fleet/masonry";
 import { printerFixture } from "../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
-import { placePublished, setLitSession } from "../lit-slice/document";
+import { placePublished, setReleaseSession } from "../release/document";
 import { fakeApi } from "./fake-api";
 
 const atlas = printerFixture({ camera: { kind: "mjpeg", shown: "http://printer.invalid/camera" }, light_on: false });
@@ -225,7 +225,7 @@ test("closing and reopening a card camera waits for the preceding automatic ligh
 });
 
 test("closing a camera does not send automatic light-off after the member loses control of that printer", async () => {
-  setLitSession({ epoch: 1, access: { role: "member", profile: "fixture", version: 0, printer_ids: [atlas.id] } });
+  setReleaseSession({ epoch: 1, access: { role: "member", profile: "fixture", version: 0, printer_ids: [atlas.id] } });
   const { api, page, stream } = await mount();
   const litAtlas = { ...atlas, light_on: true };
   api.route(`POST ${controls}`, ({ body }) => {
@@ -235,13 +235,17 @@ test("closing a camera does not send automatic light-off after the member loses 
   });
   fireEvent.click(await cameraOn(page, false));
   const image = await live(page);
-  const region = within(page.getByRole("region", { name: "Atlas camera" }));
+  const cameraRegion = page.getByRole("region", { name: "Atlas camera" });
+  const region = within(cameraRegion);
   await region.findByRole("button", { name: "Light", pressed: true });
+  const lightRemoved = waitForElementToBeRemoved(() => region.queryAllByRole("button", { name: "Light" }), {
+    container: cameraRegion,
+  });
   const printing = { ...litAtlas, job_state: "printing" };
   api.route(fleet, { body: [printing] });
   stream.send("printer", printing);
   await page.findByRole("button", { name: "Printing: 1" });
-  await waitFor(() => expect(region.queryByRole("button", { name: "Light" })).toBeNull());
+  await lightRemoved;
   fireEvent.click(await cameraOn(page, true));
   await cameraOn(page, false);
   expect(image.hasAttribute("src")).toBe(false);
@@ -255,7 +259,7 @@ test("a guest can open a mounted printer's camera after access changes without o
   const addRemoved = waitForElementToBeRemoved(() => page.queryAllByRole("button", { name: "Add printer" }), {
     container: node,
   });
-  setLitSession({ epoch: 2, access: { role: "guest" } });
+  setReleaseSession({ epoch: 2, access: { role: "guest" } });
   await addRemoved;
   fireEvent.click(await cameraOn(page, false));
   await live(page);

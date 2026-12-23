@@ -1,6 +1,14 @@
 export default {
   forbidden: [
     {
+      name: "no-react-framework",
+      severity: "error",
+      from: {},
+      to: {
+        path: "(^|/)(react|react-dom|@types/react(-dom)?|@vitejs/plugin-react(-swc)?|@testing-library/react|@tanstack/react-query)(/|$)",
+      },
+    },
+    {
       name: "no-cross-app-imports",
       severity: "error",
       from: { path: "^apps/([^/]+)/" },
@@ -33,7 +41,7 @@ export default {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "(^|/)(dist|node_modules)/|/vite\\.config\\.ts$" },
+    exclude: { path: "(^|/)dist/|/vite\\.config\\.ts$" },
     tsConfig: { fileName: "shared/web/tsconfig.json" },
     tsPreCompilationDeps: true,
   },

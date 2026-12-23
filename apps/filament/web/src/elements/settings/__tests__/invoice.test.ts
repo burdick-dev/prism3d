@@ -42,6 +42,7 @@ test("model settings read nothing while hidden; the colocated management link na
   expect(sent).toEqual([]);
   await change({ visible: true });
   await heading("No provider you can use");
+  expect(screen.queryByRole("button", { name: "Choose a model" })).toBeNull();
   const connect = screen.getByRole("link", { name: "Connect a provider" });
   expect(connect.getAttribute("href")).toBe("/settings#ai-providers");
   fireEvent.click(connect, { ctrlKey: true });
@@ -71,8 +72,13 @@ test("offers both providers, saves a preferred model and restores the draft choo
   expect(screen.queryByRole("button", { name: /^No preferred model/ })).toBeNull();
   expect(requests("PUT", choices)).toHaveLength(0);
   const shared = screen.getByRole("region", { name: /OpenAI-compatible/ });
+  expect(
+    within(screen.getByRole("region", { name: "Anthropic" })).getByRole("button", { name: /^Cloud vision/ }),
+  ).not.toBeNull();
   fireEvent.click(within(shared).getByRole("button", { name: /^Local vision/ }));
-  expect((await findButton(/^Preferred model/)).getAttribute("data-chosen")).toBe(localModel.id);
+  const chosen = within(await screen.findByRole("list", { name: "Invoice models" }));
+  expect(chosen.getByRole("button", { name: /^Preferred model/ }).getAttribute("data-chosen")).toBe(localModel.id);
+  expect(chosen.getByRole("button", { name: /^Backup model/ }).getAttribute("data-chosen")).toBe("none");
   expect(requests("PUT", choices).map(({ body }) => body)).toEqual([
     { preferred: { provider: local.id, model: localModel.id } },
   ]);
@@ -144,12 +150,56 @@ test("prohibits the other role's model, explains a missing model, and sends a pa
   );
   fireEvent.click(await findButton(/Preferred model.*no longer lists/));
   await heading("Models from your providers");
-  expect((await findButton(/^Local vision/)).disabled).toBe(true);
+  const localChoice = await findButton(/^Local vision/);
+  expect([localChoice.disabled, localChoice.dataset["taken"]]).toEqual([true, "backup"]);
   const clear = await findButton(/^No preferred model/);
   expect(clear.getAttribute("data-promotes")).toBe(localModel.name);
   fireEvent.click(clear);
   await findButton("Add a backup model");
   expect(requests("PUT", choices).map(({ body }) => body)).toEqual([{ preferred: null }]);
+});
+
+test("the backup chooser marks its current model and disables the preferred one", async () => {
+  mount(
+    { session: member, invoiceAi: true },
+    {
+      [`GET ${choices}`]: () =>
+        Response.json({ preferred: on(cloud, cloudModel.id), backup: on(local, localModel.id) }),
+      [`GET ${providers}`]: providerRoster,
+      [`GET ${modelPath(cloud.id)}`]: () => Response.json({ models: [cloudModel] }),
+      [`GET ${modelPath(local.id)}`]: () => Response.json({ models: [localModel] }),
+    },
+  );
+  fireEvent.click(await findButton(/^Backup model/));
+  const preferred = await findButton(/^Cloud vision/);
+  expect([preferred.disabled, preferred.dataset["taken"]]).toEqual([true, "preferred"]);
+  expect(await screen.findByRole("button", { name: /^Local vision/, current: true })).not.toBeNull();
+  expect((await findButton(/^No backup/)).getAttribute("data-promotes")).toBeNull();
+});
+
+test.each([
+  ["missing", localModel.id, "uses_backup"],
+  [cloudModel.id, "missing", "no_backup"],
+  ["missing", "", "ai_unavailable"],
+  ["missing", "missing", "ai_unavailable"],
+] as const)("invoice fallback with preferred %s and backup %s reports %s", async (preferred, backup, consequence) => {
+  mount(
+    { session: member, invoiceAi: true },
+    {
+      [`GET ${choices}`]: () =>
+        Response.json({ preferred: on(cloud, preferred), backup: backup ? on(local, backup) : null }),
+      [`GET ${providers}`]: providerRoster,
+      [`GET ${modelPath(cloud.id)}`]: () => Response.json({ models: [cloudModel] }),
+      [`GET ${modelPath(local.id)}`]: () => Response.json({ models: [localModel] }),
+    },
+  );
+  const models = within(await screen.findByRole("region", { name: "Invoice reading" }));
+  await waitFor(() => {
+    const advice = models.getByRole("status");
+    expect(advice.dataset["consequence"]).toBe(consequence);
+    expect(advice.textContent?.trim()).not.toBe("");
+  });
+  expect((await findButton(backup ? "Remove backup" : "Add a backup model")).disabled).toBe(false);
 });
 
 test("restores a retryable invoice read; an expired profile has the sign-in state without a scope", async () => {

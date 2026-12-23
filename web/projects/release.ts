@@ -1,15 +1,15 @@
 import type { Prism3dFrame } from "../../host/web/src/frame/frame";
 import "../../host/web/src/frame/frame";
 import { readReleaseManifest } from "../../host/web/src/release-manifest";
+import { loginPath } from "../../host/web/src/sign-in/flow";
 import { type Access, readAccess } from "../../shared/web/src/runtime/session";
 import type { SettingsRoute } from "../../shared/web/src/settings";
 import { appHref, appPath, displayProfile, isIngress } from "../src/app-path";
-import { initializeLitSlice, placePublished, setLitSession } from "../src/lit-slice/document";
-import { loginPath } from "../src/sign-in/flow";
+import { initializeRelease, placePublished, setReleaseSession } from "../src/release/document";
 
 // The owner app is built separately. This entry does only release access, frame and placement.
 export function mountProjectsRelease(root: HTMLElement, standalone: boolean) {
-  initializeLitSlice();
+  initializeRelease();
   const frame = document.createElement("prism3d-frame") as Prism3dFrame;
   frame.product = standalone ? "projects" : "prism3d";
   const main = document.createElement("main");
@@ -63,7 +63,7 @@ class ProjectsReleaseView {
 
   #fail(status: 401 | 403 | 503) {
     displayProfile(undefined);
-    setLitSession(null);
+    setReleaseSession(null);
     this.frame.style.display = "none";
     if (isIngress()) {
       this.frame.remove();
@@ -87,14 +87,14 @@ class ProjectsReleaseView {
   #apply(access: Access) {
     const identity = JSON.stringify(access);
     if (this.#identity !== undefined && this.#identity !== identity) {
-      setLitSession(null);
+      setReleaseSession(null);
       this.frame.remove();
       window.location.reload();
       return;
     }
     this.#identity = identity;
     displayProfile(access.role === "guest" ? undefined : access.profile);
-    setLitSession({ epoch: 0, access });
+    setReleaseSession({ epoch: 0, access });
     this.frame.accessRole = access.role;
     this.frame.style.removeProperty("display");
     this.verification.remove();

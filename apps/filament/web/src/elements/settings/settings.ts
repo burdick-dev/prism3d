@@ -1,7 +1,6 @@
 import { type BrowserRuntime, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
-import type { SectionContext } from "../../../../../../shared/web/src/settings";
-import { tailnetChanged } from "../../settings/spoolman";
+import { type SectionContext, tailnetChanged } from "../../../../../../shared/web/src/settings";
 import { ClientCard } from "./clients";
 import { syncDialogs } from "./confirm";
 import { InvoiceCard } from "./invoice";

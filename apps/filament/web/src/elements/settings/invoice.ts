@@ -160,7 +160,7 @@ export class InvoiceCard extends Card {
     return html`<div class="filament-settings-panel">
       ${alert(this.notice)}
       <ul class="filament-settings-list" aria-label="Invoice models"><li>${preferred.row}</li><li>${backup.row}</li></ul>
-      <p>${about(choices.backup !== null, preferred.gone, backup.gone)}</p>
+      ${about(choices.backup !== null, preferred.gone, backup.gone)}
       ${actions(
         choices.backup
           ? button("Remove backup", () => this.save({ backup: null }), { disabled: this.busy })
@@ -217,16 +217,34 @@ function chosenModel(choice: Choices[Role], listing: ReadValue<Model[]> | undefi
 const reads =
   "Bambu Lab and Prusa invoices are still read without AI. The backup is used automatically whenever the preferred model fails, and the import says which model read it.";
 
+function unavailable(consequence: "ai_unavailable" | "uses_backup" | "no_backup", advice: string) {
+  return html`<p role="status" data-consequence=${consequence}>${advice}</p>`;
+}
+
 function about(hasBackup: boolean, preferredGone: boolean, backupGone: boolean) {
   if (preferredGone && backupGone)
-    return "Neither model can be used right now, so invoices that need AI can’t be read. Choose another preferred model, or another backup.";
+    return unavailable(
+      "ai_unavailable",
+      "Neither model can be used right now, so invoices that need AI can’t be read. Choose another preferred model, or another backup.",
+    );
   if (preferredGone && hasBackup)
-    return "Your preferred model can’t be used right now, so imports use the backup and say why. Choose another preferred model, or clear it to make the backup your preferred model.";
+    return unavailable(
+      "uses_backup",
+      "Your preferred model can’t be used right now, so imports use the backup and say why. Choose another preferred model, or clear it to make the backup your preferred model.",
+    );
   if (preferredGone)
-    return "Your preferred model can’t be used right now, so invoices that need AI can’t be read. Choose another preferred model.";
+    return unavailable(
+      "ai_unavailable",
+      "Your preferred model can’t be used right now, so invoices that need AI can’t be read. Choose another preferred model.",
+    );
   if (backupGone)
-    return "Your backup model can’t be used right now, so there is nothing to fall back on if the preferred model fails. Choose another backup, or remove it.";
+    return unavailable(
+      "no_backup",
+      "Your backup model can’t be used right now, so there is nothing to fall back on if the preferred model fails. Choose another backup, or remove it.",
+    );
   if (hasBackup)
-    return `The preferred model reads photos and unrecognized documents. The backup is there for when the preferred model can't be used. ${reads} If you clear the preferred model, the backup becomes the preferred one.`;
-  return `Used for photos and unrecognized documents. You can add a backup model for when the preferred one can't be used. ${reads}`;
+    return html`<p>The preferred model reads photos and unrecognized documents. The backup is there for when the preferred model
+      can't be used. ${reads} If you clear the preferred model, the backup becomes the preferred one.</p>`;
+  return html`<p>Used for photos and unrecognized documents. You can add a backup model for when the preferred one can't be
+    used. ${reads}</p>`;
 }

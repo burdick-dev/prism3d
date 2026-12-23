@@ -269,6 +269,52 @@ test("replacement does not expose non-HTTPS provider help or terms as links", as
   expect(edit.queryByRole("link", { name: "Terms" })).toBeNull();
 });
 
+test("an optional provider gets its own links and never inherits the previously cancelled key", async () => {
+  const view = place();
+  const serper = {
+    ...tavily,
+    id: "serper",
+    name: "Serper",
+    key_url: "https://serper.example/key",
+    terms_url: "https://serper.example/terms",
+  };
+  view.route("GET", settingsPath, Response.json({ ...discover, providers: [...discover.providers, serper] }));
+  click("Add", within(await screen.findByRole("group", { name: "Tavily" })));
+  const tavilyDialog = within(await screen.findByRole("dialog", { name: "Add Tavily" }));
+  typeValue("API key", "abandoned-tavily-example", tavilyDialog);
+  click("Cancel", tavilyDialog);
+  await view.tagged.updateComplete;
+
+  click("Add", row("Serper"));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add Serper" }));
+  expect(dialog.getByLabelText("API key")).toHaveProperty("value", "");
+  expectExternalLink(dialog.getByRole("link", { name: "Get an API key" }), "https://serper.example/key");
+  expectExternalLink(dialog.getByRole("link", { name: "Terms" }), "https://serper.example/terms");
+  expect(view.requests.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test.each([
+  [200, "save_failed"],
+  [429, "rate_limited"],
+  [502, "save_failed"],
+] as const)("replacement refused with %i leaves the key draft available for correction", async (status, code) => {
+  const view = place();
+  const edit = await editBrave();
+  click("Replace key", edit);
+  await edit.findByLabelText("API key");
+  typeValue("API key", "fixture-draft-key", edit);
+  view.route("PUT", settingsPath, Response.json({ error: "Refused fixture-draft-key" }, { status }));
+  await view.tagged.updateComplete;
+  click("Test and save", edit);
+  const alert = await edit.findByRole("alert");
+  expect(alert.dataset["error"]).toBe(code);
+  expect(alert.textContent).not.toContain("fixture-draft-key"); // allow-text-assert: the key is absent from the alert
+  expect(edit.getByLabelText("API key")).toHaveProperty("value", "fixture-draft-key");
+  click("Cancel", edit);
+  const manage = await manageBrave();
+  expect(manage.getByRole("time").getAttribute("datetime")).toBe("2023-11-14T22:13:20.000Z");
+});
+
 test("a successful test confirms the refreshed connection without asking for or sending a key", async () => {
   const view = place();
   view.route("GET", settingsPath, braveSettings({ ...brave, connection_error: "Provider unavailable" }));
@@ -299,6 +345,16 @@ test.each([
     reply: () => empty(429),
   },
   {
+    failure: "malformed successful response",
+    code: "test_failed",
+    reply: () => Response.json({ error: "private upstream detail" }),
+  },
+  {
+    failure: "server error",
+    code: "test_failed",
+    reply: () => Response.json({ error: "private upstream detail" }, { status: 500 }),
+  },
+  {
     failure: "transport error",
     code: "test_failed",
     reply: () => Promise.reject(new TypeError("Connection lost")),
@@ -308,11 +364,20 @@ test.each([
   const manage = await manageBrave();
   view.route("POST", testPath, reply);
   click("Test connection", manage);
-  expect((await manage.findByRole("alert")).getAttribute("data-error")).toBe(code);
+  const alert = await manage.findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe(code);
+  expect(alert.textContent).not.toContain("private upstream detail"); // allow-text-assert: the upstream body stays private
+  expect(manage.getByRole("time").getAttribute("datetime")).toBe("2023-11-14T22:13:20.000Z");
   expect(manage.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", false);
   expect(manage.getAllByRole("status").map((status) => status.getAttribute("data-state"))).not.toContainEqual(
     "verified",
   );
+  view.route("POST", testPath, empty(204));
+  click("Test connection", manage);
+  await waitFor(() =>
+    expect(manage.getAllByRole("status").map((status) => status.dataset["state"])).toContainEqual("verified"),
+  );
+  expect(manage.queryByRole("alert")).toBeNull();
 });
 
 test("a check conflict with an unread connection focuses the provider row instead of disabled Manage", async () => {

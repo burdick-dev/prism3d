@@ -52,6 +52,62 @@ test("the one Sensors card links a printer reading without treating a meter as a
   expect(api.unmatched).toEqual([]);
 });
 
+test("Add cannot replace a printer's existing sensor; Edit changes the same revision", async () => {
+  const api = connected();
+  api.json(powerPath, { bindings: [power] });
+  api.json(devicesPath, {
+    ...source,
+    devices: [
+      {
+        ...plug,
+        entities: [...plug.entities, { id: "sensor.energy", name: "Energy", kind: "energy", state: "2", unit: "kWh" }],
+      },
+      {
+        ...plug,
+        id: "second-plug",
+        name: "Another plug",
+        entities: [{ id: "sensor.second_watts", name: "Watts", kind: "power", state: "13", unit: "W" }],
+      },
+    ],
+  });
+  const add = await addSensor(api);
+  fireEvent.click(await add.findByRole("button", { name: /^Another plug/ }));
+  const link = await add.findByRole("combobox", { name: "Link to printer" });
+  expect(within(link).getByRole("option", { name: /Prism printer/ })).toHaveProperty("disabled", true);
+  expect(button(add.getByRole("button", { name: "Add sensor" })).disabled).toBe(true);
+  fireEvent.click(add.getByRole("button", { name: "Cancel" }));
+
+  const opener = await api.page.findByRole("button", { name: "Edit Smart plug for Prism printer" });
+  fireEvent.click(opener);
+  const edit = within(await api.page.findByRole("dialog", { name: "Edit sensor" }));
+  expect(edit.queryByRole("combobox", { name: "Link to printer" })).toBeNull();
+  const watts = await edit.findByRole("combobox", { name: "Live power · optional" });
+  expect(field(watts).value).toBe("sensor.watts");
+  fireEvent.change(watts, { target: { value: "" } });
+  const save = button(edit.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(save.disabled).toBe(true));
+  fireEvent.change(edit.getByRole("combobox", { name: "Cumulative energy · optional" }), {
+    target: { value: "sensor.energy" },
+  });
+  api.reply("PUT", `${powerPath}/${power.printer_id}`, () => {
+    const updated = { ...power, revision: "updated", entities: { energy: "sensor.energy" } };
+    api.json(powerPath, { bindings: [updated] });
+    return Response.json(updated);
+  });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(api.page.queryByRole("dialog")).toBeNull());
+  expect(api.requests.filter(({ method }) => method !== "GET")).toEqual([
+    {
+      method: "PUT",
+      path: `${powerPath}/${power.printer_id}`,
+      query: "?revision=power-rev",
+      body: { device_id: plug.id, source: source.source, entities: { energy: "sensor.energy" } },
+    },
+  ]);
+  expect(api.doc.activeElement === opener).toBe(true);
+});
+
 test("Filament-only sensor editing uses the owning namespace, source generation, and conditional revision", async () => {
   const api = connected({ installed: [{ id: "filament", settingsSections: [] }], standaloneFilament: true });
   api.json(climatePath, { bindings: [climate] });

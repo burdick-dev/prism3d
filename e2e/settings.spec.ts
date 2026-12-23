@@ -83,6 +83,55 @@ test("General links a dryer across devices and rejects an old Home Assistant sou
   await withDryer(page, "bundled", (binding) => replaceSource(page, binding));
 });
 
+test("when Network's stale tailnet read moves an address, the open Filament allowlist catches up", async ({ page }) => {
+  await signIn(page);
+  const finishCheck = Promise.withResolvers<void>();
+  let updated = false;
+  const previous = "100.64.12.1";
+  const current = "100.64.12.2";
+  await page.route("**/api/filament/tailscale", async (route) => {
+    await finishCheck.promise;
+    updated = true;
+    await route.fulfill({
+      json: {
+        connection: {
+          kind: "access_token",
+          saved_at: "2026-01-01T00:00:00Z",
+          tailnet: "fixture",
+          read_at: "2026-01-02T00:00:00Z",
+          read_failure: null,
+          devices: 1,
+        },
+      },
+    });
+  });
+  await page.route("**/api/filament/spoolman/addresses", (route) =>
+    route.fulfill({
+      json: {
+        addresses: [
+          {
+            id: "fixture",
+            name: "Bench printer",
+            network: updated ? current : previous,
+            created_at: "2026-01-01T00:00:00Z",
+            last_request_at: null,
+            tailnet_device: "bench",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/settings?category=filament");
+  const allowlist = page.getByRole("region", { name: "Spoolman-compatible API" });
+  try {
+    await expect(allowlist.getByText(previous, { exact: true })).toBeVisible();
+  } finally {
+    finishCheck.resolve();
+  }
+  await expect(allowlist.getByText(current, { exact: true })).toBeVisible();
+  await expect(allowlist.getByText(previous, { exact: true })).toHaveCount(0);
+});
+
 for (const [category, names] of [
   ["Printers", ["Fleet display", "Cameras view", "Streaming overlays", "Print history"]],
   ["Filament", ["Filament API clients", "Spoolman-compatible API", "Model for reading invoices"]],

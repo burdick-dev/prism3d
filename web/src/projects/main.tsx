@@ -1,11 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { mountSignIn } from "../../../host/web/src/sign-in/mount";
 import { WorkshopAccess } from "../access";
 import { appHref, appPath } from "../app-path";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { initializeLitSlice } from "../lit-slice/document";
-import { SignIn } from "../sign-in/sign-in";
 import { ProjectsApp } from "./app";
 import "@fontsource-variable/figtree";
 import "../tokens.css";
@@ -19,16 +19,12 @@ const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
 initializeLitSlice();
 const standalone = import.meta.env.MODE === "standalone";
-createRoot(root).render(
-  <StrictMode>
-    {standalone && appPath() === "/login" ? (
-      <SignIn />
-    ) : standalone ? (
-      <ProjectsApp standalone />
-    ) : (
+if (standalone && appPath() === "/login") mountSignIn(root);
+else
+  createRoot(root).render(
+    <StrictMode>
       <WorkshopAccess requireProfile>
-        <ProjectsApp />
+        <ProjectsApp standalone={standalone} />
       </WorkshopAccess>
-    )}
-  </StrictMode>,
-);
+    </StrictMode>,
+  );

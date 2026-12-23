@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { type ReleaseManifest, releaseManifestId } from "../release-manifest";
 import "../frame/frame";
 
@@ -126,4 +126,59 @@ test("an absent document manifest never falls back to a list of protected destin
   await frame.updateComplete;
   expect(destinations(frame)).toEqual([]);
   expect(frame.querySelector("a[aria-label=Settings]")).toBeNull();
+});
+
+test("the current rail can still be collapsed when storage denies reads and writes", async () => {
+  const refuse = () => {
+    throw new DOMException("Storage denied", "SecurityError");
+  };
+  const read = spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
+  const write = spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+  try {
+    const frame = document.createElement("prism3d-frame");
+    document.body.append(frame);
+    await frame.updateComplete;
+    button(frame, "Collapse sidebar").click();
+    await frame.updateComplete;
+    expect(button(frame, "Expand sidebar")).toBeTruthy();
+    frame.remove();
+
+    const reloaded = document.createElement("prism3d-frame");
+    document.body.append(reloaded);
+    await reloaded.updateComplete;
+    expect(button(reloaded, "Collapse sidebar")).toBeTruthy();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+test("a rail tooltip follows its scrolling link, does not open on touch, and dismisses on pointer down", async () => {
+  install(filamentSettings);
+  const frame = document.createElement("prism3d-frame");
+  frame.current = "Filament";
+  frame.accessRole = "member";
+  document.body.append(frame);
+  await frame.updateComplete;
+  button(frame, "Collapse sidebar").click();
+  await frame.updateComplete;
+
+  const scroller = frame.querySelector<HTMLElement>(".sidebar-middle");
+  const link = frame.querySelector("nav a[aria-label=Filament]");
+  if (!scroller || !link) throw new Error("The rail did not render");
+  const tooltip = () => frame.querySelector("[role=tooltip]");
+
+  link.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
+  link.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(tooltip()?.textContent).toBe("Filament");
+  scroller.scrollTop = 50;
+  scroller.dispatchEvent(new Event("scroll"));
+  expect(scroller.style.getPropertyValue("--sidebar-scroll-offset")).toBe("50px");
+
+  link.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
 });

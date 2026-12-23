@@ -6,10 +6,7 @@ use std::{path::Path, process::Stdio, time::Duration};
 
 use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
-use tokio::{
-    io::{AsyncBufReadExt, BufReader, Lines},
-    process::{Child, ChildStdout, Command},
-};
+use tokio::process::{Child, Command};
 
 fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
@@ -56,18 +53,25 @@ async fn ready(client: &Client, health: &str) -> bool {
         .is_ok_and(|r| r.status() == StatusCode::OK)
 }
 
-async fn wait_for_unavailable(logs: &mut Lines<BufReader<ChildStdout>>) {
-    let observed = tokio::time::timeout(Duration::from_secs(10), async {
-        while let Some(line) = logs.next_line().await.unwrap() {
-            if line.contains("Filament inventory revision is unavailable") {
-                return true;
-            }
+async fn rollback_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "select xact_rollback from pg_stat_database where datname = current_database()",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn wait_for_unavailable(pool: &PgPool, before: i64) {
+    // No other fixture uses this database. The failed read is an implicit
+    // transaction rollback, so this barrier need not know the log wording.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while rollback_count(pool).await <= before {
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        false
     })
     .await
     .expect("wait for the process to observe the failed reverse read");
-    assert!(observed, "the release stopped before observing the outage");
 }
 
 async fn next_reset(stream: &mut Response) {
@@ -135,10 +139,8 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .build()
         .unwrap();
     let mut child = workshop_command(&workshop.url, &filament.url, &socket)
-        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut logs = BufReader::new(child.stdout.take().unwrap()).lines();
     let health = "http://localhost/api/filament/health";
     wait_ready(&client, &mut child, health).await;
 
@@ -156,11 +158,12 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     create_place(&filament.pool, "Other shelf").await;
     next_reset(&mut events).await;
     // Observe an unavailable owner, then restore the *same* revision.
+    let before = rollback_count(&filament.pool).await;
     sqlx::query("alter table filament_inventory_history rename to unavailable_history")
         .execute(&filament.pool)
         .await
         .unwrap();
-    wait_for_unavailable(&mut logs).await;
+    wait_for_unavailable(&filament.pool, before).await;
     sqlx::query("alter table unavailable_history rename to filament_inventory_history")
         .execute(&filament.pool)
         .await

@@ -63,10 +63,10 @@ cutover.
 
 | Obligation | Disposable evidence |
 | --- | --- |
-| Fresh and restarted owners cannot query peer tables; links accept missing UUIDs | `prism3d --test workshop_records`, `filament-service --test application migrations::`, Compose and Helm recovery |
+| Fresh and restarted owners cannot query peer tables; links accept missing UUIDs; legacy shared history is unchanged on refusal | `prism3d --test workshop_records --test workshop_schema --test filament_release`, `filament-service --test application migrations::`, Compose recovery and Helm rendering |
 | Ingress commits usage and deliveries catch up without reissuing equipment commands | `prism3d --test bambu usage_catches_up_on_a_separate_filament_database_after_consumer_restart` |
 | Accounting applies replacement, correction, refund, stale and duplicate revisions, missing or ambiguous evidence | `filament-service --test owner_boundary` and printer domain tests |
-| Positions/moves, interrupted or revised AMS drying, and reverse invalidation recover independently of notification delivery | `printer-service --lib` and `filament-service --test owner_boundary` |
+| Positions/moves, interrupted or revised AMS drying, and reverse invalidation recover independently of notification delivery | `printer-service --lib`, `filament-service --test owner_boundary` and the packaged binary in `prism3d --test filament_release` |
 | Concurrent placement and revoked or wrong grants refuse changes using the exact reviewed facts | `printer-service --lib`, Filament placement fixtures, browser placement tests |
 | Host sensor binding, outage/recovery and measurements work with no shared data pool | `filament-service --test locations home_assistant::split` |
 | Existing sign-in, public Filament/Spoolman contracts, client-address trust, standalone and Supervisor | Application/public/Spoolman Rust suites, hand-written OpenAPI checks, and local workshop/standalone/ingress browser suites |

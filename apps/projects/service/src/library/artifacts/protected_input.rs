@@ -17,7 +17,7 @@ use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{Library, lifecycle, records};
-use crate::library::settings;
+use crate::library::{ApiError, settings};
 
 /// Projects' adapter for resolving and holding an inspected loose G-code upload.
 /// It neither exposes bytes nor implements the execution or recovery ports.
@@ -153,18 +153,18 @@ impl LooseInput {
             size: ByteCount(size),
             format: InputFormat::Gcode,
         };
-        let lease = self
-            .library
-            .begin_transfer()
-            .map_err(|_| InputError::Unavailable)?;
+        let lease = self.library.begin_transfer().map_err(unavailable)?;
         let backend = settings::backend(tx, &self.library, record.location_id)
             .await
-            .map_err(|_| InputError::Unavailable)?;
+            .map_err(unavailable)?;
         record
             .original
             .verify(&backend, &lease)
             .await
-            .map_err(|_| InputError::OriginalUnverified)?;
+            .map_err(|error| {
+                tracing::debug!(?error, "Projects could not verify a selected original");
+                InputError::OriginalUnverified
+            })?;
         Ok(original)
     }
 }
@@ -178,12 +178,17 @@ fn loose_artifact(selection: InputSelection) -> Result<ArtifactId, InputError> {
     }
 }
 
-fn usable_error(error: crate::library::ApiError) -> InputError {
+fn usable_error(error: ApiError) -> InputError {
     use axum::http::StatusCode;
     match error.0 {
         StatusCode::NOT_FOUND | StatusCode::CONFLICT => InputError::InputMissing,
-        _ => InputError::Unavailable,
+        _ => unavailable(error),
     }
+}
+
+fn unavailable(error: ApiError) -> InputError {
+    tracing::debug!(?error, "Projects could not resolve a selected original");
+    InputError::Unavailable
 }
 
 fn database_failure(error: sqlx::Error) -> InputError {

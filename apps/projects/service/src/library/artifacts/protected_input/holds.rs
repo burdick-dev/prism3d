@@ -114,8 +114,10 @@ impl Acquisition {
                 input_store: input.history.store.into(),
                 input_generation: input.history.generation.into(),
                 input_digest: input.original.digest.0.to_vec(),
-                input_size: i64::try_from(input.original.size.0.get())
-                    .map_err(|_| InputError::Conflict)?,
+                input_size: i64::try_from(input.original.size.0.get()).map_err(|error| {
+                    tracing::debug!(%error, "Protected input length does not fit in the store");
+                    InputError::Conflict
+                })?,
             })
         };
         let request_id = preparation.request.into();

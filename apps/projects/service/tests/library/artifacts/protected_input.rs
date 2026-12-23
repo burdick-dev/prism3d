@@ -277,9 +277,11 @@ async fn new_holds_require_eligible_verified_storage_at_preparation_time() {
     let package = package(&[("Metadata/plate_7.gcode", TOOLPATH)]);
     let package = f.upload(f.profile, FILE_NAME, &package).await;
     assert_eq!(f.resolve(package).await, Err(InputError::UnsupportedInput));
-    let mut forged = p;
-    forged.input.original.size = ByteCount(NonZeroU64::MIN);
-    assert_eq!(f.prepare(forged).await, Err(InputError::Conflict));
+    for size in [NonZeroU64::MIN, NonZeroU64::MAX] {
+        let mut forged = p;
+        forged.input.original.size = ByteCount(size);
+        assert_eq!(f.prepare(forged).await, Err(InputError::Conflict));
+    }
     let id = Uuid::from(p.input.original.id);
     lifecycle::discard(&f.api, f.profile.into(), id, true, 200).await;
     assert_eq!(f.prepare(p).await, Err(InputError::InputMissing));

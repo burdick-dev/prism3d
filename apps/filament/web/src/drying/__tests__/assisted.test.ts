@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor } from "@testing-library/dom";
 import {
   ASSISTED,
   AUTOMATIC,
@@ -38,7 +38,7 @@ async function add(screen: Screen, code: string) {
   await click(screen, "Add a spool");
   const picker = await dialog(screen, "Add a spool to this session");
   enter(picker, "Find a spool", code);
-  await click(picker, new RegExp(code));
+  fireEvent.click(await picker.findByRole("button", { name: (name) => name.includes(code) }));
 }
 
 test("a plan without a meter uses agreeing guidance and never moves the selected spools", async () => {

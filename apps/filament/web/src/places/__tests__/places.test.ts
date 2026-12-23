@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { PlaceCard, Places } from "../../data/places";
+import { shelf } from "../../my-spools/__tests__/fixtures";
 import { AMS, at, CABINET, chip, DETACHED, DRYER, place, places, RACK_C, RIGHT, SHELF_A } from "./answers";
 import { mountPlaces, path, type Routes, region, streamPath, usePlaceFixture } from "./fixture";
 
@@ -320,12 +321,16 @@ test("a refused place order stays editable until the same draft saves", async ()
 });
 
 test("the Places dryer opens a manual run without recording when it is canceled", async () => {
-  const api = await open();
+  const api = await open(places, { "GET /api/filament/spools": { body: shelf } });
   fireEvent.click(screen.getByRole("button", { name: "Record drying in Sunlu dryer" }));
-  const doing = within(await screen.findByRole("dialog", { name: "Record drying" }));
-  await waitFor(() => expect(doing.getByRole("combobox", { name: "Where" })).toHaveProperty("value", DRYER));
+  const recording = await screen.findByRole("dialog", { name: "Record drying" });
+  const doing = within(recording);
+  await waitFor(() => expect(doing.getByRole("button", { name: "Save drying" })).toHaveProperty("disabled", false), {
+    container: recording,
+  });
+  expect(doing.getByRole("combobox", { name: "Where" })).toHaveProperty("value", DRYER);
   fireEvent.click(doing.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(recording.isConnected).toBe(false), { container: recording });
   expect(api.sent("POST", "/api/filament/drying")).toEqual([]);
 });
 

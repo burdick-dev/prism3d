@@ -139,8 +139,9 @@ class Rule(Enum):
     DATABASE_SECRET = "the database chart must not create a Secret"
 
 
-def _waits_for(service: object, expected: dict[str, str]) -> bool:
-    depends = at(service, "depends_on")
+def _waits_for(service: object, expected: dict[str, str], *, except_for: str = "") -> bool:
+    depends = mapping(at(service, "depends_on"))
+    depends.pop(except_for, None)
     return keys(depends) == sorted(expected) and all(
         at(depends, name, "condition") == condition and at(depends, name, "required") is not False
         for name, condition in expected.items()
@@ -294,27 +295,21 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
     projects = at(services, "projects")
     if projects is None:
         return  # The service-set check already reports an omitted Projects service.
-    networks = ["default", "project_storage", PROJECTS_NETWORK] if sandbox else ["default", "project_storage"]
-    peers = [name for name, service in services.items() if PROJECTS_NETWORK in keys(at(service, "networks"))]
+    networks = {"default", "project_storage"}
+    expected_peers = set()
+    gates = {"workshop-schema": "service_completed_successfully"}
+    if sandbox:
+        networks.add(PROJECTS_NETWORK)
+        expected_peers.update(("projects", PROJECTS_POSTGRES))
+        gates[PROJECTS_POSTGRES] = "service_healthy"
+    peers = {name for name, service in services.items() if PROJECTS_NETWORK in keys(at(service, "networks"))}
     found.expect(
         Rule.APP_DATABASE_NETWORK,
-        keys(at(projects, "networks")) == sorted(networks)
-        and sorted(peers) == (["projects", PROJECTS_POSTGRES] if sandbox else []),
+        set(keys(at(projects, "networks"))) == networks and peers == expected_peers,
         "projects",
     )
     found.expect(Rule.APP_DATABASE_URL, at(projects, "environment", "DATABASE_URL") == url, "projects")
-    depends = at(projects, "depends_on")
-    expected = {"workshop-schema": "service_completed_successfully"}
-    if sandbox:
-        expected[PROJECTS_POSTGRES] = "service_healthy"
-    found.expect(
-        Rule.PROJECTS_STARTUP,
-        all(
-            at(depends, name, "condition") == condition and at(depends, name, "required") is not False
-            for name, condition in expected.items()
-        )
-        and set(keys(depends)) <= {*expected, "project-storage-init"},
-    )
+    found.expect(Rule.PROJECTS_STARTUP, _waits_for(projects, gates, except_for="project-storage-init"))
 
 
 def _sandbox_workshop(config: object, services: set[str]) -> Findings:

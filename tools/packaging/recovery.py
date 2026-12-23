@@ -197,21 +197,15 @@ def _check_resources(found: Findings, config: object, project: str) -> None:
 
 def _check_apps(found: Findings, services: dict[str, object], package: Package) -> None:
     """Each app is built from this checkout and uses the package's own database."""
-    apps = (package.app, "workshop-schema") if package.host else (package.app,)
-    for app in apps:
-        env = at(services, app, "environment")
-        url = package.host.url if package.host else package.inventory.url
-        source = at(services, app, "image") is None and at(env, "DATABASE_URL") == url
-        if package.host:
-            source = source and at(env, FILAMENT_URL) == package.inventory.url
-        found.expect(Rule.APP_SOURCE, source, app)
     if package.host:
-        projects = at(services, "projects")
-        found.expect(
-            Rule.APP_SOURCE,
-            at(projects, "image") is None and at(projects, "environment", "DATABASE_URL") == PROJECTS.url,
-            "projects",
-        )
+        workshop = {"DATABASE_URL": package.host.url, FILAMENT_URL: package.inventory.url}
+        apps = {package.app: workshop, "workshop-schema": workshop, "projects": {"DATABASE_URL": PROJECTS.url}}
+    else:
+        apps = {package.app: {"DATABASE_URL": package.inventory.url}}
+    for app, urls in apps.items():
+        service = at(services, app)
+        configured = {key: at(service, "environment", key) for key in urls}
+        found.expect(Rule.APP_SOURCE, at(service, "image") is None and configured == urls, app)
 
 
 def _check_postgres(found: Findings, services: dict[str, object], database: Database) -> None:

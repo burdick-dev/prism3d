@@ -29,8 +29,10 @@ async fn a_peer_database_is_refused_before_projects_writes_or_binds() {
         .await
         .unwrap();
     assert_eq!(grams, 417);
-    start(&projects.url, "127.0.0.1:0".parse().unwrap())
-        .await
-        .expect("a separate owner store can serve next to both peers");
+    drop(
+        start(&projects.url, "127.0.0.1:0".parse().unwrap())
+            .await
+            .expect("a separate owner store can serve next to both peers"),
+    );
     assert!(super::has_migration_history(&projects.pool).await);
 }

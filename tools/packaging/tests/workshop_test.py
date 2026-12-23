@@ -66,6 +66,22 @@ def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external:
     }
 
 
+def project_service(*, external: bool) -> dict[str, object]:
+    dependencies = {"workshop-schema": {"condition": "service_completed_successfully"}}
+    networks = {"default": None, "project_storage": None}
+    if not external:
+        networks["projects_database"] = None
+        dependencies["projects-postgres"] = {"condition": "service_healthy"}
+    return {
+        "environment": {
+            "PRISM3D_PUBLIC_URL": URL,
+            "DATABASE_URL": PROJECTS_DATABASE if external else LOCAL_PROJECTS_DATABASE,
+        },
+        "networks": networks,
+        "depends_on": dependencies,
+    }
+
+
 def default(*, external: bool = False, projects: bool = True, workflow: bool = True) -> dict[str, object]:
     healthy = "http://127.0.0.1:8080/health"
     db_env = {
@@ -108,23 +124,12 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
         "workshop-schema": schema_job(db_env, networks, external=external),
     }
     if projects:
-        dependencies = {"workshop-schema": {"condition": "service_completed_successfully"}}
-        project_networks = {"default": None, "project_storage": None}
         if not external:
             networks["projects_database"] = {"internal": True}
             volumes["projects_data"] = {}
             services["projects-postgres"] = postgres("projects_database", "projects_data", "projects")
-            project_networks["projects_database"] = None
-            dependencies["projects-postgres"] = {"condition": "service_healthy"}
         services.update(
-            projects={
-                "environment": {
-                    "PRISM3D_PUBLIC_URL": URL,
-                    "DATABASE_URL": PROJECTS_DATABASE if external else LOCAL_PROJECTS_DATABASE,
-                },
-                "networks": project_networks,
-                "depends_on": dependencies,
-            },
+            projects=project_service(external=external),
             rustfs={},
             searxng={},
         )

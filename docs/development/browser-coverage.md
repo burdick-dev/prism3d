@@ -50,7 +50,7 @@ The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owne
 | Stock lifecycle and moves | Weight writes, Used up list, removal, restore and the weight after a fresh read; shelf → dryer → Holding → saved home and stock at the destination. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
 | NFC and manual drying | A real duplicate-tag conflict leaves the second spool untagged; the tag can be removed. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
 | Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
-| Invoice review and receiving | The real email parser receives the original bytes and opens a four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order and shows the received spool in Holding. |
+| Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order and shows the received spool in Holding. Exact upload bytes are also checked in the isolated invoice suite. |
 
 ## Crossings that need a release
 

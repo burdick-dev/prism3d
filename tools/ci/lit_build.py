@@ -141,18 +141,19 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
         ),
         Gate(
             "bundled copy of Lit",
-            {
-                CONFIG: edited(
-                    CONFIG,
-                    config,
-                    'external: ["lit", "@prism3d/shared/runtime"]',
-                    'external: ["@prism3d/shared/runtime"]',
-                )
-            },
+            {CONFIG: edited(CONFIG, config, 'external: ["lit", ', "external: [")},
         ),
         Gate(
             "bundled copy of the runtime",
-            {CONFIG: edited(CONFIG, config, 'external: ["lit", "@prism3d/shared/runtime"]', 'external: ["lit"]')},
+            {CONFIG: edited(CONFIG, config, ', "@prism3d/shared/runtime"]', "]")},
+            command=APP_BUILD,
+        ),
+        Gate(
+            "unsupported Lit subpath",
+            {
+                RECORD: 'import { until } from "lit/directives/until.js";\n'
+                + edited(RECORD, record, "Loading record…", '${until(Promise.resolve("Loading record…"))}')
+            },
             command=APP_BUILD,
         ),
         Gate("TypeScript type mismatch", {PROBE: "export const wrongType: string = 42;\n"}),

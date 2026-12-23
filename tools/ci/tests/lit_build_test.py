@@ -17,7 +17,7 @@ class Gates(unittest.TestCase):
     def test_every_gate_changes_the_sample_as_it_stands_in_this_checkout(self) -> None:
         originals = dict(zip((RECORD, MANIFEST, CONFIG), SOURCES, strict=True))
         broken = gates(*SOURCES)
-        self.assertEqual(len(broken), 21)
+        self.assertEqual(len(broken), 22)
         for gate in broken:
             for name, text in gate.files.items():
                 with self.subTest(gate=gate.label, name=name):
@@ -31,7 +31,7 @@ class Gates(unittest.TestCase):
     def test_a_source_the_edit_no_longer_matches_is_reported_and_not_skipped(self) -> None:
         record, manifest, config = SOURCES
         with self.assertRaises(StaleGateError) as stale:
-            gates(record, manifest, config.replace('external: ["lit", "@prism3d/shared/runtime"]', "external: [lit]"))
+            gates(record, manifest, config.replace('external: ["lit", ', "external: [lit, "))
         self.assertEqual(stale.exception.path, CONFIG)
 
 

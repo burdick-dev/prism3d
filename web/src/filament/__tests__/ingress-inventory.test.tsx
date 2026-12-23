@@ -5,7 +5,7 @@ import { act, render, screen, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { firstItems, nth } from "../../__tests__/items";
 import { appHref, appPath, isIngress } from "../../app-path";
-import { FilamentRoot, FilamentScreen } from "../app";
+import { FilamentRoot, FilamentScreen } from "../../lit-slice/filament-route";
 import { getOverview } from "../data/catalog";
 import { readInvoice } from "../data/invoice";
 import { SignedOut } from "../data/request";

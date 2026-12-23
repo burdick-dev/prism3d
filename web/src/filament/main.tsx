@@ -5,7 +5,7 @@ import { appHref, appPath, isIngress } from "../app-path";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { initializeLitSlice } from "../lit-slice/document";
-import { FilamentRoot } from "./app";
+import { FilamentRoot } from "../lit-slice/filament-route";
 import { FilamentHost, filamentHost } from "./host";
 import "@fontsource-variable/figtree";
 import "../tokens.css";

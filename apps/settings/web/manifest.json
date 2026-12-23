@@ -1,8 +1,8 @@
 {
   "id": "settings",
-  "routes": [{ "path": "/settings", "legacy": true }],
+  "routes": [{ "path": "/settings", "element": "settings-page" }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],
   "settingsSections": [],
-  "elements": [],
-  "uses": []
+  "elements": [{ "tag": "settings-page" }],
+  "uses": ["printers", "filament", "projects"]
 }

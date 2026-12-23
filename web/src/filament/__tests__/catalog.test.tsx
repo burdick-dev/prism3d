@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
-import { FilamentApp, FilamentScreen } from "../app";
+import { FilamentScreen } from "../../lit-slice/filament-route";
+import { FilamentApp } from "../app";
 import { FilamentHost, selfHosted } from "../host";
 import { card, overview, page } from "./fixtures";
 

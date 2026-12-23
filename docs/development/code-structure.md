@@ -145,6 +145,12 @@ The bare host reads the chosen app's **built** manifest. It uses an import map, 
 
 Use `createRenderRoot()` to return the element itself instead of Lit's default shadow root. The bare host registers published tags with the browser's shadow feature disabled, so it rejects both open and closed roots at placement. This is a browser check, not a TypeScript lint or a sandbox for app code.
 
+### Composing Settings
+
+`settings-page` is the `/settings` route. The host supplies verified access, the ingress path, its existing capability flags, and the installed apps' `settingsSections` declarations through [`SettingsContext`](../../shared/web/src/settings.ts). Those declarations name published tags in the owning app's manifest. The document runtime places each contribution through its publication. Do not import the owning app or probe an endpoint to decide whether it is installed.
+
+Settings owns General, category and bookmark navigation, and how long a visit keeps its editors mounted. An owner gets `SectionContext`: use `visible` to suspend hidden dialogs or activity, and report an unavailable section without changing release membership. A category switch does not save a draft. A session replacement discards drafts and outstanding work. Owner elements still own their reads, writes, and permission-specific controls. Keep the canonical category IDs separate from their labels; in particular, `category=projects` is **Library**.
+
 ### Reading and writing through the runtime
 
 The document host calls `installRuntime` from `@prism3d/shared/runtime` once. It supplies the validated ingress prefix and installed app IDs and API directories separately from the apps' reachability. The import map points the host and published elements at the same runtime module, including its one copy of Query Core. A route layout does not install the runtime again.

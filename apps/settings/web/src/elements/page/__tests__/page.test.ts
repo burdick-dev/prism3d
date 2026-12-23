@@ -1,0 +1,258 @@
+import { afterEach, expect, test } from "bun:test";
+import { BrowserRuntime, type Session } from "@prism3d/shared/runtime";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import type {
+  InstalledSettingsOwner,
+  SectionContext,
+  SettingsContext,
+  SettingsContribution,
+} from "../../../../../../../shared/web/src/settings";
+import { pack } from "../columns";
+import { element } from "../page";
+
+const printers = { id: "printers", settingsSections: ["printers-settings", "printers-streaming-overlays"] };
+const filament = { id: "filament", settingsSections: ["filament-settings"] };
+const projects = { id: "projects", settingsSections: ["projects-settings", "projects-connected-account"] };
+const admin: Session = { epoch: 0, access: { role: "admin", profile: "ada", version: 0 } };
+const member: Session = { epoch: 0, access: { role: "member", profile: "grace", version: 0, printer_ids: [] } };
+const guest: Session = { epoch: 0, access: { role: "guest" } };
+const prefix = "/api/hassio_ingress/local-test";
+const placed: Array<{ owner: string; tag: string; element: DraftSection }> = [];
+let failedTag: string | undefined;
+
+class DraftSection extends HTMLElement implements SettingsContribution {
+  settings: SectionContext | undefined;
+
+  connectedCallback() {
+    const label = this.ownerDocument.createElement("label");
+    label.textContent = "Example owner draft";
+    label.append(this.ownerDocument.createElement("input"));
+    this.append(label);
+  }
+}
+
+customElements.define("test-settings-section", DraftSection);
+customElements.define("settings-page", element);
+const runtime = new BrowserRuntime({
+  installed: [
+    { id: "host", apiBase: "/api/" },
+    ...[printers, filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
+  ],
+  fetch: async () => new Response(null, { status: 404 }),
+  placeElement: async (owner, tag) => {
+    if (tag === failedTag) throw new Error("Section module unavailable");
+    const element = new DraftSection();
+    placed.push({ owner, tag, element });
+    return element;
+  },
+});
+
+function open(path: string, installed: readonly InstalledSettingsOwner[], fields: Partial<SettingsContext> = {}) {
+  window.history.replaceState(null, "", path);
+  const page = new element();
+  page.runtime = runtime;
+  page.settingsContext = {
+    session: admin,
+    installed,
+    standaloneFilament: false,
+    ingressPath: "",
+    climate: false,
+    invoiceAi: true,
+    ...fields,
+  };
+  runtime.setSession(page.settingsContext.session);
+  document.body.append(page);
+  return page;
+}
+
+function tabs() {
+  return within(screen.getByRole("navigation", { name: "Settings categories" }));
+}
+
+function labels() {
+  return tabs()
+    .getAllByRole("link")
+    .map((link) => link.textContent);
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  window.history.replaceState(null, "", "/");
+  placed.length = 0;
+  failedTag = undefined;
+  runtime.setSession(null);
+  localStorage.clear();
+  delete document.documentElement.dataset["appearance"];
+  delete document.documentElement.dataset["colorScheme"];
+});
+
+test("bundled labels match approved categories and open a Projects bookmark as Library", async () => {
+  open("/settings?category=projects", [printers, filament, projects]);
+  await screen.findByRole("navigation", { name: "Settings categories" });
+  expect(labels()).toEqual(["General", "Printers", "Filament", "Library"]);
+  expect(tabs().getByRole("link", { name: "Library", current: "page" }).getAttribute("href")).toBe(
+    "/settings?category=projects",
+  );
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.map(({ tag }) => tag).sort()).toEqual(["projects-connected-account", "projects-settings"]);
+});
+
+test("standalone Projects does not place or label absent owners even with a Filament bookmark", async () => {
+  open("/settings?category=filament", [projects], { invoiceAi: false });
+  await screen.findByRole("heading", { name: "Appearance" });
+  expect(labels()).toEqual(["General", "Library"]);
+  expect(tabs().getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+  expect(placed.every(({ owner }) => owner === "projects")).toBe(true);
+  expect(screen.queryByText("Filament settings are not available here.")).toBeNull();
+});
+
+test("ingress Member uses prefixed links and has no local identity actions", async () => {
+  open(`${prefix}/settings?category=filament`, [filament], {
+    session: member,
+    ingressPath: prefix,
+    standaloneFilament: true,
+    climate: true,
+  });
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(labels()).toEqual(["General", "Filament"]);
+  expect(
+    tabs()
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([`${prefix}/settings`, `${prefix}/settings?category=filament`]);
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  expect(placed[0]?.element.settings?.policy).toBe("required");
+});
+
+test("a Guest never receives private Settings placements", async () => {
+  open("/settings?category=filament", [printers, filament, projects], { session: guest });
+  expect((await screen.findByRole("status")).textContent).toBe("Sign in to open Settings.");
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(placed).toEqual([]);
+});
+
+test("a Member cannot open the Admin overlays view by its explicit URL", async () => {
+  open("/settings?category=printers&view=overlays", [printers], { session: member });
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.map(({ tag }) => tag)).toEqual(["printers-settings"]);
+});
+
+test("an Admin opens the overlays publication without loading the Printers Settings cards", async () => {
+  open("/settings?category=printers&view=overlays", [printers, filament, projects]);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.map(({ tag }) => tag)).toEqual(["printers-streaming-overlays"]);
+  expect(screen.queryByRole("navigation", { name: "Settings categories" })).toBeNull();
+});
+
+test("a Member without invoice reading has no empty Filament category", async () => {
+  open("/settings?category=filament", [filament], { session: member, invoiceAi: false });
+  await screen.findByRole("heading", { name: "Appearance" });
+  expect(labels()).toEqual(["General"]);
+  expect(placed).toEqual([]);
+});
+
+test("a failed installed module does not hide the rest of Settings", async () => {
+  failedTag = "filament-settings";
+  open("/settings?category=filament", [filament]);
+  const notice = await screen.findByText("These settings could not load. Reload the page to try again.");
+  expect(notice.getAttribute("role")).toBe("alert");
+  expect(tabs().getByRole("link", { name: "Filament", current: "page" })).toBeTruthy();
+  fireEvent.click(tabs().getByRole("link", { name: "General" }));
+  await screen.findByRole("heading", { name: "Appearance" });
+  expect(notice.closest("[hidden]")).toBeTruthy();
+});
+
+test("unavailable Library sections restore focus to General without removing the owner", async () => {
+  open("/settings?category=projects", [projects]);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  const library = tabs().getByRole("link", { name: "Library", current: "page" });
+  library.focus();
+  const main = placed.find(({ tag }) => tag === "projects-settings");
+  const account = placed.find(({ tag }) => tag === "projects-connected-account");
+  if (!main?.element.settings || !account?.element.settings) throw new Error("Missing installed Projects placement");
+  main.element.settings.reportAvailable(false);
+  account.element.settings.reportAvailable(false);
+  await screen.findByText("Library settings are not available here.");
+  expect(tabs().queryByRole("link", { name: "Library" })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(tabs().getByRole("link", { name: "General", current: "page" })),
+  );
+  expect(window.location.search).toBe("?category=projects");
+});
+
+test("category history retains an editor, while a replacement session discards it", async () => {
+  const page = open("/settings?category=filament", [filament]);
+  const draft = await screen.findByRole<HTMLInputElement>("textbox", { name: "Example owner draft" });
+  fireEvent.input(draft, { target: { value: "unsaved" } });
+  fireEvent.click(tabs().getByRole("link", { name: "General" }));
+  await screen.findByRole("heading", { name: "Appearance" });
+  expect(draft.isConnected).toBe(true);
+  expect(screen.queryByRole("textbox", { name: "Example owner draft" })).toBeNull();
+
+  window.history.back();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(tabs().getByRole("link", { name: "Filament", current: "page" })),
+  );
+  expect(screen.getByRole("textbox", { name: "Example owner draft" })).toBe(draft);
+  expect(draft.value).toBe("unsaved");
+
+  page.settingsContext = {
+    session: member,
+    installed: [filament],
+    ingressPath: "",
+    standaloneFilament: true,
+    climate: false,
+    invoiceAi: true,
+  };
+  runtime.setSession(member);
+  await waitFor(() => expect(draft.isConnected).toBe(false));
+  const replacement = await screen.findByRole<HTMLInputElement>("textbox", { name: "Example owner draft" });
+  expect(replacement.value).toBe("");
+});
+
+test("an account return is captured once and the address is reduced to its bookmark", async () => {
+  open("/settings?category=projects&community=connected#community-accounts", [projects]);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed[0]?.element.settings?.returnUrl.searchParams.get("community")).toBe("connected");
+  expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Connected accounts" }));
+});
+
+test("Appearance is a browser preference with a labelled radio group", async () => {
+  open("/settings", [], { invoiceAi: false });
+  const panel = within(await screen.findByRole("region", { name: "Appearance" }));
+  expect(panel.getByText("This browser")).toBeTruthy();
+  const picker = within(panel.getByRole("radiogroup", { name: "Theme" }));
+  expect(picker.getByRole("radio", { name: "System", checked: true })).toBeTruthy();
+  fireEvent.click(picker.getByRole("radio", { name: "Dark" }));
+  expect(await picker.findByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
+  expect(localStorage.getItem("prism3d.appearance")).toBe("dark");
+  expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
+});
+
+test("the current tab can still change Appearance when browser storage is blocked", async () => {
+  const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
+  if (!storage) throw new Error("No storage on the test window");
+  Object.defineProperty(window, "localStorage", {
+    get() {
+      throw new DOMException("Storage is blocked", "SecurityError");
+    },
+  });
+  try {
+    open("/settings", [], { invoiceAi: false });
+    fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+    expect(await screen.findByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
+    expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
+  } finally {
+    Object.defineProperty(window, "localStorage", storage);
+  }
+});
+
+test("packs cards by shortest column without reordering them", () => {
+  expect(pack([300, 120, 100, 250], 2, 16)).toEqual([
+    { column: 0, top: 0 },
+    { column: 1, top: 0 },
+    { column: 1, top: 136 },
+    { column: 1, top: 252 },
+  ]);
+});

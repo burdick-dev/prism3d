@@ -2,7 +2,7 @@
   "id": "projects",
   "routes": [{ "path": "/library", "legacy": true }, { "path": "/workspace", "legacy": true }],
   "sidebar": [{ "path": "/library", "label": "Library" }, { "path": "/workspace", "label": "Workspace" }],
-  "settingsSections": [],
-  "elements": [],
+  "settingsSections": ["projects-settings", "projects-connected-account"],
+  "elements": [{ "tag": "projects-settings" }, { "tag": "projects-connected-account" }],
   "uses": []
 }

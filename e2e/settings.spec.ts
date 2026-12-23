@@ -15,7 +15,7 @@ async function cardBox(card: Locator) {
 
 function settingsCards(page: Page, names: readonly string[]) {
   return names.map((name) =>
-    page.locator(".settings-card, .project-storage, .discover-community-panel").filter({
+    page.locator(".settings-card, .settings-page-card, .project-storage, .discover-community-panel").filter({
       has: page.getByRole("heading", { name, exact: true }),
     }),
   );
@@ -54,6 +54,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await page.setViewportSize({ width: 1356, height: 844 });
   await signIn(page);
   await page.goto("/settings");
+  await expect(page.locator("settings-page")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
   const cards = settingsCards(page, [
     "Sign-in",
@@ -274,18 +275,19 @@ test("a provider removal in progress stays open through Escape and a click outsi
     address: null,
     confirmed_host: null,
     has_key: true,
+    shared: false,
     updated_at: "2026-12-19T10:00:00Z",
   };
   // No provider is contacted: the list and the removal are answered here.
-  await page.route("**/api/ai/providers", (route) =>
-    route.fulfill({ json: { providers: [anthropic], keeps_keys: true } }),
-  );
+  let providers = [anthropic];
+  await page.route("**/api/ai/providers", (route) => route.fulfill({ json: { providers, keeps_keys: true } }));
   let finish = () => {};
   const removing = new Promise<void>((resolve) => {
     finish = resolve;
   });
   await page.route(`**/api/ai/providers/${anthropic.id}`, async (route) => {
     await removing;
+    providers = [];
     await route.fulfill({ status: 204 });
   });
   await page.goto("/settings");

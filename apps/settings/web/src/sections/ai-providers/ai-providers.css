@@ -1,0 +1,203 @@
+settings-page .settings-page-ai-panel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+settings-page .settings-page-ai-heading,
+settings-page .settings-page-ai-copy {
+  margin: 0;
+}
+
+settings-page .settings-page-ai-actions {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+settings-page .settings-page-ai-field,
+settings-page .settings-page-ai-label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+settings-page .settings-page-ai-input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.65rem;
+  font: inherit;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+settings-page .settings-page-ai-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+settings-page .settings-page-ai-banner {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-radius: 0.6rem;
+}
+
+settings-page .settings-page-ai-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+settings-page .settings-page-ai-examples {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem;
+}
+
+settings-page .settings-page-ai-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+settings-page .settings-page-ai-row:hover:not(:disabled) {
+  border-color: var(--field);
+}
+
+settings-page .settings-page-ai-row:disabled {
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
+}
+
+settings-page .settings-page-ai-row-name {
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ai-address {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ai-warning {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  background: var(--sunken);
+  border-inline-start: 0.2rem solid var(--status-paused);
+  border-radius: 0.45rem;
+  color: var(--ink);
+}
+
+settings-page .settings-page-ai-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 0.75rem;
+  margin: 0;
+}
+
+settings-page .settings-page-ai-detail-label {
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+settings-page .settings-page-ai-examples-legend {
+  grid-column: 1 / -1;
+  margin-block-end: 0.25rem;
+  padding: 0;
+  font: var(--type-label);
+}
+
+settings-page .settings-page-ai-link-button {
+  display: inline-block;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.55rem 0.9rem;
+  text-decoration: none;
+}
+
+settings-page .settings-page-ai-link-secondary {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+settings-page .settings-page-ai-link-button[aria-disabled="true"] {
+  cursor: default;
+}
+
+settings-page .settings-page-ai-eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+settings-page .settings-page-ai-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+}
+
+settings-page .settings-page-ai-dialog {
+  width: min(28.75rem, calc(100% - 2rem));
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+settings-page .settings-page-ai-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+settings-page .settings-page-ai-dialog-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.75rem;
+}
+
+settings-page .settings-page-ai-dialog-title {
+  font-size: 1.35rem;
+  font-weight: 620;
+}
+
+settings-page .settings-page-ai-dialog-copy {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+settings-page .settings-page-ai-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.2rem;
+}

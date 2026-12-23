@@ -1,0 +1,287 @@
+projects-settings .projects-settings-community,
+projects-settings .projects-settings-list {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-body);
+}
+
+projects-settings .projects-settings-community-header {
+  display: block;
+}
+
+projects-settings .projects-settings-card-title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+projects-settings .projects-settings-community-detail {
+  margin-top: 0.75rem;
+  color: var(--muted);
+}
+
+projects-settings .projects-settings-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: none;
+}
+
+projects-settings .projects-settings-input {
+  width: 100%;
+  color: var(--ink);
+  border-color: var(--field);
+  background: var(--surface);
+}
+
+projects-settings .projects-settings-note {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+projects-settings .projects-settings-actions,
+projects-settings .projects-settings-community-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+projects-settings .projects-settings-field {
+  flex: 1 1 12rem;
+}
+
+projects-settings .projects-settings-built-in {
+  background: var(--sunken);
+  border-radius: 0.6rem;
+  padding: 0.75rem;
+}
+
+projects-settings .projects-settings-communities {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+projects-settings .projects-settings-community-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+projects-settings .projects-settings-link {
+  color: var(--ink);
+}
+
+projects-settings .projects-settings-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0.75rem;
+  border: 0;
+}
+
+projects-settings .projects-settings-connection-name,
+projects-settings .projects-settings-button,
+projects-settings .projects-settings-guide {
+  font: var(--type-body-strong);
+}
+
+projects-settings .projects-settings-connection-detail {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-settings .projects-settings-connection-time::before {
+  content: " · ";
+}
+
+projects-settings .projects-settings-button,
+projects-settings .projects-settings-guide {
+  min-height: 2.5rem;
+}
+
+projects-settings .projects-settings-guide {
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+projects-settings .projects-settings-button.secondary:not(:disabled),
+projects-settings .projects-settings-guide {
+  color: var(--ink);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--field);
+}
+
+projects-settings .projects-settings-button.secondary:not(:disabled):hover,
+projects-settings .projects-settings-guide:hover {
+  background: var(--sunken);
+}
+
+projects-settings .projects-settings-provider-dialog {
+  width: min(40.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  font: var(--type-body);
+}
+
+projects-settings .projects-settings-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+projects-settings .projects-settings-dialog-title {
+  font: var(--type-headline);
+}
+
+projects-settings .projects-settings-discover-key-form,
+projects-settings .projects-settings-engine-form {
+  padding: 0;
+  border: 0;
+}
+
+projects-settings .projects-settings-summary {
+  margin: 0;
+  border-radius: 0.625rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+}
+
+projects-settings .projects-settings-term {
+  font: var(--type-label);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+projects-settings .projects-settings-term:not(:first-child) {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  margin-top: 0.75rem;
+}
+
+projects-settings .projects-settings-description {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+}
+
+projects-settings .projects-settings-checked-time {
+  color: var(--muted);
+}
+
+projects-settings .projects-settings-check {
+  font: var(--type-body-strong);
+}
+
+projects-settings .projects-settings-check.status-mark::before {
+  display: inline-block;
+  content: "";
+  border-radius: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  background: var(--status-finished);
+}
+
+projects-settings .projects-settings-check.failed::before {
+  background: var(--status-failed);
+}
+
+projects-settings .projects-settings-check.pending::before {
+  background: var(--muted);
+}
+
+projects-settings .projects-settings-default-rows:not([hidden]) {
+  display: contents;
+}
+
+projects-settings .projects-settings-default-title {
+  scroll-margin-block-start: 5rem;
+}
+
+projects-settings .projects-settings-default-panel,
+projects-settings .projects-settings-default-picker {
+  display: grid;
+  min-width: 0;
+  max-width: none;
+  gap: 0.875rem;
+}
+
+projects-settings .projects-settings-default-picker,
+projects-settings .projects-settings-default-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+projects-settings .projects-settings-default-options {
+  min-width: 0;
+}
+
+projects-settings .projects-settings-default-option {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  gap: 0.75rem;
+  padding-block: 0.4rem;
+}
+
+projects-settings .projects-settings-default-option[data-unavailable="true"] {
+  color: var(--muted);
+}
+
+projects-settings .projects-settings-default-radio {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+projects-settings .projects-settings-default-unavailable {
+  color: var(--status-failed);
+}
+
+projects-settings .projects-settings-engine-options {
+  min-width: 0;
+  margin: 0;
+  max-block-size: min(21rem, 50dvh);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+}
+
+projects-settings .projects-settings-engine-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+projects-settings .projects-settings-engine-option.removed {
+  color: var(--muted);
+}
+
+projects-settings .projects-settings-engine-removed {
+  margin-inline-start: 1.5rem;
+  font: var(--type-secondary);
+}

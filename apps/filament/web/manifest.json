@@ -2,7 +2,7 @@
   "id": "filament",
   "routes": [{ "path": "/filament", "legacy": true }],
   "sidebar": [{ "path": "/filament", "label": "Filament" }],
-  "settingsSections": [],
-  "elements": [{ "tag": "filament-spool" }],
+  "settingsSections": ["filament-settings"],
+  "elements": [{ "tag": "filament-spool" }, { "tag": "filament-settings" }],
   "uses": []
 }

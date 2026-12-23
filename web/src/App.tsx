@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useAccess } from "./access";
 import { placePublished } from "./lit-slice/document";
-import { Settings } from "./settings/settings";
+import { LitSettings } from "./settings/lit-route";
 import { Shell } from "./shell";
 import { SignIn } from "./sign-in/sign-in";
 import { WorkshopScreen } from "./workshop/screen";
@@ -44,7 +44,7 @@ export function App() {
   return (
     <Shell current={settings ? "Settings" : "Printers"}>
       {settings ? (
-        <Settings />
+        <LitSettings />
       ) : (
         <Suspense fallback={<p role="status">Loading printers…</p>}>
           <WorkshopCards />

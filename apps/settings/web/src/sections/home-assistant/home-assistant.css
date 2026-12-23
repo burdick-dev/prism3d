@@ -1,0 +1,360 @@
+settings-page .settings-page-ha-sensor-section {
+  display: block;
+}
+
+settings-page .settings-page-ha-description,
+settings-page .settings-page-ha-status-copy,
+settings-page .settings-page-ha-identity {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-ha-panel {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+settings-page .settings-page-ha-field,
+settings-page .settings-page-ha-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  max-width: none;
+  min-width: 0;
+  padding: 0;
+}
+
+settings-page .settings-page-ha-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--field);
+  border-radius: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-ha-token-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  min-width: 0;
+}
+
+settings-page .settings-page-ha-token-row:has(.settings-page-ha-saved-secret) {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+}
+
+settings-page .settings-page-ha-token-field {
+  flex: 1 1 13rem;
+}
+
+settings-page .settings-page-ha-secret-label {
+  flex-basis: 100%;
+}
+
+settings-page .settings-page-ha-saved-secret {
+  flex: 1 1 auto;
+  justify-content: space-between;
+}
+
+settings-page .settings-page-ha-warning {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  background: var(--sunken);
+  border-inline-start: 0.2rem solid var(--status-paused);
+  border-radius: 0.45rem;
+  color: var(--ink);
+}
+
+settings-page .settings-page-ha-banner {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+settings-page .settings-page-ha-primary,
+settings-page .settings-page-ha-secondary,
+settings-page .settings-page-ha-chip,
+settings-page .settings-page-ha-result {
+  justify-self: start;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+
+settings-page .settings-page-ha-secondary,
+settings-page .settings-page-ha-chip {
+  border-color: var(--field);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+settings-page .settings-page-ha-primary:disabled,
+settings-page .settings-page-ha-secondary:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
+settings-page .settings-page-ha-actions,
+settings-page .settings-page-ha-saved-actions,
+settings-page .settings-page-ha-saved-secret,
+settings-page .settings-page-ha-sensor-actions,
+settings-page .settings-page-ha-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+settings-page .settings-page-ha-actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+settings-page .settings-page-ha-details {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+}
+
+settings-page .settings-page-ha-label,
+settings-page .settings-page-ha-secret-label {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+settings-page .settings-page-ha-value {
+  margin: 0.3rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ha-hint {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-ha-saved,
+settings-page .settings-page-ha-summary,
+settings-page .settings-page-ha-status {
+  display: grid;
+  min-width: 0;
+}
+
+settings-page .settings-page-ha-saved {
+  gap: 0.875rem;
+}
+
+settings-page .settings-page-ha-summary {
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+}
+
+settings-page .settings-page-ha-status {
+  gap: 0.25rem;
+}
+
+settings-page .settings-page-ha-state,
+settings-page .settings-page-ha-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.45rem;
+}
+
+settings-page .settings-page-ha-row {
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+settings-page .settings-page-ha-state:is(.not_connected, .disconnected) {
+  color: var(--danger);
+}
+
+settings-page .settings-page-ha-app-status:has(.connected) {
+  color: var(--status-finished);
+}
+
+settings-page .settings-page-ha-app-status:has(.disconnected) {
+  color: var(--status-paused);
+}
+
+settings-page .settings-page-ha-state-label {
+  font: var(--type-body-strong);
+}
+
+settings-page .settings-page-ha-indicator.connected {
+  color: var(--status-finished);
+}
+
+settings-page .settings-page-ha-time,
+settings-page .settings-page-ha-problem {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-ha-time:empty {
+  display: none;
+}
+
+settings-page .settings-page-ha-diagnostics,
+settings-page .settings-page-ha-detail-line {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ha-link {
+  justify-self: start;
+  padding: 0.3rem 0.125rem;
+  border: 0;
+  background: transparent;
+  color: var(--status-printing);
+  text-align: start;
+  font: inherit;
+}
+
+settings-page .settings-page-ha-link:not(:disabled):hover {
+  text-decoration: underline;
+}
+
+settings-page .settings-page-ha-sensors {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+settings-page .settings-page-ha-sensor-heading {
+  margin: 0;
+  font: var(--type-card-title);
+  color: var(--ink);
+  text-transform: none;
+}
+
+settings-page .settings-page-ha-saved-sensors,
+settings-page .settings-page-ha-results {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+settings-page .settings-page-ha-saved-sensor,
+settings-page .settings-page-ha-picked {
+  overflow-wrap: anywhere;
+  background: var(--sunken);
+  border-radius: 0.45rem;
+  padding: 0.65rem 0.75rem;
+}
+
+settings-page .settings-page-ha-device-name {
+  margin: 0;
+}
+
+settings-page .settings-page-ha-picked {
+  display: grid;
+  gap: 0.35rem;
+}
+
+settings-page .settings-page-ha-dialog {
+  width: min(28.75rem, calc(100% - 2rem));
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+settings-page .settings-page-ha-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+settings-page .settings-page-ha-device-dialog {
+  width: min(37.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+}
+
+settings-page .settings-page-ha-dialog-body {
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(0.85rem, 4vw, 1.25rem);
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ha-dialog-heading {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+settings-page .settings-page-ha-dialog-copy {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+settings-page .settings-page-ha-chips {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+settings-page .settings-page-ha-chip.current {
+  background: var(--sunken);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+settings-page .settings-page-ha-result {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-ha-result:hover {
+  border-color: var(--field);
+}
+
+settings-page .settings-page-ha-reading {
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 600px) {
+  settings-page .settings-page-ha-time {
+    flex-basis: 100%;
+  }
+}

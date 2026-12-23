@@ -2,7 +2,12 @@
   "id": "printers",
   "routes": [{ "path": "/", "legacy": true }],
   "sidebar": [{ "path": "/", "label": "Printers" }],
-  "settingsSections": [],
-  "elements": [{ "tag": "printers-card" }],
+  "settingsSections": ["printers-settings", "printers-connected-account", "printers-streaming-overlays"],
+  "elements": [
+    { "tag": "printers-card" },
+    { "tag": "printers-settings" },
+    { "tag": "printers-connected-account" },
+    { "tag": "printers-streaming-overlays" }
+  ],
   "uses": ["filament"]
 }

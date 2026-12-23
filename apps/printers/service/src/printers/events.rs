@@ -1,6 +1,7 @@
 //! `GET /api/printers/events`: the workshop's change stream (ADR 0020). Each changed printer comes
 //! as a `printer` event with the printer as the list shows it, a printer no longer saved as
-//! `removed`, new samples as `sampled`, and anything missed as `reset`.
+//! `removed`, new samples as `sampled`, Filament invalidations as `filament`,
+//! and missed printer changes as `reset`.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -75,10 +76,19 @@ fn messages(receiver: broadcast::Receiver<Message>, end: Instant) -> impl Stream
 }
 
 fn events(message: Message, access: &crate::permissions::Access) -> Vec<Event> {
+    match message {
+        Message::Changed { printers, sampled } => printer_events(printers, sampled, access),
+        Message::Filament => vec![Event::default().event("filament").data("{}")],
+        Message::Reset => vec![Event::default().event("reset").data("{}")],
+    }
+}
+
+fn printer_events(
+    printers: Vec<(uuid::Uuid, Option<std::sync::Arc<super::changes::Views>>)>,
+    sampled: Vec<uuid::Uuid>,
+    access: &crate::permissions::Access,
+) -> Vec<Event> {
     use crate::permissions::Access;
-    let Message::Changed { printers, sampled } = message else {
-        return vec![Event::default().event("reset").data("{}")];
-    };
     let mut events: Vec<Event> = printers
         .into_iter()
         .map(|(id, view)| match view {

@@ -10,6 +10,7 @@ description = "Prism3D printer service library."
 axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.23"
 bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
 digest_auth = "=0.4.0"
 futures = "0.3"
 getrandom = "0.4"

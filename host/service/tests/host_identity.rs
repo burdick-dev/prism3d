@@ -362,3 +362,105 @@ async fn bundle_recheck_uses_the_callers_sole_database_connection() {
         .unwrap()
     );
 }
+
+async fn administrator(pool: &PgPool) -> LocalIdentity {
+    member(pool, &[]).await;
+    sqlx::query("update profiles set workshop_role='admin', printer_ids=null where id=$1")
+        .bind(PROFILE)
+        .execute(pool)
+        .await
+        .unwrap();
+    LocalIdentity::new(host(pool).await)
+}
+
+#[tokio::test]
+async fn a_client_write_holds_the_closed_policy_until_the_owner_finishes() {
+    let database = database().await;
+    let pool = &database.pool;
+    let identity = administrator(pool).await;
+    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    assert!(matches!(
+        identity.hold_filament_administration(&caller, true).await,
+        Ok(None)
+    ));
+    require_sign_in(pool, true).await;
+    let guard = identity
+        .hold_filament_administration(&caller, true)
+        .await
+        .unwrap()
+        .expect("admit the client write with its sign-in policy locked");
+
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("set local lock_timeout = '50ms'")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let blocked = sqlx::query("update sign_in_policy set required=false")
+        .execute(&mut *writer)
+        .await
+        .expect_err("the workshop must stay closed during the client write");
+    assert_eq!(
+        blocked
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref(),
+        Some("55P03")
+    );
+    writer.rollback().await.unwrap();
+    drop(guard);
+
+    require_sign_in(pool, false).await;
+    assert_eq!(
+        identity
+            .admit(&caller, AdmissionTarget::FilamentClients)
+            .await,
+        Err(IdentityError::Forbidden)
+    );
+}
+
+#[tokio::test]
+async fn client_administration_refuses_an_unverifiable_policy_until_it_returns() {
+    let database = database().await;
+    let pool = &database.pool;
+    let identity = administrator(pool).await;
+    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let guest = identity.verified_guest().await.unwrap().unwrap();
+    assert!(matches!(
+        identity.hold_filament_administration(&guest, false).await,
+        Ok(None)
+    ));
+    require_sign_in(pool, true).await;
+
+    sqlx::query("alter table sign_in_policy rename to fixture_policy")
+        .execute(pool)
+        .await
+        .unwrap();
+    let error = identity
+        .hold_filament_administration(&caller, true)
+        .await
+        .expect_err("do not permit a client write without the policy");
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref(),
+        Some("42P01")
+    );
+    assert_eq!(
+        identity
+            .admit(&caller, AdmissionTarget::FilamentClients)
+            .await,
+        Err(IdentityError::Unavailable)
+    );
+
+    sqlx::query("alter table fixture_policy rename to sign_in_policy")
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        identity
+            .admit(&caller, AdmissionTarget::FilamentClients)
+            .await,
+        Ok(Admission::Profile(PROFILE.into()))
+    );
+}

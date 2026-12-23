@@ -1,15 +1,21 @@
 //! Only the private proxy or the standalone sign-in gate sets these headers (ADR 0015).
 //! Client credentials and Spoolman addresses never enter this route group.
+use std::future::{Future, ready};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
+
 use axum::extract::{FromRequestParts, MatchedPath, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use prism3d_contracts::host::identity_v1::Caller;
+use prism3d_host::LocalIdentity;
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::ingress::VerifiedUser;
 use prism3d_identity::sign_in::permissions::{self, Action};
-use sqlx::{PgPool, PgTransaction};
+use sqlx::{PgConnection, PgPool, PgTransaction};
 
 use crate::{AppState, Failure, Mode};
 
@@ -86,7 +92,8 @@ pub struct Admin {
 }
 
 enum Proof {
-    Bundled,
+    Bundled(Arc<LocalIdentity>, Arc<Caller>),
+    PrivateFixture,
     Local(Session),
     Ingress(VerifiedUser),
 }
@@ -96,7 +103,17 @@ impl FromRequestParts<AppState> for Admin {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, StatusCode> {
         let proof = match state.mode {
-            Mode::Bundled => Proof::Bundled,
+            Mode::Bundled => match &state.identity {
+                Some(identity) => Proof::Bundled(
+                    identity.clone(),
+                    parts
+                        .extensions
+                        .get::<Arc<Caller>>()
+                        .cloned()
+                        .ok_or(StatusCode::FORBIDDEN)?,
+                ),
+                None => Proof::PrivateFixture,
+            },
             Mode::HomeAssistant => Proof::Ingress(
                 parts
                     .extensions
@@ -127,7 +144,34 @@ impl Admin {
         Ok(())
     }
 
-    pub async fn begin(&self) -> Result<PgTransaction<'static>, Failure> {
+    pub async fn begin(&self) -> Result<AdminTransaction, Failure> {
+        self.begin_after(ready(Ok(()))).await.map(|(tx, ())| tx)
+    }
+
+    /// Acquire a second bounded owner fence after Host authorization but before
+    /// checking out a Filament connection. No provider I/O belongs here.
+    pub(crate) async fn begin_after<T>(
+        &self,
+        before: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<(AdminTransaction, T), Failure> {
+        self.begin_write(false, before).await
+    }
+
+    async fn begin_write<T>(
+        &self,
+        require_sign_in: bool,
+        before: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<(AdminTransaction, T), Failure> {
+        let host_guard = match &self.proof {
+            Proof::Bundled(identity, caller) => Some(
+                identity
+                    .hold_filament_administration(caller, require_sign_in)
+                    .await?
+                    .ok_or(Failure::Forbidden)?,
+            ),
+            _ => None,
+        };
+        let second_guard = before.await?;
         let mut tx = self.pool.begin().await?;
         self.confirm_ingress().await?;
         if let Proof::Local(session) = &self.proof
@@ -135,20 +179,7 @@ impl Admin {
         {
             return Err(Failure::Forbidden);
         }
-        Ok(tx)
-    }
-
-    /// An insert or delete can also block after acquiring the connection.
-    pub async fn commit(&self, tx: PgTransaction<'_>) -> Result<(), Failure> {
-        self.confirm_ingress().await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// Client management additionally needs required sign-in through commit.
-    pub async fn begin_clients(&self) -> Result<PgTransaction<'static>, Failure> {
-        let mut tx = self.begin().await?;
-        if matches!(self.proof, Proof::Local(_)) {
+        if require_sign_in && matches!(self.proof, Proof::Local(_)) {
             let required: bool =
                 sqlx::query_scalar("select required from sign_in_policy for share")
                     .fetch_one(&mut *tx)
@@ -157,6 +188,55 @@ impl Admin {
                 return Err(Failure::Forbidden);
             }
         }
-        Ok(tx)
+        Ok((
+            AdminTransaction {
+                tx,
+                _host_guard: host_guard,
+            },
+            second_guard,
+        ))
+    }
+
+    /// An insert or delete can also block after acquiring the connection.
+    pub async fn commit(&self, tx: AdminTransaction) -> Result<(), Failure> {
+        self.confirm_ingress().await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Client management additionally needs required sign-in through commit.
+    pub async fn begin_clients(&self) -> Result<AdminTransaction, Failure> {
+        self.begin_write(true, ready(Ok(())))
+            .await
+            .map(|(tx, ())| tx)
+    }
+}
+
+pub struct AdminTransaction {
+    tx: PgTransaction<'static>,
+    _host_guard: Option<PgTransaction<'static>>,
+}
+
+impl Deref for AdminTransaction {
+    type Target = PgConnection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
+
+impl DerefMut for AdminTransaction {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.tx
+    }
+}
+
+impl AdminTransaction {
+    pub async fn commit(self) -> sqlx::Result<()> {
+        self.tx.commit().await
+    }
+
+    pub async fn rollback(self) -> sqlx::Result<()> {
+        self.tx.rollback().await
     }
 }

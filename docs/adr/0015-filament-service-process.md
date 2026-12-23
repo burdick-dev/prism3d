@@ -105,3 +105,20 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 > For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.
 
 The proxy still passes cookies only to the host and forwards requests only on 204. Ordinary Filament requests use `/api/session/check` for workshop admission. Filament client management additionally requires workshop-wide sign-in (ADR 0021). Projects pages and APIs use `/api/session/profile`: they always need a valid session, even when the workshop is open. A signed-in visitor can use private project data without requiring everyone else to sign in to the workshop. A missing or invalid session returns 401; the proxy redirects page requests to sign-in and preserves the requested destination.
+
+### Mount Filament in the separated workshop
+
+> Today, until [#539](https://github.com/burdick-dev/prism3d/issues/539),
+> Filament still shares a database with `prism3d` when bundled.
+
+The Machines–Filament boundary cutover ([#537](https://github.com/burdick-dev/prism3d/issues/537))
+mounts Filament in `prism3d` and gives it a dedicated PostgreSQL pool. Host
+admits the same private document and inventory routes directly. The proxy
+passes caller addresses over its private ingress socket; it does not
+authenticate Filament sessions or route owner-contract calls. The public
+Filament and Spoolman routes keep their existing admission rules. Projects
+still uses the proxy's profile gate.
+
+The mounted path does not execute shared-workshop migration steps or adopt
+a legacy database. See the [cutover and history notes](../development/machines-filament-cutover.md).
+#539 still owns the generalized migration path across all owners.

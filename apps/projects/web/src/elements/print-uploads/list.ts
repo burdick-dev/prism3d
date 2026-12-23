@@ -32,7 +32,11 @@ export function failure(signIn: boolean, retry: () => void) {
   return frame(
     listTitle,
     html`<section class="card projects-print-uploads-panel">
-      ${uploadBanner(signIn ? "Sign in to see your print uploads." : "Couldn't load your print uploads.")}
+      ${
+        signIn
+          ? uploadBanner("Sign in to see your print uploads.", "sign_in_required")
+          : uploadBanner("Couldn't load your print uploads.", "load_failed")
+      }
       ${action("Try again", retry)}
     </section>`,
   );

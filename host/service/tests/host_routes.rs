@@ -8,9 +8,10 @@ use axum::http::{StatusCode, header};
 use axum::routing::get;
 use prism3d_host::{
     HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, bundle_routes,
-    host_routes, read_settings_key, settings_routes,
+    host_routes, read_settings_key, settings_routes, supervisor_settings_routes,
 };
 use prism3d_identity::cookie::Way;
+use prism3d_identity::ingress::Ingress;
 use reqwest::{Client, Response, redirect};
 use support::{PASSKEY, VERSION, database, host, member, session_headers};
 use tokio::net::TcpListener;
@@ -239,4 +240,38 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
     assert_eq!(overlay.status(), StatusCode::OK);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["x-robots-tag"], "noindex, nofollow");
+}
+
+#[tokio::test]
+async fn supervisor_settings_need_the_seeded_source_and_do_not_mount_manual_configuration() {
+    let database = test_support::postgres().await;
+    // The managed monitor can only open sockets to this disposable loopback peer.
+    let endpoint = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ingress = Ingress::fixture(endpoint.local_addr().unwrap().port());
+    sqlx::raw_sql(include_str!(
+        "../../../crates/filament-service/migrations/home-assistant/0037_app_source.sql"
+    ))
+    .execute(&database.pool)
+    .await
+    .unwrap();
+    sqlx::query("delete from home_assistant_connection")
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    let pool = &database.pool;
+    let routes =
+        || supervisor_settings_routes(pool.clone(), ingress.clone(), None, Reach::default());
+    assert!(matches!(routes().await, Err(sqlx::Error::RowNotFound)));
+    sqlx::query("insert into home_assistant_connection (url) values ('supervisor')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let server = Server::start(routes().await.unwrap()).await;
+    for path in ["/api/settings/home-assistant/status", "/api/ai/providers"] {
+        assert_eq!(server.get(path).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(
+        server.get("/api/settings/home-assistant").await.status(),
+        StatusCode::NOT_FOUND
+    );
 }

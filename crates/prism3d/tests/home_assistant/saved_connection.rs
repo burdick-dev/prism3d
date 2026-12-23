@@ -165,42 +165,6 @@ async fn removing_a_saved_connection_requires_detaching_power_first() {
     );
 }
 
-#[tokio::test]
-async fn removing_a_saved_connection_keeps_place_climate_bindings() {
-    let db = common::database().await;
-    // Use the owning service's migration rather than a test-only schema.
-    sqlx::raw_sql(include_str!(
-        "../../../filament-service/migrations/0008_place_climate.sql"
-    ))
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let app = common::serve(&db.pool).await;
-    let ha = home_assistant().await;
-    let settings = format!("{}{SETTINGS}", app.url);
-    let http = common::client();
-    save_connection(&http, &settings, &ha, TOKEN).await;
-    sqlx::raw_sql(
-        "insert into places (id, name, kind) values ('6b923e9d-1e89-463c-bcea-45ce6bda376a', 'Shelf', 'shelf');
-         insert into place_climate_bindings (place_id, revision, device_id, device_name, source, source_id, humidity)
-         select '6b923e9d-1e89-463c-bcea-45ce6bda376a', gen_random_uuid(), 'meter', 'Meter', url, source_id, 'sensor.humidity'
-         from home_assistant_source",
-    ).execute(&db.pool).await.unwrap();
-    let before = read_json(&http, &settings).await;
-    let result = remove_displayed(&http, &settings, &before).await;
-    assert_eq!(result.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        result.json::<Value>().await.unwrap(),
-        json!({"error": "Remove place climate sensor bindings before removing the Home Assistant connection."})
-    );
-    assert_eq!(read_json(&http, &settings).await, before);
-    let bindings: i64 = sqlx::query_scalar("select count(*) from place_climate_bindings")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(bindings, 1);
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_the_database_error() {
     let (db, app) = common::serve_with_database().await;

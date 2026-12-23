@@ -7,7 +7,7 @@ services:
     environment:
       PRISM3D_OTLP_HOST: ${PRISM3D_OTLP_HOST:?Set the OTLP HTTPS host[:port] without credentials, scheme or path}
       PRISM3D_HEALTH_URL: http://prism3d:8080/health
-      FILAMENT_HEALTH_URL: http://filament:8080/api/filament/health
+      FILAMENT_HEALTH_URL: http://prism3d:8080/api/filament/health
       CADDY_HEALTH_URL: http://proxy:8080/health
     volumes:
       - ./deploy/charts/prism3d/health.yaml:/etc/otelcol-contrib/health.yaml:ro
@@ -18,8 +18,6 @@ services:
 
   # The collector needs neither the database nor access to optional services.
   prism3d:
-    networks: [default, health]
-  filament:
     networks: [default, health]
   proxy:
     networks: [default, health]

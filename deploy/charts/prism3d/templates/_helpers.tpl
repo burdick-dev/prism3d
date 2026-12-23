@@ -10,11 +10,23 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- define "prism3d.sharedEnv" -}}
 - name: PRISM3D_PUBLIC_URL
   value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
+{{- include "prism3d.database" . }}
+{{- end -}}
+
+{{- define "prism3d.database" }}
 - name: DATABASE_URL
   valueFrom:
     secretKeyRef:
       name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
       key: DATABASE_URL
+{{- end -}}
+
+{{- define "prism3d.filamentDatabase" -}}
+- name: PRISM3D_FILAMENT_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
+      key: PRISM3D_FILAMENT_DATABASE_URL
 {{- end -}}
 
 {{- define "prism3d.probe" -}}

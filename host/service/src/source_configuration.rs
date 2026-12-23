@@ -1,14 +1,14 @@
-//! Host v1 view of the installed Home Assistant source. This adapter does not
-//! load credentials, inspect an address, or replace the existing transaction-local
-//! checks for consumers whose binding writes still share the source database.
+//! Host v1 view of the installed Home Assistant source. No query loads credentials.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
 use prism3d_contracts::host::configuration_v1::{
-    SourceAccess, SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceVersion,
+    SourceAccess, SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceId,
+    SourceVersion,
 };
+use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -19,6 +19,11 @@ const SOURCE_WAIT: Duration = Duration::from_secs(5);
 pub struct PostgresSourceConfiguration {
     pool: PgPool,
     access: SourceAccess,
+}
+
+enum Selection<'a> {
+    Revision(SourceVersion),
+    Place(SourceId, &'a str),
 }
 
 impl PostgresSourceConfiguration {
@@ -41,7 +46,7 @@ impl PostgresSourceConfiguration {
 
     async fn acquire(
         &self,
-        expected: SourceVersion,
+        selection: Selection<'_>,
     ) -> sqlx::Result<Option<Transaction<'static, Postgres>>> {
         let mut tx = self
             .pool
@@ -53,15 +58,41 @@ impl PostgresSourceConfiguration {
             .await?;
         // Existing settings updates/deletes already take a conflicting lock on
         // this row. Postgres rechecks the predicate if a writer got there first.
-        let matched: Option<bool> = sqlx::query_scalar(
-            "select true from home_assistant_connection
-             where source_id = $1 and revision = $2 for share",
-        )
-        .bind(Uuid::from(expected.source))
-        .bind(Uuid::from(expected.revision))
-        .fetch_optional(&mut *tx)
-        .await?;
+        let matched: Option<bool> = match selection {
+            Selection::Revision(expected) => {
+                sqlx::query_scalar(
+                    "select true from home_assistant_connection
+                 where source_id = $1 and revision = $2 for share",
+                )
+                .bind(Uuid::from(expected.source))
+                .bind(Uuid::from(expected.revision))
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+            Selection::Place(source, url) => {
+                sqlx::query_scalar(
+                    "select true from home_assistant_connection
+                 where source_id = $1 and url = $2 for share",
+                )
+                .bind(Uuid::from(source))
+                .bind(url)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
+        };
         Ok(matched.map(|_| tx))
+    }
+
+    async fn hold(
+        &self,
+        grant: &SourceGrant,
+        selection: Selection<'_>,
+    ) -> Result<SourceHold, SourceError> {
+        self.access.authorize(grant)?;
+        bounded(self.acquire(selection))
+            .await?
+            .map(SourceHold::from_guard)
+            .ok_or(SourceError::Changed)
     }
 }
 
@@ -81,13 +112,18 @@ impl SourceConfiguration for PostgresSourceConfiguration {
         grant: &'a SourceGrant,
         expected: SourceVersion,
     ) -> Pin<Box<dyn Future<Output = Result<SourceHold, SourceError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.access.authorize(grant)?;
-            bounded(self.acquire(expected))
-                .await?
-                .map(SourceHold::from_guard)
-                .ok_or(SourceError::Changed)
-        })
+        Box::pin(self.hold(grant, Selection::Revision(expected)))
+    }
+}
+
+impl PlaceSourceConfiguration for PostgresSourceConfiguration {
+    fn hold_selection<'a>(
+        &'a self,
+        grant: &'a SourceGrant,
+        source: SourceId,
+        address: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<SourceHold, SourceError>> + Send + 'a>> {
+        Box::pin(self.hold(grant, Selection::Place(source, address)))
     }
 }
 
@@ -108,6 +144,7 @@ async fn bounded<T>(operation: impl Future<Output = sqlx::Result<T>>) -> Result<
 #[cfg(test)]
 mod tests {
     use prism3d_contracts::host::configuration_v1::bind_source_configuration;
+    use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
 
     use super::{
         PgPool, PostgresSourceConfiguration, SourceConfiguration, SourceError, SourceVersion, Uuid,
@@ -186,6 +223,53 @@ mod tests {
             Err(SourceError::Changed)
         ));
         assert_eq!(adapter.current_source(&grant).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn a_picker_hold_rejects_a_different_address_even_with_the_current_id() {
+        let fixture = test_support::migrated_by_prism3d().await;
+        configured(&fixture.pool).await;
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
+        let source = CURRENT.0.into();
+        let mismatched = adapter
+            .hold_selection(&grant, source, "https://elsewhere.invalid")
+            .await;
+        assert!(matches!(mismatched, Err(SourceError::Changed)));
+        let _hold = adapter
+            .hold_selection(&grant, source, "http://fixture.invalid")
+            .await
+            .expect("hold the exact discovery selection");
+    }
+
+    #[tokio::test]
+    async fn an_exhausted_source_pool_times_out_and_the_same_picker_can_recover() {
+        let fixture = test_support::migrated_by_prism3d().await;
+        configured(&fixture.pool).await;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(60))
+            .connect(&fixture.url)
+            .await
+            .unwrap();
+        let occupied = pool.acquire().await.unwrap();
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(pool, access);
+        let selection =
+            || adapter.hold_selection(&grant, CURRENT.0.into(), "http://fixture.invalid");
+
+        // No connection can answer until the test releases it. Let the adapter's
+        // deadline pass before the pool's own acquisition deadline.
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        assert!(matches!(selection().await, Err(SourceError::Unavailable)));
+        assert!((5_000..5_010).contains(&start.elapsed().as_millis()));
+        tokio::time::resume();
+        drop(occupied);
+
+        let _hold = selection()
+            .await
+            .expect("the same picker selection can be held again");
     }
 
     #[tokio::test]

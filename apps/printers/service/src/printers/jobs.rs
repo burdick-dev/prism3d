@@ -7,13 +7,15 @@
 //! ends a job nor starts another. A job is matched by the printer's own id for it when the printer
 //! gives one, else by its name, so a service restarted mid-print carries on with the same job.
 
+mod printing_usage;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use self::printing_usage::PendingEnd;
 use super::errors;
 use super::job_records::Noted;
 use super::job_records::Open;
-use super::job_records::close;
 use super::job_records::event;
 use super::job_records::insert_error;
 use super::job_records::insert_job;
@@ -21,8 +23,7 @@ use super::job_records::last_ended;
 use super::job_records::noted;
 use super::job_records::open_job;
 use super::status::PrinterStatus;
-use super::usage;
-use super::usage::Usage;
+use super::usage::{OccupancyStamps, Sample, Usage};
 
 /// One printer's open job, kept by its session.
 pub(super) struct Jobs {
@@ -42,6 +43,9 @@ pub(super) struct Jobs {
     ended: Option<Open>,
     /// What the open or just ended job used.
     usage: Usage,
+    /// If a terminal commit fails, retry this observation, not a later poll
+    /// from idle or a replacement job.
+    pending_end: Option<PendingEnd>,
 }
 
 /// How a job ended, as its event kind says it.
@@ -88,22 +92,43 @@ impl Jobs {
             loaded: false,
             ended: None,
             usage: Usage::default(),
+            pending_end: None,
         }
     }
 
     /// Return the active job only for accepted printing reports. Replays
     /// must not contribute a layer to a newer print of the same filename.
+    #[cfg(test)]
     pub(super) async fn observe(
         &mut self,
         pool: &PgPool,
         update: &PrinterStatus,
     ) -> Result<Option<Uuid>, sqlx::Error> {
+        self.observe_with_occupancy(pool, update, &OccupancyStamps::new())
+            .await
+    }
+
+    pub(super) async fn observe_with_occupancy(
+        &mut self,
+        pool: &PgPool,
+        update: &PrinterStatus,
+        occupancy: &OccupancyStamps,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
         self.preparation = None;
         if !self.loaded {
             self.load(pool).await?;
         }
+        self.commit_end(pool).await?;
         if update.state == "unavailable" {
             self.continuous = false;
+        } else if self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.retired_binding.is_some())
+        {
+            // A reused filename, native ID or tag from a different binding
+            // is not late evidence about the previous physical print.
+            self.end(pool, None, None).await?;
         }
         let step = step(self.open.as_ref(), update);
         if self.replayed(pool, update, step).await? {
@@ -114,19 +139,13 @@ impl Jobs {
             self.note_flow(pool, update).await?;
             self.try_note_errors(pool, update).await;
         }
-        if step != Step::Start {
-            // Before a job's end is stored, so the filament service never settles it on older
-            // readings. An end whose usage was not written waits for the next poll.
-            let usage = self.note_usage(pool, update, step).await;
-            if matches!(step, Step::End(_) | Step::Close | Step::Replace) {
-                usage?;
-            }
+        if matches!(step, Step::Nothing | Step::Pause | Step::Resume) {
+            self.note_usage(pool, update).await;
         }
-        self.take(pool, update, step).await?;
+        self.take(pool, Sample { update, occupancy }, step).await?;
         self.preparation = self.open.as_mut().and_then(|job| job.preparing(update));
         if matches!(step, Step::Start | Step::Replace) {
             self.try_note_errors(pool, update).await;
-            let _ = self.note_usage(pool, update, step).await;
         }
         Ok(self.layer_job(update))
     }
@@ -204,41 +223,6 @@ impl Jobs {
         Ok(())
     }
 
-    /// Records what the job used. A failed write is logged, and tried again on the next poll.
-    async fn note_usage(
-        &mut self,
-        pool: &PgPool,
-        update: &PrinterStatus,
-        step: Step,
-    ) -> Result<(), sqlx::Error> {
-        let job = self.reported(update, step);
-        let written = self.usage.after_poll(pool, self.printer, job, update).await;
-        if let Err(error) = &written {
-            tracing::warn!(printer = %self.printer, %error, "job usage was not recorded");
-        }
-        written
-    }
-
-    /// The job `update` is about: the open one while it runs or as it ends, or the one ended
-    /// earlier while the printer still reports it. A report of another job is about none.
-    fn reported(&self, update: &PrinterStatus, step: Step) -> Option<usage::Job> {
-        let job = |open: &Open, running| usage::Job {
-            id: open.id,
-            running,
-        };
-        match (step, update.job_state.as_deref()) {
-            (Step::Close | Step::Replace, _) => None,
-            (Step::End(_), _) => self.open.as_ref().map(|open| job(open, false)),
-            (_, Some("printing" | "paused")) => self.open.as_ref().map(|open| job(open, true)),
-            (_, Some("complete" | "cancelled" | "error")) => self
-                .ended
-                .as_ref()
-                .filter(|ended| names_a_job(update) && same(ended, update))
-                .map(|ended| job(ended, false)),
-            _ => None,
-        }
-    }
-
     /// Records the poll's errors without holding up the job's own start, pause, or end. An error
     /// that is not written is tried again on the next poll while its job is open.
     async fn try_note_errors(&mut self, pool: &PgPool, update: &PrinterStatus) {
@@ -250,15 +234,16 @@ impl Jobs {
     async fn take(
         &mut self,
         pool: &PgPool,
-        update: &PrinterStatus,
+        sample: Sample<'_>,
         step: Step,
     ) -> Result<(), sqlx::Error> {
+        let update = sample.update;
         match step {
             Step::Nothing => self.identify(pool, update).await,
-            Step::Start => self.start(pool, update).await,
+            Step::Start => self.start(pool, sample).await,
             Step::Replace => {
-                self.end(pool, None).await?;
-                self.start(pool, update).await
+                self.end(pool, None, None).await?;
+                self.start(pool, sample).await
             }
             Step::Pause => {
                 self.identify(pool, update).await?;
@@ -270,17 +255,22 @@ impl Jobs {
             }
             Step::End(end) => {
                 self.continuous &= update.job_id.as_deref().is_some_and(|id| !id.is_empty());
-                self.end(pool, Some(end)).await
+                self.end(pool, Some(end), Some(update)).await
             }
-            Step::Close => self.end(pool, None).await,
+            Step::Close => self.end(pool, None, None).await,
         }
     }
 
-    async fn start(&mut self, pool: &PgPool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
-        self.open = Some(insert_job(pool, self.printer, update).await?);
-        self.continuous = update.job_id.as_deref().is_some_and(|id| !id.is_empty());
+    async fn start(&mut self, pool: &PgPool, sample: Sample<'_>) -> Result<(), sqlx::Error> {
+        self.open = Some(insert_job(pool, self.printer, sample).await?);
+        self.continuous = sample
+            .update
+            .job_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty());
         self.noted.clear();
         self.ended = None;
+        self.usage.committed();
         Ok(())
     }
 
@@ -316,19 +306,6 @@ impl Jobs {
         let kind = if paused { "paused" } else { "resumed" };
         event(pool, open.id, kind).await?;
         open.paused = paused;
-        Ok(())
-    }
-
-    /// Forgets the open job only once it is closed, so a failed write is tried again.
-    async fn end(&mut self, pool: &PgPool, end: Option<End>) -> Result<(), sqlx::Error> {
-        let Some(open) = self.open.as_ref() else {
-            return Ok(());
-        };
-        close(pool, open.id, end.map(End::kind), self.continuous).await?;
-        // A job closed without the printer saying how is not the one it reports now.
-        self.ended = end.map(|_| open.clone());
-        self.open = None;
-        self.noted.clear();
         Ok(())
     }
 

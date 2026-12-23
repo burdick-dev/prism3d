@@ -8,21 +8,22 @@
 //! the ones the unit names. A spool in one of them is there from the report it was first seen in
 //! until the report it was gone or another spool was there instead.
 //!
-//! A run is written only when it changes, and each write notifies `ams_drying` when it commits,
-//! with the run's id. A session restarted mid-run reads back its open runs and carries them on.
+//! Visits and their revisions commit with the Machines material feed. A lost
+//! report or restarted session does not establish continuous participation.
 
-use sqlx::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+mod store;
+
+use self::store::{mask_ambiguous, open_runs, write};
+use super::materials;
 use super::status::Position;
 use super::status::PrinterStatus;
 use super::status::Slot;
 use super::status::UnitDrying;
-
-/// The channel notified after a run is written.
-pub const CHANNEL: &str = "ams_drying";
 
 /// What was in one dried position, and when.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -31,6 +32,11 @@ struct Spot {
     position: i32,
     present_from: DateTime<Utc>,
     present_until: Option<DateTime<Utc>>,
+    last_confirmed_at: Option<DateTime<Utc>>,
+    uncertain: bool,
+    material_revision: i64,
+    #[sqlx(skip)]
+    dirty: bool,
     tag_kind: Option<String>,
     tag: Option<String>,
     material: Option<String>,
@@ -47,6 +53,10 @@ impl Spot {
             position,
             present_from: now,
             present_until: None,
+            last_confirmed_at: Some(now),
+            uncertain: false,
+            material_revision: 0,
+            dirty: true,
             tag_kind: tag.map(|tag| tag.kind.clone()),
             tag: tag.map(|tag| tag.value.clone()),
             material: slot.material.clone(),
@@ -59,10 +69,23 @@ impl Spot {
     /// and color.
     fn holds(&self, slot: &Slot) -> bool {
         match (&self.tag, &slot.tag) {
-            (Some(tag), Some(now)) => *tag == now.value,
+            (Some(tag), Some(now)) => {
+                tag.eq_ignore_ascii_case(&now.value)
+                    && self.tag_kind.as_deref() == Some(now.kind.as_str())
+            }
             (None, None) => self.material == slot.material && self.color == slot.color,
             _ => false,
         }
+    }
+
+    fn close(&mut self, now: Option<DateTime<Utc>>, target: Option<i32>) {
+        self.present_until = Some(
+            now.filter(|at| *at >= self.present_from)
+                .unwrap_or_else(|| self.last_confirmed_at.unwrap_or(self.present_from)),
+        );
+        self.uncertain = now.is_none_or(|at| at < self.present_from);
+        self.temperature_celsius = target;
+        self.dirty = true;
     }
 }
 
@@ -124,45 +147,54 @@ impl Run {
     /// Ends each spot whose spool is gone, or whose position is no longer dried. Starts none.
     fn close_gone(&mut self, dried: &[i32], positions: &[Position], now: DateTime<Utc>) {
         for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
-            let stays = dried.contains(&spot.position)
-                && loaded(positions, &self.holder, spot.position)
-                    .is_some_and(|slot| spot.holds(slot));
-            if !stays {
-                spot.present_until = Some(now);
-                spot.temperature_celsius = self.temperature_celsius;
-                self.changed = true;
+            let report = positions
+                .iter()
+                .find(|p| p.holder == self.holder && p.position == spot.position);
+            match report {
+                Some(p)
+                    if !p.slot.unreported
+                        && p.slot.loaded
+                        && dried.contains(&spot.position)
+                        && spot.holds(&p.slot) =>
+                {
+                    spot.last_confirmed_at = Some(spot.last_confirmed_at.unwrap_or(now).max(now));
+                }
+                Some(p) if !p.slot.unreported => spot.close(Some(now), self.temperature_celsius),
+                _ => spot.close(None, self.temperature_celsius),
             }
+            self.changed = true;
         }
-    }
-
-    /// Whether `unit` is an AMS other than the one this run began with. Both must name a serial.
-    fn is_another_unit(&self, unit: &UnitDrying) -> bool {
-        self.unit_serial.is_some()
-            && unit.unit_serial.is_some()
-            && self.unit_serial != unit.unit_serial
     }
 
     /// Takes what a report that the unit still dries says: the serial it names, the spools in its
     /// positions, and the temperature it is set to.
     fn carry_on(&mut self, unit: &UnitDrying, positions: Option<&[Position]>, now: DateTime<Utc>) {
-        // A run started before the AMS gave its serial learns it, to find its place.
-        if self.unit_serial.is_none() && unit.unit_serial.is_some() {
-            self.unit_serial = unit.unit_serial.clone();
-            self.changed = true;
-        }
         // A spool gone by this report ends at the temperature it dried at.
         self.follow(&unit.positions, positions, now);
         if unit.temperature.is_some() && unit.temperature != self.temperature_celsius {
             self.temperature_celsius = unit.temperature;
             self.changed = true;
+            for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
+                spot.dirty = true;
+            }
         }
     }
 
-    fn end(&mut self, now: DateTime<Utc>) {
-        self.ended_at = Some(now);
+    fn interrupt(&mut self) {
         for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
-            spot.present_until = Some(now);
-            spot.temperature_celsius = self.temperature_celsius;
+            spot.close(None, self.temperature_celsius);
+            self.changed = true;
+        }
+    }
+
+    fn end(&mut self, now: DateTime<Utc>, observed: bool) {
+        self.ended_at = Some(now.max(self.started_at));
+        if observed {
+            for spot in self.spots.iter_mut().filter(|s| s.present_until.is_none()) {
+                spot.close(Some(now), self.temperature_celsius);
+            }
+        } else {
+            self.interrupt();
         }
         self.changed = true;
     }
@@ -174,7 +206,7 @@ fn loaded<'a>(positions: &'a [Position], holder: &str, position: i32) -> Option<
         .iter()
         .find(|p| p.holder == holder && p.position == position)
         .map(|p| &p.slot)
-        .filter(|slot| slot.loaded)
+        .filter(|slot| slot.loaded && !slot.unreported)
 }
 
 /// One printer's runs going on.
@@ -186,7 +218,11 @@ pub(super) struct Drying {
 }
 
 impl Drying {
-    /// Records what `update` says about drying. A failed write is tried again on the next poll.
+    pub(super) fn interrupt(&mut self) {
+        self.open.iter_mut().for_each(Run::interrupt);
+    }
+
+    #[cfg(test)]
     pub(super) async fn after_poll(
         &mut self,
         pool: &PgPool,
@@ -198,36 +234,78 @@ impl Drying {
         }
     }
 
+    #[cfg(test)]
     async fn record(
         &mut self,
         pool: &PgPool,
         printer: Uuid,
         update: &PrinterStatus,
-    ) -> Result<(), sqlx::Error> {
-        let reported = update.readings.as_ref();
-        let Some(readings) = reported.filter(|_| update.state != "unavailable") else {
-            return Ok(());
-        };
-        let positions = readings.positions.as_deref();
-        if readings.drying.is_empty() && positions.is_none() {
-            return Ok(());
+    ) -> Result<bool, sqlx::Error> {
+        self.record_at(pool, printer, update, Utc::now(), true)
+            .await
+    }
+
+    pub(super) async fn record_at(
+        &mut self,
+        pool: &PgPool,
+        printer: Uuid,
+        update: &PrinterStatus,
+        now: DateTime<Utc>,
+        positions_committed: bool,
+    ) -> sqlx::Result<bool> {
+        let readings = update
+            .readings
+            .as_ref()
+            .filter(|_| update.state != "unavailable");
+        if self.read && self.open.is_empty() && readings.is_none_or(|r| r.drying.is_empty()) {
+            return Ok(false);
         }
+        let mut tx = pool.begin().await?;
+        materials::lock_stream(&mut tx).await?;
+        // Stage state until commit. A rolled-back visit must not advance the
+        // session's notion of what was published.
         if !self.read {
-            self.open = open_runs(pool, printer).await?;
+            self.open = open_runs(&mut tx, printer).await?;
+            self.interrupt();
             self.read = true;
         }
-        let now = Utc::now();
-        for unit in &readings.drying {
-            self.observe(unit, positions, now);
+        if let Some(readings) = readings {
+            let mut positions = readings.positions.clone().filter(|_| positions_committed);
+            if let Some(positions) = &mut positions {
+                mask_ambiguous(&mut tx, printer, positions).await?;
+            }
+            self.follow_report(&readings.drying, positions.as_deref(), now);
+        } else {
+            self.interrupt();
         }
-        self.reconcile(&readings.drying, positions, now);
-        for run in self.open.iter_mut().filter(|run| run.changed) {
-            write(pool, printer, run).await?;
+        // Keep unsaved device observations (such as an intervening stop)
+        // for retry, without retaining any revisions from a rolled-back tx.
+        let mut committed = self.open.clone();
+        let mut changed = false;
+        for run in committed.iter_mut().filter(|run| run.changed) {
+            changed |= write(&mut tx, printer, run).await?;
             run.changed = false;
             run.spots.retain(|spot| spot.present_until.is_none());
         }
-        self.open.retain(|run| run.ended_at.is_none());
-        Ok(())
+        tx.commit().await?;
+        committed.retain(|run| run.ended_at.is_none());
+        self.open = committed;
+        Ok(changed)
+    }
+
+    fn follow_report(
+        &mut self,
+        units: &[UnitDrying],
+        positions: Option<&[Position]>,
+        now: DateTime<Utc>,
+    ) {
+        if positions.is_none() {
+            self.interrupt();
+        }
+        for unit in units {
+            self.observe(unit, positions, now);
+        }
+        self.reconcile(units, positions, now);
     }
 
     /// A run whose stop is still to be written is not the unit's run any more: a later report
@@ -241,7 +319,7 @@ impl Drying {
                 self.open.push(run);
             }
             (Some(index), Some(true)) => self.open[index].carry_on(unit, positions, now),
-            (Some(index), Some(false)) => self.open[index].end(now),
+            (Some(index), Some(false)) => self.open[index].end(now, true),
             _ => {}
         }
     }
@@ -254,8 +332,8 @@ impl Drying {
             .iter()
             .position(|run| run.holder == unit.holder && run.ended_at.is_none())?;
         let run = &mut self.open[index];
-        if run.is_another_unit(unit) {
-            run.end(now);
+        if run.unit_serial != unit.unit_serial {
+            run.end(now, false);
             return None;
         }
         Some(index)
@@ -288,110 +366,21 @@ impl Drying {
                         && p.unit_serial != run.unit_serial
                 });
             if replaced {
-                run.end(now);
+                run.end(now, false);
                 continue;
             }
-            // The positions the unit dries now when it is listed, else those its spools were in.
-            // Only ends spots: a spool is never newly credited from where spools were before.
-            let dried: Vec<i32> = match unit {
-                Some(unit) => unit.positions.clone(),
-                None => run
-                    .spots
-                    .iter()
-                    .filter(|spot| spot.present_until.is_none())
-                    .map(|spot| spot.position)
-                    .collect(),
-            };
-            run.close_gone(&dried, positions, now);
+            // Position data alone cannot show that the unit is still drying.
+            run.interrupt();
         }
     }
 }
 
-/// A spot as read with the run it belongs to.
-#[derive(sqlx::FromRow)]
-struct HeldSpot {
-    run_id: Uuid,
-    #[sqlx(flatten)]
-    spot: Spot,
-}
-
-/// The printer's runs an earlier session left going on, with their spools still there.
-async fn open_runs(pool: &PgPool, printer: Uuid) -> Result<Vec<Run>, sqlx::Error> {
-    let mut runs: Vec<Run> = sqlx::query_as(
-        "select id, holder, unit_id, unit_serial, unit_name, started_at, ended_at, \
-         temperature_celsius from ams_drying_runs where printer_id = $1 and ended_at is null",
-    )
-    .bind(printer)
-    .fetch_all(pool)
-    .await?;
-    let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
-    let mut spots: Vec<HeldSpot> = sqlx::query_as(
-        "select run_id, id, position, present_from, present_until, tag_kind, tag, material, \
-         color, temperature_celsius \
-         from ams_drying_spots where run_id = any($1) and present_until is null \
-         order by run_id, present_from, id",
-    )
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
-    // The query reads only these runs' spots, so each spot goes to its run.
-    for run in &mut runs {
-        let (its, others): (Vec<_>, Vec<_>) =
-            spots.into_iter().partition(|held| held.run_id == run.id);
-        run.spots = its.into_iter().map(|held| held.spot).collect();
-        spots = others;
+pub(super) async fn retire(db: &mut PgConnection, printer: Uuid) -> sqlx::Result<()> {
+    for mut run in open_runs(db, printer).await? {
+        run.end(Utc::now(), false);
+        write(db, printer, &mut run).await?;
     }
-    Ok(runs)
-}
-
-async fn write(pool: &PgPool, printer: Uuid, run: &Run) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let spots = &run.spots;
-    sqlx::query(
-        "with saved_run as ( \
-             insert into ams_drying_runs (id, printer_id, holder, unit_id, unit_serial, unit_name, \
-             started_at, ended_at, temperature_celsius) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-             on conflict (id) do update set ended_at = excluded.ended_at, \
-             temperature_celsius = excluded.temperature_celsius, \
-             unit_serial = excluded.unit_serial, updated_at = now() returning id \
-         ) \
-         insert into ams_drying_spots (id, run_id, position, present_from, present_until, \
-         tag_kind, tag, material, color, temperature_celsius) \
-         select s.id, r.id, s.position, s.present_from, s.present_until, \
-         s.tag_kind, s.tag, s.material, s.color, s.temperature_celsius \
-         from saved_run r cross join unnest($10::uuid[], $11::int[], $12::timestamptz[], \
-         $13::timestamptz[], $14::text[], $15::text[], $16::text[], $17::text[], $18::int[]) \
-         as s(id, position, present_from, present_until, tag_kind, tag, material, color, temperature_celsius) \
-         on conflict (id) do update set present_until = excluded.present_until, \
-         temperature_celsius = excluded.temperature_celsius",
-    )
-    .bind(run.id)
-    .bind(printer)
-    .bind(&run.holder)
-    .bind(run.unit_id)
-    .bind(&run.unit_serial)
-    .bind(&run.unit_name)
-    .bind(run.started_at)
-    .bind(run.ended_at)
-    .bind(run.temperature_celsius)
-    .bind(spots.iter().map(|s| s.id).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.position).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.present_from).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.present_until).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.tag_kind.as_deref()).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.tag.as_deref()).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.material.as_deref()).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.color.as_deref()).collect::<Vec<_>>())
-    .bind(spots.iter().map(|s| s.temperature_celsius).collect::<Vec<_>>())
-    .execute(&mut *tx)
-    .await?;
-    // Postgres delivers a notice sent in a transaction only when it commits.
-    sqlx::query("select pg_notify($1, $2)")
-        .bind(CHANNEL)
-        .bind(run.id.to_string())
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await
+    Ok(())
 }
 
 #[cfg(test)]

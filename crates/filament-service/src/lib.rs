@@ -11,6 +11,7 @@ mod ams_drying;
 mod api_clients;
 mod api_token;
 mod automatic;
+mod bundled;
 mod caller_address;
 mod catalog;
 mod changes;
@@ -31,11 +32,13 @@ mod import_preview;
 mod import_store;
 mod import_yours;
 mod ingress;
+pub mod inventory;
 mod invoice_review;
 mod label_preview;
 mod labels;
 mod link_suggest;
 mod linking;
+pub mod machines;
 mod migrations;
 mod mode;
 mod moving;
@@ -43,7 +46,7 @@ pub mod my_spools;
 mod network;
 mod number;
 mod one_spool;
-mod place_climate;
+pub mod place_climate;
 mod place_edit;
 mod places;
 mod print_usage;
@@ -62,6 +65,7 @@ mod spoolman;
 mod spools;
 mod standalone;
 mod start_error;
+mod startup;
 mod tag_links;
 mod tags;
 mod tailscale;
@@ -70,30 +74,36 @@ mod trusted_proxies;
 mod used_up;
 mod web;
 
-use std::net::SocketAddr;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 use filament::catalog::Catalog;
-use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
+use prism3d_host::{Host, LocalIdentity};
 use sqlx::PgPool;
-use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use place_climate::Sources;
+pub use place_climate::Sources;
 
+pub use bundled::ProxyIngress;
 pub use catalog::{CatalogRefused, check as check_catalog};
+pub use changes::Changes;
 pub use failure::Failure;
 pub use ingress::{HomeAssistant, start_home_assistant};
-pub use migrations::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
+pub use migrations::{
+    MIGRATION_HISTORY, bundled_migrator, migrate, migrate_home_assistant, migrate_standalone,
+};
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
 pub use standalone::{PermissionsError, permissions_command};
 pub use start_error::StartError;
+use startup::prepare;
+pub use startup::{
+    BundlePorts, DEFAULT_CATALOG, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT, Settings, mount, run,
+    serve, start, start_fixture_with_machines, start_standalone, start_with_identity,
+};
 
 /// What every request handler shares.
 #[derive(Clone)]
@@ -108,200 +118,13 @@ pub struct AppState {
     pub changes: changes::Changes,
     /// Tailscale's API, asked only while Settings keeps a credential (ADR 0025).
     pub tailscale: tailscale::api::Api,
-}
-
-/// Where the service listens unless `FILAMENT_BIND` says otherwise. Only the proxy connects.
-const DEFAULT_BIND: SocketAddr =
-    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8080);
-
-/// The folder the catalog is read from unless `FILAMENT_CATALOG` says otherwise. The image puts
-/// `catalog.sqlite` and its `manifest.json` here, with the catalog's credits (ADR 0018).
-pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
-
-/// Where the filament app's build is read from unless `FILAMENT_WEB_ROOT` says otherwise. The
-/// image puts it here.
-pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
-
-/// Where Tailscale's API is unless `TAILSCALE_API_URL` says otherwise (ADR 0025).
-pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
-
-/// Everything the service reads from its environment, checked before anything starts.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Settings {
-    pub mode: Mode,
-    pub database_url: String,
-    pub public_url: String,
-    pub bind: SocketAddr,
-    pub catalog: PathBuf,
-    pub web_root: PathBuf,
-    /// Tailscale's API, `https://api.tailscale.com` unless `TAILSCALE_API_URL` says otherwise.
-    pub tailscale_api: String,
-}
-
-impl Settings {
-    /// Reads `DATABASE_URL`, `PRISM3D_PUBLIC_URL`, `FILAMENT_MODE`, `FILAMENT_BIND`, `FILAMENT_CATALOG`,
-    /// `FILAMENT_WEB_ROOT` and `TAILSCALE_API_URL` through `lookup`, which is `std::env::var` in the program.
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
-        let public_url = lookup("PRISM3D_PUBLIC_URL")
-            .and_then(|url| public_origin(&url))
-            .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
-        let mode = Mode::parse(lookup("FILAMENT_MODE").as_deref())?;
-        let bind = match lookup("FILAMENT_BIND") {
-            Some(value) => value
-                .parse()
-                .map_err(|_not_an_address| "FILAMENT_BIND must be an ip:port address")?,
-            None if mode == Mode::Standalone => SocketAddr::from(([127, 0, 0, 1], 8080)),
-            None if mode == Mode::HomeAssistant => SocketAddr::from(([0, 0, 0, 0], 8099)),
-            None => DEFAULT_BIND,
-        };
-        let catalog = lookup("FILAMENT_CATALOG").unwrap_or_else(|| DEFAULT_CATALOG.into());
-        let web_root = lookup("FILAMENT_WEB_ROOT").unwrap_or_else(|| DEFAULT_WEB_ROOT.into());
-        let tailscale_api =
-            lookup("TAILSCALE_API_URL").unwrap_or_else(|| DEFAULT_TAILSCALE_API.into());
-        Ok(Self {
-            mode,
-            database_url,
-            public_url,
-            bind,
-            catalog: catalog.into(),
-            web_root: web_root.into(),
-            tailscale_api,
-        })
-    }
-}
-
-/// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
-/// bundled Filament refuses to start until the workshop schema is prepared.
-async fn workshop_tables_exist(pool: &PgPool) -> Result<(), StartError> {
-    let spools: Option<String> = sqlx::query_scalar("select to_regclass('spools')::text")
-        .fetch_one(pool)
-        .await
-        .map_err(StartError::WorkshopSchemaCheck)?;
-    match spools {
-        Some(_) => Ok(()),
-        None => Err(StartError::MissingWorkshopSchema),
-    }
-}
-
-/// Only the bundle may start without a local deployment key.
-pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), StartError> {
-    match settings.mode {
-        Mode::Standalone => {
-            return Err("standalone Filament requires local sign-in configuration".into());
-        }
-        Mode::HomeAssistant => {
-            return Err("the Home Assistant App requires Supervisor ingress".into());
-        }
-        Mode::Bundled => {}
-    }
-    let (listener, state) = prepare(settings).await?;
-    Ok((listener, app(state, &settings.web_root, None)))
-}
-
-/// Start a local host with no settings key. Confirmed keyless local models
-/// still work; personal provider credentials require `start_standalone`.
-pub async fn start_with_identity(
-    settings: &Settings,
-    key: SessionKey,
-    providers: Vec<Provider>,
-) -> Result<(TcpListener, Router), StartError> {
-    start_standalone(
-        settings,
-        LocalConfig {
-            session_key: key,
-            providers,
-            settings_key: None,
-            replace_settings_key: false,
-        },
-    )
-    .await
-}
-
-/// Mount local authentication and AI only on a standalone database.
-pub async fn start_standalone(
-    settings: &Settings,
-    config: LocalConfig,
-) -> Result<(TcpListener, Router), StartError> {
-    if settings.mode != Mode::Standalone {
-        return Err("bundled Filament uses Prism3D sign-in".into());
-    }
-    let (listener, state) = prepare(settings).await?;
-    let host = standalone::host(settings, state.pool.clone(), config).await?;
-    Ok((listener, app(state, &settings.web_root, Some(host))))
-}
-
-/// Finish migrations and load the catalog before accepting any requests.
-async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
-    let catalog = catalog::load(&settings.catalog)?;
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .map_err(StartError::Database)?;
-    match settings.mode {
-        Mode::Bundled => {
-            workshop_tables_exist(&pool).await?;
-            migrate(&pool).await
-        }
-        Mode::Standalone => migrate_standalone(&pool).await,
-        Mode::HomeAssistant => migrate_home_assistant(&pool).await,
-    }
-    .map_err(StartError::Migration)?;
-    let refreshed = details::refresh(&pool, &catalog).await?;
-    tracing::info!(refreshed, "spool details refreshed from the catalog");
-    let listener = TcpListener::bind(settings.bind)
-        .await
-        .map_err(StartError::Bind)?;
-    if settings.mode.has_printers() {
-        tokio::spawn(printer_moves::watch(pool.clone()));
-    }
-    tokio::spawn(automatic::watch(pool.clone()));
-    let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
-    if settings.mode != Mode::HomeAssistant {
-        tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
-    }
-    let changes = changes::Changes::default();
-    // The listener's own pool, so the service's pool can close while it holds its connection.
-    let listener_pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .connect_lazy_with((*pool.connect_options()).clone());
-    let listening = changes::listen(&listener_pool)
-        .await
-        .map_err(StartError::Listening)?;
-    tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
-    let state = AppState {
-        mode: settings.mode,
-        pool,
-        catalog: Arc::new(catalog),
-        public_url: settings.public_url.as_str().into(),
-        changes,
-        tailscale,
-    };
-    Ok((listener, state))
-}
-
-/// Reads the settings, starts, and serves until the server stops.
-pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartError> {
-    let settings = Settings::from_lookup(&lookup)?;
-    let (listener, router) = match settings.mode {
-        Mode::Bundled => start(&settings).await?,
-        Mode::Standalone => start_standalone(&settings, LocalConfig::read(lookup)?).await?,
-        Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
-    };
-    serve(listener, router).await
-}
-
-/// Answers requests until the server stops.
-pub async fn serve(listener: TcpListener, router: Router) -> Result<(), StartError> {
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
-    .map_err(StartError::Serving)
+    pub machines: Option<Arc<machines::Machines>>,
+    pub(crate) identity: Option<Arc<LocalIdentity>>,
 }
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
 pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
+    let sources = Sources::from_host_database(pool.clone());
     let state = AppState {
         mode: Mode::Bundled,
         pool,
@@ -309,13 +132,20 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         public_url: public_url.into(),
         changes: changes::Changes::default(),
         tailscale: tailscale::api::Api::new(tailscale::api::DEFAULT_API),
+        machines: None,
+        identity: None,
     };
-    app(state, web_root, None)
+    app(state, web_root, Admission::Fixture, sources)
 }
 
 fn private_routes(state: &AppState, sources: Sources) -> Router<AppState> {
+    let dryer_routes = if state.mode == Mode::Bundled {
+        automatic::routes_with_sources(sources.clone())
+    } else {
+        automatic::routes()
+    };
     let inventory = Router::new()
-        .merge(automatic::routes())
+        .merge(dryer_routes)
         .merge(catalog::routes())
         .merge(changes::routes())
         .merge(import_commit::routes())
@@ -343,33 +173,55 @@ fn private_routes(state: &AppState, sources: Sources) -> Router<AppState> {
         .merge(settings.route_layer(axum::middleware::from_fn(access::administration)))
 }
 
-fn app(state: AppState, web_root: &Path, host: Option<standalone::LocalHost>) -> Router {
-    let sources = Sources::from_host_database(state.pool.clone());
+enum Admission {
+    Bundled(Host, Arc<LocalIdentity>, &'static str),
+    Standalone(standalone::LocalHost),
+    Fixture,
+}
+
+fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> Router {
     let private = private_routes(&state, sources);
     let clients =
         api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));
     let public = api_token::routes().merge(public_api::routes());
     let routes = match host {
-        Some(host) => standalone::routes(host, private, clients, public, state.clone()),
-        None => private
+        Admission::Standalone(host) => {
+            standalone::routes(host, private, clients, public, state.clone())
+                .route("/api/filament/health", get(health))
+        }
+        Admission::Bundled(host, identity, document) => bundled::routes(
+            host,
+            identity,
+            private,
+            clients,
+            public,
+            web::bundle_document(web_root, state.clone(), document),
+        ),
+        Admission::Fixture => private
             .merge(clients)
             .merge(public)
-            .merge(web::bundled(web_root, state.clone())),
+            .merge(web::bundled(web_root, state.clone()))
+            .route("/api/filament/health", get(health)),
     };
-    routes
+    let sanitize = state.identity.is_some();
+    let routes = routes
         // Don't let a cache reuse a Member's purchase details or an Admin's settings.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("private, no-store"),
         ))
-        .route("/api/filament/health", get(health))
         .merge(spoolman::routes(state.clone()))
         // The login screen needs its scripts even when the app requires a session.
         .nest_service(
             "/filament/assets",
             tower_http::services::ServeDir::new(web_root.join("assets")),
         )
-        .with_state(state)
+        .with_state(state);
+    if sanitize {
+        routes.layer(axum::middleware::from_fn(bundled::sanitize))
+    } else {
+        routes
+    }
 }
 
 async fn health() -> &'static str {

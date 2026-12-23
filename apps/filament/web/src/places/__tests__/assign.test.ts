@@ -4,7 +4,7 @@ import { html, render } from "lit";
 import { open as openInventory } from "../../__tests__/fixture";
 import type { PlaceCard, Places, Reported } from "../../data/places";
 import "../assign-spool";
-import { AMS, chip, DRYER, h2d, LEFT, place, places } from "./answers";
+import { AMS, chip, DRYER, h2d, holderReview, LEFT, place, places, secondReview, thirdReview } from "./answers";
 import { dialog, mountPlaces, path, region, streamPath, usePlaceFixture } from "./fixture";
 
 usePlaceFixture();
@@ -51,7 +51,7 @@ async function open(reported: Reported[] = []) {
     api.route(`PUT ${move}`, { body: {} });
     api.route(`POST ${rfid}`, { body: {} });
   }
-  return { api, saved, stream: api.stream(streamPath) };
+  return { answer, api, saved, stream: api.stream(streamPath) };
 }
 
 async function mismatch() {
@@ -95,7 +95,9 @@ test("searching stock and confirming an empty AMS position writes the exact spot
   expect((await region(target).findByRole("link", { name: /K2BWN/ })).getAttribute("href")).toBe(
     "/filament/spools/K2BWN",
   );
-  expect(api.sent("PUT", move)[0]?.body).toEqual({ place: AMS, position: 3, expected: { place: AMS, occupants: [] } });
+  const [request] = api.sent("PUT", move);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(thirdReview);
+  expect(request?.body).toEqual({ place: AMS, position: 3, expected: { place: AMS, occupants: [] } });
 });
 
 test("a mismatch excludes the occupant and a refused replacement can be retried", async () => {
@@ -130,7 +132,9 @@ test.each([true, false])("an unclaimed RFID tag requires a separate opt-in (sele
     "/filament/spools/K2BWN",
   );
   if (select) {
-    expect(api.sent("POST", rfid)[0]?.body).toEqual({ ...tag, expected: { place: AMS, occupants: ["K7Q2M"] } });
+    const [request] = api.sent("POST", rfid);
+    expect(request?.headers.get("X-Filament-Placement-Review")).toBe(secondReview);
+    expect(request?.body).toEqual({ ...tag, expected: { place: AMS, occupants: ["K7Q2M"] } });
     expect(api.sent("PUT", move)).toEqual([]);
   } else {
     expect(api.sent("PUT", move)[0]?.body).toEqual({
@@ -159,7 +163,7 @@ test("an existing occupant can be identified explicitly without moving it", asyn
 });
 
 test("a changed report blocks moving into an unconfirmed placement", async () => {
-  const { stream, saved } = await open([report]);
+  const { api, stream, saved } = await open([report]);
   await mismatch();
   await press(/F2JWN/);
   await buttons("Move here");
@@ -167,6 +171,95 @@ test("a changed report blocks moving into an unconfirmed placement", async () =>
   stream.send("places", {});
   expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect((await buttons("Move here")).disabled).toBe(true);
+  expect(api.sent("PUT", move)).toEqual([]);
+});
+
+const position3 = "H2D Workshop A, position 3";
+
+async function confirmThird() {
+  fireEvent.click(region(position3).getByRole("button", { name: `Assign a spool to ${position3}` }));
+  await press(/K2BWN/);
+  await buttons("Move here");
+}
+
+function withThird(answer: Places, update: Partial<PlaceCard>): Places {
+  return {
+    ...answer,
+    places: answer.places.map((place) => (place.code === AMS ? { ...place, ...update } : place)),
+  };
+}
+
+test.each([
+  { case: "another position", reviews: [{ position: 2, token: secondReview }] },
+  { case: "an absent list", reviews: undefined },
+  { case: "an invalid token", reviews: [null, 3, { position: 3, token: "2026-12-24T00:00:00Z" }] },
+  { case: "an ambiguous position", reviews: [{ position: 3 }, { position: 3, token: thirdReview }] },
+])("$case cannot authorize a printer placement", async ({ reviews }) => {
+  const answer = withThird(places, { placement_reviews: reviews });
+  const { api } = await mountPlaces({ [`GET ${path}`]: { body: { ...answer, not_placed: [spool] } } });
+  await screen.findByRole("region", { name: position3 });
+  await confirmThird();
+  await press("Move here");
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect((await buttons("Move here")).disabled).toBe(true);
+  expect(api.sent("PUT", move)).toEqual([]);
+});
+
+const changedIdentities: { case: string; change: Partial<PlaceCard> }[] = [
+  { case: "printer identity", change: { printer: { ...h2d, id: "replacement-machine" } } },
+  {
+    case: "occupant identity with the same displayed code",
+    change: { spools: [chip("K7Q2M", "Aqua Blue", { position: 2, id: "replacement-spool" })] },
+  },
+];
+
+test.each(changedIdentities)("changing $case blocks the open confirmation", async ({ change }) => {
+  const { answer, api, stream } = await open([report]);
+  await mismatch();
+  await press(/K2BWN/);
+  await buttons("Move here");
+  api.route(`GET ${path}`, { body: withThird(answer, change) });
+  stream.send("places", {});
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale");
+  expect((await buttons("Move here")).disabled).toBe(true);
+  expect(api.sent("PUT", move)).toEqual([]);
+});
+
+test("a stale placement writes the reviewed proof once and requires reopening for the fresh proof", async () => {
+  const { answer, api, saved, stream } = await open();
+  await confirmThird();
+  const renewed = "e4a8b288-54c2-4162-843b-ca8fbfc41928";
+  const refreshed = withThird(answer, { placement_reviews: [{ position: 3, token: renewed }] });
+  api.route(`GET ${path}`, {
+    body: {
+      ...refreshed,
+      places: refreshed.places.map((place) =>
+        place.code === AMS ? place : { ...place, name: `Latest ${place.name}` },
+      ),
+    },
+  });
+  stream.send("places", {});
+  await screen.findByRole("region", { name: "Latest Shelf A" });
+  api.route(`PUT ${move}`, { status: 409, body: { code: "stale_placement_review", error: "Choose again." } });
+  await press("Move here");
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  await press("Back");
+  await press(/K2BWN/);
+  expect((await buttons("Move here")).disabled).toBe(true);
+  expect(api.sent("PUT", move).map(({ headers }) => headers.get("X-Filament-Placement-Review"))).toEqual([thirdReview]);
+  await press("Back");
+  await press("Cancel");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await confirmThird();
+  saved(AMS, 3);
+  await press("Move here");
+  expect((await region(position3).findByRole("link", { name: /K2BWN/ })).getAttribute("href")).toBe(
+    "/filament/spools/K2BWN",
+  );
+  expect(api.sent("PUT", move).map(({ headers }) => headers.get("X-Filament-Placement-Review"))).toEqual([
+    thirdReview,
+    renewed,
+  ]);
 });
 
 test.each([
@@ -188,7 +281,9 @@ test.each([
   expect((await region(name).findByRole("link", { name: /K2BWN/ })).getAttribute("href")).toBe(
     "/filament/spools/K2BWN",
   );
-  expect(api.sent("PUT", move)[0]?.body).toEqual(
+  const [request] = api.sent("PUT", move);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(destination === LEFT ? holderReview : null);
+  expect(request?.body).toEqual(
     destination === LEFT ? { place: LEFT, expected: { place: LEFT, occupants: [] } } : { place: destination },
   );
 });
@@ -210,6 +305,7 @@ const current: PlaceCard = {
   attached: true,
   spools: [],
   printer: { id: "fixture-printer", name: "Manual printer", model: "Manual", offline: false },
+  placement_reviews: [{ position: null, token: holderReview }],
 };
 const sensed: PlaceCard = {
   ...current,
@@ -269,7 +365,9 @@ test("only the chosen current manual holder can take a spool from a removed prin
     "/filament/spools/ABCDE",
   );
   expect(screen.queryByRole("region", { name: former.name })).toBeNull();
-  expect(api.sent("PUT", recover)[0]?.body).toEqual({
+  const [request] = api.sent("PUT", recover);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(holderReview);
+  expect(request?.body).toEqual({
     place: "NEW",
     expected: { place: "NEW", occupants: [], from_place: "PRE" },
   });

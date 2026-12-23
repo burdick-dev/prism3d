@@ -5,30 +5,22 @@ use serde_json::json;
 use super::*;
 
 #[tokio::test]
-async fn an_empty_drying_run_is_still_recorded_and_announced() {
+async fn an_empty_drying_run_is_recorded_but_publishes_no_visit() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
-    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
-        .await
-        .expect("listener");
-    listener.listen(CHANNEL).await.expect("listen");
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&pro("1023", [("", None); 4])))
         .await;
-    notice(&mut listener).await;
     assert_eq!(runs(pool).await.len(), 1);
     assert!(spots(pool).await.is_empty());
+    assert!(published(pool).await.is_empty());
 }
 
 #[tokio::test]
 async fn a_refused_spot_leaves_no_partial_run_and_the_next_poll_retries_it() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
-    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
-        .await
-        .expect("listener");
-    listener.listen(CHANNEL).await.expect("listen");
     sqlx::query("alter table ams_drying_spots add constraint refuse_eight check (position <> 8)")
         .execute(pool)
         .await
@@ -39,22 +31,25 @@ async fn a_refused_spot_leaves_no_partial_run_and_the_next_poll_retries_it() {
     assert!(drying.record(pool, printer, &report).await.is_err());
     assert!(runs(pool).await.is_empty());
     assert!(spots(pool).await.is_empty());
+    assert!(published(pool).await.is_empty());
 
     sqlx::query("alter table ams_drying_spots drop constraint refuse_eight")
         .execute(pool)
         .await
         .expect("allow");
     drying.record(pool, printer, &report).await.expect("retry");
-    let notice = tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
-        .await
-        .expect("no notice came")
-        .expect("notice");
     let recorded: Vec<Uuid> = sqlx::query_scalar("select id from ams_drying_runs")
         .fetch_all(pool)
         .await
         .expect("runs");
     assert_eq!(recorded.len(), 1);
-    assert_eq!(notice.payload(), recorded[0].to_string());
+    let visits = published(pool).await;
+    assert_eq!(visits.len(), 2);
+    assert!(
+        visits
+            .iter()
+            .all(|visit| visit.run == recorded[0].into() && visit.revision.get() == 1)
+    );
     assert_eq!(open_spots(pool).await, 2, "both spots were written");
 }
 
@@ -107,6 +102,35 @@ async fn a_spool_that_left_keeps_the_temperature_it_dried_at() {
 }
 
 #[tokio::test]
+async fn a_set_point_change_and_observed_stop_revise_the_same_visit() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let mut dryer = Drying::default();
+    for (status, temperature) in [("21", 55), ("21", 65), ("21", 65), ("40", 65)] {
+        dryer
+            .after_poll(pool, printer, &poll(&h3c(status, temperature)))
+            .await;
+    }
+    let visits: Vec<_> = published(pool)
+        .await
+        .into_iter()
+        .filter(|visit| visit.position.slot.get() == 6)
+        .collect();
+    assert_eq!(visits.len(), 3);
+    assert!(visits.iter().all(|visit| visit.id == visits[0].id));
+    assert_eq!(
+        visits
+            .iter()
+            .map(|visit| (visit.revision.get(), visit.target_celsius.map(u32::from)))
+            .collect::<Vec<_>>(),
+        [(1, Some(55)), (2, Some(65)), (3, Some(65))],
+    );
+    assert!(matches!(visits[0].state, DryingState::Open));
+    assert!(matches!(visits[1].state, DryingState::Open));
+    assert!(matches!(visits[2].state, DryingState::EndedAt(_)));
+}
+
+#[tokio::test]
 async fn another_ams_in_the_same_holder_does_not_take_over_the_old_ones_run() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
@@ -152,7 +176,7 @@ async fn an_ams_that_cannot_dry_taking_the_holder_ends_the_old_units_run() {
 }
 
 #[tokio::test]
-async fn a_run_started_before_its_ams_gave_its_serial_learns_it() {
+async fn newly_reported_serial_does_not_relabel_the_original_visit() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
     let mut drying = Drying::default();
@@ -163,14 +187,15 @@ async fn a_run_started_before_its_ams_gave_its_serial_learns_it() {
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
         .await;
-    let serials: Vec<Option<String>> =
-        sqlx::query_scalar("select unit_serial from ams_drying_runs")
-            .fetch_all(pool)
-            .await
-            .expect("runs");
+    let visits = published(pool).await;
+    assert_eq!(visits.len(), 3);
+    assert_eq!(visits[0].id, visits[1].id);
+    assert_eq!(visits[1].revision.get(), 2);
+    assert_eq!(visits[1].position.unit_serial, None);
+    assert!(matches!(visits[1].state, DryingState::UncertainAfter(_)));
+    assert_ne!(visits[2].id, visits[1].id);
     assert_eq!(
-        serials,
-        vec![Some("19C06A510600123".to_string())],
-        "the same run, now named"
+        visits[2].position.unit_serial.as_ref().unwrap().as_ref(),
+        "19C06A510600123"
     );
 }

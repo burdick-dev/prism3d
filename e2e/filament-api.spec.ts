@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
-// The public filament API skips the session check and takes the filament service's own tokens,
-// while its clients are registered only by a signed-in person (ADR 0015, ADR 0021). Global setup
-// requires sign-in, so the API is offered here.
-test("a client registered by a signed-in person gets a token without a session", async ({
+// The public Filament API accepts its own tokens instead of a workshop session (ADR 0021).
+// Global setup requires sign-in, so the API is offered here.
+test("the public API takes a client token and records the real caller address", async ({
   page,
   playwright,
   baseURL,
@@ -31,12 +30,35 @@ test("a client registered by a signed-in person gets a token without a session",
   expect(token.token_type).toBe("Bearer");
   expect(token.scope).toBe("spools:read condition:write");
 
+  const seen = await page.request.get("/api/filament/trusted-proxies");
+  expect(seen.status()).toBe(200);
+  const peer: unknown = (await seen.json()).seen_from;
+  const claimedAddress = "198.51.100.43";
+  expect(peer).toEqual(expect.any(String));
+  expect(peer).not.toBe(claimedAddress);
+
+  const spools = await stranger.get("/api/filament/v1/spools", {
+    headers: {
+      Authorization: `Bearer ${token.access_token}`,
+      "X-Prism3D-Client-Address": claimedAddress,
+      "X-Prism3D-Forwarded-For": claimedAddress,
+      "X-Forwarded-For": claimedAddress,
+    },
+  });
+  expect(spools.status()).toBe(200);
+  const listed = await page.request.get("/api/filament/clients");
+  expect(listed.status()).toBe(200);
+  expect(await listed.json()).toMatchObject({
+    clients: expect.arrayContaining([expect.objectContaining({ id: client.id, last_address: peer })]),
+  });
+
   expect((await page.request.delete(`/api/filament/clients/${client.id}`)).status()).toBe(204);
   const revoked = await stranger.post("/api/filament/v1/token", {
     form: { grant_type: "client_credentials", client_id: client.id, client_secret: client.secret },
   });
   expect(revoked.status()).toBe(401);
   expect((await revoked.json()).error).toBe("invalid_client");
+  await stranger.dispose();
 });
 
 test("a client registered in Settings shows its secret once and can be revoked there", async ({ page }) => {

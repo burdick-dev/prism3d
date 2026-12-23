@@ -90,18 +90,21 @@ async fn rack_a(service: &Service) -> String {
 /// Rack A, and the printer H3C with its AMS. Answers the codes of Rack A and the AMS.
 async fn workshop(service: &Service) -> (String, String) {
     let rack = rack_a(service).await;
-    for statement in [
+    sqlx::query(
         "insert into printers (id, name, model) values \
          ('00000000-0000-0000-0000-000000000001', 'H3C', 'H3C')",
+    )
+    .execute(&service.machines_pool)
+    .await
+    .expect("Machines printer");
+    sqlx::query(
         "insert into places (id, code, kind, name, printer_id, unit_id, position_count) values \
          ('00000000-0000-0000-0000-00000000000a', 'HAM', 'ams', 'H3C A', \
           '00000000-0000-0000-0000-000000000001', 0, 4)",
-    ] {
-        sqlx::query(statement)
-            .execute(&service.pool)
-            .await
-            .expect("workshop");
-    }
+    )
+    .execute(&service.pool)
+    .await
+    .expect("Filament place");
     // Reading the places adds the printer's External holder now, before a test counts what is
     // stored, rather than whenever the service's background watch gets to it.
     service.get("/api/filament/places").await;

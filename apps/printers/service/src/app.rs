@@ -101,6 +101,13 @@ impl Runtime {
         &self.0.cameras
     }
 
+    /// Filament's authoritative revision changed (or must be reread).
+    /// Refresh Workshop's composed view without holding any inventory state
+    /// or sending anything to the equipment sessions.
+    pub fn invalidate_filament_view(&self) {
+        self.0.changes.invalidate_filament_view();
+    }
+
     pub fn routes(&self) -> Router {
         printers::routes()
             .merge(crate::home_assistant::routes())

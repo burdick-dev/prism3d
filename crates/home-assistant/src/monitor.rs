@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use prism3d_contracts::host::source_bindings_v1::SourceBindingsGrant;
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::types::chrono::{DateTime, Utc};
@@ -11,6 +12,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use super::{client, store};
+use crate::place_sensors::{PlaceSensors, Places};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const APP_CHECK_INTERVAL: Duration = Duration::from_secs(10);
@@ -51,32 +53,74 @@ impl Status {
 }
 
 #[derive(Clone)]
-pub struct HomeAssistantMonitor(Arc<Mutex<Current>>);
+pub struct HomeAssistantMonitor {
+    current: Arc<Mutex<Current>>,
+    pub(crate) places: Places,
+}
 
 impl HomeAssistantMonitor {
     /// Load saved settings at startup; the provider handshake runs in the background.
     pub async fn start(pool: &PgPool) -> sqlx::Result<Self> {
-        let mut current = Current::new(pool);
+        Self::start_with_places(pool, Places::Shared).await
+    }
+
+    /// Load the Host's connection in a release that does not install Filament.
+    ///
+    /// # Errors
+    /// Returns a database error if the Host cannot load its saved settings.
+    pub async fn start_without_filament(pool: &PgPool) -> sqlx::Result<Self> {
+        Self::start_with_places(pool, Places::Absent).await
+    }
+
+    /// Load the Host's saved settings and publish place readings through the release's Filament port.
+    ///
+    /// # Errors
+    /// Returns a database error if the Host cannot load its saved settings.
+    pub async fn start_with_filament(
+        pool: &PgPool,
+        sensors: Arc<dyn PlaceSensors>,
+        grant: SourceBindingsGrant,
+    ) -> sqlx::Result<Self> {
+        Self::start_with_places(
+            pool,
+            Places::Separate {
+                sensors,
+                grant: Arc::new(grant),
+            },
+        )
+        .await
+    }
+
+    async fn start_with_places(pool: &PgPool, places: Places) -> sqlx::Result<Self> {
+        let mut current = Current::new(pool, places.clone());
         if let Some(saved) = store::load(pool).await? {
             current.replace(saved.revision, saved.credentials, false);
         }
-        Ok(Self(Arc::new(Mutex::new(current))))
+        Ok(Self {
+            current: Arc::new(Mutex::new(current)),
+            places,
+        })
     }
 
     pub(crate) fn managed(pool: &PgPool, saved: store::SavedConnection) -> Self {
-        let mut current = Current::new(pool);
+        let places = Places::Shared;
+        let mut current = Current::new(pool, places.clone());
         current.replace(saved.revision, saved.credentials, false);
-        Self(Arc::new(Mutex::new(current)))
+        Self {
+            current: Arc::new(Mutex::new(current)),
+            places,
+        }
     }
 
     /// Serialize updates to the stored revision and the in-memory task, never provider I/O.
     pub(super) async fn lock(&self) -> MutexGuard<'_, Current> {
-        self.0.lock().await
+        self.current.lock().await
     }
 }
 
 pub(super) struct Current {
     pool: PgPool,
+    places: Places,
     active: Option<Active>,
     configuration: u64,
     latest_recheck: u64,
@@ -97,9 +141,10 @@ impl Drop for Active {
 }
 
 impl Current {
-    fn new(pool: &PgPool) -> Self {
+    fn new(pool: &PgPool, places: Places) -> Self {
         Self {
             pool: pool.clone(),
+            places,
             active: None,
             configuration: 0,
             latest_recheck: 0,
@@ -161,15 +206,20 @@ impl Current {
         let (updates, receiver) = watch::channel(status.clone());
         self.active = None;
         let pool = self.pool.clone();
+        let places = self.places.clone();
         self.active = Some(Active {
             revision,
             status: receiver,
             task: tokio::spawn(async move {
+                if matches!(places, Places::Absent) {
+                    run(credential, checked, updates).await;
+                    return;
+                }
                 // Dropping the monitor cancels both loops together. A rejected
                 // manual credential stops observation until the next test/save.
                 tokio::select! {
-                    () = run(credential.clone(), checked, updates) => crate::observations::invalidate(&pool, revision).await,
-                    () = crate::observations::run(pool.clone(), credential, revision) => (),
+                    () = run(credential.clone(), checked, updates) => crate::observations::invalidate(&pool, &places, revision).await,
+                    () = crate::observations::run(pool.clone(), places.clone(), credential, revision) => (),
                 }
             }),
         });
@@ -178,11 +228,12 @@ impl Current {
 
     fn fail(&mut self, revision: Uuid, error: client::Error) {
         let pool = self.pool.clone();
+        let places = self.places.clone();
         self.active = Some(Active {
             revision,
             status: watch::channel(Status::not_connected(error)).1,
             task: tokio::spawn(async move {
-                crate::observations::invalidate(&pool, revision).await;
+                crate::observations::invalidate(&pool, &places, revision).await;
             }),
         });
     }

@@ -229,7 +229,7 @@ async fn removing_the_exact_passkey_revokes_the_session_even_with_another_device
     assert_eq!(private(member.get(&permissions)).await["role"], "member");
     let path = service.url(&format!("/api/people/passkeys/{}", person.passkey));
     expect(member.delete(&path), 409).await;
-    let spare = person.another_device(&service.pool).await.client(0);
+    let spare = person.another_device(&service.host_pool).await.client(0);
     expect(spare.delete(&path), 204).await;
     assert_eq!(
         private(member.get(&permissions)).await,
@@ -249,14 +249,14 @@ async fn an_authorization_outage_does_not_admit_a_guest_or_reuse_an_admin_grant(
     let shelf = json!({"name":"Store","kind":"shelf"});
     assert_eq!(service.fetch(PLACES).await.status(), 200);
     sqlx::query("alter table profiles rename to unavailable")
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .unwrap();
     assert_eq!(service.fetch(PLACES).await.status(), 500);
     assert_eq!(service.fetch(ADDRESSES).await.status(), 500);
     assert_eq!(service.post(PLACES, shelf.clone()).await.0, 500);
     sqlx::query("alter table unavailable rename to profiles")
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .unwrap();
     assert_eq!(service.get(PLACES).await["places"], json!([]));
@@ -264,7 +264,7 @@ async fn an_authorization_outage_does_not_admit_a_guest_or_reuse_an_admin_grant(
     local::set_required(&service, true).await;
     let reader = public::client(&service, &["places:read"]).await;
     sqlx::query("alter table sign_in_policy rename to unavailable")
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .unwrap();
     expect(Client::new().get(service.url(PLACES)), 500).await;

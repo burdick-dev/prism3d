@@ -69,7 +69,7 @@ async fn holder(service: &Service) -> String {
     sqlx::query(
         "insert into printers (id, name, model) values (gen_random_uuid(), 'Voron', 'Voron 2.4')",
     )
-    .execute(&service.pool)
+    .execute(&service.machines_pool)
     .await
     .expect("printer");
     let places = service.get("/api/filament/places").await;

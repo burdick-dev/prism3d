@@ -4,7 +4,7 @@ import { addSpoolHref } from "../../../add-spool/address";
 import { today } from "../../../add-spool/form";
 import { cotton, polyterra } from "../../../catalog/__tests__/fixtures";
 import type { UnlinkedSlot, UntaggedSpool } from "../../../data/rfid-tags";
-import { addPath, matchedSlot, mountAdd, slotParams, slotPath, slotTag, untaggedPath } from "./fixture";
+import { addPath, matchedSlot, mountAdd, slotParams, slotPath, slotReview, slotTag, untaggedPath } from "./fixture";
 
 const search = `?${slotParams}`;
 const tagged = { kind: "bambu_rfid", value: slotTag, printer: "printer-1", unit_id: 0, slot: 3 };
@@ -31,7 +31,9 @@ test("a printer slot sets remaining weight, destination and RFID tag and saves o
   await waitFor(() =>
     expect(window.location.pathname + window.location.search).toBe("/filament/spools/K7Q2M?from=printers"),
   );
-  expect(api.sent("POST", addPath)[0]?.body).toEqual({
+  const [request] = api.sent("POST", addPath);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(slotReview);
+  expect(request?.body).toEqual({
     color_id: "polyterra-black",
     count: 1,
     starting_weight_grams: 1000,
@@ -130,11 +132,16 @@ test("changing the catalog color keeps the slot and computes weight with the new
     addSpoolHref(polyterra.filament.id, cotton.id, href.searchParams.get("from") ?? ""),
     window.location.origin,
   );
-  const { api, user } = await mountAdd(selected.search);
+  const freshReview = "1ac624af-7454-4dd9-a838-cf5d85daaecf";
+  const { api, user } = await mountAdd(selected.search, {
+    [`GET ${slotPath}`]: { body: { ...matchedSlot, placement_review: freshReview } },
+  });
   expect(await screen.findByRole("textbox", { name: "RFID tag" })).toHaveProperty("value", slotTag);
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(window.location.search).toBe("?from=printers"));
-  expect(api.sent("POST", addPath)[0]?.body).toMatchObject({
+  const [request] = api.sent("POST", addPath);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(freshReview);
+  expect(request?.body).toMatchObject({
     color_id: cotton.id,
     starting_weight_grams: 1000,
     remaining_weight_grams: 800,
@@ -162,6 +169,7 @@ test("a spool added by hand can take one unlinked RFID tag from the reported slo
     position: 3,
     filament: "Charcoal Black",
     brand: "Polymaker",
+    placement_review: slotReview,
   };
   const { api, user } = await mountAdd(undefined, {
     "GET /api/filament/rfid-tags/unlinked": { body: { slots: [unlinked] } },
@@ -180,7 +188,9 @@ test("a spool added by hand can take one unlinked RFID tag from the reported slo
   expect(screen.getByRole("textbox", { name: "Place" })).toHaveProperty("value", "H2D Workshop A · Position 3");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(window.location.pathname).toBe("/filament/spools/K7Q2M"));
-  expect(api.sent("POST", addPath)[0]?.body).toMatchObject({ count: 1, rfid_tag: tagged });
+  const [request] = api.sent("POST", addPath);
+  expect(request?.headers.get("X-Filament-Placement-Review")).toBe(slotReview);
+  expect(request?.body).toMatchObject({ count: 1, rfid_tag: tagged });
 });
 
 test("linking an existing spool uses only its RFID endpoint and leaves a slot return path", async () => {
@@ -194,6 +204,7 @@ test("linking an existing spool uses only its RFID endpoint and leaves a slot re
   await waitFor(() =>
     expect(window.location.pathname + window.location.search).toBe("/filament/spools/G7QXA?from=printers"),
   );
+  expect(api.sent("POST", linkPath)[0]?.headers.get("X-Filament-Placement-Review")).toBe(slotReview);
   expect(api.sent("POST", addPath)).toEqual([]);
 });
 

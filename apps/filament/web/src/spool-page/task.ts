@@ -41,7 +41,7 @@ export class Task implements ReactiveController {
       const result = await send();
       if (!current()) return;
       if (result.ok) completed(result.value);
-      else this.fail(result.error);
+      else this.fail(result.error, result.code);
     } catch (error) {
       if (current() && !(error instanceof RuntimeError || error instanceof SignedOut)) {
         this.fail("The change could not be saved. Try again.");

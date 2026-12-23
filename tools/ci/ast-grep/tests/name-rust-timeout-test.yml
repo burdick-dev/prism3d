@@ -1,0 +1,48 @@
+id: name-rust-timeout
+valid:
+  - |
+    const SEARCH_TIMEOUT: Duration = Duration::from_secs(8);
+    fn build() {
+        Client::builder().timeout(SEARCH_TIMEOUT);
+        tokio::time::timeout(SEARCH_TIMEOUT, search());
+    }
+  - |
+    fn fixtures() {
+        assert_eq!(remaining_grams, 750);
+        assert_eq!(response.status().as_u16(), 204);
+        assert_eq!(Duration::from_secs(8), received);
+        let example = r#"client.timeout(Duration::from_secs(9))"#;
+        // client.timeout(Duration::from_secs(9));
+    }
+  - |
+    fn request(config: Config) {
+        Client::builder().timeout(Duration::from_millis(config.timeout_ms));
+    }
+  - |
+    #[cfg(test)]
+    mod tests {
+        async fn wait_for_reply() {
+            tokio::time::timeout(Duration::from_secs(1), receive()).await;
+        }
+    }
+  - |
+    #[tokio::test]
+    async fn test_a_reply_arrives() {
+        timeout(Duration::from_secs(1), receive()).await;
+    }
+invalid:
+  - |
+    fn build() {
+        Client::builder().timeout(Duration::from_secs(8));
+    }
+  - |
+    async fn search() {
+        tokio::time::timeout(
+            std::time::Duration::from_millis(8_000),
+            request(),
+        ).await;
+    }
+  - |
+    async fn search() {
+        timeout(Duration::from_secs_f64(0.5), request()).await;
+    }

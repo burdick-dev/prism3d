@@ -19,7 +19,7 @@ use prism3d_contracts::host::{
     },
 };
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -124,11 +124,134 @@ impl PowerProvider for NoSource {
     }
 }
 
-async fn listener(router: Router) -> (String, tokio::task::JoinHandle<()>) {
+pub(crate) async fn listener(router: Router) -> (String, tokio::task::JoinHandle<()>) {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = socket.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
     (format!("http://{addr}"), task)
+}
+
+pub(crate) async fn test_runtime(
+    pool: &PgPool,
+    identity: Arc<IdentityFixture>,
+    equipment: Equipment,
+) -> Runtime {
+    let (grant, _) = bind_source_configuration();
+    Runtime::initialize(
+        Ports {
+            pool: pool.clone(),
+            identity,
+            source_configuration: SourceConfiguration::new(Arc::new(NoSource), grant),
+            power_provider: Arc::new(NoSource),
+            http: reqwest::Client::new(),
+        },
+        equipment,
+    )
+    .await
+    .unwrap()
+}
+
+async fn configured_runtime(pool: &PgPool) -> Runtime {
+    let catalog = tempfile::tempdir().unwrap();
+    let equipment = Equipment::configured(catalog.path(), "off").unwrap();
+    test_runtime(pool, Arc::default(), equipment).await
+}
+
+#[tokio::test]
+async fn a_filament_revision_notifies_the_workshop_without_resetting_the_fleet() {
+    let fixture = test_support::postgres().await;
+    crate::migrate(&fixture.pool).await.unwrap();
+    let runtime = configured_runtime(&fixture.pool).await;
+    let (url, server) = listener(runtime.routes()).await;
+    let mut stream = reqwest::get(format!("{url}/api/printers/events"))
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), StatusCode::OK);
+    runtime.invalidate_filament_view();
+    let frame = tokio::time::timeout(Duration::from_secs(5), first_workshop_event(&mut stream))
+        .await
+        .unwrap();
+    assert_eq!(frame, "event: filament\ndata: {}");
+    server.abort();
+}
+
+async fn first_workshop_event(stream: &mut reqwest::Response) -> String {
+    let mut received = Vec::new();
+    loop {
+        received.extend_from_slice(&stream.chunk().await.unwrap().unwrap());
+        // Skip the opening comment. HTTP chunks need not align with SSE frames.
+        let frames = std::str::from_utf8(&received).unwrap();
+        if let Some((_, event)) = frames.split_once("\n\n")
+            && let Some((frame, _)) = event.split_once("\n\n")
+        {
+            return frame.to_owned();
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_release_can_mount_an_html_workshop_fallback_separately_from_the_api() {
+    let fixture = test_support::postgres().await;
+    crate::migrate(&fixture.pool).await.unwrap();
+    let runtime = configured_runtime(&fixture.pool).await;
+    let (address, server) = listener(
+        runtime
+            .routes()
+            .route("/workshop", runtime.workshop_fallback()),
+    )
+    .await;
+    let response = reqwest::get(format!("{address}/workshop")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[axum::http::header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn the_runtime_worker_marks_a_closed_capture_with_no_frames_as_failed() {
+    let fixture = test_support::postgres().await;
+    let pool = &fixture.pool;
+    crate::migrate(pool).await.unwrap();
+    let runtime = configured_runtime(pool).await;
+    let clip: Uuid = sqlx::query_scalar(
+        "with job as (insert into jobs (id,ended_at) values (gen_random_uuid(),now()) returning id)
+         insert into timelapses (job_id,printer_id,printer_name,name,kind,state)
+         select id,gen_random_uuid(),'Fixture','Part','layers','capturing' from job returning id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "create function fixture_capture_failed() returns trigger language plpgsql as $$
+         begin perform pg_notify('fixture_capture_failed',new.id::text); return new; end $$;
+         create trigger fixture_capture_failed after update on timelapses
+         for each row when (new.state='failed') execute function fixture_capture_failed()",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
+        .await
+        .unwrap();
+    listener.listen("fixture_capture_failed").await.unwrap();
+    let worker = tokio::spawn(async move { runtime.run_timelapses().await });
+    let notice = tokio::time::timeout(Duration::from_secs(5), listener.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(Uuid::parse_str(notice.payload()).unwrap(), clip);
+    let (state, video): (String, Option<Vec<u8>>) =
+        sqlx::query_as("select state,video from timelapses where id=$1")
+            .bind(clip)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!((state.as_str(), video), ("failed", None));
+    drop(listener);
+    pool.close().await;
+    worker.await.unwrap();
 }
 
 #[tokio::test]
@@ -148,24 +271,31 @@ async fn printer_starts_polls_saved_equipment_and_serves_without_any_other_servi
     sqlx::query("insert into printers (id,name,protocol,address,status) values ($1,'Fixture','moonraker',$2,'unavailable')")
         .bind(id).bind(peer_url).execute(&fixture.pool).await.unwrap();
     let identity = Arc::new(IdentityFixture::default());
-    let (grant, _) = bind_source_configuration();
-    let runtime = Runtime::initialize(
-        Ports {
-            pool: fixture.pool.clone(),
-            identity: identity.clone(),
-            source_configuration: SourceConfiguration::new(Arc::new(NoSource), grant),
-            power_provider: Arc::new(NoSource),
-            http: reqwest::Client::new(),
-        },
+    let runtime = test_runtime(
+        &fixture.pool,
+        identity.clone(),
         Equipment {
             sessions: Sessions::new(Duration::from_millis(50)),
             cameras: Cameras::new(Duration::from_secs(10)),
             filaments: Arc::default(),
         },
     )
-    .await
-    .unwrap();
+    .await;
+    let mut material_wakes = runtime.sessions().material_wakes();
     runtime.resume().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), material_wakes.changed())
+        .await
+        .expect("committed equipment status wakes material readers")
+        .unwrap();
+    use prism3d_contracts::machines::materials_v1::{
+        ActivePrint, MaterialsReader, bind_filament_materials,
+    };
+    let (grant, access) = bind_filament_materials();
+    let owner = crate::MaterialsPort::new(fixture.pool.clone(), access);
+    assert_eq!(
+        owner.current(&grant).await.unwrap()[0].active_print,
+        Some(ActivePrint::Printing)
+    );
     let (service, server) = listener(runtime.routes()).await;
     let fleet = format!("{service}/api/printers");
     let printer = tokio::time::timeout(Duration::from_secs(10), printing(&fleet))

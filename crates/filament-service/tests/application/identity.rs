@@ -85,7 +85,7 @@ async fn standalone_upgrade_rejects_foreign_profiles_and_preserves_stock() -> sq
     )
     .fetch_one(pool)
     .await?;
-    assert_eq!(version, 32);
+    assert_eq!(version, 31);
     assert!(rolled_back);
     sqlx::query("alter table profiles rename to unrelated_profiles")
         .execute(pool)

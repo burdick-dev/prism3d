@@ -1,23 +1,18 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { grams } from "../data/format";
-import {
-  getPlaces,
-  moveSpool,
-  type PlaceCard,
-  type Places,
-  returnSpool,
-  type SpotChoice,
-  whereLines,
-} from "../data/places";
+import { stalePlacement } from "../data/placement-review";
+import { getPlaces, type PlaceCard, type Places, whereLines } from "../data/places";
 import { inPrinter, layout, moveDetail as printerDetail } from "../data/printer-places";
 import { keys, readValue, resource } from "../data/query";
+import { returnSpool } from "../data/spool-changes";
 import { nameOf } from "../data/spool-names";
 import { HOLDING, type Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts, spotWords } from "../data/spots";
 import { capabilities } from "../host";
 import { spoolDialog } from "./dialog";
 import { loading, problem, spoolId, taskProblem } from "./markup";
+import { type Destination, moveDestination, reviewDestination, startingSpot } from "./move-destination";
 import { positionPicker, spotPicker } from "./spot-picker";
 import { Task } from "./task";
 
@@ -55,26 +50,6 @@ export function placeRadios({ places, chosen, choose, name = "place", scope = "f
     </label>`,
     )}
   </fieldset>`;
-}
-
-type Destination = { place: string | null; column: number | null; row: number | null; position: number | null };
-
-function startingSpot(spool: Spool, place: string | null): Destination {
-  const current = spool.place;
-  const home = spool.home;
-  if (place !== null && place === current?.code) {
-    return { place, column: current.column, row: current.row, position: current.position };
-  }
-  if (place !== null && place === home?.code) return { place, column: home.column, row: home.row, position: null };
-  return { place, column: null, row: null, position: null };
-}
-
-function spotOf(target: PlaceCard | undefined, choice: Destination): SpotChoice | null {
-  if (!target) return null;
-  if (target.kind === "ams") return choice.position === null ? null : { position: choice.position };
-  const grid = gridOf(target);
-  if (!grid) return null;
-  return { column: grid.columns > 1 ? (choice.column ?? undefined) : undefined, row: choice.row ?? undefined };
 }
 
 function homeNote(spool: Spool, grid: Grid, place: string) {
@@ -140,7 +115,18 @@ class MoveSpool extends LitElement {
       onClose: this.close,
       body: html`<form class="spool-form filament-spool-detail-form" @submit=${this.submit} novalidate>
         ${!value && !error ? loading() : nothing}
-        ${placeRadios({ places, chosen: choice.place, choose: this.choose, name: this.name })}
+        ${placeRadios({
+          places,
+          chosen: choice.place,
+          choose: (code) =>
+            this.change(
+              reviewDestination(
+                startingSpot(this.spool, code),
+                places.find(({ code: id }) => id === code),
+              ),
+            ),
+          name: this.name,
+        })}
         ${error ? problem(value ? "The places may be out of date." : "The places could not be read. Reload the page to try again.") : nothing}
         ${target ? this.spot(target, choice) : nothing}
         ${taskProblem(this.task)}
@@ -166,7 +152,7 @@ class MoveSpool extends LitElement {
         name: target.name,
         count: target.positions,
         position: choice.position,
-        onPosition: (position) => this.change({ ...choice, position }),
+        onPosition: (position) => this.change(reviewDestination({ ...choice, position }, target)),
       });
     return nothing;
   }
@@ -174,6 +160,7 @@ class MoveSpool extends LitElement {
   private actions(unavailable: boolean) {
     const { spool, task } = this;
     const home = whereLines(spool, capabilities().printers).home;
+    const blocked = task.busy || unavailable || task.error?.code === stalePlacement;
     return html`<div class="spool-actions filament-spool-detail-actions">
       ${
         home
@@ -182,14 +169,13 @@ class MoveSpool extends LitElement {
           : nothing
       }
       <button type="button" class="pill secondary filament-spool-detail-pill" ?disabled=${task.busy} @click=${this.close}>Cancel</button>
-      <button type="submit" class="pill primary filament-spool-detail-pill" ?disabled=${task.busy || unavailable}>${task.busy ? "Moving…" : "Move"}</button>
+      <button type="submit" class="pill primary filament-spool-detail-pill" ?disabled=${blocked}>${task.busy ? "Moving…" : "Move"}</button>
     </div>`;
   }
 
   private readonly close = () => {
     if (!this.task.busy) this.onClose();
   };
-  private readonly choose = (place: string | null) => this.change(startingSpot(this.spool, place));
   private readonly done = () => {
     this.onMoved();
     this.onClose();
@@ -208,9 +194,8 @@ class MoveSpool extends LitElement {
   private readonly submit = (event: SubmitEvent) => {
     event.preventDefault();
     const choice = this.destination;
-    if (!choice) return;
+    if (!choice || this.task.error?.code === stalePlacement) return;
     const { value } = readValue(this.places.value);
-    const target = available(value).find((place) => place.code === choice.place);
     const initial = startingSpot(this.spool, this.spool.place?.code ?? null);
     if (
       choice.place === initial.place &&
@@ -219,7 +204,7 @@ class MoveSpool extends LitElement {
       choice.position === initial.position
     )
       return this.close();
-    void this.task.run(() => moveSpool(this.spool.code, choice.place, spotOf(target, choice)), this.done);
+    void this.task.run(() => moveDestination(this.spool.code, choice, available(value)), this.done);
   };
 }
 

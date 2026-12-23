@@ -6,6 +6,25 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::*;
+use prism3d_contracts::machines::materials_v1::{
+    AmsDryingInterval, DryingState, MaterialFact, MaterialsReader, bind_filament_materials,
+};
+
+async fn published(pool: &PgPool) -> Vec<AmsDryingInterval> {
+    let (grant, access) = bind_filament_materials();
+    let reader = crate::MaterialsPort::new(pool.clone(), access);
+    reader
+        .read_changes(&grant, None)
+        .await
+        .unwrap()
+        .changes()
+        .iter()
+        .filter_map(|change| match &change.fact {
+            MaterialFact::AmsDrying(interval) => Some(interval.clone()),
+            MaterialFact::Occupancy(_) => None,
+        })
+        .collect()
+}
 
 const TAG_A: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
@@ -96,7 +115,7 @@ async fn database() -> (test_support::Postgres, Uuid) {
 }
 
 #[tokio::test]
-async fn an_ams_3h_run_credits_its_drying_zone_and_survives_a_restart_until_it_stops() {
+async fn an_ams_3h_runs_survives_restart_but_spool_visits_do_not_bridge_the_gap() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
     let mut drying = Drying::default();
@@ -150,19 +169,27 @@ async fn an_ams_3h_run_credits_its_drying_zone_and_survives_a_restart_until_it_s
     }
     restarted.after_poll(pool, printer, &unplaced).await;
     assert_eq!(runs(pool).await.len(), 1, "the same run carries on");
-    assert_eq!(spots(pool).await.len(), 2);
+    assert_eq!(
+        spots(pool).await.len(),
+        4,
+        "visits on both sides of the interruption"
+    );
     restarted
         .after_poll(pool, printer, &poll(&h3c("40", 55)))
         .await;
     let ended = runs(pool).await;
     let end = ended[0].ended_at.expect("stopping ends the run");
     assert!(end >= started[0].started_at);
+    let intervals = published(pool).await;
+    let uncertain: Vec<_> = intervals
+        .iter()
+        .filter(|interval| matches!(interval.state, DryingState::UncertainAfter(_)))
+        .collect();
+    assert_eq!(uncertain.len(), 4);
     assert!(
-        spots(pool)
-            .await
-            .iter()
-            .all(|spot| spot.present_until == Some(end)),
-        "each spool was there until the run ended"
+        uncertain.iter().all(|interval| {
+            matches!(interval.state, DryingState::UncertainAfter(at) if at < end)
+        })
     );
     restarted
         .after_poll(pool, printer, &poll(&h3c("00", -1)))
@@ -261,28 +288,18 @@ async fn open_spots(pool: &PgPool) -> usize {
         .count()
 }
 
-async fn notice(listener: &mut sqlx::postgres::PgListener) {
-    tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
-        .await
-        .expect("no notice came")
-        .expect("notice");
-}
-
 #[tokio::test]
 async fn an_ams_no_longer_listed_ends_its_spools_time_and_a_spool_back_counts_only_from_then() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;
-    let mut listener = sqlx::postgres::PgListener::connect_with(pool)
-        .await
-        .expect("listener");
-    listener.listen(CHANNEL).await.expect("listen");
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
         .await;
-    notice(&mut listener).await;
+    assert!(matches!(published(pool).await[0].state, DryingState::Open));
 
-    // Neither an unavailable printer nor unknown positions end anything.
+    // An unavailable printer or unknown positions interrupt participation;
+    // neither says the dryer stopped.
     drying
         .after_poll(pool, printer, &PrinterStatus::unavailable())
         .await;
@@ -291,11 +308,14 @@ async fn an_ams_no_longer_listed_ends_its_spools_time_and_a_spool_back_counts_on
         readings.positions = None;
     }
     drying.after_poll(pool, printer, &unknown).await;
-    assert_eq!(open_spots(pool).await, 1);
+    assert_eq!(open_spots(pool).await, 0);
+    assert!(matches!(
+        published(pool).await[1].state,
+        DryingState::UncertainAfter(_)
+    ));
 
     // The AMS is unplugged mid-run: the run goes on, but its spool is no longer drying.
     drying.after_poll(pool, printer, &poll(&no_ams())).await;
-    notice(&mut listener).await;
     assert_eq!(open_spots(pool).await, 0);
     assert_eq!(runs(pool).await[0].ended_at, None);
 

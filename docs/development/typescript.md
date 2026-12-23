@@ -54,6 +54,8 @@ Google's guide says little here. These rules are this repository's.
 - `UpperCamelCase` for types and components, `lowerCamelCase` for values and functions, `CONSTANT_CASE` only for module-level constants. Treat an acronym as a word: `loadHttpUrl` ([Google](https://google.github.io/styleguide/tsguide.html#rules-by-identifier-type)).
 - A name says what the thing is in the workshop's terms. No abbreviations a new reader must decode, no `I` prefix on interfaces, no leading underscore for private members.
 - A comment says why, or what a reader cannot see from the code. Do not restate the name or the type ([Google](https://google.github.io/styleguide/tsguide.html#make-comments-that-actually-add-information)).
+- **Name policy numbers and their units.** Give timeouts, retry budgets and size limits a name such as `REQUEST_TIMEOUT_MS`, and say why the policy uses that value. Don't name incidental arithmetic or independently known [test values](testing.md#assert-on-values-not-text) to satisfy a lint.
+- **Use typed values for decisions.** Model states, actions and error reasons with literal unions. Keep their rendered messages separate; renaming a sentence must not change which action the code takes.
 
 ## Suppressions
 

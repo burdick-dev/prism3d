@@ -16,6 +16,7 @@
     "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.51.4",
     "@biomejs/biome": "2.6.8",
     "@stoplight/spectral-cli": "6.17.1",
     "@stoplight/spectral-core": "1.24.1",

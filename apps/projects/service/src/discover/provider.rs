@@ -20,6 +20,8 @@ mod tests;
 
 const MAX_REPLY: usize = 512 * 1024;
 const PAGE_SIZE: usize = 20;
+// Searches are interactive and aren't retried; stop waiting for an unresponsive provider.
+const SEARCH_PROVIDER_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -91,7 +93,7 @@ impl WebSearch {
             Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
-                .timeout(Duration::from_secs(8))
+                .timeout(SEARCH_PROVIDER_TIMEOUT)
         };
         // Never route a hosted request (including its credentials) over the shared socket.
         #[cfg(unix)]

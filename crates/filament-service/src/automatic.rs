@@ -13,13 +13,15 @@ mod worker;
 use axum::extract::{Path, Query, State, rejection::JsonRejection};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::place_climate::{MeterSource, Sources};
 use crate::{AppState, Failure, access::Admin};
 pub use worker::watch;
+pub(crate) use worker::watch_with_sources;
 
 type Time = DateTime<Utc>;
 
@@ -86,49 +88,77 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
+pub(crate) fn routes_with_sources(sources: Sources) -> Router<AppState> {
+    routes().layer(Extension(sources))
+}
+
+async fn meter_source(sources: Option<Extension<Sources>>) -> Result<MeterSource, Failure> {
+    match sources {
+        Some(Extension(sources)) => Ok(sources.meter_source().await?),
+        None => Ok(MeterSource::Shared),
+    }
+}
+
 async fn start(
     State(state): State<AppState>,
+    sources: Option<Extension<Sources>>,
     Path(place): Path<String>,
     form: Result<Json<assisted::Plan>, JsonRejection>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), Failure> {
     let Json(plan) = form?;
-    let id = assisted::start(&state.pool, &place, plan).await?;
+    let source = meter_source(sources).await?;
+    let id = assisted::start(&state.pool, &place, plan, source.scope()).await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
 async fn finish(
     State(state): State<AppState>,
+    sources: Option<Extension<Sources>>,
     Path((place, id)): Path<(String, Uuid)>,
     form: Result<Json<assisted::Finish>, JsonRejection>,
 ) -> Result<StatusCode, Failure> {
     let Json(finish) = form?;
-    assisted::finish(&state.pool, &place, id, finish).await?;
+    let source = meter_source(sources).await?;
+    assisted::finish(&state.pool, &place, id, finish, source.scope()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list(
     State(state): State<AppState>,
+    sources: Option<Extension<Sources>>,
     Path(place): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<store::Dryer>, Failure> {
+    let source = meter_source(sources).await?;
     Ok(Json(
-        store::load(&state.pool, &place, crate::access::admin(&headers)).await?,
+        store::load(
+            &state.pool,
+            &place,
+            crate::access::admin(&headers),
+            source.scope(),
+        )
+        .await?,
     ))
 }
 
 async fn save(
     admin: Admin,
+    sources: Option<Extension<Sources>>,
     Path(place): Path<String>,
     form: Result<Json<Config>, JsonRejection>,
 ) -> Result<StatusCode, Failure> {
     let Json(config) = form?;
     config.check()?;
-    store::configure(admin, &place, Some(config)).await?;
+    store::configure(admin, &place, Some(config), meter_source(sources)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn disable(admin: Admin, Path(place): Path<String>) -> Result<StatusCode, Failure> {
-    store::configure(admin, &place, None).await?;
+async fn disable(
+    admin: Admin,
+    sources: Option<Extension<Sources>>,
+    Path(place): Path<String>,
+) -> Result<StatusCode, Failure> {
+    store::configure(admin, &place, None, meter_source(sources)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

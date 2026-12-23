@@ -5,7 +5,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.ci.lit_build import CONFIG, EXTERNAL, MANIFEST, PROBE, RECORD, Gate, StaleGateError, check_gate, gates
+from tools.ci.lit_build import (
+    CONFIG,
+    EXTERNAL,
+    MANIFEST,
+    PROBE,
+    RECORD,
+    Gate,
+    StaleGateError,
+    check_gate,
+    copy_workspace,
+    gates,
+)
 from tools.process import ROOT, ToolError
 
 SOURCES = [(ROOT / name).read_text() for name in (RECORD, MANIFEST, CONFIG)]
@@ -14,6 +25,18 @@ FAIL = ("python3", "-c", "raise SystemExit(1)")
 
 
 class Gates(unittest.TestCase):
+    def test_the_copied_workspace_keeps_the_biome_config_and_its_local_plugins(self) -> None:
+        with TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            copy_workspace(ROOT, fixture)
+            config = json.loads((ROOT / "biome.json").read_text())
+            self.assertEqual(json.loads((fixture / "biome.json").read_text()), config)
+            for plugin in config.get("plugins", []):
+                path = plugin if isinstance(plugin, str) else plugin["path"]
+                if path.endswith(".grit"):
+                    with self.subTest(path=path):
+                        self.assertEqual((fixture / path).read_bytes(), (ROOT / path).read_bytes())
+
     def test_every_gate_changes_the_sample_as_it_stands_in_this_checkout(self) -> None:
         originals = dict(zip((RECORD, MANIFEST, CONFIG), SOURCES, strict=True))
         broken = gates(*SOURCES)

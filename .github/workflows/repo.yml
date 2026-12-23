@@ -67,6 +67,12 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx biome ci --error-on-warnings .
+      - name: Test the custom Biome rules
+        run: python3 -B -m unittest tools.ci.tests.biome_plugins_test
+      - name: Check named Rust timeout policy
+        run: |
+          bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-snapshot-tests
+          bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml crates/project-service/src/discover
       - name: Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
@@ -327,12 +333,20 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Get the sandbox build targets and image names from Compose
-        run: docker compose -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/sandbox.json"
+        run: |
+          docker compose -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/sandbox.json"
+          FILAMENT_STANDALONE_SESSION_KEY=unused-for-build \
+            docker compose -f compose.filament.yaml build --print > "$RUNNER_TEMP/standalone-compose.json"
+          jq '.group.standalone = .group.default | del(.group.default)' \
+            "$RUNNER_TEMP/standalone-compose.json" > "$RUNNER_TEMP/standalone.json"
       - name: Build the sandbox images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: ${{ runner.temp }}/sandbox.json
+          files: |
+            ${{ runner.temp }}/sandbox.json
+            ${{ runner.temp }}/standalone.json
+          targets: default,standalone
           set: "*.cache-from=type=gha,scope=e2e-rust"
           load: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

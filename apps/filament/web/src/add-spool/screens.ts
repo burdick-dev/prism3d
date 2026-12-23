@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import type { Color, Filament } from "../data/catalog";
+import { placementReviewOf } from "../data/placement-review";
 import { slotOnly, slotPath, slotPercent, withFrom } from "../data/printer-slot";
 import { catalogAddress } from "../data/remembered-search";
 import { slotName, tagOfParams, type UntaggedSpool } from "../data/rfid-tags";
@@ -38,15 +39,25 @@ export const printerBack = () => back("/", "Printers");
 const spoolBack = (code: string) => back(`/filament/spools/${code}`, `Spool ${code}`);
 const loading = html`<p class="quiet" role="status" aria-label="Loading spool form">Loading…</p>`;
 
-export function catalogForm(source: AddSource, reads: AddReads): CatalogForm | null {
+export function catalogForm(source: AddSource, reads: AddReads, reviewed: FormScreen | null): CatalogForm | null {
+  if (reviewed?.kind === "catalog" && reviewed.slot) {
+    return { ...reviewed, slot: { ...reviewed.slot, ...untagged(reads) } };
+  }
+  const base = catalogSelection(source, reads);
+  if (!base) return null;
+  if (source.kind === "slot") return printerForm(base, source.params, reads);
+  return source.kind === "like" ? copyForm(base, reads) : base;
+}
+
+function catalogSelection(source: AddSource, reads: AddReads): CatalogForm | null {
   const filament = reads.filament.data.value?.filament;
   if (!filament) return null;
   const id = colorId(source, reads);
   const color = filament.colors.find((each) => each.id === id);
-  if (!color) return null;
-  const base = { kind: "catalog", key: color.id, filament, color, initial: blank(color) } satisfies CatalogForm;
-  if (source.kind === "slot") return printerForm(base, source.params, reads);
-  if (source.kind !== "like") return base;
+  return color ? { kind: "catalog", key: color.id, filament, color, initial: blank(color) } : null;
+}
+
+function copyForm(base: CatalogForm, reads: AddReads): CatalogForm | null {
   const spool = reads.spool.data.value;
   const loaded = reads.values.data.value;
   if (!spool || !loaded?.ok) return null;
@@ -62,24 +73,31 @@ function colorId({ kind, params }: AddSource, reads: AddReads) {
 }
 
 function printerForm(base: CatalogForm, params: URLSearchParams, reads: AddReads): CatalogForm | null {
-  const slot = reads.slot.data.value;
+  const { value: slot, error } = reads.slot.data;
   const tag = tagOfParams(params);
-  if (!slot || !tag) return null;
+  if (!slot || !tag || error) return null;
   const position = slotWhere(slot, params);
   const name = slot.place?.name ?? null;
   return {
     ...base,
-    initial: fromSlot(base.color, tag, slot.place, slotPercent(params)),
+    initial: {
+      ...fromSlot(base.color, tag, slot.place, slotPercent(params)),
+      placementReview: placementReviewOf(slot.placement_review),
+    },
     slot: {
       change: withFrom(`/filament/catalog/${encodeURIComponent(base.filament.id)}`, slotOnly(params)),
       place: [name, position].filter(Boolean).join(" › "),
       description: [position, name].filter(Boolean).join(" on "),
       where: slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params),
       placed: slot.placed?.code,
-      untagged: reads.untagged.data.value,
-      error: reads.untagged.data.error,
+      ...untagged(reads),
     },
   };
+}
+
+function untagged(reads: AddReads) {
+  const { value, error } = reads.untagged.data;
+  return { untagged: value, error };
 }
 
 export function catalogHeader(source: AddSource) {

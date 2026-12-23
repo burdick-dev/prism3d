@@ -1290,8 +1290,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
  "serde",
+ "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -2290,6 +2292,7 @@ dependencies = [
  "getrandom 0.4.4",
  "html5ever",
  "jsonschema",
+ "printer-service",
  "prism3d-ai",
  "prism3d-contracts",
  "prism3d-home-assistant",
@@ -2304,6 +2307,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "test-support",
  "thiserror 2.0.21",
  "tokio",
@@ -4862,6 +4866,7 @@ dependencies = [
  "axum 0.8.9",
  "base64 0.23.1",
  "bytes",
+ "chrono",
  "digest_auth",
  "futures",
  "getrandom 0.4.4",
@@ -4908,7 +4913,9 @@ dependencies = [
  "axum 0.8.9",
  "base64 0.23.1",
  "bytes",
+ "chrono",
  "digest_auth",
+ "filament-service",
  "futures",
  "getrandom 0.4.4",
  "html5ever",
@@ -4986,11 +4993,13 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "futures",
+ "prism3d-contracts",
  "prism3d-home-assistant-protocol",
  "prism3d-identity",
  "serde",
  "serde_json",
  "sqlx",
+ "test-support",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",

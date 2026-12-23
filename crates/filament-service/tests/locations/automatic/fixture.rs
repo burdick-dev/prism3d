@@ -33,7 +33,7 @@ impl Dryer {
              values ('http://127.0.0.1:1', $1, 'fixture-only')",
         )
         .bind(Uuid::new_v4())
-        .execute(&dryer.service.pool)
+        .execute(&dryer.service.host_pool)
         .await
         .unwrap();
         dryer
@@ -59,9 +59,9 @@ impl Dryer {
     pub async fn bind(&self, entities: Value) {
         let source: Value = sqlx::query_scalar(
             "select jsonb_build_object('source', url, 'source_id', source_id)
-             from home_assistant_source",
+             from home_assistant_connection",
         )
-        .fetch_one(&self.service.pool)
+        .fetch_one(&self.service.host_pool)
         .await
         .unwrap();
         let mut form = sensors::binding(&source);
@@ -107,6 +107,10 @@ impl Dryer {
 
     // Replay a trace atomically so the worker cannot time out a backdated, partial batch.
     pub async fn publish(&self, samples: &[Sample]) {
+        let source: Uuid = sqlx::query_scalar("select source_id from home_assistant_connection")
+            .fetch_one(&self.service.host_pool)
+            .await
+            .unwrap();
         let mut tx = self.service.pool.begin().await.unwrap();
         for sample in samples {
             let (at, role, value, unit) = match *sample {
@@ -123,8 +127,7 @@ impl Dryer {
                                 when 'temperature' then b.temperature end,
                         b.source_id, $2, $3, $4
                  from place_climate_bindings b
-                 join home_assistant_source s on s.url=b.source and s.source_id=b.source_id
-                 join places p on p.id=b.place_id where p.code=$5
+                 join places p on p.id=b.place_id where p.code=$5 and b.source_id=$6
                  on conflict (place_id, role) do update set
                      value=excluded.value, unit=excluded.unit, observed_at=excluded.observed_at",
             )
@@ -133,6 +136,7 @@ impl Dryer {
             .bind(unit)
             .bind(self.at(at))
             .bind(&self.code)
+            .bind(source)
             .execute(&mut *tx)
             .await
             .unwrap();

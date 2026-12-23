@@ -1,14 +1,16 @@
 use std::env;
-use std::future::IntoFuture;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use printer_service::{Equipment, Runtime};
-use prism3d::{AppState, HomeAssistantMonitor};
+use prism3d::AppState;
 use prism3d_host::{BundleConfig, LocalIdentity, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
+
+mod filament_mount;
+mod server;
 
 #[derive(Debug, thiserror::Error)]
 enum RunError {
@@ -40,6 +42,12 @@ async fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => run().await,
         [command] if command == "migrate" => migration_command().await.map_err(RunError::Other),
+        [command, path] if command == "check-filament-catalog" => {
+            let result = filament_service::check_catalog(std::path::Path::new(path));
+            result
+                .map(|summary| tracing::info!("{summary}"))
+                .map_err(|error| RunError::Other(error.to_string()))
+        }
         _ => permissions_command(&args).await.map_err(RunError::Other),
     };
     match result {
@@ -57,12 +65,13 @@ async fn main() -> ExitCode {
 
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
-const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
-
 /// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), RunError> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
-    let pool = migrate_workshop(&config.database_url).await?;
+    let filament_url = filament_mount::database_url();
+    let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
+    let (pool, inventory) = prepare_databases(&config.database_url, filament_url).await?;
+    let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
     let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
@@ -85,9 +94,8 @@ async fn run() -> Result<(), RunError> {
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
     let printer = initialize_printers(&pool, &identity).await?;
-    let home_assistant = HomeAssistantMonitor::start(&pool)
-        .await
-        .map_err(|_load_error| RunError::HomeAssistantSettings)?;
+    let (filament_routes, home_assistant) =
+        filament_mount::configure(inventory, &host, &identity, &printer).await?;
     let settings_key = settings_key.map(Arc::new);
     let settings = prism3d_host::settings_routes(
         &host,
@@ -113,7 +121,8 @@ async fn run() -> Result<(), RunError> {
         .map_err(|error| format!("bind failed: {error}"))?;
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
-    serve(listener, prism3d::router(host, &web_root, settings, state))
+    let router = prism3d::router(host, &web_root, settings, state).merge(filament_routes);
+    server::serve(listener, proxy, router)
         .await
         .map_err(RunError::Other)
 }
@@ -136,11 +145,25 @@ async fn initialize_printers(
         .map_err(|error| format!("listening for printer changes failed: {error}"))
 }
 
-/// One-shot shared-schema bootstrap. No sign-in, equipment or HTTP listener.
+/// One-shot bootstrap. No sign-in, equipment or HTTP listener.
 async fn migration_command() -> Result<(), String> {
     let database_url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
-    migrate_workshop(&database_url).await?.close().await;
+    prepare_databases(&database_url, filament_mount::database_url()).await?;
     Ok(())
+}
+
+async fn prepare_databases(
+    database_url: &str,
+    filament_url: Option<String>,
+) -> Result<(sqlx::PgPool, Option<filament_mount::Inventory>), String> {
+    // A legacy shared estate must fail before we initialize a second database,
+    // write setup state, or open an ingress listener.
+    let pool = migrate_workshop(database_url).await?;
+    let inventory = match filament_url {
+        Some(url) => Some(filament_mount::Inventory::prepare(url).await?),
+        None => None,
+    };
+    Ok((pool, inventory))
 }
 
 async fn migrate_workshop(database_url: &str) -> Result<sqlx::PgPool, String> {
@@ -149,7 +172,10 @@ async fn migrate_workshop(database_url: &str) -> Result<sqlx::PgPool, String> {
         .map_err(|error| format!("database connection failed: {error}"))?;
     prism3d::migrate(&pool)
         .await
-        .map_err(|error| format!("database migration failed: {error}"))?;
+        .map_err(|error| match error {
+            sqlx::migrate::MigrateError::VersionMissing(1) => "the legacy shared workshop database is not supported by this release; keep it intact and configure separate workshop and Filament databases".into(),
+            _ => format!("database migration failed: {error}"),
+        })?;
     Ok(pool)
 }
 
@@ -201,34 +227,4 @@ async fn permissions_command(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-async fn serve(listener: tokio::net::TcpListener, router: axum::Router) -> Result<(), String> {
-    // Install the shutdown handler before announcing readiness. Docker sends SIGTERM.
-    #[cfg(unix)]
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .map_err(|error| format!("could not listen for SIGTERM: {error}"))?;
-    let shutdown = async move {
-        #[cfg(unix)]
-        terminate.recv().await;
-        #[cfg(not(unix))]
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    tracing::info!(address = ?listener.local_addr(), "prism3d listening");
-    let draining = Arc::new(tokio::sync::Notify::new());
-    let shutdown_started = draining.clone();
-    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
-        shutdown.await;
-        shutdown_started.notify_one();
-    });
-    tokio::select! {
-        result = server.into_future() => result.map_err(|error| format!("server failed: {error}")),
-        () = drain_deadline(&draining) => Ok(()),
-    }
-}
-
-async fn drain_deadline(draining: &tokio::sync::Notify) {
-    draining.notified().await;
-    // Long-lived streams may never finish on their own. After this period the runtime drops them.
-    tokio::time::sleep(SHUTDOWN_DRAIN).await;
 }

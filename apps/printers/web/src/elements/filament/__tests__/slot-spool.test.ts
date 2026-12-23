@@ -67,6 +67,24 @@ test("a tag match places only the owner's published stock view, with code and ma
   expect(api.sent(lookup)[0]?.url.searchParams.get("tag")).toBe(TAG);
 });
 
+test("a recovered inventory revision refreshes an open sensor slot without reading the fleet", async () => {
+  const fleet = "GET /api/printers/";
+  const api = fixture({
+    routes: {
+      [fleet]: () => Response.json([printer({ slots: [tagged], details: ams })]),
+      [lookup]: () => Response.json({ spool: sea, placed: null, place }),
+    },
+  });
+  api.mount(undefined, { id: "printer-1" });
+  await openTile();
+  await waitFor(async () => expect((await shownSpool())?.getAttribute("spool-code")).toBe("SEA01"));
+  const printerReads = api.sent(fleet).length;
+  api.route(lookup, () => Response.json({ spool: { ...sea, code: "NEW01" }, placed: null, place }));
+  api.stream().change("printer-slots");
+  await waitFor(async () => expect((await shownSpool())?.getAttribute("spool-code")).toBe("NEW01"));
+  expect(api.sent(fleet)).toHaveLength(printerReads);
+});
+
 test("an installed publication that fails to load is unavailable, not absent or empty", async () => {
   const api = fixture({
     routes: { [lookup]: () => matched(sea, place) },

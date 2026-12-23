@@ -40,7 +40,9 @@ export function SignIn() {
     };
   }, [queryError, next, stay]);
 
-  return <SignInCard choices={choices} error={queryError} joining={joinError(queryError)} failed={failed} next={next} />;
+  return (
+    <SignInCard choices={choices} error={queryError} joining={joinError(queryError)} failed={failed} next={next} />
+  );
 }
 
 /** The ways to sign in and whether setup is due, or `null` when they could not be read. */

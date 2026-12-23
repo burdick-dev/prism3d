@@ -241,6 +241,24 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn the_identity_host_uses_the_packaged_release_without_requiring_a_database_connection() {
+        let root = tempfile::tempdir().expect("web root");
+        let config = BundleConfig::read(deployment).expect("local deployment");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy(&config.database_url)
+            .expect("identity database address");
+        let index = "<!doctype html><title>Release</title>";
+        for entry in ["index.html", "without-projects.html"] {
+            std::fs::write(root.path().join(entry), index).expect("release entry");
+        }
+        let host = config
+            .identity
+            .into_host(pool, root.path())
+            .expect("identity host");
+        assert_eq!(host.web_index.as_deref(), Some(index));
+    }
+
     #[test]
     fn web_root_uses_the_configured_directory_before_the_compiled_one() {
         let compiled =

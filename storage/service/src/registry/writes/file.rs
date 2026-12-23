@@ -2,6 +2,7 @@ use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 
+use digest_io::IoWrapper;
 use prism3d_contracts::storage::objects_v1::{ByteStream, ObjectId, Operation, StorageError};
 use rustix::fs::{self, AtFlags, Mode, OFlags, StatVfsMountFlags};
 use rustix::io::Errno;
@@ -146,12 +147,12 @@ pub(super) async fn verify(
 }
 
 pub(super) fn digest(file: &File, size: u64) -> Result<[u8; 32], StorageError> {
-    let mut sha256 = Sha256::new();
+    let mut sha256 = IoWrapper(Sha256::new());
     let count = io::copy(&mut file.take(size.saturating_add(1)), &mut sha256).map_err(io_error)?;
     if count != size {
         return Err(StorageError::Unverified);
     }
-    Ok(sha256.finalize().into())
+    Ok(sha256.0.finalize().into())
 }
 
 fn name(object: ObjectId) -> String {

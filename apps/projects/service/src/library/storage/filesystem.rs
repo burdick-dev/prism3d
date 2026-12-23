@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use digest_io::IoWrapper;
 use flate2::bufread::GzDecoder;
 use prism3d_storage::{
     RootMarkerId, copy_exact_file, open_verified_root, read_marker, verify_marker,
@@ -177,10 +178,10 @@ impl VerificationBudget {
         let size = file.metadata()?.len();
         self.compressed = self.compressed.checked_sub(size).ok_or(invalid)?;
         let mut gzip = GzDecoder::new(BufReader::new(Reader(file).take(size + 1)));
-        let mut hash = Sha256::new();
+        let mut hash = IoWrapper(Sha256::new());
         let bytes = io::copy(&mut Reader(&mut gzip).take(self.expanded + 1), &mut hash)?;
         self.expanded = self.expanded.checked_sub(bytes).ok_or(invalid)?;
-        if !gzip.into_inner().fill_buf()?.is_empty() || hash.finalize()[..] != key.bytes() {
+        if !gzip.into_inner().fill_buf()?.is_empty() || hash.0.finalize()[..] != key.bytes() {
             return Err(invalid.into());
         }
         Ok(())

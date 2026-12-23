@@ -1969,6 +1969,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "digest-io"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2de63d600bc7fab91180bc17385f29b342468dc8ef2af09dceba450a293de3da"
+dependencies = [
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "digest_auth"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2272,7 +2281,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "svg2pdf",
  "test-support",
  "thiserror 2.0.21",
@@ -2305,7 +2314,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",
@@ -4890,7 +4899,7 @@ dependencies = [
  "sdp-types 0.3.2",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",
@@ -4918,6 +4927,7 @@ dependencies = [
  "filament-service",
  "futures",
  "getrandom 0.4.4",
+ "hex",
  "html5ever",
  "httpdate",
  "image",
@@ -4942,7 +4952,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",
@@ -5069,7 +5079,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -5091,13 +5101,14 @@ dependencies = [
  "aes-gcm",
  "aws-sdk-s3",
  "aws-smithy-http-client",
+ "digest-io",
  "getrandom 0.4.4",
  "prism3d-contracts",
  "rustix",
  "sea-query",
  "sea-query-sqlx",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",
@@ -5148,6 +5159,7 @@ dependencies = [
  "axum 0.8.9",
  "base64 0.23.1",
  "bitstream-io",
+ "digest-io",
  "flate2",
  "futures-util",
  "getrandom 0.4.4",
@@ -5164,7 +5176,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",
@@ -7423,7 +7435,7 @@ dependencies = [
  "flate2",
  "rcgen",
  "rusqlite",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "testcontainers",
  "tokio",

@@ -4,6 +4,7 @@ use std::io::{self, Seek};
 
 use axum::extract::Multipart;
 use axum::extract::multipart::Field;
+use digest_io::IoWrapper;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -65,13 +66,13 @@ fn mismatch() -> ApiError {
 
 impl Source {
     fn digest(&mut self) -> Result<(&str, String), ApiError> {
-        let mut hash = Sha256::new();
+        let mut hash = IoWrapper(Sha256::new());
         self.file
             .rewind()
             .and_then(|()| io::copy(&mut Reader(&mut self.file), &mut hash))
             .and_then(|_| self.file.rewind())
             .map_err(ApiError::local_cause("fingerprint grouped upload"))?;
-        Ok((&self.name, hex::encode(hash.finalize())))
+        Ok((&self.name, hex::encode(hash.0.finalize())))
     }
 }
 

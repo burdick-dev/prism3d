@@ -1,7 +1,7 @@
 // Whether the person has chosen a model for reading invoices (ADR 0027), as Add from invoice says
 // before a file is chosen. It never names the model or its provider.
 import { useEffect, useState } from "react";
-import { readChoices } from "../../settings/invoice-models/api";
+import { readChoices } from "../../ai-preferences/invoice";
 
 /** True when a preferred invoice model is chosen, false when none is, null until known or unreadable. */
 export function useInvoiceModelChosen(enabled: boolean): boolean | null {

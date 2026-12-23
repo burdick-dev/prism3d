@@ -1,4 +1,4 @@
-import { authorizationUrl, privateRequest } from "../connected-accounts/requests";
+import { authorizationUrl, privateRequest } from "../../workshop/prusa/requests";
 
 const path = "/api/projects/community-accounts/myminifactory";
 const statuses = ["not_connected", "connected", "expired"] as const;

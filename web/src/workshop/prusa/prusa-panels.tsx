@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { CheckedTime } from "../../checked-time";
 import { Button, Field } from "../../ui";
-import { CheckedTime } from "../projects/checked-time";
 import type { Connection } from "./api";
 import { DiscoverySummary, PrinterReview } from "./printer-results";
 import type { Prusa } from "./use-prusa";

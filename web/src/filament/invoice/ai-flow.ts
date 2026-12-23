@@ -1,7 +1,7 @@
 // The AI reader's order (ADR 0026): the preferred model reads the file; only when it fails, and
 // the person has a backup, the backup reads it. A model that read the file and found no purchase is
 // not a failure, and the backup is not asked.
-import { readProviders } from "../../settings/ai-providers/api";
+import { readProviders } from "../../ai-preferences/providers";
 import { type AiAnswer, type AiFailure, readWithAi, reviewFound } from "../data/ai-reading";
 import type { InvoiceProblem, InvoiceReview } from "../data/invoice";
 

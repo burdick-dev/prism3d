@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Accounts, Connection, LocalTarget } from "../../settings/connected-accounts/api";
-import { PrinterReview } from "../../settings/connected-accounts/printer-results";
-import { Feedback, Loading } from "../../settings/connected-accounts/prusa";
-import { ConnectForm, statusLabel } from "../../settings/connected-accounts/prusa-panels";
-import { useAccountVisit } from "../../settings/connected-accounts/use-account-visit";
-import { type Prusa, usePrusa } from "../../settings/connected-accounts/use-prusa";
 import { loginPath } from "../../sign-in/flow";
 import { Button, PageHeader } from "../../ui";
+import type { Accounts, Connection, LocalTarget } from "../prusa/api";
+import { PrinterReview } from "../prusa/printer-results";
+import { Feedback, Loading } from "../prusa/prusa";
+import { ConnectForm, statusLabel } from "../prusa/prusa-panels";
+import { useAccountVisit } from "../prusa/use-account-visit";
+import { type Prusa, usePrusa } from "../prusa/use-prusa";
 
 type Props = { onCancel: () => void; localTarget?: LocalTarget | undefined };
 type Flow = Props & { state: Prusa };

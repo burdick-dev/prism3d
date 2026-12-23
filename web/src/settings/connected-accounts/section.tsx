@@ -1,13 +1,13 @@
 import { type MouseEventHandler, useContext, useEffect, useId, useRef, useState } from "react";
 import { DialogVisibility } from "../../dialog-visibility";
+import { signInReturn } from "../../workshop/prusa/notices";
+import { PrusaAccounts } from "../../workshop/prusa/prusa";
 import { useSectionAvailability } from "../availability";
 import { SettingsHeading } from "../heading";
 import { focusSettingsTarget } from "../location";
 import { settingsPath } from "../paths";
 import { CommunityAccounts } from "../projects/community-accounts";
 import { callbackNotice, useCommunityAccount } from "../projects/use-community-account";
-import { signInReturn } from "./notices";
-import { PrusaAccounts } from "./prusa";
 import "./accounts.css";
 
 type Shortcut = { onOpen?: MouseEventHandler<HTMLAnchorElement> | undefined };

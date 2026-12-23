@@ -1,8 +1,8 @@
 import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAccess } from "../../access";
-import { privateRequest } from "../../settings/connected-accounts/requests";
-import { useAccountVisit } from "../../settings/connected-accounts/use-account-visit";
+import { privateRequest } from "../prusa/requests";
+import { useAccountVisit } from "../prusa/use-account-visit";
 
 const path = "/api/printers/prusa-connect";
 

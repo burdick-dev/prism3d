@@ -117,6 +117,8 @@ Run `python3 -m tools.ci.migration_numbers` from the repository root to check th
 
 In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
 
+Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
+
 When a pull request needs Rust checks, `rust-lint` runs formatting and Clippy alongside four `rust-shard` jobs. `rust-build` combines coverage only after all four pass. The `rust` check waits for both lint and the combined report. Main coverage still runs the full workspace in one job and seeds the dependency cache the shards restore. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only` to keep source locations without linking full debug information into each test executable.
 
 ## Local preflight
@@ -197,6 +199,8 @@ For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --
 ## Timelapse checks
 
 With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.
+
+The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
 Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check) with `PRISM3D_E2E_USB_PATTERN=true` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The regular scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
 
@@ -300,7 +304,7 @@ On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) 
 
 The `coverage` job checks every expected LCOV file before uploading any of them. It waits for Codecov to merge the `rust` and/or `web` uploads for this commit, run and attempt before calling `send-notifications`. `manual_trigger` keeps Codecov from judging an incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
 
-On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) uses the PR head SHA, not GitHub's temporary merge commit:
+On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codecov's verdict and measured coverage on the PR head SHA, not GitHub's temporary merge commit:
 
 - Require a fresh, successful `codecov/patch` check or commit status from Codecov. The target is 95% of changed lines.
 - Check the processed commit's combined Rust and web totals against the 95% project target in `codecov.yml`, even when Codecov does not post a `codecov/project` status.
@@ -335,7 +339,7 @@ The required `Repository` check also evaluates each changed production file sepa
 | From 90% to below 95% | Keep at least its previous coverage |
 | At least 95% | 95% |
 
-[The file check](../../tools/ci/coverage/file_floors.py) compares the tested merge tree with the PR base. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+[The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the Codecov baseline report. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
 
 The check covers Rust sources under `crates/*/src`, `host/service/src`, `storage/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
 

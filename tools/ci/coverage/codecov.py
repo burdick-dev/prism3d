@@ -30,6 +30,7 @@ from tools.ci.coverage.file_floors import (
     pr_sources,
     report_file_coverage,
 )
+from tools.ci.pr_merge import tested_merge
 from tools.process import ToolError, exit_status, output
 
 # Codecov posts patch results as either a check run or a commit status. Only accept the
@@ -413,19 +414,20 @@ def _wait_for_uploads(commit: str, env: Mapping[str, str], fetch: Fetch) -> None
 
 
 def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fetch) -> None:
-    token, since, base = env.get("GH_TOKEN"), env.get("SINCE"), env.get("BASE_SHA")
-    if not token or not since or not base:
+    token, since = env.get("GH_TOKEN"), env.get("SINCE")
+    if not token or not since:
         raise ToolError("Missing Codecov verdict inputs")
+    merge = tested_merge(env)
     github = f"https://api.github.com/repos/{env.get('GITHUB_REPOSITORY')}/commits/{sha}"
     settings = read_settings()
-    changes = pr_sources(base, settings.ignore)
+    changes = pr_sources(merge, settings.ignore)
     wait_for(
         f"Codecov results for {sha}",
         lambda: results_ready(
             fetch,
             commits=commits,
             sha=sha,
-            base_sha=base,
+            base_sha=merge.base_sha,
             github=github,
             token=token,
             since=since,

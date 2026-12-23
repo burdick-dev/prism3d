@@ -87,11 +87,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
       - id: filter
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -m tools.ci.changes
       - name: Check migration numbers across the PR checkout
         run: python3 -m tools.ci.migration_numbers
@@ -148,6 +148,8 @@ jobs:
       - uses: ./.github/actions/setup-rust-coverage
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
+          # Bambu import and codec units run in interfaces; camera integration tests run in prism3d.
+          with-ffmpeg: ${{ matrix.shard == 'prism3d' || matrix.shard == 'interfaces' }}
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

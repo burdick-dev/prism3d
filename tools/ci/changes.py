@@ -2,11 +2,13 @@
 
 import fnmatch
 import os
-import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from tools.ci.pr_merge import tested_merge
+from tools.process import exit_status, output
 
 # Shell `case` patterns, where `*` also matches `/`.
 DOCUMENTATION = (
@@ -35,7 +37,6 @@ WEB = (
     "tools/ci/lit_publications.py",
 )
 BOTH = (".github/workflows/*", ".github/actions/publish-coverage/*", "codecov.yml")
-EVERYTHING = None
 
 
 @dataclass(frozen=True)
@@ -60,33 +61,33 @@ def suites(path: str) -> Selection:
     return Selection(rust=True, web=matches(path, BOTH))
 
 
-def select(changed: Sequence[str] | None) -> Selection:
-    """Select suites for the changed paths. No base, or an empty diff, selects both.
+def select(changed: Sequence[str]) -> Selection:
+    """Select suites for the changed paths. An empty diff selects both.
 
     Documentation selects nothing. The web sources, their build settings and their tooling select
     web. Workflows, the coverage action and codecov.yml select both. Any other file selects Rust.
     """
-    paths = [path for path in changed or () if path]
-    if changed is EVERYTHING or not paths:
+    paths = [path for path in changed if path]
+    if not paths:
         return Selection(rust=True, web=True)
     selected = [suites(path) for path in paths]
     return Selection(rust=any(s.rust for s in selected), web=any(s.web for s in selected))
 
 
-def main(argv: Sequence[str]) -> int:
-    """Compare HEAD with the base commit in BASE and write `rust` and `web` to GITHUB_OUTPUT."""
-    del argv
-    base = os.environ.get("BASE", "")
-    changed = None
-    if base:
-        command = ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"]
-        diff = subprocess.run(command, capture_output=True, text=True, check=True)
-        changed = diff.stdout.split("\0")
-    selection = select(changed)
-    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        output.write(f"rust={str(selection.rust).lower()}\nweb={str(selection.web).lower()}\n")
+def write_selection(env: Mapping[str, str]) -> None:
+    """Compare the tested merge with its base parent and write `rust` and `web` to GITHUB_OUTPUT."""
+    merge = tested_merge(env)
+    command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
+    selection = select(output(command).split("\0"))
+    with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+        outputs.write(f"rust={str(selection.rust).lower()}\nweb={str(selection.web).lower()}\n")
     print(f"Rust build required: {selection.rust}\nWeb tests required: {selection.web}")
-    return 0
+
+
+def main(argv: Sequence[str]) -> int:
+    """Return the exit status for the change filter."""
+    del argv
+    return exit_status(lambda: write_selection(os.environ))
 
 
 if __name__ == "__main__":

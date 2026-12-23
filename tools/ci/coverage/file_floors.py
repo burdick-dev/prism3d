@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.ci.pr_merge import MergeComparison
 from tools.process import ToolError, output
 
 
@@ -132,9 +133,10 @@ def changed_sources(diff: str, ignore: Sequence[str]) -> list[Change]:
     return changes
 
 
-def pr_sources(base: str, ignore: Sequence[str], cwd: Path | None = None) -> list[Change]:
-    """List the pull request's changed production files. HEAD is the tested merge tree, compared to its base."""
-    command = ["git", "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AMRT", base, "HEAD", "--"]
+def pr_sources(merge: MergeComparison, ignore: Sequence[str], cwd: Path | None = None) -> list[Change]:
+    """List the production files changed between the tested merge tree and its base."""
+    options = ["--name-status", "-z", "--find-renames", "--diff-filter=AMRT"]
+    command = ["git", "diff", *options, merge.base_sha, merge.merge_sha, "--"]
     return changed_sources(output(command, cwd=cwd), ignore)
 
 

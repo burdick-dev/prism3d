@@ -3,7 +3,7 @@ language: Rust
 severity: error
 message: Pass a named Duration to this timeout and document why the policy uses that value.
 files:
-  - crates/project-service/src/discover/**/*.rs
+  - apps/projects/service/src/discover/**/*.rs
 ignores:
   - "**/tests/**"
   - "**/tests.rs"

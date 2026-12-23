@@ -5132,6 +5132,7 @@ dependencies = [
  "html5ever",
  "image",
  "percent-encoding",
+ "prism3d-contracts",
  "prism3d-storage",
  "quick-xml",
  "reqwest 0.12.28",

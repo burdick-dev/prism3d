@@ -13,7 +13,7 @@ APP_PATHS = {
         "web/src/filament/",
     ),
     "printers": ("apps/printers/",),
-    "projects": ("apps/projects/", "crates/project-service/", "web/projects/"),
+    "projects": ("apps/projects/", "web/projects/"),
     "settings": ("apps/settings/",),
 }
 

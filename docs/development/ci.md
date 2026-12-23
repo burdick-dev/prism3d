@@ -74,7 +74,7 @@ Projects discovery has a blocking ast-grep rule for literal `Duration::from_*` v
 
 ```sh
 bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-snapshot-tests
-bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml crates/project-service/src/discover
+bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/projects/service/src/discover
 ```
 
 ## Writing workflows

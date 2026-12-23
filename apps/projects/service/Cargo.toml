@@ -1,0 +1,55 @@
+[package]
+name = "project-service"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Prism3D project service."
+
+[dependencies]
+aes-gcm = "0.11"
+aws-sdk-s3 = { version = "1.166", default-features = false, features = ["default-https-client", "rt-tokio"] }
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.23"
+bitstream-io = "4"
+flate2 = "1"
+futures-util = "0.3"
+getrandom = "0.4"
+hex = { version = "0.4", features = ["serde"] }
+html5ever = "0.40"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+percent-encoding = "2"
+prism3d-contracts = { path = "../../../crates/contracts" }
+quick-xml = "0.42"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid", "json"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["fs", "set-header"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
+# Preflight entry counts with zip::unstable::read::ZipIterable before indexing.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+prism3d-storage = { path = "../../../storage/service" }
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["multipart"] }
+testcontainers = { version = "0.27", features = ["http_wait"] }
+test-support = { path = "../../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["io-util", "process", "time", "test-util"] }
+
+[lints]
+workspace = true

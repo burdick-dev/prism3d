@@ -3,6 +3,7 @@ import { type ClipActions, failure, noFrames, progress } from "./actions";
 import { videoUrl } from "./api";
 import { banner, button, incomplete } from "./controls";
 import { activeRender, type Clip, type Library, type PendingClip, type PrinterId, seconds, source } from "./library";
+import { videoSource } from "./video-sources";
 
 interface GalleryControls {
   readonly actions: ClipActions;
@@ -26,7 +27,7 @@ function recording(clip: Clip, controls: GalleryControls) {
   return html`<article class="printers-timelapses-card printers-timelapses-recording" aria-label=${clip.name}
     data-tl-record=${clip.id} tabindex="-1">
     <button class="printers-timelapses-thumbnail" type="button" aria-label=${`Watch ${clip.name}`} data-tl-action="thumbnail" @click=${watch}>
-      <video data-tl-thumbnail data-tl-source=${`${videoUrl(controls.apiBase, clip)}#t=0.001`} class="printers-timelapses-video printers-timelapses-thumbnail-video"
+      <video data-tl-thumbnail ${videoSource(`${videoUrl(controls.apiBase, clip)}#t=0.001`)} class="printers-timelapses-video printers-timelapses-thumbnail-video"
         aria-hidden="true" .muted=${true} playsinline preload="metadata"></video>
       <span class="printers-timelapses-thumbnail-play" aria-hidden="true">▶</span>
     </button>

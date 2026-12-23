@@ -80,15 +80,15 @@ def _app_path(path: str, consumers: Mapping[str, set[str]]) -> set[str] | None:
 
 
 def _contract_path(path: str) -> set[str] | None:
-    for root in CONTRACT_ROOTS:
-        if path.startswith(root):
-            module = path.removeprefix(root)
-            for port, apps in MODULE_CONSUMERS.items():
-                if module == f"{port}.rs" or module.startswith(port.rstrip("/") + "/"):
-                    return set(apps)
-            # An unclassified or shared types change must not lose a consumer.
-            return set(APP_PATHS)
-    return None
+    root = next((prefix for prefix in CONTRACT_ROOTS if path.startswith(prefix)), None)
+    if root is None:
+        return None
+    module = path.removeprefix(root)
+    for port, apps in MODULE_CONSUMERS.items():
+        if module == f"{port}.rs" or module.startswith(port.rstrip("/") + "/"):
+            return set(apps)
+    # An unclassified or shared types change must not lose a consumer.
+    return set(APP_PATHS)
 
 
 def browser_apps(paths: Iterable[str], consumers: Mapping[str, set[str]]) -> list[str]:

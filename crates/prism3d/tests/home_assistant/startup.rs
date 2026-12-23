@@ -114,6 +114,59 @@ async fn the_binary_reports_unloadable_home_assistant_settings_without_the_datab
 }
 
 #[tokio::test]
+async fn the_binary_requires_the_settings_key_check_in_each_owner_store() {
+    let db = common::database().await;
+    let key = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(key.path(), "42".repeat(32)).unwrap();
+    for (owner, pool, host_registered) in
+        [("Host", &db.host_pool, false), ("Machines", &db.pool, true)]
+    {
+        sqlx::query("alter table ai_settings_key_check rename to unavailable_key_check")
+            .execute(pool)
+            .await
+            .unwrap();
+        let failed = timeout(
+            Duration::from_secs(10),
+            command(&db.host_url, &db.machines_url)
+                .env("PRISM3D_SETTINGS_KEY_FILE", key.path())
+                .output(),
+        )
+        .await
+        .expect("startup must exit if the configured key can't be checked")
+        .unwrap();
+        assert_eq!(
+            failed.status.code(),
+            Some(1),
+            "{owner} check did not fail startup: {}",
+            String::from_utf8_lossy(&failed.stdout)
+        );
+        sqlx::query("alter table unavailable_key_check rename to ai_settings_key_check")
+            .execute(pool)
+            .await
+            .unwrap();
+        assert_eq!(key_registered(&db.host_pool).await, host_registered);
+        assert!(!key_registered(&db.pool).await);
+    }
+
+    let mut server = command(&db.host_url, &db.machines_url)
+        .env("PRISM3D_SETTINGS_KEY_FILE", key.path())
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    ready_address(&mut output, &mut String::new()).await;
+    assert!(key_registered(&db.host_pool).await);
+    assert!(key_registered(&db.pool).await);
+    stop(&mut server).await;
+}
+
+async fn key_registered(pool: &sqlx::PgPool) -> bool {
+    sqlx::query_scalar("select exists (select 1 from ai_settings_key_check)")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
 async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() {
     let db = common::database().await;
     sqlx::query("alter table profile_sign_ins rename to unavailable_sign_ins")

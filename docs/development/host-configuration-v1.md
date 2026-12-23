@@ -55,6 +55,7 @@ Machines stores fleet/camera preferences and Prusa connections by external
 profile ID. Host rechecks and holds the exact session and grant for protected
 Machines operations, but the hold does not expose a connection to Machines.
 Loss of profile admission makes the preferences and Prusa data inaccessible.
+[Browser appearance](../../shared/web/src/appearance.ts) stays local to the browser.
 Host AI and Machines Prusa validate the deployment settings key separately in
 their own stores. Neither owner's key recovery writes the other's data.
 

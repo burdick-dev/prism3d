@@ -70,30 +70,6 @@ fn unavailable(error: client::Error) -> ApiError {
     ApiError::Unavailable("Home Assistant climate readings are unavailable.")
 }
 
-async fn current_bindings(
-    app: &Sensors,
-    saved: &store::SavedConnection,
-    #[cfg(test)] tx: &mut sqlx::PgConnection,
-) -> sqlx::Result<HashSet<Binding>> {
-    match &app.places {
-        crate::place_sensors::Places::Absent => Ok(HashSet::new()),
-        #[cfg(test)]
-        crate::place_sensors::Places::Shared => {
-            crate::observations::storage::shared_bindings(
-                tx,
-                saved.source_id.into(),
-                &saved.credentials.url,
-            )
-            .await
-        }
-        crate::place_sensors::Places::Separate { sensors, .. } => {
-            sensors
-                .bindings(saved.source_id.into(), &saved.credentials.url)
-                .await
-        }
-    }
-}
-
 async fn readings(
     State(app): State<Sensors>,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
@@ -140,14 +116,17 @@ async fn readings(
     {
         return Err(ApiError::Conflict("The Home Assistant connection changed."));
     }
-    let current = current_bindings(
-        &app,
-        &saved,
-        #[cfg(test)]
-        &mut tx,
-    )
-    .await
-    .map_err(internal("verify place sensors"))?;
+    // Re-read the owner assignments while the Host source is still held.
+    let current = app
+        .places
+        .bindings(
+            #[cfg(test)]
+            &app.pool,
+            saved.source_id.into(),
+            &saved.credentials.url,
+        )
+        .await
+        .map_err(internal("verify place sensors"))?;
     let unchanged = bound.iter().filter(|binding| current.contains(*binding));
     let mut readings = bound_readings(unchanged, &states, &requested);
     // Keep the existing Admin climate preview. A stale binding never

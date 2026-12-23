@@ -1,0 +1,233 @@
+/* Spool history, including correction and the same manual form used for a dryer. */
+filament-spool-detail .filament-spool-detail-drying-history {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 20px;
+  background: var(--surface);
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-head,
+filament-spool-detail .filament-spool-detail-drying-history-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-headline);
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-list,
+filament-spool-detail .filament-spool-detail-drying-picked-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-list {
+  margin-top: 8px;
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-row {
+  min-width: 0;
+  padding: 10px 0;
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-row:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+filament-spool-detail .filament-spool-detail-drying-history-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-drying-value {
+  color: var(--muted);
+  font: var(--type-body);
+  white-space: nowrap;
+}
+
+filament-spool-detail .filament-spool-detail-drying-readings {
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-drying-correct {
+  align-self: flex-start;
+  min-height: 36px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+filament-spool-detail .filament-spool-detail-drying-session-fact {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-drying-session-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+filament-spool-detail .filament-spool-detail-drying-participation {
+  display: contents;
+}
+
+filament-spool-detail .filament-spool-detail-drying-session-label {
+  color: var(--ink);
+  font: var(--type-body);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+filament-spool-detail .filament-spool-detail-drying-session-input {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-drying-fact-label,
+filament-spool-detail .filament-spool-detail-drying-legend {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-spool-detail .filament-spool-detail-drying-spools {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+filament-spool-detail .filament-spool-detail-drying-legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+filament-spool-detail .filament-spool-detail-drying-picked-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+filament-spool-detail .filament-spool-detail-drying-results {
+  display: grid;
+  gap: 8px;
+  max-height: min(42dvh, 24rem);
+  overflow-y: auto;
+}
+
+filament-spool-detail .filament-spool-detail-drying-picked-chip,
+filament-spool-detail .filament-spool-detail-drying-result {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--ink);
+  text-align: left;
+}
+
+filament-spool-detail .filament-spool-detail-drying-result:hover {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+filament-spool-detail .filament-spool-detail-drying-chip-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font: var(--type-body-strong);
+}
+
+filament-spool-detail .filament-spool-detail-drying-chip-detail {
+  color: var(--muted);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-drying-remove {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-decoration: none;
+}
+
+filament-spool-detail .filament-spool-detail-drying-pick {
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: var(--type-body);
+  text-align: left;
+}
+
+filament-spool-detail .filament-spool-detail-drying-timing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-drying-suggestion {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-drying-suggestion-title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+filament-spool-detail .filament-spool-detail-drying-suggestion-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+@media (max-width: 719px) {
+  filament-spool-detail .filament-spool-detail-drying-correct {
+    min-height: 44px;
+  }
+
+  filament-spool-detail .filament-spool-detail-drying-timing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  filament-spool-detail .filament-spool-detail-drying-started {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,299 @@
+filament-places .filament-places-actions,
+filament-places .filament-places-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+filament-places .filament-places-columns {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+filament-places .filament-places-columns.single {
+  grid-template-columns: minmax(0, 480px);
+}
+
+filament-places .filament-places-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+filament-places .filament-places-label {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-places .filament-places-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-places .filament-places-head,
+filament-places .filament-places-crowded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-places .filament-places-head-text,
+filament-places .filament-places-chip-label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+filament-places .filament-places-head-text,
+filament-places .filament-places-crowded-note {
+  flex: 1;
+}
+
+filament-places .filament-places-title {
+  color: var(--ink);
+  font: var(--type-card-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+filament-places .filament-places-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+filament-places .filament-places-note,
+filament-places .filament-places-chip-detail {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-places .filament-places-link,
+filament-places .filament-places-reusable-type {
+  text-decoration: none;
+}
+
+filament-places .filament-places-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+filament-places .filament-places-chips.dryer-layout {
+  flex-flow: row wrap;
+}
+filament-places .filament-places-dryer-chip {
+  flex: 1 1 200px;
+}
+filament-places .filament-places-chips:empty {
+  display: none;
+}
+
+filament-places .filament-places-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+filament-places .filament-places-chip-name,
+filament-places .filament-places-chip-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+filament-places .filament-places-chip-name,
+filament-places .filament-places-order-name {
+  font: var(--type-body-strong);
+}
+
+filament-places .filament-places-grid {
+  display: grid;
+  gap: 10px 8px;
+}
+
+filament-places .filament-places-spot {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+filament-places .filament-places-spot-label,
+filament-places .filament-places-loose {
+  margin: 0;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+filament-places .filament-places-spot-label {
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+}
+filament-places .filament-places-loose {
+  font: var(--type-secondary);
+}
+
+filament-places .filament-places-chips.pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+filament-places .filament-places-empty {
+  display: flex;
+  height: 42px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--field);
+  border-radius: 10px;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-places button.filament-places-empty {
+  justify-content: space-between;
+  background: var(--surface);
+}
+filament-places button.filament-places-empty::after {
+  content: "+";
+}
+filament-places button.filament-places-empty:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+filament-places .filament-places-materials,
+filament-places .filament-places-reusable-list,
+filament-places .filament-places-order-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-places .filament-places-materials {
+  gap: 8px;
+}
+
+filament-places .filament-places-material-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: inherit;
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+filament-places .filament-places-material-link:hover {
+  background: var(--sunken);
+}
+filament-places .filament-places-material-open {
+  margin-left: auto;
+  color: var(--muted);
+}
+filament-places .filament-places-material-name {
+  width: 52px;
+  font: var(--type-body-strong);
+}
+filament-places .filament-places-material-count {
+  width: 28px;
+  color: var(--muted);
+}
+filament-places .filament-places-swatches {
+  display: flex;
+  align-items: center;
+}
+filament-places .filament-places-overlap {
+  display: flex;
+  margin-right: -6px;
+}
+
+filament-places .filament-places-swatch-more {
+  margin-left: 12px;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-places .filament-places-crowded-link {
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+filament-places .filament-places-return {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-places .filament-places-return-home,
+filament-places .filament-places-order-name {
+  flex: 1;
+}
+
+filament-places .filament-places-return-action {
+  font: var(--type-body-strong);
+  font-size: 12px;
+  text-decoration: none;
+}
+filament-places .filament-places-reusable {
+  position: relative;
+}
+filament-places .filament-places-reusable-type {
+  position: absolute;
+  top: 28px;
+  right: 16px;
+}
+
+filament-places .filament-places-reusable-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+filament-places .filament-places-order-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 719px) {
+  filament-places .filament-places-columns,
+  filament-places .filament-places-columns.single {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  filament-places .filament-places-chips.dryer-layout {
+    flex-flow: column;
+  }
+  filament-places .filament-places-dryer-chip {
+    flex: none;
+  }
+}

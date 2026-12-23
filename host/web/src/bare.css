@@ -13,3 +13,8 @@ h1 {
 #placements {
   margin-block-start: 1rem;
 }
+
+/* App controls use the shared document styles; the bare host's controls do not. */
+button.bare-place {
+  all: revert;
+}

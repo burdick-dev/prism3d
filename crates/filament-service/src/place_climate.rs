@@ -128,6 +128,7 @@ async fn save(
         device,
     };
     store::save(&mut tx, state.mode, &binding, edit.revision).await?;
+    place_changed(&mut tx, &binding.place).await?;
     admin.commit(tx).await?;
     Ok(Json(binding))
 }
@@ -149,8 +150,19 @@ async fn remove(
             "This sensor binding changed. Review it before removing it.".into(),
         ));
     }
+    place_changed(&mut tx, &crate::places::normal(&place)).await?;
     admin.commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Postgres delivers this existing browser notice only if the binding commits.
+async fn place_changed(tx: &mut sqlx::PgConnection, code: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("select pg_notify($1, $2)")
+        .bind(crate::changes::CHANNEL)
+        .bind(format!("places:{code}"))
+        .execute(tx)
+        .await?;
+    Ok(())
 }
 
 impl Device {

@@ -1,0 +1,98 @@
+filament-add-spool .filament-add-spool-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+filament-add-spool .filament-add-spool-dialog-body,
+filament-add-spool .filament-add-spool-dialog-title,
+filament-add-spool .filament-add-spool-rfid-main,
+filament-add-spool .filament-add-spool-list-text,
+filament-add-spool .filament-add-spool-rfid-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+filament-add-spool .filament-add-spool-dialog-body {
+  gap: 18px;
+  padding: 28px;
+}
+
+filament-add-spool .filament-add-spool-dialog-heading {
+  font: var(--type-headline);
+}
+
+filament-add-spool .filament-add-spool-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-add-spool .filament-add-spool-sheet-handle {
+  display: none;
+}
+
+filament-add-spool .filament-add-spool-rfid-choices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-add-spool .filament-add-spool-rfid-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+filament-add-spool .filament-add-spool-rfid-choice:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+filament-add-spool .filament-add-spool-rfid-main,
+filament-add-spool .filament-add-spool-list-text {
+  min-width: 0;
+  flex: 1;
+}
+
+filament-add-spool .filament-add-spool-rfid-more {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+filament-add-spool .filament-add-spool-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 719px) {
+  filament-add-spool .filament-add-spool-dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+
+  filament-add-spool .filament-add-spool-dialog-body {
+    gap: 16px;
+    padding: 12px 20px 28px;
+  }
+
+  filament-add-spool .filament-add-spool-sheet-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    align-self: center;
+    border-radius: 2px;
+    background: var(--line);
+  }
+}

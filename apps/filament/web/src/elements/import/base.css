@@ -1,0 +1,286 @@
+filament-import .filament-import-back {
+  align-self: flex-start;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-import {
+  display: block;
+}
+
+filament-import .filament-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+filament-import .filament-import-body[hidden] {
+  display: none;
+}
+
+filament-import .filament-import-steps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-import .filament-import-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-import .filament-import-step:not(:first-child)::before {
+  width: 40px;
+  height: 1px;
+  margin-right: 4px;
+  background: var(--line);
+  content: "";
+}
+
+filament-import .filament-import-step[data-status="done"],
+filament-import .filament-import-step[data-status="current"] {
+  color: var(--ink);
+}
+
+filament-import .filament-import-step[data-status="current"] {
+  font-weight: 600;
+}
+
+filament-import .filament-import-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+  font: 500 0.75rem / normal var(--font);
+}
+
+filament-import .filament-import-step-dot[data-status="done"],
+filament-import .filament-import-step-dot[data-status="current"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+filament-import .filament-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-import .filament-import-file-card {
+  gap: 16px;
+}
+
+filament-import .filament-import-filament-list,
+filament-import .filament-import-rows {
+  gap: 14px;
+}
+
+filament-import .filament-import-card-heading {
+  font: var(--type-card-title);
+}
+
+filament-import .filament-import-detail {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-import .filament-import-card-title,
+filament-import .filament-import-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+filament-import .filament-import-foot {
+  align-items: flex-start;
+}
+
+filament-import .filament-import-lead {
+  font: var(--type-body);
+}
+
+filament-import .filament-import-link {
+  flex: none;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-secondary);
+}
+
+filament-import .filament-import-kinds {
+  display: flex;
+  gap: 12px;
+}
+
+filament-import .filament-import-kind {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+filament-import .filament-import-kind:has(.filament-import-tick:checked) {
+  padding: 15px;
+  border: 2px solid var(--ink);
+  background: var(--sunken);
+}
+
+filament-import .filament-import-kind-title,
+filament-import .filament-import-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: var(--type-body-strong);
+}
+
+filament-import .filament-import-check {
+  font: var(--type-body);
+}
+
+filament-import .filament-import-tick {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+filament-import .filament-import-file {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+
+filament-import .filament-import-row-name {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  font: var(--type-body-strong);
+}
+
+filament-import .filament-import-file-label {
+  cursor: pointer;
+}
+
+/* The input is visually hidden; show its keyboard focus on the file picker. */
+filament-import .filament-import-file-label:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+filament-import .filament-import-terms,
+filament-import .filament-import-over {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+}
+
+filament-import .filament-import-term {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+filament-import .filament-import-term-name,
+filament-import .filament-import-value-heading {
+  flex: none;
+  width: 160px;
+  font: var(--type-body-strong);
+}
+
+filament-import .filament-import-term-detail {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-import .filament-import-prices {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+filament-import .filament-import-field {
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+filament-import .filament-import-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+filament-import .filament-import-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-import .filament-import-filament-row:not(:first-child),
+filament-import .filament-import-divided,
+filament-import .filament-import-over-row:not(:first-child) {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+filament-import .filament-import-row,
+filament-import .filament-import-place,
+filament-import .filament-import-refill {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+filament-import .filament-import-place,
+filament-import .filament-import-refill {
+  gap: 12px;
+}
+
+filament-import .filament-import-filament-field {
+  width: 240px;
+}
+
+filament-import .filament-import-place-field {
+  width: 200px;
+}
+
+filament-import .filament-import-refill-name {
+  flex: none;
+  width: 90px;
+}
+
+filament-import .filament-import-refill-field {
+  flex: 1;
+}

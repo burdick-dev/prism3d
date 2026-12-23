@@ -1,8 +1,8 @@
 import "@fontsource-variable/figtree";
 import { mountSignIn } from "../../host/web/src/sign-in/mount";
+import favicon from "../../shared/web/favicon.svg";
 import { appHref, appPath, isIngress } from "../src/app-path";
 import { startAppearance } from "../src/appearance";
-import favicon from "../src/brand/favicon.svg";
 import { mountProjectsRelease } from "./release";
 import "../src/tokens.css";
 import "../src/styles.css";

@@ -1,0 +1,194 @@
+@import "../../filament-page/datasheet.css";
+@import "../../filament-page/setting-tiles.css";
+
+filament-filament-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+filament-filament-detail .filament-filament-detail-back {
+  align-self: flex-start;
+  color: var(--muted);
+  font: var(--type-body);
+  text-decoration: none;
+}
+filament-filament-detail .filament-filament-detail-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+filament-filament-detail .filament-filament-detail-page-title {
+  font: var(--type-page-title);
+}
+
+filament-filament-detail .filament-filament-detail-page-title:focus {
+  outline: none;
+}
+
+filament-filament-detail .filament-filament-detail-brand,
+filament-filament-detail .filament-filament-detail-heading-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-filament-detail .filament-filament-detail-brand {
+  margin-bottom: 2px;
+}
+filament-filament-detail .filament-filament-detail-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+filament-filament-detail .filament-filament-detail-main,
+filament-filament-detail .filament-filament-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+filament-filament-detail .filament-filament-detail-main {
+  flex: 1;
+  min-width: 0;
+}
+filament-filament-detail .filament-filament-detail-side {
+  width: 380px;
+  flex: none;
+}
+filament-filament-detail .filament-filament-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+filament-filament-detail .filament-filament-detail-panel-title {
+  font: var(--type-card-title);
+}
+filament-filament-detail .filament-filament-detail-color-list,
+filament-filament-detail .filament-filament-detail-size-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+filament-filament-detail .filament-filament-detail-name {
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-filament-detail .filament-filament-detail-notes {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-filament-detail .filament-filament-detail-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+filament-filament-detail .filament-filament-detail-panel-heading {
+  flex: 1;
+}
+filament-filament-detail .filament-filament-detail-panel-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: right;
+}
+filament-filament-detail .filament-filament-detail-color-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+filament-filament-detail .filament-filament-detail-color {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+filament-filament-detail .filament-filament-detail-color.owned {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+filament-filament-detail .filament-filament-detail-color-text {
+  min-width: 0;
+  flex: 1;
+}
+filament-filament-detail .filament-filament-detail-color-link,
+filament-filament-detail .filament-filament-detail-color-notes {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+filament-filament-detail .filament-filament-detail-color-link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  content: "";
+}
+filament-filament-detail .filament-filament-detail-store-link {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-filament-detail .filament-filament-detail-sizes {
+  gap: 10px;
+}
+filament-filament-detail .filament-filament-detail-size-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+filament-filament-detail .filament-filament-detail-size {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+filament-filament-detail .filament-filament-detail-size-description {
+  min-width: 0;
+  flex: 1;
+}
+filament-filament-detail .filament-filament-detail-stores {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1199px) {
+  filament-filament-detail .filament-filament-detail-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  filament-filament-detail .filament-filament-detail-side {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  filament-filament-detail {
+    gap: 18px;
+  }
+  filament-filament-detail .filament-filament-detail-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  filament-filament-detail .filament-filament-detail-color-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  filament-filament-detail .filament-filament-detail-panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  filament-filament-detail .filament-filament-detail-panel-note {
+    text-align: left;
+  }
+}

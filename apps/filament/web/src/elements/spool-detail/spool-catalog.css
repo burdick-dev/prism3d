@@ -1,0 +1,161 @@
+filament-spool-detail .filament-spool-detail-link-head,
+filament-spool-detail .filament-spool-detail-link-row {
+  display: grid;
+  grid-template-columns: 160px repeat(2, minmax(0, 200px));
+  align-items: center;
+  gap: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-link-head {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+filament-spool-detail .filament-spool-detail-link-row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+filament-spool-detail .filament-spool-detail-link-label {
+  font: var(--type-body-strong);
+}
+
+filament-spool-detail .filament-spool-detail-link-option,
+filament-spool-detail .filament-spool-detail-link-color {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-color-list,
+filament-spool-detail .filament-spool-detail-choose-matches,
+filament-spool-detail .filament-spool-detail-choose-search {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-link-color:not(:last-child) {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+filament-spool-detail .filament-spool-detail-link-color-name {
+  min-width: 0;
+  flex: 1;
+  font: var(--type-body-strong);
+}
+
+filament-spool-detail .filament-spool-detail-choose-match {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-title {
+  flex: 1;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-source {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
+  color: var(--accent);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-start-search {
+  display: grid;
+  gap: 6px;
+}
+
+filament-spool-detail .filament-spool-detail-start-results {
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+filament-spool-detail .filament-spool-detail-start-result {
+  padding: 9px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+filament-spool-detail .filament-spool-detail-start-result[aria-selected="true"] {
+  background: var(--sunken);
+}
+
+filament-spool-detail .filament-spool-detail-combo {
+  position: relative;
+}
+
+filament-spool-detail .filament-spool-detail-combo-arrow {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  pointer-events: none;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px 32px;
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-mechanical {
+  grid-column: 1 / -1;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-property,
+filament-spool-detail .filament-spool-detail-datasheet-cell {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font: var(--type-body);
+  text-align: left;
+}
+
+filament-spool-detail .filament-spool-detail-datasheet-column,
+filament-spool-detail .filament-spool-detail-datasheet-cell {
+  padding-left: 8px;
+  text-align: right;
+}
+filament-spool-detail .filament-spool-detail-datasheet-cell {
+  font: var(--type-body-strong);
+}
+
+@media (max-width: 719px) {
+  filament-spool-detail .filament-spool-detail-link-head,
+  filament-spool-detail .filament-spool-detail-link-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  filament-spool-detail .filament-spool-detail-datasheet-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

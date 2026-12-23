@@ -1,0 +1,166 @@
+filament-my-spools .filament-my-spools-spool-shelf {
+  container-type: inline-size;
+}
+filament-my-spools .filament-my-spools-spool-groups {
+  --columns: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+filament-my-spools .filament-my-spools-spool-groups[data-packed] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+@container (min-width: 720px) {
+  filament-my-spools .filament-my-spools-spool-groups {
+    --columns: 2;
+    grid-template-columns: repeat(var(--columns), minmax(0, 480px));
+  }
+}
+@container (min-width: 1100px) {
+  filament-my-spools .filament-my-spools-spool-groups {
+    --columns: 3;
+  }
+}
+@container (min-width: 1500px) {
+  filament-my-spools .filament-my-spools-spool-groups {
+    --columns: 4;
+  }
+}
+filament-my-spools .filament-my-spools-spool-group,
+filament-my-spools .filament-my-spools-past-stock {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+filament-my-spools .filament-my-spools-spool-group {
+  gap: 4px;
+  padding: 16px 20px 10px;
+}
+filament-my-spools .filament-my-spools-past-stock {
+  gap: 14px;
+  padding: 24px;
+}
+filament-my-spools .filament-my-spools-spool-group-head,
+filament-my-spools .filament-my-spools-past-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+filament-my-spools .filament-my-spools-past-head {
+  align-items: center;
+}
+filament-my-spools .filament-my-spools-spool-group-title,
+filament-my-spools .filament-my-spools-past-title {
+  font: var(--type-card-title);
+}
+filament-my-spools .filament-my-spools-spool-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-my-spools .filament-my-spools-spool-list,
+filament-my-spools .filament-my-spools-past-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+filament-my-spools .filament-my-spools-past-list {
+  display: flex;
+  flex-direction: column;
+}
+filament-my-spools .filament-my-spools-spool-row,
+filament-my-spools .filament-my-spools-used-row,
+filament-my-spools .filament-my-spools-order-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+filament-my-spools .filament-my-spools-spool-row {
+  gap: 12px;
+  padding: 10px 0;
+}
+filament-my-spools .filament-my-spools-spool-row:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+filament-my-spools .filament-my-spools-used-row,
+filament-my-spools .filament-my-spools-order-row {
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+filament-my-spools .filament-my-spools-used-row:first-child {
+  padding-top: 0;
+}
+filament-my-spools .filament-my-spools-order-row {
+  padding: 12px 0;
+}
+filament-my-spools .filament-my-spools-spool-name {
+  min-width: 0;
+  flex: 1;
+}
+filament-my-spools .filament-my-spools-spool-link,
+filament-my-spools .filament-my-spools-spool-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+filament-my-spools .filament-my-spools-spool-link {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-my-spools .filament-my-spools-spool-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+filament-my-spools .filament-my-spools-spool-choose {
+  position: relative;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-my-spools .filament-my-spools-spool-meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-my-spools .filament-my-spools-spool-title {
+  display: flex;
+  align-items: baseline;
+}
+filament-my-spools .filament-my-spools-spool-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font: var(--type-body-strong);
+}
+filament-my-spools .filament-my-spools-order-count {
+  margin-left: 8px;
+  color: var(--ink);
+  font: var(--type-card-title);
+}
+filament-my-spools .filament-my-spools-order-control {
+  position: relative;
+  z-index: 1;
+}
+filament-my-spools .filament-my-spools-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 719px) {
+  filament-my-spools .filament-my-spools-spool-group {
+    gap: 2px;
+    padding: 14px 16px 6px;
+  }
+}

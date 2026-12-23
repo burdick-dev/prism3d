@@ -1,0 +1,294 @@
+filament-invoice {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 980px;
+}
+
+filament-invoice .filament-invoice-heading {
+  font: var(--type-page-title);
+}
+
+filament-invoice .filament-invoice-heading:focus {
+  outline: none;
+}
+
+filament-invoice .filament-invoice-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 582fr) minmax(0, 378fr);
+  gap: 20px;
+  align-items: start;
+}
+
+filament-invoice .filament-invoice-main,
+filament-invoice .filament-invoice-context,
+filament-invoice .filament-invoice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+filament-invoice .filament-invoice-lines {
+  gap: 13px;
+}
+
+filament-invoice .filament-invoice-card,
+filament-invoice .filament-invoice-line {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+filament-invoice .filament-invoice-line {
+  gap: 11px;
+  padding: 18px 15px;
+}
+
+filament-invoice .filament-invoice-card-title,
+filament-invoice .filament-invoice-title {
+  font: var(--type-card-title);
+}
+
+filament-invoice .filament-invoice-eyebrow {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+filament-invoice .filament-invoice-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-invoice .filament-invoice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+filament-invoice .filament-invoice-count-button {
+  align-self: flex-start;
+}
+
+filament-invoice .filament-invoice-counted,
+filament-invoice .filament-invoice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-invoice .filament-invoice-options {
+  gap: 11px;
+}
+
+filament-invoice .filament-invoice-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+
+filament-invoice .filament-invoice-line-body {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+filament-invoice .filament-invoice-line-body[data-kind="not_filament"] {
+  opacity: 0.6;
+}
+
+filament-invoice .filament-invoice-swatch-unknown {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  border: 2px dashed var(--field);
+  background: var(--bg);
+}
+
+filament-invoice .filament-invoice-identity,
+filament-invoice .filament-invoice-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+filament-invoice .filament-invoice-fields {
+  gap: 8px;
+}
+
+filament-invoice .filament-invoice-field,
+filament-invoice .filament-invoice-bundle-total,
+filament-invoice .filament-invoice-stepper {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+filament-invoice .filament-invoice-term,
+filament-invoice .filament-invoice-bundle-spot {
+  color: var(--muted);
+}
+
+filament-invoice .filament-invoice-value,
+filament-invoice .filament-invoice-bundle-total {
+  font: var(--type-body-strong);
+}
+
+filament-invoice .filament-invoice-value {
+  margin: 0;
+  text-align: right;
+}
+
+filament-invoice .filament-invoice-bundle-spot {
+  min-width: 1.25rem;
+}
+
+filament-invoice .filament-invoice-bundle-color {
+  flex: 1;
+  min-width: 0;
+}
+
+filament-invoice .filament-invoice-bundle-spool,
+filament-invoice .filament-invoice-option {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body);
+  text-align: left;
+}
+
+filament-invoice .filament-invoice-option {
+  min-height: 54px;
+  padding: 8px 12px;
+}
+
+filament-invoice .filament-invoice-bundle-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+filament-invoice .filament-invoice-stepper,
+filament-invoice .filament-invoice-stepper-controls {
+  align-items: center;
+}
+
+filament-invoice .filament-invoice-stepper-controls {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--sunken);
+}
+
+filament-invoice .filament-invoice-stepper-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+filament-invoice .filament-invoice-stepper-button:disabled {
+  opacity: 0.5;
+}
+
+filament-invoice .filament-invoice-stepper-value {
+  width: 64px;
+  height: 36px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-align: center;
+}
+
+filament-invoice .filament-invoice-drop-zone {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 1.25rem;
+  border: 2px dashed var(--field);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  text-align: center;
+  cursor: pointer;
+}
+
+filament-invoice .filament-invoice-drop-zone[data-over="true"] {
+  border-color: var(--status-finished);
+  background: var(--sunken);
+  color: var(--status-finished);
+}
+
+filament-invoice .filament-invoice-warning {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--status-paused);
+}
+
+filament-invoice .filament-invoice-reading-head,
+filament-invoice .filament-invoice-reading-description {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+filament-invoice .filament-invoice-reading-description {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+filament-invoice .filament-invoice-mark {
+  flex: none;
+}
+filament-invoice .filament-invoice-mark-moving {
+  display: none;
+}
+filament-invoice .filament-invoice-mark-still {
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  filament-invoice .filament-invoice-mark-moving {
+    display: block;
+  }
+  filament-invoice .filament-invoice-mark-still {
+    display: none;
+  }
+}
+
+@media (max-width: 719px) {
+  filament-invoice .filament-invoice-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}

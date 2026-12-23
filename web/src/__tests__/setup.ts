@@ -29,7 +29,6 @@ const { notifyManager } = await import("@tanstack/react-query");
 // timers would hold that batch, and every update after it, until it moved the clock; batching on
 // a microtask leaves the app's timers the test's alone.
 notifyManager.setScheduler(queueMicrotask);
-const { queryClient } = await import("../filament/data/query");
 const { workshopClient } = await import("../workshop/data/query");
 const { initializeLitSlice, placePublished, setLitSession } = await import("../lit-slice/document");
 const { appHref } = await import("../app-path");
@@ -88,6 +87,5 @@ afterEach(() => {
   resetFakeApi();
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
-  queryClient.clear();
   workshopClient.clear();
 });

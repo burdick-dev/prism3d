@@ -1,0 +1,68 @@
+filament-places .filament-places-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+filament-places .filament-places-header-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+filament-places .filament-places-form {
+  display: flex;
+  max-width: none;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+filament-places .filament-places-field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+filament-places .filament-places-input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+filament-places .filament-places-place-fields,
+filament-places .filament-places-place-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+filament-places .filament-places-actions,
+filament-places .filament-places-actions-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+filament-places .filament-places-place-kind[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+  color: var(--ink);
+}
+filament-places .filament-places-place-checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}

@@ -158,7 +158,7 @@ async fn standalone_matches_bundled_inventory_without_bundled_host_tables() {
     let mut bundled_history = history(&bundled.pool).await;
     assert_ne!(standalone_history.remove(0).1, bundled_history.remove(0).1);
     standalone_history.retain(|(version, _)| !matches!(version, 33 | 34 | 36));
-    bundled_history.retain(|(version, _)| *version != 42);
+    bundled_history.retain(|(version, _)| *version != 43);
     assert_eq!(standalone_history, bundled_history);
 }
 
@@ -230,6 +230,28 @@ async fn home_assistant_seeds_a_stable_source_without_a_credential() -> sqlx::Re
     .fetch_one(pool)
     .await?;
     assert_eq!(current, source_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn upgrading_tailnet_read_failures_preserves_the_previous_explanation() -> sqlx::Result<()> {
+    let db = test_support::migrated_by_prism3d().await;
+    let pool = &db.pool;
+    let mut old = sqlx::migrate!("./migrations");
+    old.dangerous_set_table_name(MIGRATION_HISTORY);
+    old.run_to(39, pool).await.expect("old schema");
+    sqlx::query("insert into tailscale_connection (secret, read_failure) values ($1, $2)")
+        .bind("fixture-credential")
+        .bind("The previous read failed.")
+        .execute(pool)
+        .await?;
+
+    migrate(pool).await.expect("upgrade workshop");
+    let failure: (String, Option<String>) =
+        sqlx::query_as("select read_failure, read_failure_code from tailscale_connection")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(failure, ("The previous read failed.".into(), None));
     Ok(())
 }
 
@@ -413,11 +435,11 @@ async fn local_and_bundled_databases_cannot_switch_hosts() {
     assert!(history(pool).await.starts_with(&before));
     assert!(matches!(
         migrate_standalone(pool).await,
-        Err(MigrateError::VersionMissing(42))
+        Err(MigrateError::VersionMissing(43))
     ));
     assert!(matches!(
         migrate_home_assistant(pool).await,
-        Err(MigrateError::VersionMissing(42))
+        Err(MigrateError::VersionMissing(43))
     ));
     migrate(pool).await.expect("restart bundled");
 }
@@ -536,10 +558,10 @@ async fn corrupt_checksum(pool: &PgPool, version: i64) {
 async fn all_hosts_reject_changed_migrations_including_the_host_specific_ones() {
     let bundled = test_support::postgres().await;
     migrate(&bundled.pool).await.expect("bundled");
-    corrupt_checksum(&bundled.pool, 42).await;
+    corrupt_checksum(&bundled.pool, 43).await;
     assert!(matches!(
         migrate(&bundled.pool).await,
-        Err(MigrateError::VersionMismatch(42))
+        Err(MigrateError::VersionMismatch(43))
     ));
 
     let standalone = test_support::postgres().await;

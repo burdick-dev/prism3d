@@ -40,12 +40,22 @@ pub fn checked(network: &str, name: &str) -> Result<(String, String), Failure> {
 
 /// An entry of a settings list that overlaps another one, and whether it holds all of it, named
 /// for a refusal.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
 pub struct Overlap {
     pub name: String,
+    #[serde(rename = "network")]
     pub shown: String,
     pub covers: bool,
+    #[serde(rename = "requested_network")]
     pub ours: String,
+}
+
+/// Which settings list contains the entry that blocked a write.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlapCode {
+    TrustedProxyOverlap,
+    SpoolmanAddressOverlap,
 }
 
 /// What kept an entry out, as the list is when the refusal is written.
@@ -57,6 +67,22 @@ pub enum InTheWay {
     Covers(Overlap),
     /// Ours would hold the entry in the way, or part of it.
     Inside(Overlap),
+}
+
+impl InTheWay {
+    /// Keep the conflict code even when the blocking entry has since disappeared.
+    pub fn conflict(self, code: OverlapCode, describe: impl FnOnce(&Self) -> String) -> Failure {
+        let message = describe(&self);
+        let overlap = match self {
+            Self::Gone => None,
+            Self::Covers(overlap) | Self::Inside(overlap) => Some(overlap),
+        };
+        Failure::NetworkOverlap {
+            code,
+            overlap,
+            message,
+        }
+    }
 }
 
 impl From<Option<Overlap>> for InTheWay {

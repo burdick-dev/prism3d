@@ -29,6 +29,7 @@ use crate::caller_address;
 use crate::network;
 use crate::network::InTheWay;
 use crate::network::Overlap;
+use crate::network::OverlapCode;
 use crate::network::Refusal;
 use crate::network::SHOWN;
 
@@ -103,7 +104,7 @@ async fn add(
 
 /// Why a proxy overlapping another was refused.
 fn another_proxy(found: InTheWay) -> Failure {
-    Failure::Conflict(match found {
+    found.conflict(OverlapCode::TrustedProxyOverlap, |found| match found {
         InTheWay::Gone => {
             "Another trusted proxy covers part of this address. Reload to see it.".into()
         }
@@ -121,18 +122,16 @@ fn another_proxy(found: InTheWay) -> Failure {
 
 /// Why a proxy overlapping an address the Spoolman allowlist admits was refused.
 fn allowed_address(found: InTheWay) -> Failure {
-    let (InTheWay::Covers(overlap) | InTheWay::Inside(overlap)) = found else {
-        return Failure::Conflict(
-            "A Spoolman allowlist entry covers part of this address. Reload to see it.".into(),
-        );
-    };
-    let Overlap {
-        name, shown, ours, ..
-    } = overlap;
-    Failure::Conflict(format!(
-        "{ours} overlaps {name}, {shown}, on the Spoolman allowlist. A trusted proxy can't overlap \
-         an allowed address. Add only your proxy's address."
-    ))
+    found.conflict(OverlapCode::SpoolmanAddressOverlap, |found| match found {
+        InTheWay::Gone => {
+            "A Spoolman allowlist entry covers part of this address. Reload to see it.".into()
+        }
+        InTheWay::Covers(Overlap { name, shown, ours, .. })
+        | InTheWay::Inside(Overlap { name, shown, ours, .. }) => format!(
+            "{ours} overlaps {name}, {shown}, on the Spoolman allowlist. A trusted proxy can't overlap \
+             an allowed address. Add only your proxy's address."
+        ),
+    })
 }
 
 /// Where `tailscale serve` connects from when it runs in the bundled proxy's network, as in
@@ -194,7 +193,7 @@ mod tests {
 
     fn said(failure: Failure) -> String {
         match failure {
-            Failure::Conflict(message) => message,
+            Failure::NetworkOverlap { message, .. } => message,
             _ => panic!("not a conflict"),
         }
     }
@@ -214,10 +213,26 @@ mod tests {
             said(another_proxy(found(true))),
             "192.168.1.0/24 is already trusted as Voron 2.4 · Moonraker, 192.168.1.42."
         );
-        assert!(matches!(another_proxy(found(false)), Failure::Conflict(_)));
-        assert!(
-            said(allowed_address(found(false)))
-                .starts_with("192.168.1.0/24 overlaps Voron 2.4 · Moonraker, 192.168.1.42, on the Spoolman allowlist.")
+        assert!(matches!(
+            another_proxy(found(false)),
+            Failure::NetworkOverlap {
+                code: OverlapCode::TrustedProxyOverlap,
+                overlap: Some(Overlap { covers: false, .. }),
+                ..
+            }
+        ));
+        let Failure::NetworkOverlap { code, overlap, .. } = allowed_address(found(false)) else {
+            panic!("not a network overlap");
+        };
+        assert_eq!(code, OverlapCode::SpoolmanAddressOverlap);
+        assert_eq!(
+            overlap,
+            Some(Overlap {
+                name: "Voron 2.4 · Moonraker".into(),
+                shown: "192.168.1.42".into(),
+                covers: false,
+                ours: "192.168.1.0/24".into(),
+            })
         );
     }
 
@@ -225,11 +240,19 @@ mod tests {
     fn an_overlap_whose_entry_was_removed_meanwhile_is_still_a_conflict() {
         assert!(matches!(
             another_proxy(InTheWay::Gone),
-            Failure::Conflict(_)
+            Failure::NetworkOverlap {
+                code: OverlapCode::TrustedProxyOverlap,
+                overlap: None,
+                ..
+            }
         ));
         assert!(matches!(
             allowed_address(InTheWay::Gone),
-            Failure::Conflict(_)
+            Failure::NetworkOverlap {
+                code: OverlapCode::SpoolmanAddressOverlap,
+                overlap: None,
+                ..
+            }
         ));
     }
 }

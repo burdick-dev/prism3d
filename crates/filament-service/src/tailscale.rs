@@ -28,6 +28,7 @@ use crate::Failure;
 use crate::access::Admin;
 use api::Api;
 use api::Credential;
+use api::ReadFailure;
 use api::Tailnet;
 
 /// How often the tailnet is read while a credential is saved.
@@ -55,6 +56,7 @@ struct Connection {
     tailnet: Option<String>,
     read_at: Option<DateTime<Utc>>,
     read_failure: Option<String>,
+    read_failure_code: Option<String>,
     /// The devices on the tailnet at the last read.
     devices: i64,
 }
@@ -95,7 +97,7 @@ async fn connection(State(state): State<AppState>, admin: Admin) -> Result<Respo
 async fn shown(pool: &PgPool) -> Result<Option<Connection>, sqlx::Error> {
     sqlx::query_as(
         "select case when client_id is null then 'access_token' else 'oauth_client' end as kind, \
-         saved_at, tailnet, read_at, read_failure, \
+         saved_at, tailnet, read_at, read_failure, read_failure_code, \
          (select count(*) from tailnet_devices where gone_since is null) as devices \
          from tailscale_connection",
     )
@@ -133,7 +135,7 @@ async fn save(
         .tailscale
         .tailnet(&credential)
         .await
-        .map_err(Failure::Refused)?;
+        .map_err(Failure::TailscaleRead)?;
     let mut transaction = admin.begin().await?;
     sqlx::query(
         "insert into tailscale_connection (only_one, client_id, secret) values (true, $1, $2) \
@@ -195,15 +197,19 @@ async fn saved_credential(pool: &PgPool) -> Result<Option<Credential>, sqlx::Err
 
 async fn record(
     transaction: &mut PgConnection,
-    read: Result<Tailnet, String>,
+    read: Result<Tailnet, ReadFailure>,
 ) -> Result<(), sqlx::Error> {
     match read {
         Ok(tailnet) => store(transaction, &tailnet).await?,
         Err(failure) => {
-            sqlx::query("update tailscale_connection set read_failure = $1, tried_at = now()")
-                .bind(failure)
-                .execute(transaction)
-                .await?;
+            sqlx::query(
+                "update tailscale_connection set read_failure = $1, read_failure_code = $2, \
+                 tried_at = now()",
+            )
+            .bind(failure.to_string())
+            .bind(failure.code())
+            .execute(transaction)
+            .await?;
         }
     }
     Ok(())
@@ -305,7 +311,7 @@ async fn store(transaction: &mut PgConnection, tailnet: &Tailnet) -> Result<(), 
     .await?;
     sqlx::query(
         "update tailscale_connection \
-         set tailnet = $1, read_at = now(), tried_at = now(), read_failure = null",
+         set tailnet = $1, read_at = now(), tried_at = now(), read_failure = null, read_failure_code = null",
     )
     .bind(&tailnet.name)
     .execute(transaction)

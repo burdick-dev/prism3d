@@ -11,7 +11,7 @@ All products start with the owner-local SQL from
 `standalone/0000_filament_tables.sql`; the bundle and Supervisor append their own
 bootstrap statements in that transaction. The bundle's extra statement is an
 empty compatibility view for legacy detector migrations, not a source of Host
-state. `bundled/0042` drops it. The SQLx checksums are product-specific. Former
+state. `bundled/0043` drops it. The SQLx checksums are product-specific. Former
 shared-workshop SQL `0012` and `0032` is retained in
 [`migration-history/`](../migration-history/) and is not executed by the bundle.
 Standalone databases that already applied `0032` keep its checksum. All paths
@@ -38,8 +38,10 @@ once, fixes `url` to `supervisor`, and has no credential column.
 
 `0039_assisted_drying.sql` adds optional targets to the shared session record. Runs without targets remain automatic. Active plans, visits and temperature observations survive restart; finishing projects the visits to inventory history and keeps only the measured peak.
 
-`0040` installs the owner-local material projections, attribution ledger and
-checkpoints. `0041` installs the owner-local view. `0042` splits the detector's
+`0040_tailnet_read_failure_code.sql` adds a stable reason to failed tailnet reads. It leaves existing explanations intact; the code is null until the next failed read and both fields clear on success.
+
+`0041` installs the owner-local material projections, attribution ledger and
+checkpoints. `0042` installs the owner-local view. `0043` splits the detector's
 source dependency in the bundle. SQLx sorts each set by version. Keep numbers
 unique across all folders. The `.sql.inc` files are part of `0000`, not
 separately numbered migrations. Never edit any baseline bytes or the separator

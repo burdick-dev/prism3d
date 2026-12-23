@@ -20,6 +20,10 @@ export function readReleaseManifest(document: Document): ReleaseManifest {
   return json ? (JSON.parse(json) as ReleaseManifest) : { apps: [] };
 }
 
+export function publishedElement({ apps }: ReleaseManifest, owner: string, tag: string) {
+  return apps.find(({ id }) => id === owner)?.elements.find((element) => element.tag === tag);
+}
+
 export function releaseNavigation({ apps }: ReleaseManifest, guest: boolean) {
   const primary = apps.filter(({ id }) => id !== "settings" && !(id === "projects" && guest));
   return {

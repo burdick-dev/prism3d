@@ -29,7 +29,7 @@ async function publish(id: string, job: string, path?: FixturePath) {
 }
 
 function doc(app: Awaited<ReturnType<typeof publish>>, proof: Awaited<ReturnType<typeof publish>>) {
-  const { importMap, placements } = releaseDocument([app, proof], {
+  const { importMap, manifest } = releaseDocument([app, proof], {
     lit: "/shared/lit.js",
     runtime: "/shared/runtime.js",
   });
@@ -41,7 +41,7 @@ function doc(app: Awaited<ReturnType<typeof publish>>, proof: Awaited<ReturnType
     <script type="module">
       import { installRuntime } from "@prism3d/shared/runtime";
       import { mountFixture } from "/fixture/document.js";
-      await mountFixture(installRuntime, ${JSON.stringify(placements)}, ${JSON.stringify(app.manifest.id)});
+      await mountFixture(installRuntime, ${JSON.stringify(manifest)}, ${JSON.stringify(app.manifest.id)});
     </script></body></html>`,
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
   );

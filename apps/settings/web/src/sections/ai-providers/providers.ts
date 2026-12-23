@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { manageUsage, usageLink } from "./chatgpt";
 import { audience, banner, providerName } from "./controls";
 import type { ProviderEditor } from "./editor";
+import { removalWarning } from "./removal-warning";
 import { kindLabel, type Problem, type Provider, type Providers } from "./responses";
 
 const learnMore = "https://help.openai.com";
@@ -106,13 +107,6 @@ function about(replaces: string) {
   return `This connects the provider for you only. You choose your models in Settings → Filament.${replaces} Removing it affects only you.`;
 }
 
-function removing(provider: Provider) {
-  if (provider.shared)
-    return "This shared local service is removed for everyone in the workshop. Invoice-model choices on it are removed for everyone who chose one. If that removes someone’s preferred model, their backup becomes the preferred model.";
-  const what = provider.kind === "chatgpt" ? "sign-in" : "key";
-  return `You stop using this connection, and its saved ${what} is deleted. Your invoice-model choices on it are removed. If that removes your preferred model, your backup becomes the preferred model. Nobody else is affected.`;
-}
-
 function keeping(provider: Provider) {
   if (provider.kind === "chatgpt") {
     return {
@@ -136,6 +130,7 @@ function keeping(provider: Provider) {
 
 function removeDialog(view: Details, editor: ProviderEditor, id: string) {
   const cancel = () => editor.closeDialog(view);
+  const warning = removalWarning(view.provider);
   return html`<dialog class="dialog settings-page-ai-dialog" role="alertdialog" aria-modal="true"
     aria-labelledby=${`${id}-dialog-title`} aria-describedby=${`${id}-dialog-description`}
     @cancel=${(event: Event) => {
@@ -147,7 +142,7 @@ function removeDialog(view: Details, editor: ProviderEditor, id: string) {
     }}>
     <div class="dialog-body settings-page-ai-dialog-body">
       <h2 id=${`${id}-dialog-title`} class="settings-page-ai-dialog-title">Remove ${kindLabel[view.provider.kind]}?</h2>
-      <p id=${`${id}-dialog-description`} class="settings-page-ai-dialog-copy">${removing(view.provider)}</p>
+      <p id=${`${id}-dialog-description`} class="settings-page-ai-dialog-copy" data-warning=${warning.code}>${warning.text}</p>
       ${banner(editor.problem)}
       <div class="actions settings-page-ai-dialog-actions">
         <button type="button" class="secondary" autofocus @click=${cancel}>Cancel</button>

@@ -18,6 +18,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   const people = page.locator("section.people");
   const ownActions = people.getByRole("article").filter({ has: page.getByRole("button", { name: "Add a device" }) });
   await expect(ownActions).toHaveCount(1);
+  await expect(ownActions).toHaveAccessibleName("Ada");
 
   // Reproduce an invite made by another browser since this one loaded the roster.
   const other = await page.request.post(invitesPath);

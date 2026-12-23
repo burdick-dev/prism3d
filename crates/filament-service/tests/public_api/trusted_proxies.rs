@@ -112,28 +112,44 @@ async fn a_proxy_overlapping_another_or_an_allowed_address_is_refused_and_named(
     trust(&service, "192.168.1.0/29", "Proxies").await;
     let (status, body) = trust(&service, "192.168.1.5", "Caddy").await;
     assert_eq!(status, 409, "{body}");
-    assert!(
-        body.to_string().contains("already trusted as Proxies"),
-        "{body}"
+    assert_eq!(body["code"], "trusted_proxy_overlap");
+    assert_eq!(
+        body["overlap"],
+        json!({
+            "name": "Proxies",
+            "network": "192.168.1.0/29",
+            "requested_network": "192.168.1.5",
+            "covers": true,
+        })
     );
 
     allow(&service, "192.168.1.42", "Voron 2.4 · Moonraker").await;
     let (status, body) = trust(&service, "192.168.1.32/27", "Home network").await;
     assert_eq!(status, 409, "{body}");
-    assert!(
-        body.to_string()
-            .contains("overlaps Voron 2.4 · Moonraker, 192.168.1.42, on the Spoolman allowlist"),
-        "{body}"
+    assert_eq!(body["code"], "spoolman_address_overlap");
+    assert_eq!(
+        body["overlap"],
+        json!({
+            "name": "Voron 2.4 · Moonraker",
+            "network": "192.168.1.42",
+            "requested_network": "192.168.1.32/27",
+            "covers": false,
+        })
     );
 
     let (status, body) = allow(&service, "192.168.1.0/24", "Everything").await;
     assert_eq!(status, 409, "{body}");
     let (status, body) = allow(&service, "192.168.1.4", "Printer").await;
     assert_eq!(status, 409, "{body}");
-    assert!(
-        body.to_string()
-            .contains("overlaps Proxies, 192.168.1.0/29, a trusted proxy"),
-        "{body}"
+    assert_eq!(body["code"], "trusted_proxy_overlap");
+    assert_eq!(
+        body["overlap"],
+        json!({
+            "name": "Proxies",
+            "network": "192.168.1.0/29",
+            "requested_network": "192.168.1.4",
+            "covers": true,
+        })
     );
 }
 
@@ -267,11 +283,15 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
     allow(&service, "::1", "Moonraker on this host").await;
     let (status, body) = trust_tailscale_serve(&service).await;
     assert_eq!(status, 409);
-    assert!(
-        body["error"]
-            .as_str()
-            .expect("error")
-            .starts_with("::1 overlaps Moonraker on this host, ::1, on the Spoolman allowlist.")
+    assert_eq!(body["code"], "spoolman_address_overlap");
+    assert_eq!(
+        body["overlap"],
+        json!({
+            "name": "Moonraker on this host",
+            "network": "::1",
+            "requested_network": "::1",
+            "covers": true,
+        })
     );
     assert!(trusted(&service).await.is_empty());
 
@@ -280,11 +300,15 @@ async fn trusting_tailscale_serve_adds_neither_address_when_one_is_on_the_allowl
     allow(&second, "127.0.0.0/8", "Loopback").await;
     let (status, body) = trust_tailscale_serve(&second).await;
     assert_eq!(status, 409);
-    assert!(
-        body["error"]
-            .as_str()
-            .unwrap_or_default()
-            .starts_with("127.0.0.1 overlaps Loopback, 127.0.0.0/8,")
+    assert_eq!(body["code"], "spoolman_address_overlap");
+    assert_eq!(
+        body["overlap"],
+        json!({
+            "name": "Loopback",
+            "network": "127.0.0.0/8",
+            "requested_network": "127.0.0.1",
+            "covers": true,
+        })
     );
     assert!(trusted(&second).await.is_empty());
 }

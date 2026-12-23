@@ -1,0 +1,72 @@
+import socket
+import unittest
+
+from tools.e2e.sandbox import SUITES, main, project_name, published, setup_code, take_turn, unused_ports
+from tools.process import ToolError
+
+
+class Names(unittest.TestCase):
+    def test_two_runs_of_a_suite_do_not_share_a_project(self) -> None:
+        self.assertNotEqual(project_name("bundled"), project_name("bundled"))
+
+
+class Ports(unittest.TestCase):
+    def test_ports_are_distinct_and_free(self) -> None:
+        ports = unused_ports(4)
+        self.assertEqual(len(set(ports)), 4)
+        for port in ports:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
+
+    def test_the_public_address_uses_the_chosen_port(self) -> None:
+        self.assertEqual(
+            published(SUITES["bundled"], [41000, 41001]),
+            {
+                "PRISM3D_E2E_PORT": "41000",
+                "PRISM3D_E2E_MOCKS_PORT": "41001",
+                "PRISM3D_PUBLIC_URL": "http://localhost:41000",
+            },
+        )
+
+    def test_a_suite_without_ports_still_gets_its_settings(self) -> None:
+        self.assertEqual(published(SUITES["ingress"], [])["FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE"], "false")
+
+
+class SetupCode(unittest.TestCase):
+    def test_a_restarted_service_replaces_its_code(self) -> None:
+        self.assertEqual(setup_code("a | Setup code: AAAA-1111\na | Setup code: BBBB-2222\n"), "BBBB-2222")
+
+    def test_a_log_without_a_code_has_none(self) -> None:
+        self.assertIsNone(setup_code("filament-1 | listening"))
+
+
+class Turns(unittest.TestCase):
+    def test_a_second_run_waits_until_the_first_is_done(self) -> None:
+        [port] = unused_ports(1)
+        first, second = socket.socket(), socket.socket()
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        take_turn(first, port)
+        pauses: list[float] = []
+
+        def finish_first(seconds: float) -> None:
+            pauses.append(seconds)
+            first.close()
+
+        take_turn(second, port, pause=finish_first)
+        self.assertEqual(len(pauses), 1)
+        self.assertEqual(second.getsockname()[1], port)
+
+    def test_a_run_that_never_ends_is_reported(self) -> None:
+        [port] = unused_ports(1)
+        with socket.socket() as first, socket.socket() as second:
+            take_turn(first, port)
+            with self.assertRaises(ToolError):
+                take_turn(second, port, wait=0)
+
+
+class Arguments(unittest.TestCase):
+    def test_an_unknown_suite_starts_nothing(self) -> None:
+        for argv in ([], ["workshop"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(main(argv), 2)

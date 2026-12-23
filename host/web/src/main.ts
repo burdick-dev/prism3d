@@ -11,15 +11,15 @@ declare const __BARE_SAMPLE__: boolean;
 
 const app = __BARE_APP__;
 const sample = __BARE_SAMPLE__ ? await import("../fixtures/sample") : undefined;
-const load = elementLoader();
 // A placed route may change history before it needs its next publication.
-const assets = new URL(".", document.baseURI);
+const assetBase = new URL(".", document.baseURI);
+const load = elementLoader();
 const runtime = installRuntime(document, {
   installed: [{ id: app.id, apiBase: `/api/${app.id}/` }],
   placeElement(owner, tag) {
     const publication = owner === app.id && app.elements.find((entry) => entry.tag === tag);
     if (!publication) return Promise.reject(new Error(`No publication for ${tag}`));
-    return load({ ...publication, stylesheet: new URL(publication.stylesheet, assets).pathname });
+    return load({ ...publication, stylesheet: new URL(publication.stylesheet, assetBase).href });
   },
   ...sample?.transport,
 });

@@ -11,9 +11,9 @@ import {
   settingsPath,
   tavily,
   testPath,
-} from "../../../projects/__tests__/fixtures";
-import type { DiscoverSettings } from "../../../projects/data/api";
+} from "../../__tests__/projects-fixtures";
 import { Settings } from "../../settings";
+import type { DiscoverSettings } from "../legacy/discover-api";
 
 const get = `GET ${settingsPath}`;
 const put = `PUT ${settingsPath}`;

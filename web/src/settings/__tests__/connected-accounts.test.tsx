@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { settings, settingsPath } from "../../projects/__tests__/fixtures";
 import { open, path, read } from "../connected-accounts/__tests__/fixtures";
 import { Settings } from "../settings";
 import { homeAssistantApi } from "./home-assistant-fixtures";
+import { settings, settingsPath } from "./projects-fixtures";
 
 async function travel(direction: "back" | "forward") {
   await act(async () => {

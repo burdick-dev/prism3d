@@ -1,6 +1,5 @@
-import type { DiscoverSettings, SearchProviderInfo, SearxngEngines } from "../../projects/data/api";
-import { canUseProvider, providerName } from "../../projects/data/provider";
-import { missingEngines } from "../../projects/data/searxng";
+import type { DiscoverSettings, SearchProviderInfo, SearxngEngines } from "./legacy/discover-api";
+import { canUseProvider, missingEngines, providerName } from "./legacy/providers";
 
 export type ProviderOption = { id: string; name: string; usable: boolean; detail: string };
 

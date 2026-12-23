@@ -1,0 +1,98 @@
+projects-project-detail .projects-project-detail-browser-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 0.8fr) minmax(0, 2fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+projects-project-detail .projects-project-detail-browser,
+projects-project-detail .projects-project-detail-toolbar,
+projects-project-detail .projects-project-detail-index,
+projects-project-detail .projects-project-detail-history,
+projects-project-detail .projects-project-detail-model {
+  display: grid;
+  min-width: 0;
+  gap: 0.625rem;
+}
+
+projects-project-detail .projects-project-detail-browser {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  background: var(--surface);
+}
+
+projects-project-detail .projects-project-detail-browser-group,
+projects-project-detail .projects-project-detail-browser-mode,
+projects-project-detail .projects-project-detail-revision,
+projects-project-detail .projects-project-detail-session {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+projects-project-detail .projects-project-detail-browser-filters,
+projects-project-detail .projects-project-detail-summary,
+projects-project-detail .projects-project-detail-browser-mode,
+projects-project-detail .projects-project-detail-revision-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+projects-project-detail .projects-project-detail-browser-entry,
+projects-project-detail .projects-project-detail-group-toggle {
+  width: 100%;
+  text-align: start;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+projects-project-detail .projects-project-detail-browser-entry {
+  display: flex;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-browser-entry[aria-pressed="true"],
+projects-project-detail .projects-project-detail-chip[aria-pressed="true"] {
+  background: var(--sunken);
+  border-color: var(--ink);
+}
+
+projects-project-detail .projects-project-detail-group-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.375rem;
+  background: var(--sunken);
+}
+
+projects-project-detail .projects-project-detail-browser-facts {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-project-detail .projects-project-detail-file,
+projects-project-detail .projects-project-detail-revision,
+projects-project-detail .projects-project-detail-model {
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-revision,
+projects-project-detail .projects-project-detail-model,
+projects-project-detail .projects-project-detail-session {
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  projects-project-detail .projects-project-detail-browser-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

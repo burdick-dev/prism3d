@@ -115,6 +115,16 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   const projects = await readDocument("dist-projects", "/projects/");
   const workshop = await readDocument("dist");
   expect(projects.manifest).toEqual(workshop.manifest);
+  const { manifest } = readAppBuild("projects");
+  expect(manifest.routes.every((route) => "element" in route && route.element === "projects-page")).toBe(true);
+  expect(manifest.routes.map(({ path }) => path)).toEqual(
+    expect.arrayContaining([
+      "/library/{id}",
+      "/workspace/uploads/{id}",
+      "/projects/library/{id}",
+      "/projects/workspace",
+    ]),
+  );
 });
 
 test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {
@@ -136,6 +146,13 @@ test("standalone Projects retains its Library and Workspace destinations without
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/projects/page",
+    "@prism3d/projects/library",
+    "@prism3d/projects/discover",
+    "@prism3d/projects/import-project",
+    "@prism3d/projects/project-detail",
+    "@prism3d/projects/my-designs",
+    "@prism3d/projects/print-uploads",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/settings/page",

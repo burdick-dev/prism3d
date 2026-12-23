@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
-import { missingEngines } from "../../projects/data/searxng";
 import { Banner, Button } from "../../ui";
+import { missingEngines } from "./legacy/providers";
 import { CatalogNotice, catalogUnavailable, type EnginesState } from "./searxng-summary";
 
 type PickerProps = EnginesState & { cancel: () => void; saved: () => void };

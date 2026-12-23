@@ -66,7 +66,10 @@ The floor is the greatest pruned position, or 0 before pruning. A checkpoint at 
 
 **PostgreSQL producer.** Machines commits the opening baseline with the job, then appends changes from the same job in owner commit order. The baseline references the exact retained occupancy observation verified against the accepted opening report. If the occupant hasn't changed, this is the earlier material fact's timestamp, not the job's start or poll time. A terminal revision and the job's end commit together; a restarted session can revise an already-ended job only with matching printer-native identity and binding. A same-slot replacement during a job stops percentage comparisons against the starting occupant and withdraws undivided planned grams from that occupant; retain that plan without occupancy for review. Missing evidence at opening is not filled by a terminal or current slot read. Existing pre-cutover progress remains available for display, but legacy usage rows without reliable occupancy history are not replayed as new charges.
 
-**Evidence.** `cargo test --locked -p prism3d-contracts` runs external-client v1 shape checks, proof and source-fence fixtures, current facts and read-failure fixtures, and replay tests for missed notices, retries, bounded paging, expiry, restore and invalid pages. These tests do not exercise current ingress, database adapters, owner's transaction ordering or Filament's durable accounting. Exercise those with disposable databases when owners implement the contracts; preserve the [existing replacement-correction scenario](../../crates/filament-service/tests/printers/print_usage.rs).
+**Evidence.** `cargo test --locked -p prism3d-contracts` checks v1 shapes, scoped
+proofs, and replay behavior. The [cutover matrix](machines-filament-cutover.md)
+lists the disposable PostgreSQL tests for real ingress, owner transactions and
+Filament's durable accounting, including replacement and correction.
 
 ## Projects protected input v1
 

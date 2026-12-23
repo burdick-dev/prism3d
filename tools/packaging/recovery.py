@@ -360,15 +360,15 @@ class Run:
     def up(self, *options: str) -> None:
         self.do("up", *options, "-d", "--wait", "--wait-timeout", "120")
 
-    def clean_install(self, build: str) -> None:
+    def clean_install(self) -> None:
         if self.package.host:
             # Both stores must be ready before any app listens.
-            self.do("up", build, "-d", "workshop-schema")
+            self.do("up", "--no-build", "-d", "workshop-schema")
             self.do("wait", "workshop-schema")
             services = self.do("ps", "--all", "--services")
             require(self.package.name, check_migration_dependencies(services))
             self.verify_databases("migration-only startup")
-        self.up(build)
+        self.up("--no-build")
 
     def stop_apps(self) -> None:
         stores = {database.service for database in self.package.databases}
@@ -500,9 +500,12 @@ class Run:
                 "filament-service",
             )
 
-    def prepare_images(self, local: Images | None) -> str:
+    def prepare_images(self, local: Images | None) -> None:
         if local is None:
-            return "--build"
+            # Validate every stage against the same built migrations, including
+            # when a developer edits SQL while the disposable check is running.
+            self.do("build")
+            return
         images = (
             {"prism3d": local.workshop, "workshop-schema": local.workshop}
             if self.package.host
@@ -510,12 +513,11 @@ class Run:
         )
         for service, image in images.items():
             self.engine("tag", "--", image, f"{self.project}-{service}")
-        return "--no-build"
 
-    def exercise(self, build: str) -> None:
+    def exercise(self) -> None:
         package = self.package
         print(f"{package.name}: clean install")
-        self.clean_install(build)
+        self.clean_install()
         self.verify("fresh")
 
         print(f"{package.name}: migrating from the package baselines")
@@ -544,7 +546,8 @@ class Run:
         print(f"{self.project}: checking isolation")
         self.preflight()
         try:
-            self.exercise(self.prepare_images(local))
+            self.prepare_images(local)
+            self.exercise()
         finally:
             down = run(self.compose("down", "-v", "--rmi", "local", "-t", "5"), cwd=ROOT, env=self.env, check=False)
             if down.returncode != 0 and sys.exc_info()[0] is None:

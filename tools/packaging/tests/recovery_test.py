@@ -288,7 +288,7 @@ class WorkshopRecovery(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             project = Run(WORKSHOP, "unix:///test", Path(tmp))
             with patch.object(project, "do", side_effect=compose):
-                project.clean_install("--no-build")
+                project.clean_install()
         return apps_started
 
 

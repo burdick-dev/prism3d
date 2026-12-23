@@ -185,7 +185,7 @@ async fn linking_a_tag_places_the_spool_even_after_the_report_was_processed() {
     let code = service.add(json!({
         "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool", "place":rack["code"]
     })).await;
-    service.reads(H2D, "ams:0", 3, Some(TAG)).await;
+    service.report_tag(H2D, "ams:0", 3, TAG).await;
     let places = service.get("/api/filament/places").await;
     let ams = places["places"]
         .as_array()
@@ -224,10 +224,8 @@ async fn linking_a_tag_places_the_spool_even_after_the_report_was_processed() {
         "H2D A, position 3"
     );
 
-    sqlx::query("update printer_positions set seen_at = now() where position = 3")
-        .execute(&service.machines_pool)
-        .await
-        .expect("seen again");
+    // A new session can record the same physical spool again.
+    service.report_tag(H2D, "ams:0", 3, TAG).await;
     let page = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(page["place"]["name"], "H2D A", "{page}");
     assert_eq!(page["place"]["position"], 3);

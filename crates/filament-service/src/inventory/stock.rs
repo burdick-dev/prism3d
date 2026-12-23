@@ -24,7 +24,7 @@ use super::{
 use crate::{
     details::{Stored, stored},
     history::{self, Change},
-    machines::{active_place, commit_placement, rollback_placement},
+    machines::{active_place, commit_placement, lock_destination, rollback_placement},
     moving, print_usage,
 };
 
@@ -290,32 +290,33 @@ async fn place(
     let target = &command.reviewed.snapshot().target;
     let proposed = command.expected.destination;
     let id = Uuid::from(proposed.place);
-    crate::displace::lock(tx, id).await.map_err(write_error)?;
-    let actual = active_place(&mut **tx, target.machine, &target.position)
+    let position = match proposed.spot {
+        Spot::Ams(slot) => Some(crate::printer_places::number(slot.get()).map_err(write_error)?),
+        Spot::Unnumbered => None,
+        Spot::Storage { .. } => return Err(PlacementError::Changed),
+    };
+    let occupants: Vec<SpoolId> = lock_destination(tx, target, id, position)
         .await
-        .map_err(write_error)?;
-    if actual != Some(id) {
-        return Err(PlacementError::Changed);
-    }
+        .map_err(write_error)?
+        .ok_or(PlacementError::Changed)?
+        .into_iter()
+        .map(Into::into)
+        .collect();
     let (code, kind): (String, String) =
         sqlx::query_as("select code, kind from places where id = $1 for share")
             .bind(id)
             .fetch_one(&mut **tx)
             .await
             .map_err(write_error)?;
-    let (spot, position) = if kind == "ams" {
-        (
-            Spot::Ams(target.position.slot),
-            Some(crate::printer_places::number(target.position.slot.get()).map_err(write_error)?),
-        )
+    let spot = if kind == "ams" {
+        Spot::Ams(target.position.slot)
     } else {
-        (Spot::Unnumbered, None)
+        Spot::Unnumbered
     };
     let placed = Placement {
         place: id.into(),
         spot,
     };
-    let occupants = lock_occupants(tx, id, position).await?;
     command.expected.check(placed, &occupants)?;
     let from = Uuid::from(command.spool);
     let spool = eligible(tx, from, &command.intent).await?;
@@ -335,18 +336,6 @@ async fn place(
         .filter(|spool| *spool != command.spool)
         .collect();
     Ok(PlacementResult { placed, displaced })
-}
-
-async fn lock_occupants(
-    tx: &mut Change<'_>,
-    place: Uuid,
-    position: Option<i32>,
-) -> Result<Vec<SpoolId>, PlacementError> {
-    let found: Vec<Uuid> = sqlx::query_scalar(
-        "select id from spools where place_id = $1 and position is not distinct from $2
-         and archived_at is null and removed_at is null and not on_order order by number for update",
-    ).bind(place).bind(position).fetch_all(&mut **tx).await.map_err(write_error)?;
-    Ok(found.into_iter().map(Into::into).collect())
 }
 
 async fn eligible(

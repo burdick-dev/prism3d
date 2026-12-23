@@ -1,8 +1,8 @@
 import { type ReactNode, useId, useRef, useState } from "react";
-import { CheckedTime } from "../../checked-time";
 import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
 import { Button } from "../../ui";
 import { ScopeBadge } from "../heading";
+import { CheckedTime } from "./checked-time";
 import { DefaultSearchProvider } from "./default-provider";
 import { providerRowId } from "./default-provider-options";
 import { ProviderDialog } from "./provider-dialog";

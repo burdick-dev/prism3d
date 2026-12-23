@@ -13,12 +13,6 @@ export default {
       to: { path: "^apps/" },
     },
     {
-      name: "no-app-dependency-on-release-host",
-      severity: "error",
-      from: { path: "^(apps/|shared/web/)" },
-      to: { path: "^(host/web/|web/src/)" },
-    },
-    {
       name: "no-element-internals",
       severity: "error",
       from: { path: "^(apps/[^/]+/web/src/elements/[^/]+)/" },

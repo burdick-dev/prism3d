@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Field } from "../../ui";
-import { locationMaxLength } from "../data/requests";
+import { locationMaxLength } from "../../workshop/data/requests";
 import { type Connection, type Enrollment, type Passed, printerKey } from "./api";
 import { printerCount, type Reviewed, Step } from "./printer-step";
 import type { Prusa } from "./use-prusa";

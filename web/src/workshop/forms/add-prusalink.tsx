@@ -1,12 +1,12 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { LegacyModal as SettingsDialog } from "../../legacy-modal";
+import { privateRequest } from "../../settings/connected-accounts/requests";
+import { SettingsDialog } from "../../settings/settings-dialog";
 import { Banner, Button, Field, Select } from "../../ui";
 import { personalPrinter } from "../data/fleet-printer";
 import type { PrinterModel } from "../data/printers";
 import { locationMaxLength, notices } from "../data/requests";
 import { useOneAtATime } from "../data/use-one-at-a-time";
 import type { PrusaPrinter } from "../data/use-prusa-fleet";
-import { privateRequest } from "../prusa/requests";
 import { typeOf } from "./printer-types";
 import { type Problem, refusal } from "./prusalink-refusal";
 import "./add-prusalink.css";

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ConfirmDialog } from "../../confirm-dialog";
-import { LegacyModal as SettingsDialog } from "../../legacy-modal";
+import { SettingsDialog } from "../../settings/settings-dialog";
 import { Banner, Button, Field } from "../../ui";
 import { locationMaxLength } from "../data/requests";
 import { type PrusaFleet, type PrusaPrinter, usePrusaAction } from "../data/use-prusa-fleet";

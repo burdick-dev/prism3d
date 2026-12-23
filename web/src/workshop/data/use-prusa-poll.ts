@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { privateRequest } from "../prusa/requests";
+import { privateRequest } from "../../settings/connected-accounts/requests";
 import type { FleetPrinter } from "./fleet-printer";
 import type { PrusaFleet, PrusaPrinter } from "./use-prusa-fleet";
 

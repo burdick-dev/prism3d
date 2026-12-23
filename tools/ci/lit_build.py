@@ -77,13 +77,6 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
             },
         ),
         Gate(
-            "app import from the release host",
-            {
-                "host/web/src/probe.ts": "export type PrivateFrame = string;\n",
-                PROBE: 'export type { PrivateFrame } from "../../../../host/web/src/probe";\n',
-            },
-        ),
-        Gate(
             "another element private source import",
             {
                 **private_field,

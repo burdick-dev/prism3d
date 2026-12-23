@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { CheckedTime } from "../../checked-time";
 import { Banner, Button } from "../../ui";
 import { focusSettingsTarget } from "../location";
 import { SettingsDialog } from "../settings-dialog";
+import { CheckedTime } from "./checked-time";
 import { type CommunityAccount, canManage } from "./community-account-api";
 import { type AccountState, loadProblem, revocation } from "./use-community-account";
 import "./providers.css";

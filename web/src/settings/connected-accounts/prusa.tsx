@@ -1,7 +1,7 @@
 import { useRef } from "react";
-import { LegacyModal as SettingsDialog } from "../../legacy-modal";
-import { signInToSettings } from "../../profile-request";
 import { Banner, Button } from "../../ui";
+import { signInToSettings } from "../paths";
+import { SettingsDialog } from "../settings-dialog";
 import type { Accounts, Connection } from "./api";
 import { Connect, Manage, Remove, statusLabel } from "./prusa-panels";
 import { type Prusa, type PrusaReturn, usePrusa } from "./use-prusa";

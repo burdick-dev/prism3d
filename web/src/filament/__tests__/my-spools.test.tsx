@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
-import { FilamentApp } from "../app";
+import { FilamentApp, FilamentScreen } from "../app";
 import { FilamentHost, selfHosted } from "../host";
 import { overview } from "./fixtures";
 import { ordered, routes } from "./on-order-fixtures";
@@ -107,7 +107,7 @@ describe("standalone inventory", () => {
   const start = "Start your filament inventory";
   const standalone = (
     <FilamentHost value={selfHosted}>
-      <FilamentApp />
+      <FilamentScreen />
     </FilamentHost>
   );
 

@@ -32,3 +32,16 @@ test("the Projects gate controls the Host's document, not the public fallback ro
     expect(response.headers()["x-prism3d-document"]).toBe(owner);
   }
 });
+
+test("the frame, Settings and owner sections load the same Lit runtime", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings?category=projects");
+  await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
+  const copies = await page.evaluate(() =>
+    ["litHtmlVersions", "litElementVersions", "reactiveElementVersions"].map((name) => {
+      const versions: unknown = Reflect.get(window, name);
+      return Array.isArray(versions) ? versions.length : 0;
+    }),
+  );
+  expect(copies).toEqual([1, 1, 1]);
+});

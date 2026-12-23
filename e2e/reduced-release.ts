@@ -18,6 +18,10 @@ test("the Workshop and Filament frames omit Projects when the deployment does no
   await expect(page.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
   await expect(nav.getByRole("link")).toHaveCount(2);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["printers", "filament", "settings"]);
+  await page.goto("/settings?category=projects");
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await expect(categories.getByRole("link", { name: "Library" })).toHaveCount(0);
   expect(projectRequests).toEqual([]);
   expect((await page.request.get("/library")).status()).toBe(404);
 });

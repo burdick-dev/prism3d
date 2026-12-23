@@ -205,13 +205,15 @@ test.each([
   expect(api.sent("PUT", move)).toEqual([]);
 });
 
-test.each([
+const changedIdentities: { case: string; change: Partial<PlaceCard> }[] = [
   { case: "printer identity", change: { printer: { ...h2d, id: "replacement-machine" } } },
   {
     case: "occupant identity with the same displayed code",
     change: { spools: [chip("K7Q2M", "Aqua Blue", { position: 2, id: "replacement-spool" })] },
   },
-])("changing $case blocks the open confirmation", async ({ change }) => {
+];
+
+test.each(changedIdentities)("changing $case blocks the open confirmation", async ({ change }) => {
   const { answer, api, stream } = await open([report]);
   await mismatch();
   await press(/K2BWN/);

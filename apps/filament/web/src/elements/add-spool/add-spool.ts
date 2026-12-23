@@ -104,17 +104,16 @@ class AddSpool extends LitElement {
 
   private screenOf(source: AddSource): FormScreen | null {
     if (!this.customMode) return catalogForm(source, this.reads, this.screen);
-    const start = this.start;
     const like = source.params.get("like")?.trim().toUpperCase() ?? null;
-    const custom = this.reads.customStart(start, like);
+    const custom = this.reads.customStart(this.start, like);
     if (!custom) return null;
     return {
       kind: "custom",
-      key: JSON.stringify(start),
+      key: JSON.stringify(this.start),
       initial: custom.form,
       values: custom.values,
       source: custom.source,
-      start,
+      start: this.start,
     };
   }
 
@@ -247,4 +246,5 @@ class AddSpool extends LitElement {
       runtimeFor(this.ownerDocument).session === session;
   }
 }
+
 export { AddSpool as element };

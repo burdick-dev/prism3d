@@ -56,11 +56,13 @@ const unsaved = "The spool could not be saved. Try again.";
 function addedCodes(body: unknown): string[] {
   if (body === null || typeof body !== "object" || !("spools" in body) || !Array.isArray(body.spools)) return [];
   const spools: readonly unknown[] = body.spools;
-  return spools.flatMap((spool) =>
-    spool !== null && typeof spool === "object" && "code" in spool && typeof spool.code === "string"
-      ? [spool.code]
-      : [],
-  );
+  return spools.flatMap(addedCode);
+}
+
+function addedCode(spool: unknown): string[] {
+  return spool !== null && typeof spool === "object" && "code" in spool && typeof spool.code === "string"
+    ? [spool.code]
+    : [];
 }
 
 /** Adds the spools. A refusal comes back with the service's words, ready to show. */
@@ -68,6 +70,10 @@ export async function addSpools(form: NewSpools, reviewed?: unknown): Promise<Ad
   const review = placementReviewOf(reviewed);
   if ((reviewed !== undefined || form.rfid_tag) && review === null) return unreadReview;
   const response = await submit("POST", "/api/filament/spools", form, undefined, review ?? undefined);
+  return addedAnswer(response);
+}
+
+async function addedAnswer(response: Response | null): Promise<Added> {
   if (!response) return { ok: false, error: unsaved };
   const body: unknown = await response.json().catch(() => null);
   if (response.ok) return { ok: true, codes: addedCodes(body) };

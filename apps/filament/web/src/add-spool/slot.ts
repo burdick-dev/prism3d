@@ -15,7 +15,7 @@ type Choice =
   | {
       kind: "ask";
       all: boolean;
-      error: { message: string; code?: typeof stalePlacement } | null;
+      error: { message: string; code?: typeof stalePlacement | undefined } | null;
       busy: boolean;
     }
   | { kind: "new" };
@@ -71,12 +71,7 @@ export class SlotChoice {
       const linked = await linkRfidTag(code, tag, proof);
       if (!current()) return;
       if (linked.ok) navigate(`/filament/spools/${code}?${FROM_PRINTERS}`);
-      else
-        this.update({
-          ...pending,
-          error: { message: linked.error, ...(linked.code ? { code: linked.code } : {}) },
-          busy: false,
-        });
+      else this.update({ ...pending, error: { message: linked.error, code: linked.code }, busy: false });
     } catch {
       if (current())
         this.update({ ...pending, error: { message: "The tag could not be linked. Try again." }, busy: false });

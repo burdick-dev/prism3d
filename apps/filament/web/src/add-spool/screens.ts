@@ -43,14 +43,21 @@ export function catalogForm(source: AddSource, reads: AddReads, reviewed: FormSc
   if (reviewed?.kind === "catalog" && reviewed.slot) {
     return { ...reviewed, slot: { ...reviewed.slot, ...untagged(reads) } };
   }
+  const base = catalogSelection(source, reads);
+  if (!base) return null;
+  if (source.kind === "slot") return printerForm(base, source.params, reads);
+  return source.kind === "like" ? copyForm(base, reads) : base;
+}
+
+function catalogSelection(source: AddSource, reads: AddReads): CatalogForm | null {
   const filament = reads.filament.data.value?.filament;
   if (!filament) return null;
   const id = colorId(source, reads);
   const color = filament.colors.find((each) => each.id === id);
-  if (!color) return null;
-  const base = { kind: "catalog", key: color.id, filament, color, initial: blank(color) } satisfies CatalogForm;
-  if (source.kind === "slot") return printerForm(base, source.params, reads);
-  if (source.kind !== "like") return base;
+  return color ? { kind: "catalog", key: color.id, filament, color, initial: blank(color) } : null;
+}
+
+function copyForm(base: CatalogForm, reads: AddReads): CatalogForm | null {
   const spool = reads.spool.data.value;
   const loaded = reads.values.data.value;
   if (!spool || !loaded?.ok) return null;

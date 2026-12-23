@@ -130,7 +130,7 @@ class MoveSpool extends LitElement {
         ${error ? problem(value ? "The places may be out of date." : "The places could not be read. Reload the page to try again.") : nothing}
         ${target ? this.spot(target, choice) : nothing}
         ${taskProblem(this.task)}
-        ${this.actions((!value && choice.place !== null) || this.task.error?.code === stalePlacement)}
+        ${this.actions(!value && choice.place !== null)}
       </form>`,
     });
   }
@@ -160,6 +160,7 @@ class MoveSpool extends LitElement {
   private actions(unavailable: boolean) {
     const { spool, task } = this;
     const home = whereLines(spool, capabilities().printers).home;
+    const blocked = task.busy || unavailable || task.error?.code === stalePlacement;
     return html`<div class="spool-actions filament-spool-detail-actions">
       ${
         home
@@ -168,7 +169,7 @@ class MoveSpool extends LitElement {
           : nothing
       }
       <button type="button" class="pill secondary filament-spool-detail-pill" ?disabled=${task.busy} @click=${this.close}>Cancel</button>
-      <button type="submit" class="pill primary filament-spool-detail-pill" ?disabled=${task.busy || unavailable}>${task.busy ? "Moving…" : "Move"}</button>
+      <button type="submit" class="pill primary filament-spool-detail-pill" ?disabled=${blocked}>${task.busy ? "Moving…" : "Move"}</button>
     </div>`;
   }
 

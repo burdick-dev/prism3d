@@ -1,5 +1,6 @@
 //! A single reviewed selection publishes one generation or nothing. The
 //! Library's presentation anchor remains independent of the import receipt.
+mod copy;
 mod from_artifact;
 mod from_revision;
 mod input;

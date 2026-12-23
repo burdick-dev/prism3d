@@ -2,6 +2,7 @@ mod records;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -16,10 +17,15 @@ use uuid::Uuid;
 
 use super::storage::{self, Backend};
 use super::{
-    ApiError, Lease, Library, STORAGE_TIMEOUT, cleanup, presentation, settings, store, with_codec,
+    ApiError, Lease, Library, STORAGE_TIMEOUT, cleanup, managed, presentation, settings, store,
+    transfer, with_codec,
 };
 use crate::Profile;
 use crate::three_mf::{self, BlobKey, Limits, Manifest};
+
+// Bound the life of the request and its location reservations even when a
+// long history keeps making progress. A full-size object can take hours.
+const MAX_MANAGED_MOVE: Duration = Duration::from_hours(24);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,10 +51,12 @@ pub(super) async fn move_project(
     if request.needed(project.location_id, project.location_revision)? {
         let lease = state.begin_transfer()?;
         let mut tx = state.pool.begin().await?;
-        let transfer = request.transfer(&mut tx, &state, profile.0, id, lease.clone());
-        tokio::time::timeout(STORAGE_TIMEOUT, transfer)
-            .await
-            .map_err(|_elapsed| ApiError::storage("time out moving project"))??;
+        transfer::within(
+            move_window(state.managed_storage.is_some()),
+            "time out moving project",
+            request.transfer(&mut tx, &state, profile.0, id, lease.clone()),
+        )
+        .await?;
         super::working::commit(&state, tx, id, Some(lease), None).await?;
         project = store::get(&state.pool, profile.0, id)
             .await?
@@ -64,6 +72,14 @@ fn changed() -> ApiError {
         StatusCode::CONFLICT,
         "The project changed. Reload it and try the move again.",
     )
+}
+
+fn move_window(managed: bool) -> Duration {
+    if managed {
+        MAX_MANAGED_MOVE
+    } else {
+        STORAGE_TIMEOUT
+    }
 }
 
 impl Move {
@@ -87,6 +103,41 @@ impl Move {
         id: Uuid,
         lease: Lease,
     ) -> Result<(), ApiError> {
+        let backends = transfer::within(
+            STORAGE_TIMEOUT,
+            "reserve move locations",
+            self.prepare(tx, state, profile, id),
+        )
+        .await?;
+        let Some((source, destination)) = backends else {
+            return Ok(());
+        };
+        let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
+        // Lock only for the final comparison and switch. Never give the
+        // project writer lock the long, bytes-dependent copy window.
+        transfer::within(STORAGE_TIMEOUT, "switch project location", async {
+            let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
+            if !self.needed(current, revision)? {
+                return Ok(());
+            }
+            records::switch(tx, id, self.location_id, &copied.revisions).await?;
+            if state.managed_storage.is_some() {
+                cleanup::moved(tx, self.source_id, &copied.contents).await?;
+            }
+            source.confirm_binding().await?;
+            destination.confirm_binding().await?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn prepare(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        state: &Library,
+        profile: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(Backend, Backend)>, ApiError> {
         let mut locations = [self.source_id, self.location_id];
         locations.sort_unstable();
         for location in locations {
@@ -96,21 +147,11 @@ impl Move {
         // writers need not wait for storage I/O: lock and compare only at the end.
         let (current, revision) = store::writer_location(&mut **tx, profile, id, false).await?;
         if !self.needed(current, revision)? {
-            return Ok(());
+            return Ok(None);
         }
         let source = settings::backend(tx, state, self.source_id).await?;
         let destination = settings::backend(tx, state, self.location_id).await?;
-        let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
-        let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
-        if self.needed(current, revision)? {
-            records::switch(tx, id, self.location_id, &copied.revisions).await?;
-            if state.managed_storage.is_some() {
-                cleanup::moved(tx, self.source_id, &copied.contents).await?;
-            }
-            source.confirm_binding().await?;
-            destination.confirm_binding().await?;
-        }
-        Ok(())
+        Ok(Some((source, destination)))
     }
 }
 
@@ -130,14 +171,31 @@ async fn copy_history(
 ) -> Result<Copied, ApiError> {
     let mut revisions = records::revisions(tx, id, false);
     let mut copied = Copied::default();
-    while let Some(revision) = revisions.try_next().await? {
+    let managed = matches!(
+        (source, destination),
+        (Backend::Managed(_), Backend::Managed(_))
+    );
+    while let Some(revision) = transfer::within(STORAGE_TIMEOUT, "read move revision", async {
+        Ok(revisions.try_next().await?)
+    })
+    .await?
+    {
         let (key, manifest) = revision.checked()?;
         if let Some(manifest) = manifest {
-            copied.contents.extend(manifest.blob_keys());
+            transfer::package_bytes(Some(&manifest), limits)?;
+            copied
+                .contents
+                .extend(manifest.parts().iter().map(|part| part.digest()));
             copy_parts(source, destination, manifest, limits, lease).await?;
         }
         if let Some(original) = &key.original {
-            original.copy_to(source, destination, lease).await?;
+            transfer::check_original_size(original.size)?;
+            let copy = original.copy_to(source, destination, lease);
+            if managed {
+                copy_managed_object(original.size, copy).await?;
+            } else {
+                copy.await?;
+            }
             copied.contents.insert(original.sha256);
         }
         copied.revisions.push(key);
@@ -148,6 +206,21 @@ async fn copy_history(
     Ok(copied)
 }
 
+async fn copy_managed_object(
+    bytes: u64,
+    copy: impl Future<Output = Result<(), ApiError>>,
+) -> Result<(), ApiError> {
+    // Each object in the streamed history gets its own window: a remote
+    // source read, streaming into destination scratch, PUT, verify and
+    // publication readback. The hard move window still caps their total.
+    transfer::within(
+        managed::transfer_timeout(bytes) * 5,
+        "copy managed project object",
+        copy,
+    )
+    .await
+}
+
 async fn copy_parts(
     source: &Backend,
     destination: &Backend,
@@ -155,30 +228,23 @@ async fn copy_parts(
     limits: Limits,
     lease: &Lease,
 ) -> Result<(), ApiError> {
-    let parts = manifest.parts();
-    if parts.len() > limits.entries
-        || parts
-            .iter()
-            .try_fold(limits.expanded_bytes, |left, part| {
-                left.checked_sub(part.size())
-            })
-            .is_none()
-    {
-        return Err(ApiError::storage("check moved package limits"));
-    }
     if let (Backend::Managed(from), Backend::Managed(to)) = (source, destination) {
-        let contents: BTreeMap<_, _> = parts
+        let contents: BTreeMap<_, _> = manifest
+            .parts()
             .iter()
             .map(|part| (part.digest(), part.size()))
             .collect();
         for (key, bytes) in contents {
-            from.copy_to(
-                to,
-                Content {
-                    bytes,
-                    sha256: key.bytes(),
-                },
-                key,
+            copy_managed_object(
+                bytes,
+                from.copy_to(
+                    to,
+                    Content {
+                        bytes,
+                        sha256: key.bytes(),
+                    },
+                    key,
+                ),
             )
             .await?;
         }
@@ -210,4 +276,77 @@ async fn verified_parts(
         Ok(directory)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+
+    use tokio::time::{Instant, sleep};
+
+    use super::*;
+    use crate::library::api_error::STORAGE_UNAVAILABLE;
+
+    // Model remote and local passes at 1 MiB/s without allocating their bytes.
+    const LARGE_ORIGINAL: u64 = 5 * 1024 * 1024 * 1024;
+
+    async fn five_pass_copy(seconds_per_pass: u64) -> Result<(), ApiError> {
+        for _ in 0..5 {
+            sleep(Duration::from_secs(seconds_per_pass)).await;
+        }
+        Ok(())
+    }
+
+    async fn copy_large_history(revisions: usize) -> Result<(), ApiError> {
+        for _ in 0..revisions {
+            copy_managed_object(LARGE_ORIGINAL, five_pass_copy(5_120)).await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn multiple_large_revisions_get_time_for_all_copy_and_verification_passes() {
+        let start = Instant::now();
+        assert_eq!(
+            transfer::within(move_window(true), "move", copy_large_history(2)).await,
+            Ok(())
+        );
+        assert_eq!(start.elapsed(), Duration::from_secs(51_200));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_small_object_does_not_hold_the_entire_move_window() {
+        let start = Instant::now();
+        let copy = copy_managed_object(8192, pending::<Result<(), ApiError>>());
+        assert_eq!(
+            transfer::within(move_window(true), "move", copy).await,
+            Err(STORAGE_UNAVAILABLE)
+        );
+        assert_eq!(start.elapsed(), Duration::from_secs(905));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_progressing_history_still_cannot_hold_locations_indefinitely() {
+        let start = Instant::now();
+        assert_eq!(
+            transfer::within(move_window(true), "move", copy_large_history(4)).await,
+            Err(STORAGE_UNAVAILABLE)
+        );
+        assert_eq!(start.elapsed(), Duration::from_hours(24));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn legacy_move_has_one_window_for_the_whole_history() {
+        let start = Instant::now();
+        let history = async {
+            sleep(Duration::from_secs(100)).await;
+            sleep(Duration::from_secs(100)).await;
+            Ok(())
+        };
+        assert_eq!(
+            transfer::within(move_window(false), "move", history).await,
+            Err(STORAGE_UNAVAILABLE)
+        );
+        assert_eq!(start.elapsed(), Duration::from_secs(180));
+    }
 }

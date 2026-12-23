@@ -24,7 +24,7 @@ pub(super) struct Fixture {
     pub api: Api,
     pub location: Uuid,
     pub writer: Uuid,
-    local: Uuid,
+    pub(super) local: Uuid,
     pub storage: Rustfs,
     _root: tempfile::TempDir,
     _db: test_support::Postgres,

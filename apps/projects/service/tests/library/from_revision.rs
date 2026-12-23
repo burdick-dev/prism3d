@@ -52,6 +52,35 @@ async fn listed_copy(case: &Library, receipt: &Value) -> Uuid {
     id
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_managed_revision_copies_its_exact_package_to_another_location() {
+    let f = managed_s3::Fixture::start().await;
+    let bytes = fixture();
+    let form = local::upload(Uuid::new_v4(), f.location, FILE_NAME, &bytes);
+    let imported = response_json(local::send(&f.api, f.writer, form).await, 201).await;
+    let case = Library {
+        id: project_id(&imported),
+        api: f.api,
+        writer: f.writer,
+        imported,
+    };
+    let mut input = plan(&case, &case.imported["revision_id"], 1);
+    input["location_id"] = json!(f.local);
+    let copied = submit(&case.api, case.writer, &input, 201).await;
+    let project = listed_copy(&case, &copied).await;
+    let result = response_json(
+        case.api
+            .get(&format!("/{project}"), Some(case.writer))
+            .await,
+        200,
+    )
+    .await;
+    assert_eq!(result["location_id"], json!(f.local));
+    originals::assert_bytes(&case.api, case.writer, &result, &bytes).await;
+    assert_eq!(submit(&case.api, case.writer, &input, 200).await, copied);
+}
+
 #[tokio::test]
 async fn a_copy_in_another_history_blocks_removing_the_source() {
     use project_service::accounting::{Blocker, Removal, preview};

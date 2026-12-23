@@ -11,8 +11,8 @@ use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, StagedFile};
-use super::{conflict, intake, plan, private_project, settings, store, with_codec, working};
-use crate::library::{models, original};
+use super::{conflict, copy, intake, plan, private_project, settings, store, working};
+use crate::library::{models, transfer};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -114,12 +114,7 @@ impl Request {
         Ok(())
     }
 
-    async fn stage(
-        &self,
-        tx: &mut PgTransaction<'_>,
-        state: &Library,
-        lease: &Lease,
-    ) -> Result<StagedFile, ApiError> {
+    async fn source(&self, tx: &mut PgTransaction<'_>) -> Result<store::Revision, ApiError> {
         let source = &self.selection.source;
         let location = self.check(tx).await?;
         let revision = store::revision(
@@ -134,48 +129,26 @@ impl Request {
             return Err(conflict());
         }
         self.credit(tx).await?;
-        let staged = stage_original(tx, state, lease, revision, self.selection.location_id).await?;
-        self.check(tx).await?;
-        let destination = settings::backend(tx, state, self.selection.location_id).await?;
-        staged.store(&destination, lease).await?;
+        Ok(revision)
+    }
+
+    async fn stage(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        state: &Library,
+        lease: &Lease,
+    ) -> Result<StagedFile, ApiError> {
+        let source = transfer::within(STORAGE_TIMEOUT, "load copy source", self.source(tx)).await?;
+        let location = self.selection.location_id;
+        let staged = copy::stage(tx, state, lease, source, location).await?;
+        let backend = transfer::within(STORAGE_TIMEOUT, "recheck copy destination", async {
+            self.check(tx).await?;
+            settings::backend(tx, state, location).await
+        })
+        .await?;
+        copy::store(tx, state, location, &staged, &backend, lease).await?;
         Ok(staged)
     }
-}
-
-/// Both server-side imports copy verified originals, never reconstructed ZIPs.
-pub(super) async fn stage_original(
-    tx: &mut PgTransaction<'_>,
-    state: &Library,
-    lease: &Lease,
-    source: store::Revision,
-    destination: Uuid,
-) -> Result<StagedFile, ApiError> {
-    let original = source
-        .original
-        .ok_or_else(|| {
-            ApiError::invalid(
-                "This revision has no retained original. A rebuilt package cannot replace it.",
-            )
-        })?
-        .0;
-    store::verify_manifest(
-        source.manifest.as_deref(),
-        source.manifest_sha256.as_deref(),
-    )?;
-    settings::reserve(tx, source.location_id).await?;
-    settings::reserve(tx, destination).await?;
-    let backend = settings::backend(tx, state, source.location_id).await?;
-    let limits = state.limits;
-    let (file, _) = original::download(original, &backend, lease).await?;
-    let staged = with_codec(lease.clone(), move || {
-        StagedFile::stage(file, source.file_name, limits)
-    })
-    .await?;
-    store::verify_manifest(
-        staged.parts.as_ref().map(|p| p.manifest()),
-        source.manifest_sha256.as_deref(),
-    )?;
-    Ok(staged)
 }
 
 pub(super) async fn start(
@@ -193,9 +166,12 @@ pub(super) async fn start(
         return Ok((StatusCode::OK, Json(saved)));
     }
     let lease = state.begin_transfer()?;
-    let result = tokio::time::timeout(STORAGE_TIMEOUT, request.stage(&mut tx, &state, &lease))
-        .await
-        .map_err(ApiError::storage_cause("time out copying revision"))?;
+    let result = copy::run(
+        state.managed_storage.is_some(),
+        "time out copying revision",
+        request.stage(&mut tx, &state, &lease),
+    )
+    .await?;
     // A concurrent retry may have advanced the reviewed generation.
     if result.is_ok() {
         request.lock_projects(&mut tx).await?;

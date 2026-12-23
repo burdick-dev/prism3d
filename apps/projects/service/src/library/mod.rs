@@ -21,6 +21,7 @@ mod slots;
 mod snapshots;
 mod storage;
 mod store;
+mod transfer;
 mod upload;
 mod worker;
 mod working;

@@ -2,7 +2,7 @@
 //! provider is saved only once it answers with the key it would keep, and a connected one lists
 //! its models for choosing one.
 
-use super::http::NO_SETTINGS_KEY;
+use super::http::NO_SETTINGS_KEY_ERROR;
 use super::http::refused;
 use super::models;
 use super::models::Asking;
@@ -64,7 +64,7 @@ pub fn saved_key(state: &AppState, saved: &Saved) -> ApiResult<Option<String>> {
         .as_ref()
         .and_then(|vault| vault.open(saved.bound(), sealed))
         .map(Some)
-        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))
+        .ok_or(NO_SETTINGS_KEY_ERROR)
 }
 
 async fn listed(state: &AppState, target: &Target<'_>, key: Option<&str>) -> ApiResult<Vec<Model>> {

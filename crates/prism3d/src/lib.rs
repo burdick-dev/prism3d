@@ -60,6 +60,9 @@ pub async fn checked_settings_key(
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut connection = pool.acquire().await?;
     connection.close_on_drop();
+    sqlx::raw_sql(include_str!("workshop_database.sql"))
+        .execute(&mut *connection)
+        .await?;
     sqlx::migrate!().run(&mut *connection).await
 }
 

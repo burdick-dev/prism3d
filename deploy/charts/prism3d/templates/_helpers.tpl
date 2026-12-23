@@ -43,7 +43,13 @@ periodSeconds: 5
     runAsUser: 10001
     allowPrivilegeEscalation: false
   env:
-    {{- include "prism3d.sharedEnv" . | nindent 4 }}
+    - name: PRISM3D_PUBLIC_URL
+      value: {{ .Values.publicUrl | quote }}
+    - name: DATABASE_URL
+      valueFrom:
+        secretKeyRef:
+          name: {{ .Values.existingSecret | quote }}
+          key: PRISM3D_PROJECTS_DATABASE_URL
     - name: PROJECT_BIND
       value: "127.0.0.1:8084"
     - name: PROJECT_SEARXNG_ENABLED

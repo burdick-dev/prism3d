@@ -1,7 +1,7 @@
 """Check install, upgrade, recreate and restore of the two Compose packages. Builds images and starts containers.
 
 Exercises new, isolated Compose projects, not a running installation. Use --images only for local
-builds of this checkout's prism3d and filament targets.
+builds of this checkout's prism3d, filament and projects targets.
 """
 
 import base64
@@ -30,7 +30,7 @@ from tools.packaging.checks import (
 )
 from tools.process import ROOT, ToolError, exit_status, output, run
 
-USAGE = "Usage: python3 -m tools.packaging.recovery [--images PRISM3D_IMAGE FILAMENT_IMAGE]"
+USAGE = "Usage: python3 -m tools.packaging.recovery [--images PRISM3D_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE]"
 ADMIN = ["-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]
 PRIVATE = """services:
   proxy:
@@ -47,6 +47,7 @@ INSERT INTO spools (id, place_id, remaining_weight_grams) SELECT gen_random_uuid
 """
 FILAMENT_URL = "PRISM3D_FILAMENT_DATABASE_URL"
 FILAMENT_BASELINE = "crates/filament-service/migrations/standalone/0000_filament_tables.sql"
+DISCOVER_PROFILE = "2f3ff858-f3d6-41d9-95ad-f843b41c5edb"
 TABLES = (
     "printers",
     "_sqlx_migrations",
@@ -70,6 +71,7 @@ class Database:
     volume: str
     baseline: tuple[str, ...]
     history: str
+    version: int = 0
 
     @property
     def url(self) -> str:
@@ -90,6 +92,14 @@ MOUNTED = Database(
     "_filament_migrations",
 )
 LOCAL = Database("postgres", "filament", "postgres_data", (FILAMENT_BASELINE,), "_filament_migrations")
+PROJECTS = Database(
+    "projects-postgres",
+    "projects",
+    "projects_data",
+    ("apps/projects/service/migrations/0001_discover_settings.sql",),
+    "_project_migrations",
+    1,
+)
 
 
 @dataclass(frozen=True)
@@ -106,13 +116,23 @@ class Package:
 
     @property
     def databases(self) -> tuple[Database, ...]:
-        return (self.inventory,) if self.host is None else (self.host, self.inventory)
+        return (self.inventory,) if self.host is None else (self.host, self.inventory, PROJECTS)
 
 
 WORKSHOP = Package(
     name="workshop",
-    files=("compose.yaml", "deploy/compose/no-projects.yaml"),
-    services=("filament-postgres", "postgres", "prism3d", "proxy", "workshop-schema"),
+    files=("compose.yaml", "deploy/compose/no-searxng.yaml"),
+    services=(
+        "filament-postgres",
+        "postgres",
+        "prism3d",
+        "project-storage-init",
+        "projects",
+        "projects-postgres",
+        "proxy",
+        "rustfs",
+        "workshop-schema",
+    ),
     app="prism3d",
     port=8080,
     inventory=MOUNTED,
@@ -131,12 +151,13 @@ STANDALONE = Package(
 class Rule(Enum):
     PROJECT_NAME = "the project must have the disposable name"
     SERVICES = "unexpected set of services"
-    PUBLISHED = "no service may publish a port or use another network mode"
+    PUBLISHED = "no service may publish a port or join a network outside this project"
     NETWORK_INTERNAL = "the default network must be internal"
     SHARED_RESOURCE = "every network and volume must belong to this project"
     POSTGRES_VOLUME = "Postgres must keep its data in its own volume"
     POSTGRES_IDENTITY = "Postgres must have the expected database and role"
     FILAMENT_NETWORK = "only Filament Postgres and its consumers may join the private filament_database network"
+    PROJECTS_NETWORK = "only Projects and its Postgres may join the private projects_database network"
     APP_SOURCE = "the app must be built from this checkout and use the package's database URL"
     REUSED = "refusing to reuse an existing project"
     MIGRATION_DEPENDENCIES = "migration-only startup must start just workshop-schema and both databases"
@@ -145,6 +166,7 @@ class Rule(Enum):
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
     INVENTORY_CHANGED = "missing or changed inventory"
     LABELS_CHANGED = "inventory labels changed"
+    DISCOVER_CHANGED = "Projects did not retain the saved Discover profile"
     START_ACCEPTED = "expected startup to fail for the stated reason"
     BASELINE_NOT_APPLIED = "the image did not apply this checkout's baseline migration"
 
@@ -153,14 +175,15 @@ class Rule(Enum):
 class Images:
     workshop: str
     filament: str
+    projects: str
 
 
 def images(argv: Sequence[str]) -> Images | None:
-    """No arguments builds the images. `--images` reuses two local ones. Anything else is a usage error."""
+    """No arguments builds the images. `--images` reuses three local ones."""
     if not argv:
         return None
-    if len(argv) == 3 and argv[0] == "--images":
-        return Images(argv[1], argv[2])
+    if len(argv) == 4 and argv[0] == "--images":
+        return Images(argv[1], argv[2], argv[3])
     raise ValueError(USAGE)
 
 
@@ -174,14 +197,15 @@ def _check_resources(found: Findings, config: object, project: str) -> None:
 
 def _check_apps(found: Findings, services: dict[str, object], package: Package) -> None:
     """Each app is built from this checkout and uses the package's own database."""
-    apps = (package.app, "workshop-schema") if package.host else (package.app,)
-    for app in apps:
-        env = at(services, app, "environment")
-        url = package.host.url if package.host else package.inventory.url
-        source = at(services, app, "image") is None and at(env, "DATABASE_URL") == url
-        if package.host:
-            source = source and at(env, FILAMENT_URL) == package.inventory.url
-        found.expect(Rule.APP_SOURCE, source, app)
+    if package.host:
+        workshop = {"DATABASE_URL": package.host.url, FILAMENT_URL: package.inventory.url}
+        apps = {package.app: workshop, "workshop-schema": workshop, "projects": {"DATABASE_URL": PROJECTS.url}}
+    else:
+        apps = {package.app: {"DATABASE_URL": package.inventory.url}}
+    for app, urls in apps.items():
+        service = at(services, app)
+        configured = {key: at(service, "environment", key) for key in urls}
+        found.expect(Rule.APP_SOURCE, at(service, "image") is None and configured == urls, app)
 
 
 def _check_postgres(found: Findings, services: dict[str, object], database: Database) -> None:
@@ -195,15 +219,15 @@ def _check_postgres(found: Findings, services: dict[str, object], database: Data
     )
 
 
-def _check_filament_network(found: Findings, config: object, services: dict[str, object]) -> None:
-    network = "filament_database"
+def _check_owner_network(
+    found: Findings, config: object, store: Database, network: str, consumers: set[str], rule: Rule
+) -> None:
+    services = mapping(at(config, "services"))
     attached = {name for name, service in services.items() if network in mapping(at(service, "networks"))}
-    isolated = keys(at(services, MOUNTED.service, "networks")) == [network]
+    isolated = keys(at(services, store.service, "networks")) == [network]
     found.expect(
-        Rule.FILAMENT_NETWORK,
-        at(config, "networks", network, "internal") is True
-        and attached == {MOUNTED.service, "prism3d", "workshop-schema"}
-        and isolated,
+        rule,
+        at(config, "networks", network, "internal") is True and attached == {store.service, *consumers} and isolated,
     )
 
 
@@ -214,14 +238,21 @@ def check_isolation(config: object, project: str, package: Package) -> list[Prob
     found.expect(Rule.PROJECT_NAME, at(config, "name") == project)
     found.expect(Rule.SERVICES, keys(services) == list(package.services))
     for name, service in services.items():
-        found.expect(Rule.PUBLISHED, not sequence(at(service, "ports")) and at(service, "network_mode") is None, name)
+        found.expect(
+            Rule.PUBLISHED,
+            not sequence(at(service, "ports")) and at(service, "network_mode") in (None, "none"),
+            name,
+        )
     found.expect(Rule.NETWORK_INTERNAL, at(config, "networks", "default", "internal"))
     _check_resources(found, config, project)
     for database in package.databases:
         _check_postgres(found, services, database)
     _check_apps(found, services, package)
     if package.host:
-        _check_filament_network(found, config, services)
+        _check_owner_network(
+            found, config, MOUNTED, "filament_database", {"prism3d", "workshop-schema"}, Rule.FILAMENT_NETWORK
+        )
+        _check_owner_network(found, config, PROJECTS, "projects_database", {"projects"}, Rule.PROJECTS_NETWORK)
     return found.problems
 
 
@@ -234,7 +265,10 @@ def check_unused(*listings: str) -> list[Problem]:
 
 def check_schema(database: Database, answer: str) -> list[Problem]:
     """Require the owner's tables and reject peer tables even when their history is missing."""
-    expected = "t|t|f|f|f|f|f|f|f" if database is HOST else "f|f|f|f|t|t|t|t|t"
+    expected = {
+        HOST: "t|t|f|f|f|f|f|f|f",
+        PROJECTS: "f|f|t|t|f|f|f|f|f",
+    }.get(database, "f|f|f|f|t|t|t|t|t")
     found = Findings()
     found.expect(Rule.SCHEMA, answer.strip() == expected, database.service)
     return found.problems
@@ -367,7 +401,7 @@ class Run:
             self.do("wait", "workshop-schema")
             services = self.do("ps", "--all", "--services")
             require(self.package.name, check_migration_dependencies(services))
-            self.verify_databases("migration-only startup")
+            self.verify_databases("migration-only startup", (self.package.host, self.package.inventory))
         self.up("--no-build")
 
     def stop_apps(self) -> None:
@@ -391,7 +425,7 @@ class Run:
         sql = database.baseline_sql()
         digest = hashlib.sha384(sql).hexdigest()
         applied = (
-            f"COPY (SELECT * FROM {database.history} WHERE version = 0 AND success\n"
+            f"COPY (SELECT * FROM {database.history} WHERE version = {database.version} AND success\n"
             f"    AND encode(checksum, 'hex') = '{digest}') TO STDOUT"
         )
         row = self.psql(database, "-c", applied)
@@ -403,6 +437,8 @@ class Run:
         self.psql(database, "-c", f"COPY {database.history} FROM STDIN", stdin=row)
         if database == self.package.inventory:
             self.psql(database, stdin=INVENTORY)
+        if database == PROJECTS:
+            self.psql(database, "-c", f"insert into discover_settings (profile_id) values ('{DISCOVER_PROFILE}')")
 
     def restore(self, database: Database) -> None:
         dump = self.tmp / f"{database.service}.dump"
@@ -420,14 +456,19 @@ class Run:
         status = self.places("-o", "/dev/null", "-w", "%{http_code}", *write, *headers)
         require(self.package.name, check_denied(status))
 
-    def verify_databases(self, stage: str) -> None:
-        for database in self.package.databases:
+    def verify_databases(self, stage: str, databases: Sequence[Database]) -> None:
+        for database in databases:
             result = self.psql(database, "-c", SCHEMA_QUERY)
             require(f"{self.package.name} after {stage}", check_schema(database, result))
 
     def verify(self, stage: str) -> None:
         label = f"{self.package.name} after {stage}"
-        self.verify_databases(stage)
+        self.verify_databases(stage, self.package.databases)
+        if self.package.host:
+            found = Findings()
+            profiles = self.psql(PROJECTS, "-c", "select profile_id from discover_settings").splitlines()
+            found.expect(Rule.DISCOVER_CHANGED, profiles == ([] if stage == "fresh" else [DISCOVER_PROFILE]))
+            require(label, found.problems)
         self.denied()
         self.denied(*ADMIN)
         stock = json.loads(self.places("-f"))
@@ -507,7 +548,7 @@ class Run:
             self.do("build")
             return
         images = (
-            {"prism3d": local.workshop, "workshop-schema": local.workshop}
+            {"prism3d": local.workshop, "workshop-schema": local.workshop, "projects": local.projects}
             if self.package.host
             else {"filament": local.filament}
         )
@@ -563,7 +604,7 @@ def check(local: Images | None) -> None:
     for package in (WORKSHOP, STANDALONE):
         with tempfile.TemporaryDirectory() as tmp:
             Run(package, endpoint, Path(tmp)).check(local)
-    print("Workshop and standalone Filament recovery checks passed")
+    print("Workshop (including Projects) and standalone Filament recovery checks passed")
 
 
 def main(argv: Sequence[str]) -> int:

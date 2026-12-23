@@ -1,6 +1,7 @@
 # Omit Projects and the workflow that depends on it, including storage and search.
 services:
   projects: !reset null
+  projects-postgres: !reset null
   project-storage-init: !reset null
   rustfs: !reset null
   searxng: !reset null
@@ -18,8 +19,10 @@ services:
 networks:
   project_storage: !reset null
   project_search: !reset null
+  projects_database: !reset null
 
 volumes:
+  projects_data: !reset null
   projects_blobs: !reset null
   project_storage_keys: !reset null
   project_storage_settings_keys: !reset null

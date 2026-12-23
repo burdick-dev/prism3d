@@ -2,6 +2,7 @@
 
 mod community;
 mod config;
+mod database;
 mod description;
 mod designs;
 mod discover;
@@ -23,7 +24,6 @@ use axum::routing::get;
 use axum::{Json, Router};
 use prism3d_contracts::host::identity_v1::Identity;
 use prism3d_contracts::projects::protected_input_v1::{ProjectsAccess, ProjectsHistory};
-use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 use tower_http::services::ServeDir;
@@ -40,6 +40,12 @@ const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 pub enum StartError {
     #[error("database connection failed: {0}")]
     Connect(#[source] sqlx::Error),
+    #[error("could not verify the Projects database: {0}")]
+    VerifyDatabase(#[source] sqlx::Error),
+    #[error(
+        "Projects requires a dedicated PostgreSQL database with its tables in public; keep the existing database intact"
+    )]
+    SharedDatabase,
     #[error("database migration failed: {0}")]
     Migrate(#[source] sqlx::migrate::MigrateError),
     #[error("could not register Projects storage locations: {0}")]
@@ -135,10 +141,7 @@ pub async fn start_with_staging(
     bind: SocketAddr,
     config: Config,
 ) -> Result<(TcpListener, Router, Staging), StartError> {
-    let pool = PgPool::connect(database_url)
-        .await
-        .map_err(StartError::Connect)?;
-    migrate(&pool).await.map_err(StartError::Migrate)?;
+    let pool = database::open(database_url).await?;
     library::register_deployment(&pool, &config.storage)
         .await
         .map_err(StartError::Register)?;
@@ -206,12 +209,6 @@ async fn project_page(
         Ok(response) => response.into_response(),
         Err(never) => match never {},
     }
-}
-
-async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut migrator = sqlx::migrate!();
-    migrator.dangerous_set_table_name("_project_migrations");
-    migrator.run(pool).await
 }
 
 async fn project_health(_: Profile) -> &'static str {

@@ -6,6 +6,29 @@ The entries below describe the cited historical base. See the
 [Machines–Filament cutover](machines-filament-cutover.md) for maintained paths,
 migration boundaries, test scenarios and follow-up ownership.
 
+## Projects database cutover (#538)
+
+- Projects' [migration set](../../apps/projects/service/migrations) already
+  creates only Projects relations. Library memberships and held request/execution
+  IDs are external identifiers, not foreign keys to Host, Production or
+  Machines. The hold's artifact, revision and project foreign keys are local.
+- Active Workshop, Printers and Filament migrations and runtime queries neither
+  read nor modify Projects relations. Production persists plain selection IDs
+  and the shipped compatibility adapter calls the Projects-owned private
+  socket. Direct Projects SQL in the Production integration suite only checks
+  or seeds its separate fixture. [Protected input v1](module-contracts.md#projects-protected-input-v1)
+  is the owner interface for the later #569 handoff; this cutover does not wire
+  new commands or use the browser APIs as a transport.
+- Projects neither emits nor listens to PostgreSQL notices. `printer_changes`
+  and `filament_changes` are not Projects integration paths. No new trigger,
+  shared bootstrap SQL or polling of peer tables is needed.
+- The remaining dependency was release configuration: Projects shared the
+  Workshop database URL even though it bootstrapped itself. Compose and Helm
+  now supply a dedicated database. The Workshop bootstrap checks only catalog
+  metadata to reject the legacy layout; it neither queries old Library rows nor
+  connects to the new Projects database. See the
+  [deployment and recovery instructions](../guides/deployment.md#upgrade-and-restore).
+
 ## Machines and Filament
 
 | Crossing today | Evidence and disposition |

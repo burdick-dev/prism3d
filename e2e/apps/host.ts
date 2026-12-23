@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { createServer, type Plugin } from "vite";
 import { isolatedPublications } from "./publications";
@@ -6,6 +7,7 @@ import { appPorts, browserApp } from "./selection";
 
 const repository = resolve(import.meta.dirname, "../..");
 const selected = browserApp(process.env["PRISM3D_BROWSER_APP"]);
+const hostRequire = createRequire(resolve(repository, "host/web/package.json"));
 
 function appDocument(): Plugin {
   const path = resolve(import.meta.dirname, "index.html");
@@ -37,7 +39,7 @@ const server = await createServer({
   appType: "custom",
   plugins: [appDocument(), isolatedPublications(selected)],
   optimizeDeps: { noDiscovery: true },
-  resolve: { dedupe: ["lit"] },
+  resolve: { alias: { "@fontsource-variable/figtree": hostRequire.resolve("@fontsource-variable/figtree") } },
   server: { host: "127.0.0.1", port: appPorts[selected], strictPort: true, fs: { allow: [repository] } },
 });
 await server.listen();

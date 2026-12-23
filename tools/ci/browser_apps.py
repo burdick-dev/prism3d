@@ -12,8 +12,8 @@ APP_PATHS = {
         "web/filament/",
         "web/src/filament/",
     ),
-    "printers": ("apps/printers/", "web/src/workshop/", "web/src/overlays/", "web/src/timelapses/"),
-    "projects": ("apps/projects/", "crates/project-service/", "web/projects/", "web/src/projects/"),
+    "printers": ("apps/printers/",),
+    "projects": ("apps/projects/", "crates/project-service/", "web/projects/"),
     "settings": ("apps/settings/",),
 }
 
@@ -50,6 +50,11 @@ SHARED_FILES = frozenset(
         "e2e/package.json",
         "e2e/apps.config.ts",
         "e2e/contracts.config.ts",
+        "e2e/release-document.ts",
+        "e2e/spool-reading.ts",
+        "e2e/printer-fixture.ts",
+        "e2e/required.ts",
+        "e2e/tsconfig.json",
         "tools/ci/browser_apps.py",
         "tools/ci/changes.py",
     }

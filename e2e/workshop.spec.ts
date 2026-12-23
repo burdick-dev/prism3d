@@ -380,38 +380,17 @@ test("desktop search and controls share a row without shifting the printer count
   expect(heading.y + heading.height).toBeLessThan(group.y);
 });
 
-test("appearance follows the system or a saved theme across Prism3D", async ({ page }) => {
+test("the theme saved in Settings follows navigation to Printers and Filament", async ({ page }) => {
   await signIn(page);
+  await page.emulateMedia({ colorScheme: "light" });
   await page.getByRole("link", { name: "Settings" }).click();
 
   const theme = page.getByRole("radiogroup", { name: "Theme" });
-  const system = theme.getByRole("radio", { name: "System" });
-  const lightChoice = theme.getByRole("radio", { name: "Light" });
   const darkChoice = theme.getByRole("radio", { name: "Dark" });
   const body = page.locator("body");
-  const main = page.getByRole("main");
-  const light = "rgb(246, 241, 231)";
   const dark = "rgb(31, 36, 44)";
-
-  await expect(system).toBeChecked();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(body).toHaveCSS("background-color", dark);
-  await expect(main).toHaveCSS("color", "rgb(236, 238, 241)");
-
-  await lightChoice.click();
-  await expect(body).toHaveCSS("background-color", light);
-  await expect(main).toHaveCSS("color", "rgb(35, 38, 45)");
-  await expect(theme).toHaveCSS("color-scheme", "light");
-
-  await page.emulateMedia({ colorScheme: "light" });
-  await lightChoice.press("ArrowRight");
-  await expect(darkChoice).toBeFocused();
+  await darkChoice.click();
   await expect(darkChoice).toBeChecked();
-  await expect(body).toHaveCSS("background-color", dark);
-  await expect(theme).toHaveCSS("color-scheme", "dark");
-  await page.reload();
-  await expect(darkChoice).toBeChecked();
-  await expect(body).toHaveCSS("background-color", dark);
 
   const navigation = page.getByRole("navigation", { name: "Main" });
   await navigation.getByRole("link", { name: "Printers" }).click();
@@ -419,15 +398,6 @@ test("appearance follows the system or a saved theme across Prism3D", async ({ p
   await expect(body).toHaveCSS("background-color", dark);
   await navigation.getByRole("link", { name: "Filament" }).click();
   await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
-  await expect(body).toHaveCSS("background-color", dark);
-
-  await page.getByRole("link", { name: "Settings" }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await theme.scrollIntoViewIfNeeded();
-  await expect(theme).toBeInViewport({ ratio: 1 });
-  await system.click();
-  await expect(body).toHaveCSS("background-color", light);
-  await page.emulateMedia({ colorScheme: "dark" });
   await expect(body).toHaveCSS("background-color", dark);
 });
 

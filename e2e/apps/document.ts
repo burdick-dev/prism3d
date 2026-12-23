@@ -3,7 +3,7 @@ import { startAppearance } from "../../shared/web/src/appearance";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SettingsRoute } from "../../shared/web/src/settings";
-import "../../host/web/node_modules/@fontsource-variable/figtree/index.css";
+import "@fontsource-variable/figtree";
 import "../../shared/web/appearance-canvas.css";
 import "../../shared/web/tokens.css";
 import "../../shared/web/document.css";
@@ -23,8 +23,14 @@ const manifest = readReleaseManifest(document);
 const specifier = "@prism3d/shared/runtime";
 const { installRuntime, readAccess }: typeof Runtime = await import(/* @vite-ignore */ specifier);
 const load = elementLoader();
+// Some inventory workflows are enabled by installation metadata, but use only
+// Filament's own slot projection. No Printers publication or server is supplied.
+const peerApis =
+  route.owner === "filament" && new URLSearchParams(location.search).get("printers") === "api"
+    ? [{ id: "printers", apiBase: "/api/printers/" }]
+    : [];
 const runtime = installRuntime(document, {
-  installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps],
+  installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps, ...peerApis],
   // The fleet collection predates the runtime's directory-shaped API base.
   fetch: (path, init) => fetch(path === "/api/printers/" ? "/api/printers" : path, init),
   placeElement(owner, tag) {

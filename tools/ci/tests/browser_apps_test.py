@@ -13,8 +13,8 @@ class BrowserApps(unittest.TestCase):
             ("filament", "apps/filament/web/src/spool-resource.ts"),
             ("filament", "crates/filament-service/src/access.rs"),
             ("printers", "apps/printers/service/src/startup_tests.rs"),
-            ("printers", "web/src/workshop/screen.tsx"),
-            ("projects", "web/src/projects/app.tsx"),
+            ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
+            ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
         ):
@@ -48,7 +48,7 @@ class BrowserApps(unittest.TestCase):
             "shared/web/src/runtime/index.ts",
             "crates/contracts/src/host/identity_v1.rs",
             "crates/contracts/src/future-port.rs",
-            "e2e/apps/host.config.ts",
+            "e2e/apps/host.ts",
             ".github/workflows/repo.yml",
         ):
             with self.subTest(path=path):
@@ -57,7 +57,14 @@ class BrowserApps(unittest.TestCase):
 
     def test_independent_paths_are_combined_without_duplicates(self) -> None:
         self.assertEqual(
-            browser_apps(["e2e/apps/filament/entry.tsx", "web/src/projects/app.tsx", "web/src/projects/ui.tsx"], {}),
+            browser_apps(
+                [
+                    "e2e/apps/filament/catalog.browser.ts",
+                    "apps/projects/web/src/elements/page/page.ts",
+                    "apps/projects/web/src/screen/navigation.ts",
+                ],
+                {},
+            ),
             ["filament", "projects"],
         )
 

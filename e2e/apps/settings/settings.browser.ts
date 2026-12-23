@@ -1,12 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 
-async function openSettings(page: Page) {
+async function openSettings(page: Page, role: "member" | "admin" = "member") {
   const unexpected: string[] = [];
-  await page.route("**/api/**", async (route) => {
+  await page.context().route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === "GET" && path === "/api/session/permissions") {
-      return route.fulfill({ json: { role: "member", profile: "fixture", version: 1, printer_ids: null } });
+      return route.fulfill({ json: { role, profile: "fixture", version: 1, printer_ids: null } });
     }
     if (route.request().method() === "GET" && path === "/api/people") {
       return route.fulfill({ json: { you: "fixture", people: [], invites: [] } });
@@ -52,6 +52,7 @@ test("the theme controls follow system, support keyboard selection and keep the 
   await light.press("ArrowRight");
   await expect(dark).toBeFocused();
   await expect(dark).toBeChecked();
+  await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
   await expect(theme).toHaveCSS("color-scheme", "dark");
   await page.reload();
   await expect(dark).toBeChecked();
@@ -63,5 +64,34 @@ test("the theme controls follow system, support keyboard selection and keep the 
   await expect(canvas).toHaveCSS("background-color", "rgb(246, 241, 231)");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
+  expect(unexpected).toEqual([]);
+});
+
+test("a refused sign-in policy write keeps the current switch state and retry survives reload", async ({ page }) => {
+  let required = false;
+  let acceptWrite = false;
+  await page.route("**/api/identity-providers", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/sign-in", (route) => route.fulfill({ json: { passkeys: true } }));
+  await page.route("**/api/sign-in-policy", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { required } });
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ required: true });
+    if (!acceptWrite) return route.fulfill({ status: 503, json: { code: "unavailable" } });
+    required = true;
+    return route.fulfill({ status: 204 });
+  });
+  const unexpected = await openSettings(page, "admin");
+  const toggle = page.getByRole("switch", { name: "Require sign-in" });
+  const refused = page.getByRole("alert").and(page.locator('[data-code="failed"]'));
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(refused).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  acceptWrite = true;
+  await toggle.click();
+  await expect(refused).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await page.reload();
+  await expect(toggle).toBeChecked();
   expect(unexpected).toEqual([]);
 });

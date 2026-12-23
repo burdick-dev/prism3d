@@ -276,7 +276,6 @@ Run the isolated suites separately. Install frozen dependencies from the root an
 
 ```sh
 bun install --frozen-lockfile
-bun install --cwd web --frozen-lockfile
 bun install --cwd e2e --frozen-lockfile
 
 bun run --cwd apps/filament/web build

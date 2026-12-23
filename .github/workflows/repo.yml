@@ -333,7 +333,6 @@ jobs:
       - name: Install frozen browser and web dependencies
         run: |
           bun install --frozen-lockfile
-          bun install --cwd web --frozen-lockfile
           bun install --cwd e2e --frozen-lockfile
           (cd e2e && bunx playwright install --with-deps chromium)
       - name: Build the selected publication
@@ -342,7 +341,7 @@ jobs:
         working-directory: e2e
         run: bunx playwright test -c apps.config.ts --workers=2
       - name: Run the same conformance tests against the owner and stand-in
-        if: matrix.app == 'filament' || matrix.app == 'printers'
+        if: matrix.app != 'settings'
         working-directory: e2e
         run: >-
           bunx playwright test -c contracts.config.ts --workers=2

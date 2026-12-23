@@ -1,10 +1,10 @@
-# Storage local location registry
+# Storage local registry and write preparation
 
 `registry::LocalRegistry` is an in-process slice of [#616][issue]. Its SQLx
-baselines under `migrations/sqlite/` and `migrations/postgres/` start the same
+migrations under `migrations/sqlite/` and `migrations/postgres/` keep the same
 Storage-owned history on fresh databases. Use a dedicated PostgreSQL database or
 a private SQLite file on local persistent storage, not inside a managed root.
-Neither the release nor Projects starts this registry.
+Neither the release nor Projects starts the registry or prepares writes with it.
 
 The `registry` feature is enabled by default. A caller that only opens
 descriptor-relative files, such as the standalone Filament document reader,
@@ -29,14 +29,44 @@ of its contents or the history of a cloned marker.
 
 The database and filesystem cannot commit together. A crash or cancellation
 after marker publication can leave an unregistered marker. Registration refuses
-that directory rather than adopting, overwriting or deleting its marker. There
-is no automatic reconciliation, import, retarget, move or delete in this slice.
-No owner-facing object operations or authorization are wired, and the v1 S3
-identity evidence question is unchanged.
+that directory rather than adopting, overwriting or deleting its marker.
+
+## Private write preparation
+
+`LocalRegistry::writes` binds a preparation handle to a trusted, release-supplied
+v1 `OwnerAccess`. Each call checks that exact grant before looking up the
+owner's `WriteId`. The reservation saves the expected size, SHA-256, destination
+and a Storage-assigned candidate ID in one transaction with the capacity charge.
+An identical retry returns saved progress, not a fresh allocation. A changed
+request conflicts.
+
+New reservations sample available space on the verified root. One durable
+budget row serializes charges from all owners and roots, including roots that
+share a volume. The admission rule subtracts a headroom allowance and counts
+the full charge even if those bytes are already on disk or on another volume.
+This conservative bound is not a quota policy or a guarantee against external
+writes. Keep managed roots private to Storage and deploy a single database for
+them. Reservations in this slice are not refunded.
+
+Staging claims the reservation before opening an exclusive private file relative
+to the pinned root. Only a complete, synced file gets a `Staged` receipt. If a
+known stream failure is cleaned up and the reservation restored, the same ID can
+stage again. Cancellation or an ambiguous filesystem/database outcome can leave
+an unresolved attempt; status returns `Uncertain` and staging cannot replace
+it. Verification reopens the saved candidate under the verified root and checks
+its exact length and SHA-256. A local file stamp also detects substitution of
+that candidate, even with equal bytes. If a remount changes the stamp, or the
+original candidate cannot be established, verification fails closed. The stamp
+is not evidence against privileged editors or cloned filesystems.
+
+`Verified` records preparation, not current readability or a live owner
+reference. This slice does not implement `ManagedObjects`, publish an `ObjectRef`,
+or provide range reads, abandon, release, restore reconciliation or physical
+reclaim. It does not change Projects, enroll an S3 bucket or decide S3 identity.
 
 From the repository root, run `cargo test --locked -p prism3d-storage` with
-Docker available. The registry tests run the same scenarios against fresh
-file-backed SQLite databases and fresh PostgreSQL databases in the shared
+Docker available. The registry and write tests run the same scenarios against
+fresh file-backed SQLite databases and fresh PostgreSQL databases in the
 disposable Testcontainers harness.
 
 [issue]: https://github.com/burdick-dev/prism3d/issues/616

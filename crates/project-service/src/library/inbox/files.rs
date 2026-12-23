@@ -57,10 +57,10 @@ pub(super) async fn snapshot(
         let (root, name, version) = (root.to_owned(), name.to_owned(), version.to_owned());
         platform::bounded(platform::deadline(30), move || {
             let mut file =
-                tempfile::tempfile().map_err(|_| ApiError::local("create Inbox copy"))?;
+                tempfile::tempfile().map_err(ApiError::local_cause("create Inbox copy"))?;
             platform::copy(&root, &name, &version, maximum, &mut file)?;
             file.rewind()
-                .map_err(|_| ApiError::local("rewind Inbox copy"))?;
+                .map_err(ApiError::local_cause("rewind Inbox copy"))?;
             Ok(file)
         })
         .await
@@ -98,17 +98,23 @@ mod platform {
         Instant::now() + Duration::from_secs(seconds)
     }
 
+    /// An Inbox read or copy failed. The cause goes to the log and the answer stays the same.
+    fn unreadable(cause: impl std::fmt::Display) -> ApiError {
+        tracing::warn!(%cause, "Projects Inbox unavailable");
+        unavailable()
+    }
+
     pub(super) async fn bounded<T: Send + 'static>(
         deadline: Instant,
         job: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
     ) -> Result<T, ApiError> {
         static WORKERS: Semaphore = Semaphore::const_new(4);
         tokio::time::timeout_at(deadline, async {
-            let permit = WORKERS.acquire().await.map_err(|_| unavailable())?;
+            let permit = WORKERS.acquire().await.map_err(|_closed| unavailable())?;
             worker::run(permit, "read Inbox", job).await?
         })
         .await
-        .map_err(|_| unavailable())?
+        .or(Err(unavailable()))?
     }
 
     struct Root {
@@ -118,7 +124,7 @@ mod platform {
 
     impl Root {
         fn open(path: &Path) -> Result<Self, ApiError> {
-            let dir = read_only::directory(path).map_err(|_| unavailable())?;
+            let dir = read_only::directory(path).map_err(unreadable)?;
             // Even a dangling symlink or a damaged marker excludes a managed root.
             if !matches!(
                 fs::statat(&dir, read_only::MARKER, AtFlags::SYMLINK_NOFOLLOW),
@@ -126,7 +132,7 @@ mod platform {
             ) {
                 return Err(unavailable());
             }
-            let metadata = dir.metadata().map_err(|_| unavailable())?;
+            let metadata = dir.metadata().map_err(unreadable)?;
             let identity = Sha256::new()
                 .chain_update(path.as_os_str().as_encoded_bytes())
                 .chain_update([0])
@@ -242,7 +248,7 @@ mod platform {
         // without holding a filesystem worker or any open files while waiting.
         tokio::time::timeout_at(limit, tokio::time::sleep(SETTLE))
             .await
-            .map_err(|_| unavailable())?;
+            .or(Err(unavailable()))?;
         let root = path.to_owned();
         bounded(limit, move || scan.recheck(&root, maximum)).await
     }
@@ -251,8 +257,8 @@ mod platform {
         let root = Root::open(path)?;
         let mut scan = Scan::default();
         let mut scanned = 0;
-        for child in Dir::read_from(&root.dir).map_err(|_| unavailable())? {
-            let child = child.map_err(|_| unavailable())?;
+        for child in Dir::read_from(&root.dir).map_err(unreadable)? {
+            let child = child.map_err(unreadable)?;
             if matches!(child.file_name().to_bytes(), b"." | b"..") {
                 continue;
             }
@@ -316,8 +322,8 @@ mod platform {
         let root = Root::open(path)?;
         let (mut file, entry) = root.selection(name, version, maximum)?;
         let mut bounded = worker::Reader(&mut file).take(entry.size + 1);
-        let copied = io::copy(&mut bounded, &mut output).map_err(|_| unavailable())?;
-        let after = file.metadata().map_err(|_| stale())?;
+        let copied = io::copy(&mut bounded, &mut output).map_err(unreadable)?;
+        let after = file.metadata().map_err(|_metadata_error| stale())?;
         if copied != entry.size || root.version(name, &after) != version {
             return Err(stale());
         }

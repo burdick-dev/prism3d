@@ -213,10 +213,7 @@ async fn snapshot_is_rewound_independent_and_does_not_modify_the_inbox() {
 }
 
 fn stale<T>(result: Result<T, ApiError>) {
-    let error = result.err().expect("should have refused this selection");
-    assert_eq!(error.0, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(error.1.contains("Inbox"));
-    assert!(!error.1.contains("original"));
+    assert_eq!(result.err(), Some(platform::stale()));
 }
 
 #[tokio::test]

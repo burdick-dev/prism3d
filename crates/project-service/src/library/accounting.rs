@@ -89,7 +89,7 @@ impl Inventory {
     fn record(&mut self, ordinal: usize, input: Input) -> Result<(), Error> {
         let manifest = input.manifest.as_deref();
         store::verify_manifest(manifest, input.manifest_sha256.as_deref())
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_mismatch| Error::Invalid)?;
         let original = input.original.iter().map(|o| (o.sha256, o.size));
         let parts = manifest
             .into_iter()
@@ -203,7 +203,7 @@ pub(super) async fn usage(
     profile: Profile,
     path: Result<Path<Selection>, PathRejection>,
 ) -> Result<Json<Report>, ApiError> {
-    let Path(selection) = path.map_err(|_| ApiError::not_found())?;
+    let Path(selection) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = snapshot(&state.pool).await?;
     let (location_id, generation) = sqlx::query_as(
         "select p.location_id, p.working_generation from projects p

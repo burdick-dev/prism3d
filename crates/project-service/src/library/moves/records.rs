@@ -80,7 +80,7 @@ async fn verify_history(
     let mut current = revisions(tx, project, true);
     for expected in copied {
         let revision = current.try_next().await?.ok_or_else(changed)?;
-        let (key, _) = revision.checked().map_err(|_| changed())?;
+        let (key, _) = revision.checked().map_err(|_mismatch| changed())?;
         if key != *expected {
             return Err(changed());
         }

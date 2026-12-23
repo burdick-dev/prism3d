@@ -317,7 +317,7 @@ async fn a_removed_engine_stops_searches_and_tests_even_when_other_selected_engi
 }
 
 #[tokio::test]
-async fn a_partial_search_reports_only_exact_selected_engine_names() {
+async fn a_partial_search_reports_only_exact_selected_engine_names_and_hides_upstream_errors() {
     let db = test_support::postgres().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     api.choose_duckduckgo().await;
@@ -335,7 +335,7 @@ async fn a_partial_search_reports_only_exact_selected_engine_names() {
     assert_eq!(result["partial"], true);
     assert_eq!(result["searxng_engines"], json!(["duckduckgo"]));
     assert_eq!(result["failed_engines"], json!(["duckduckgo"]));
-    assert!(!result.to_string().contains("private upstream detail"));
+    assert!(!result.to_string().contains("private upstream detail")); // allow-text-assert: upstream engine errors are untrusted
 }
 
 #[tokio::test]

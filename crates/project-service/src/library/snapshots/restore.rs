@@ -112,11 +112,11 @@ pub(super) async fn copy(
     path: SnapshotPath,
     body: Result<Json<Restore>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Restored>), ApiError> {
-    let Path((source, snapshot)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((source, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, source).await?;
     summary(&mut tx, source, snapshot).await?;
     let Json(mut request) =
-        body.map_err(|_| ApiError::invalid("Provide valid restore details."))?;
+        body.map_err(|_rejection| ApiError::invalid("Provide valid restore details."))?;
     request.title = label(
         &request.title,
         160,

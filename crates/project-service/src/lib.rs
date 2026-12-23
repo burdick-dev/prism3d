@@ -32,9 +32,27 @@ pub use library::{Cleanup, accounting};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 
+/// Why Projects could not start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("database connection failed: {0}")]
+    Connect(#[source] sqlx::Error),
+    #[error("database migration failed: {0}")]
+    Migrate(#[source] sqlx::migrate::MigrateError),
+    #[error("could not register Projects storage locations: {0}")]
+    Register(#[source] sqlx::Error),
+    #[error("could not create web search client: {0}")]
+    WebSearch(#[source] reqwest::Error),
+    #[error("bind failed: {0}")]
+    Bind(#[source] std::io::Error),
+}
+
 /// Connects and migrates before binding a socket. Projects does not need the
 /// workshop's tables or any other service in order to start.
-pub async fn start(database_url: &str, bind: SocketAddr) -> Result<(TcpListener, Router), String> {
+pub async fn start(
+    database_url: &str,
+    bind: SocketAddr,
+) -> Result<(TcpListener, Router), StartError> {
     start_configured(database_url, bind, Config::default()).await
 }
 
@@ -42,7 +60,7 @@ pub async fn start_configured(
     database_url: &str,
     bind: SocketAddr,
     config: Config,
-) -> Result<(TcpListener, Router), String> {
+) -> Result<(TcpListener, Router), StartError> {
     let (listener, router, _) = start_with_staging(database_url, bind, config).await?;
     Ok((listener, router))
 }
@@ -97,16 +115,14 @@ pub async fn start_with_staging(
     database_url: &str,
     bind: SocketAddr,
     config: Config,
-) -> Result<(TcpListener, Router, Staging), String> {
+) -> Result<(TcpListener, Router, Staging), StartError> {
     let pool = PgPool::connect(database_url)
         .await
-        .map_err(|error| format!("database connection failed: {error}"))?;
-    migrate(&pool)
-        .await
-        .map_err(|error| format!("database migration failed: {error}"))?;
+        .map_err(StartError::Connect)?;
+    migrate(&pool).await.map_err(StartError::Migrate)?;
     library::register_deployment(&pool, &config.storage)
         .await
-        .map_err(|_| "could not register Projects storage locations")?;
+        .map_err(StartError::Register)?;
 
     let mut router = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -146,10 +162,8 @@ pub async fn start_with_staging(
         .merge(designs::routes(pool.clone()))
         .merge(library)
         .merge(community::routes(pool.clone(), config.community.take()))
-        .merge(discover::routes(pool, config)?);
-    let listener = TcpListener::bind(bind)
-        .await
-        .map_err(|error| format!("bind failed: {error}"))?;
+        .merge(discover::routes(pool, config).map_err(StartError::WebSearch)?);
+    let listener = TcpListener::bind(bind).await.map_err(StartError::Bind)?;
     Ok((listener, router, staging))
 }
 

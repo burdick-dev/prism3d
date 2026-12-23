@@ -28,7 +28,7 @@ pub(super) async fn run<T: Send + 'static>(
         WAITER.sync_scope(signal, job)
     })
     .await
-    .map_err(|_| ApiError::internal(operation))
+    .map_err(ApiError::internal_cause(operation))
 }
 
 /// Background work that comes back to the same location. It leaves a location
@@ -118,9 +118,7 @@ mod tests {
         let slots = Arc::new(tokio::sync::Semaphore::new(1));
         let permit = slots.clone().try_acquire_owned().unwrap();
         let result = run(permit, "decode", || panic!("private decoder details")).await;
-        let ApiError(status, message) = result.unwrap_err();
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(!message.contains("private"));
+        assert_eq!(result.err(), Some(crate::library::REQUEST_FAILED));
         assert!(slots.try_acquire().is_ok());
     }
 }

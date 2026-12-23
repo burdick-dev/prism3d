@@ -124,7 +124,7 @@ impl Details {
     ) -> Result<Self, ApiError> {
         current.extend(changes);
         let mut details: Self = serde_json::from_value(Value::Object(current))
-            .map_err(|_| ApiError::invalid("Invalid design details."))?;
+            .map_err(|_invalid_details| ApiError::invalid("Invalid design details."))?;
         details.validate()?;
         Ok(details)
     }

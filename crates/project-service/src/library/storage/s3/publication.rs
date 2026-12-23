@@ -24,7 +24,7 @@ impl Bucket {
             .length(Length::Exact(size))
             .build()
             .await
-            .map_err(|_| ApiError::local("open native working copy"))?;
+            .map_err(ApiError::local_cause("open native working copy"))?;
         let put = self
             .client
             .put_object()
@@ -41,7 +41,10 @@ impl Bucket {
         let Some(object) = self.project_object(&path).await? else {
             return Ok(false);
         };
-        if object.content_length() != Some(size as i64) {
+        let length = object
+            .content_length()
+            .and_then(|length| u64::try_from(length).ok());
+        if length != Some(size) {
             return Ok(false);
         }
         matches_working_copy(object, size, sha256).await
@@ -110,7 +113,7 @@ impl Bucket {
             .take(MANIFEST_LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
             .await
-            .map_err(|_| ApiError::storage("read project manifest"))?;
+            .map_err(ApiError::storage_cause("read project manifest"))?;
         Ok(Some(StoredManifest {
             bytes,
             etag: object.e_tag,
@@ -140,7 +143,7 @@ pub(super) async fn hash_and_copy(
         let n = body
             .read(&mut buffer)
             .await
-            .map_err(|_| ApiError::storage("verify working copy"))?;
+            .map_err(ApiError::storage_cause("verify working copy"))?;
         if n == 0 {
             break;
         }
@@ -148,7 +151,7 @@ pub(super) async fn hash_and_copy(
         output
             .write_all(&buffer[..n])
             .await
-            .map_err(|_| ApiError::local("copy working file"))?;
+            .map_err(ApiError::local_cause("copy working file"))?;
         count += n as u64;
     }
     Ok((count, hash.finalize().into()))

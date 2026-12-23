@@ -192,7 +192,32 @@ fn download_path(project: &Value) -> String {
 }
 
 #[tokio::test]
-async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
+async fn a_folder_that_already_holds_other_files_is_not_taken_over_as_a_storage_root() {
+    let root = tempdir().await;
+    let path = tokio::fs::canonicalize(root.path()).await.unwrap();
+    tokio::fs::write(path.join("holiday.jpg"), b"not ours")
+        .await
+        .unwrap();
+    let storage = Rustfs::start().await;
+    let roots = json!({"NAS":path});
+    let api = Api::start(storage.config_with_roots(&storage.server.endpoint, roots)).await;
+    let profile = Uuid::new_v4();
+    let initial = read(&api, profile).await;
+    let add = json!({
+        "action":"add_filesystem","root":"NAS","name":"Archive","revision":initial["revision"]
+    });
+    save(&api, Some(profile), add, 422).await;
+    let mut entries = tokio::fs::read_dir(&path).await.unwrap();
+    let only = entries.next_entry().await.unwrap().unwrap();
+    assert_eq!(only.file_name(), "holiday.jpg");
+    assert!(entries.next_entry().await.unwrap().is_none());
+    let after = read(&api, profile).await;
+    assert_eq!(after["locations"], initial["locations"]);
+    assert_eq!(after["roots"], json!(["NAS"]));
+}
+
+#[tokio::test]
+async fn filesystem_roots_are_allowlisted_stay_private_and_removed_ids_never_retarget() {
     let root = tempdir().await;
     let mounts = tokio::fs::canonicalize(root.path()).await.unwrap();
     let path = mounts.join("archive");
@@ -203,7 +228,7 @@ async fn filesystem_roots_are_allowlisted_and_removed_ids_never_retarget() {
     let api = Api::start(storage.config_with_roots(&storage.server.endpoint, roots)).await;
     let profile = Uuid::new_v4();
     let initial = read(&api, profile).await;
-    assert!(!initial.to_string().contains(path.to_str().unwrap()));
+    assert!(!initial.to_string().contains(path.to_str().unwrap())); // allow-text-assert: the server path is private
     let add = |revision: &Value, root: &str| {
         json!({
             "action":"add_filesystem","root":root,"name":"Archive","revision":revision
@@ -536,7 +561,7 @@ async fn registers_external_without_replacing_bundled_and_encrypts_credentials()
     .await
     .unwrap();
     for credential in [&storage.server.access, &storage.server.secret] {
-        assert!(!saved.to_string().contains(credential));
+        assert!(!saved.to_string().contains(credential)); // allow-text-assert: storage credentials are secrets
         assert!(!persisted.contains(credential));
         assert!(!persisted.contains(&hex::encode(credential)));
     }
@@ -834,7 +859,7 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
 // immutable download a move or restore test intends to interrupt.
 fn matches_gate(request: &axum::extract::Request, method: &reqwest::Method) -> bool {
     request.method() == method
-        && (method == reqwest::Method::HEAD || request.uri().path().contains("/parts/sha256/"))
+        && (method == reqwest::Method::HEAD || addresses_part(request.uri().path()))
 }
 
 type Relay = (

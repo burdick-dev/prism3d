@@ -76,7 +76,9 @@ impl Rule {
             Capture::Manual => None,
             Capture::Every => Some(0),
             Capture::Session => (quiet_seconds >= interval).then_some(interval),
-            Capture::Scheduled => (revision_age >= interval as i64).then_some(0),
+            Capture::Scheduled => u64::try_from(revision_age)
+                .is_ok_and(|age| age >= interval)
+                .then_some(0),
         }
     }
 }

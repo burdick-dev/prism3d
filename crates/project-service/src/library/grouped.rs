@@ -88,11 +88,11 @@ pub(super) async fn import(
     intake::require_local(&headers, profile)?;
     let lease = state.begin_transfer()?;
     let limits = state.limits;
-    let body =
-        body.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Send a multipart selection."))?;
+    let body = body
+        .map_err(|_rejection| ApiError(StatusCode::BAD_REQUEST, "Send a multipart selection."))?;
     let (plan, sources) = timeout(upload::UPLOAD_TIMEOUT, input::receive(body))
         .await
-        .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
+        .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
     let deadline = Instant::now() + upload::UPLOAD_TIMEOUT;
     let (plan, input) = process(
         deadline,
@@ -140,7 +140,7 @@ async fn process<T>(
     deadline: Instant,
     job: impl Future<Output = Result<T, ApiError>>,
 ) -> Result<T, ApiError> {
-    timeout_at(deadline, job).await.map_err(|_| {
+    timeout_at(deadline, job).await.map_err(|_elapsed| {
         ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             "Processing the selected files timed out.",
@@ -154,17 +154,17 @@ where
 {
     // Allow more work than one file, but cap the time a group can occupy
     // a transfer slot and a database connection, even for 32 slow files.
-    let budget = STORAGE_TIMEOUT * files.len().min(4) as u32;
+    let budget = STORAGE_TIMEOUT * u32::try_from(files.len().min(4)).unwrap_or(4);
     timeout(budget, async {
         for file in files {
             timeout(STORAGE_TIMEOUT, store(file))
                 .await
-                .map_err(|_| ApiError::storage("store grouped file"))??;
+                .map_err(|_elapsed| ApiError::storage("store grouped file"))??;
         }
         Ok(())
     })
     .await
-    .map_err(|_| ApiError::storage("store grouped files"))?
+    .map_err(|_elapsed| ApiError::storage("store grouped files"))?
 }
 
 impl Request {

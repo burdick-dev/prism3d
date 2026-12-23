@@ -249,7 +249,7 @@ impl Save<'_> {
         let digest = manifest
             .map(store::manifest_digest)
             .transpose()
-            .map_err(|_| ApiError::internal("hash manifest"))?;
+            .map_err(ApiError::internal_cause("hash manifest"))?;
         // The project lock serializes numbering, not ancestry. Saving from an
         // earlier parent creates a sibling, never a replacement for its child.
         let (origin, saved_by, save_id, reviewer, captured_by) = match self.source {

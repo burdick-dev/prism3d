@@ -80,11 +80,9 @@ async fn check_original(api: &Api, owner: Uuid, saved: &Value, data: &[u8]) {
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
-    assert!(
-        response.headers()["content-disposition"]
-            .to_str()
-            .unwrap()
-            .starts_with("attachment;")
+    assert_eq!(
+        attachment_name(&response),
+        saved["original"]["file_name"].as_str().unwrap()
     );
     assert_eq!(response.bytes().await.unwrap(), data);
 }

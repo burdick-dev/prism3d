@@ -524,7 +524,7 @@ fn only_accepts_bounded_and_decodable_rasters() {
         .manifest()
         .parts()
         .iter()
-        .find(|part| part.path().ends_with("0-oversize.png"))
+        .find(|part| part.path() == "Auxiliaries/Model Pictures/0-oversize.png")
         .unwrap();
     let actual = metadata::read(staged.manifest(), |key| {
         assert_ne!(key, oversize.digest(), "oversized part must not be opened");

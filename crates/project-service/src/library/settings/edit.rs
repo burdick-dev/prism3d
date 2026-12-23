@@ -140,7 +140,7 @@ async fn prepare(update: Update, state: &Library, registry: &Registry) -> Result
             prepare_folder(state, registry, name(label)?, root),
         )
         .await
-        .map_err(|_| invalid_root())?,
+        .or(Err(invalid_root()))?,
         Update::Rotate {
             id,
             access_key_id,
@@ -222,10 +222,10 @@ async fn prepare_folder(
     }
     let id = Backend::filesystem_id(path)
         .await
-        .map_err(|_| invalid_root())?;
+        .map_err(|_unusable| invalid_root())?;
     let backend = Backend::filesystem(path, id, true)
         .await
-        .map_err(|_| invalid_root())?;
+        .map_err(|_unusable| invalid_root())?;
     if !backend.available().await {
         return Err(invalid_root());
     }

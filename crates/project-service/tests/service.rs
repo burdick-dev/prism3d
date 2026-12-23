@@ -3,6 +3,7 @@
 use std::process::Command;
 
 use project_service::Config;
+use project_service::StartError;
 use project_service::start;
 use project_service::start_configured;
 
@@ -268,7 +269,7 @@ async fn a_failed_migration_prevents_the_service_from_trying_to_bind() {
     let error = start(&postgres.url, taken.local_addr().expect("address"))
         .await
         .expect_err("startup must fail");
-    assert!(error.starts_with("database migration failed"), "{error}");
+    assert!(matches!(error, StartError::Migrate(_)), "{error}");
 }
 
 #[tokio::test]
@@ -277,14 +278,14 @@ async fn startup_reports_connection_and_bind_failures() {
     let error = start("not a database url", bind)
         .await
         .expect_err("invalid database URL");
-    assert!(error.starts_with("database connection failed"), "{error}");
+    assert!(matches!(error, StartError::Connect(_)), "{error}");
 
     let postgres = test_support::postgres().await;
     let taken = tokio::net::TcpListener::bind(bind).await.expect("bind");
     let error = start(&postgres.url, taken.local_addr().expect("address"))
         .await
         .expect_err("port taken");
-    assert!(error.starts_with("bind failed"), "{error}");
+    assert!(matches!(error, StartError::Bind(_)), "{error}");
 }
 
 #[tokio::test]
@@ -301,6 +302,8 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
     tokio::spawn(async move { axum::serve(listener, router).await });
     let client = reqwest::Client::new();
     let get = |path| client.get(format!("http://{address}{path}")).send();
+    let index = include_str!("fixtures/web/index.html");
+    let script = include_str!("fixtures/web/assets/test.js");
     for path in [
         "/projects",
         "/projects/",
@@ -323,10 +326,12 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
     ] {
         let response = get(path).await.unwrap();
         assert!(response.status().is_success(), "{path}");
-        assert!(
-            response.text().await.unwrap().contains("Projects fixture"),
-            "{path}"
-        );
+        let expected = if path == "/projects/assets/test.js" {
+            script
+        } else {
+            index
+        };
+        assert_eq!(response.text().await.unwrap(), expected, "{path}");
     }
     for path in [
         "/projects/does-not-exist",

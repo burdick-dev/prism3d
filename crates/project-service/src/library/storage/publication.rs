@@ -109,7 +109,7 @@ impl Backend {
         }
         let mut digest = [0; 32];
         hex::decode_to_slice(sha256, &mut digest)
-            .map_err(|_| ApiError::storage("validate working digest"))?;
+            .map_err(ApiError::storage_cause("validate working digest"))?;
         let working = WorkingFile {
             path: path.to_owned(),
             file,

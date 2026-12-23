@@ -19,6 +19,12 @@ function changedSpools(event: MessageEvent): readonly ResourceKey[] {
 
 const owner: DataOwner = { id: "filament", changes: { path: "events", events: { spools: changedSpools } } };
 
+function readColor(color: unknown) {
+  if (color === null) return null;
+  if (color && typeof color === "object" && "name" in color && typeof color.name === "string") return color.name;
+  throw new Error("Invalid stock color");
+}
+
 function readStock(body: unknown, code: string): Spool {
   if (
     !body ||
@@ -29,11 +35,7 @@ function readStock(body: unknown, code: string): Spool {
   ) {
     throw new Error("Invalid stock response");
   }
-  const color = body.color;
-  if (color !== null && (!color || typeof color !== "object" || !("name" in color) || typeof color.name !== "string")) {
-    throw new Error("Invalid stock color");
-  }
-  return { code, grams: body.remaining_grams, color: color?.name ?? null };
+  return { code, grams: body.remaining_grams, color: readColor(body.color) };
 }
 
 class Refused extends Error {

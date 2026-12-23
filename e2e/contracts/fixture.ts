@@ -25,7 +25,7 @@ async function signIn(page: Page, origin: string) {
   }
 }
 
-function projectPublication(project: string) {
+function projectPublication(project: string): { owner: AppOwner; kind: PublicationKind } {
   const [owner, ...publication] = project.split("-");
   const kind = publication.join("-");
   if ((owner !== "filament" && owner !== "printers") || (kind !== "owner" && kind !== "stand-in")) {

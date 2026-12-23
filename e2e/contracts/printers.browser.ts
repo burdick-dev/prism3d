@@ -56,7 +56,9 @@ test("keeps caller-owned controls usable on a card showing a saved printer", asy
   await mount(page, await savedPrinter(host));
   const card = page.getByRole("article", { name: printer.name, ...exact });
   await expect(card.getByRole("heading", { name: printer.name, level: 2, ...exact })).toBeVisible();
-  await card.getByRole("button", { name: "Show printer controls", ...exact }).click();
+  const controls = card.getByRole("button", { name: "Show printer controls", ...exact });
+  await expect(controls).toBeEnabled();
+  await controls.click();
   await expect(card.getByRole("region", { name: "Printer controls", ...exact })).toBeVisible();
 
   await page.locator("printers-card").evaluate((element) => element.setAttribute("printer-name", "Renamed printer"));

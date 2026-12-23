@@ -1,0 +1,57 @@
+{
+        admin off
+        auto_https off
+}
+
+:8080 {
+        request_header -X-Prism3D-Profile
+        request_header -X-Prism3D-Role
+
+        @pages path /library /library/* /workspace /workspace/* /projects /projects/*
+        handle @pages {
+                route {
+                        forward_auth identity-host:8080 {
+                                uri /api/session/profile
+                                copy_headers X-Prism3D-Profile X-Prism3D-Role
+                                @refused status 401
+                                handle_response @refused {
+                                        redir * /login/return{http.request.uri} 302
+                                }
+                        }
+                        reverse_proxy projects:8080 {
+                                header_up -Cookie
+                                @entry {
+                                        status 200
+                                        header X-Prism3D-Document projects
+                                        header Content-Type text/html*
+                                }
+                                handle_response @entry {
+                                        rewrite * /_prism3d/release/projects
+                                        reverse_proxy identity-host:8080
+                                }
+                        }
+                }
+        }
+
+        @projectsApi path /api/projects /api/projects/*
+        handle @projectsApi {
+                route {
+                        forward_auth identity-host:8080 {
+                                uri /api/session/profile
+                                copy_headers X-Prism3D-Profile X-Prism3D-Role
+                        }
+                        reverse_proxy projects:8080 {
+                                header_up -Cookie
+                        }
+                }
+        }
+
+        @host path / /health /settings /login /login/* /logout /api/session/* /api/people /api/people/* /api/sign-in/* /api/sign-in-policy /api/identity-providers
+        handle @host {
+                reverse_proxy identity-host:8080
+        }
+
+        handle {
+                respond 404
+        }
+}

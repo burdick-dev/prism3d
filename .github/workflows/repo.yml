@@ -239,7 +239,6 @@ jobs:
         working-directory: web
         run: |
           bun run vite build -c vite.printers-only.config.ts
-          bun run vite build -c vite.projects.config.ts --mode standalone --outDir ../dist-projects-standalone
           bun test ./vite.release-artifacts.test.ts
       - name: Test and build the standalone Lit sample
         run: |

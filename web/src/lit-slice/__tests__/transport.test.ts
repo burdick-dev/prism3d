@@ -50,9 +50,17 @@ test.each([
   }
 });
 
-test("local Settings returns to the requested category and anchor after a session refusal", async () => {
+test("a local Settings refusal requests a permission refresh instead of navigating directly", async () => {
   window.history.replaceState(null, "", "/settings?category=filament#invoice-reading");
   const api = fakeApi({ "GET /api/people": { status: 401 } });
-  expect((await releaseFetch("/api/people", {})).status).toBe(401);
-  expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament%23invoice-reading"]);
+  const refreshes: string[] = [];
+  const refresh = () => refreshes.push(window.location.search + window.location.hash);
+  window.addEventListener("prism3d:refresh-access", refresh, { once: true });
+  try {
+    expect((await releaseFetch("/api/people", {})).status).toBe(401);
+    expect(refreshes).toEqual(["?category=filament#invoice-reading"]);
+    expect(api.navigations()).toEqual([]);
+  } finally {
+    window.removeEventListener("prism3d:refresh-access", refresh);
+  }
 });

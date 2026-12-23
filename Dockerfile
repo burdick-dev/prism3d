@@ -55,6 +55,9 @@ COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 
+FROM printer-rust AS projects-fixture-rust
+RUN cargo build --release --locked -p prism3d-host --example projects_host
+
 FROM oven/bun:1 AS web
 WORKDIR /src
 COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json ./
@@ -128,11 +131,20 @@ FROM runtime AS projects
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 COPY --from=web /src/web/dist-projects /usr/share/projects/web
+COPY --from=web /src/web/dist-projects-standalone /usr/share/projects/standalone-web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
 ENV PROJECT_WEB_ROOT=/usr/share/projects/web
 EXPOSE 8080
 ENTRYPOINT ["project-service"]
+
+FROM runtime AS projects-host-fixture
+COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_host /usr/local/bin/projects-host
+COPY --from=web /src/web/dist-projects-standalone/index.html /usr/share/projects/standalone-web/index.html
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host
+USER projects-host
+ENV PRISM3D_WEB_ROOT=/usr/share/projects/standalone-web
+ENTRYPOINT ["projects-host"]
 
 # Both printer images run the same service as an unprivileged user.
 FROM runtime AS printer-service

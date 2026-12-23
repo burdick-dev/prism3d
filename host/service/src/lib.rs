@@ -19,6 +19,13 @@ mod release;
 
 pub use config::{BundleConfig, StartupError, web_root};
 
+/// Serve the current release's Settings document only to a verified profile.
+pub fn settings_document(host: Host) -> Router {
+    Router::new()
+        .route("/settings", get(pages::settings))
+        .with_state(host)
+}
+
 /// Mount the bundle's shared AI and Home Assistant settings routes.
 pub fn settings_routes(
     host: &Host,

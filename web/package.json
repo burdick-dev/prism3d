@@ -6,9 +6,10 @@
     "dev": "vite",
     "dev:filament": "vite -c vite.filament.config.ts",
     "dev:projects": "vite -c vite.projects.config.ts",
-    "build": "bun run build:elements && tsc --noEmit && vite build && vite build -c vite.filament.config.ts && bun run build:projects",
+    "build": "bun run build:elements && tsc --noEmit && vite build && vite build -c vite.filament.config.ts && bun run build:projects && bun run build:projects-standalone",
     "build:elements": "bun run --cwd ../apps/printers/web build && bun run --cwd ../apps/filament/web build",
     "build:projects": "vite build -c vite.projects.config.ts",
+    "build:projects-standalone": "vite build -c vite.projects.config.ts --mode standalone --outDir ../dist-projects-standalone",
     "test": "bun test src"
   },
   "dependencies": {

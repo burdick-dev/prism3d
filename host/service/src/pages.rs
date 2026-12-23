@@ -79,7 +79,7 @@ async fn home(State(state): State<Host>, request: Request, next: Next) -> Respon
     next.run(request).await
 }
 
-async fn settings(
+pub(super) async fn settings(
     State(state): State<Host>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,

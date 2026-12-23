@@ -142,6 +142,91 @@ async fn read(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn deployment_requires_an_absolute_mount_without_parent_traversal() {
+        for path in ["relative-s3", "/", "/deployment/../s3"] {
+            assert!(matches!(
+                load(PathBuf::from(path)).await,
+                Err(Error::Directory)
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn both_files_in_the_configured_mount_are_required() {
+        let mount = tempfile::tempdir().unwrap();
+        let path = mount.path().canonicalize().unwrap();
+        tokio::fs::write(path.join("key"), "0".repeat(64))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(path.clone()).await,
+            Err(Error::Read(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+        tokio::fs::remove_file(path.join("key")).await.unwrap();
+        tokio::fs::write(path.join("slots.json"), "{}")
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(path).await,
+            Err(Error::Read(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+    }
+
+    #[tokio::test]
+    async fn mounted_key_must_be_utf8_and_decode_to_exactly_32_bytes() {
+        let mount = tempfile::tempdir().unwrap();
+        let path = mount.path().canonicalize().unwrap();
+        tokio::fs::write(path.join("slots.json"), "{}")
+            .await
+            .unwrap();
+        for bad_key in [&[0xff; 64][..], &[b'g'; 64], &[b'0'; 63]] {
+            tokio::fs::write(path.join("key"), bad_key).await.unwrap();
+            assert!(matches!(load(path.clone()).await, Err(Error::Key)));
+        }
+    }
+
+    #[tokio::test]
+    async fn both_mount_files_reject_an_oversized_otherwise_valid_document() {
+        let mount = tempfile::tempdir().unwrap();
+        let path = mount.path().canonicalize().unwrap();
+        // Parsers accept this whitespace, but the mount must still bound their input.
+        let key = "0".repeat(64);
+        tokio::fs::write(path.join("key"), &key).await.unwrap();
+        tokio::fs::write(
+            path.join("slots.json"),
+            format!("{{}}{}", " ".repeat(65_535)),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            load(path.clone()).await,
+            Err(Error::Read(error)) if error.kind() == io::ErrorKind::InvalidData
+        ));
+        tokio::fs::write(path.join("slots.json"), "{}")
+            .await
+            .unwrap();
+        tokio::fs::write(path.join("key"), format!("{key}{}", " ".repeat(65)))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(path).await,
+            Err(Error::Read(error)) if error.kind() == io::ErrorKind::InvalidData
+        ));
+    }
+
+    #[test]
+    fn deployment_refuses_slot_keys_that_are_not_short_portable_identifiers() {
+        let slot = r#"{"endpoint":"https://isolated.test","region":"us-east-1","bucket":"private-bucket",
+            "maximum_bytes":123,"bucket_replacement_excluded":true}"#;
+        for key in ["", "archive/library", &"a".repeat(81)] {
+            assert!(matches!(
+                protected_slots(format!(r#"{{"{key}":{slot}}}"#).as_bytes()),
+                Err(Error::SlotKey)
+            ));
+        }
+    }
+
     #[test]
     fn deployment_must_explicitly_allow_private_http() {
         let slot = r#""endpoint":"http://isolated.test","region":"us-east-1","bucket":"private-bucket",
@@ -150,12 +235,15 @@ mod tests {
             protected_slots(format!(r#"{{"archive":{{{slot}}}}}"#).as_bytes()),
             Err(Error::Destination(StorageError::Conflict))
         ));
-        assert!(
+        assert_eq!(
             protected_slots(
                 format!(r#"{{"archive":{{{slot},"transport":"trusted_private_http"}}}}"#)
                     .as_bytes()
             )
-            .is_ok()
+            .unwrap()
+            .into_keys()
+            .collect::<Vec<_>>(),
+            ["archive"]
         );
     }
 

@@ -1,6 +1,12 @@
 use super::*;
+use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use reqwest::multipart::{Form, Part};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sqlx::{Connection, SqliteConnection};
+use testcontainers::core::wait::HttpWaitStrategy;
+use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::runners::AsyncRunner;
+use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 
 fn fixture() -> (tempfile::TempDir, PathBuf, BTreeMap<String, PathBuf>) {
     let temp = tempfile::tempdir().unwrap();
@@ -51,6 +57,66 @@ async fn a_replaced_local_root_is_not_adopted_on_restart() {
 }
 
 #[tokio::test]
+async fn an_existing_install_refuses_an_unreadable_catalog_binding_until_repaired() {
+    let (_temp, path, roots) = fixture();
+    let (registry, lineage, initial, lock) = open(&path, roots.clone()).await.unwrap();
+    let original = registry.location(initial).await.unwrap();
+    drop((registry, lock));
+
+    let mut catalog = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(path.join("catalog.sqlite3")),
+    )
+    .await
+    .unwrap();
+    // Simulate a damaged schema without changing the migration history or the saved binding.
+    sqlx::query("ALTER TABLE storage_locations RENAME TO displaced_locations")
+        .execute(&mut catalog)
+        .await
+        .unwrap();
+    assert!(matches!(
+        open(&path, roots.clone()).await,
+        Err(Error::Local(RegistryError::Database(
+            sqlx::Error::Database(_)
+        )))
+    ));
+    sqlx::query("ALTER TABLE displaced_locations RENAME TO storage_locations")
+        .execute(&mut catalog)
+        .await
+        .unwrap();
+    catalog.close().await.unwrap();
+
+    let (registry, after_lineage, after_initial, _lock) = open(&path, roots).await.unwrap();
+    assert_eq!((after_lineage, after_initial), (lineage, initial));
+    let restored = registry.location(initial).await.unwrap();
+    assert_eq!(
+        (restored.name, restored.revision),
+        (original.name, original.revision)
+    );
+}
+
+#[tokio::test]
+async fn storage_refuses_to_create_a_catalog_in_a_directory_open_to_other_users() {
+    let (_temp, path, _) = fixture();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
+    assert!(matches!(
+        configured(&path, None, |_| None).await,
+        Err(Error::DataDirectory(error)) if error.kind() == io::ErrorKind::PermissionDenied
+    ));
+    assert!(!path.join("catalog.sqlite3").exists());
+}
+
+#[tokio::test]
+async fn a_missing_configured_s3_mount_refuses_startup_instead_of_running_local_only() {
+    let (_temp, path, _) = fixture();
+    let missing_mount = path.join("not-mounted");
+    assert!(matches!(
+        configured(&path, Some(missing_mount), |_| None).await,
+        Err(Error::S3(s3::Error::Read(error))) if error.kind() == io::ErrorKind::NotFound
+    ));
+    assert!(!path.join("catalog.sqlite3").exists());
+}
+
+#[tokio::test]
 async fn fresh_start_refuses_nonempty_roots_and_private_catalog_overlap() {
     let (_temp, path, _) = fixture();
     let existing = path.join("library/existing-prism3d-file");
@@ -80,7 +146,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
         .build()
         .unwrap();
     let original = include_bytes!("../../../../../e2e/fixtures/inbox/hook.3mf");
-    let (base, stop, served, lock) = serve(&postgres.url, &path).await;
+    let (base, stop, served, lock) = serve(&postgres.url, &path, None).await;
     let form = Form::new()
         .text("import_id", Uuid::new_v4().to_string())
         .text("title", "Fresh library")
@@ -109,7 +175,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
     served.await.unwrap().unwrap();
     drop(lock);
 
-    let (base, stop, served, _lock) = serve(&postgres.url, &path).await;
+    let (base, stop, served, _lock) = serve(&postgres.url, &path, None).await;
     let response = client
         .get(format!(
             "{base}/api/projects/library/{project}/revisions/{revision}/original"
@@ -124,16 +190,99 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
     served.await.unwrap().unwrap();
 }
 
+#[tokio::test]
+async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_release_restart() {
+    let (_temp, path, _) = fixture();
+    let postgres = test_support::postgres().await;
+    let bucket = DisposableBucket::start().await;
+    let mount = tempfile::tempdir().unwrap();
+    let slots = mount.path().canonicalize().unwrap();
+    let address =
+        json!({"endpoint": bucket.endpoint, "region": "us-east-1", "bucket": bucket.name});
+    let mut slot = address.clone();
+    slot["maximum_bytes"] = json!(1_048_576);
+    slot["bucket_replacement_excluded"] = json!(true);
+    slot["transport"] = json!("trusted_private_http");
+    tokio::fs::write(
+        slots.join("slots.json"),
+        json!({"archive-1": slot}).to_string(),
+    )
+    .await
+    .unwrap();
+    let key = format!("{}{}\n", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    tokio::fs::write(slots.join("key"), key).await.unwrap();
+
+    let profile = Uuid::new_v4().to_string();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap();
+    let (base, stop, served, lock) = serve(&postgres.url, &path, Some(slots.clone())).await;
+    let url = format!("{base}/api/projects/storage/settings");
+    let initial = storage_settings(client.get(&url), &profile).await;
+    assert_eq!(initial["can_add_s3"], true);
+    assert_eq!(initial["locations"].as_array().unwrap().len(), 1);
+    assert_eq!(initial["locations"][0]["is_default"], true);
+
+    let mut enroll = address.clone();
+    enroll["action"] = json!("add_s3");
+    enroll["revision"] = initial["revision"].clone();
+    enroll["name"] = json!("Archive");
+    enroll["access_key_id"] = json!(bucket.access);
+    enroll["secret_access_key"] = json!(bucket.secret);
+    let saved = storage_settings(client.put(&url).json(&enroll), &profile).await;
+    let locations = saved["locations"].as_array().unwrap();
+    assert_eq!(locations.len(), 2);
+    assert!(
+        locations
+            .iter()
+            .any(|location| location == &initial["locations"][0])
+    );
+    let remote = locations
+        .iter()
+        .find(|location| location["name"] == "Archive")
+        .unwrap();
+    assert_eq!(remote["kind"], "external");
+    assert_eq!(remote["external"], address);
+    assert_eq!(remote["is_default"], false);
+    assert_eq!(remote["available"], true);
+    stop.send(()).unwrap();
+    served.await.unwrap().unwrap();
+    drop(lock);
+
+    let (base, stop, served, _lock) = serve(&postgres.url, &path, Some(slots)).await;
+    let reopened = storage_settings(
+        client.get(format!("{base}/api/projects/storage/settings")),
+        &profile,
+    )
+    .await;
+    assert_eq!(reopened, saved);
+    stop.send(()).unwrap();
+    served.await.unwrap().unwrap();
+}
+
+async fn storage_settings(request: reqwest::RequestBuilder, profile: &str) -> Value {
+    let response = request
+        .header("X-Prism3D-Profile", profile)
+        .header("X-Prism3D-Role", "admin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    response.json().await.unwrap()
+}
+
 async fn serve(
     database: &str,
     path: &Path,
+    slots: Option<PathBuf>,
 ) -> (
     String,
     tokio::sync::oneshot::Sender<()>,
     tokio::task::JoinHandle<io::Result<()>>,
     File,
 ) {
-    let (config, lock) = configured(path, None, |_| None).await.unwrap();
+    let (config, lock) = configured(path, slots, |_| None).await.unwrap();
     let (listener, router, _) =
         project_service::start_with_staging(database, "127.0.0.1:0".parse().unwrap(), config)
             .await
@@ -148,4 +297,54 @@ async fn serve(
             .await
     });
     (base, stop, served, lock)
+}
+
+struct DisposableBucket {
+    _container: ContainerAsync<GenericImage>,
+    endpoint: String,
+    name: String,
+    access: String,
+    secret: String,
+}
+
+impl DisposableBucket {
+    async fn start() -> Self {
+        let access = Uuid::new_v4().simple().to_string();
+        let secret = Uuid::new_v4().simple().to_string();
+        let container = GenericImage::new(
+            "rustfs/rustfs",
+            "1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+        )
+        .with_exposed_port(9000.tcp())
+        .with_wait_for(WaitFor::http(
+            HttpWaitStrategy::new("/health/ready")
+                .with_port(9000.tcp())
+                .with_expected_status_code(200_u16),
+        ))
+        .with_env_var("RUSTFS_ACCESS_KEY", &access)
+        .with_env_var("RUSTFS_SECRET_KEY", &secret)
+        .start()
+        .await
+        .expect("start disposable RustFS");
+        let port = container.get_host_port_ipv4(9000).await.unwrap();
+        let endpoint = format!("http://127.0.0.1:{port}");
+        let client = aws_sdk_s3::Client::from_conf(
+            aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("us-east-1"))
+                .credentials_provider(Credentials::new(&access, &secret, None, None, "fixture"))
+                .endpoint_url(&endpoint)
+                .force_path_style(true)
+                .build(),
+        );
+        let name = format!("projects-release-{}", Uuid::new_v4().simple());
+        client.create_bucket().bucket(&name).send().await.unwrap();
+        Self {
+            _container: container,
+            endpoint,
+            name,
+            access,
+            secret,
+        }
+    }
 }

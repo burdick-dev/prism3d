@@ -66,3 +66,6 @@ pub(in crate::printers) async fn material_job_summary(
     .await?;
     Ok(summary.map(|row| row.into_contract(job)))
 }
+
+#[cfg(test)]
+mod tests;

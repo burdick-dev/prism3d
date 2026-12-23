@@ -22,9 +22,10 @@ urlencoding = "2"
 uuid = "1"
 
 [dev-dependencies]
+prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
 tempfile = "3"
 test-support = { path = "../../crates/test-support" }
-tokio = { version = "1.54.1", features = ["fs", "macros", "net", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["fs", "macros", "net", "rt-multi-thread", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

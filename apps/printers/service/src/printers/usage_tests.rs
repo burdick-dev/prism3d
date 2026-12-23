@@ -382,3 +382,30 @@ async fn removed_machines_keep_readable_job_details_and_publish_unknown_end() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn an_initially_paused_job_and_its_resumed_state_are_resolved_from_saved_events() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let mut opening = status("PAUSE", -1, TAG_A);
+    planned(&mut opening, 40.0);
+    w.observe(&mut jobs, &opening, 100).await;
+    let job = only(&w.page(None).await).job_id;
+    let (grant, access) = prism3d_contracts::machines::materials_v1::bind_filament_materials();
+    let owner = crate::MaterialsPort::new(w.db.pool.clone(), access);
+    use prism3d_contracts::machines::materials_v1::MaterialsReader;
+    assert_eq!(
+        owner.job_summary(&grant, job).await.unwrap().unwrap().state,
+        JobState::Paused
+    );
+
+    sqlx::query("update job_events set occurred_at = to_timestamp(100) where job_id = $1 and kind = 'paused'")
+        .bind(Uuid::from(job)).execute(&w.db.pool).await.unwrap();
+    let mut restarted = Jobs::new(w.printer);
+    w.observe(&mut restarted, &status("RUNNING", -1, TAG_A), 110)
+        .await;
+    assert_eq!(
+        owner.job_summary(&grant, job).await.unwrap().unwrap().state,
+        JobState::Printing
+    );
+}

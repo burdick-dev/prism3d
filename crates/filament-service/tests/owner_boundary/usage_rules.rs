@@ -3,8 +3,8 @@
 use prism3d_contracts::{
     filament::{
         ledger_v1::{
-            CarryUsage, LedgerAction, LedgerCommand, LedgerError, LedgerReceipt, ReplaceSpool,
-            ResolveAttribution, UsageLedger,
+            CarryUsage, LedgerAction, LedgerCommand, LedgerError, LedgerReceipt, Mapping,
+            ReplaceSpool, ResolveAttribution, Unassigned, UsageLedger,
         },
         stock_v1::Mass,
     },
@@ -16,6 +16,58 @@ use prism3d_contracts::{
 use uuid::Uuid;
 
 use super::{Fixture, Subject, at, charge, known_tag, spool, weight};
+
+#[tokio::test]
+async fn an_unidentified_holder_cannot_assign_an_untagged_print() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let subject = Subject::new();
+    fixture.source.occupancy(OccupancyRevision {
+        state: Occupancy::Loaded { tag: None },
+        ..subject.occupied(at(2))
+    });
+    fixture.source.usage(UsageRevision {
+        tag: None,
+        ..subject.print(1, at(2), 78.0)
+    });
+    fixture.receiver().catch_up(pool).await.unwrap();
+    let owner = fixture.owner(None);
+    let attribution = owner
+        .attribution(&fixture.caller(), fixture.key(&subject))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attribution.mapping,
+        Mapping::Unassigned(Unassigned::MissingOccupancy)
+    );
+}
+
+#[tokio::test]
+async fn the_same_tag_reported_in_two_slots_cannot_assign_usage() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let subject = Subject::new();
+    let stock = spool(pool, 1000).await;
+    known_tag(pool, stock, at(1)).await;
+    let mut other = subject.occupied(at(2));
+    other.position.slot = 2.try_into().unwrap();
+    fixture.source.occupancy(subject.occupied(at(2)));
+    fixture.source.occupancy(other);
+    fixture.source.usage(subject.print(1, at(2), 78.0));
+    fixture.receiver().catch_up(pool).await.unwrap();
+    let attribution = fixture
+        .owner(None)
+        .attribution(&fixture.caller(), fixture.key(&subject))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attribution.mapping,
+        Mapping::Unassigned(Unassigned::AmbiguousOccupancy)
+    );
+    assert_eq!(weight(pool, stock).await, Some(1_000_000));
+}
 
 #[tokio::test]
 async fn occupancy_revisions_cannot_change_their_subject_or_advance_on_conflict() {

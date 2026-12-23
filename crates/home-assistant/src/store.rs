@@ -1,5 +1,8 @@
 //! One source per installation. Only manually configured hosts persist a token.
 
+#[cfg(test)]
+mod tests;
+
 use prism3d_contracts::host::source_bindings_v1::BindingPresence;
 use prism3d_home_assistant_protocol::client::{self, Connect, Error, Socket};
 use prism3d_identity::ingress::Ingress;
@@ -105,6 +108,7 @@ pub(super) async fn revision(db: impl sqlx::PgExecutor<'_>) -> Result<Option<Uui
         .await
 }
 
+#[derive(Debug)]
 pub(super) enum WriteError {
     ConnectionChanged,
     PowerBound,

@@ -2,6 +2,8 @@
 //! jobs decide what each poll means; this is how it is written and read back.
 
 mod summary;
+#[cfg(test)]
+mod tests;
 
 use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;

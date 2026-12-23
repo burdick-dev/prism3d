@@ -143,6 +143,33 @@ async fn deletion_preserves_stock_when_it_cannot_verify_latest_usage() {
 }
 
 #[tokio::test]
+async fn a_saved_placement_cannot_use_the_location_of_a_removed_printer() {
+    let service = service().await;
+    let printer = Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    let review = service.slot_review(printer, "ams:0", 1).await.unwrap();
+    let places = service.get("/api/filament/places").await;
+    let ams = &named(&places, "H2D A")["code"];
+    let spool = spool_at(&service, None).await;
+    sqlx::query("delete from printers where id = $1")
+        .bind(printer)
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    let (status, body) = service
+        .send_reviewed(
+            Method::PUT,
+            &format!("/api/filament/spools/{spool}/place"),
+            Some(json!({"place": ams, "position": 1, "expected": {"place": ams, "occupants": []}})),
+            Some(&review),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(body["code"], "stale_placement_review");
+    assert!(service.get(&format!("/api/filament/spools/{spool}")).await["place"].is_null());
+}
+
+#[tokio::test]
 async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it() {
     let service = service().await;
     let printer = Uuid::from_u128(7);

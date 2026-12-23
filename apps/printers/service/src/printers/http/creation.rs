@@ -1,6 +1,9 @@
 //! PrusaLink setup from a private printer needs stronger evidence than
 //! standalone setup. Both create the same ordinary workshop session.
 
+#[cfg(test)]
+mod tests;
+
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

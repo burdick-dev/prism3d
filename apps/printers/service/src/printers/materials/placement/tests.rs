@@ -385,3 +385,13 @@ async fn owner_outage_is_not_a_missing_machine_and_a_pending_writer_refuses_a_ho
         Err(PlacementError::Unavailable)
     ));
 }
+
+#[tokio::test]
+async fn an_out_of_range_slot_is_missing_not_a_wrapped_position_or_a_store_failure() {
+    let (_db, reader, grant, caller, mut target) = setup().await;
+    target.position.slot = NonZeroU32::MAX;
+    assert!(matches!(
+        reader.current_placement(&grant, &caller, &target).await,
+        Err(PlacementError::TargetMissing)
+    ));
+}

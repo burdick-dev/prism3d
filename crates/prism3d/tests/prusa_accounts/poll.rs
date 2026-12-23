@@ -181,7 +181,7 @@ async fn replicas(pool: &PgPool) -> (Workshop, Workshop) {
         },
     )
     .await;
-    let replica = common::serve_fake(prism3d::router(app.state.clone())).await;
+    let replica = common::serve_fake(app.router()).await;
     let workshop = |url: String| Workshop {
         url: format!("{url}{API}"),
         origin: app.state.public_url.clone(),

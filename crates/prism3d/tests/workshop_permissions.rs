@@ -252,7 +252,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;
     let fake = headers("prism3d_session=bad");
-    let guest = permissions::current(&app.state, &fake)
+    let guest = permissions::current(&app.host, &fake)
         .await
         .unwrap()
         .unwrap();
@@ -283,7 +283,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
         member,
         json!({"role":"member","profile":profile,"version":0,"printer_ids":null})
     );
-    let actor = permissions::current(&app.state, &headers(&grace))
+    let actor = permissions::current(&app.host, &headers(&grace))
         .await
         .unwrap()
         .unwrap();
@@ -308,7 +308,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
         printer,
         job: Job::Observed
     }));
-    let admin = permissions::current(&app.state, &headers(&ada))
+    let admin = permissions::current(&app.host, &headers(&ada))
         .await
         .unwrap()
         .unwrap();
@@ -329,20 +329,20 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
     let actor = headers(&ada);
     let printer = Uuid::new_v4();
     assert!(matches!(
-        permissions::change(&app.state, &headers(&grace), target, 0, Grant::Admin).await,
+        permissions::change(&app.host, &headers(&grace), target, 0, Grant::Admin).await,
         Err(Error::Denied)
     ));
     let grant = Grant::Member(Some(vec![printer]));
-    permissions::change(&app.state, &actor, target, 0, grant)
+    permissions::change(&app.host, &actor, target, 0, grant)
         .await
         .unwrap();
     preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
     assert!(matches!(
-        permissions::change(&app.state, &actor, target, 0, Grant::Admin).await,
+        permissions::change(&app.host, &actor, target, 0, Grant::Admin).await,
         Err(Error::Conflict)
     ));
     let fresh = login(&app, &mut key).await;
-    let access = permissions::current(&app.state, &headers(&fresh))
+    let access = permissions::current(&app.host, &headers(&fresh))
         .await
         .unwrap()
         .unwrap();
@@ -354,13 +354,13 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
         printer: Uuid::new_v4(),
         job: Job::Idle
     }));
-    permissions::change(&app.state, &actor, target, 1, Grant::Suspended)
+    permissions::change(&app.host, &actor, target, 1, Grant::Suspended)
         .await
         .unwrap();
     preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
     let mut suspended = Browser::new(&app);
     assert_eq!(suspended.sign_in(&mut key).await, StatusCode::FORBIDDEN);
-    permissions::change(&app.state, &actor, target, 2, Grant::Member(Some(vec![])))
+    permissions::change(&app.host, &actor, target, 2, Grant::Member(Some(vec![])))
         .await
         .unwrap();
     preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
@@ -384,17 +384,17 @@ async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
     );
     let first = headers(&ada);
     assert!(matches!(
-        permissions::change(&app.state, &first, a, 0, Grant::Suspended).await,
+        permissions::change(&app.host, &first, a, 0, Grant::Suspended).await,
         Err(Error::LastAdmin)
     ));
-    permissions::change(&app.state, &first, b, 0, Grant::Admin)
+    permissions::change(&app.host, &first, b, 0, Grant::Admin)
         .await
         .unwrap();
     let grace = login(&app, &mut key).await;
     let second = headers(&grace);
     let (one, two) = tokio::join!(
-        permissions::change(&app.state, &first, a, 0, Grant::Member(None)),
-        permissions::change(&app.state, &second, b, 1, Grant::Member(None))
+        permissions::change(&app.host, &first, a, 0, Grant::Member(None)),
+        permissions::change(&app.host, &second, b, 1, Grant::Member(None))
     );
     assert!(matches!(
         (one, two),
@@ -410,7 +410,7 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
     let (_, mut key, profile) = grace_joins(&app, &ada).await;
     let target = profile.parse().unwrap();
     let actor = headers(&ada);
-    permissions::change(&app.state, &actor, target, 0, Grant::Admin)
+    permissions::change(&app.host, &actor, target, 0, Grant::Admin)
         .await
         .unwrap();
     let grace = login(&app, &mut key).await;
@@ -430,7 +430,7 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
         .post("/login/passkey/add/options", &json!({"code":code["code"]}))
         .await;
 
-    permissions::change(&app.state, &actor, target, 1, Grant::Member(None))
+    permissions::change(&app.host, &actor, target, 1, Grant::Member(None))
         .await
         .unwrap();
     let registration = json!({"credential":joining.create(&join_options)});

@@ -6,14 +6,8 @@ use sqlx::migrate::MigrateError;
 /// starts it again.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    #[error("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")]
-    SessionKey,
-    /// What is wrong with the providers file, as sign-in says it.
-    #[error("{0}")]
-    Providers(String),
-    /// What is wrong with the settings key or with replacing it, as its reader says it.
-    #[error("{0}")]
-    SettingsKey(String),
+    #[error(transparent)]
+    Host(#[from] prism3d_host::StartupError),
     #[error("database connection failed: {0}")]
     Database(#[source] sqlx::Error),
     #[error("database migration failed: {0}")]

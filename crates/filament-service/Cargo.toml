@@ -18,8 +18,8 @@ rust_decimal = { version = "1.43.0", features = ["serde-float"] }
 filament = { path = "../filament" }
 futures-util = "0.3"
 getrandom = "0.4"
-prism3d-ai = { path = "../ai" }
-prism3d-home-assistant = { path = "../home-assistant" }
+prism3d-contracts = { path = "../contracts" }
+prism3d-host = { path = "../../host/service" }
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 serde = { version = "1", features = ["derive"] }
@@ -36,6 +36,8 @@ url = "2"
 urlencoding = "2"
 
 [dev-dependencies]
+prism3d-ai = { path = "../ai" }
+prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }
 jsonschema = { version = "0.66.1", default-features = false }
 resvg = { version = "0.50", default-features = false }

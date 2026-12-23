@@ -170,7 +170,7 @@ async fn a_missing_camera_is_reported_and_never_makes_an_empty_movie() {
     until(&db, "jobs where ended_at is not null").await;
     let task = tokio::spawn(prism3d::run_timelapses(
         db.pool.clone(),
-        app.state.sessions.clone(),
+        app.state.printer.sessions().clone(),
     ));
     until(
         &db,
@@ -247,7 +247,7 @@ async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
     .unwrap();
     let task = tokio::spawn(prism3d::run_timelapses(
         db.pool.clone(),
-        app.state.sessions.clone(),
+        app.state.printer.sessions().clone(),
     ));
     until(
         &db,
@@ -304,7 +304,7 @@ async fn background_worker_renders_the_saved_frames_and_preserves_the_original_o
     // Start after the last poll, as on a server restart.
     let task = tokio::spawn(prism3d::run_timelapses(
         db.pool.clone(),
-        app.state.sessions.clone(),
+        app.state.printer.sessions().clone(),
     ));
     until(&db, "timelapses where state='ready'").await;
     let (clip, bytes): (Uuid, Vec<u8>) = sqlx::query_as("select id,video from timelapses")
@@ -395,7 +395,7 @@ async fn a_review_binds_only_the_selected_file_and_never_follows_a_replaced_prin
     );
     let task = tokio::spawn(prism3d::run_timelapses(
         db.pool.clone(),
-        app.state.sessions.clone(),
+        app.state.printer.sessions().clone(),
     ));
     until(
         &db,

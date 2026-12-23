@@ -20,7 +20,11 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let w = Workshop::new().await;
+        Self::with_options(common::Options::default()).await
+    }
+
+    async fn with_options(options: common::Options) -> Self {
+        let w = Workshop::with_options(options).await;
         let (printer, device) = u1::machine(&w).await;
         let projects = Projects::new().await;
         let mut plate = projects.upload_bytes(w.owner, printer, u1::GCODE).await;

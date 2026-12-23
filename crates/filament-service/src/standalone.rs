@@ -1,9 +1,6 @@
-//! In the bundle Caddy asks Prism3D for an admission decision. Here the same
-//! sign-in host runs inside Filament. Select the gate when mounting each route
+//! In the bundle Caddy asks Prism3D for an admission decision. The standalone
+//! release mounts the common Host locally. Select the gate with each route
 //! group, never from a client-supplied URL prefix or a query parameter.
-
-use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
@@ -11,65 +8,22 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
-use prism3d_ai::SettingsKey;
+use prism3d_host::{
+    HomeAssistantMonitor, LocalConfig, prepare_local, settings_routes, sign_in_routes,
+};
 use prism3d_identity::ForwardedIdentity;
-use prism3d_identity::cookie::{SessionKey, decode_key, open_session};
+use prism3d_identity::cookie::open_session;
 use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
 use prism3d_identity::sign_in::{self, Target};
-use prism3d_identity::{Host, Provider, Secrets, bootstrap, read_providers_file};
+use prism3d_identity::{Host, Product, bootstrap};
 use sqlx::PgPool;
 
 use crate::start_error::unread;
 use crate::{AppState, Mode, Settings, StartError};
 
-/// Local credentials never enter the bundled service or its inventory state.
-pub struct LocalConfig {
-    pub session_key: SessionKey,
-    pub providers: Vec<Provider>,
-    pub settings_key: Option<SettingsKey>,
-    pub replace_settings_key: bool,
-}
-
-pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalConfig, StartError> {
-    let key = lookup("PRISM3D_SESSION_KEY")
-        .as_deref()
-        .and_then(decode_key)
-        .ok_or(StartError::SessionKey)?;
-    let providers = read_providers_file(
-        lookup("PRISM3D_PROVIDERS_FILE").as_deref(),
-        &Secrets {
-            env: &lookup,
-            ..Secrets::deployment()
-        },
-    )
-    .map_err(StartError::Providers)?;
-    let (settings_key, replace_settings_key) =
-        settings_key(lookup).map_err(StartError::SettingsKey)?;
-    Ok(LocalConfig {
-        session_key: key,
-        providers,
-        settings_key,
-        replace_settings_key,
-    })
-}
-
-pub fn settings_key(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<(Option<SettingsKey>, bool), String> {
-    let settings_key = SettingsKey::configured(
-        lookup("PRISM3D_SETTINGS_KEY_FILE").ok_or(std::env::VarError::NotPresent),
-    )?;
-    let replace_settings_key = lookup("PRISM3D_SETTINGS_KEY_REPLACE").as_deref() == Some("true");
-    if replace_settings_key && settings_key.is_none() {
-        return Err("PRISM3D_SETTINGS_KEY_REPLACE requires PRISM3D_SETTINGS_KEY_FILE".into());
-    }
-    Ok((settings_key, replace_settings_key))
-}
-
 pub struct LocalHost {
     identity: Host,
-    settings_key: Option<Arc<SettingsKey>>,
-    home_assistant: prism3d_home_assistant::HomeAssistantMonitor,
+    settings: Router,
 }
 
 pub async fn host(
@@ -78,36 +32,29 @@ pub async fn host(
     config: LocalConfig,
 ) -> Result<LocalHost, StartError> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
-    let settings_key =
-        prism3d_ai::key_check::checked(&pool, config.settings_key, config.replace_settings_key)
-            .await
-            .map_err(|error| format!("settings key check failed: {error}"))?;
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|error| format!("http client failed: {error}"))?;
-    if let Some(code) = sign_in::prepare(&pool, &config.providers)
-        .await
-        .map_err(|error| format!("sign-in startup failed: {error}"))?
-    {
+    let host = prepare_local(
+        config,
+        pool.clone(),
+        Product::Filament,
+        settings.public_url.clone(),
+        web_index,
+    )
+    .await?;
+    if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
-    let home_assistant = prism3d_home_assistant::HomeAssistantMonitor::start(&pool)
+    let home_assistant = HomeAssistantMonitor::start(&pool)
         .await
         .map_err(unread("Cannot load Home Assistant settings"))?;
-    let identity = Host {
-        product: prism3d_identity::Product::Filament,
-        pool,
-        session_key: Arc::new(config.session_key),
-        public_url: settings.public_url.clone(),
-        providers: Arc::new(config.providers),
-        http,
-        web_index,
-    };
-    Ok(LocalHost {
-        identity,
-        settings_key: settings_key.map(Arc::new),
+    let settings = settings_routes(
+        &host.identity,
+        host.settings_key,
+        Default::default(),
         home_assistant,
+    );
+    Ok(LocalHost {
+        identity: host.identity,
+        settings,
     })
 }
 
@@ -119,15 +66,7 @@ pub fn routes(
     state: AppState,
 ) -> Router<AppState> {
     let host = local.identity;
-    let sensors = prism3d_home_assistant::manual_routes(host.clone(), local.home_assistant);
-    // AI authenticates a profile itself, even in open mode. Mount outside the
-    // inventory gate, which removes cookies and may admit a read-only Guest.
-    let ai = prism3d_ai::routes(
-        host.clone(),
-        local.settings_key,
-        prism3d_ai::Reach::default(),
-    );
-    let pages = crate::web::standalone(&host, state);
+    let pages = crate::web::standalone(host.web_index.clone(), state);
     let gate = |target| middleware::from_fn_with_state((host.clone(), target), authenticate);
     private
         .route_layer(gate(Target::Inventory))
@@ -135,9 +74,10 @@ pub fn routes(
         .merge(public.route_layer(middleware::from_fn_with_state(host.clone(), public_api)))
         .merge(pages.route_layer(middleware::from_fn_with_state(host.clone(), page)))
         .route("/", get(|| async { Redirect::to("/filament") }))
-        .merge(ai.with_state(()))
-        .merge(sensors.with_state(()))
-        .merge(sign_in::routes(host).with_state(()))
+        // Host settings authenticate even in open mode. The inventory gate
+        // would strip the cookie or admit a read-only Guest.
+        .merge(local.settings.with_state(()))
+        .merge(sign_in_routes(host).with_state(()))
 }
 
 async fn authenticate(

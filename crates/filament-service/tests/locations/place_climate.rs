@@ -110,6 +110,42 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
 }
 
 #[tokio::test]
+async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_current_source() {
+    let (service, member) = support::local::with_member().await;
+    let shelf = place(&service, "shelf").await;
+    set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+    let mut sensor = device();
+    sensor["source"] = json!(LOCAL_SOURCE);
+    let (status, saved) = put(&service, &shelf, sensor).await;
+    assert_eq!(status, 200);
+
+    // Postgres views still address the same table after a rename. This breaks
+    // the Host's lookup without breaking the old compatibility view.
+    sqlx::query("alter table home_assistant_connection rename to offline_source")
+        .execute(&service.pool)
+        .await
+        .expect("make Host lookup unavailable");
+    let client = member.client(0);
+    let read = || client.get(service.url(CLIMATE)).send();
+    let response = read().await.expect("request a member's bindings");
+    assert_eq!(response.status(), 503);
+    let response: Value = response.json().await.expect("source error");
+    assert_eq!(response["code"], "home_assistant_source_unavailable");
+
+    // Admins can still see bindings in order to unlink them during an outage.
+    assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
+
+    sqlx::query("alter table offline_source rename to home_assistant_connection")
+        .execute(&service.pool)
+        .await
+        .expect("restore the Host lookup");
+    let response = read().await.expect("request after recovery");
+    assert_eq!(response.status(), 200);
+    let current: Value = response.json().await.expect("recovered bindings");
+    assert_eq!(current["bindings"][0]["revision"], saved["revision"]);
+}
+
+#[tokio::test]
 async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Result<()> {
     for method in [Method::PUT, Method::DELETE] {
         let service = support::standalone().await;

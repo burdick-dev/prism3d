@@ -7,13 +7,13 @@ pub mod bootstrap;
 pub mod cookie;
 pub mod cookie_headers;
 pub mod device_codes;
-pub mod error;
 pub mod ingress;
 mod pages;
 pub mod profiles;
 pub mod sign_in;
 
 pub use app::{AppState as Host, Product};
+pub use prism3d_http as error;
 pub use sign_in::{Provider, Secrets, public_origin, read_providers, read_providers_file};
 
 use http::{HeaderMap, HeaderValue};

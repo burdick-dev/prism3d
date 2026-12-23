@@ -46,7 +46,7 @@ async fn list(
     headers: HeaderMap,
     Query(page): Query<Page>,
 ) -> ApiResult<Json<Vec<Entry>>> {
-    let mut tx = permissions::begin(&state, &headers, Action::ViewProduction).await?;
+    let mut tx = begin_view(&state, &headers).await?;
     let entries = sqlx::query_as(
         "select r.position,r.submission_id,r.id,r.plate_number,r.priority,r.assigned_printer,
                 p.id is null as access_hold, r.copies as requested,
@@ -76,4 +76,32 @@ async fn list(
     .await
     .map_err(internal("read production queue"))?;
     Ok(Json(entries))
+}
+
+async fn begin_view(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<sqlx::PgTransaction<'static>> {
+    let caller =
+        state
+            .identity
+            .legacy_session(headers)
+            .await
+            .ok_or(crate::error::ApiError::Status(
+                axum::http::StatusCode::UNAUTHORIZED,
+            ))?;
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(internal("check permissions"))?;
+    if !permissions::hold(&mut tx, &caller, Action::ViewProduction)
+        .await
+        .map_err(internal("hold permission"))?
+    {
+        return Err(crate::error::ApiError::Status(
+            axum::http::StatusCode::FORBIDDEN,
+        ));
+    }
+    Ok(tx)
 }

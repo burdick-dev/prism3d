@@ -11,21 +11,13 @@ use sqlx::{PgPool, PgTransaction, types::Json};
 use uuid::Uuid;
 
 use super::{Action, AppState, AuthenticatedSession, Error, begin, jobs};
-use crate::printers;
+use crate::printers::{self, Sessions, transfer as port, u1};
 
-pub(super) const MAX_GCODE: usize = 64 * 1024 * 1024;
-
-/// Evidence about bytes only. Neither result is a dispatch authorization.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Staged {
-    Uploaded,
-    /// A previously verified transfer still matches. No new upload was sent.
-    Present,
-}
+use self::port::{MAX_GCODE, Staged};
 
 #[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "production_transfer_receipt", rename_all = "snake_case")]
-pub(crate) enum Receipt {
+enum Receipt {
     Verified,
     UnexpectedPrint,
 }
@@ -54,12 +46,12 @@ struct Reservation {
     bed_revision: Uuid,
 }
 
-pub(crate) struct Transfer {
+pub(super) struct Transfer {
     selection: Selection,
     #[cfg(unix)]
     review: Option<bed::Verification>,
-    pub bytes: Bytes,
-    pub checksum: String,
+    bytes: Bytes,
+    checksum: String,
 }
 
 pub(super) struct Selection {
@@ -85,7 +77,7 @@ pub async fn stage_gcode(
         .await?
         .transfer(bytes)
         .await?
-        .send(state)
+        .send(state.printer.sessions(), &state.pool)
         .await
 }
 
@@ -219,44 +211,89 @@ impl Reservation {
 }
 
 impl Transfer {
-    pub(super) async fn send(self, state: &AppState) -> Result<Staged, Error> {
-        state
-            .sessions
-            .stage(self.selection.input.printer_id, self)
-            .await
+    pub(super) async fn send(self, sessions: &Sessions, pool: &PgPool) -> Result<Staged, Error> {
+        let input = &self.selection.input;
+        let printer = input.printer_id;
+        let reviewed = self.selection.reviewed_slice();
+        let workflow = Workflow {
+            pool: pool.clone(),
+            selection: self.selection,
+            #[cfg(unix)]
+            review: self.review,
+            #[cfg(unix)]
+            original_size: self.bytes.len(),
+        };
+        let request = port::Request {
+            bytes: self.bytes,
+            checksum: self.checksum,
+            revision: workflow.selection.input.printer_revision,
+            model: workflow.selection.input.printer_model.clone(),
+            reviewed,
+        };
+        sessions.stage(printer, request, workflow).await
     }
 
-    pub(crate) async fn inspect_u1(&self) -> Result<super::u1::Slice, Error> {
-        let bytes = self.bytes.clone();
-        let slice = tokio::task::spawn_blocking(move || super::u1::Slice::inspect(&bytes))
-            .await
-            .or(Err(Error::Unavailable))??;
-        slice.compare(&self.selection.input.requirements)?;
-        Ok(slice)
+    #[cfg(unix)]
+    async fn inspect_u1(&self) -> Result<u1::Slice, Error> {
+        Ok(self
+            .selection
+            .reviewed_slice()
+            .inspect(self.bytes.clone())
+            .await?)
     }
+}
 
-    pub(crate) fn matches(&self, revision: Uuid, model: &str) -> bool {
-        self.selection.input.printer_revision == Some(revision)
-            && self.selection.input.printer_model.as_deref() == Some(model)
+impl Selection {
+    fn reviewed_slice(&self) -> u1::Reviewed {
+        let reviewed = &self.input.requirements;
+        u1::Reviewed {
+            nozzle_microns: reviewed.nozzle_microns,
+            materials: reviewed.materials.clone(),
+        }
     }
 
     /// Serialize with revocation, reconfiguration and outcome reporting.
     /// A command waiting in the session inbox holds no connection or grant.
     async fn lock(&self, pool: &PgPool) -> Result<(PgTransaction<'static>, Reservation), Error> {
         let mut tx = pool.begin().await?;
-        let row = Reservation::lock(&mut tx, self.selection.job, &self.selection.caller).await?;
-        if row.input != self.selection.input {
+        let row = Reservation::lock(&mut tx, self.job, &self.caller).await?;
+        if row.input != self.input {
             return Err(Error::Conflict);
         }
         Ok((tx, row))
     }
+}
+
+struct Workflow {
+    pool: PgPool,
+    selection: Selection,
+    #[cfg(unix)]
+    review: Option<bed::Verification>,
+    #[cfg(unix)]
+    original_size: usize,
+}
+
+impl port::Continuation for Workflow {
+    type Error = Error;
+    type Guard = PgTransaction<'static>;
+    #[cfg(unix)]
+    type Attempt<'a> = bed::start::Dispatch<'a>;
+
+    #[cfg(unix)]
+    async fn verified_destination(&self) -> Result<Option<port::Verification>, Error> {
+        let Some(review) = &self.review else {
+            return Ok(None);
+        };
+        // The queued request does not carry the authority to do a readback.
+        // Recheck the reservation and review after waiting in the inbox.
+        let (_guard, row) = self.selection.lock(&self.pool).await?;
+        review.bed.check(&row)?;
+        Ok(Some(review.probe()))
+    }
 
     /// Commit before writing to the device. Even a crash after the first
     /// byte must leave subsequent callers on the read-only path.
-    pub(crate) async fn reserve(
-        &self,
-        pool: &PgPool,
-    ) -> Result<(PgTransaction<'static>, Uuid, bool), Error> {
+    async fn reserve(&self) -> Result<port::Reservation<Self::Guard>, Error> {
         // Storage reads and the live probe can both be slow. Recheck the
         // existing holds without acquiring new ones or holding workshop locks.
         #[cfg(unix)]
@@ -266,7 +303,7 @@ impl Transfer {
                 return Err(Error::Conflict);
             }
         }
-        let (mut tx, existing) = self.lock(pool).await?;
+        let (mut tx, existing) = self.selection.lock(&self.pool).await?;
         // Clearance and start checks are strictly read-only at the device.
         // Losing a receipt can never turn either into a new upload.
         #[cfg(unix)]
@@ -277,7 +314,11 @@ impl Transfer {
             if existing.transfer_receipt != Some(Receipt::Verified) {
                 return Err(Error::ReconciliationRequired);
             }
-            return Ok((tx, id, false));
+            return Ok(port::Reservation {
+                destination: id,
+                guard: tx,
+                fresh: false,
+            });
         }
         let id = sqlx::query_scalar(
             "update production_jobs set transfer_id=gen_random_uuid() where id=$1 returning transfer_id",
@@ -286,20 +327,28 @@ impl Transfer {
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
-        let (guard, current) = self.lock(pool).await?;
+        let (guard, current) = self.selection.lock(&self.pool).await?;
         if current.transfer_id != Some(id) {
             return Err(Error::Conflict);
         }
-        Ok((guard, id, true))
+        Ok(port::Reservation {
+            destination: id,
+            guard,
+            fresh: true,
+        })
     }
 
     /// No network deadline covers this transaction. Until it commits, even
     /// an exact readback is insufficient to classify the upload as safe.
-    pub(crate) async fn record_receipt(
+    async fn record_receipt(
         &self,
-        mut guard: PgTransaction<'_>,
-        receipt: Receipt,
+        mut guard: Self::Guard,
+        receipt: port::Receipt,
     ) -> Result<(), Error> {
+        let receipt = match receipt {
+            port::Receipt::Verified => Receipt::Verified,
+            port::Receipt::UnexpectedPrint => Receipt::UnexpectedPrint,
+        };
         sqlx::query("update production_jobs set transfer_receipt=$2 where id=$1")
             .bind(self.selection.job)
             .bind(receipt)
@@ -307,5 +356,29 @@ impl Transfer {
             .await?;
         guard.commit().await?;
         Ok(())
+    }
+
+    #[cfg(unix)]
+    async fn record_verification(
+        &self,
+        guard: Self::Guard,
+    ) -> Result<Option<Self::Attempt<'_>>, Error> {
+        let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
+        review.record(self, guard).await
+    }
+}
+
+impl From<port::Error> for Error {
+    fn from(error: port::Error) -> Self {
+        match error {
+            port::Error::Invalid => Self::Invalid,
+            port::Error::Preflight(blocker) => Self::Preflight(blocker),
+            port::Error::Conflict => Self::Conflict,
+            port::Error::StartUncertain => Self::StartUncertain,
+            port::Error::Unsupported => Self::Unsupported,
+            port::Error::Unavailable => Self::Unavailable,
+            port::Error::Unverified => Self::Unverified,
+            port::Error::UnexpectedPrint => Self::UnexpectedPrint,
+        }
     }
 }

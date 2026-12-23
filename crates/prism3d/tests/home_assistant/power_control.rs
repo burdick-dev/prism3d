@@ -425,10 +425,7 @@ async fn start_printing_moonraker(workshop: &PowerWorkshop) -> PausableReply {
         .execute(&workshop.db.pool)
         .await
         .unwrap();
-    let app = &workshop.app.state;
-    prism3d::resume(&app.pool, &app.http, &app.sessions)
-        .await
-        .unwrap();
+    workshop.app.state.printer.resume().await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         let url = format!("{}/api/printers", workshop.app.url);
         loop {

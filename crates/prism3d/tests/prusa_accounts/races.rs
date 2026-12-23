@@ -23,21 +23,19 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
     )
     .await;
     let restart = |has_settings_key: bool| {
-        let mut state = app.state.clone();
+        let mut app = app.clone();
         let prusa = prusa.clone();
-        state.prusa = prism3d::prusa::Connector::loopback(addr, certificate.clone());
+        app.state.prusa = prism3d::prusa::Connector::loopback(addr, certificate.clone());
         if !has_settings_key {
-            state.settings_key = None;
+            app.state.settings_key = None;
         }
         async move {
-            let origin = state.public_url.clone();
-            let pool = state.pool.clone();
-            let server = common::serve_fake(prism3d::router(state)).await;
+            let server = common::serve_fake(app.router()).await;
             Workshop {
                 url: format!("http://{server}{}", super::API),
-                origin,
+                origin: app.state.public_url,
                 provider: id,
-                pool,
+                pool: app.state.pool,
                 cookies: Default::default(),
                 prusa,
             }

@@ -8,11 +8,11 @@ use axum::response::IntoResponse;
 use uuid::Uuid;
 
 use super::fleet::Target;
-use super::{AppState, Profile, accounts, current_profile, provider_error};
+use super::{AppState, Profile, accounts, provider_error};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::Failure;
 use crate::prusa::store::{self, Accounts, Check, PhotoTarget, STALE};
-use crate::sign_in::permissions;
+use printer_service::permissions::Action as Permission;
 
 pub(super) async fn get(
     State(state): State<AppState>,
@@ -43,14 +43,16 @@ pub(super) async fn get(
     };
     let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);
     let mut tx = account.checked(&saved, check, tokens, outcome).await?;
-    let authorized = permissions::recheck(
-        &state,
-        &headers,
-        &mut tx,
-        permissions::Action::Personal(profile),
-    )
-    .await
-    .map_err(internal("recheck Prusa photo viewer"))?;
+    let authorized = state
+        .recheck(
+            &headers,
+            &mut tx,
+            Permission::Personal {
+                owner: profile.into(),
+            },
+        )
+        .await
+        .map_err(internal("recheck Prusa photo viewer"))?;
     let current = account.photo_target(&mut *tx, action, target.id).await;
     // Release the lease and preserve any token change even when the
     // session or the selected binding disappeared during provider I/O.
@@ -87,7 +89,7 @@ async fn active(
         .photo_target(account.pool, target.action(), target.id)
         .await
         .or(Err(Failure::Unavailable))?;
-    if current != *binding || current_profile(state, headers).await != Some(account.profile) {
+    if current != *binding || state.current_profile(headers).await != Some(account.profile) {
         return Err(Failure::Unavailable);
     }
     Ok(())

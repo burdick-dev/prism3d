@@ -1,20 +1,35 @@
+use prism3d_contracts::host::configuration_v1::SourceId;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::Binding;
 use crate::{Failure, Mode};
 
-pub(super) async fn list(pool: &PgPool, admin: bool) -> Result<Vec<Binding>, sqlx::Error> {
+pub(super) enum Visibility {
+    All,
+    Current(SourceId),
+}
+
+pub(super) async fn list(
+    pool: &PgPool,
+    visibility: Visibility,
+) -> Result<Vec<Binding>, sqlx::Error> {
     // Only admins need to see dormant bindings so they can unlink them.
+    let (all, source) = match visibility {
+        Visibility::All => (true, None),
+        Visibility::Current(source) => (false, Some(Uuid::from(source))),
+    };
     sqlx::query_as(
         "select b.place_id, p.code as place, b.revision, b.device_id, b.device_name, b.source, \
          b.source_id, b.humidity, b.temperature, b.power, b.energy \
          from place_climate_bindings b join places p on p.id = b.place_id \
-         where $1 or exists (select from home_assistant_source s \
-                             where s.url = b.source and s.source_id = b.source_id) \
+         where $1 or (b.source_id = $2 \
+                      and exists (select from home_assistant_source s \
+                                  where s.url = b.source and s.source_id = b.source_id)) \
          order by p.code, b.device_id",
     )
-    .bind(admin)
+    .bind(all)
+    .bind(source)
     .fetch_all(pool)
     .await
 }
@@ -35,7 +50,8 @@ async fn check_assignment(
     let kind = kind.ok_or_else(crate::places::no_place)?;
     device.entities.validate_place(mode, &kind)?;
 
-    // Lock the published connection row through the commit so a switch cannot overtake this save.
+    // This compatibility path retains the exact address check and a same-
+    // transaction row lock so a source switch cannot overtake the binding.
     let source: Option<(String, Uuid)> =
         sqlx::query_as("select url, source_id from home_assistant_source for share")
             .fetch_optional(&mut *change)

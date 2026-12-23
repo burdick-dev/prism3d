@@ -1,7 +1,9 @@
 //! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
+mod source;
 mod store;
 
+use axum::Extension;
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
@@ -21,7 +23,9 @@ use crate::Failure;
 use crate::Mode;
 use crate::access::Admin;
 
-pub fn routes() -> Router<AppState> {
+pub(crate) use source::Sources;
+
+pub fn routes(sources: Sources) -> Router<AppState> {
     Router::new()
         .route("/api/filament/place-climate", get(list))
         .route(
@@ -30,6 +34,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(remove)
                 .layer(axum::middleware::from_fn(crate::access::administration)),
         )
+        .layer(Extension(sources))
 }
 
 #[derive(Serialize)]
@@ -75,10 +80,19 @@ struct Entities {
 
 async fn list(
     State(state): State<AppState>,
+    Extension(sources): Extension<Sources>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Bindings>, Failure> {
     let admin = crate::access::admin(&headers);
-    let mut bindings = store::list(&state.pool, admin).await?;
+    let visibility = if admin {
+        store::Visibility::All
+    } else {
+        let Some(source) = sources.current().await? else {
+            return Ok(Json(Bindings { bindings: vec![] }));
+        };
+        store::Visibility::Current(source)
+    };
+    let mut bindings = store::list(&state.pool, visibility).await?;
     if !admin {
         for binding in &mut bindings {
             // Readers correlate readings by source generation, not the

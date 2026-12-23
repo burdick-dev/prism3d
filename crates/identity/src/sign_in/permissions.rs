@@ -186,10 +186,18 @@ async fn preview(
 /// A signed-out visitor is a guest only in an open workshop.
 pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Access>, sqlx::Error> {
     let Some(session) = session::checked_session(state, headers).await? else {
-        return Ok((!policy::required(&state.pool).await?).then_some(Access::Guest));
+        return guest_access(state).await;
     };
     let mut db = state.pool.acquire().await?;
     access(&mut db, session.profile_id, session.version).await
+}
+
+/// Read whether the installation admits an anonymous Guest.
+///
+/// # Errors
+/// Returns the database error if the sign-in policy cannot be read.
+pub async fn guest_access(state: &AppState) -> Result<Option<Access>, sqlx::Error> {
+    Ok((!policy::required(&state.pool).await?).then_some(Access::Guest))
 }
 
 /// Equipment probes and configuration locks can outlast the Admin's grant.

@@ -6,17 +6,17 @@ mod projects;
 mod queue;
 mod submit;
 mod transfer;
-pub mod u1;
 
 use axum::http::HeaderMap;
 use sqlx::PgTransaction;
 
 use crate::app::AppState;
 use crate::permissions::{self, Action};
-use crate::sign_in::{AuthenticatedSession, current_session};
+use crate::sign_in::AuthenticatedSession;
 
 #[cfg(unix)]
 pub use crate::printers::PlateAdvisory;
+pub use crate::printers::{transfer::Staged, u1};
 pub use jobs::{Claim, Outcome, claim, decide};
 #[cfg(unix)]
 pub use projects::{ArtifactStaging, DesktopPlate};
@@ -27,8 +27,7 @@ pub use transfer::bed::start::StartAuthorization;
 #[cfg(unix)]
 pub use transfer::bed::{BedCheck, BedReview};
 pub use transfer::recovery::{StartResult, StartState, reconcile_start, start_state};
-pub(crate) use transfer::{Receipt, Transfer};
-pub use transfer::{Staged, stage_gcode};
+pub use transfer::stage_gcode;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -75,7 +74,9 @@ async fn begin(
     headers: &HeaderMap,
     action: Action,
 ) -> Result<(PgTransaction<'static>, AuthenticatedSession), Error> {
-    let caller = current_session(state, headers)
+    let caller = state
+        .identity
+        .legacy_session(headers)
         .await
         .ok_or(Error::Unauthorized)?;
     let mut tx = state

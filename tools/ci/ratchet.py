@@ -49,7 +49,7 @@ CLIPPY_RULES = frozenset(
 WEB_ROOTS = ("web/src", "apps/*/web", "host/web", "shared/web")
 WEB_LIMITS = ((".ts", 250), (".tsx", 250), (".css", 300))
 WEB_LINE_LIMITS = tuple((f"{root}/*{extension}", lines) for root in WEB_ROOTS for extension, lines in WEB_LIMITS)
-RUST_ROOTS = ("crates/*", "host/service", "storage/service", "apps/*/service")
+RUST_ROOTS = ("crates/*", "host/service", "storage/service", "apps/*/service", "shared/*")
 LINE_LIMITS = (
     *((f"{root}/src/*.rs", 400) for root in RUST_ROOTS),
     *WEB_LINE_LIMITS,

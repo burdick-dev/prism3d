@@ -20,7 +20,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use http::{buddy_camera, routes};
+pub(crate) use http::routes;
 pub use registration::Connector;
 pub(crate) use store::approve_key_change;
 

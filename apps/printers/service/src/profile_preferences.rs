@@ -6,12 +6,13 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
-use prism3d_identity::Host;
-use prism3d_identity::error::{ApiError, ApiResult};
-use prism3d_identity::sign_in::current_profile;
+use prism3d_contracts::host::identity_v1::{Admission, AdmissionTarget};
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
+
+use crate::app::AppState;
+use crate::error::{ApiError, ApiResult};
 
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 
@@ -25,14 +26,25 @@ pub(super) struct ScopedPreference<T> {
 /// Check the session before a handler runs, including before reading a PUT's body.
 pub(super) struct SignedInProfile(pub(super) Uuid);
 
-impl FromRequestParts<Host> for SignedInProfile {
+impl FromRequestParts<AppState> for SignedInProfile {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &Host) -> ApiResult<Self> {
-        current_profile(state, &parts.headers)
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        let (caller, _) = state
+            .identity
+            .session(&parts.headers)
             .await
-            .map(Self)
-            .ok_or(UNAUTHORIZED)
+            .ok()
+            .flatten()
+            .ok_or(UNAUTHORIZED)?;
+        match state
+            .identity
+            .admit(&caller, AdmissionTarget::Profile)
+            .await
+        {
+            Ok(Admission::Profile(profile)) => Ok(Self(profile.into())),
+            _ => Err(UNAUTHORIZED),
+        }
     }
 }
 

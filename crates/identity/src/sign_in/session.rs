@@ -121,11 +121,23 @@ pub async fn authorize(
     headers: &HeaderMap,
     target: Target,
 ) -> Result<ForwardedIdentity, StatusCode> {
+    admit_access(state, target, permissions::current(state, headers)).await
+}
+
+/// Apply the existing admission rules to an access decision read by the Host.
+///
+/// # Errors
+/// Returns the admission refusal or 500 if policy or access could not be read.
+pub async fn admit_access(
+    state: &AppState,
+    target: Target,
+    access: impl Future<Output = Result<Option<permissions::Access>, sqlx::Error>>,
+) -> Result<ForwardedIdentity, StatusCode> {
     use permissions::Access;
     if matches!(target, Target::Clients) && !sign_in_required(state).await? {
         return Err(StatusCode::FORBIDDEN);
     }
-    let access = permissions::current(state, headers)
+    let access = access
         .await
         .map_err(unread("reading the caller's permissions"))?
         .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -176,9 +188,12 @@ pub async fn current_session(state: &AppState, headers: &HeaderMap) -> Option<Se
     checked_session(state, headers).await.ok().flatten()
 }
 
-/// A missing or revoked credential is signed out. A storage failure must
-/// never be mistaken for a Guest admission on an open installation.
-pub(super) async fn checked_session(
+/// Verify the exact sign-in credential and grant version behind the session.
+/// A missing or revoked credential is signed out.
+///
+/// # Errors
+/// Returns a storage failure rather than treating it as a missing session.
+pub async fn checked_session(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<Session>, sqlx::Error> {

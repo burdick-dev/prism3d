@@ -11,7 +11,7 @@ async fn preparing(scene: usize) -> (common::Database, App, Printer, Arc<Camera>
     let (db, old, id) = start_saved(&broker(&printer), None).await.unwrap();
     let id = Uuid::parse_str(&id).unwrap();
     listed_when(&old, |p| p["job_state"] == "standby").await;
-    old.state.sessions.stop(id);
+    old.state.printer.sessions().stop(id);
     let (camera, cameras, url) = Camera::serve().await;
     Camera::configure(&db.pool, id, &url).await;
     camera.scene.store(scene, Ordering::SeqCst);
@@ -32,9 +32,7 @@ async fn preparing(scene: usize) -> (common::Database, App, Printer, Arc<Camera>
             ("subtask_id", json!("first")),
         ])
         .await;
-    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions)
-        .await
-        .unwrap();
+    app.state.printer.resume().await.unwrap();
     (db, app, printer, camera, id)
 }
 
@@ -91,10 +89,8 @@ async fn an_observed_preparation_issues_one_advisory_without_controlling_the_pri
     assert_eq!(settings["pre_print_enabled"], true);
     assert_eq!(camera.count.load(Ordering::SeqCst), 1);
     assert!(printer.sent().await.is_empty());
-    app.state.sessions.stop(id);
-    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions)
-        .await
-        .unwrap();
+    app.state.printer.sessions().stop(id);
+    app.state.printer.resume().await.unwrap();
     assert!(
         sqlx::query_scalar::<_, bool>(
             "select preparation_result is null from printers where id=$1"

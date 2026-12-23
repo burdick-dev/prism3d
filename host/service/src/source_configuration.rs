@@ -1,0 +1,265 @@
+//! Host v1 view of the installed Home Assistant source. This adapter does not
+//! load credentials, inspect an address, or replace the existing transaction-local
+//! checks for consumers whose binding writes still share the source database.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use prism3d_contracts::host::configuration_v1::{
+    SourceAccess, SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceVersion,
+};
+use sqlx::{PgPool, Postgres, Transaction};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+const SOURCE_WAIT: Duration = Duration::from_secs(5);
+
+/// Non-secret Home Assistant source reads for one release-registered consumer.
+pub struct PostgresSourceConfiguration {
+    pool: PgPool,
+    access: SourceAccess,
+}
+
+impl PostgresSourceConfiguration {
+    /// Bind to the release's migrated database and the verifier for this consumer.
+    #[must_use]
+    pub fn new(pool: PgPool, access: SourceAccess) -> Self {
+        Self { pool, access }
+    }
+
+    async fn read(&self) -> sqlx::Result<Option<SourceVersion>> {
+        let current: Option<(Uuid, Uuid)> =
+            sqlx::query_as("select source_id, revision from home_assistant_connection")
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(current.map(|(source, revision)| SourceVersion {
+            source: source.into(),
+            revision: revision.into(),
+        }))
+    }
+
+    async fn acquire(
+        &self,
+        expected: SourceVersion,
+    ) -> sqlx::Result<Option<Transaction<'static, Postgres>>> {
+        let mut tx = self
+            .pool
+            .begin_with("begin isolation level read committed")
+            .await?;
+        // Bound server-side waits as well: dropping the future queues rollback.
+        sqlx::query("set local statement_timeout = '5s'")
+            .execute(&mut *tx)
+            .await?;
+        // Existing settings updates/deletes already take a conflicting lock on
+        // this row. Postgres rechecks the predicate if a writer got there first.
+        let matched: Option<bool> = sqlx::query_scalar(
+            "select true from home_assistant_connection
+             where source_id = $1 and revision = $2 for share",
+        )
+        .bind(Uuid::from(expected.source))
+        .bind(Uuid::from(expected.revision))
+        .fetch_optional(&mut *tx)
+        .await?;
+        Ok(matched.map(|_| tx))
+    }
+}
+
+impl SourceConfiguration for PostgresSourceConfiguration {
+    fn current_source<'a>(
+        &'a self,
+        grant: &'a SourceGrant,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<SourceVersion>, SourceError>> + Send + 'a>> {
+        Box::pin(async {
+            self.access.authorize(grant)?;
+            bounded(self.read()).await
+        })
+    }
+
+    fn hold_source<'a>(
+        &'a self,
+        grant: &'a SourceGrant,
+        expected: SourceVersion,
+    ) -> Pin<Box<dyn Future<Output = Result<SourceHold, SourceError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.access.authorize(grant)?;
+            bounded(self.acquire(expected))
+                .await?
+                .map(SourceHold::from_guard)
+                .ok_or(SourceError::Changed)
+        })
+    }
+}
+
+async fn bounded<T>(operation: impl Future<Output = sqlx::Result<T>>) -> Result<T, SourceError> {
+    match timeout(SOURCE_WAIT, operation).await {
+        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Err(error)) => {
+            tracing::error!(%error, "Home Assistant source configuration could not be proved");
+            Err(SourceError::Unavailable)
+        }
+        Err(elapsed) => {
+            tracing::error!(%elapsed, "Home Assistant source configuration timed out");
+            Err(SourceError::Unavailable)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prism3d_contracts::host::configuration_v1::bind_source_configuration;
+
+    use super::{
+        PgPool, PostgresSourceConfiguration, SourceConfiguration, SourceError, SourceVersion, Uuid,
+    };
+
+    const CURRENT: (Uuid, Uuid) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    const ROTATED: Uuid = Uuid::from_u128(3);
+
+    fn version(source: Uuid, revision: Uuid) -> SourceVersion {
+        SourceVersion {
+            source: source.into(),
+            revision: revision.into(),
+        }
+    }
+
+    async fn configured(pool: &PgPool) {
+        sqlx::query(
+            "insert into home_assistant_connection (url, access_token, source_id, revision)
+             values ('http://fixture.invalid', 'fixture-only', $1, $2)",
+        )
+        .bind(CURRENT.0)
+        .bind(CURRENT.1)
+        .execute(pool)
+        .await
+        .expect("insert fixture source");
+    }
+
+    #[tokio::test]
+    async fn foreign_grants_are_refused_even_when_the_database_is_unavailable() {
+        let pool = PgPool::connect_lazy("postgres://localhost/fixture").expect("valid fixture URL");
+        pool.close().await;
+        let (grant, access) = bind_source_configuration();
+        let (foreign, _) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(pool, access);
+        assert_eq!(
+            adapter.current_source(&foreign).await,
+            Err(SourceError::Forbidden)
+        );
+        assert!(matches!(
+            adapter
+                .hold_source(&foreign, version(CURRENT.0, CURRENT.1))
+                .await,
+            Err(SourceError::Forbidden)
+        ));
+        assert_eq!(
+            adapter.current_source(&grant).await,
+            Err(SourceError::Unavailable)
+        );
+        assert!(matches!(
+            adapter
+                .hold_source(&grant, version(CURRENT.0, CURRENT.1))
+                .await,
+            Err(SourceError::Unavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn reads_empty_and_configured_sources_without_caching() {
+        let fixture = test_support::migrated_by_prism3d().await;
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
+        assert_eq!(adapter.current_source(&grant).await, Ok(None));
+        configured(&fixture.pool).await;
+        assert_eq!(
+            adapter.current_source(&grant).await,
+            Ok(Some(version(CURRENT.0, CURRENT.1)))
+        );
+        sqlx::query("delete from home_assistant_connection")
+            .execute(&fixture.pool)
+            .await
+            .expect("remove fixture source");
+        assert!(matches!(
+            adapter
+                .hold_source(&grant, version(CURRENT.0, CURRENT.1))
+                .await,
+            Err(SourceError::Changed)
+        ));
+        assert_eq!(adapter.current_source(&grant).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn the_supervisor_source_can_be_read_and_held_without_a_credential_column() {
+        let fixture = test_support::postgres().await;
+        sqlx::raw_sql(include_str!(
+            "../../../crates/filament-service/migrations/home-assistant/0037_app_source.sql"
+        ))
+        .execute(&fixture.pool)
+        .await
+        .expect("install the Supervisor source");
+        let (source, revision) =
+            sqlx::query_as("select source_id, revision from home_assistant_connection")
+                .fetch_one(&fixture.pool)
+                .await
+                .expect("Supervisor seeds one source version");
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
+        assert_eq!(
+            adapter.current_source(&grant).await,
+            Ok(Some(version(source, revision)))
+        );
+        let _hold = adapter
+            .hold_source(&grant, version(source, revision))
+            .await
+            .expect("hold the seeded source");
+    }
+
+    #[tokio::test]
+    async fn a_held_version_blocks_rotation_until_drop_and_rejects_stale_versions() {
+        let fixture = test_support::migrated_by_prism3d().await;
+        configured(&fixture.pool).await;
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
+        let expected = version(CURRENT.0, CURRENT.1);
+        let hold = adapter
+            .hold_source(&grant, expected)
+            .await
+            .expect("hold current version");
+        let mut writer = fixture.pool.begin().await.expect("begin competing write");
+        sqlx::query("set local lock_timeout = '50ms'")
+            .execute(&mut *writer)
+            .await
+            .expect("bound fixture lock wait");
+        let rotate = "update home_assistant_connection set access_token = 'rotated', revision = $1";
+        let blocked = sqlx::query(rotate)
+            .bind(ROTATED)
+            .execute(&mut *writer)
+            .await
+            .expect_err("a held source excludes rotation");
+        assert_eq!(
+            blocked
+                .as_database_error()
+                .and_then(|db| db.code())
+                .as_deref(),
+            Some("55P03")
+        );
+        writer.rollback().await.expect("discard blocked write");
+        drop(hold);
+
+        sqlx::query(rotate)
+            .bind(ROTATED)
+            .execute(&fixture.pool)
+            .await
+            .expect("rotation proceeds after release");
+        assert_eq!(
+            adapter.current_source(&grant).await,
+            Ok(Some(version(CURRENT.0, ROTATED)))
+        );
+        for stale in [expected, version(Uuid::from_u128(4), ROTATED)] {
+            assert!(matches!(
+                adapter.hold_source(&grant, stale).await,
+                Err(SourceError::Changed)
+            ));
+        }
+    }
+}

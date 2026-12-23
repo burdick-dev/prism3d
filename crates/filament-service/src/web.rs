@@ -62,8 +62,7 @@ pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
 
 /// Serve the same entry document for standalone inventory, settings and login.
 /// The in-memory index already names the configured host, not the user's role.
-pub fn standalone(host: &prism3d_identity::Host, state: AppState) -> Router<AppState> {
-    let index = host.web_index.clone();
+pub fn standalone(index: Option<Arc<str>>, state: AppState) -> Router<AppState> {
     let page = get(move || async move {
         index
             .map(|html| Html(html.to_string()))

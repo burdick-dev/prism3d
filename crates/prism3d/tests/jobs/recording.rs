@@ -136,7 +136,7 @@ async fn flow_survives_restart_policy_changes_and_failure_without_a_second_recor
     let Bench { printer, id, app } = bench(&db, report("printing", "1", Value::Null)).await;
     until_jobs(&db, id, &[("same.gcode", Some("1"), false, &["started"])]).await;
     change(&app, "completion").await;
-    app.state.sessions.stop(id);
+    app.state.printer.sessions().stop(id);
     *printer.lock().unwrap() = report("paused", "1", json!(0.1));
     let restarted = Sessions::new(Duration::from_millis(50));
     prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)

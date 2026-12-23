@@ -17,15 +17,14 @@ use super::store::{self, Accounts, Action, Check, Destination, NO_KEY, STALE};
 use crate::ai::key_check;
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::sign_in::current_profile;
 
+mod buddy;
 mod fleet;
 mod local;
 mod photo;
 mod poll;
-pub(crate) use fleet::buddy_camera;
 
-pub(crate) fn routes() -> Router<AppState> {
+pub(crate) fn routes(state: &AppState) -> Router<AppState> {
     let base = "/api/connected-accounts/prusa";
     Router::new()
         .route(base, get(status))
@@ -43,7 +42,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/printers/prusa-connect/add-local",
             post(local::add).layer(DefaultBodyLimit::max(8192)),
         )
-        .merge(crate::printers::buddy_camera_routes())
+        .merge(buddy::routes(state))
         .layer(middleware::map_response(private))
 }
 
@@ -63,7 +62,8 @@ impl FromRequestParts<AppState> for Profile {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        let profile = current_profile(state, &parts.headers)
+        let profile = state
+            .current_profile(&parts.headers)
             .await
             .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
         if parts.method == Method::POST

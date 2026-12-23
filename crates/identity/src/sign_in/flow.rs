@@ -251,10 +251,17 @@ fn unanswered(failure: SignInError) -> impl FnOnce(reqwest::Error) -> SignInErro
     }
 }
 
-/// The ID token did not pass its checks. The kind says which check, and holds none of the token.
+/// The ID token did not pass its checks.
 fn unverified(error: jsonwebtoken::errors::Error) -> SignInError {
-    tracing::debug!(kind = ?error.kind(), "an ID token was refused");
+    super::log_id_token_refusal(&error, "an ID token was refused");
     SignInError::Rejected
+}
+
+#[cfg(test)]
+#[test]
+fn an_unreadable_id_token_does_not_sign_the_person_in() {
+    let error = decode_header("not a token").unwrap_err();
+    assert!(matches!(unverified(error), SignInError::Rejected));
 }
 
 fn use_basic(methods: &Option<Vec<String>>) -> bool {

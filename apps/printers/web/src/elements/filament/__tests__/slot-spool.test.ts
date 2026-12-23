@@ -94,9 +94,12 @@ test("an installed publication that fails to load is unavailable, not absent or 
   });
   api.mount(printer({ slots: [orange], details: ams }));
   await openTile();
-  expect(await screen.findByRole("alert", { name: "Filament unavailable" })).toBeDefined();
-  expect(screen.queryByRole("status", { name: "Filament not installed" })).toBeNull();
-  expect(panel().queryByText(/can't be matched/)).toBeNull();
+  const details = panel();
+  await details.findByRole("alert", { name: "Filament unavailable" });
+  expect(details.queryByRole("status", { name: "Filament not installed" })).toBeNull();
+  expect(details.queryByRole("link", { name: "Add a spool →" })).toBeNull();
+  expect(details.queryByRole("link", { name: "Open spool →" })).toBeNull();
+  expect(details.queryByLabelText("Remaining weight")).toBeNull();
 });
 
 test("a monitoring-only printer can show the matched spool but not replace it", async () => {

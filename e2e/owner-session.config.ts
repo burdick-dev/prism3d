@@ -44,6 +44,11 @@ export default async function setupOwner() {
       await page.goto(`/login?next=${path}`);
       await createAdmin(page, code);
       await expect(page).toHaveURL(path);
+      if (owner === "filament") {
+        // Use the same access policy as the bundled owner scenarios had.
+        const policy = await page.request.post("/api/sign-in-policy", { data: { required: true } });
+        expect(policy.status()).toBe(204);
+      }
     }
     const session = await page.request.get("/api/session/permissions");
     expect(session.status()).toBe(200);

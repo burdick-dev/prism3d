@@ -158,11 +158,16 @@ mod tests {
         let (candidate, _) = remote(&mut receiver().unwrap(), addr, complete, true).unwrap();
         assert_eq!(candidate, Some(addr));
 
-        let incomplete = offer
-            .split_inclusive("\r\n")
-            .filter(|line| !line.starts_with("a=ice-pwd:"))
-            .collect();
-        let parsed = RemoteSdp::parse(incomplete).unwrap();
+        let mut incomplete = sdp_types::Session::parse(offer.as_bytes()).unwrap();
+        incomplete
+            .attributes
+            .retain(|attr| attr.attribute != "ice-pwd");
+        for media in &mut incomplete.medias {
+            media.attributes.retain(|attr| attr.attribute != "ice-pwd");
+        }
+        let mut bytes = Vec::new();
+        incomplete.write(&mut bytes).unwrap();
+        let parsed = RemoteSdp::parse(String::from_utf8(bytes).unwrap()).unwrap();
         assert_eq!(
             remote(&mut receiver().unwrap(), addr, parsed, true),
             Err(Error::Invalid)

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use printer_service::{Equipment, Runtime};
-use prism3d::{AppState, HomeAssistantMonitor};
+use prism3d::AppState;
 use prism3d_host::{BundleConfig, LocalIdentity, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -75,15 +75,8 @@ async fn run() -> Result<(), String> {
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
     let printer = initialize_printers(&pool, &identity).await?;
-    let (filament_routes, home_assistant) = if let Some(url) = filament_url {
-        let filament_pool = filament_mount::migrate(&url).await?;
-        filament_mount::mount(url, filament_pool, &host, &identity, &printer).await?
-    } else {
-        let monitor = HomeAssistantMonitor::start_without_filament(&pool)
-            .await
-            .map_err(|_load_error| "Home Assistant settings could not be loaded")?;
-        (axum::Router::new(), monitor)
-    };
+    let (filament_routes, home_assistant) =
+        filament_mount::configure(filament_url, &host, &identity, &printer).await?;
     let settings_key = settings_key.map(Arc::new);
     let settings = prism3d_host::settings_routes(
         &host,

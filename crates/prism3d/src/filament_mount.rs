@@ -46,7 +46,23 @@ pub async fn migrate(database_url: &str) -> Result<PgPool, String> {
     Ok(pool)
 }
 
-pub async fn mount(
+pub async fn configure(
+    database_url: Option<String>,
+    host: &Host,
+    identity: &Arc<LocalIdentity>,
+    printer: &Runtime,
+) -> Result<(Router, HomeAssistantMonitor), String> {
+    let Some(database_url) = database_url else {
+        let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
+            .await
+            .map_err(|_error| "Home Assistant settings could not be loaded")?;
+        return Ok((Router::new(), monitor));
+    };
+    let pool = migrate(&database_url).await?;
+    mount(database_url, pool, host, identity, printer).await
+}
+
+async fn mount(
     database_url: String,
     pool: PgPool,
     host: &Host,

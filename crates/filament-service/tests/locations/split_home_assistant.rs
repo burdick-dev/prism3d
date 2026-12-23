@@ -278,7 +278,13 @@ async fn split_source_cannot_disconnect_while_its_binding_exists() {
     let (path, binding) = split.bind(&devices).await;
     let revision = connection["revision"].as_str().unwrap();
     let settings = format!("{SETTINGS}?revision={revision}");
-    assert_eq!(split.send(Method::DELETE, &settings, None).await.0, 409);
+    let (status, refusal) = split.send(Method::DELETE, &settings, None).await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        refusal,
+        json!({"error": "Remove place climate sensor bindings before removing the Home Assistant connection."})
+    );
+    assert_eq!(split.send(Method::GET, SETTINGS, None).await.1, connection);
     let reading = Client::new()
         .post(split.url(READINGS))
         .json(&sensors::request())
@@ -296,6 +302,33 @@ async fn split_source_cannot_disconnect_while_its_binding_exists() {
         204
     );
     assert_eq!(split.send(Method::DELETE, &settings, None).await.0, 204);
+}
+
+#[tokio::test]
+async fn monitoring_only_reads_bound_climate_and_hides_the_connection() {
+    let split = Split::start().await;
+    let address = remote(sensors::Sensors::default()).await;
+    let (_, devices) = split.connect(&address).await;
+    split.bind(&devices).await;
+    let guest = Client::new();
+    let read = |entities: Value| {
+        guest
+            .post(split.url(READINGS))
+            .json(&json!({"entities":entities}))
+            .send()
+    };
+    assert_eq!(
+        read(json!(["sensor.watts", "sensor.other"]))
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let response = read(sensors::request()["entities"].clone()).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let snapshot = response.json::<Value>().await.unwrap();
+    assert_eq!(snapshot["source"], "");
+    sensors::check(&snapshot);
 }
 
 #[tokio::test]

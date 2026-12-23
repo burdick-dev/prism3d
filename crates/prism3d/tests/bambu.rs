@@ -403,18 +403,14 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
     let app = common::serve(&db.pool).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
-    let holder = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let current = materials.current(&grant).await.unwrap();
-            if let Some(holder) = current
-                .into_iter()
-                .flat_map(|m| m.holders)
-                .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
-            {
-                break holder;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+    let holder = eventually(Duration::from_secs(10), async || {
+        materials
+            .current(&grant)
+            .await
+            .unwrap()
+            .into_iter()
+            .flat_map(|machine| machine.holders)
+            .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
     })
     .await
     .expect("Machines never published the AMS positions");
@@ -440,6 +436,22 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
         "the card names its AMS by its id, and shows it as before"
     );
     Ok(())
+}
+
+async fn eventually<T>(
+    timeout: std::time::Duration,
+    mut sample: impl AsyncFnMut() -> Option<T>,
+) -> Result<T, tokio::time::error::Elapsed> {
+    tokio::time::timeout(timeout, wait_for(&mut sample)).await
+}
+
+async fn wait_for<T>(sample: &mut impl AsyncFnMut() -> Option<T>) -> T {
+    loop {
+        if let Some(value) = sample().await {
+            return value;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
 }
 
 #[tokio::test]
@@ -1249,14 +1261,9 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
     let app = common::serve_with(&db.pool, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
-    let page = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let page = usage.read_changes(&grant, None).await.unwrap();
-            if !page.changes().is_empty() {
-                break page;
-            }
-            tokio::time::sleep(Duration::from_millis(30)).await;
-        }
+    let page = eventually(Duration::from_secs(20), async || {
+        let page = usage.read_changes(&grant, None).await.unwrap();
+        (!page.changes().is_empty()).then_some(page)
     })
     .await
     .expect("the job's usage was never published");

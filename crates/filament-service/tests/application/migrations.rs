@@ -235,11 +235,12 @@ async fn home_assistant_seeds_a_stable_source_without_a_credential() -> sqlx::Re
 
 #[tokio::test]
 async fn upgrading_tailnet_read_failures_preserves_the_previous_explanation() -> sqlx::Result<()> {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = test_support::postgres().await;
     let pool = &db.pool;
-    let mut old = sqlx::migrate!("./migrations");
-    old.dangerous_set_table_name(MIGRATION_HISTORY);
-    old.run_to(39, pool).await.expect("old schema");
+    bundled_migrator()
+        .run_to(39, pool)
+        .await
+        .expect("old schema");
     sqlx::query("insert into tailscale_connection (secret, read_failure) values ($1, $2)")
         .bind("fixture-credential")
         .bind("The previous read failed.")

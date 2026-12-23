@@ -21,27 +21,9 @@ impl Proxy {
         let Some(path) = path else { return Ok(None) };
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-            use tokio::net::{UnixListener, UnixStream};
-            match tokio::fs::symlink_metadata(&path).await {
-                Ok(stat) if stat.file_type().is_socket() => {
-                    match UnixStream::connect(&path).await {
-                        Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
-                            tokio::fs::remove_file(&path).await.map_err(|error| {
-                                format!("cannot remove stale Filament proxy socket: {error}")
-                            })?;
-                        }
-                        Ok(_) => return Err("Filament proxy socket is already serving".into()),
-                        Err(error) => {
-                            return Err(format!("cannot check Filament proxy socket: {error}"));
-                        }
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Ok(_) => return Err("Filament proxy socket path is not a socket".into()),
-                Err(error) => return Err(format!("cannot inspect Filament proxy socket: {error}")),
-            }
-            let listener = UnixListener::bind(&path)
+            use std::os::unix::fs::PermissionsExt;
+            clear_stale_socket(&path).await?;
+            let listener = tokio::net::UnixListener::bind(&path)
                 .map_err(|error| format!("cannot bind Filament proxy socket: {error}"))?;
             tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
                 .await
@@ -69,6 +51,25 @@ impl Proxy {
             let _ = (router, signal);
             Ok(())
         }
+    }
+}
+
+#[cfg(unix)]
+async fn clear_stale_socket(path: &std::path::Path) -> Result<(), String> {
+    use std::{io::ErrorKind, os::unix::fs::FileTypeExt};
+
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(stat) if stat.file_type().is_socket() => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Ok(_) => return Err("Filament proxy socket path is not a socket".into()),
+        Err(error) => return Err(format!("cannot inspect Filament proxy socket: {error}")),
+    }
+    match tokio::net::UnixStream::connect(path).await {
+        Err(error) if error.kind() == ErrorKind::ConnectionRefused => tokio::fs::remove_file(path)
+            .await
+            .map_err(|error| format!("cannot remove stale Filament proxy socket: {error}")),
+        Ok(_) => Err("Filament proxy socket is already serving".into()),
+        Err(error) => Err(format!("cannot check Filament proxy socket: {error}")),
     }
 }
 
@@ -121,6 +122,10 @@ mod tests {
 
     use super::*;
 
+    async fn ingress_kind(proxy: Option<Extension<ProxyIngress>>) -> &'static str {
+        if proxy.is_some() { "proxy" } else { "direct" }
+    }
+
     #[tokio::test]
     async fn only_the_private_socket_marks_proxy_requests() {
         // BSD sockaddr_un has a short path limit, including checkout prefixes.
@@ -129,12 +134,7 @@ mod tests {
         let proxy = Proxy::bind(Some(path.clone())).await.unwrap().unwrap();
         let address = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", address.local_addr().unwrap());
-        let router = Router::new().route(
-            "/",
-            get(|proxy: Option<Extension<ProxyIngress>>| async move {
-                if proxy.is_some() { "proxy" } else { "direct" }
-            }),
-        );
+        let router = Router::new().route("/", get(ingress_kind));
         let (stop, signal) = watch::channel(false);
         let direct = tokio::spawn(
             axum::serve(address, router.clone())

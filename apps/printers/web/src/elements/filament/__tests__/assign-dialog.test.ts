@@ -9,6 +9,7 @@ import {
   matched,
   openTile,
   place,
+  placementReview,
   printer,
   sea,
   shownSpool,
@@ -94,6 +95,7 @@ test("writes the chosen spool to its position, then updates details and focuses 
 
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   expect(JSON.parse(String(api.sent(put)[0]?.init.body))).toEqual({ place: "place-a", position: 3 });
+  expect(new Headers(api.sent(put)[0]?.init.headers).get("X-Filament-Placement-Review")).toBe(placementReview);
   expect(document.activeElement === tile).toBe(true);
   expect(tile.getAttribute("aria-expanded")).toBe("true");
   await waitFor(async () => expect((await shownSpool())?.getAttribute("spool-code")).toBe("YEL01"));
@@ -110,6 +112,7 @@ test("an external holder assignment omits position and refreshes its tile and op
   fireEvent.click(submit);
   const tile = await screen.findByRole("button", { name: /Yellow.*PLA.*YEL01/ });
   expect(JSON.parse(String(api.sent(put)[0]?.init.body))).toEqual({ place: "place-e" });
+  expect(new Headers(api.sent(put)[0]?.init.headers).get("X-Filament-Placement-Review")).toBe(placementReview);
   expect(document.activeElement).toBe(tile);
   await waitFor(async () => expect((await shownSpool())?.getAttribute("spool-code")).toBe("YEL01"));
 });
@@ -140,6 +143,52 @@ test("unavailable candidate stock can be retried, and an empty match is distinct
   fireEvent.click(failure.getByRole("button", { name: "Try again" }));
   expect((await picker.findByText(/None of your spools match/)).tagName).toBe("P");
   expect(picker.queryByRole("alert")).toBeNull();
+});
+
+test.each([null, "malformed"])(
+  "never writes a slot assignment without valid placement evidence: %s",
+  async (review) => {
+    const { api, picker } = await open({ routes: { [lookup]: () => matched(null, place, review) } });
+    const submit = picker.getByRole("button", { name: "Assign" });
+    fireEvent.click(await picker.findByRole("radio"));
+    await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+    fireEvent.click(submit);
+    expect((await picker.findByText(/Close and open the editor again/)).getAttribute("role")).toBe("alert");
+    expect(submit).toHaveProperty("disabled", true);
+    expect(api.sent(put)).toEqual([]);
+  },
+);
+
+test("a stale assignment refreshes the slot but only a new review may use the new proof", async () => {
+  const { api, picker, tile } = await open({
+    routes: {
+      [put]: () => Response.json({ code: "stale_placement_review", error: "Review the slot again." }, { status: 409 }),
+    },
+  });
+  const newer = "d09bd13e-86ae-4a50-a8f4-8833cb47b189";
+  api.route(lookup, () => matched(null, place, newer));
+  async function submitIn(dialog: typeof picker) {
+    const submit = dialog.getByRole("button", { name: "Assign" });
+    fireEvent.click(await dialog.findByRole("radio"));
+    await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+    fireEvent.click(submit);
+    return submit;
+  }
+  const submit = await submitIn(picker);
+  expect((await picker.findByRole("alert")).textContent).toBe("Review the slot again.");
+  expect(submit).toHaveProperty("disabled", true);
+  expect(api.sent(put)).toHaveLength(1);
+  await waitFor(() => expect(api.sent(lookup).length).toBeGreaterThan(1));
+  fireEvent.click(picker.getByRole("button", { name: "Cancel" }));
+  if (tile.getAttribute("aria-expanded") !== "true") fireEvent.click(tile);
+  fireEvent.click(await screen.findByRole("button", { name: "Assign a spool…" }));
+  api.route(put, () => Response.json({}));
+  await submitIn(within(await screen.findByRole("dialog")));
+  await waitFor(() => expect(api.sent(put)).toHaveLength(2));
+  expect(api.sent(put).map(({ init }) => new Headers(init.headers).get("X-Filament-Placement-Review"))).toEqual([
+    placementReview,
+    newer,
+  ]);
 });
 
 test("only assigns a spool the picker still shows after changes to search or the filter", async () => {

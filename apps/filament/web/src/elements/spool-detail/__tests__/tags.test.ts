@@ -10,10 +10,11 @@ afterEach(() => {
 
 const nfc: SpoolTag = { id: "tag-1", kind: "nfc", value: "04:A2:5B:7C:91:3E:80", added_at: at, released_at: null };
 const rfid: SpoolTag = { id: "tag-2", kind: "bambu_rfid", value: "6A1F00112233C2D0", added_at: at, released_at: null };
+const review = "86749745-2e6c-4a7d-b6cc-7d2e981af16b";
 const slot: UnlinkedSlot = {
   printer: "printer-1",
   unit_id: 0,
-  slot: 2,
+  slot: 3,
   holder: null,
   kind: rfid.kind,
   value: rfid.value,
@@ -21,6 +22,7 @@ const slot: UnlinkedSlot = {
   position: 3,
   filament: "Aqua PLA",
   brand: "Example",
+  placement_review: review,
 };
 const slotsRoute = "GET /api/filament/rfid-tags/unlinked";
 const linkRoute = `POST ${path}/rfid-tag`;
@@ -73,8 +75,9 @@ test.each([nfc, rfid])("removing $kind releases the tag from the spool", async (
 
 test("linking a slot sends the printer report and makes RFID removable", async () => {
   const { api } = await detail(spool, { [slotsRoute]: { body: { slots: [slot] } } });
-  api.route(linkRoute, ({ body }) => {
-    expect(body).toEqual({ kind: rfid.kind, value: rfid.value, printer: "printer-1", unit_id: 0, slot: 2 });
+  api.route(linkRoute, ({ body, headers }) => {
+    expect(body).toEqual({ kind: rfid.kind, value: rfid.value, printer: "printer-1", unit_id: 0, slot: 3 });
+    expect(headers.get("X-Filament-Placement-Review")).toBe(review);
     const updated = { ...spool, tags: [rfid] };
     api.route(`GET ${path}`, { body: updated });
     return { body: updated };
@@ -116,13 +119,30 @@ test("an unavailable RFID slot list cannot link and Escape returns focus to its 
 
 test("linking blocks dismissal until a refused request finishes", async () => {
   const pending = Promise.withResolvers<{ status: number; body: { error: string } }>();
-  await detail(spool, { [slotsRoute]: { body: { slots: [slot] } }, [linkRoute]: () => pending.promise });
+  const { api } = await detail(spool, {
+    [slotsRoute]: { body: { slots: [slot] } },
+    [linkRoute]: () => pending.promise,
+  });
   await click("Link from slot…");
   const picker = await dialog("Link an RFID tag");
   await click("Link Workshop A · Position 3", picker);
   await waitFor(() => expect(picker.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true));
-  pending.resolve({ status: 409, body: { error: "Slot changed" } });
-  await picker.findByRole("alert");
+  const stale = { code: "stale_placement_review", error: "Slot changed" };
+  pending.resolve({ status: 409, body: stale });
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe(stale.code);
+  expect(picker.getByRole("button", { name: "Link Workshop A · Position 3" })).toHaveProperty("disabled", true);
+  expect(api.sent("POST", `${path}/rfid-tag`).map(({ headers }) => headers.get("X-Filament-Placement-Review"))).toEqual(
+    [review],
+  );
   await click("Cancel", picker);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+});
+
+test("an RFID slot without a proof cannot send a link", async () => {
+  const { api } = await detail(spool, { [slotsRoute]: { body: { slots: [{ ...slot, placement_review: null }] } } });
+  await click("Link from slot…");
+  const picker = await dialog("Link an RFID tag");
+  await click("Link Workshop A · Position 3", picker);
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect(api.sent("POST", `${path}/rfid-tag`)).toEqual([]);
 });

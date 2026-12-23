@@ -1,13 +1,15 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { stalePlacement } from "../data/placement-review";
 import { keys, readValue, resource } from "../data/query";
 import { getUnlinkedSlots, slotName, type UnlinkedSlot } from "../data/rfid-tags";
+import type { Changed } from "../data/spool-changes";
 import { spoolDialog } from "./dialog";
 import { loading, problem, taskProblem } from "./markup";
 import { Task } from "./task";
 
 type RfidOptions = {
-  onLink: (slot: UnlinkedSlot) => Promise<string | null>;
+  onLink: (slot: UnlinkedSlot) => Promise<Changed<unknown>>;
   onLinked?: () => void;
   onClose: () => void;
   scope?: string;
@@ -67,7 +69,7 @@ class LinkRfidTag extends LitElement {
     return html`<li class=${`${scope}-rfid-choice`}><span class=${`${scope}-list-text`}>
       <strong class=${`${scope}-strong`}>${name}</strong><small class=${`${scope}-note`}>${[slot.filament, slot.brand].filter(Boolean).join(" · ")}</small>
       ${slot.placed ? html`<small class=${`${scope}-note`}>Placing a different spool moves ${slot.placed} to Holding.</small>` : nothing}</span>
-      <button type="button" class="text-link ${scope}-text-link" ?disabled=${this.task.busy} aria-label=${`Link ${name}`}
+      <button type="button" class="text-link ${scope}-text-link" ?disabled=${this.task.busy || this.task.error?.code === stalePlacement} aria-label=${`Link ${name}`}
         @click=${() => this.link(slot)}>Link</button></li>`;
   }
 
@@ -76,11 +78,9 @@ class LinkRfidTag extends LitElement {
   };
 
   private link(slot: UnlinkedSlot) {
+    if (this.task.error?.code === stalePlacement) return;
     void this.task.run(
-      async () => {
-        const error = await this.options.onLink(slot);
-        return error === null ? { ok: true, value: null } : { ok: false, error };
-      },
+      () => this.options.onLink(slot),
       () => this.options.onLinked?.(),
     );
   }

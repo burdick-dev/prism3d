@@ -1,5 +1,8 @@
 //! What each poll writes to `printer_positions`, against a disposable Postgres.
 
+use prism3d_contracts::machines::materials_v1::{
+    MaterialFact, MaterialsReader, Occupancy, bind_filament_materials,
+};
 use serde_json::json;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
@@ -265,25 +268,42 @@ async fn an_ams_reported_by_another_printer_leaves_the_one_that_went_offline() {
 }
 
 #[tokio::test]
-async fn a_write_tells_the_filament_service_which_printer_changed_once_it_is_stored() {
+async fn a_reader_recovers_intermediate_positions_without_a_notice() {
     let (postgres, printer) = database().await;
-    let mut listener = sqlx::postgres::PgListener::connect_with(&postgres.pool)
-        .await
-        .expect("listener");
-    listener.listen("printer_positions").await.expect("listen");
+    let (grant, access) = bind_filament_materials();
+    let reader = crate::MaterialsPort::new(postgres.pool.clone(), access);
+    let start = reader.read_changes(&grant, None).await.unwrap().next();
     write(&postgres.pool, printer, &positions_of(&report("PLA")))
         .await
-        .expect("write");
-    let notice = tokio::time::timeout(std::time::Duration::from_secs(10), listener.recv())
+        .unwrap();
+    write(&postgres.pool, printer, &positions_of(&report("")))
         .await
-        .expect("the write never notified")
-        .expect("notice");
-    assert_eq!(notice.payload(), printer.to_string());
-    let stored: i64 = sqlx::query_scalar("select count(*) from printer_positions")
-        .fetch_one(&postgres.pool)
-        .await
-        .expect("count");
-    assert_eq!(stored, 4, "the rows are there when the notice arrives");
+        .unwrap();
+    let page = reader.read_changes(&grant, Some(start)).await.unwrap();
+    let slot: Vec<_> = page
+        .changes()
+        .iter()
+        .filter_map(|change| match &change.fact {
+            MaterialFact::Occupancy(fact)
+                if fact.position.holder.as_ref() == "ams:0" && fact.position.slot.get() == 1 =>
+            {
+                Some(fact)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slot.len(), 2);
+    assert!(matches!(slot[0].state, Occupancy::Loaded { tag: Some(_) }));
+    assert_eq!(slot[1].state, Occupancy::Empty);
+    assert_ne!(slot[0].id, slot[1].id);
+    assert_eq!(
+        reader
+            .read_changes(&grant, Some(start))
+            .await
+            .unwrap()
+            .changes(),
+        page.changes(),
+    );
 }
 
 #[tokio::test]
@@ -353,3 +373,5 @@ async fn an_h3c_tool_ones_position_carries_a_note_that_its_spool_may_be_on_the_e
 
 #[path = "positions_tests/changes.rs"]
 mod changes;
+#[path = "positions_tests/retained_validation.rs"]
+mod retained_validation;

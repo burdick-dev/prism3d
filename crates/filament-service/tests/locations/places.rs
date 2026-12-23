@@ -49,23 +49,141 @@ fn names(places: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_failed_workshop_read_does_not_switch_to_standalone_inventory() {
+async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement() {
     let service = service().await;
     let path = "/api/filament/places";
-    service.reads(Uuid::new_v4(), "ams:0", 1, None).await;
-    let original = service.get(path).await;
-    assert_eq!(named(&original, "H2D A")["attached"], true);
+    // Guests see the same inventory without placement reviews.
+    let guest = support::workshop_client("guest");
+    let places = || guest.get(service.url(path)).send();
+    let printer = Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    let review = service
+        .slot_review(printer, "ams:0", 1)
+        .await
+        .expect("review while Machines is healthy");
+    let original = places().await.unwrap();
+    assert_eq!(original.status(), 200);
+    let original: Value = original.json().await.unwrap();
+    let ams = named(&original, "H2D A");
+    assert_eq!(ams["attached"], true);
+    let code = spool_at(&service, None).await;
+    let move_spool = |review: String| {
+        let destination = json!({ "place": ams["code"], "position": 1 });
+        let path = format!("/api/filament/spools/{code}/place");
+        let service = &service;
+        async move {
+            service
+                .send_reviewed(Method::PUT, &path, Some(destination), Some(&review))
+                .await
+        }
+    };
 
     sqlx::query("alter table printer_positions rename to unavailable_positions")
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("interrupt workshop reads");
-    assert_eq!(service.fetch(path).await.status(), 500);
+    let cached = places().await.unwrap();
+    assert_eq!(cached.status(), 200);
+    assert_eq!(named(&cached.json().await.unwrap(), "H2D A"), ams);
+    let (status, outage) = service.send(Method::GET, path, None).await;
+    assert_eq!(status, 200, "{outage}");
+    assert!(named(&outage, "H2D A")["placement_reviews"].is_null());
+    let (status, answer) = move_spool(review).await;
+    assert_eq!(status, 503, "{answer}");
+    let cached: Value = places().await.unwrap().json().await.unwrap();
+    assert_eq!(cached["not_placed"][0]["code"], code);
+
     sqlx::query("alter table unavailable_positions rename to printer_positions")
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("restore workshop reads");
-    assert_eq!(service.get(path).await, original);
+    let review = service
+        .slot_review(printer, "ams:0", 1)
+        .await
+        .expect("review after recovery");
+    let (status, answer) = move_spool(review).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["place"]["path"], "H2D A, position 1");
+}
+
+#[tokio::test]
+async fn deletion_preserves_stock_when_it_cannot_verify_latest_usage() {
+    let service = service().await;
+    let code = spool_at(&service, None).await;
+    let url = format!("/api/filament/spools/{code}");
+    sqlx::query("alter table printer_positions rename to unavailable_positions")
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 503);
+    assert_eq!(service.get(&url).await["code"], code);
+
+    sqlx::query("alter table unavailable_positions rename to printer_positions")
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    sqlx::query("alter table filament_machines_checkpoints rename to unavailable_checkpoints")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        service
+            .send(Method::GET, "/api/filament/places", None)
+            .await
+            .0,
+        500
+    );
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 500);
+    sqlx::query("alter table unavailable_checkpoints rename to filament_machines_checkpoints")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(service.get(&url).await["code"], code);
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 204);
+}
+
+#[tokio::test]
+async fn a_saved_placement_cannot_use_the_location_of_a_removed_printer() {
+    let service = service().await;
+    let printer = Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    let review = service.slot_review(printer, "ams:0", 1).await.unwrap();
+    let places = service.get("/api/filament/places").await;
+    let ams = &named(&places, "H2D A")["code"];
+    let spool = spool_at(&service, None).await;
+    sqlx::query("delete from printers where id = $1")
+        .bind(printer)
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    service.catch_up_materials().await;
+    let (status, body) = service
+        .send_reviewed(
+            Method::PUT,
+            &format!("/api/filament/spools/{spool}/place"),
+            Some(json!({"place": ams, "position": 1, "expected": {"place": ams, "occupants": []}})),
+            Some(&review),
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(body["code"], "stale_placement_review");
+    assert!(service.get(&format!("/api/filament/spools/{spool}")).await["place"].is_null());
+}
+
+#[tokio::test]
+async fn a_storage_move_can_confirm_its_occupants_without_a_machine_review() {
+    let service = service().await;
+    let shelf = place(&service, json!({"name":"Shelf","kind":"shelf"})).await;
+    let spool = spool_at(&service, None).await;
+    let url = format!("/api/filament/spools/{spool}/place");
+    let mismatched = json!({"place": shelf, "expected": {"place": "ZZZ", "occupants": []}});
+    let (status, answer) = service.send(Method::PUT, &url, Some(mismatched)).await;
+    assert_eq!(status, 409);
+    assert_eq!(answer["code"], "stale_placement_review");
+    let right = json!({"place": shelf, "expected": {"place": shelf, "occupants": []}});
+    let (status, answer) = service.send(Method::PUT, &url, Some(right)).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["place"]["path"], "Shelf");
 }
 
 #[tokio::test]
@@ -74,7 +192,7 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     let printer = Uuid::from_u128(7);
     sqlx::query("insert into printers (id, name, model) values ($1, 'Voron', 'Voron 2.4')")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
 
@@ -95,10 +213,21 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     );
 
     let id = holder["code"].as_str().expect("code").to_string();
-    let code = spool_at(&service, Some(&id)).await;
+    let review = holder["placement_reviews"][0]["token"].as_str();
+    let code = service
+        .add_reviewed(
+            json!({
+                "color_id": BASIC_RED,
+                "starting_weight_grams": 1000,
+                "bought_as": "refill",
+                "place": id,
+            }),
+            review,
+        )
+        .await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("rename");
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;

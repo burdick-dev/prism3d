@@ -333,12 +333,20 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Get the sandbox build targets and image names from Compose
-        run: docker compose -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/sandbox.json"
+        run: |
+          docker compose -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/sandbox.json"
+          FILAMENT_STANDALONE_SESSION_KEY=unused-for-build \
+            docker compose -f compose.filament.yaml build --print > "$RUNNER_TEMP/standalone-compose.json"
+          jq '.group.standalone = .group.default | del(.group.default)' \
+            "$RUNNER_TEMP/standalone-compose.json" > "$RUNNER_TEMP/standalone.json"
       - name: Build the sandbox images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: ${{ runner.temp }}/sandbox.json
+          files: |
+            ${{ runner.temp }}/sandbox.json
+            ${{ runner.temp }}/standalone.json
+          targets: default,standalone
           set: "*.cache-from=type=gha,scope=e2e-rust"
           load: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

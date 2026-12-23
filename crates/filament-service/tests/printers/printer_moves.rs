@@ -1,13 +1,12 @@
-//! The moves a printer sees (ADR 0019, #12): what each AMS position and external holder reports
-//! moves the spools there, once, unless a person moved them since. The printer service writes
-//! `printer_positions`; these tests write its rows directly, with the time the printer saw each.
+//! The moves a printer sees (ADR 0019, #12): only retained occupancy can move spools, once,
+//! unless a person moved them since. Current slot display is independent of that history.
 
+use crate::material_facts::{Location, Presence, append, observed, occupancy, rfid};
 use crate::support;
 
 use std::time::Duration;
 
-use chrono::DateTime;
-use chrono::Utc;
+use chrono::{DateTime, TimeDelta, Utc};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -19,6 +18,7 @@ use uuid::Uuid;
 const H2D: Uuid = Uuid::from_u128(1);
 const X1C: Uuid = Uuid::from_u128(2);
 const SERIAL: &str = "19C06A510600123";
+const EXTERNAL: &str = "external:255";
 const TAG_A: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
 /// Blue Purple, whose colors are #2850E0 and #8E3FC8.
@@ -28,7 +28,7 @@ async fn printer(service: &Service, id: Uuid, name: &str) {
     sqlx::query("insert into printers (id, name, model) values ($1, $2, $2)")
         .bind(id)
         .bind(name)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
 }
@@ -51,15 +51,8 @@ fn tagged(tag: &str) -> Content<'_> {
     }
 }
 
-/// Writes what `printer` reports in position `position` of its AMS unit 0 (or, with `holder`, an
-/// external holder) as the printer service does, seen at `seen` or now.
-async fn report(
-    service: &Service,
-    printer: Uuid,
-    spot: (Option<&str>, i32),
-    content: Content<'_>,
-    seen: Option<DateTime<Utc>>,
-) {
+/// Refresh current display only, without publishing any historical occupancy.
+async fn report(service: &Service, printer: Uuid, spot: (Option<&str>, i32), content: Content<'_>) {
     let (holder, position) = spot;
     let unit = holder.is_none().then_some(0);
     sqlx::query(
@@ -68,7 +61,7 @@ async fn report(
          values ($1, coalesce($2, 'ams:0'), $3, case when $3 is null then null else $4 end, \
          case when $3 is null then null else 'AMS 2 Pro' end, \
          case when $3 is null then 'External right' end, $5, $6, $7, $8, $9, $10, \
-         case when $11::text is null then null else 'bambu_rfid' end, $11, coalesce($12, now())) \
+         case when $11::text is null then null else 'bambu_rfid' end, $11, now()) \
          on conflict (printer_id, holder, position) do update set attached = true, \
          loaded = excluded.loaded, material = excluded.material, color = excluded.color, \
          brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind, \
@@ -85,33 +78,31 @@ async fn report(
     .bind(content.brand)
     .bind(content.product)
     .bind(content.tag)
-    .bind(seen)
-    .execute(&service.pool)
+    .execute(&service.machines_pool)
     .await
     .expect("report");
 }
 
-/// An AMS with four empty positions and an external holder, reported by `printer` an hour ago.
-async fn workshop(service: &Service, printer: Uuid) {
-    let hour_ago = Utc::now() - chrono::Duration::hours(1);
-    for position in 1..=4 {
-        report(
-            service,
-            printer,
-            (None, position),
-            Content::default(),
-            Some(hour_ago),
-        )
-        .await;
+fn location(printer: Uuid, holder: Option<&str>, slot: i32) -> Location<'_> {
+    Location {
+        machine: printer,
+        holder: holder.unwrap_or("ams:0"),
+        serial: holder.is_none().then_some(SERIAL),
+        slot,
     }
-    report(
-        service,
-        printer,
-        (Some("external:255"), 1),
-        Content::default(),
-        Some(hour_ago),
-    )
-    .await;
+}
+
+async fn publish(service: &Service, at: Location<'_>, presence: Presence<'_>) {
+    let seen = observed(&service.machines_pool).await;
+    append(&service.machines_pool, &[occupancy(at, seen, presence)]).await;
+}
+
+/// An AMS with four empty positions and an external holder.
+async fn workshop(service: &Service, printer: Uuid) {
+    for position in 1..=4 {
+        report(service, printer, (None, position), Content::default()).await;
+    }
+    report(service, printer, (Some(EXTERNAL), 1), Content::default()).await;
 }
 
 async fn places(service: &Service) -> Value {
@@ -197,7 +188,18 @@ async fn a_tagged_spool_the_printer_reads_moves_in_and_the_spool_there_is_not_pl
     let read = spool(&service, &rack, None, Some(TAG_A)).await;
     let there = spool(&service, &ams, Some(3), None).await;
 
-    report(&service, H2D, (None, 3), tagged(TAG_A), None).await;
+    report(&service, H2D, (None, 3), tagged(TAG_A)).await;
+    assert_eq!(
+        one(&service, &read).await["place"]["path"],
+        "Rack",
+        "display is not a move"
+    );
+    publish(
+        &service,
+        location(H2D, None, 3),
+        Presence::Loaded(Some(rfid(TAG_A))),
+    )
+    .await;
     let places = places(&service).await;
     let cell: Vec<(String, i64)> = place(&places, "H2D A")["spools"]
         .as_array()
@@ -244,33 +246,24 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
     let holder = place(&places(&service).await, "H2D External right")["code"].clone();
     let on_holder = spool(&service, &holder, None, Some(TAG_B)).await;
 
-    // The printer saw position 2 empty half an hour ago; the service applies that only now.
-    sqlx::query("update spools set placed_at = now() - interval '40 minutes' where code = $1")
-        .bind(&in_ams)
-        .execute(&service.pool)
-        .await
-        .expect("placed earlier");
-    let seen = Utc::now() - chrono::Duration::minutes(30);
-    report(&service, H2D, (None, 2), Content::default(), Some(seen)).await;
-    report(
-        &service,
-        H2D,
-        (Some("external:255"), 1),
-        Content::default(),
-        None,
+    let seen = observed(&service.machines_pool).await;
+    append(
+        &service.machines_pool,
+        &[
+            occupancy(location(H2D, None, 2), seen, Presence::Empty),
+            occupancy(location(H2D, Some(EXTERNAL), 1), seen, Presence::Empty),
+        ],
     )
     .await;
     let places = places(&service).await;
-    let out: Vec<String> = places["not_placed"]
-        .as_array()
-        .expect("not placed")
+    let out = places["not_placed"].as_array().expect("not placed");
+    assert_eq!(out.len(), 2, "tagged or not");
+    let removed = out
         .iter()
-        .map(|chip| chip["code"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(out, [in_ams.clone(), on_holder.clone()], "tagged or not");
+        .find(|chip| chip["code"] == in_ams)
+        .expect("AMS spool");
     let taken_out: DateTime<Utc> =
-        serde_json::from_value(places["not_placed"][0]["taken_out"]["at"].clone())
-            .expect("taken out at");
+        serde_json::from_value(removed["taken_out"]["at"].clone()).expect("taken out at");
     assert_eq!(
         taken_out.timestamp_micros(),
         seen.timestamp_micros(),
@@ -301,7 +294,7 @@ async fn a_spot_loaded_with_no_spool_placed_in_it_shows_what_the_printer_reports
         brand: Some("Generic"),
         ..Content::default()
     };
-    report(&service, H2D, (None, 1), pla, None).await;
+    report(&service, H2D, (None, 1), pla).await;
     assert_eq!(
         place(&places(&service).await, "H2D A")["reported"],
         json!([{ "position": 1, "filament": "White PLA" }]),
@@ -318,7 +311,8 @@ async fn a_tagged_spool_does_not_hide_a_different_color_when_no_tag_is_read() {
         color: Some("#FFFFFF"),
         ..Content::default()
     };
-    report(&service, H2D, (None, 1), pla, None).await;
+    report(&service, H2D, (None, 1), pla).await;
+    publish(&service, location(H2D, None, 1), Presence::Loaded(None)).await;
     let answer = places(&service).await;
     let unit = place(&answer, "H2D A");
     assert_eq!(
@@ -338,7 +332,13 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
     let reported = |content| {
         let service = &service;
         async move {
-            report(service, H2D, (None, 1), content, None).await;
+            report(service, H2D, (None, 1), content).await;
+            publish(
+                service,
+                location(H2D, None, 1),
+                Presence::Loaded(content.tag.map(rfid)),
+            )
+            .await;
             place(&places(service).await, "H2D A")["reported"].clone()
         }
     };
@@ -388,8 +388,11 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
     let spool = one(&service, &code).await;
     assert_eq!(spool["place"]["path"], "H2D A, position 1", "nothing moved");
     assert_eq!(moves(&spool), 0);
+}
 
-    // A multicolor spool is no mismatch when the printer reports any one of its colors.
+#[tokio::test]
+async fn a_multicolor_spool_is_not_flagged_when_the_printer_reports_one_of_its_colors() {
+    let (service, ams) = h2d().await;
     service
         .add(json!({
             "color_id": BLUE_PURPLE,
@@ -404,16 +407,10 @@ async fn an_untagged_spool_the_printer_reports_otherwise_stays_and_places_shows_
         color: Some("#8E3FC8"),
         ..Content::default()
     };
-    report(&service, H2D, (None, 2), purple, None).await;
-    let positions: Vec<Value> = place(&places(&service).await, "H2D A")["reported"]
-        .as_array()
-        .expect("reported")
-        .iter()
-        .map(|spot| spot["position"].clone())
-        .collect();
+    report(&service, H2D, (None, 2), purple).await;
     assert_eq!(
-        positions,
-        [json!(1)],
+        place(&places(&service).await, "H2D A")["reported"],
+        json!([]),
         "the purple in Blue Purple is its own"
     );
 }
@@ -424,7 +421,7 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     let code = spool(&service, &ams, Some(4), None).await;
     sqlx::query("update printers set status = 'unavailable', offline_since = now() where id = $1")
         .bind(H2D)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("offline");
     let places_now = places(&service).await;
@@ -438,24 +435,31 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     // The workshop keeps offline_since to show how long the outage lasted after recovery.
     sqlx::query("update printers set status = 'ready', job_state = 'printing', back_at = now() where id = $1")
         .bind(H2D)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .unwrap();
     let back = places(&service).await;
     assert_eq!(place(&back, "H2D A")["printer"]["offline"], false);
     assert_eq!(place(&back, "H2D A")["printer"]["job_state"], "printing");
 
-    // Unplugged, with a report newer than the spool's placement that says position 4 is empty:
-    // only a report from an AMS attached now is applied, so the spool stays.
+    // An empty report missed before unplugging must not move stock from a detached AMS.
+    let empty = observed(&service.machines_pool).await;
     sqlx::query(
-        "update printer_positions set attached = false, \
-         loaded = case when position = 4 then false else loaded end, \
-         seen_at = case when position = 4 then now() + interval '1 second' else seen_at end \
-         where unit_id = 0",
+        "update printer_positions set attached = false where printer_id = $1 and unit_id = 0",
     )
-    .execute(&service.pool)
+    .bind(H2D)
+    .execute(&service.machines_pool)
     .await
     .expect("unplug");
+    let slot = location(H2D, None, 4);
+    append(
+        &service.machines_pool,
+        &[
+            occupancy(slot, empty, Presence::Empty),
+            occupancy(slot, empty + TimeDelta::microseconds(1), Presence::Detached),
+        ],
+    )
+    .await;
     let places_now = places(&service).await;
     let unplugged = place(&places_now, "H2D A");
     assert_eq!(unplugged["attached"], false);
@@ -465,21 +469,12 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     assert_eq!(moves(&one(&service, &code).await), 0);
 }
 
-/// When the spool was last placed, as the service recorded it.
-async fn placed_at(service: &Service, code: &str) -> DateTime<Utc> {
-    sqlx::query_scalar("select placed_at from spools where code = $1")
-        .bind(code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("placed at")
-}
-
 #[tokio::test]
 async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     let (service, _) = h2d().await;
     let rack = shelf(&service).await;
     let code = spool(&service, &rack, None, Some(TAG_A)).await;
-    let seen = placed_at(&service, &code).await + chrono::Duration::microseconds(1);
+    let seen = observed(&service.machines_pool).await;
     let (_, dryer) = service
         .post(
             "/api/filament/places",
@@ -495,17 +490,27 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
         .await;
     assert_eq!(status, 200);
 
-    // The printer saw it in position 1 before the person moved it to the dryer.
-    report(&service, H2D, (None, 1), tagged(TAG_A), Some(seen)).await;
+    // The durable fact arrives after the manual move, but records an earlier observation.
+    report(&service, H2D, (None, 1), tagged(TAG_A)).await;
+    let slot = location(H2D, None, 1);
+    let loaded = || Presence::Loaded(Some(rfid(TAG_A)));
+    append(&service.machines_pool, &[occupancy(slot, seen, loaded())]).await;
     let after = places(&service).await;
     let reading = &place(&after, "H2D A")["readings"][0];
     assert_eq!(reading["loaded"], true);
     assert_eq!(reading["linked_code"], code);
     assert_eq!(one(&service, &code).await["place"]["path"], "Dryer");
 
-    // Seen there again after the move, it is moved.
-    report(&service, H2D, (None, 1), tagged(TAG_A), None).await;
-    places(&service).await;
+    // A fresh occupancy transition back to the tag is not fenced by the earlier manual move.
+    let empty = observed(&service.machines_pool).await;
+    append(
+        &service.machines_pool,
+        &[
+            occupancy(slot, empty, Presence::Empty),
+            occupancy(slot, empty + TimeDelta::microseconds(1), loaded()),
+        ],
+    )
+    .await;
     assert_eq!(
         one(&service, &code).await["place"]["path"],
         "H2D A, position 1"
@@ -515,63 +520,64 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
 #[tokio::test]
 async fn a_report_is_applied_once_and_never_one_older_than_the_last() {
     let (service, _) = h2d().await;
-    printer(&service, X1C, "X1C").await;
     let rack = shelf(&service).await;
     let code = spool(&service, &rack, None, Some(TAG_A)).await;
-    report(&service, H2D, (None, 2), tagged(TAG_A), None).await;
-    for _ in 0..3 {
-        places(&service).await;
-    }
-    let spool = one(&service, &code).await;
-    assert_eq!(spool["place"]["path"], "H2D A, position 2");
-    assert_eq!(moves(&spool), 1, "one move however often Places is read");
+    let other = spool(&service, &rack, None, Some(TAG_B)).await;
+    report(&service, H2D, (None, 2), tagged(TAG_A)).await;
+    let older = observed(&service.machines_pool).await;
+    let occupied = occupancy(
+        location(H2D, None, 2),
+        older,
+        Presence::Loaded(Some(rfid(TAG_A))),
+    );
+    let slot = location(H2D, None, 1);
+    append(
+        &service.machines_pool,
+        &[
+            occupied.clone(),
+            occupancy(slot, older + TimeDelta::microseconds(1), Presence::Empty),
+        ],
+    )
+    .await;
+    places(&service).await;
 
-    // Position 1 was seen empty; a report the X1C made of it before that comes in late.
-    let other = self::spool(&service, &rack, None, Some(TAG_B)).await;
-    let added = placed_at(&service, &other).await;
-    report(
-        &service,
-        H2D,
-        (None, 1),
-        Content::default(),
-        Some(added + micros(2)),
+    append(
+        &service.machines_pool,
+        &[
+            occupied,
+            occupancy(slot, older, Presence::Loaded(Some(rfid(TAG_B)))),
+        ],
     )
     .await;
-    places(&service).await;
-    sqlx::query("update printer_positions set attached = false where printer_id = $1")
-        .bind(H2D)
-        .execute(&service.pool)
-        .await
-        .expect("unplug");
-    report(
-        &service,
-        X1C,
-        (None, 1),
-        tagged(TAG_B),
-        Some(added + micros(1)),
-    )
-    .await;
-    places(&service).await;
-    assert_eq!(one(&service, &other).await["place"]["path"], "Rack");
+    let first = one(&service, &code).await;
+    assert_eq!(first["place"]["path"], "H2D A, position 2");
+    assert_eq!(
+        moves(&first),
+        1,
+        "replaying the same fact does not move stock again"
+    );
+    let second = one(&service, &other).await;
+    assert_eq!(second["place"]["path"], "Rack");
+    assert_eq!(moves(&second), 0, "the newer empty observation wins");
 }
 
 #[tokio::test]
 async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() -> sqlx::Result<()> {
     let (service, ams) = h2d().await;
-    printer(&service, X1C, "X1C").await;
     let rack = shelf(&service).await;
     let number = spool(&service, &rack, None, Some(TAG_A)).await;
-    let older = placed_at(&service, &number).await + micros(1);
-    let newer = older + micros(1);
-
-    // Both printers still report the serial. Hold the apply lock so both reports are seen together.
-    let mut pause = service.pool.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: printer moves'))")
-        .execute(&mut *pause)
-        .await?;
-    report(&service, H2D, (None, 1), tagged(TAG_A), Some(older)).await;
-    report(&service, X1C, (None, 1), Content::default(), Some(newer)).await;
-    pause.commit().await?;
+    let older = observed(&service.machines_pool).await;
+    let newer = older + TimeDelta::microseconds(1);
+    let slot = location(H2D, None, 1);
+    // The latest display is empty, but neither durable transition has been consumed.
+    append(
+        &service.machines_pool,
+        &[
+            occupancy(slot, older, Presence::Loaded(Some(rfid(TAG_A)))),
+            occupancy(slot, newer, Presence::Empty),
+        ],
+    )
+    .await;
 
     let moved = one(&service, &number).await;
     assert!(moved["place"].is_null(), "the later report moved it out");
@@ -587,10 +593,6 @@ async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() ->
     Ok(())
 }
 
-fn micros(count: i64) -> chrono::Duration {
-    chrono::Duration::microseconds(count)
-}
-
 #[tokio::test]
 async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
     let (service, ams) = h2d().await;
@@ -598,17 +600,37 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
     let rack = shelf(&service).await;
     let tagged_spool = spool(&service, &rack, None, Some(TAG_A)).await;
     let untagged = spool(&service, &ams, Some(2), None).await;
-    report(&service, H2D, (None, 1), tagged(TAG_A), None).await;
+    report(&service, H2D, (None, 1), tagged(TAG_A)).await;
+    publish(
+        &service,
+        location(H2D, None, 1),
+        Presence::Loaded(Some(rfid(TAG_A))),
+    )
+    .await;
     places(&service).await;
     sqlx::query("update printer_positions set attached = false where printer_id = $1")
         .bind(H2D)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("unplug");
 
     // Plugged into the X1C, which reads the tagged spool where it was and position 2 empty.
-    report(&service, X1C, (None, 1), tagged(TAG_A), None).await;
-    report(&service, X1C, (None, 2), Content::default(), None).await;
+    report(&service, X1C, (None, 1), tagged(TAG_A)).await;
+    report(&service, X1C, (None, 2), Content::default()).await;
+    let seen = observed(&service.machines_pool).await;
+    append(
+        &service.machines_pool,
+        &[
+            occupancy(location(H2D, None, 1), seen, Presence::Detached),
+            occupancy(location(X1C, None, 2), seen, Presence::Empty),
+            occupancy(
+                location(X1C, None, 1),
+                seen,
+                Presence::Loaded(Some(rfid(TAG_A))),
+            ),
+        ],
+    )
+    .await;
     let places = places(&service).await;
     let moved = place(&places, "H2D A");
     assert_eq!(moved["code"], ams, "it keeps its code");
@@ -626,49 +648,52 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
 }
 
 #[tokio::test]
-async fn reports_are_applied_when_the_printer_service_writes_them_with_no_one_reading() {
+async fn durable_reports_catch_up_without_a_wake_and_a_native_wake_applies_the_next_report() {
+    // The fixture's receiver polls every two seconds. A native wake must finish
+    // comfortably inside the next interval, without a request to Filament.
+    const POLL: Duration = Duration::from_secs(2);
+    const WAKE_DEADLINE: Duration = Duration::from_secs(1);
+    const RECOVERY_DEADLINE: Duration = Duration::from_secs(10);
+
     let (service, ams) = h2d().await;
     let first = spool(&service, &ams, Some(3), None).await;
     let second = spool(&service, &ams, Some(2), None).await;
     let mut moved = sqlx::postgres::PgListener::connect_with(&service.pool)
         .await
         .expect("listener");
-    moved.listen("printer_moves").await.expect("listen");
-    let not_placed = |code: &str| {
-        let pool = service.pool.clone();
-        let code = code.to_string();
-        async move {
-            sqlx::query_scalar::<_, Option<Uuid>>("select place_id from spools where code = $1")
-                .bind(&code)
-                .fetch_one(&pool)
-                .await
-                .expect("place")
-                .is_none()
+    moved.listen("filament_changes").await.expect("listen");
+
+    publish(&service, location(H2D, None, 3), Presence::Empty).await;
+    support::advance(POLL).await;
+    wait_for_removal(&service, &mut moved, &first, RECOVERY_DEADLINE).await;
+
+    publish(&service, location(H2D, None, 2), Presence::Empty).await;
+    service.wake_materials();
+    wait_for_removal(&service, &mut moved, &second, WAKE_DEADLINE).await;
+}
+
+async fn wait_for_removal(
+    service: &Service,
+    moved: &mut sqlx::postgres::PgListener,
+    code: &str,
+    limit: Duration,
+) {
+    let payload = format!("spools:{code}");
+    tokio::time::timeout(limit, async {
+        loop {
+            if moved.recv().await.expect("Filament change").payload() == payload {
+                break;
+            }
         }
-    };
-
-    // With no notice and no one reading, only the service's own scan every 30 seconds applies
-    // this. Once it has, the service is listening, and its next scan is 30 seconds away.
-    report(&service, H2D, (None, 3), Content::default(), None).await;
-    support::advance(Duration::from_secs(30)).await;
-    tokio::time::timeout(Duration::from_secs(10), moved.recv())
+    })
+    .await
+    .expect("receiver did not commit the move");
+    let place: Option<Uuid> = sqlx::query_scalar("select place_id from spools where code = $1")
+        .bind(code)
+        .fetch_one(&service.pool)
         .await
-        .expect("the scan never applied the report")
-        .expect("notice");
-    assert!(not_placed(&first).await);
-
-    // So a report applied well before then was applied because the printer service said so.
-    report(&service, H2D, (None, 2), Content::default(), None).await;
-    sqlx::query("select pg_notify('printer_positions', $1)")
-        .bind(H2D.to_string())
-        .execute(&service.pool)
-        .await
-        .expect("notify");
-    tokio::time::timeout(Duration::from_secs(10), moved.recv())
-        .await
-        .expect("the notice did not apply the report")
-        .expect("notice");
-    assert!(not_placed(&second).await);
+        .expect("spool placement");
+    assert_eq!(place, None);
 }
 
 #[tokio::test]
@@ -679,7 +704,7 @@ async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() 
         test_support::CATALOG_ROWS
     );
     test_support::write_catalog(&catalog, test_support::CATALOG_SCHEMA, &rows);
-    let service = support::service_with(test_support::migrated_by_prism3d().await, catalog).await;
+    let service = support::service_with(test_support::postgres().await, catalog).await;
     printer(&service, H2D, "H2D").await;
     workshop(&service, H2D).await;
     let ams = place(&places(&service).await, "H2D A")["code"].clone();
@@ -692,7 +717,7 @@ async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() 
                 color: Some(color),
                 ..Content::default()
             };
-            report(service, H2D, (None, 1), content, None).await;
+            report(service, H2D, (None, 1), content).await;
             place(&places(service).await, "H2D A")["reported"]
                 .as_array()
                 .expect("reported")
@@ -719,7 +744,7 @@ async fn a_mismatch_is_judged_by_the_spools_own_values() {
         product: Some("PLA Basic"),
         ..Content::default()
     };
-    report(&service, H2D, (None, 1), red, None).await;
+    report(&service, H2D, (None, 1), red).await;
     assert_eq!(
         place(&places(&service).await, "H2D A")["reported"],
         json!([])

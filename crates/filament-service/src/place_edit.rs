@@ -26,7 +26,7 @@ use crate::details::stored;
 use crate::history::Change;
 use crate::places;
 use crate::printer_places::attached;
-use crate::printer_places::shown_holder;
+use crate::printer_places::current_holder;
 use crate::spool_name::spool_name;
 
 /// The id and kind of the place with `code`, locked until `change` ends.
@@ -99,9 +99,9 @@ async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failu
     let reported: bool = sqlx::query_scalar(concat!(
         "select ",
         attached!(),
-        " or (p.kind = 'external' and pr.id is not null and ",
-        shown_holder!(),
-        ") from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        " or ",
+        current_holder!(),
+        " from places p where p.id = $1",
     ))
     .bind(id)
     .fetch_one(&mut **change)
@@ -181,6 +181,15 @@ pub async fn delete(
     State(state): State<AppState>,
     Path(code): Path<String>,
 ) -> Result<Response, Failure> {
+    let machine: bool = sqlx::query_scalar(
+        "select exists(select from places where code = $1 and kind in ('ams', 'external'))",
+    )
+    .bind(places::normal(&code))
+    .fetch_one(&state.pool)
+    .await?;
+    if machine {
+        state.reconcile_before_delete().await?;
+    }
     let mut change = state.pool.begin().await?;
     let (id, kind) = locked(&mut change, &code).await?;
     if matches!(kind.as_str(), "ams" | "external") {

@@ -1,5 +1,6 @@
 import { addSpools } from "../data/add-spools";
 import { FROM_PRINTERS, navigate } from "../data/location";
+import { stalePlacement } from "../data/placement-review";
 import { forgetSpoolSearch } from "../data/remembered-search";
 import { customRequest } from "./custom-form";
 import { type Draft, refused } from "./editor";
@@ -16,7 +17,7 @@ type Save = {
 };
 
 export async function saveSpool({ screen, draft, print, current, setDraft }: Save) {
-  if (draft.save.kind === "sending") return;
+  if (draft.save.kind === "sending" || (draft.save.kind === "refused" && draft.save.code === stalePlacement)) return;
   const checked =
     screen.kind === "catalog"
       ? request(draft.form, screen.color)
@@ -25,7 +26,7 @@ export async function saveSpool({ screen, draft, print, current, setDraft }: Sav
   const tab = labelTab(print);
   setDraft({ ...draft, save: { kind: "sending" } });
   try {
-    const added = await addSpools(checked.body);
+    const added = await addSpools(checked.body, draft.form.placementReview);
     if (!current()) return showLabel(tab);
     showLabel(tab, added.ok ? added.codes[0] : undefined);
     if (!added.ok) return setDraft(refused(draft, added));

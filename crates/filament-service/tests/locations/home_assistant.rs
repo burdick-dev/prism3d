@@ -9,6 +9,9 @@ use tokio::net::TcpListener;
 use crate::sensors::{self, Sensors};
 use crate::support::{Service, local};
 
+#[path = "split_home_assistant.rs"]
+mod split;
+
 const SETTINGS: &str = "/api/settings/home-assistant";
 const DEVICES: &str = "/api/settings/home-assistant/devices";
 const READINGS: &str = "/api/home-assistant/climate/readings";

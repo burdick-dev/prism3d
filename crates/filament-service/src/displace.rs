@@ -4,16 +4,20 @@
 
 use chrono::{DateTime, Utc};
 use filament::place::Destination;
+use prism3d_contracts::{
+    host::identity_v1::Caller,
+    machines::readiness_v1::{PlacementError, PlacementRequirement},
+};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::Failure;
 use crate::history::Change;
+use crate::machines::{HeldPlacement, local_target, rejected, wired};
 use crate::moving::spot_text;
 use crate::places;
-use crate::printer_moves::report_place;
 use crate::printer_places::current_holder;
+use crate::{AppState, Failure};
 
 /// The Places picker confirms a particular replacement. A move from the spool page or
 /// an older client without this field still uses the usual unconditional move.
@@ -44,10 +48,6 @@ pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> Result<(), sql
 }
 
 impl Expected {
-    pub fn requires_printer(&self) -> bool {
-        self.seen_at.is_some() || self.from_place.is_some()
-    }
-
     pub async fn check(
         &self,
         change: &mut Change<'_>,
@@ -56,9 +56,6 @@ impl Expected {
     ) -> Result<(), Failure> {
         let place = places::known(&mut **change, &self.place).await?;
         lock(change, place).await?;
-        if let Some(seen) = self.seen_at {
-            check_reading(change, place, to.position, seen).await?;
-        }
         if let Some(from) = &self.from_place {
             check_transfer(change, place, code, from).await?;
         }
@@ -71,12 +68,66 @@ impl Expected {
         .fetch_all(&mut **change)
         .await?;
         if to.place.as_ref() != Some(&self.place) || occupants != self.occupants {
-            return Err(Failure::Conflict(
-                "The spool in this position changed. Close the dialog and choose again."
-                    .to_string(),
+            return Err(Failure::StalePlacementReview(
+                "The spool in this position changed. Close the dialog and choose again.",
             ));
         }
         Ok(())
+    }
+
+    pub(crate) async fn hold(
+        &self,
+        state: &AppState,
+        caller: Option<&Caller>,
+        to: &Destination,
+        token: Option<Uuid>,
+    ) -> Result<Option<HeldPlacement>, Failure> {
+        if state.machines.is_none() && self.requires_machines(token) {
+            return Err(Failure::Refused(
+                "This move requires a workshop printer.".into(),
+            ));
+        }
+        if to.place.as_ref() != Some(&self.place) {
+            return Err(rejected(PlacementError::Changed));
+        }
+        let selected = local_target(&state.pool, &self.place, to.position).await?;
+        let Some(selected) = selected else {
+            let machine = self.is_machine_target(state, to.position).await?;
+            return if machine || self.requires_machines(token) {
+                Err(rejected(PlacementError::TargetMissing))
+            } else {
+                Ok(None)
+            };
+        };
+        let (machines, caller) = wired(state, caller)?;
+        let requirement = if self.from_place.is_some() {
+            PlacementRequirement::UnreportedExternal
+        } else {
+            PlacementRequirement::Unchanged
+        };
+        machines
+            .screen_hold(caller, selected, requirement, token, Some(self.seen_at))
+            .await
+            .map(Some)
+    }
+
+    async fn is_machine_target(
+        &self,
+        state: &AppState,
+        position: Option<i32>,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "select exists(select from places where code = $1
+             and (kind = 'external' or (kind = 'ams' and $2::int is not null)))",
+        )
+        .bind(places::normal(&self.place))
+        .bind(position)
+        .fetch_one(&state.pool)
+        .await
+    }
+
+    fn requires_machines(&self, token: Option<Uuid>) -> bool {
+        self.seen_at.is_some() || self.from_place.is_some() || token.is_some()
     }
 }
 
@@ -90,9 +141,7 @@ async fn check_transfer(
     let current: Option<Uuid> = sqlx::query_scalar(
         "select s.id from spools s join places source on source.id = s.place_id \
          join places target on target.id = $1 and target.kind = 'external' \
-         where s.code = $2 and source.code = $3 and not exists ( \
-             select 1 from printer_positions pp where pp.printer_id = target.printer_id \
-             and pp.holder = target.holder and pp.attached and not pp.unreported) for update of s",
+         where s.code = $2 and source.code = $3 for update of s",
     )
     .bind(place)
     .bind(code)
@@ -100,33 +149,8 @@ async fn check_transfer(
     .fetch_optional(&mut **change)
     .await?;
     if current.is_none() {
-        return Err(Failure::Conflict(
-            "The spool or holder changed. Choose again.".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-/// An unassigned position can change filament while still having the same (empty) occupant list.
-async fn check_reading(
-    change: &mut Change<'_>,
-    place: Uuid,
-    position: Option<i32>,
-    seen: DateTime<Utc>,
-) -> Result<(), Failure> {
-    let current: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
-        "select pp.seen_at from printer_positions pp ",
-        report_place!(),
-        " where p.id = $1 and pp.attached and not pp.unreported and pp.position = coalesce($2, 1) \
-         order by pp.seen_at desc limit 1 for share of pp",
-    ))
-    .bind(place)
-    .bind(position)
-    .fetch_optional(&mut **change)
-    .await?;
-    if current != Some(seen) {
-        return Err(Failure::Conflict(
-            "The printer report changed. Close the dialog and choose again.".to_string(),
+        return Err(Failure::StalePlacementReview(
+            "The spool or holder changed. Choose again.",
         ));
     }
     Ok(())
@@ -134,9 +158,9 @@ async fn check_reading(
 
 async fn require_holder(change: &mut Change<'_>, place: Uuid) -> Result<(), Failure> {
     let current: Option<Uuid> = sqlx::query_scalar(concat!(
-        "select pr.id from places p join printers pr on pr.id = p.printer_id where p.id = $1 and ",
+        "select p.id from places p where p.id = $1 and ",
         current_holder!(),
-        " for key share of pr",
+        " for key share of p",
     ))
     .bind(place)
     .fetch_optional(&mut **change)

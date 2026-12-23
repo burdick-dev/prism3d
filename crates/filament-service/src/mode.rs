@@ -1,6 +1,6 @@
 //! The deployment chooses the product. A failed workshop query never changes it.
 
-use crate::{AppState, ams_drying, print_usage, printer_moves};
+use crate::{AppState, Failure, machines::CatchUpError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -27,18 +27,38 @@ impl Mode {
 impl AppState {
     /// Call only for editors and integrations; guest reads never apply a move.
     pub(crate) async fn reconcile_moves(&self) -> Result<(), sqlx::Error> {
-        if self.mode.has_printers() {
-            printer_moves::apply(&self.pool).await?;
-        }
-        Ok(())
+        self.reconcile_prints().await
     }
 
     pub(crate) async fn reconcile_prints(&self) -> Result<(), sqlx::Error> {
-        if self.mode.has_printers() {
-            printer_moves::apply(&self.pool).await?;
-            print_usage::apply(&self.pool).await?;
-            ams_drying::apply(&self.pool).await?;
+        match self.read_machines().await {
+            Ok(()) => Ok(()),
+            Err(CatchUpError::Store(error)) => Err(error),
+            Err(error) => {
+                // A failed producer cannot erase the locally committed inventory.
+                tracing::warn!(%error, "showing last-known Filament state");
+                Ok(())
+            }
         }
-        Ok(())
+    }
+
+    /// Deleting inventory could discard a just-reported association. Do not
+    /// act on the cached display or an incomplete accounting checkpoint.
+    pub(crate) async fn reconcile_before_delete(&self) -> Result<(), Failure> {
+        match self.read_machines().await {
+            Ok(()) => Ok(()),
+            Err(CatchUpError::Store(error)) => Err(Failure::Database(error)),
+            Err(error) => {
+                tracing::warn!(%error, "could not verify current Filament accounting");
+                Err(Failure::InventoryHistoryUnavailable)
+            }
+        }
+    }
+
+    async fn read_machines(&self) -> Result<(), CatchUpError> {
+        match &self.machines {
+            Some(machines) => machines.catch_up(&self.pool).await,
+            None => Ok(()),
+        }
     }
 }

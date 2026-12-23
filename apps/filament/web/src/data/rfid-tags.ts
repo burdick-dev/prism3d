@@ -4,8 +4,8 @@
 
 import type { RequestContext } from "@prism3d/shared/runtime";
 import { read } from "./catalog";
-import type { Expected } from "./places";
-import { send } from "./spool-changes";
+import { placementReviewOf, unreadReview } from "./placement-review";
+import { type Changed, type Expected, send } from "./spool-changes";
 import type { Spool } from "./spools";
 
 /**
@@ -37,6 +37,7 @@ export type UnlinkedSlot = {
   /** "Orange PLA Basic", as the printer describes it. */
   filament: string | null;
   brand: string | null;
+  placement_review?: unknown;
 };
 
 /** One of your spools without an RFID tag, which a slot's tag could be linked to. */
@@ -56,8 +57,16 @@ export const getUnlinkedSlots = async (context: RequestContext) =>
 export const getUntaggedSpools = async (context: RequestContext) =>
   (await read<{ spools: UntaggedSpool[] }>("/api/filament/spools/untagged", context)).spools;
 
-export const linkRfidTag = (code: string, tag: RfidTag, expected?: Expected) =>
-  send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, { ...tag, expected });
+export async function linkRfidTag(
+  code: string,
+  tag: RfidTag,
+  proof: unknown,
+  expected?: Expected,
+): Promise<Changed<Spool>> {
+  const review = placementReviewOf(proof);
+  if (review === null) return unreadReview;
+  return send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, { ...tag, expected }, undefined, review);
+}
 
 /** The tag a listed slot reads, with the slot it reads it in. */
 export function tagOfSlot(slot: UnlinkedSlot): RfidTag {

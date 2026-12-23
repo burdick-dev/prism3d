@@ -4,7 +4,6 @@
   "additionalProperties": false,
   "properties": {
     "image": { "type": "string" },
-    "filamentImage": { "type": "string" },
     "publicUrl": { "type": "string", "pattern": "^(https://[^/?#@\\s]+|http://localhost(:[0-9]+)?)/?$" },
     "existingSecret": { "type": "string" },
     "settingsKeySecret": { "type": "string" },

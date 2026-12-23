@@ -1,6 +1,6 @@
-use super::WorkshopProfile;
+use super::{WorkshopProfile, workshop_document};
 use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode};
+use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
 #[test]
@@ -24,47 +24,16 @@ fn the_reduced_project_deployment_selects_its_own_release_document() {
 }
 
 #[tokio::test]
-async fn the_host_serves_the_filament_document_for_the_deployed_profile() {
-    let dist = tempfile::tempdir().expect("build directory");
-    let filament = dist.path().join("filament");
-    std::fs::create_dir(&filament).expect("Filament build");
-    std::fs::write(
-        filament.join("index.html"),
-        "Filament document in full release",
-    )
-    .expect("full release");
-    std::fs::write(
-        filament.join("without-projects.html"),
-        "Filament document without Projects",
-    )
-    .expect("reduced release");
-    for (profile, expected) in [
-        (WorkshopProfile::Full, "Filament document in full release"),
-        (
-            WorkshopProfile::WithoutProjects,
-            "Filament document without Projects",
-        ),
-    ] {
-        let response = profile
-            .pages::<()>(dist.path())
-            .oneshot(request("/_prism3d/release/filament"))
-            .await
-            .expect("HTML response");
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()["x-prism3d-document"], "host");
-        assert_eq!(
-            to_bytes(response.into_body(), 256).await.expect("document"),
-            expected,
-        );
-    }
-}
-
-#[tokio::test]
 async fn a_packaged_projects_entry_is_not_served_if_the_project_app_is_absent() {
     let dist = tempfile::tempdir().expect("build directory");
     let projects = dist.path().join("projects");
-    std::fs::create_dir(&projects).expect("Projects build");
-    std::fs::write(projects.join("index.html"), "Projects document").expect("Projects entry");
+    tokio::fs::create_dir(&projects)
+        .await
+        .expect("Projects build");
+    let document = "<!doctype html><title>Projects fixture</title>";
+    tokio::fs::write(projects.join("index.html"), document)
+        .await
+        .expect("Projects entry");
     for (profile, expected) in [
         (WorkshopProfile::Full, StatusCode::OK),
         (WorkshopProfile::WithoutProjects, StatusCode::NOT_FOUND),
@@ -75,7 +44,40 @@ async fn a_packaged_projects_entry_is_not_served_if_the_project_app_is_absent() 
             .await
             .expect("HTML response");
         assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(response.headers()["x-prism3d-document"], "host");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "text/html");
+            let html = to_bytes(response.into_body(), 512).await.unwrap();
+            assert_eq!(html, document);
+        }
     }
+}
+
+#[tokio::test]
+async fn the_workshop_document_and_projects_route_follow_the_same_deployment_profile() {
+    let dist = tempfile::tempdir().unwrap();
+    let projects = dist.path().join("projects");
+    tokio::fs::create_dir(&projects).await.unwrap();
+    tokio::fs::write(
+        projects.join("index.html"),
+        "<title>Projects fixture</title>",
+    )
+    .await
+    .unwrap();
+    let projects = WorkshopProfile::configured()
+        .pages::<()>(dist.path())
+        .oneshot(request("/_prism3d/release/projects"))
+        .await
+        .unwrap();
+    let selected_release = (workshop_document(), projects.status());
+    assert!(
+        [
+            ("index.html", StatusCode::OK),
+            ("without-projects.html", StatusCode::NOT_FOUND)
+        ]
+        .contains(&selected_release),
+        "{selected_release:?}"
+    );
 }
 
 fn request(path: &str) -> Request<Body> {

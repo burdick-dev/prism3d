@@ -3,6 +3,7 @@
 
 import type { RequestContext } from "@prism3d/shared/runtime";
 import { read } from "./catalog";
+import { type PlacementReview, placementRefusal, refusalMessage, type stalePlacement } from "./placement-review";
 import { answer, submit } from "./request";
 import type { FilamentName, Spool, SpoolColor } from "./spools";
 
@@ -46,13 +47,20 @@ export type UsedUpSpool = {
  * A change's outcome. `refused` is set when the service answered that it made no change; without it
  * the change may have been made, as when the answer was lost on its way.
  */
-export type Changed<T> = { ok: true; value: T } | { ok: false; error: string; refused?: boolean };
+export type Changed<T> = { ok: true; value: T } | ChangeRefusal;
+export type ChangeRefusal = { ok: false; error: string; refused?: boolean; code?: typeof stalePlacement };
 
 const unsaved = "The change could not be saved. Try again.";
 
 /** Sends one change. A refusal comes back with the service's words, ready to show. */
-export async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Changed<T>> {
-  return changed<T>(await submit(method, path, body, signal));
+export async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  review?: PlacementReview,
+): Promise<Changed<T>> {
+  return changed<T>(await submit(method, path, body, signal, review));
 }
 
 export async function readChanged<T>(path: string, context: RequestContext): Promise<Changed<T>> {
@@ -61,13 +69,31 @@ export async function readChanged<T>(path: string, context: RequestContext): Pro
 
 async function changed<T>(response: Response | null): Promise<Changed<T>> {
   if (!response) return { ok: false, error: unsaved };
-  const answer = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  const answer: unknown = await response.json().catch(() => null);
+  // The caller selects the success schema for its endpoint; only the shared refusal is inspected here.
   if (response.ok) return { ok: true, value: answer as T };
   const refused = [404, 409, 422].includes(response.status);
-  return { ok: false, error: refused && answer?.error ? answer.error : unsaved, refused };
+  const error = (refused && refusalMessage(answer)) || unsaved;
+  if (placementRefusal(response.status, answer)) return { ok: false, error, refused, code: "stale_placement_review" };
+  return { ok: false, error, refused };
 }
 
 const spoolPath = (code: string) => `/api/filament/spools/${code}`;
+
+/** Grid coordinates for storage, or a numbered position for an AMS. */
+export type SpotChoice = { column?: number | undefined; row?: number | undefined; position?: number };
+export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
+
+/** Null means Holding. Omitting a spot puts the spool in a place without positioning it. */
+export const moveSpool = (
+  code: string,
+  place: string | null,
+  spot: SpotChoice | null = null,
+  expected?: Expected,
+  review?: PlacementReview,
+) => send<Spool>("PUT", `${spoolPath(code)}/place`, { place, ...spot, expected }, undefined, review);
+
+export const returnSpool = (code: string) => send<Spool>("POST", `${spoolPath(code)}/return`);
 
 export const editSpool = (code: string, edit: SpoolEdit) => send<Spool>("PATCH", spoolPath(code), edit);
 

@@ -14,7 +14,7 @@ pub use ai::Reach as AiReach;
 pub use ai::SettingsKey;
 pub use app::AppState;
 pub use app::router;
-pub use printer_ports::printer_ports;
+pub use printer_ports::{printer_authority, printer_ports};
 use printer_service as printers;
 use printer_service::jpeg;
 use printer_service::numbers;
@@ -58,8 +58,9 @@ pub async fn checked_settings_key(
 
 /// Applies pending SQL migrations. A failure here must stop startup.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!().run(pool).await?;
-    Ok(())
+    let mut connection = pool.acquire().await?;
+    connection.close_on_drop();
+    sqlx::migrate!().run(&mut *connection).await
 }
 
 #[cfg(test)]

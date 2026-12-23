@@ -1,6 +1,21 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
-import { click, detail, dialog, home, path, screen, spool, storage, submit, waitFor, within } from "./fixture";
+import {
+  amsReview,
+  click,
+  detail,
+  dialog,
+  externalReview,
+  home,
+  path,
+  places,
+  screen,
+  spool,
+  storage,
+  submit,
+  waitFor,
+  within,
+} from "./fixture";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -74,28 +89,73 @@ test("a shelf choice without a needed row stays open; changing the row clears th
 test.each([
   { label: /Cabinet/, input: "Row", number: "2", body: { place: "CAB", row: 2 } },
   { label: /Dryer/, input: null, number: null, body: { place: "DRY" } },
-  { label: /External/, input: null, number: null, body: { place: "EXT" } },
-  { label: /Workshop A/, input: "Position", number: "3", body: { place: "AMS", position: 3 } },
+  {
+    label: /External/,
+    input: null,
+    number: null,
+    body: { place: "EXT", expected: { place: "EXT", occupants: [] } },
+    proof: externalReview,
+  },
+  {
+    label: /Workshop A/,
+    input: "Position",
+    number: "3",
+    body: { place: "AMS", position: 3, expected: { place: "AMS", occupants: [] } },
+    proof: amsReview,
+  },
+  { label: /Workshop A/, input: "Position", number: "2", body: { place: "AMS" } },
   { label: "Holding", input: null, number: null, body: { place: null } },
-])("each destination sends only its own coordinates: $label", async ({ label, input, number, body }) => {
-  let recorded: unknown;
-  await detail(spool, {
-    [`PUT ${path}/place`]: (request) => {
-      recorded = request.body;
-      return { body: spool };
-    },
-  });
+])(
+  "each destination sends only its own coordinates and review: $label",
+  async ({ label, input, number, body, proof }) => {
+    const { api } = await detail(spool, { [`PUT ${path}/place`]: { body: spool } });
+    const picker = await move();
+    expect(picker.queryByRole("radio", { name: /Former holder/ })).toBeNull();
+    await choose(picker, label);
+    if (input && number) {
+      const positions = within(await picker.findByRole("group", { name: input }));
+      await click(number, positions);
+    }
+    expect(picker.queryByRole("group", { name: "Column" })).toBeNull();
+    submit("Move", picker);
+    await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+    const [request] = api.sent("PUT", `${path}/place`);
+    expect(request?.body).toEqual(body);
+    expect(request?.headers.get("X-Filament-Placement-Review")).toBe(proof ?? null);
+  },
+);
+
+test("Move cannot reuse another AMS position's proof", async () => {
+  const { api } = await detail();
   const picker = await move();
-  expect(picker.queryByRole("radio", { name: /Former holder/ })).toBeNull();
-  await choose(picker, label);
-  if (input && number) {
-    const positions = within(await picker.findByRole("group", { name: input }));
-    await click(number, positions);
-  }
-  expect(picker.queryByRole("group", { name: "Column" })).toBeNull();
+  await choose(picker, /Workshop A/);
+  await click("4", within(await picker.findByRole("group", { name: "Position" })));
   submit("Move", picker);
-  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
-  expect(recorded).toEqual(body);
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect(api.sent("PUT", `${path}/place`)).toEqual([]);
+});
+
+test("Move refuses a destination removed after selection instead of sending an unreviewed move", async () => {
+  const events = "/api/filament/events";
+  const { api } = await detail(
+    spool,
+    {},
+    {
+      beforeMount: (api) => {
+        api.stream(events);
+      },
+    },
+  );
+  const picker = await move();
+  await choose(picker, /External/);
+  api.route("GET /api/filament/places", {
+    body: { ...places, places: places.places.filter(({ code }) => code !== "EXT") },
+  });
+  api.stream(events).send("places", {});
+  await waitFor(() => expect(picker.queryByRole("radio", { name: /External/ })).toBeNull());
+  submit("Move", picker);
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect(api.sent("PUT", `${path}/place`)).toEqual([]);
 });
 
 test("a spool in Holding with no home has only Move", async () => {

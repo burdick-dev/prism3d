@@ -8,8 +8,17 @@ use uuid::Uuid;
 
 use super::detector::{Detector, Finished, Sample};
 use super::{Config, Span, Time, Visit, assisted, history, store};
+use crate::place_climate::{MeterScope, MeterSource, Sources};
 
 pub async fn watch(pool: PgPool) {
+    run(pool, None).await;
+}
+
+pub(crate) async fn watch_with_sources(pool: PgPool, sources: Sources) {
+    run(pool, Some(sources)).await;
+}
+
+async fn run(pool: PgPool, sources: Option<Sources>) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -17,13 +26,13 @@ pub async fn watch(pool: PgPool) {
             () = pool.close_event() => return,
             _ = tick.tick() => {}
         }
-        if let Err(error) = scan(&pool).await {
+        if let Err(error) = scan(&pool, sources.as_ref()).await {
             tracing::warn!(%error, "could not check automatic dryers");
         }
     }
 }
 
-async fn scan(pool: &PgPool) -> sqlx::Result<()> {
+async fn scan(pool: &PgPool, sources: Option<&Sources>) -> sqlx::Result<()> {
     let places: Vec<Uuid> = sqlx::query_scalar(
         "select place_id from dryer_settings d where tracking
          or exists (select from dryer_samples s where s.place_id = d.place_id)
@@ -32,13 +41,29 @@ async fn scan(pool: &PgPool) -> sqlx::Result<()> {
     .fetch_all(pool)
     .await?;
     for place in places {
+        let Some(source) = current_meter(sources).await else {
+            continue;
+        };
         let mut tx = pool.begin().await?;
-        match advance(&mut tx, place).await {
+        match advance(&mut tx, place, source.scope()).await {
             Ok(_) => tx.commit().await?,
             Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
         }
     }
     Ok(())
+}
+
+async fn current_meter(sources: Option<&Sources>) -> Option<MeterSource> {
+    let Some(sources) = sources else {
+        return Some(MeterSource::Shared);
+    };
+    match sources.meter_source().await {
+        Ok(source) => Some(source),
+        Err(error) => {
+            tracing::warn!(%error, "could not verify the automatic dryer's meter source");
+            None
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -48,7 +73,11 @@ pub(super) struct Settings {
     pub detector: Json<Detector>,
 }
 
-pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Detector> {
+pub(super) async fn advance(
+    db: &mut PgConnection,
+    place: Uuid,
+    meter: MeterScope,
+) -> sqlx::Result<Detector> {
     let settings: Option<Settings> =
         sqlx::query_as("select * from dryer_settings where place_id = $1 for update")
             .bind(place)
@@ -70,7 +99,7 @@ pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<
             record(db, place, run).await?;
         }
     }
-    let (now, meter) = store::clock_and_meter(db, place).await?;
+    let (now, meter) = store::clock_and_meter(db, place, meter).await?;
     if let Some(run) = detector.expire(now, meter) {
         record(db, place, run).await?;
     }
@@ -161,4 +190,72 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
     .execute(&mut *db)
     .await?;
     history::replace(db, finished.run.id, place, &spans).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use prism3d_contracts::host::configuration_v1::bind_source_configuration;
+    use prism3d_host::PostgresSourceConfiguration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_unavailable_source_does_not_consume_pending_measurements() {
+        let (host, inventory) = tokio::join!(
+            test_support::migrated_by_prism3d(),
+            test_support::postgres()
+        );
+        crate::migrate(&inventory.pool).await.unwrap();
+        let (grant, access) = bind_source_configuration();
+        let sources = Sources::from_release(
+            Arc::new(PostgresSourceConfiguration::new(host.pool.clone(), access)),
+            grant,
+        );
+        let place = pending_sample(&inventory.pool).await;
+        sqlx::query("alter table home_assistant_connection rename to source_unavailable")
+            .execute(&host.pool)
+            .await
+            .unwrap();
+        scan(&inventory.pool, Some(&sources)).await.unwrap();
+        assert_eq!(sample_count(&inventory.pool, place).await, 1);
+        sqlx::query("alter table source_unavailable rename to home_assistant_connection")
+            .execute(&host.pool)
+            .await
+            .unwrap();
+        scan(&inventory.pool, Some(&sources)).await.unwrap();
+        assert_eq!(sample_count(&inventory.pool, place).await, 0);
+    }
+
+    async fn pending_sample(pool: &PgPool) -> Uuid {
+        let place: Uuid = sqlx::query_scalar(
+            "insert into places (id, kind, name) values (gen_random_uuid(), 'dryer', 'Fixture')
+             returning id",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into dryer_settings (place_id, start_watts, standby_watts, start_seconds, stop_seconds, detector)
+             values ($1, 20, 2, 10, 40, $2)",
+        ).bind(place).bind(Json(Detector::default())).execute(pool).await.unwrap();
+        sqlx::query(
+            "insert into dryer_samples (place_id, at, meter, watts)
+             values ($1, now(), gen_random_uuid(), 50)",
+        )
+        .bind(place)
+        .execute(pool)
+        .await
+        .unwrap();
+        place
+    }
+
+    async fn sample_count(pool: &PgPool, place: Uuid) -> i64 {
+        sqlx::query_scalar("select count(*) from dryer_samples where place_id = $1")
+            .bind(place)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
 }

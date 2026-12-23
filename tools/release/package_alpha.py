@@ -93,7 +93,7 @@ CHARTS = (
             "templates/proxy.yaml",
             "templates/workshop.yaml",
         ),
-        {"image": "PRINTER", "filamentImage": "FILAMENT", "projects.image": "PROJECTS"},
+        {"image": "PRINTER", "projects.image": "PROJECTS"},
     ),
     Chart(
         "filament",
@@ -125,10 +125,9 @@ BUNDLES = (
         ),
         {
             "compose.yaml": (
-                "del(.services.prism3d.build, .services.workshop-schema.build,"
-                " .services.filament.build, .services.projects.build) |"
+                "del(.services.prism3d.build, .services.workshop-schema.build, .services.projects.build) |"
                 " .services.prism3d.image = strenv(PRINTER) | .services.workshop-schema.image = strenv(PRINTER) |"
-                " .services.filament.image = strenv(FILAMENT) | .services.projects.image = strenv(PROJECTS)"
+                " .services.projects.image = strenv(PROJECTS)"
             ),
             "compose.usb-camera.yaml": "del(.services.prism3d.build) | .services.prism3d.image = strenv(USB)",
         },
@@ -147,6 +146,7 @@ CHECK_VALUES = {
     "PRISM3D_SESSION_KEY": "check-workshop",
     "FILAMENT_STANDALONE_SESSION_KEY": "check-filament",
     "PRISM3D_DATABASE_URL": "postgres://check.invalid/workshop",
+    "PRISM3D_FILAMENT_DATABASE_URL": "postgres://check.invalid/workshop-filament",
     "FILAMENT_STANDALONE_DATABASE_URL": "postgres://check.invalid/filament",
     "USB_CAMERA_DEVICE": "/dev/video0",
     "USB_CAMERA_GID": "44",

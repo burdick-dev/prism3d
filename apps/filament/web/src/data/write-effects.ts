@@ -2,6 +2,7 @@ import type { ResourceKey, WriteEffects } from "@prism3d/shared/runtime";
 import { spoolResource } from "../spool-resource";
 import { affected } from "./changes";
 import { keys } from "./keys";
+import { placementRefusal } from "./placement-review";
 import type { Spool } from "./spools";
 
 const spoolCode = /^spools\/([A-HJKMNP-Z2-9]{5})(?:[/?]|$)/i;
@@ -60,7 +61,25 @@ async function changedSpools(path: string, method: string, response: Response) {
 
 /** Mutations are the only local source of invalidation; SSE covers other writers. */
 export async function publishWrite(path: string, method: string, response: Response) {
-  if (!response.ok || method === "GET" || isPreview(path)) return undefined;
+  if (!response.ok) return refusedEffects(response);
+  if (method === "GET" || isPreview(path)) return undefined;
+  return acceptedEffects(path, method, response);
+}
+
+async function refusedEffects(response: Response) {
+  if (response.status !== 409) return undefined;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (placementRefusal(response.status, body)) {
+    // Only refresh reads for the next review; never replace a draft's proof or repeat its write.
+    return (cache: WriteEffects) => cache.invalidate(...affected("places", null));
+  }
+  return undefined;
+}
+
+async function acceptedEffects(path: string, method: string, response: Response) {
   if (path.startsWith("reusable-spools")) return (cache: WriteEffects) => cache.invalidate(keys.reusableSpools);
   if (path.startsWith("places")) {
     return (cache: WriteEffects) => cache.invalidate(...affected("places", null), keys.catalog, keys.onOrder);
@@ -68,7 +87,10 @@ export async function publishWrite(path: string, method: string, response: Respo
   if (path.startsWith("drying") || path.startsWith("automatic-drying")) {
     return (cache: WriteEffects) => cache.invalidate(...affected("drying", null));
   }
-  if (!path.startsWith("spools") && path !== "import") return undefined;
+  return path.startsWith("spools") || path === "import" ? spoolEffects(path, method, response) : undefined;
+}
+
+async function spoolEffects(path: string, method: string, response: Response) {
   const spools = await changedSpools(path, method, response);
   const code = spoolCode.exec(path)?.[1];
   return (cache: WriteEffects) => {

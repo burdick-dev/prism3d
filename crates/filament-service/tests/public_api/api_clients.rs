@@ -376,7 +376,7 @@ async fn standalone_registration_rechecks_policy_grant_and_exact_passkey_after_r
     .await;
     local::set_required(&service, true).await;
 
-    let spare = person.another_device(&service.pool).await;
+    let spare = person.another_device(&service.host_pool).await;
     delayed_registration(&service, person.cookie(1), async {
         let url = service.url(&format!("/api/people/passkeys/{}", person.passkey));
         assert_eq!(

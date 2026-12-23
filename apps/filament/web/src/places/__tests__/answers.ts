@@ -68,6 +68,9 @@ export const AMS = "AM6";
 export const LEFT = "EX7";
 export const RIGHT = "EY8";
 export const DETACHED = "DT9";
+export const secondReview = "455b9f26-8d46-446c-a117-87a180b32f62";
+export const thirdReview = "22b3f526-087b-4fd3-a449-a36c8fb0b97a";
+export const holderReview = "f90698a7-b99b-4812-b249-e9fe51f733a9";
 export const h2d = { id: "printer-h2d", name: "H2D Workshop", model: "Bambu Lab H2D", offline: false };
 
 function ams(code: string, name: string, more: Partial<PlaceCard> = {}) {
@@ -120,9 +123,13 @@ export const places: Places = {
     place(RACK_C, "Rack C", { columns: 4, rows: 6, spools: crowd }),
     place(DRYER, "Sunlu dryer", { kind: "dryer", columns: null, rows: null, spools: [chip("M2FZC", "Cherry Red")] }),
     ams(AMS, "H2D Workshop A", {
+      placement_reviews: [
+        { position: 2, token: secondReview },
+        { position: 3, token: thirdReview },
+      ],
       spools: [chip("K7Q2M", "Aqua Blue", { position: 2 }), chip("C3MWP", "Bambu Green", { position: 1 })],
     }),
-    holder(LEFT, "External left"),
+    holder(LEFT, "External left", { placement_reviews: [{ position: null, token: holderReview }] }),
     holder(RIGHT, "External right", { spools: [chip("R7YDQ", "White")] }),
     ams(DETACHED, "H2D Workshop B", {
       unit_model: "AMS HT",

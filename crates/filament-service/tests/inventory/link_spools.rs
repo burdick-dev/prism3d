@@ -219,8 +219,8 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result
             .await?;
     assert_eq!(update.rows_affected(), 1);
     sqlx::query(
-        "with job as (insert into jobs (id, name) values (gen_random_uuid(), 'Late print') \
-         returning id) \
+        "with job as (insert into filament_job_display (id, name, started_at, state) \
+         values (gen_random_uuid(), 'Late print', now(), 'printing') returning id) \
          insert into spool_prints (job_id, holder, position, spool_id, grams) \
          select job.id, 'ams:0', 1, s.id, 10 from job cross join spools s where s.code = $1",
     )
@@ -251,7 +251,7 @@ async fn wait_for_print_read(lock: &mut PgConnection) -> sqlx::Result<()> {
                  perform pg_stat_clear_snapshot();
                  if exists (select 1 from pg_stat_activity where wait_event_type = 'Lock'
                             and pg_backend_pid() = any(pg_blocking_pids(pid))
-                            and query like '%spool_prints%' and query like '%job_events%') then
+                            and query like '%spool_prints%' and query like '%filament_job_display%') then
                      return;
                  end if;
                  if clock_timestamp() >= deadline then
@@ -335,15 +335,16 @@ async fn record_drying(service: &Service, codes: &[&str], notes: &str, day: &str
 
 async fn seed_prints(service: &Service, first: &str, second: &str) -> sqlx::Result<()> {
     sqlx::query(
-        "insert into jobs (id, name, printer_name, started_at) \
-         select gen_random_uuid(), 'Part ' || n, 'Workshop', now() - (6 - n) * interval '1 day' \
+        "insert into filament_job_display (id, name, printer, started_at, state) \
+         select gen_random_uuid(), 'Part ' || n, 'Workshop', \
+              now() - (6 - n) * interval '1 day', 'printing' \
          from generate_series(1, 5) n",
     )
     .execute(&service.pool)
     .await?;
     sqlx::query(
         "insert into spool_prints (job_id, holder, position, spool_id, grams) \
-         select j.id, 'ams:0', slot.position, s.id, slot.grams from jobs j \
+         select j.id, 'ams:0', slot.position, s.id, slot.grams from filament_job_display j \
          cross join (values ($1::text, 1, 12), ($1, 2, 3), ($2, 3, 20)) slot(code, position, grams) \
          join spools s on s.code = slot.code where slot.position < 3 or j.name = 'Part 1'",
     )

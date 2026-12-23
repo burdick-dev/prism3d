@@ -1,13 +1,7 @@
 //! Adding spools (#10), and the routes that read them (#123 step 5.2). The filament service is
 //! the only writer of the spool tables.
 
-use axum::Json;
 use axum::Router;
-use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::response::Response;
 use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::patch;
@@ -15,7 +9,6 @@ use axum::routing::post;
 use axum::routing::put;
 use filament::details::Details;
 use filament::details::Edits;
-use filament::place::Destination;
 use filament::place::check_position;
 use filament::spool::BoughtAs;
 use filament::spool::Checked;
@@ -48,13 +41,14 @@ use crate::my_spools;
 use crate::one_spool;
 use crate::place_edit;
 use crate::places;
-use crate::printer_places;
 use crate::receiving;
 use crate::removal;
-use crate::rfid_tags;
-use crate::tag_links::link_tag;
 use crate::tags;
 use crate::used_up;
+
+mod add;
+use add::add;
+pub use add::add_spools;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -131,53 +125,6 @@ pub fn routes() -> Router<AppState> {
 pub struct Added {
     pub id: Uuid,
     pub code: String,
-}
-
-/// Adds one or more identical spools, each with its own copy of its values: what the catalog has
-/// for its color in the size bought, or a custom spool's values, linked to no color. Each gets
-/// its own code.
-async fn add(
-    State(state): State<AppState>,
-    form: Result<Json<NewSpools>, JsonRejection>,
-) -> Result<Response, Failure> {
-    let Json(form) = form?;
-    let added = add_spools(&state, form, None).await?;
-    Ok((StatusCode::CREATED, Json(json!({ "spools": added }))).into_response())
-}
-
-/// Adds the spools `form` asks for, for the app and the public API alike, and moves a single one
-/// to `spot` in the same change, as a public API client places it.
-pub async fn add_spools(
-    state: &AppState,
-    form: NewSpools,
-    spot: Option<&Destination>,
-) -> Result<Vec<Added>, Failure> {
-    let mut ready = prepared(state, form).await?;
-    if ready.spools.rfid_tag.is_some() {
-        if !state.mode.has_printers() {
-            return Err(Failure::Refused(
-                "An RFID slot requires a workshop printer.".into(),
-            ));
-        }
-        printer_places::sync(&state.pool).await?;
-    }
-    let mut transaction = state.pool.begin().await?;
-    rfid_tags::locate_new(&mut transaction, &mut ready.spools).await?;
-    let added = insert_all(&mut transaction, &ready).await?;
-    let spools = &ready.spools;
-    if let [spool] = added.as_slice() {
-        if let Some(tag) = &spools.nfc_tag {
-            link_tag(&mut transaction, spool.id, "nfc", tag).await?;
-        }
-        if let Some(tag) = &spools.rfid_tag {
-            link_tag(&mut transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
-        }
-        if let Some(to) = spot {
-            moving::move_to(&mut transaction, &spool.code, to).await?;
-        }
-    }
-    transaction.commit().await?;
-    Ok(added)
 }
 
 /// Spools that met the rules, with the values each will keep, ready to insert.

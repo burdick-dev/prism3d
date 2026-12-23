@@ -58,7 +58,7 @@ async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Er
          p.row_count, p.position_count, p.dehumidifier, p.printer_id, pr.name as printer_name, \
          (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
          as spool_count \
-         from places p left join printers pr on pr.id = p.printer_id \
+         from places p left join filament_machine_display pr on pr.id = p.printer_id \
          where ($1::text is null or p.code = $1) \
          and (p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
         shown_holder!(),

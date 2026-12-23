@@ -37,6 +37,8 @@ pub(super) enum Message {
         printers: Vec<(Uuid, Option<Arc<Views>>)>,
         sampled: Vec<Uuid>,
     },
+    /// The installed inventory owner's facts changed, not the printer list.
+    Filament,
     /// Something may have been missed: read everything again.
     Reset,
 }
@@ -101,6 +103,10 @@ impl Changes {
     fn send(&self, message: Message) {
         // No stream open is not a failure.
         let _ = self.sender.send(message);
+    }
+
+    pub(crate) fn invalidate_filament_view(&self) {
+        self.send(Message::Filament);
     }
 }
 
@@ -283,6 +289,14 @@ mod tests {
 
     use super::Heap;
     use super::Heard;
+
+    #[test]
+    fn a_filament_revision_invalidates_the_workshop_view() {
+        let changes = super::Changes::default();
+        let mut browser = changes.sender.subscribe();
+        changes.invalidate_filament_view();
+        assert!(matches!(browser.try_recv(), Ok(super::Message::Filament)));
+    }
 
     #[tokio::test]
     async fn an_unreadable_or_missed_printer_update_requests_a_fresh_list() {

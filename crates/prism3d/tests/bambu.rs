@@ -17,6 +17,8 @@ mod plate_camera;
 mod pre_print;
 #[path = "bambu/recovery.rs"]
 mod recovery;
+#[path = "bambu/usage_feed.rs"]
+mod usage_feed;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -385,42 +387,43 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     Ok(())
 }
 
-/// Wakes the test when the session writes `printer_positions`: the writer notifies on commit, as
-/// it does for the filament service, so the test awaits the write instead of polling for it.
-async fn positions_written(db: &common::Database) -> sqlx::postgres::PgListener {
-    let mut listener = sqlx::postgres::PgListener::connect_with(&db.pool)
-        .await
-        .unwrap();
-    listener.listen("printer_positions").await.unwrap();
-    listener
-}
-
 #[tokio::test]
 async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() -> TestResult {
+    use std::time::Duration;
+
+    use prism3d_contracts::machines::materials_v1::{
+        MaterialsReader, SlotReport, bind_filament_materials,
+    };
+
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
-    let mut written = positions_written(&db).await;
+    let (grant, access) = bind_filament_materials();
+    let materials = printer_service::MaterialsPort::new(db.pool.clone(), access);
     let app = common::serve(&db.pool).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
-    tokio::time::timeout(std::time::Duration::from_secs(10), written.recv())
-        .await
-        .expect("the session never wrote its positions")
-        .unwrap();
-    let rows: Vec<(String, i32, bool, Option<String>)> = sqlx::query_as(
-        "select holder, position, loaded, material from printer_positions \
-         order by holder, position",
-    )
-    .fetch_all(&db.pool)
+
+    let holder = eventually(Duration::from_secs(10), async || {
+        materials
+            .current(&grant)
+            .await
+            .unwrap()
+            .into_iter()
+            .flat_map(|machine| machine.holders)
+            .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
+    })
     .await
-    .unwrap();
-    assert_eq!(
-        rows,
-        [
-            ("ams:0".to_string(), 1, true, Some("PLA".to_string())),
-            ("ams:0".to_string(), 2, false, None),
-        ]
-    );
+    .expect("Machines never published the AMS positions");
+    let [first, second] = holder.slots.as_slice() else {
+        panic!("unexpected AMS slots: {holder:?}")
+    };
+    assert_eq!(first.position.get(), 1);
+    let SlotReport::Loaded { details, .. } = &first.report else {
+        panic!("first slot was not reported loaded: {first:?}");
+    };
+    assert_eq!(details.material.as_deref(), Some("PLA"));
+    assert_eq!(second.position.get(), 2);
+    assert!(matches!(second.report, SlotReport::Empty { .. }));
     // The card is kept before the poll is saved, so it already shows this poll.
     let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
         .await
@@ -431,6 +434,55 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
     assert_eq!(
         printers[0]["details"]["units"][0]["id"], 0,
         "the card names its AMS by its id, and shows it as before"
+    );
+    Ok(())
+}
+
+async fn eventually<T>(
+    timeout: std::time::Duration,
+    mut sample: impl AsyncFnMut() -> Option<T>,
+) -> Result<T, tokio::time::error::Elapsed> {
+    tokio::time::timeout(timeout, wait_for(&mut sample)).await
+}
+
+async fn wait_for<T>(sample: &mut impl AsyncFnMut() -> Option<T>) -> T {
+    loop {
+        if let Some(value) = sample().await {
+            return value;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_dryer_history_write_failure_does_not_hide_committed_ams_positions() -> TestResult {
+    use prism3d_contracts::machines::materials_v1::{MaterialsReader, bind_filament_materials};
+
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let (grant, access) = bind_filament_materials();
+    let reader = printer_service::MaterialsPort::new(db.pool.clone(), access);
+    sqlx::query("alter table ams_drying_runs rename to unavailable_runs")
+        .execute(&db.pool)
+        .await?;
+    let app = common::serve(&db.pool).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
+    let slot = eventually(std::time::Duration::from_secs(10), async || {
+        reader
+            .current(&grant)
+            .await
+            .unwrap()
+            .into_iter()
+            .flat_map(|machine| machine.holders)
+            .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
+    })
+    .await
+    .expect("the committed AMS positions remain available");
+    assert_eq!(slot.slots.len(), 2);
+    assert!(
+        printer.sent().await.is_empty(),
+        "accounting failure does not send a physical command"
     );
     Ok(())
 }
@@ -1210,6 +1262,10 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
 #[tokio::test]
 async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_maps_it_to()
 -> TestResult {
+    use std::time::Duration;
+
+    use prism3d_contracts::machines::usage_v1::{UsageReader, bind_filament_usage};
+
     let printer = Printer::printing(true);
     // Project filament 1 unused; filament 2 from AMS 0, tray 0.
     printer
@@ -1230,34 +1286,29 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
     )]))
     .await;
     let db = database().await;
-    let mut written = sqlx::postgres::PgListener::connect_with(&db.pool)
-        .await
-        .unwrap();
-    written.listen("job_usage").await.unwrap();
+    let (grant, access) = bind_filament_usage();
+    let usage = printer_service::UsageFeed::new(db.pool.clone(), access);
     let options = common::Options {
-        sessions: prism3d::Sessions::with_bambu_files_port(
-            std::time::Duration::from_millis(50),
-            port,
-        ),
+        sessions: prism3d::Sessions::with_bambu_files_port(Duration::from_millis(50), port),
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
-    tokio::time::timeout(std::time::Duration::from_secs(20), written.recv())
-        .await
-        .expect("the job's usage was never written")
-        .unwrap();
-    let rows: Vec<(String, bool, Option<f64>, Option<f64>)> = sqlx::query_as(
-        "select holder || ' ' || position, fed, slicer_grams, percent_at_start from job_usage \
-         join jobs on jobs.id = job_usage.job_id where jobs.name = 'Benchy'",
-    )
-    .fetch_all(&db.pool)
+    let page = eventually(Duration::from_secs(20), async || {
+        let page = usage.read_changes(&grant, None).await.unwrap();
+        (!page.changes().is_empty()).then_some(page)
+    })
     .await
-    .unwrap();
+    .expect("the job's usage was never published");
+    let [change] = page.changes() else {
+        panic!("unexpected usage revisions: {page:?}")
+    };
+    assert_eq!(change.usage.position.holder.as_ref(), "ams:0");
+    assert_eq!(change.usage.position.slot.get(), 1);
+    assert_eq!(change.usage.planned_grams.map(f64::from), Some(12.34));
     assert_eq!(
-        rows,
-        [("ams:0 1".to_string(), true, Some(12.34), None)],
+        change.usage.percentages, None,
         "an untagged spool has no percent, only the slicer's grams"
     );
     Ok(())

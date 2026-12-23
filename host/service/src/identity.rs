@@ -101,6 +101,31 @@ impl LocalIdentity {
         }
     }
 
+    /// Keep the current Admin grant (and, for API clients, the sign-in policy)
+    /// locked through a write in another registered owner's store.
+    pub async fn hold_filament_administration(
+        &self,
+        caller: &Caller,
+        require_sign_in: bool,
+    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+        let mut guard = self.inner.host.pool.begin().await?;
+        if self
+            .hold(&mut guard, caller, Action::Administer)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        if require_sign_in
+            && !sqlx::query_scalar::<_, bool>("select required from sign_in_policy for share")
+                .fetch_one(&mut *guard)
+                .await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(guard))
+    }
+
     /// Reopen the cookie and recheck it using only the bundle's existing
     /// write transaction, without acquiring a second database connection.
     ///

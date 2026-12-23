@@ -3,6 +3,7 @@ import { isIngress } from "../app-path";
 import { signInHere } from "../host";
 import { filament } from "./changes";
 import { SignedOut } from "./errors";
+import { type PlacementReview, placementHeader } from "./placement-review";
 import { publishWrite, recordKey } from "./write-effects";
 
 export { SignedOut } from "./errors";
@@ -47,18 +48,28 @@ export async function answer(path: string, init: RequestInit, context: RequestCo
   return response;
 }
 
-function submission(method: string, body: unknown, signal?: AbortSignal): RequestInit {
+function submission(method: string, body: unknown, signal?: AbortSignal, review?: PlacementReview): RequestInit {
   const file = body instanceof Blob;
   return {
     method,
-    headers: { Accept: "application/json", "Content-Type": file ? "application/octet-stream" : "application/json" },
+    headers: {
+      Accept: "application/json",
+      "Content-Type": file ? "application/octet-stream" : "application/json",
+      ...(review === undefined ? {} : { [placementHeader]: review }),
+    },
     body: file ? body : JSON.stringify(body),
     ...(signal === undefined ? {} : { signal }),
   };
 }
 
 /** Changes and uploads distinguish no reply from a refusal. */
-export async function submit(method: string, path: string, body?: unknown, signal?: AbortSignal) {
+export async function submit(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  review?: PlacementReview,
+) {
   const { owner, url } = endpoint(path);
   try {
     return await runtimeFor(document)
@@ -67,7 +78,7 @@ export async function submit(method: string, path: string, body?: unknown, signa
           owner,
           record: () => recordKey(url, method),
           async write(_, context) {
-            const response = await answer(path, submission(method, body, signal), context);
+            const response = await answer(path, submission(method, body, signal, review), context);
             const changes = owner.id === filament.id ? await publishWrite(url, method, response) : undefined;
             return { response, changes };
           },

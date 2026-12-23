@@ -55,6 +55,18 @@ SUITES = {
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
     ),
+    "printers": Suite(
+        files=(
+            *BUNDLED.files,
+            "compose.no-projects.yaml",
+            "compose.camera-test.yaml",
+            "e2e/workshop-without-filament.compose.yaml",
+        ),
+        ports=BUNDLED.ports,
+        environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
+        setup_code=("PRINTERS_SETUP_CODE", "prism3d"),
+        config="owner.config.ts",
+    ),
     "standalone": Suite(
         files=("compose.filament.yaml", "e2e/standalone.yaml"),
         ports=("FILAMENT_STANDALONE_PORT",),

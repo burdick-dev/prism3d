@@ -299,8 +299,25 @@ The conformance runs above use the same browser assertions for owner builds and 
 owner HTTP responses and native event streams in a fresh packaged sandbox:
 
 ```sh
+bun install --frozen-lockfile
 PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
   --project=filament-owner --project=printers-owner
+```
+
+For real single-owner persistence and generated files, use the standalone sandboxes. These local-only runs
+exercise each shipping app and its actual API with disposable state, not the fixture HTTP in the hosted browser
+matrix. They reuse the regular runner's verified sandbox setup and cleanup:
+
+```sh
+sh e2e/run-standalone.sh --config owner.config.ts
+sh e2e/run-projects-standalone.sh --config owner.config.ts
+
+bun install --frozen-lockfile
+bun install --cwd web --frozen-lockfile
+bun run --cwd apps/printers/web build
+bun run --cwd apps/settings/web build
+(cd web && bun run vite build -c vite.printers-only.config.ts)
+PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist/printers-only" python3 -m tools.e2e.sandbox printers
 ```
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.

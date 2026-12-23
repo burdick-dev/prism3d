@@ -31,6 +31,18 @@ class Ports(unittest.TestCase):
     def test_a_suite_without_ports_still_gets_its_settings(self) -> None:
         self.assertEqual(published(SUITES["ingress"], [])["FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE"], "false")
 
+    def test_printers_owner_uses_both_disposable_ports_and_only_the_test_camera(self) -> None:
+        chosen = published(SUITES["printers"], [41000, 41001])
+        self.assertEqual(
+            chosen,
+            {
+                "PRISM3D_E2E_PORT": "41000",
+                "PRISM3D_E2E_MOCKS_PORT": "41001",
+                "PRISM3D_PUBLIC_URL": "http://localhost:41000",
+                "PRISM3D_E2E_USB_PATTERN": "true",
+            },
+        )
+
 
 class SetupCode(unittest.TestCase):
     def test_a_restarted_service_replaces_its_code(self) -> None:

@@ -10,10 +10,13 @@ export function ownerSandbox() {
   if (/^prism3d-e2e-projects-[a-f0-9]{8}$/.test(project)) {
     return sandbox("projects", process.env["PROJECTS_E2E_PORT"], process.env["PROJECTS_SETUP_CODE"]);
   }
-  throw new Error("Use the standalone Filament or Projects runner with --config owner.config.ts");
+  if (/^prism3d-e2e-printers-[a-f0-9]{8}$/.test(project)) {
+    return sandbox("printers", process.env["PRISM3D_E2E_PORT"], process.env["PRINTERS_SETUP_CODE"]);
+  }
+  throw new Error("Use an official disposable Filament, Projects or Printers owner runner");
 }
 
-function sandbox(owner: "filament" | "projects", port: string | undefined, code: string | undefined) {
+function sandbox(owner: "filament" | "projects" | "printers", port: string | undefined, code: string | undefined) {
   const number = Number(port);
   if (!port || !/^[0-9]+$/.test(port) || number < 1024 || number > 65535 || !code) {
     throw new Error(`No verified local ${owner} sandbox port or setup code`);

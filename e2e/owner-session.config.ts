@@ -1,6 +1,7 @@
 import { chromium, expect, type Page } from "@playwright/test";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
+import { setUpWorkshop } from "./sign-in";
 
 async function createAdmin(page: Page, code: string) {
   const cdp = await page.context().newCDPSession(page);
@@ -36,10 +37,14 @@ export default async function setupOwner() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ baseURL });
-    const path = owner === "filament" ? "/filament/spools" : "/library";
-    await page.goto(`/login?next=${path}`);
-    await createAdmin(page, code);
-    await expect(page).toHaveURL(path);
+    if (owner === "printers") {
+      await setUpWorkshop(page, code);
+    } else {
+      const path = owner === "filament" ? "/filament/spools" : "/library";
+      await page.goto(`/login?next=${path}`);
+      await createAdmin(page, code);
+      await expect(page).toHaveURL(path);
+    }
     const session = await page.request.get("/api/session/permissions");
     expect(session.status()).toBe(200);
     expect(await session.json()).toMatchObject({ role: "admin" });

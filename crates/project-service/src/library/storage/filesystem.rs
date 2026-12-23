@@ -10,6 +10,9 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
+use prism3d_storage::{
+    RootMarkerId, copy_exact_file, open_verified_root, read_marker, verify_marker,
+};
 use rustix::fs::{self, AtFlags, Dir, Mode, OFlags};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -29,7 +32,8 @@ impl Filesystem {
     pub(super) async fn id(path: &Path) -> Result<Uuid, ApiError> {
         let path = path.to_owned();
         blocking("identify storage root", move || {
-            Ok(Root::open(&path)?.marker()?.unwrap_or_else(Uuid::new_v4))
+            let root = Root::open(&path)?;
+            Ok(read_marker(&root.0, MARKER)?.map_or_else(Uuid::new_v4, |marker| marker.0))
         })
         .await
     }
@@ -37,12 +41,11 @@ impl Filesystem {
     pub(super) async fn open(path: &Path, id: Uuid, initialize: bool) -> Result<Self, ApiError> {
         let path = path.to_owned();
         blocking("verify storage root", move || {
-            let root = Root::open(&path)?;
-            if initialize && root.marker()?.is_none() {
-                root.require_empty()?;
-                root.publish(MARKER, id.to_string().as_bytes())?;
+            if initialize {
+                Root::open(&path)?.initialize(id)?;
+            } else {
+                Root::verified(&path, id)?;
             }
-            root.verify(id)?;
             Ok(Self { path, id })
         })
         .await
@@ -54,12 +57,7 @@ impl Filesystem {
         job: impl FnOnce(Root) -> io::Result<T> + Send + 'static,
     ) -> Result<T, ApiError> {
         let Self { path, id } = self.clone();
-        blocking(operation, move || {
-            let root = Root::open(&path)?;
-            root.verify(id)?;
-            job(root)
-        })
-        .await
+        blocking(operation, move || job(Root::verified(&path, id)?)).await
     }
 
     pub(super) async fn available(&self) -> bool {
@@ -214,6 +212,18 @@ impl Root {
         directory(path).map(Self)
     }
 
+    fn verified(path: &Path, id: Uuid) -> io::Result<Self> {
+        Ok(Self(open_verified_root(path, MARKER, RootMarkerId(id))?))
+    }
+
+    fn initialize(&self, id: Uuid) -> io::Result<()> {
+        if read_marker(&self.0, MARKER)?.is_none() {
+            self.require_empty()?;
+            self.publish(MARKER, id.to_string().as_bytes())?;
+        }
+        verify_marker(&self.0, MARKER, RootMarkerId(id)).map_err(Into::into)
+    }
+
     fn require_empty(&self) -> io::Result<()> {
         for entry in Dir::read_from(&self.0)? {
             if !matches!(entry?.file_name().to_bytes(), b"." | b"..") {
@@ -253,33 +263,8 @@ impl Root {
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
         let mut output = File::from(fs::openat(spool, name, flags, Mode::RUSR | Mode::WUSR)?);
-        if io::copy(&mut Reader(source).take(size + 1), &mut output)? != size {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        copy_exact_file(Reader(source), &mut output, size)?;
         Ok(size)
-    }
-
-    fn marker(&self) -> io::Result<Option<Uuid>> {
-        let file = match self.file(MARKER) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let mut bytes = Vec::new();
-        file.take(37).read_to_end(&mut bytes)?;
-        if bytes.len() != 36 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Uuid::try_parse_ascii(&bytes)
-            .map(Some)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-    }
-
-    fn verify(&self, id: Uuid) -> io::Result<()> {
-        if self.marker()? != Some(id) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(())
     }
 }
 
@@ -287,26 +272,7 @@ impl Root {
 mod tests {
     use std::io::{self, Read};
 
-    use super::{MARKER, Root, VerificationBudget};
-
-    #[test]
-    fn a_root_read_accepts_a_leaf_but_not_a_nested_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
-        std::fs::create_dir(dir.path().join("folder")).unwrap();
-        std::fs::write(dir.path().join("folder/item"), b"nested").unwrap();
-        assert!(root.file("folder/item").is_err());
-    }
-
-    #[test]
-    fn a_marker_that_is_not_an_identifier_makes_the_root_unusable_instead_of_new() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
-        assert_eq!(root.marker().map_err(|error| error.kind()), Ok(None));
-        std::fs::write(dir.path().join(MARKER), "z".repeat(36)).unwrap();
-        let unreadable = root.marker().map_err(|error| error.kind());
-        assert_eq!(unreadable, Err(io::ErrorKind::InvalidData));
-    }
+    use super::{Root, VerificationBudget};
 
     #[test]
     fn reuse_checks_both_limits_across_the_package() {

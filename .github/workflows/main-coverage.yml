@@ -33,15 +33,15 @@ jobs:
           bun-version: 1.4.4
       - name: Collect Rust coverage
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: Install the Lit workspace, whose shared runtime the web app imports
+        run: bun install --frozen-lockfile
       - name: Collect web coverage
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
       - name: Collect Lit element coverage
-        run: |
-          bun install --frozen-lockfile
-          bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
+        run: bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
       - name: Count untested screens at zero
         run: python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info coverage/lcov.info
       - name: Publish coverage

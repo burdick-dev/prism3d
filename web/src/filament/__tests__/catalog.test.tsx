@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
-import { FilamentApp } from "../app";
+import { FilamentApp, FilamentScreen } from "../app";
 import { FilamentHost, selfHosted } from "../host";
 import { card, overview, page } from "./fixtures";
 
@@ -177,7 +177,7 @@ describe("when the catalog has nothing to show", () => {
     fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: { body: page([], 0) } });
     guest(
       <FilamentHost value={selfHosted}>
-        <FilamentApp />
+        <FilamentScreen />
       </FilamentHost>,
     );
     await screen.findByText("No filament matches. Try fewer filters.");

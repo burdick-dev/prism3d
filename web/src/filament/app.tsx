@@ -126,7 +126,7 @@ export function FilamentApp() {
   return <div className="filament">{redirecting ? null : page.view}</div>;
 }
 
-function FilamentScreen() {
+export function FilamentScreen() {
   const { product } = useFilamentCapabilities();
   return (
     <Shell current="Filament" product={product}>

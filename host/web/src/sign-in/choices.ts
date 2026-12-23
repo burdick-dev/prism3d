@@ -13,27 +13,21 @@ export async function readChoices(signal: AbortSignal): Promise<SignInChoices | 
 }
 
 function isChoices(value: unknown): value is SignInChoices {
+  if (!isObject(value)) return false;
+  const { address, passkeys, setup, providers } = value;
   return (
-    typeof value === "object" &&
-    value !== null &&
-    (!("address" in value) || typeof value.address === "string") &&
-    "passkeys" in value &&
-    typeof value.passkeys === "boolean" &&
-    "setup" in value &&
-    typeof value.setup === "boolean" &&
-    "providers" in value &&
-    Array.isArray(value.providers) &&
-    value.providers.every(isProvider)
+    (!("address" in value) || typeof address === "string") &&
+    typeof passkeys === "boolean" &&
+    typeof setup === "boolean" &&
+    Array.isArray(providers) &&
+    providers.every(isProvider)
   );
 }
 
 function isProvider(value: unknown): value is SignInChoice {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    "name" in value &&
-    typeof value.name === "string"
-  );
+  return isObject(value) && typeof value["id"] === "string" && typeof value["name"] === "string";
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

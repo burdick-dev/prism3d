@@ -31,7 +31,7 @@ impl RemoteWorkspace {
     /// Refuses paths outside a single project and cannot acknowledge an uncertain PUT.
     pub async fn put_file(&self, path: &str, file: File, size: u64) -> Result<bool, StorageError> {
         file_key(path)?;
-        self.check_size(size)?;
+        self.check_file_size(size)?;
         self.write(self.0.bucket.put_workspace_file(path, file, size))
             .await
     }
@@ -49,7 +49,7 @@ impl RemoteWorkspace {
         out: &mut (impl AsyncWrite + Unpin),
     ) -> Result<[u8; 32], StorageError> {
         file_key(path)?;
-        self.check_size(size)?;
+        self.check_file_size(size)?;
         self.read(self.0.bucket.copy_workspace(path, size, None, out))
             .await
     }
@@ -112,8 +112,10 @@ impl RemoteWorkspace {
     ///
     /// # Errors
     ///
-    /// Refuses a key outside the project, a missing validator, replacement or
-    /// size mismatch. The caller discards any output on failure.
+    /// Refuses a key outside the project, a missing validator, replacement,
+    /// a size mismatch or a size above the applicable limit. The manifest has
+    /// its own limit, independent of the slot budget for working files.
+    /// The caller discards any output on failure.
     pub async fn copy_listed(
         &self,
         directory: &str,
@@ -124,11 +126,12 @@ impl RemoteWorkspace {
             return Err(StorageError::Conflict);
         }
         let prefix = prefix(directory)?;
-        let name = relative(&prefix, &entry.key)?;
-        if name != MANIFEST && !name.split('/').all(portable_component) {
-            return Err(StorageError::Conflict);
+        match relative(&prefix, &entry.key)? {
+            MANIFEST if entry.size > MANIFEST_BYTES => return Err(StorageError::Unverified),
+            MANIFEST => {}
+            name if name.split('/').all(portable_component) => self.check_file_size(entry.size)?,
+            _ => return Err(StorageError::Conflict),
         }
-        self.check_size(entry.size)?;
         let tag = validator(entry.tag.as_deref())?;
         self.read(
             self.0
@@ -138,7 +141,7 @@ impl RemoteWorkspace {
         .await
     }
 
-    fn check_size(&self, size: u64) -> Result<(), StorageError> {
+    fn check_file_size(&self, size: u64) -> Result<(), StorageError> {
         if i64::try_from(size).is_ok_and(|size| size <= self.0.maximum) {
             return Ok(());
         }

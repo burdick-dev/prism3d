@@ -13,8 +13,11 @@ use tracing::instrument::WithSubscriber;
 use uuid::Uuid;
 
 use super::{
-    Bucket, TRANSFER_TIMEOUT, checked_put_length, has_exact_length, request_timeout, unavailable_io,
+    Bucket, checked_put_length, has_exact_length, request_timeout, transfer_timeout, unavailable_io,
 };
+
+#[cfg(test)]
+mod tests;
 
 // One non-delimited page must describe the whole project, including ignored keys.
 const PAGE_KEYS: i32 = 1000;
@@ -276,7 +279,7 @@ async fn copy(
     if !has_exact_length(&response, size) {
         return Err(StorageError::Unverified);
     }
-    tokio::time::timeout(TRANSFER_TIMEOUT, copy_body(response, size, output))
+    tokio::time::timeout(transfer_timeout(size), copy_body(response, size, output))
         .await
         .map_err(|_elapsed| StorageError::Unavailable)?
 }

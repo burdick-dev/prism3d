@@ -2,6 +2,8 @@
 mod rustfs;
 #[path = "s3/size.rs"]
 mod size;
+#[path = "s3/workspace.rs"]
+mod workspace;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,0 +1,155 @@
+projects-discover .projects-discover-dialog {
+  width: min(35rem, calc(100% - 2rem));
+  overflow-wrap: anywhere;
+}
+
+projects-discover .projects-discover-dialog[data-review="true"] {
+  width: min(68rem, calc(100% - 1rem));
+}
+
+projects-discover .projects-discover-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
+}
+
+projects-discover .projects-discover-dialog-body,
+projects-discover .projects-discover-panel,
+projects-discover .projects-discover-inbox,
+projects-discover .projects-discover-row,
+projects-discover .projects-discover-credit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 0;
+}
+
+projects-discover .projects-discover-dialog-body {
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+projects-discover .projects-discover-heading {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+projects-discover .projects-discover-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+projects-discover .projects-discover-actions,
+projects-discover .projects-discover-listing,
+projects-discover .projects-discover-row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  align-items: center;
+}
+
+projects-discover .projects-discover-listing {
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1rem;
+}
+
+projects-discover .projects-discover-preview {
+  aspect-ratio: 4 / 3;
+  inline-size: clamp(4rem, 16vw, 5.5rem);
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+
+projects-discover .projects-discover-listing-link {
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}
+
+projects-discover .projects-discover-panel,
+projects-discover .projects-discover-row {
+  padding: 0.875rem;
+}
+
+projects-discover .projects-discover-row {
+  background: var(--sunken);
+  border: 0;
+  border-radius: 0.75rem;
+}
+
+projects-discover .projects-discover-row-heading {
+  justify-content: space-between;
+}
+
+projects-discover .projects-discover-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+projects-discover .projects-discover-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.7rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+projects-discover .projects-discover-label,
+projects-discover .projects-discover-hint {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-discover .projects-discover-button,
+projects-discover .projects-discover-secondary {
+  border-radius: 0.75rem;
+  padding: 0.65rem 0.875rem;
+  cursor: pointer;
+  font: var(--type-body-strong);
+}
+
+projects-discover .projects-discover-button {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid transparent;
+}
+
+projects-discover .projects-discover-secondary {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--field);
+}
+
+projects-discover .projects-discover-drop-zone {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: center;
+  text-align: center;
+  margin: 0;
+  padding: 1.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px dashed var(--field);
+  background: var(--sunken);
+}
+
+projects-discover .projects-discover-drop-zone[data-over="true"] {
+  border-color: var(--status-finished);
+}
+
+projects-discover .projects-discover-inbox-files {
+  display: grid;
+  gap: 0.5rem;
+  max-block-size: 16rem;
+  overflow-y: auto;
+  padding-inline: 1rem;
+}
+
+@media (max-width: 58rem) {
+  projects-discover .projects-discover-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,177 @@
+projects-import-project {
+  display: block;
+}
+
+projects-import-project .projects-import-project-heading {
+  margin: 1.5rem 0 0.875rem;
+  font: var(--type-headline);
+}
+
+projects-import-project .projects-import-project-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  max-width: 72rem;
+  overflow-wrap: anywhere;
+}
+
+projects-import-project .projects-import-project-panel,
+projects-import-project .projects-import-project-row,
+projects-import-project .projects-import-project-content,
+projects-import-project .projects-import-project-inbox,
+projects-import-project .projects-import-project-credit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 0;
+}
+
+projects-import-project .projects-import-project-panel {
+  padding: 1.25rem;
+  color: var(--ink);
+}
+
+projects-import-project .projects-import-project-content {
+  padding: 0;
+  border: 0;
+}
+
+projects-import-project .projects-import-project-manual {
+  max-width: 39rem;
+}
+
+projects-import-project .projects-import-project-row {
+  background: var(--sunken);
+  border: 0;
+  border-radius: 0.75rem;
+  padding: 0.875rem;
+}
+
+projects-import-project .projects-import-project-actions,
+projects-import-project .projects-import-project-row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  align-items: center;
+}
+
+projects-import-project .projects-import-project-row-heading {
+  justify-content: space-between;
+}
+
+projects-import-project .projects-import-project-label {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-import-project .projects-import-project-field {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+projects-import-project .projects-import-project-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.7rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+projects-import-project .projects-import-project-optional {
+  display: grid;
+  gap: 0.875rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+projects-import-project .projects-import-project-hint {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-import-project .projects-import-project-button,
+projects-import-project .projects-import-project-secondary,
+projects-import-project .projects-import-project-link {
+  border-radius: 0.75rem;
+  padding: 0.65rem 0.875rem;
+  cursor: pointer;
+  font: var(--type-body-strong);
+}
+
+projects-import-project .projects-import-project-button {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid transparent;
+  text-decoration: none;
+}
+
+projects-import-project .projects-import-project-secondary {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--field);
+}
+
+projects-import-project .projects-import-project-link {
+  display: grid;
+  gap: 0.25rem;
+  text-align: start;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--sunken);
+  border: 1px solid transparent;
+}
+
+projects-import-project .projects-import-project-link:hover {
+  border-color: var(--field);
+}
+
+projects-import-project .projects-import-project-drop-zone {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: center;
+  text-align: center;
+  margin: 0;
+  padding: 1.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px dashed var(--field);
+  background: var(--sunken);
+}
+
+projects-import-project .projects-import-project-drop-zone[data-over="true"] {
+  border-color: var(--status-finished);
+}
+
+projects-import-project .projects-import-project-inbox-files {
+  display: grid;
+  gap: 0.5rem;
+  max-block-size: 16rem;
+  overflow-y: auto;
+  padding-inline: 1rem;
+}
+
+projects-import-project .projects-import-project-credit-table {
+  width: 100%;
+  text-align: start;
+  font: var(--type-secondary);
+}
+
+@media (min-width: 58.01rem) and (min-height: 36rem) {
+  projects-import-project aside.projects-import-project-panel {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+@media (max-width: 58rem) {
+  projects-import-project .projects-import-project-grid,
+  projects-import-project .projects-import-project-optional {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -77,8 +77,8 @@ export class CameraState {
 
   connect(runtime: BrowserRuntime) {
     this.lights = new CameraLights(async (printer, command, leaving) => {
-      const access = runtime.session?.access;
       const current = () => {
+        const access = runtime.session?.access;
         const row = this.current(printer.id);
         return access && row && canOperate(access, row) ? row : undefined;
       };

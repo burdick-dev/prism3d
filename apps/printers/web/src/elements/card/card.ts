@@ -17,7 +17,7 @@ import { accessMessage, type CardMenuView, cardHeader, disclosure, menu, viewOnl
 import { ConnectionPill } from "./connection-pill";
 import { cardFacts } from "./facts";
 import { prusaSources } from "./prusa-summary";
-import { cardControls, cardFilament, cardJob, cardReadings, confirmRemove, prusaDetails, prusaSnapshot } from "./sections";
+import { cardControls, cardJob, confirmRemove, expandedReadings, prusaDetails, prusaSnapshot } from "./sections";
 import { u1Connection } from "./u1-connection";
 import "./card.css";
 
@@ -170,7 +170,7 @@ class PrintersCard extends LitElement {
       ${this.machineState(view)}
       ${cardJob(this, view, this.link, this.printTotal)}
       <div id=${this.readingsId} class="printers-card-readings" ?hidden=${!this.expanded}>
-        ${this.expanded ? this.readings(row, local, admin, operable) : nothing}
+        ${this.expanded ? expandedReadings(this, row, local, this.link, admin, operable) : nothing}
       </div>
       ${local ? cardControls(this, local, operable, this.useControls) : nothing}
       ${"snapshot" in row ? prusaDetails(this, row, this.link, this.expanded) : nothing}
@@ -226,11 +226,6 @@ class PrintersCard extends LitElement {
         toggle: this.toggleNotices,
       }),
     );
-  }
-
-  private readings(row: FleetPrinter, local: Printer | undefined, admin: boolean, operable: boolean) {
-    return html`${cardReadings(this, row, local, this.link, admin, operable)}
-      ${local ? cardFilament(this, local, "snapshot" in row, admin) : nothing}`;
   }
 
   private privateDialog(row: FleetPrinter) {

@@ -44,7 +44,11 @@ export function PrintersPage({ path, printerId }: { path: PrintersRoute; printer
   return (
     <div ref={outlet}>
       {state === "loading" && <p role="status">Loading printers…</p>}
-      {state === "unavailable" && <p role="alert">Printers could not load. Reload the page to try again.</p>}
+      {state === "unavailable" && (
+        <p role="alert" data-error="publication_unavailable">
+          Printers could not load. Reload the page to try again.
+        </p>
+      )}
     </div>
   );
 }

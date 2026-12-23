@@ -248,6 +248,18 @@ test("closing a camera does not send automatic light-off after the member loses 
   expect(api.sent("POST", controls).map(({ body }) => body)).toEqual([{ control: "light_on" }]);
 });
 
+test("a guest can open a mounted printer's camera after access changes without operating its light", async () => {
+  const { api, node, page } = await mount({ [camera]: { body: preferences } });
+  await cameraOn(page, false);
+  expect(page.getByRole("button", { name: "Add printer" }).isConnected).toBe(true);
+  setLitSession({ epoch: 2, access: { role: "guest" } });
+  await waitFor(() => expect(page.queryByRole("button", { name: "Add printer" })).toBeNull());
+  fireEvent.click(await cameraOn(page, false));
+  await live(page);
+  expect(node.isConnected).toBe(true);
+  expect(api.sent("POST", controls)).toEqual([]);
+});
+
 test("a refused automatic light-on raises an alert without preventing the camera from opening", async () => {
   const { api, page } = await mount({ [`POST ${controls}`]: { status: 503 } });
   fireEvent.click(await cameraOn(page, false));

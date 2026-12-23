@@ -1,4 +1,4 @@
-import { nothing } from "lit";
+import { html, nothing } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
 import type { FleetPrinter, PersonalPrinter } from "../../fleet-data/fleet-printer";
@@ -17,6 +17,18 @@ export function cardJob(
   return local
     ? publication(host, "printers-job", { properties: { printer: local, link, printTotal, canOperate: operable } })
     : nothing;
+}
+
+export function expandedReadings(
+  host: HTMLElement,
+  row: FleetPrinter,
+  local: Printer | undefined,
+  link: PrusaLink | undefined,
+  admin: boolean,
+  operable: boolean,
+) {
+  return html`${cardReadings(host, row, local, link, admin, operable)}
+    ${local ? cardFilament(host, local, "snapshot" in row, admin) : nothing}`;
 }
 
 export function confirmRemove(card: HTMLElement) {

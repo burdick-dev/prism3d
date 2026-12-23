@@ -8,6 +8,8 @@ export type TickEvidence = {
   progressMutations: number;
   bedMutations: number;
   estimateMutations: number;
+  changedEstimates: number;
+  sameValueWrites: number;
   unrelated: string[];
   sameCards: boolean;
   sameFocus: boolean;
@@ -28,11 +30,14 @@ export async function observeUpdates(page: Page) {
     const progressParts = cards.flatMap((card) => [bar(card), card.querySelector(".job-state strong")]);
     const beds = cards.map(bedTile);
     const estimates = cards.map(estimate);
+    const estimateValues = () => estimates.map((estimate) => estimate?.textContent?.trim() ?? "");
+    let lastEstimates = estimateValues();
     const touches = (watched: readonly (Element | null | undefined)[], node: Node) =>
       watched.some((element) => element?.contains(node));
     let progressMutations = 0;
     let bedMutations = 0;
     let estimateMutations = 0;
+    let sameValueWrites = 0;
     let unrelated: string[] = [];
 
     function markerOnly({ target, type, addedNodes, removedNodes }: MutationRecord) {
@@ -45,10 +50,16 @@ export async function observeUpdates(page: Page) {
     function audit(mutation: MutationRecord) {
       const node = mutation.target;
       if (markerOnly(mutation)) return;
+      if (sameValue(mutation)) sameValueWrites++;
       if (touches(progressParts, node)) return void progressMutations++;
       if (touches(beds, node)) return void bedMutations++;
       if (touches(estimates, node)) return void estimateMutations++;
       unrelated.push(describe(mutation));
+    }
+
+    function sameValue({ target, type, attributeName, oldValue }: MutationRecord) {
+      if (attributeName && target instanceof Element) return target.getAttribute(attributeName) === oldValue;
+      return type === "characterData" && target.nodeValue === oldValue;
     }
 
     function describe({ type, target, attributeName }: MutationRecord) {
@@ -63,6 +74,7 @@ export async function observeUpdates(page: Page) {
       subtree: true,
       childList: true,
       characterData: true,
+      characterDataOldValue: true,
       attributes: true,
       attributeOldValue: true,
     });
@@ -70,6 +82,7 @@ export async function observeUpdates(page: Page) {
       read(expectedProgress: number, expectedBed: number): TickEvidence {
         observe(observer.takeRecords());
         const current = articles();
+        const shownEstimates = estimateValues();
         const sample = {
           progress: current.filter((card) => bar(card)?.getAttribute("aria-valuenow") === String(expectedProgress))
             .length,
@@ -82,11 +95,15 @@ export async function observeUpdates(page: Page) {
           progressMutations,
           bedMutations,
           estimateMutations,
+          changedEstimates: shownEstimates.filter((shown, index) => shown !== lastEstimates[index]).length,
+          sameValueWrites,
           unrelated,
         };
         progressMutations = 0;
         bedMutations = 0;
         estimateMutations = 0;
+        sameValueWrites = 0;
+        lastEstimates = shownEstimates;
         unrelated = [];
         return sample;
       },

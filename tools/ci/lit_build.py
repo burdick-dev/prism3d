@@ -152,7 +152,12 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
             "unsupported Lit subpath",
             {
                 RECORD: 'import { classMap } from "lit/directives/class-map.js";\n'
-                + edited(RECORD, record, "Loading record…", '<span class=${classMap({ loading: true })}>Loading record…</span>')
+                + edited(
+                    RECORD,
+                    record,
+                    "Loading record…",
+                    "<span class=${classMap({ loading: true })}>Loading record…</span>",
+                )
             },
             command=APP_BUILD,
         ),

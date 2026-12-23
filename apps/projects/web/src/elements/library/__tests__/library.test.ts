@@ -42,6 +42,14 @@ test("saved metadata remains visible when storage is not configured", async () =
   expect(screen.queryByRole("img")).toBeNull();
 });
 
+test("Library does not place revision-policy controls or request Settings resources", async () => {
+  const api = projectsFixture({ [`GET ${path}`]: list({ ...bracket, can_move: true }) });
+  api.mount("projects-library", element);
+  await screen.findByRole("link", { name: bracket.title });
+  expect(screen.queryByRole("button", { name: "Revision policies" })).toBeNull();
+  expect(api.requests.map(({ path }) => path)).toEqual([path]);
+});
+
 test("a failed Library read can recover and isn't mistaken for an empty Library", async () => {
   const api = projectsFixture({ [`GET ${path}`]: { status: 503 } });
   api.mount("projects-library", element);

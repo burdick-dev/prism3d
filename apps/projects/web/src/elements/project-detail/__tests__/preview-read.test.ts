@@ -1,12 +1,19 @@
 import { expect, test } from "bun:test";
-import { nth } from "../../__tests__/items";
+import { member } from "../../../screen/__tests__/fixture";
 import { readPreview } from "../preview/read-preview";
 
 const headers = { "Content-Type": "application/octet-stream" };
 
 async function read(reply: Response, name = "notes.txt", size: number | null = null) {
-  globalThis.fetch = (async (_input: RequestInfo | URL) => reply) as typeof fetch;
-  return readPreview("clip", { id: "old", file_name: name, size }, new AbortController().signal);
+  return readPreview(
+    "clip",
+    { id: "old", file_name: name, size },
+    {
+      session: member,
+      signal: new AbortController().signal,
+      request: async () => reply,
+    },
+  );
 }
 
 test("the reader also rejects unsupported types if invoked outside the list", async () => {
@@ -68,7 +75,7 @@ const jpeg = new Uint8Array([255, 216, 255, 224, 0, 4, 1, 2, 255, 194, 0, 11, 8,
 function extendedWebp() {
   const bytes = new Uint8Array(lossy.length + 18);
   bytes.set(lossy.subarray(0, 12));
-  bytes[4] = nth(bytes, 4) + 18;
+  bytes[4] = (bytes[4] ?? 0) + 18;
   bytes.set(new TextEncoder().encode("VP8X"), 12);
   bytes[16] = 10;
   bytes.set(lossy.subarray(12), 30);

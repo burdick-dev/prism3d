@@ -59,6 +59,24 @@ test("the bare Projects layout opens Workspace without requesting release config
   await expect(page.locator("prism3d-frame,settings-page")).toHaveCount(0);
 });
 
+test("a bare placement uses its original asset directory after in-app history moves to a nested route", async ({
+  page,
+}) => {
+  await page.route("**/api/projects/artifacts", (route) =>
+    route.fulfill({
+      json: { artifacts: [] },
+      headers: { "X-Prism3D-Import-Scope": "fixture" },
+    }),
+  );
+  await page.goto("/");
+  await configureProjectSession(page);
+  await page.evaluate(() => history.pushState(null, "", "/workspace/uploads"));
+  const stylesheet = page.waitForResponse("**/elements/projects-print-uploads.css");
+  await page.getByRole("button", { name: "Show projects-page", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
+  expect(new URL((await stylesheet).url()).pathname).toBe("/elements/projects-print-uploads.css");
+});
+
 test("the bare host refuses both an unknown Projects element and another owner without requesting either", async ({
   page,
 }) => {

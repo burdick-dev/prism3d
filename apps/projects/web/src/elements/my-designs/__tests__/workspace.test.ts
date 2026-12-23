@@ -247,6 +247,16 @@ test("a refused personal read takes the visitor to sign-in with the saved Worksp
   expect(screen.queryByRole("button", { name: "Add a design" })).toBeNull();
 });
 
+test("a refused ingress read leaves private work hidden without offering local sign-in", async () => {
+  const ingressPath = "/api/hassio_ingress/fixture";
+  const api = setup({ ingressPath, routes: { [`GET ${ingressPath}${path}`]: { status: 401 } } });
+  await screen.findByRole("alert");
+  expect(api.sent("GET")).toHaveLength(1);
+  expect(api.navigations).toEqual([]);
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add a design" })).toBeNull();
+});
+
 test("disconnecting the owner cancels its outstanding personal list check", async () => {
   const started = Promise.withResolvers<AbortSignal | null | undefined>();
   const pending = Promise.withResolvers<ReturnType<typeof queue>>();

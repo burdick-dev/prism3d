@@ -1,8 +1,10 @@
+use std::fmt::Display;
+
 use prism3d_contracts::filament::stock_v1::{PlacementError, StockReadError};
 
 use crate::Failure;
 
-pub(super) fn unavailable(error: sqlx::Error) -> StockReadError {
+pub(super) fn unavailable(error: impl Display) -> StockReadError {
     tracing::warn!(%error, "Filament could not read its stock");
     StockReadError::Unavailable
 }

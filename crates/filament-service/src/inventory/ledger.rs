@@ -1,4 +1,4 @@
-use std::{future::Future, num::NonZeroU64, pin::Pin};
+use std::{fmt::Display, future::Future, num::NonZeroU64, pin::Pin};
 
 use prism3d_contracts::{
     filament::{
@@ -81,7 +81,7 @@ impl Owner {
 async fn check_history(tx: &mut Change<'_>) -> Result<(), LedgerError> {
     let verified = print_usage::history_verified(tx)
         .await
-        .map_err(|_| LedgerError::HistoryUnverifiable)?;
+        .map_err(history_unverifiable)?;
     if verified {
         Ok(())
     } else {
@@ -158,7 +158,7 @@ async fn repeat(
     .bind(operation)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(|_| LedgerError::HistoryUnverifiable)?;
+    .map_err(history_unverifiable)?;
     saved
         .map(|(owner, request, receipt)| {
             if owner == principal && &request == intent {
@@ -219,7 +219,7 @@ impl Receipt {
                 },
                 revision: revision.into(),
                 charge: Charge::new(spool.into(), basis, reported.map(Mass), Mass(deducted))
-                    .map_err(|_| LedgerError::HistoryUnverifiable)?,
+                    .map_err(history_unverifiable)?,
             },
             Self::Replaced {
                 from,
@@ -266,6 +266,11 @@ impl From<LedgerReceipt> for Receipt {
 fn database(error: sqlx::Error) -> LedgerError {
     tracing::warn!(%error, "Filament ledger database failure");
     LedgerError::Unavailable
+}
+
+fn history_unverifiable(error: impl Display) -> LedgerError {
+    tracing::warn!(%error, "Filament could not verify its ledger history");
+    LedgerError::HistoryUnverifiable
 }
 
 fn accounting(error: CatchUpError) -> LedgerError {

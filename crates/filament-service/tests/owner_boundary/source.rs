@@ -11,7 +11,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use filament_service::{inventory::Owner, machines::Machines, migrate_standalone};
 use prism3d_contracts::{
-    filament::ledger_v1::UsageKey,
+    filament::{ledger_v1::UsageKey, stock_v1::StockMatchAccess},
     host::identity_v1::{
         Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
         IdentityError, bind_caller_audience,
@@ -44,21 +44,32 @@ impl Fixture {
             db,
             source: Arc::new(Source::new()),
             issuer,
-            host: Arc::new(Host(audience)),
+            host: Arc::new(Host {
+                audience,
+                denied_assignment: Mutex::new(None),
+            }),
         }
     }
 
     pub fn receiver(&self) -> Machines {
+        let (grant, _) = placement::bind_filament_placement();
+        self.receiver_with_placement(self.source.clone(), grant)
+    }
+
+    pub fn receiver_with_placement(
+        &self,
+        reader: Arc<dyn placement::PlacementReader>,
+        grant: placement::FilamentPlacementGrant,
+    ) -> Machines {
         let (materials, _) = materials::bind_filament_materials();
         let (usage, _) = usage::bind_filament_usage();
-        let (placement, _) = placement::bind_filament_placement();
         Machines::new(
             self.source.clone(),
             materials,
             self.source.clone(),
             usage,
-            self.source.clone(),
-            placement,
+            reader,
+            grant,
         )
     }
 
@@ -70,16 +81,29 @@ impl Fixture {
         self.issuer.issue(Uuid::from_u128(2))
     }
 
+    pub fn guest(&self) -> Caller {
+        self.issuer.issue(())
+    }
+
+    pub fn refuse_assignment(&self, machine: MachineId) {
+        *self.host.denied_assignment.lock().unwrap() = Some(machine);
+    }
+
     pub fn owner(&self, machines: Option<Arc<Machines>>) -> Owner {
-        let catalog = filament::catalog::Catalog::open(test_support::catalog())
-            .unwrap()
-            .unwrap();
+        self.owner_with_stock(machines, None)
+    }
+
+    pub fn owner_with_stock(
+        &self,
+        machines: Option<Arc<Machines>>,
+        access: Option<StockMatchAccess>,
+    ) -> Owner {
         Owner::new(
             self.db.pool.clone(),
-            Arc::new(catalog),
+            Arc::new(catalog()),
             self.host.clone(),
             machines,
-            None,
+            access,
         )
     }
 
@@ -91,11 +115,23 @@ impl Fixture {
     }
 }
 
-struct Host(CallerAudience);
+pub(super) fn catalog() -> filament::catalog::Catalog {
+    filament::catalog::Catalog::open(test_support::catalog())
+        .unwrap()
+        .unwrap()
+}
+
+struct Host {
+    audience: CallerAudience,
+    denied_assignment: Mutex<Option<MachineId>>,
+}
 
 impl Host {
     fn verified(&self, caller: &Caller) -> Result<Admission, IdentityError> {
-        self.0
+        if self.audience.evidence::<()>(caller).is_ok() {
+            return Ok(Admission::Guest);
+        }
+        self.audience
             .evidence::<Uuid>(caller)
             .map(|id| Admission::Profile((*id).into()))
     }
@@ -113,9 +149,17 @@ impl Identity for Host {
     fn authorize<'a>(
         &'a self,
         caller: &'a Caller,
-        _: Action,
+        action: Action,
     ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
-        Box::pin(async move { self.verified(caller) })
+        Box::pin(async move {
+            let admission = self.verified(caller)?;
+            if let Action::Assign { machine } = action
+                && *self.denied_assignment.lock().unwrap() == Some(machine)
+            {
+                return Err(IdentityError::Forbidden);
+            }
+            Ok(admission)
+        })
     }
 }
 

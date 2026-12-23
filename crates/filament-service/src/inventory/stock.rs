@@ -76,10 +76,7 @@ impl Owner {
         let Some(machines) = &self.machines else {
             return Ok(result);
         };
-        let snapshot = machines
-            .current()
-            .await
-            .map_err(|_| StockReadError::Unavailable)?;
+        let snapshot = machines.current().await.map_err(unavailable)?;
         let Some((kind, reported)) = current_target(&snapshot, target) else {
             return Ok(result);
         };
@@ -196,7 +193,7 @@ impl Row {
             catalog_color: self
                 .catalog_color
                 .map(prism3d_contracts::filament::stock_v1::ColorId),
-            remaining: print_usage::mass(self.weight).map_err(|_| StockReadError::Unavailable)?,
+            remaining: print_usage::mass(self.weight).map_err(unavailable)?,
             placement: self.place_id.map(|id| Placement {
                 place: id.into(),
                 spot,
@@ -343,15 +340,16 @@ async fn eligible(
     spool: Uuid,
     intent: &PlacementIntent,
 ) -> Result<String, PlacementError> {
-    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
+    let (code, place): (String, Option<Uuid>) = sqlx::query_as(
         "select code, place_id from spools where id = $1 and archived_at is null
          and not on_order and removed_at is null for update",
     )
     .bind(spool)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(write_error)?;
-    let (code, place) = row.ok_or(PlacementError::Missing)?;
+    .map_err(crate::Failure::from)
+    .and_then(|row| row.ok_or_else(history::no_spool))
+    .map_err(placement_failure)?;
     match intent {
         PlacementIntent::TransferFrom(expected) if place != Some(Uuid::from(*expected)) => {
             return Err(PlacementError::Changed);

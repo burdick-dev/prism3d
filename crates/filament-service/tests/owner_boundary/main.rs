@@ -22,7 +22,11 @@ use prism3d_contracts::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
+mod drying;
+mod ledger_failures;
+mod placement;
 mod source;
+mod stock;
 mod usage_rules;
 
 use source::{Fixture, Subject, at};

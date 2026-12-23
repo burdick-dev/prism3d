@@ -3,6 +3,9 @@
 //! database transaction or printer-session lock spans an encode.
 mod publish;
 
+#[cfg(test)]
+mod tests;
+
 use std::time::Duration;
 
 use sqlx::{PgPool, types::Json};
@@ -156,7 +159,7 @@ async fn edit(pool: &PgPool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
         start: row.start_seconds,
         end: row.end_seconds,
         speed: row.speed,
-        volume: row.volume as u8,
+        volume: row.volume,
         music: row.music,
     };
     let (progress, latest) = watch::channel(0);

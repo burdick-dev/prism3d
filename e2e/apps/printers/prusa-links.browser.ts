@@ -55,6 +55,11 @@ async function setup(page: Page) {
   let saves = 0;
   const key = "fixture-prusalink-key";
   await page.clock.setFixedTime(now);
+  await page.route("**/api/printer-models", (route) =>
+    route.fulfill({
+      json: [{ ...local.model, id: "prusa-xl", name: "Prusa XL", drawing: "open-toolchanger" }, local.model],
+    }),
+  );
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers", (route) =>
     route.fulfill({ json: linked ? [{ ...local, status: online ? "connected" : "unavailable" }] : [] }),
@@ -173,11 +178,13 @@ for (const width of [390, 1356]) {
     });
     await openWorkshop(page);
     const card = page.getByRole("article", { name: local.name });
-    const estimate = card.getByRole("region", { name: "Job" }).locator(".prusa-estimate");
+    const job = card.getByRole("region", { name: "Job" });
+    const estimate = job.locator('[data-estimate="prusa"]');
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     const sync = card.getByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
     await expect(sync.locator("svg")).toHaveCount(1);
-    await expect(card.locator(".temps svg, .job-block svg")).toHaveCount(0);
+    await expect(job.locator("svg")).toHaveCount(0);
+    await expect(card.getByRole("region", { name: "Temperatures" }).locator("svg")).toHaveCount(0);
     await expect(sync.locator("time")).toHaveAttribute("datetime", new Date(now).toISOString());
     await sync.click();
     const sources = page.getByRole("dialog", { name: "Reading sources" });

@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
-import { ProjectsApp } from "../app";
+import { setReleaseFixture } from "../../__tests__/release-fixture";
+import { ProjectsRoute } from "../../lit-slice/projects-route";
 import { project } from "./directory-fixtures";
 import { settings, settingsPath } from "./fixtures";
 
@@ -11,9 +12,10 @@ const workspace = "/workspace";
 const noDesigns = { "GET /api/projects/designs": { body: { scope: "ada", revision: "one", items: [] } } };
 
 function open(path: string, standalone = false) {
+  if (standalone) setReleaseFixture(["projects", "settings"]);
   window.history.replaceState(null, "", path);
   const user = userEvent.setup();
-  render(<ProjectsApp standalone={standalone} />);
+  render(<ProjectsRoute standalone={standalone} />);
   return user;
 }
 
@@ -54,7 +56,7 @@ test("Workspace links to saved projects without treating them as personal design
   });
   const user = open(`${workspace}?from=bookmark`);
   expect(screen.getByRole("heading", { name: "Workspace", level: 1 })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "My Designs", current: "page" })).toBeTruthy();
   expect(screen.queryByText("Production Queue")).toBeNull();
   const saved = within(await screen.findByRole("region", { name: "In your Library" }));
@@ -63,7 +65,7 @@ test("Workspace links to saved projects without treating them as personal design
   expect(screen.getByRole("heading", { name: "What would you like to make?" })).toBeTruthy();
   await user.click(saved.getByRole("link", { name: project.title }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Library", current: "page" })).toBeTruthy();
   act(() => window.history.back());
   await waitFor(() => expect(window.location.pathname).toBe(workspace));
   expect(window.location.search).toBe("?from=bookmark");
@@ -73,16 +75,26 @@ test("Workspace links to saved projects without treating them as personal design
 test("standalone Projects offers Library, Workspace and Settings without workshop destinations", async () => {
   fakeApi({ ...noDesigns, [library]: { body: { projects: [] } } });
   const user = open(workspace, true);
-  const menu = within(screen.getByRole("navigation", { name: "Main" }));
+  const menu = within(await screen.findByRole("navigation", { name: "Main" }));
   expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace"]);
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   expect(await screen.findByText("0 projects")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: "Browse Library" }));
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
-  expect(menu.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+  expect(await menu.findByRole("link", { name: "Library", current: "page" })).toBeTruthy();
   act(() => window.history.back());
   const browse = await screen.findByRole("link", { name: "Browse Library" });
   expect(document.activeElement).toBe(browse);
+});
+
+test("a standalone Settings bookmark mounts the common Settings app inside the Projects frame", async () => {
+  open("/settings", true);
+  const categories = within(await screen.findByRole("navigation", { name: "Settings categories" }));
+  expect(categories.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+  expect(categories.queryByRole("link", { name: "Printers" })).toBeNull();
+  expect(categories.queryByRole("link", { name: "Filament" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Settings", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("radiogroup", { name: "Theme" })).toBeTruthy();
 });
 
 test("a Library failure leaves My Designs accessible and doesn't imply an empty Library", async () => {

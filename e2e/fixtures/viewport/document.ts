@@ -1,9 +1,8 @@
+import { publishedElement, type ReleaseManifest } from "../../../host/web/src/release-manifest";
 import { elementLoader } from "../../../shared/web/src/element-loader";
 import type { installRuntime } from "../../../shared/web/src/runtime";
 import type { Command, EnginePort } from "./contract";
 import { openEngine } from "./session";
-
-type Placements = ReturnType<typeof import("../../../host/web/release-document").releaseDocument>["placements"];
 
 function command(port: EnginePort, kind: Command, label: string) {
   const button = document.createElement("button");
@@ -30,12 +29,12 @@ function tools(port: EnginePort) {
   return { group, stop };
 }
 
-export async function mountFixture(install: typeof installRuntime, placements: Placements, layout: string) {
+export async function mountFixture(install: typeof installRuntime, manifest: ReleaseManifest, layout: string) {
   const load = elementLoader();
   const runtime = install(document, {
-    installed: placements.installed,
+    installed: manifest.apps,
     placeElement: (owner, tag) => {
-      const publication = placements.elements.find((entry) => entry.owner === owner && entry.tag === tag);
+      const publication = publishedElement(manifest, owner, tag);
       if (!publication) return Promise.reject(new Error(`No publication for ${tag}`));
       return load(publication);
     },

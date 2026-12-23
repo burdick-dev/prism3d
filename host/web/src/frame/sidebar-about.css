@@ -1,0 +1,78 @@
+.sidebar .sidebar-about-button {
+  grid-area: about;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.75rem;
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.sidebar .sidebar-about-button > svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+
+/* The panel sits above the trigger visually, but follows it in tab order. */
+.sidebar-about-panel {
+  grid-area: panel;
+  margin-block-end: 0.25rem;
+  padding: 0.625rem 0.375rem;
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+
+.sidebar-about-title,
+.sidebar-about-build {
+  margin: 0 0.375rem 0.25rem;
+}
+
+.sidebar-about-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.sidebar-about-build,
+.sidebar-about-panel small {
+  color: var(--muted);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-about-panel small {
+  display: block;
+}
+
+.sidebar-about-panel :is(a, button) {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-height: 2.125rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--ink);
+  font: var(--type-body);
+  text-align: start;
+  text-decoration: none;
+}
+
+.sidebar-about-panel button {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sidebar-about-panel :is(a, button):hover {
+  background: var(--surface);
+}
+
+.sidebar .sidebar-about-panel a > svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--muted);
+  stroke-width: 1;
+}

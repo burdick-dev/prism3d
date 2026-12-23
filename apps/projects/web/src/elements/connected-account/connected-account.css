@@ -1,0 +1,183 @@
+projects-connected-account {
+  display: grid;
+  gap: 0.75rem;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+projects-connected-account:empty {
+  display: none;
+}
+
+projects-connected-account > .projects-connected-account-row {
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+projects-connected-account > .projects-connected-account-verification {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+projects-connected-account .projects-connected-account-title,
+projects-connected-account .projects-connected-account-name {
+  font: var(--type-body-strong);
+}
+
+projects-connected-account .projects-connected-account-guide {
+  color: var(--ink);
+}
+
+projects-connected-account .projects-connected-account-copy {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-connected-account .projects-connected-account-feedback {
+  flex-basis: 100%;
+}
+
+projects-connected-account .projects-connected-account-alert {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+projects-connected-account .projects-connected-account-time::before {
+  content: " · ";
+}
+
+projects-connected-account .projects-connected-account-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+projects-connected-account .projects-connected-account-button {
+  min-height: 2.5rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--projects-connected-account-button-radius, 999px);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--type-body-strong);
+  cursor: pointer;
+}
+
+projects-connected-account .projects-connected-account-button[data-variant="secondary"]:not(:disabled) {
+  background: transparent;
+  border-color: var(--field);
+  color: var(--ink);
+}
+
+projects-connected-account .projects-connected-account-button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--sunken);
+}
+
+projects-connected-account .projects-connected-account-button[data-variant="link"] {
+  background: none;
+  color: var(--accent);
+  padding-inline: 0;
+  text-decoration: underline;
+}
+
+projects-connected-account .projects-connected-account-button[data-variant="danger"] {
+  background: var(--danger);
+}
+
+projects-connected-account .projects-connected-account-button:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
+projects-connected-account > .projects-connected-account-dialog {
+  --projects-connected-account-button-radius: 0.625rem;
+  width: min(40.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+projects-connected-account > .projects-connected-account-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+projects-connected-account .projects-connected-account-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+projects-connected-account .projects-connected-account-dialog-title {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+projects-connected-account .projects-connected-account-dialog-copy {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+projects-connected-account .projects-connected-account-summary {
+  margin: 0;
+  border-radius: 0.625rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+}
+
+projects-connected-account .projects-connected-account-summary-label {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+projects-connected-account .projects-connected-account-summary-value {
+  margin: 0.25rem 0 0;
+}
+
+projects-connected-account .projects-connected-account-summary-label:not(:first-child) {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+projects-connected-account .projects-connected-account-summary-state {
+  font: var(--type-body-strong);
+}
+
+projects-connected-account .projects-connected-account-summary-state::before {
+  display: inline-block;
+  content: "";
+  border-radius: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  background: var(--muted);
+}
+
+projects-connected-account .projects-connected-account-summary-state[data-state="connected"]::before {
+  background: var(--status-finished);
+}
+
+projects-connected-account .projects-connected-account-summary-state[data-state="expired"]::before {
+  background: var(--status-failed);
+}

@@ -1,5 +1,5 @@
 /* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
-   what it is for. The initial canvas is in appearance-canvas.css. */
+   what it is for. The initial canvas is in shared/web/appearance-canvas.css. */
 :root {
   --surface: #fffdf8;
   --sunken: #efe8da;

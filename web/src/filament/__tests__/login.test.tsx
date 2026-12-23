@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../__tests__/fake-api";
-import { FilamentRoot } from "../app";
+import { FilamentRoot } from "../../lit-slice/filament-route";
 import { FilamentHost, filamentHost } from "../host";
 import { shelf, spool12 } from "./spool-fixtures";
 

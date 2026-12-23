@@ -11,6 +11,7 @@ import {
 import { observe, sameValue } from "./queries";
 import type { Session } from "./session";
 import { type OpenChanges, OwnerStreams, openEventSource, type RetryStream, retryEventSource } from "./streams";
+import { ResourceUpdates } from "./updates";
 import { write } from "./writes";
 
 export interface RuntimeOptions {
@@ -28,6 +29,7 @@ interface Lifetime {
   readonly client: QueryClient;
   readonly abort: AbortController;
   readonly streams: OwnerStreams;
+  readonly updates: ResourceUpdates;
 }
 
 interface Reader {
@@ -136,27 +138,26 @@ export class BrowserRuntime {
         this.options.openChanges ?? openEventSource,
         this.options.retryStream ?? retryEventSource,
       ),
+      updates: new ResourceUpdates(client),
     };
   }
 
   #observe<T>(lifetime: Lifetime, base: string, resource: Resource<T>, publish: (value: ReadValue<T>) => void) {
     const { owner } = resource;
     const release = owner.changes ? lifetime.streams.acquire(owner.id, base, owner.changes) : undefined;
-    const staleTime = () => {
-      if (owner.changes && !lifetime.streams.isOpen(owner.id)) return 0;
-      return resource.staleTime ?? 5 * 60_000;
-    };
+    const updates = lifetime.updates.follow(resource, lifetime.streams);
     const observed = observe(
       lifetime.client,
-      resource,
+      updates ? { ...resource, read: updates.read } : resource,
       (signal) => this.#context(lifetime, base, signal),
-      staleTime,
+      () => Boolean(owner.changes) && !lifetime.streams.isOpen(owner.id),
       publish,
     );
     return {
       ...observed,
       stop: () => {
         observed.stop();
+        updates?.stop();
         release?.();
       },
     };

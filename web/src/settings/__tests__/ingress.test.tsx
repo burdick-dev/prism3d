@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
-import { FilamentRoot } from "../../filament/app";
+import { setReleaseFixture } from "../../__tests__/release-fixture";
 import { FilamentHost, filamentHost } from "../../filament/host";
+import { FilamentRoot } from "../../lit-slice/filament-route";
 import { choicesPath, localModels, modelsPath, none, ollama, on } from "../invoice-models/__tests__/fixtures";
 import { climatePath, connectionPath, devicesPath, powerPath } from "./home-assistant-fixtures";
 
@@ -26,6 +27,7 @@ afterEach(() => {
 });
 
 function open(path = "/settings", person: unknown = member) {
+  setReleaseFixture(["filament", "settings"]);
   document.documentElement.dataset["filamentHost"] = "home-assistant";
   document.documentElement.dataset["ingressPath"] = prefix;
   window.history.replaceState(null, "", prefix + path);
@@ -106,7 +108,11 @@ for (const person of [member, admin]) {
     const { api, user } = open("/settings", person);
     api.route(`GET ${providers}`, { body: { providers: [ollama], keeps_keys: false } });
     api.route(`GET ${prefix}${modelsPath(ollama)}`, { body: { models: localModels } });
-    api.route(`PUT ${prefix}${choicesPath}`, { body: { preferred: on(ollama, "qwen3-vl"), backup: null } });
+    api.route(`PUT ${prefix}${choicesPath}`, () => {
+      const body = { preferred: on(ollama, "qwen3-vl"), backup: null };
+      api.route(`GET ${prefix}${choicesPath}`, { body });
+      return { body };
+    });
     await user.click(await screen.findByRole("button", { name: /Shared local service/ }));
     for (const name of ["Edit connection", "Remove provider"]) {
       expect(!!screen.queryByRole("button", { name })).toBe(person.role === "admin");
@@ -142,7 +148,13 @@ test("an App Admin manages integrations without local sign-in policy or a tailne
   await screen.findByRole("button", { name: "Copy secret" });
   expect(screen.queryByRole("button", { name: "Copy token address" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Done" }));
-  const address = { id: "a", name: "Bench", network: "192.0.2.3", created_at: client.created_at };
+  const address = {
+    id: "a",
+    name: "Bench",
+    network: "192.0.2.3",
+    created_at: client.created_at,
+    last_request_at: null,
+  };
   api.route(`POST ${addresses}`, { status: 201, body: address });
   api.route(`GET ${addresses}`, { body: { addresses: [address] } });
   await user.click(screen.getByRole("button", { name: "Add an address" }));

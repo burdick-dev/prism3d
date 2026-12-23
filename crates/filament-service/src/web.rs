@@ -17,7 +17,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::header::CACHE_CONTROL;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::middleware::Next;
 use axum::response::Redirect;
@@ -31,10 +31,16 @@ use crate::AppState;
 use crate::Failure;
 use crate::StartError;
 
-/// Use the same Vite build on both hosts. An old build without the marker
-/// must not silently open workshop navigation on a standalone installation.
+mod document;
+
+/// Both documents share the same Vite assets. Older builds only have the index;
+/// in both cases the marker is required before enabling standalone identity.
+///
+/// # Errors
+///
+/// An unreadable build or one with no host marker cannot be served in standalone mode.
 pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, StartError> {
-    let index = match tokio::fs::read_to_string(root.join("index.html")).await {
+    let index = match document::standalone(root).await {
         Ok(index) => index,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(StartError::Index(error)),
@@ -57,7 +63,10 @@ pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
     let page = get_service(ServeFile::new(root.join("index.html"))).layer(
         SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")),
     );
-    pages(page, state)
+    pages(page, state).layer(SetResponseHeaderLayer::overriding(
+        HeaderName::from_static("x-prism3d-document"),
+        HeaderValue::from_static("filament"),
+    ))
 }
 
 /// The built inventory entry, also used for Settings and login in this release.
@@ -117,3 +126,6 @@ fn spool_number(path: &str) -> Option<i64> {
         .all(|byte| byte.is_ascii_digit())
         .then(|| number.parse().ok())?
 }
+
+#[cfg(test)]
+mod tests;

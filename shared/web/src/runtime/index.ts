@@ -7,6 +7,7 @@ export type {
   RequestContext,
   Resource,
   ResourceKey,
+  ResourceUpdate,
   WriteEffects,
 } from "./contracts";
 export { RuntimeError } from "./contracts";

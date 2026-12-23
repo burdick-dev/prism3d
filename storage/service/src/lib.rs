@@ -6,6 +6,7 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+#[cfg(feature = "registry")]
 pub mod registry;
 
 use std::ffi::OsStr;

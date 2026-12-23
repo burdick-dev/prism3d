@@ -22,6 +22,10 @@ export class ProjectsDialog {
 
   constructor(private readonly host: LitElement) {}
 
+  remember(trigger: EventTarget | null) {
+    if (trigger instanceof HTMLElement) this.opener = trigger;
+  }
+
   render(options: Dialog | undefined) {
     if (!options) return nothing;
     const { heading, busy, className, body, fallbackFocus, cancel } = options;
@@ -52,7 +56,7 @@ export class ProjectsDialog {
 
   private show(dialog: HTMLDialogElement) {
     const active = this.host.ownerDocument.activeElement;
-    if (!this.restoring && active instanceof HTMLElement) this.opener = active;
+    if (!this.restoring && !this.opener && active instanceof HTMLElement) this.opener = active;
     dialog.showModal();
     this.restoring = true;
   }

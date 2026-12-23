@@ -128,15 +128,15 @@ export class StoragePanel implements ReactiveController {
   }
 
   private renderAnswer(settings: StorageSettings) {
-    const { editor } = this;
+    const { editor, dialog } = this;
+    const open = (event: MouseEvent, location?: StorageLocation) => {
+      dialog.remember(event.currentTarget);
+      editor.open(settings, location);
+    };
     const canAdd = settings.can_add_s3 || settings.roots.length > 0;
     return html`
-      <div>${settings.locations.map((location) => locationRow(location, settings, editor))}</div>
-      ${
-        canAdd
-          ? html`<div>${button("Add location", () => editor.open(settings), { disabled: editor.disabled })}</div>`
-          : nothing
-      }
+      <div>${settings.locations.map((location) => locationRow(location, settings, editor, open))}</div>
+      ${canAdd ? html`<div>${button("Add location", open, { disabled: editor.disabled })}</div>` : nothing}
       ${storageHint(settings.locations.length > 0, canAdd)}
       ${editor.draft ? this.renderDialog(editor.draft) : editor.renderFeedback()}
     `;
@@ -182,8 +182,13 @@ function storageHint(hasLocations: boolean, canAdd: boolean) {
   </p>`;
 }
 
-function locationRow(location: StorageLocation, settings: StorageSettings, editor: StorageEditor) {
-  const manage = () => editor.open(settings, location);
+function locationRow(
+  location: StorageLocation,
+  settings: StorageSettings,
+  editor: StorageEditor,
+  open: (event: MouseEvent, location: StorageLocation) => void,
+) {
+  const manage = (event: MouseEvent) => open(event, location);
   return html`
     <fieldset aria-label=${location.name} class="projects-settings-storage-row" ?disabled=${editor.disabled}>
       <div>
@@ -201,7 +206,7 @@ function defaultAction(
   location: StorageLocation,
   settings: StorageSettings,
   editor: StorageEditor,
-  manage: () => void,
+  manage: (event: MouseEvent) => void,
 ) {
   if (location.is_default) return html`<span class="quiet">Default</span>`;
   const options = { variant: "link" as const, disabled: editor.disabled };

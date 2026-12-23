@@ -7,7 +7,7 @@ type ButtonOptions = {
   label?: string;
 };
 
-export function button(label: string, action?: () => void, options: ButtonOptions = {}) {
+export function button(label: string, action?: (event: MouseEvent) => void, options: ButtonOptions = {}) {
   return html`<button type=${options.type ?? "button"} class="projects-settings-button ${options.variant ?? "primary"}"
     aria-label=${options.label ?? nothing} ?disabled=${options.disabled} @click=${action}>${label}</button>`;
 }

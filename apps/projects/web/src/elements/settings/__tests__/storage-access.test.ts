@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { screen, waitFor } from "@testing-library/dom";
+import { screen, waitFor, within } from "@testing-library/dom";
 import { storageSettings } from "../../../settings/storage/data";
 import {
   add,
@@ -16,6 +16,30 @@ import {
 } from "./storage-fixture";
 
 afterEach(cleanup);
+
+test("closing a resumed storage dialog returns to its trigger even if focus moved before it opened", async () => {
+  const { tag } = mountStorage(() => Response.json(settings));
+  const context = tag.settings;
+  if (!context) throw new Error("Missing Settings context");
+  const storage = await storageRegion();
+  const manage = within(await storage.findByRole("group", { name: bundled.name })).getByRole("button", {
+    name: "Manage",
+  });
+  const heading = storage.getByRole("heading", { name: "Storage locations" });
+  manage.click();
+  heading.focus();
+  const dialog = await storage.findByRole("dialog", { name: `Manage ${bundled.name}` });
+
+  tag.settings = { ...context, visible: false };
+  await tag.updateComplete;
+  expect(dialog).toHaveProperty("open", false);
+  tag.settings = { ...context, visible: true };
+  await tag.updateComplete;
+  expect(dialog).toHaveProperty("open", true);
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  await tag.updateComplete;
+  expect(document.activeElement === manage).toBe(true);
+});
 
 test.each([401, 403])("a storage write denied with %s clears the draft until access is verified", async (status) => {
   const roots = { ...settings, roots: [] };

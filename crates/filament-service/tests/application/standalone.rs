@@ -1,5 +1,6 @@
 //! The standalone sign-in host, exercised without Prism3D or an external provider.
 
+use std::cell::{Cell, RefCell};
 use std::process::Command;
 
 use axum::{
@@ -8,6 +9,9 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use filament_service::{Mode, Settings, StartError, start_with_identity};
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, states::RawKind,
+};
 use prism3d_host::StartupError;
 use prism3d_identity::{Secrets, cookie, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
@@ -65,6 +69,81 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
 
 /// The test build's page as a standalone host serves it: marked for that host, under its name.
 const STANDALONE_INDEX: &str = r#"<!doctype html><html data-filament-host="standalone"><title>Filament by Prism3D</title><div id="root"></div></html>"#;
+
+#[derive(Default)]
+struct LoginShell {
+    host: Option<String>,
+    title: String,
+    links: Vec<String>,
+    paragraphs: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+enum LoginText {
+    Title,
+    Paragraph,
+}
+
+#[derive(Default)]
+struct LoginTokens {
+    shell: RefCell<LoginShell>,
+    text: Cell<Option<LoginText>>,
+}
+
+impl TokenSink for LoginTokens {
+    type Handle = ();
+
+    fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+        let mut shell = self.shell.borrow_mut();
+        match token {
+            Token::TagToken(tag) => {
+                let tag_name: &str = &tag.name;
+                let attribute = |name: &str| {
+                    tag.attrs
+                        .iter()
+                        .find(|attribute| attribute.name.local.as_str() == name)
+                        .map(|attribute| attribute.value.to_string())
+                };
+                match (tag.kind, tag_name) {
+                    (TagKind::StartTag, "html") => shell.host = attribute("data-filament-host"),
+                    (TagKind::StartTag, "a") => shell.links.extend(attribute("href")),
+                    (TagKind::StartTag, "title") => {
+                        self.text.set(Some(LoginText::Title));
+                        return TokenSinkResult::RawData(RawKind::Rcdata);
+                    }
+                    (TagKind::StartTag, "p") => {
+                        shell.paragraphs.push(String::new());
+                        self.text.set(Some(LoginText::Paragraph));
+                    }
+                    (TagKind::EndTag, "title" | "p") => self.text.set(None),
+                    (TagKind::StartTag, "script") => {
+                        return TokenSinkResult::RawData(RawKind::ScriptData);
+                    }
+                    (TagKind::StartTag, "style") => {
+                        return TokenSinkResult::RawData(RawKind::Rawtext);
+                    }
+                    _ => {}
+                }
+            }
+            Token::CharacterTokens(text) => match self.text.get() {
+                Some(LoginText::Title) => shell.title.push_str(&text),
+                Some(LoginText::Paragraph) => shell.paragraphs.last_mut().unwrap().push_str(&text),
+                None => {}
+            },
+            _ => {}
+        }
+        TokenSinkResult::Continue
+    }
+}
+
+fn login_shell(html: &str) -> LoginShell {
+    let queue = BufferQueue::default();
+    queue.push_back(html.into());
+    let tokenizer = Tokenizer::new(LoginTokens::default(), Default::default());
+    let _ = tokenizer.feed(&queue);
+    tokenizer.end();
+    tokenizer.sink.shell.into_inner()
+}
 
 fn command(database: &str, mode: &str, action: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_filament-service"))
@@ -270,11 +349,21 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
     for path in ["/filament", "/filament/places", "/filament/s/K7Q2M"] {
         assert_eq!(page(path).await, STANDALONE_INDEX, "{path}");
     }
-    let login = page("/login?next=/library").await;
-    assert!(login.contains(r#"data-filament-host="standalone""#));
-    assert!(login.contains("<title>Filament by Prism3D</title>"));
-    assert!(login.contains("Back to Filament"));
-    assert!(!login.contains("Library"));
+    let login = login_shell(&page("/login?next=/library").await);
+    assert_eq!(login.host.as_deref(), Some("standalone"));
+    assert_eq!(login.title, "Filament by Prism3D");
+    assert_eq!(login.links, ["/"]);
+    let home = client
+        .get(format!("{base}{}", login.links[0]))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(home.status(), 303);
+    assert_eq!(home.headers()[header::LOCATION], "/filament");
+    // A workshop destination must not change what the Filament fallback tells the person.
+    let filament_login = login_shell(&page("/login?next=/filament").await);
+    assert!(!login.paragraphs.is_empty(), "missing sign-in guidance");
+    assert_eq!(login.paragraphs, filament_login.paragraphs);
     let url = format!("{base}/settings?category=filament");
     let denied = client
         .get(&url)

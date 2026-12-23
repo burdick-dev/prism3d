@@ -68,9 +68,8 @@ impl Expected {
         .fetch_all(&mut **change)
         .await?;
         if to.place.as_ref() != Some(&self.place) || occupants != self.occupants {
-            return Err(Failure::Conflict(
-                "The spool in this position changed. Close the dialog and choose again."
-                    .to_string(),
+            return Err(Failure::StalePlacementReview(
+                "The spool in this position changed. Close the dialog and choose again.",
             ));
         }
         Ok(())
@@ -133,8 +132,8 @@ async fn check_transfer(
     .fetch_optional(&mut **change)
     .await?;
     if current.is_none() {
-        return Err(Failure::Conflict(
-            "The spool or holder changed. Choose again.".to_string(),
+        return Err(Failure::StalePlacementReview(
+            "The spool or holder changed. Choose again.",
         ));
     }
     Ok(())

@@ -14,12 +14,14 @@ use crate::{history::Change, print_usage, printer_places};
 mod checkpoint;
 mod occupancy;
 mod placement_review;
+mod selected_slot;
 
 pub(crate) use occupancy::{Evidence, SpotEvidence, active_place};
 pub(crate) use placement_review::{
-    HeldPlacement, SelectedSlot, commit_placement, header_hold, local_target, rejected,
-    review_header, wired,
+    HeldPlacement, commit_placement, header_hold, local_target, rejected, review_header,
+    rollback_placement, wired,
 };
+pub(crate) use selected_slot::SelectedSlot;
 
 /// Installed only in releases with Machines. None is not used to report an outage.
 pub struct Machines {
@@ -44,6 +46,8 @@ pub enum CatchUpError {
     Store(#[from] sqlx::Error),
     #[error("Filament receiver has conflicting retained evidence")]
     Conflict,
+    #[error("Filament recovery must verify its restored history before applying more facts")]
+    HistoryUnverifiable,
 }
 
 impl Machines {
@@ -162,10 +166,10 @@ impl Machines {
         for item in page.changes() {
             print_usage::apply(&mut tx, page.next().history.source, &item.usage).await?;
         }
-        print_usage::reconcile_unassigned(&mut tx).await?;
+        let queued = print_usage::reconcile_unassigned(&mut tx).await?;
         checkpoint::save(&mut tx, "usage", page.next()).await?;
         tx.commit().await?;
-        Ok(page.more())
+        Ok(page.more() || queued)
     }
 
     async fn job_summary(&self, job: JobId) -> Option<materials::JobSummary> {
@@ -186,6 +190,9 @@ async fn begin_page<'a>(
 ) -> Result<Change<'a>, CatchUpError> {
     let mut tx = pool.begin().await?;
     print_usage::lock(&mut tx).await?;
+    if !print_usage::history_verified(&mut tx).await? {
+        return Err(CatchUpError::HistoryUnverifiable);
+    }
     if checkpoint::read(&mut *tx, feed).await? != expected {
         return Err(CatchUpError::Conflict);
     }

@@ -1,7 +1,10 @@
 //! Apply retained occupancy to Filament placements, never to equipment.
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::machines::materials_v1::{Occupancy, OccupancyRevision};
+use prism3d_contracts::machines::{
+    ReportedTag,
+    materials_v1::{Occupancy, OccupancyRevision},
+};
 use uuid::Uuid;
 
 use crate::{history::Change, moving, printer_places};
@@ -22,19 +25,14 @@ pub(crate) async fn apply(
 ) -> Result<(), sqlx::Error> {
     let position = printer_places::number(fact.position.slot.get())?;
     crate::displace::lock(tx, place).await?;
-    let fresh: Option<bool> = sqlx::query_scalar(
-        "insert into printer_reports_applied (place_id, position, seen_at) values ($1, $2, $3)
-         on conflict (place_id, position) do update set seen_at = excluded.seen_at
-         where printer_reports_applied.seen_at < excluded.seen_at returning true",
-    )
-    .bind(place)
-    .bind(position)
-    .bind(fact.observed_at)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if fresh.is_none() || ambiguous {
+    if !mark_report(tx, place, position, fact.observed_at).await? || ambiguous {
         return Ok(());
     }
+    let tag = match &fact.state {
+        Occupancy::Loaded { tag: Some(tag) } if !tag.value.trim().is_empty() => Some(tag),
+        Occupancy::Empty => None,
+        _ => return Ok(()),
+    };
     let (ams, name): (bool, String) = sqlx::query_as(
         "select p.kind = 'ams', m.name from places p
          join filament_machine_display m on m.id = $2 where p.id = $1",
@@ -53,18 +51,9 @@ pub(crate) async fn apply(
     .bind(here)
     .fetch_all(&mut **tx)
     .await?;
-    let tagged = match &fact.state {
-        Occupancy::Loaded { tag: Some(tag) } if !tag.value.trim().is_empty() => {
-            let value = tag.value.trim().to_ascii_uppercase();
-            if !unambiguous_tag(tx, &tag.kind, &value).await? {
-                return Ok(());
-            }
-            let tagged = tagged(tx, &tag.kind, &value, fact.observed_at).await?;
-            filter_occupants(tx, &mut occupants, tagged.as_ref(), &tag.kind, &value).await?;
-            tagged
-        }
-        Occupancy::Empty => None,
-        _ => return Ok(()),
+    let tagged = match tag {
+        Some(tag) => prepare_tagged(tx, &mut occupants, tag, fact.observed_at).await?,
+        None => None,
     };
     let coming = tagged.filter(|spool| spool.place_id != Some(place) || spool.position != here);
     if coming
@@ -81,6 +70,41 @@ pub(crate) async fn apply(
         moving::seen(tx, spool.id, Some(place), here, fact.observed_at, &name).await?;
     }
     Ok(())
+}
+
+async fn mark_report(
+    tx: &mut Change<'_>,
+    place: Uuid,
+    position: i32,
+    observed: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let fresh: Option<bool> = sqlx::query_scalar(
+        "insert into printer_reports_applied (place_id, position, seen_at) values ($1, $2, $3)
+         on conflict (place_id, position) do update set seen_at = excluded.seen_at
+         where printer_reports_applied.seen_at < excluded.seen_at returning true",
+    )
+    .bind(place)
+    .bind(position)
+    .bind(observed)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(fresh.is_some())
+}
+
+async fn prepare_tagged(
+    tx: &mut Change<'_>,
+    occupants: &mut Vec<Placed>,
+    tag: &ReportedTag,
+    observed: DateTime<Utc>,
+) -> Result<Option<Placed>, sqlx::Error> {
+    let value = tag.value.trim().to_ascii_uppercase();
+    if !unambiguous_tag(tx, &tag.kind, &value).await? {
+        occupants.clear();
+        return Ok(None);
+    }
+    let tagged = tagged(tx, &tag.kind, &value, observed).await?;
+    filter_occupants(tx, occupants, tagged.as_ref(), &tag.kind, &value).await?;
+    Ok(tagged)
 }
 
 async fn unambiguous_tag(

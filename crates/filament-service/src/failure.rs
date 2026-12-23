@@ -27,6 +27,8 @@ pub enum Failure {
     HomeAssistantSourceUnavailable,
     /// A conditional operation couldn't verify the registered Machines owner.
     MachinesUnavailable,
+    /// Latest usage or the local restoration history could not be verified.
+    InventoryHistoryUnavailable,
     StalePlacementReview(&'static str),
     /// What the request names does not exist. 404, with words the app can show.
     NotFound(String),
@@ -96,6 +98,10 @@ impl IntoResponse for Failure {
             Self::MachinesUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The printer service could not verify the current slot.".into(),
+            ),
+            Self::InventoryHistoryUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The service could not verify the latest inventory history. Try again after it recovers.".into(),
             ),
             Self::StalePlacementReview(message) => {
                 return (

@@ -27,9 +27,6 @@ create table filament_slot_display (
     primary key (place_id, position)
 );
 
-create or replace view filament_places as
-    select id, code, kind, name, column_count, row_count, position, dehumidifier from places;
-
 create table filament_machines_checkpoints (
     feed text primary key check (feed in ('materials', 'usage')),
     source uuid not null,
@@ -79,26 +76,23 @@ create function record_filament_placement() returns trigger language plpgsql as 
 declare
     changed_at timestamptz := clock_timestamp();
 begin
-    if tg_op = 'UPDATE' and
-        (old.place_id, old.position, old.archived_at, old.removed_at, old.on_order) is not distinct from
-        (new.place_id, new.position, new.archived_at, new.removed_at, new.on_order)
-    then
-        return null;
-    end if;
     update filament_placement_visits set left_at = changed_at
         where spool_id = coalesce(new.id, old.id) and left_at is null;
-    if tg_op <> 'DELETE' and new.place_id is not null
-        and new.archived_at is null and new.removed_at is null and not new.on_order
-    then
-        insert into filament_placement_visits (spool_id, place_id, position, entered_at)
-            values (new.id, new.place_id, new.position, changed_at);
-    end if;
+    insert into filament_placement_visits (spool_id, place_id, position, entered_at)
+        select id, place_id, position, changed_at
+        from spools where id = new.id and place_id is not null
+          and archived_at is null and removed_at is null and not on_order;
     return null;
 end
 $$;
 
-create trigger filament_placement_visit after insert or update or delete on spools
+create trigger filament_placement_visit after insert or delete on spools
     for each row execute function record_filament_placement();
+create trigger filament_placement_visit_changed after update on spools
+    for each row when (
+        (old.place_id, old.position, old.archived_at, old.removed_at, old.on_order) is distinct from
+        (new.place_id, new.position, new.archived_at, new.removed_at, new.on_order))
+    execute function record_filament_placement();
 
 alter table spool_prints
     add column usage_source uuid,
@@ -107,6 +101,15 @@ alter table spool_prints
     add column attribution_revision uuid,
     add column attribution_gap text check (attribution_gap in ('occupancy', 'ambiguous', 'spool')),
     add constraint spool_prints_usage_fact unique (usage_source, usage_fact);
+create index filament_usage_waiting_occupancy
+    on spool_prints (holder, position, usage_at) where attribution_gap = 'occupancy';
+
+create table filament_usage_reconcile (
+    usage_source uuid not null,
+    usage_fact uuid not null,
+    primary key (usage_source, usage_fact),
+    foreign key (usage_source, usage_fact) references spool_prints (usage_source, usage_fact) on delete cascade
+);
 
 create table filament_job_display (
     id uuid primary key,

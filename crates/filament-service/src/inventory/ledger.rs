@@ -79,14 +79,13 @@ impl Owner {
 }
 
 async fn check_history(tx: &mut Change<'_>) -> Result<(), LedgerError> {
-    let fenced: bool = sqlx::query_scalar("select receipts_fenced from filament_inventory_history")
-        .fetch_one(&mut **tx)
+    let verified = print_usage::history_verified(tx)
         .await
         .map_err(|_| LedgerError::HistoryUnverifiable)?;
-    if fenced {
-        Err(LedgerError::HistoryUnverifiable)
-    } else {
+    if verified {
         Ok(())
+    } else {
+        Err(LedgerError::HistoryUnverifiable)
     }
 }
 

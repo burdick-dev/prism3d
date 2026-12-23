@@ -16,12 +16,13 @@ use uuid::Uuid;
 
 use crate::{
     AppState, Failure,
+    history::Change,
     machines::{self, HeldPlacement},
     moving, places, rfid_tags,
     tag_links::link_tag,
 };
 
-use super::{Added, insert_all, prepared};
+use super::{Added, Prepared, insert_all, prepared};
 
 /// Add stock from the private screen. A workshop slot's proof is optional only
 /// for deliberate unconditional inventory actions, not for an RFID add.
@@ -67,26 +68,39 @@ async fn add_with_caller(
     let mut ready = prepared(state, form).await?;
     let mut hold = hold_destination(state, caller, token, &mut ready.spools).await?;
     let mut transaction = state.pool.begin().await?;
-    if let Some(hold) = &mut hold {
-        hold.check_local(&mut transaction).await?;
+    let outcome = async {
+        if let Some(hold) = &mut hold {
+            hold.check_local(&mut transaction).await?;
+        }
+        insert(&mut transaction, &ready, spot).await
     }
-    let added = insert_all(&mut transaction, &ready).await?;
+    .await;
+    if let Some(hold) = hold {
+        hold.finish(transaction, outcome).await
+    } else {
+        let added = outcome?;
+        transaction.commit().await?;
+        Ok(added)
+    }
+}
+
+async fn insert(
+    transaction: &mut Change<'_>,
+    ready: &Prepared,
+    spot: Option<&Destination>,
+) -> Result<Vec<Added>, Failure> {
+    let added = insert_all(transaction, ready).await?;
     let spools = &ready.spools;
     if let [spool] = added.as_slice() {
         if let Some(tag) = &spools.nfc_tag {
-            link_tag(&mut transaction, spool.id, "nfc", tag).await?;
+            link_tag(transaction, spool.id, "nfc", tag).await?;
         }
         if let Some(tag) = &spools.rfid_tag {
-            link_tag(&mut transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
+            link_tag(transaction, spool.id, tag.kind.as_str(), &tag.value).await?;
         }
         if let Some(to) = spot {
-            moving::move_to(&mut transaction, &spool.code, to).await?;
+            moving::move_to(transaction, &spool.code, to).await?;
         }
-    }
-    if let Some(hold) = hold {
-        hold.commit(transaction).await?;
-    } else {
-        transaction.commit().await?;
     }
     Ok(added)
 }
@@ -98,6 +112,11 @@ async fn hold_destination(
     spools: &mut Checked,
 ) -> Result<Option<HeldPlacement>, Failure> {
     if let Some(tag) = &spools.rfid_tag {
+        if state.machines.is_none() {
+            return Err(Failure::Refused(
+                "An RFID slot requires a workshop printer.".into(),
+            ));
+        }
         let hold = rfid_tags::held_tag(state, caller, tag, token).await?;
         let destination = rfid_tags::destination(&hold);
         let requested = spools.place.as_deref().map(places::normal);

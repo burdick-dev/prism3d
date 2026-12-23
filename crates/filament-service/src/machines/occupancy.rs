@@ -129,6 +129,7 @@ pub(super) async fn apply(
         Evidence::MissingOccupancy
     };
     store(tx, key, &next, place, evidence).await?;
+    queue_reconciliation(tx, &next).await?;
     if let Some(place) = active.filter(|_| matches!(next.state.as_str(), "loaded" | "empty")) {
         printer_moves::apply(tx, place, fact, matches!(evidence, Evidence::Ambiguous)).await?;
     }
@@ -337,4 +338,21 @@ impl Observed {
 
 fn normalized(tag: &str) -> String {
     tag.trim().to_ascii_uppercase()
+}
+
+async fn queue_reconciliation(tx: &mut Change<'_>, record: &Recorded) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into filament_usage_reconcile (usage_source, usage_fact)
+         select usage_source, usage_fact from spool_prints
+         where attribution_gap = 'occupancy' and (holder, position, usage_at) = ($1, $2, $3)
+           and (usage_evidence ->> 'machine')::uuid = $4
+         on conflict do nothing",
+    )
+    .bind(&record.holder)
+    .bind(record.position)
+    .bind(record.observed_at)
+    .bind(record.machine)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

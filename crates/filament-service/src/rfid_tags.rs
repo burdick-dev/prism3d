@@ -37,9 +37,10 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::details::entry;
-use crate::displace::Confirmed;
+use crate::displace::{Confirmed, Expected};
 use crate::finishing;
 use crate::history;
+use crate::history::Change;
 use crate::machines::{HeldPlacement, SelectedSlot, rejected, review_header, wired};
 use crate::moving;
 use crate::my_spools;
@@ -114,32 +115,45 @@ async fn link(
     )
     .await?;
     let mut change = state.pool.begin().await?;
-    hold.check_local(&mut change).await?;
     let destination = destination(&hold);
-    if let Some(expected) = expected {
-        expected.check(&mut change, &destination, &code).await?;
+    let outcome = async {
+        hold.check_local(&mut change).await?;
+        link_spool(&mut change, &destination, &code, &tag, expected).await
     }
-    let spool = history::current(&mut change, &code).await?;
+    .await;
+    hold.finish(change, outcome).await?;
+    finishing::answer(&state, &code).await
+}
+
+async fn link_spool(
+    change: &mut Change<'_>,
+    destination: &Destination,
+    code: &str,
+    tag: &CheckedTag,
+    expected: Option<Expected>,
+) -> Result<(), Failure> {
+    if let Some(expected) = expected {
+        expected.check(change, destination, code).await?;
+    }
+    let spool = history::current(change, code).await?;
     spool.in_use()?;
     let tagged: bool = sqlx::query_scalar(
         "select exists (select 1 from spool_tags where spool_id = $1 and kind <> 'nfc' \
          and released_at is null)",
     )
     .bind(spool.id)
-    .fetch_one(&mut *change)
+    .fetch_one(&mut **change)
     .await?;
     if tagged {
         return Err(Failure::Conflict(
             "This spool already has an RFID tag. Remove it first.".to_string(),
         ));
     }
-    link_tag(&mut change, spool.id, tag.kind.as_str(), &tag.value).await?;
-    let detail = json!({ "kind": tag.kind.as_str(), "value": tag.value });
-    history::record(&mut change, spool.id, "tag_added", detail).await?;
+    link_tag(change, spool.id, tag.kind.as_str(), &tag.value).await?;
+    let detail = json!({ "kind": tag.kind.as_str(), "value": &tag.value });
+    history::record(change, spool.id, "tag_added", detail).await?;
     // This is a person's placement, not a replay of a possibly already consumed report.
-    moving::place_it(&mut change, spool.id, &destination).await?;
-    hold.commit(change).await?;
-    finishing::answer(&state, &code).await
+    moving::place_it(change, spool.id, destination).await
 }
 
 /// A spool in use without an RFID tag, which a slot's tag could be linked to.

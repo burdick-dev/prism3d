@@ -306,16 +306,20 @@ pub async fn put(
         None
     };
     let mut change = state.pool.begin().await?;
-    if let Some(hold) = &mut hold {
-        hold.check_local(&mut change).await?;
+    let outcome = async {
+        if let Some(hold) = &mut hold {
+            hold.check_local(&mut change).await?;
+        }
+        if let Some(expected) = expected {
+            expected.check(&mut change, &form, &code).await?;
+        }
+        move_to(&mut change, &code, &form).await
     }
-    if let Some(expected) = expected {
-        expected.check(&mut change, &form, &code).await?;
-    }
-    move_to(&mut change, &code, &form).await?;
+    .await;
     if let Some(hold) = hold {
-        hold.commit(change).await?;
+        hold.finish(change, outcome).await?;
     } else {
+        outcome?;
         change.commit().await?;
     }
     finishing::answer(&state, &code).await

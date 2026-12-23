@@ -1,11 +1,10 @@
-use std::{num::NonZeroU32, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::Caller,
     machines::{
-        Position,
         materials_v1::{HolderPresence, SlotReport},
         readiness_v1::{
             PlacementCheck, PlacementError, PlacementHold, PlacementRequirement, PlacementReview,
@@ -16,86 +15,8 @@ use prism3d_contracts::{
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::{Machines, occupancy};
+use super::{Machines, SelectedSlot, occupancy};
 use crate::{AppState, Failure, history::Change};
-
-#[derive(sqlx::FromRow)]
-pub(crate) struct SelectedSlot {
-    pub place_id: Uuid,
-    pub code: String,
-    printer_id: Uuid,
-    holder: String,
-    unit_serial: Option<String>,
-    position: i32,
-    unit_id: Option<i32>,
-    seen_at: Option<DateTime<Utc>>,
-}
-
-impl SelectedSlot {
-    pub(crate) async fn by_code(
-        db: impl PgExecutor<'_>,
-        code: &str,
-        position: Option<i32>,
-    ) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as(
-            "select d.place_id, p.code, d.printer_id, d.holder, d.unit_serial, d.position, d.unit_id, d.seen_at
-             from filament_slot_display d join places p on p.id = d.place_id
-             where p.code = $1 and ((d.unit_id is null and $2::int is null) or d.position = $2)",
-        )
-        .bind(code).bind(position).fetch_optional(db).await
-    }
-
-    pub(crate) async fn by_slot(
-        db: impl PgExecutor<'_>,
-        machine: Uuid,
-        unit: Option<i32>,
-        slot: Option<i32>,
-        holder: Option<&str>,
-    ) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as(
-            "select d.place_id, p.code, d.printer_id, d.holder, d.unit_serial, d.position, d.unit_id, d.seen_at
-             from filament_slot_display d join places p on p.id = d.place_id where d.printer_id = $1
-               and d.unit_id is not distinct from $2
-               and (($2::int is not null and d.position = $3)
-                    or ($2 is null and d.holder = coalesce($4, 'external') and d.position = 1))",
-        )
-        .bind(machine).bind(unit).bind(slot).bind(holder).fetch_optional(db).await
-    }
-
-    pub(crate) async fn all(db: &PgPool) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as(
-            "select d.place_id, p.code, d.printer_id, d.holder, d.unit_serial, d.position, d.unit_id, d.seen_at
-             from filament_slot_display d join places p on p.id = d.place_id order by d.place_id, d.position",
-        ).fetch_all(db).await
-    }
-
-    pub(crate) fn target(&self) -> Result<PlacementTarget, PlacementError> {
-        Ok(PlacementTarget {
-            machine: self.printer_id.into(),
-            position: Position {
-                holder: self
-                    .holder
-                    .as_str()
-                    .try_into()
-                    .map_err(|_| PlacementError::Unavailable)?,
-                unit_serial: self
-                    .unit_serial
-                    .as_deref()
-                    .map(TryInto::try_into)
-                    .transpose()
-                    .map_err(|_| PlacementError::Unavailable)?,
-                slot: u32::try_from(self.position)
-                    .ok()
-                    .and_then(NonZeroU32::new)
-                    .ok_or(PlacementError::Unavailable)?,
-            },
-        })
-    }
-
-    pub(crate) fn inventory_position(&self) -> Option<i32> {
-        self.unit_id.map(|_| self.position)
-    }
-}
 
 pub(super) struct ScreenReview {
     place: Uuid,
@@ -132,8 +53,21 @@ impl HeldPlacement {
         }
     }
 
-    pub(crate) async fn commit(self, tx: Change<'static>) -> Result<(), Failure> {
-        commit_placement(tx, self.hold).await.map_err(rejected)
+    pub(crate) async fn finish<T>(
+        self,
+        tx: Change<'static>,
+        result: Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        match result {
+            Ok(value) => {
+                commit_placement(tx, self.hold).await.map_err(rejected)?;
+                Ok(value)
+            }
+            Err(error) => {
+                rollback_placement(tx, self.hold).await.map_err(rejected)?;
+                Err(error)
+            }
+        }
     }
 
     pub(crate) fn selected(&self) -> &SelectedSlot {
@@ -349,6 +283,19 @@ pub(crate) async fn commit_placement(
             return Err(error);
         }
         let outcome = tx.commit().await.map_err(|_| PlacementError::Unavailable);
+        drop(hold);
+        outcome
+    })
+    .await
+    .map_err(|_| PlacementError::Unavailable)?
+}
+
+pub(crate) async fn rollback_placement(
+    tx: Change<'static>,
+    hold: PlacementHold,
+) -> Result<(), PlacementError> {
+    tokio::spawn(async move {
+        let outcome = tx.rollback().await.map_err(|_| PlacementError::Unavailable);
         drop(hold);
         outcome
     })

@@ -12,7 +12,7 @@ async fn members_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
         .execute(&workshop.db.pool)
         .await
         .unwrap();
-    let cookie = common::session_cookie(&workshop.db.pool, common::test_provider().id).await;
+    let cookie = common::session_cookie(&workshop.db.host_pool, common::test_provider().id).await;
     let response = workshop
         .http
         .post(format!(
@@ -193,7 +193,7 @@ async fn revocation_during_outlet_verification_prevents_dispatch() {
             .unwrap()
             .unwrap();
         sqlx::query("update profiles set access_version=access_version+1")
-            .execute(&workshop.db.pool)
+            .execute(&workshop.db.host_pool)
             .await
             .unwrap();
         resume.send(()).unwrap();
@@ -201,6 +201,79 @@ async fn revocation_during_outlet_verification_prevents_dispatch() {
     let (response, ()) = tokio::join!(command, revoke);
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_no_service(&workshop);
+}
+
+#[tokio::test]
+async fn rotation_during_preflight_rejects_the_socket_authenticated_with_the_old_credential() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let command = switch(&workshop, json!({"state": "on", "revision": revision}));
+    let rotate = async {
+        requested.await.unwrap();
+        let settings = format!("{}{SETTINGS}", workshop.app.url);
+        save_connection(&workshop.http, &settings, &workshop.ha.url, ROTATED_TOKEN).await;
+        resume.send(()).unwrap();
+    };
+    let (response, ()) = tokio::join!(command, rotate);
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let error = response.json::<Value>().await.unwrap();
+    assert_eq!(error["code"], "home_assistant_power_binding_changed");
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
+async fn rotation_waits_for_the_in_flight_switch_acknowledgement() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let (requested, resume) = workshop.ha.service_pause.arm();
+    let command = switch(&workshop, json!({"state": "on", "revision": revision}));
+    let rotate = async {
+        requested.await.unwrap();
+        let settings = format!("{}{SETTINGS}", workshop.app.url);
+        let rotation = save_connection(&workshop.http, &settings, &workshop.ha.url, ROTATED_TOKEN);
+        tokio::pin!(rotation);
+        tokio::select! {
+            () = &mut rotation => panic!("rotation completed before the command acknowledgement"),
+            () = wait_for_pg_lock(&workshop.db.host_pool, None, "transactionid") => {}
+        }
+        resume.send(()).unwrap();
+        rotation.await;
+    };
+    let (response, ()) = tokio::join!(command, rotate);
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_service(&workshop, "turn_on");
+    assert_eq!(
+        workshop.bindings().await["bindings"][0]["revision"],
+        revision
+    );
+}
+
+#[tokio::test]
+async fn revocation_waits_for_acknowledgement_then_refuses_the_same_session() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let request = json!({"state": "on", "revision": revision});
+    let (requested, resume) = workshop.ha.service_pause.arm();
+    let revoke = async {
+        requested.await.unwrap();
+        let revoke = sqlx::query("update profiles set access_version=access_version+1")
+            .execute(&workshop.db.host_pool);
+        tokio::pin!(revoke);
+        tokio::select! {
+            result = &mut revoke => panic!("revocation completed before acknowledgement: {result:?}"),
+            () = wait_for_pg_lock(&workshop.db.host_pool, None, "transactionid") => {}
+        }
+        resume.send(()).unwrap();
+        revoke.await.unwrap();
+    };
+    let (response, ()) = tokio::join!(switch(&workshop, request.clone()), revoke);
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        switch(&workshop, request).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_service(&workshop, "turn_on");
 }
 
 #[tokio::test]
@@ -258,6 +331,30 @@ async fn power_switch_refuses_a_registry_change_after_preflight_reads_the_owner(
     };
     let (response, ()) = tokio::join!(command, reassign);
     assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_no_service(&workshop);
+}
+
+#[tokio::test]
+async fn power_switch_refuses_a_registry_change_while_waiting_for_its_binding_lock() {
+    let workshop = PowerWorkshop::start().await;
+    let revision = bind(&workshop).await;
+    let mut lock = workshop.db.pool.begin().await.unwrap();
+    let blocker: i32 = sqlx::query_scalar(
+        "select pg_backend_pid() from printer_power_bindings where printer_id = $1 for update",
+    )
+    .bind(workshop.printer)
+    .fetch_one(&mut *lock)
+    .await
+    .unwrap();
+    let command = switch(&workshop, json!({"state": "off", "revision": revision}));
+    tokio::pin!(command);
+    tokio::select! {
+        response = &mut command => panic!("command did not wait on its binding: {response:?}"),
+        () = wait_for_pg_waiter(&workshop.db.pool, Some(blocker)) => {}
+    }
+    workshop.ha.entities.lock().unwrap()["entities"][5]["di"] = json!("outlet");
+    lock.rollback().await.unwrap();
+    assert_eq!(command.await.status(), StatusCode::CONFLICT);
     assert_no_service(&workshop);
 }
 
@@ -335,9 +432,9 @@ async fn power_switch_does_not_accept_extra_targets_or_toggle() {
 async fn power_switch_requires_a_session_when_sign_in_is_enabled() {
     let mut workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
-    workshop.app = anonymous::serve(&workshop.db.pool).await;
+    workshop.app = anonymous::serve(&workshop.db).await;
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&workshop.db.pool)
+        .execute(&workshop.db.host_pool)
         .await
         .unwrap();
     assert_eq!(

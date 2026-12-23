@@ -77,7 +77,7 @@ async fn until(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
 async fn bench(printer: &Printer) -> (common::Database, App) {
     let address = fake_moonraker(printer.clone()).await;
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let created = common::client()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))

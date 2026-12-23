@@ -1,15 +1,15 @@
-//! Compatibility for the legacy workshop database. Only the release links
-//! both sides of this boundary. Lock acquisition and grant policy stay in Host.
+//! Only the release links the Machines and Host ports. Lock acquisition and
+//! grant policy stay with the respective owners.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::http::HeaderMap;
 use printer_service::{
     PowerConnection, PowerProvider, PowerSource,
-    permissions::{Access, Authority, Decision},
+    permissions::{Access, Authority, Decision, GrantHold},
 };
 use prism3d_contracts::host::{
-    configuration_v1::bind_source_configuration,
+    configuration_v1::{SourceVersion, bind_source_configuration},
     identity_v1::{Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, ProfileId},
 };
 use prism3d_home_assistant::{
@@ -17,8 +17,7 @@ use prism3d_home_assistant::{
 };
 use prism3d_host::{LocalIdentity, source_configuration::PostgresSourceConfiguration};
 use prism3d_identity::sign_in::permissions::Access as HostAccess;
-use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
+use sqlx::PgPool;
 
 struct PrinterIdentity(Arc<LocalIdentity>);
 
@@ -49,20 +48,30 @@ impl Authority for PrinterIdentity {
 
     fn hold<'a>(
         &'a self,
-        db: &'a mut PgConnection,
         caller: &'a Caller,
-        action: Action,
-    ) -> Decision<'a, Option<Access>> {
-        Box::pin(async move { Ok(self.0.hold(db, caller, action).await?.map(access)) })
+        actions: &'a [Action],
+    ) -> Decision<'a, Option<(Access, GrantHold)>> {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .hold_actions(caller, actions)
+                .await?
+                .map(|(actor, transaction)| (access(actor), GrantHold::new(transaction))))
+        })
     }
 
     fn recheck<'a>(
         &'a self,
         headers: &'a HeaderMap,
-        db: &'a mut PgConnection,
         action: Action,
-    ) -> Decision<'a, bool> {
-        Box::pin(self.0.recheck(headers, db, action))
+    ) -> Decision<'a, Option<GrantHold>> {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .hold_request(headers, action)
+                .await?
+                .map(GrantHold::new))
+        })
     }
 }
 
@@ -84,24 +93,24 @@ fn access(value: HostAccess) -> Access {
 
 pub fn printer_ports(
     pool: PgPool,
+    host: PgPool,
     http: reqwest::Client,
     identity: Arc<LocalIdentity>,
 ) -> printer_service::Ports {
     let (grant, access) = bind_source_configuration();
     printer_service::Ports {
         source_configuration: printer_service::SourceConfiguration::new(
-            Arc::new(PostgresSourceConfiguration::new(pool.clone(), access)),
+            Arc::new(PostgresSourceConfiguration::new(host.clone(), access)),
             grant,
         ),
-        power_provider: Arc::new(Provider(pool.clone())),
+        power_provider: Arc::new(Provider(host)),
         pool,
         http,
         identity: printer_authority(identity),
     }
 }
 
-/// Only the release adapter sees the provider credential and both schemas.
-/// Machines receives a connection and can drive the outlet it has verified.
+/// Bridge Host's saved provider to Machines without exporting credentials.
 struct Provider(PgPool);
 
 impl PowerProvider for Provider {
@@ -111,44 +120,30 @@ impl PowerProvider for Provider {
                 .await?
                 .map(|saved| PowerSource {
                     url: saved.credentials.url.clone(),
-                    connection: Box::new(Connection(saved)),
+                    version: SourceVersion {
+                        source: saved.source_id.into(),
+                        revision: saved.revision.into(),
+                    },
+                    connection: Box::new(Connection {
+                        host: self.0.clone(),
+                        saved,
+                    }),
                 }))
         })
     }
 }
 
-struct Connection(SavedConnection);
+struct Connection {
+    host: PgPool,
+    saved: SavedConnection,
+}
 
 impl PowerConnection for Connection {
     fn socket(&self) -> Pin<Box<dyn Future<Output = Result<Socket, ProviderError>> + Send + '_>> {
-        Box::pin(self.0.credentials.socket())
+        Box::pin(self.saved.credentials.socket())
     }
 
-    fn lock_binding<'a>(
-        &'a self,
-        tx: &'a mut PgConnection,
-        printer: Uuid,
-        revision: Uuid,
-    ) -> Decision<'a, bool> {
-        Box::pin(async move {
-            // Match the authenticated credential, not a saved revision: an
-            // identical credential save can refresh the revision.
-            sqlx::query_scalar::<_, bool>(
-                "select true
-                 from printer_power_bindings b
-                 join home_assistant_connection c on c.url = b.connection_url
-                 where b.printer_id = $1 and b.revision = $2
-                   and c.url = $3 and c.source_id = $4 and c.access_token = $5
-                 for update of b for share of c",
-            )
-            .bind(printer)
-            .bind(revision)
-            .bind(&self.0.credentials.url)
-            .bind(self.0.source_id)
-            .bind(self.0.credentials.token())
-            .fetch_optional(tx)
-            .await
-            .map(|found| found.is_some())
-        })
+    fn hold_credentials(&self) -> Decision<'_, Option<Box<dyn Send>>> {
+        Box::pin(self.saved.hold_credentials(&self.host))
     }
 }

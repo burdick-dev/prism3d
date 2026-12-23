@@ -154,7 +154,7 @@ async fn script(
 /// The app with one saved U1 pointed at a fake Moonraker.
 async fn workshop(db: &common::Database, printer: &Printer) -> (App, Uuid) {
     let address = common::serve_fake(moonraker(printer.clone())).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(db).await;
     let created: Value = reqwest::Client::new()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))
@@ -189,7 +189,7 @@ async fn unfamiliar_job_states_do_not_grant_member_control() {
     printer.preparing.store(true, Ordering::Relaxed);
     let (app, id) = workshop(&db, &printer).await;
     listed_when(&app, |p| p["job_state"] == "preparing").await;
-    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let cookie = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let reply = common::client()
         .post(format!("{}/api/printers/{id}/controls", app.url))
         .header("cookie", cookie)
@@ -208,8 +208,8 @@ async fn guest_and_restricted_controls_never_reach_the_machine() {
     printer.has_light.store(true, Ordering::Relaxed);
     let (app, id) = workshop(&db, &printer).await;
     let provider = common::test_provider();
-    let grace = common::add_profile(&db.pool, "Grace").await;
-    let cookie = common::profile_cookie(&db.pool, provider.id, grace).await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
+    let cookie = common::profile_cookie(&db.host_pool, provider.id, grace).await;
     let send = |session: &str, action: &str| {
         common::client()
             .post(format!("{}/api/printers/{id}/controls", app.url))
@@ -233,7 +233,7 @@ async fn guest_and_restricted_controls_never_reach_the_machine() {
     listed_when(&app, |p| p["job_state"] == "standby").await;
     sqlx::query("update profiles set printer_ids='{}' where id=$1")
         .bind(grace)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(send(&cookie, "light_on").await.unwrap().status(), 403);
@@ -241,7 +241,7 @@ async fn guest_and_restricted_controls_never_reach_the_machine() {
     sqlx::query("update profiles set printer_ids=array[$2::uuid] where id=$1")
         .bind(grace)
         .bind(id)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(send(&cookie, "light_on").await.unwrap().status(), 204);
@@ -373,9 +373,9 @@ async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
     let db = database().await;
     let printer = Printer::default();
     let (_admin, id) = workshop(&db, &printer).await;
-    let app = anonymous::serve(&db.pool).await;
+    let app = anonymous::serve(&db).await;
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(control(&app, id, "pause").await.status(), 401);
@@ -437,7 +437,7 @@ async fn a_print_that_starts_after_the_last_poll_still_stops_a_temperature() {
         sessions: prism3d::Sessions::new(std::time::Duration::from_secs(3600)),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let created: Value = reqwest::Client::new()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))
@@ -475,7 +475,7 @@ async fn member_fan_requires_a_live_idle_reading() {
         p["job_state"] == "standby" && p["details"]["fans"][0]["id"] == "fan"
     })
     .await;
-    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let cookie = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let set = || {
         common::client()
             .post(format!("{}/api/printers/{id}/controls", app.url))

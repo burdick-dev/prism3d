@@ -24,7 +24,7 @@ const NEWER: &str = "
 #[tokio::test]
 async fn a_kind_a_newer_version_added_is_passed_over() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let preferred = json!({ "provider": claude["id"], "model": "claude-sonnet-5-5" });
@@ -33,7 +33,7 @@ async fn a_kind_a_newer_version_added_is_passed_over() {
         .await;
     assert_eq!(status, StatusCode::OK);
     sqlx::raw_sql(NEWER)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("add a newer kind");
 
@@ -49,7 +49,7 @@ async fn a_kind_a_newer_version_added_is_passed_over() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let kept: Vec<String> = sqlx::query_scalar("select model from ai_model_choices order by role")
-        .fetch_all(&db.pool)
+        .fetch_all(&db.host_pool)
         .await
         .expect("read choices");
     assert_eq!(kept, ["later-1", "claude-haiku-5-5"]);

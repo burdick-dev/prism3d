@@ -33,7 +33,7 @@ const ROTATED_TOKEN: &str = "rotated-test-home-assistant-token";
 #[tokio::test]
 async fn validates_and_saves_a_connection_without_returning_the_token() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let ha = home_assistant().await;
     let http = common::client();
@@ -88,7 +88,7 @@ async fn validates_and_saves_a_connection_without_returning_the_token() {
     );
     assert_eq!(saved["status"]["state"], "connected");
     assert!(saved.get("token").is_none());
-    let restarted = common::serve(&db.pool).await;
+    let restarted = common::serve(&db).await;
     let saved_test = format!("{}{SETTINGS}/test", restarted.url);
     assert_eq!(
         http.post(saved_test)
@@ -104,7 +104,7 @@ async fn validates_and_saves_a_connection_without_returning_the_token() {
 #[tokio::test]
 async fn rejected_replacement_does_not_overwrite_or_retarget_a_saved_token() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let ha = home_assistant().await;
     let http = common::client();
@@ -358,7 +358,7 @@ async fn explicit_rotation_cannot_overwrite_an_acknowledged_save_of_identical_se
 #[tokio::test]
 async fn tokenless_reuse_of_an_already_replaced_address_conflicts_instead_of_validating_a_draft() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let old = home_assistant().await;
     let replacement = home_assistant().await;
@@ -404,7 +404,7 @@ async fn assert_authentication_race(
     expected: StatusCode,
 ) {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let http = common::client();
     if initially_saved {
@@ -435,13 +435,13 @@ async fn assert_authentication_race(
     assert_authentication_result(pending.await.unwrap(), expected).await;
 
     if let Some(&(url, token)) = replacements.last() {
-        assert_saved_credentials(&db.pool, url, token).await;
+        assert_saved_credentials(&db.host_pool, url, token).await;
         assert_eq!(
             read_json(&http, &settings).await["status"]["state"],
             "connected"
         );
     } else {
-        assert_saved_credentials(&db.pool, &ha.url, TOKEN).await;
+        assert_saved_credentials(&db.host_pool, &ha.url, TOKEN).await;
     }
 }
 
@@ -494,7 +494,7 @@ async fn assert_connection_changed(response: Response) {
 #[tokio::test]
 async fn discovers_compatible_entities_grouped_by_device_with_area_and_current_values() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let http = common::client();
     let ha = home_assistant().await;
@@ -534,7 +534,7 @@ async fn discovers_compatible_entities_grouped_by_device_with_area_and_current_v
 #[tokio::test]
 async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let ha = home_assistant().await;
     let http = common::client();
     let settings = format!("{}{SETTINGS}", app.url);
@@ -559,7 +559,7 @@ async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
 #[tokio::test]
 async fn climate_source_survives_token_rotation_but_not_return_to_an_address() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let first = home_assistant().await;
     let other = home_assistant().await;
     let http = common::client();
@@ -609,9 +609,9 @@ fn discovery_source_id(discovery: &Value) -> Uuid {
 #[tokio::test]
 async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_enabled() {
     let db = common::database().await;
-    let app = anonymous::serve(&db.pool).await;
+    let app = anonymous::serve(&db).await;
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     for path in [SETTINGS, &format!("{SETTINGS}/devices"), POWER, READINGS] {
@@ -634,7 +634,7 @@ async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_ena
 #[tokio::test]
 async fn a_non_home_assistant_endpoint_does_not_become_a_saved_connection() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let settings = format!("{}{SETTINGS}", app.url);
     let http = common::client();
     let response = http
@@ -660,7 +660,7 @@ async fn a_non_home_assistant_endpoint_does_not_become_a_saved_connection() {
 async fn power_is_unconfigured_until_a_home_assistant_connection_is_saved() {
     let db = common::database().await;
     let printer_id = printer(&db.pool).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let http = common::client();
     let rejected = http
         .put(format!("{}{POWER}/{printer_id}", app.url))
@@ -755,7 +755,7 @@ async fn saves_one_binding_per_printer_using_the_registry_device_name() {
     assert_eq!(edited.status(), StatusCode::OK);
     let edited: Value = edited.json().await.unwrap();
     let revision = edited["revision"].as_str().expect("binding revision");
-    let restarted = common::serve(&workshop.db.pool).await;
+    let restarted = common::serve(&workshop.db).await;
     assert_eq!(
         read_json(&workshop.http, &format!("{}{POWER}", restarted.url)).await,
         json!({"bindings": [{"printer_id": workshop.printer, "revision": revision, "device_id": "meter",
@@ -1155,7 +1155,7 @@ async fn refuses_to_change_the_home_assistant_address_while_power_is_bound() {
 }
 
 #[tokio::test]
-async fn rejects_a_binding_validated_at_an_address_changed_during_discovery() {
+async fn rejects_a_binding_if_the_source_changes_away_and_back_during_discovery() {
     let workshop = PowerWorkshop::start().await;
     let other = start_home_assistant().await; // Same IDs at a different address.
     let (requested, resume) = workshop.ha.snapshot_pause.arm();
@@ -1167,19 +1167,81 @@ async fn rejects_a_binding_validated_at_an_address_changed_during_discovery() {
         result = &mut pending => panic!("binding returned {} before discovery", result.status()),
     }
 
-    let updated = workshop
-        .http
-        .put(format!("{}{SETTINGS}", workshop.app.url))
-        .json(&json!({"url": other.url, "token": TOKEN}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(updated.status(), StatusCode::OK);
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    save_connection(&workshop.http, &settings, &other.url, TOKEN).await;
+    save_connection(&workshop.http, &settings, &workshop.ha.url, TOKEN).await;
     resume.send(()).unwrap();
     assert_eq!(pending.await.status(), StatusCode::CONFLICT);
     assert_eq!(workshop.bindings().await, json!({"bindings": []}));
     assert_eq!(workshop.readings().await, json!({"readings": []}));
     assert_eq!(other.state_reads.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn replacing_the_source_waits_for_a_fenced_binding_then_refuses_the_change() {
+    let workshop = PowerWorkshop::start().await;
+    let mut printer_lock = workshop.db.pool.begin().await.unwrap();
+    let blocker: i32 =
+        sqlx::query_scalar("select pg_backend_pid() from printers where id = $1 for update")
+            .bind(workshop.printer)
+            .fetch_one(&mut *printer_lock)
+            .await
+            .unwrap();
+    let binding_url = workshop.binding(workshop.printer);
+    let bind = workshop.put(&binding_url, "meter", json!({"power": "sensor.watts"}));
+    tokio::pin!(bind);
+    tokio::select! {
+        result = &mut bind => panic!("binding did not wait on its printer: {result:?}"),
+        () = wait_for_pg_waiter(&workshop.db.pool, Some(blocker)) => {}
+    }
+
+    let replacement = home_assistant().await;
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    let replace = workshop
+        .http
+        .put(&settings)
+        .json(&json!({"url": replacement, "token": TOKEN}))
+        .send();
+    tokio::pin!(replace);
+    tokio::select! {
+        result = &mut replace => panic!("replacement did not wait on the held source: {result:?}"),
+        () = wait_for_pg_lock(&workshop.db.host_pool, None, "transactionid") => {}
+    }
+    printer_lock.rollback().await.unwrap();
+
+    let (bound, replaced) = tokio::join!(bind, replace);
+    assert_eq!(bound.status(), StatusCode::OK);
+    assert_eq!(replaced.unwrap().status(), StatusCode::CONFLICT);
+    assert_eq!(
+        read_json(&workshop.http, &settings).await["url"],
+        workshop.ha.url
+    );
+}
+
+#[tokio::test]
+async fn a_power_poll_does_not_return_a_snapshot_from_before_token_rotation() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    let (previous_poll, resume) = workshop.ha.snapshot_pause.arm();
+    let poll = workshop.readings();
+    tokio::pin!(poll);
+    tokio::select! {
+        signal = previous_poll => signal.unwrap(),
+        result = &mut poll => panic!("power poll did not wait on its snapshot: {result:?}"),
+    }
+
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    save_connection(&workshop.http, &settings, &workshop.ha.url, ROTATED_TOKEN).await;
+    resume.send(()).unwrap();
+
+    assert_eq!(
+        poll.await["readings"][0]["power"],
+        json!({"state": "unavailable", "unit": null})
+    );
+    assert_eq!(
+        workshop.readings().await["readings"][0]["power"],
+        json!({"state": "0", "unit": "W"})
+    );
 }
 
 #[tokio::test]
@@ -1207,7 +1269,7 @@ impl PowerWorkshop {
     async fn start() -> Self {
         let db = common::database().await;
         let printer = printer(&db.pool).await;
-        let app = common::serve(&db.pool).await;
+        let app = common::serve(&db).await;
         let ha = start_home_assistant().await;
         let http = common::client();
         let saved = http
@@ -1284,6 +1346,10 @@ async fn read_json(http: &Client, url: &str) -> Value {
 }
 
 async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
+    wait_for_pg_lock(pool, blocker, "advisory").await;
+}
+
+async fn wait_for_pg_lock(pool: &sqlx::PgPool, blocker: Option<i32>, event: &str) {
     // Wait for Postgres to observe a real lock wait instead of guessing which request won.
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -1291,11 +1357,12 @@ async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
                 "select exists (
                     select 1 from pg_stat_activity
                     where datname = current_database() and wait_event_type = 'Lock'
-                      and case when $1::int is null then wait_event = 'advisory'
+                      and case when $1::int is null then wait_event = $2
                                else $1 = any(pg_blocking_pids(pid)) end
                 )",
             )
             .bind(blocker)
+            .bind(event)
             .fetch_one(pool)
             .await
             .unwrap();

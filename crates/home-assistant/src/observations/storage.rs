@@ -3,9 +3,12 @@
 
 use std::collections::HashSet;
 
+#[cfg(test)]
 use prism3d_contracts::host::configuration_v1::SourceId;
 use serde::Serialize;
-use sqlx::{PgPool, types::Json};
+use sqlx::PgPool;
+#[cfg(test)]
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::devices::{DeviceReadings, Kind};
@@ -71,6 +74,7 @@ pub struct Observation {
 /// Place assignments scoped to one Host source.
 pub type Bindings = HashSet<Binding>;
 
+#[cfg(test)]
 pub(crate) async fn shared_bindings(
     db: &mut sqlx::PgConnection,
     source: SourceId,
@@ -103,6 +107,7 @@ pub(super) fn entities(bindings: &Bindings) -> HashSet<String> {
         .collect()
 }
 
+#[cfg(test)]
 fn observations(
     previous: &Bindings,
     current: &Bindings,
@@ -137,6 +142,7 @@ impl<'a> Source<'a> {
         };
         let bindings = match places {
             Places::Absent => return Ok(None),
+            #[cfg(test)]
             Places::Shared => shared_reset(&mut tx, source_id, &address).await?,
             Places::Separate { sensors, .. } => sensors.reset(source_id.into(), &address).await?,
         };
@@ -165,6 +171,7 @@ impl<'a> Source<'a> {
         }
         let current = match self.places {
             Places::Absent => return Ok(Bindings::new()),
+            #[cfg(test)]
             Places::Shared => {
                 shared_publish(&mut tx, self.source_id, &self.address, previous, readings).await?
             }
@@ -183,6 +190,7 @@ impl<'a> Source<'a> {
     }
 }
 
+#[cfg(test)]
 async fn shared_reset(
     db: &mut sqlx::PgConnection,
     source: Uuid,
@@ -219,6 +227,7 @@ async fn shared_reset(
     Ok(rows.into_iter().collect())
 }
 
+#[cfg(test)]
 async fn shared_publish(
     db: &mut sqlx::PgConnection,
     source: Uuid,

@@ -117,4 +117,10 @@ Check clean install, upgrade, restore and the applicable access boundary for eac
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+**[#539](https://github.com/burdick-dev/prism3d/issues/539):**
+~~Today standalone Filament still refuses to switch to bundled migrations in place ([ADR 0015](0015-filament-service-process.md)).~~
+Standalone, bundled and Supervisor ingress Filament use one fresh inventory
+baseline. The Host database owns sign-in in each release. This does not turn
+earlier alpha databases into supported upgrade sources.

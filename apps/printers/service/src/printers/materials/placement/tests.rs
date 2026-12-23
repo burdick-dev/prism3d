@@ -14,6 +14,7 @@ use super::*;
 struct Workshop {
     audience: CallerAudience,
     machine: Uuid,
+    pool: PgPool,
 }
 
 impl Workshop {
@@ -58,51 +59,57 @@ impl Authority for Workshop {
 
     fn hold<'a>(
         &'a self,
-        db: &'a mut PgConnection,
         caller: &'a Caller,
-        action: Action,
-    ) -> Decision<'a, Option<Access>> {
+        actions: &'a [Action],
+    ) -> Decision<'a, Option<(Access, GrantHold)>> {
         Box::pin(async move {
-            let Ok(profile) = self.check(caller, action) else {
+            let Ok(&profile) = self.audience.evidence::<Uuid>(caller) else {
                 return Ok(None);
             };
-            let key = match action {
-                Action::MaintainInventory => "inventory",
-                Action::Assign { .. } => "assign",
-                _ => return Ok(None),
-            };
-            let enabled: bool = sqlx::query_scalar(
-                "select enabled from fixture_grants where action = $1 for share",
-            )
-            .bind(key)
-            .fetch_one(db)
-            .await?;
-            Ok(enabled.then_some(Access::Admin {
-                profile,
-                version: 1,
-            }))
+            let mut guard = self.pool.begin().await?;
+            for &action in actions {
+                if self.check(caller, action).is_err() {
+                    return Ok(None);
+                }
+                let key = match action {
+                    Action::MaintainInventory => "inventory",
+                    Action::Assign { .. } => "assign",
+                    _ => return Ok(None),
+                };
+                let enabled: bool = sqlx::query_scalar(
+                    "select enabled from fixture_grants where action = $1 for share",
+                )
+                .bind(key)
+                .fetch_one(&mut *guard)
+                .await?;
+                if !enabled {
+                    return Ok(None);
+                }
+            }
+            Ok(Some((
+                Access::Admin {
+                    profile,
+                    version: 1,
+                },
+                GrantHold::new(guard),
+            )))
         })
     }
 
-    fn recheck<'a>(
-        &'a self,
-        _: &'a HeaderMap,
-        _: &'a mut PgConnection,
-        _: Action,
-    ) -> Decision<'a, bool> {
-        Box::pin(async { Ok(false) })
+    fn recheck<'a>(&'a self, _: &'a HeaderMap, _: Action) -> Decision<'a, Option<GrantHold>> {
+        Box::pin(async { Ok(None) })
     }
 }
 
 async fn setup() -> (
+    test_support::Postgres,
     test_support::Postgres,
     PlacementPort,
     FilamentPlacementGrant,
     Caller,
     PlacementTarget,
 ) {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
+    let (db, host) = tokio::join!(test_support::machines_database(), test_support::postgres());
     let machine = Uuid::new_v4();
     sqlx::query("insert into printers (id, name, status) values ($1, 'Test', 'ready')")
         .bind(machine)
@@ -110,18 +117,22 @@ async fn setup() -> (
         .await
         .unwrap();
     sqlx::query("create table fixture_grants(action text primary key, enabled bool not null)")
-        .execute(&db.pool)
+        .execute(&host.pool)
         .await
         .unwrap();
     sqlx::query("insert into fixture_grants values ('inventory', true), ('assign', true)")
-        .execute(&db.pool)
+        .execute(&host.pool)
         .await
         .unwrap();
     let (issuer, audience) = bind_caller_audience();
     let (grant, access) = bind_filament_placement();
     let port = PlacementPort::new(
         db.pool.clone(),
-        Arc::new(Workshop { audience, machine }),
+        Arc::new(Workshop {
+            audience,
+            machine,
+            pool: host.pool.clone(),
+        }),
         access,
     );
     let target = PlacementTarget {
@@ -132,7 +143,7 @@ async fn setup() -> (
             slot: NonZeroU32::MIN,
         },
     };
-    (db, port, grant, issuer.issue(Uuid::new_v4()), target)
+    (db, host, port, grant, issuer.issue(Uuid::new_v4()), target)
 }
 
 async fn first_report(tx: &mut PgConnection, target: &PlacementTarget) -> sqlx::Result<()> {
@@ -148,7 +159,7 @@ async fn first_report(tx: &mut PgConnection, target: &PlacementTarget) -> sqlx::
 
 #[tokio::test]
 async fn a_manual_fallback_holds_first_report_and_both_grants_until_local_rollback() {
-    let (db, reader, grant, caller, target) = setup().await;
+    let (db, host, reader, grant, caller, target) = setup().await;
     let review = reader
         .current_placement(&grant, &caller, &target)
         .await
@@ -166,7 +177,7 @@ async fn a_manual_fallback_holds_first_report_and_both_grants_until_local_rollba
     for action in ["inventory", "assign"] {
         let error = sqlx::query("select * from fixture_grants where action = $1 for update nowait")
             .bind(action)
-            .execute(&db.pool)
+            .execute(&host.pool)
             .await
             .unwrap_err();
         assert_eq!(
@@ -205,7 +216,7 @@ async fn a_manual_fallback_holds_first_report_and_both_grants_until_local_rollba
 
 #[tokio::test]
 async fn percent_does_not_invalidate_a_review_but_switching_away_and_back_does() {
-    let (db, reader, grant, caller, target) = setup().await;
+    let (db, _host, reader, grant, caller, target) = setup().await;
     first_report(&mut db.pool.acquire().await.unwrap(), &target)
         .await
         .unwrap();
@@ -246,7 +257,7 @@ async fn percent_does_not_invalidate_a_review_but_switching_away_and_back_does()
 
 #[tokio::test]
 async fn foreign_grants_callers_and_revoked_writes_cannot_get_a_placement_hold() {
-    let (db, reader, grant, caller, target) = setup().await;
+    let (_db, host, reader, grant, caller, target) = setup().await;
     let (foreign, _) = bind_filament_placement();
     let (issuer, _) = bind_caller_audience();
     for (grant, caller) in [(&foreign, &caller), (&grant, &issuer.issue(Uuid::new_v4()))] {
@@ -260,7 +271,7 @@ async fn foreign_grants_callers_and_revoked_writes_cannot_get_a_placement_hold()
         .await
         .unwrap();
     sqlx::query("update fixture_grants set enabled = false where action = 'assign'")
-        .execute(&db.pool)
+        .execute(&host.pool)
         .await
         .unwrap();
     assert!(matches!(
@@ -281,7 +292,7 @@ async fn foreign_grants_callers_and_revoked_writes_cannot_get_a_placement_hold()
 
 #[tokio::test]
 async fn ams_review_distinguishes_missing_ambiguous_and_unreported_positions() {
-    let (db, reader, grant, caller, mut target) = setup().await;
+    let (db, _host, reader, grant, caller, mut target) = setup().await;
     target.position.holder = "ams:0".try_into().unwrap();
     target.position.unit_serial = Some("serial".try_into().unwrap());
     assert!(matches!(
@@ -349,7 +360,7 @@ async fn ams_review_distinguishes_missing_ambiguous_and_unreported_positions() {
 
 #[tokio::test]
 async fn owner_outage_is_not_a_missing_machine_and_a_pending_writer_refuses_a_hold() {
-    let (db, reader, grant, caller, target) = setup().await;
+    let (db, _host, reader, grant, caller, target) = setup().await;
     let review = reader
         .current_placement(&grant, &caller, &target)
         .await
@@ -388,7 +399,7 @@ async fn owner_outage_is_not_a_missing_machine_and_a_pending_writer_refuses_a_ho
 
 #[tokio::test]
 async fn an_out_of_range_slot_is_missing_not_a_wrapped_position_or_a_store_failure() {
-    let (_db, reader, grant, caller, mut target) = setup().await;
+    let (_db, _host, reader, grant, caller, mut target) = setup().await;
     target.position.slot = NonZeroU32::MAX;
     assert!(matches!(
         reader.current_placement(&grant, &caller, &target).await,

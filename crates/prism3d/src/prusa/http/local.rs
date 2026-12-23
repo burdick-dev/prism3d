@@ -33,21 +33,23 @@ async fn authorize<'a>(
     headers: &HeaderMap,
     access: &'a Accounts<'_>,
     body: &Body,
-) -> ApiResult<(Transaction<'a, Postgres>, [u8; 32])> {
-    let mut tx = access.write().await?;
-    if !state
-        .recheck(headers, &mut tx, Permission::Administer)
+) -> ApiResult<(
+    sqlx::PgTransaction<'static>,
+    Transaction<'a, Postgres>,
+    [u8; 32],
+)> {
+    let guard = state
+        .recheck(headers, Permission::Administer)
         .await
         .map_err(internal("authorize workshop PrusaLink setup"))?
-    {
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+    let mut tx = access.write().await?;
     let account = Action {
         id: body.account_id,
         revision: body.revision,
     };
     let hardware = access.binding_hardware(&mut tx, account, body.id).await?;
-    Ok((tx, hardware))
+    Ok((guard, tx, hardware))
 }
 
 pub(super) async fn add(
@@ -76,10 +78,10 @@ pub(super) async fn add(
     let access = accounts(&state, profile, false).await?;
     // Release all locks before contacting the printer. An owner's role,
     // sign-in method, grant or binding may change while it answers.
-    let (_, expected) = authorize(&state, &headers, &access, &body).await?;
+    let (_, _, expected) = authorize(&state, &headers, &access, &body).await?;
     let hardware = local.verify_prusalink().await?;
     let _gate = state.printer.sessions().configuration().lock().await;
-    let (tx, current) = authorize(&state, &headers, &access, &body).await?;
+    let (_grant, tx, current) = authorize(&state, &headers, &access, &body).await?;
     if current != expected {
         return Err(STALE);
     }

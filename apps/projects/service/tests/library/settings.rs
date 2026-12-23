@@ -321,34 +321,7 @@ async fn correcting_an_unused_deployment_assigns_a_new_identity() {
 }
 
 #[tokio::test]
-async fn upgrade_honors_an_explicit_deployment_over_a_superseded_settings_bucket() {
-    let storage = Rustfs::start().await;
-    let profile = Uuid::new_v4();
-    let old = Arc::new(test_support::postgres().await);
-    let mut migrations = sqlx::migrate!("./migrations");
-    migrations.dangerous_set_table_name("_project_migrations");
-    migrations.run_to(4, &old.pool).await.unwrap();
-    sqlx::query(
-        "update project_storage_settings set bucket='previous',region='us-east-1',credentials=$1",
-    )
-    .bind(vec![0u8; 32])
-    .execute(&old.pool)
-    .await
-    .unwrap();
-    let api = Api::start_on(old, storage.config()).await;
-    let settings = read(&api, profile).await;
-    let active = settings["locations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["is_default"] == true)
-        .unwrap();
-    assert_eq!(active["kind"], "managed");
-    assert_eq!(active["available"], true);
-}
-
-#[tokio::test]
-async fn restoring_managed_storage_after_a_misconfigured_upgrade_recovers_the_existing_project() {
+async fn restoring_the_deployment_destination_recovers_an_existing_project_after_restart() {
     let storage = Rustfs::start().await;
     let profile = Uuid::new_v4();
     let seed = Api::start(storage.config()).await;
@@ -358,166 +331,49 @@ async fn restoring_managed_storage_after_a_misconfigured_upgrade_recovers_the_ex
         201,
     )
     .await;
-    let digest: Vec<u8> =
-        sqlx::query_scalar("select bound_destination from project_storage_locations")
-            .fetch_one(seed.pool())
-            .await
-            .unwrap();
-    let old = Arc::new(test_support::postgres().await);
-    let mut migrations = sqlx::migrate!("./migrations");
-    migrations.dangerous_set_table_name("_project_migrations");
-    migrations.run_to(4, &old.pool).await.unwrap();
-    sqlx::query(
-        "update project_storage_settings set bucket='previous',region='us-east-1',credentials=$1,bound_destination=$2"
-    ).bind(vec![0u8;32]).bind(digest).execute(&old.pool).await.unwrap();
-    copy_old_project(seed.pool(), &old.pool).await;
-    let wrong = Api::start_on(old.clone(), storage.missing_bucket_config()).await;
+    let initial = read(&seed, profile).await;
+    let postgres = seed.postgres.clone();
+    drop(seed);
+    let wrong = Api::start_on(postgres.clone(), storage.missing_bucket_config()).await;
     let download = download_path(&project);
     response_json(wrong.get(&download, Some(profile)).await, 503).await;
-    let restored = Api::start_on(old, storage.config()).await;
-    let settings = read(&restored, profile).await;
-    assert_eq!(settings["locations"].as_array().unwrap().len(), 1);
-    assert_eq!(settings["locations"][0]["kind"], "managed");
+    drop(wrong);
+
+    let restored = Api::start_on(postgres, storage.config()).await;
+    assert_eq!(read(&restored, profile).await, initial);
     assert_roundtrip(restored.get(&download, Some(profile)).await).await;
 }
 
 #[tokio::test]
-async fn upgrade_keeps_external_ciphertext_project_and_original_receipt() {
+async fn restarting_keeps_an_external_destination_and_its_original_import_receipt() {
     let storage = Rustfs::start().await;
     let key = key_file().await;
     let profile = Uuid::new_v4();
     let seed = Api::start(config_with_key(&key, None).await).await;
     let initial = read(&seed, profile).await;
-    save(
+    let configured = save(
         &seed,
         Some(profile),
         external(&storage, &initial["revision"]),
         200,
     )
     .await;
-    let receipt = Uuid::new_v4();
-    let upload = || form(receipt, "Existing", SOURCE, fixture());
-    let saved = response_json(seed.import(profile, upload()).await, 201).await;
-    // The pre-upgrade bucket contained only the immutable parts, not the
-    // seed service's new working copies. Keep those parts in place.
-    let directory = format!("/{}/working-directory", saved["id"].as_str().unwrap());
-    let status = response_json(seed.get(&directory, Some(profile)).await, 200).await;
-    let prefix = status["directory"].as_str().unwrap();
-    for name in ["project.json".to_owned(), format!("Plates/{FILE_NAME}")] {
-        storage
-            .s3
-            .delete_object()
-            .bucket(&storage.bucket)
-            .key(format!("{prefix}/{name}"))
-            .send()
-            .await
-            .unwrap();
-    }
-
-    // Use actual encrypted credentials and a complete immutable revision to
-    // populate a separate pre-upgrade database, with the same RustFS objects.
-    let old = Arc::new(test_support::postgres().await);
-    let mut migrations = sqlx::migrate!("./migrations");
-    migrations.dangerous_set_table_name("_project_migrations");
-    migrations.run_to(4, &old.pool).await.unwrap();
-    let (ciphertext, digest): (Vec<u8>, Vec<u8>) = sqlx::query_as(
-        "select credentials,bound_destination from project_storage_locations where kind='external'",
-    )
-    .fetch_one(seed.pool())
-    .await
-    .unwrap();
-    sqlx::query("update project_storage_settings set endpoint=$1,bucket=$2,region='us-east-1',credentials=$3,bound_destination=$4")
-        .bind(&storage.server.endpoint).bind(&storage.bucket).bind(&ciphertext).bind(digest).execute(&old.pool).await.unwrap();
-    copy_old_project(seed.pool(), &old.pool).await;
-    let upgraded = Api::start_on(old, config_with_key(&key, None).await).await;
-    let settings = read(&upgraded, profile).await;
-    let location = &settings["locations"][0];
+    let location = &configured["locations"][0];
     assert_eq!(location["kind"], "external");
     assert_eq!(location["is_default"], true);
-    assert_eq!(location["in_use"], true);
-    let replay = response_json(upgraded.import(profile, upload()).await, 200).await;
-    assert_eq!(replay["id"], saved["id"]);
-    assert_eq!(replay["revision_id"], saved["revision_id"]);
-    assert_eq!(replay["location_id"], location["id"]);
-    assert!(replay.get("original").is_none());
-    response_json(originals::download(&upgraded, profile, &replay).await, 404).await;
-    let path = format!("/{}/files", saved["id"].as_str().unwrap());
-    let history = response_json(upgraded.get(&path, Some(profile)).await, 200).await;
-    assert_eq!(history["models"][0]["name"], "Model 1");
-    assert_eq!(history["files"][0]["model_id"], history["models"][0]["id"]);
-    let initial = &history["files"][0]["revisions"][0];
-    assert_eq!(initial["attribution"]["method"], "legacy");
+    let receipt = Uuid::new_v4();
+    let bytes = fixture();
+    let upload = || form(receipt, "Existing", SOURCE, bytes.clone());
+    let saved = response_json(seed.import(profile, upload()).await, 201).await;
+    assert_eq!(saved["location_id"], location["id"]);
+    let postgres = seed.postgres.clone();
+    drop(seed);
+    let restarted = Api::start_on(postgres, config_with_key(&key, None).await).await;
     assert_eq!(
-        initial["attribution"]["user"]["source_url"],
-        saved["source_url"]
+        response_json(restarted.import(profile, upload()).await, 200).await,
+        saved
     );
-    assert_eq!(initial["attribution"]["embedded"], json!({}));
-    assert!(initial["permissions"].is_null());
-    assert_eq!(initial.get("derivation"), Some(&Value::Null));
-    assert_eq!(initial["id"], saved["revision_id"]);
-    assert_eq!(initial["file_name"], FILE_NAME);
-    assert!(initial["sha256"].is_null());
-    assert_eq!(replay["file_count"], 1);
-    assert_roundtrip(upgraded.get(&download_path(&saved), Some(profile)).await).await;
-    prepare_legacy_directory(&upgraded, profile, &replay).await;
-}
-
-async fn prepare_legacy_directory(api: &Api, profile: Uuid, saved: &Value) {
-    let id = project_id(saved);
-    let path = format!("/{id}/working-directory");
-    let initial = response_json(api.get(&path, Some(profile)).await, 200).await;
-    assert_eq!(initial["published"], false);
-    let status = api.prepare_directory(id, profile, 200).await;
-    assert_eq!(status["ready"], true);
-    let path = format!("/{id}/project.json");
-    let manifest = response_json(api.get(&path, Some(profile)).await, 200).await;
-    let file = &manifest["files"][0];
-    assert_eq!(file["revision_id"], saved["revision_id"]);
-    assert_eq!(file["rebuilt"], true);
-    assert_eq!(file["sha256"].as_str().unwrap().len(), 64);
-    response_json(originals::download(api, profile, saved).await, 404).await;
-}
-
-async fn copy_old_project(seed: &PgPool, old: &PgPool) {
-    let snapshot: Value = sqlx::query_scalar(
-        "select jsonb_build_object(
-            'projects', (select jsonb_agg(p) from projects p),
-            'members', (select jsonb_agg(m) from project_members m),
-            'models', (select jsonb_agg(m) from project_models m),
-            'files', (select jsonb_agg(f) from project_files f),
-            'revisions', (select jsonb_agg(r) from project_file_revisions r),
-            'receipts', (select jsonb_agg(i) from project_imports i)
-        )",
-    )
-    .fetch_one(seed)
-    .await
-    .unwrap();
-
-    // The v4 row types omit newer fields such as projects.location_id.
-    sqlx::query(
-        "with saved_projects as (
-            insert into projects
-            select * from jsonb_populate_recordset(null::projects, $1::jsonb->'projects')
-        ), saved_members as (
-            insert into project_members
-            select * from jsonb_populate_recordset(null::project_members, $1::jsonb->'members')
-        ), saved_models as (
-            insert into project_models
-            select * from jsonb_populate_recordset(null::project_models, $1::jsonb->'models')
-        ), saved_files as (
-            insert into project_files
-            select * from jsonb_populate_recordset(null::project_files, $1::jsonb->'files')
-        ), saved_revisions as (
-            insert into project_file_revisions
-            select * from jsonb_populate_recordset(null::project_file_revisions, $1::jsonb->'revisions')
-        )
-        insert into project_imports
-        select * from jsonb_populate_recordset(null::project_imports, $1::jsonb->'receipts')",
-    )
-    .bind(snapshot)
-    .execute(old)
-    .await
-    .unwrap();
+    originals::assert_bytes(&restarted, profile, &saved, &bytes).await;
 }
 
 #[tokio::test]

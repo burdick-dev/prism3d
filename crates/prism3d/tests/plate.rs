@@ -54,7 +54,7 @@ fn moonraker(printer: Printer) -> axum::Router {
 
 async fn workshop(db: &common::Database, printer: &Printer) -> (App, String) {
     let address = common::serve_fake(moonraker(printer.clone())).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let created: Value = reqwest::Client::new()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({"name": "Voron", "address": address}))
@@ -175,7 +175,7 @@ async fn a_job_that_had_ended_before_prism3d_saw_it_has_no_end_time() {
 #[tokio::test]
 async fn an_unknown_printer_cannot_have_its_plate_cleared() {
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let unknown = uuid::Uuid::new_v4().to_string();
     assert_eq!(
         clear(&app, &unknown, &Value::Null).await,

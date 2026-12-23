@@ -1,7 +1,7 @@
 # Machines–Filament PostgreSQL boundary
 
 [#537](https://github.com/burdick-dev/prism3d/issues/537) mounts the same
-Filament module in the workshop process. The release supplies two pools, three
+Filament module in the workshop process. The release supplies separate owner pools, three
 Machines grants (current materials and changes, usage, conditional placement),
 and the existing Host authorization. Only Machines owns equipment sessions.
 The proxy's private socket carries client-address evidence for existing routes;
@@ -9,7 +9,7 @@ it is not used for module-to-module calls. Standalone and Supervisor keep local
 hosts, and do not register a Machines consumer. An installed store that cannot
 answer is not an omitted integration.
 
-An installed bundle validates both schemas before it starts serving. If a
+An installed bundle validates its owner schemas before it starts serving. If a
 store fails while the release is running, the other owner does not acquire
 its tables, reset its cursor or replay a device command. On reconnection
 the owner resumes from its committed checkpoint.
@@ -41,18 +41,14 @@ the owner resumes from its committed checkpoint.
 
 ## Schema and release handoff
 
-The old workshop `0001` created both owners' tables and foreign keys. Filament
-`0012` wrote `printers` and `0032` could create a peer view. Those files stay
-byte-for-byte in their owners' `migration-history` directories; they are not
-part of the maintained fresh workshop bootstrap. Existing standalone checksum
-validation remains in place. No cross-owner data is copied implicitly, and the
-old workshop database is refused rather than edited or treated as an empty
-inventory. Keep old backups with their matching binaries. See
-[deployment](../guides/deployment.md) for the separate database URLs.
+The fresh [Machines](../../apps/printers/service/migrations/0001_machines.sql)
+and [Filament](../../crates/filament-service/migrations/0001_filament.sql)
+baselines do not include the former shared bootstrap, Filament's bundle-only
+steps or any shared-database repair. Each installed owner has its own default
+SQLx history. Keep old backups with their matching binaries; these baselines
+do not upgrade or import them. See [deployment](../guides/deployment.md) for
+database URLs and recovery inputs.
 
-[#539](https://github.com/burdick-dev/prism3d/issues/539) still owns the
-generalized single per-owner baseline and provisioning across all installed
-owners; Host, Projects and Production store layout is not redesigned here.
 [#540](https://github.com/burdick-dev/prism3d/issues/540) still owns local browser
 change streams. Neither local SSE `NOTIFY` channel is a cross-owner truth or a
 replay checkpoint. [#590](https://github.com/burdick-dev/prism3d/issues/590)
@@ -65,7 +61,7 @@ cutover.
 
 | Obligation | Disposable evidence |
 | --- | --- |
-| Fresh and restarted owners cannot query peer tables; links accept missing UUIDs; legacy shared history is unchanged on refusal | `prism3d --test workshop_records --test workshop_schema --test filament_release`, `filament-service --test application migrations::`, Compose recovery and Helm rendering |
+| Fresh and restarted owners contain only their own schema; links accept missing UUIDs; omitted owners have no tables | `prism3d --test workshop_records --test workshop_schema --test filament_release`, `filament-service --test application migrations::`, Compose recovery and Helm rendering |
 | Ingress commits usage and deliveries catch up without reissuing equipment commands | `prism3d --test bambu usage_catches_up_on_a_separate_filament_database_after_consumer_restart` |
 | Accounting applies replacement, correction, refund, stale and duplicate revisions, missing or ambiguous evidence | `filament-service --test owner_boundary` and printer domain tests |
 | Positions/moves, interrupted or revised AMS drying, and reverse invalidation recover independently of notification delivery | `printer-service --lib`, `filament-service --test owner_boundary` and the packaged binary in `prism3d --test filament_release` |

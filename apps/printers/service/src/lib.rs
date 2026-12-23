@@ -21,7 +21,9 @@ mod startup_tests;
 pub use app::{Equipment, Ports, Runtime};
 pub use camera_preferences::valid_camera_frame_rate;
 pub use filament_catalog::Catalog;
-pub use home_assistant::{PowerConnection, PowerProvider, PowerSource, SourceConfiguration};
+pub use home_assistant::{
+    PowerConnection, PowerProvider, PowerSource, SourceConfiguration, power_source_bindings,
+};
 pub use printers::print_records::RecordedPrints;
 pub use printers::usage::UsageFeed;
 pub use printers::{
@@ -38,10 +40,14 @@ fn profile_preference_routes() -> Router<app::AppState> {
     display_preference::routes().merge(camera_preferences::routes())
 }
 
-#[cfg(test)]
-async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    // The tests use the deployed schema without linking the release binary.
-    sqlx::migrate!("../../../crates/prism3d/migrations")
-        .run(pool)
-        .await
+/// Apply Machines migrations before starting sessions or serving routes.
+///
+/// # Errors
+/// Returns the migration error if the Machines database is unavailable or its
+/// migration history does not match.
+pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+    let mut connection = pool.acquire().await?;
+    // Do not return a failed migrator's PostgreSQL advisory lock to the pool.
+    connection.close_on_drop();
+    sqlx::migrate!().run(&mut *connection).await
 }

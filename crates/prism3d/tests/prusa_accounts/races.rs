@@ -9,13 +9,13 @@ use super::{Workshop, common, fake, new_connection, sealed};
 #[tokio::test]
 async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin() {
     let db = common::database().await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let provider = common::test_provider();
     let id = provider.id;
     let prusa = fake::Prusa::default();
     let (addr, certificate) = prusa.listen().await;
     let app = common::serve_with(
-        &db.pool,
+        &db,
         common::Options {
             providers: vec![provider],
             ..Default::default()
@@ -36,6 +36,7 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
                 origin: app.state.public_url,
                 provider: id,
                 pool: app.state.pool,
+                host_pool: app.host.pool,
                 cookies: Default::default(),
                 prusa,
             }
@@ -78,8 +79,8 @@ async fn wait_for_exchange(prusa: &fake::Prusa) {
 #[tokio::test]
 async fn cancelling_during_exchange_prevents_replacement_and_replay() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Studio", "old-code").await;
     let state = workshop.begin(ada, saved.replacement("Lab")).await;
     let reply = ("code", "hold-exchange");
@@ -102,8 +103,8 @@ async fn cancelling_during_exchange_prevents_replacement_and_replay() {
 #[tokio::test]
 async fn starting_a_new_replacement_invalidates_an_exchange_already_in_flight() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Studio", "old-code").await;
     let slow = workshop.begin(ada, saved.replacement("Late")).await;
     let blocked = workshop.callback(ada, &slow, ("code", "hold-exchange"), "stale");
@@ -147,9 +148,9 @@ async fn starting_a_new_replacement_invalidates_an_exchange_already_in_flight() 
 #[tokio::test]
 async fn another_profiles_sign_in_does_not_supersede_a_blocked_exchange() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "old-code").await;
     let state = workshop.begin(ada, saved.replacement("Lab")).await;
     let blocked = workshop.callback(ada, &state, ("code", "hold-exchange"), "connected");
@@ -170,9 +171,9 @@ async fn another_profiles_sign_in_does_not_supersede_a_blocked_exchange() {
 #[tokio::test]
 async fn a_rotation_survives_failed_discovery_and_the_next_check_uses_the_new_credential() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "initial").await;
     let other = workshop.connect(grace, "Studio", "initial.grace").await;
     let untouched = sealed(&db.pool, other.id).await.unwrap();
@@ -206,8 +207,8 @@ async fn a_rotation_survives_failed_discovery_and_the_next_check_uses_the_new_cr
 #[tokio::test]
 async fn swapping_sealed_grants_cannot_move_access_between_connections() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let first = workshop.connect(ada, "Studio", "studio-code").await;
     let second = workshop.connect(ada, "Lab", "lab-code").await;
     sqlx::query(
@@ -232,9 +233,9 @@ async fn swapping_sealed_grants_cannot_move_access_between_connections() {
 #[tokio::test]
 async fn changing_only_the_owner_of_an_intact_sealed_record_cannot_transfer_access() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "studio-code").await;
     let calls = workshop.prusa.calls();
     sqlx::query("update prusa_accounts set profile_id = $1 where id = $2")
@@ -257,8 +258,8 @@ async fn changing_only_the_owner_of_an_intact_sealed_record_cannot_transfer_acce
 #[tokio::test]
 async fn deadlines_and_superseded_cancellations_cannot_claim_a_new_attempt() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let stale = workshop
         .begin(ada, new_connection("Studio", "library"))
         .await;

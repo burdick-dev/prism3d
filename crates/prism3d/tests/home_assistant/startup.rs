@@ -12,24 +12,24 @@ use super::*;
 
 #[tokio::test]
 async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = common::database().await;
     let url = home_assistant().await;
     sqlx::query("insert into home_assistant_connection (url, access_token) values ($1, $2)")
         .bind(&url)
         .bind(TOKEN)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("seed saved Home Assistant connection");
 
-    let setup = anonymous::serve(&db.pool).await;
+    let setup = anonymous::serve(&db).await;
     let mut browser = passkey_support::Browser::new(&setup);
     let mut key = passkey_support::Authenticator::new(&browser.origin);
-    let code = prism3d::setup_code(&db.pool).await.unwrap().unwrap();
+    let code = prism3d::setup_code(&db.host_pool).await.unwrap().unwrap();
     assert_eq!(
         browser.join(&mut key, &code, "Admin").await,
         StatusCode::NO_CONTENT
     );
-    let mut server = command(&db.url)
+    let mut server = command(&db.host_url, &db.machines_url)
         .env(
             "PRISM3D_SESSION_KEY",
             STANDARD.encode(common::session_key()),
@@ -59,8 +59,10 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
 
 #[tokio::test]
 async fn the_binary_exits_with_a_printer_event_stream_open() {
-    let db = test_support::postgres().await;
-    let mut server = command(&db.url).spawn().expect("start prism3d");
+    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let mut server = command(&host.url, &machines.url)
+        .spawn()
+        .expect("start prism3d");
     let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
     let address = ready_address(&mut output, &mut String::new()).await;
     let http = common::client();
@@ -87,14 +89,16 @@ async fn stop(server: &mut Child) {
 
 #[tokio::test]
 async fn the_binary_reports_unloadable_home_assistant_settings_without_the_database_error() {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = common::database().await;
     sqlx::query("alter table home_assistant_connection rename to unavailable_connection")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("simulate missing Home Assistant settings");
     let result = timeout(
         Duration::from_secs(10),
-        command(&db.url).env_remove("RUST_LOG").output(),
+        command(&db.host_url, &db.machines_url)
+            .env_remove("RUST_LOG")
+            .output(),
     )
     .await
     .expect("prism3d should stop on a startup error")
@@ -111,22 +115,25 @@ async fn the_binary_reports_unloadable_home_assistant_settings_without_the_datab
 
 #[tokio::test]
 async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = common::database().await;
     sqlx::query("alter table profile_sign_ins rename to unavailable_sign_ins")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
-    let failed = timeout(Duration::from_secs(10), command(&db.url).output())
-        .await
-        .expect("startup must exit instead of serving with an unavailable identity store")
-        .unwrap();
+    let failed = timeout(
+        Duration::from_secs(10),
+        command(&db.host_url, &db.machines_url).output(),
+    )
+    .await
+    .expect("startup must exit instead of serving with an unavailable identity store")
+    .unwrap();
     assert_eq!(failed.status.code(), Some(1));
 
     sqlx::query("alter table unavailable_sign_ins rename to profile_sign_ins")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
-    let mut server = command(&db.url).spawn().unwrap();
+    let mut server = command(&db.host_url, &db.machines_url).spawn().unwrap();
     let mut output = BufReader::new(server.stdout.take().unwrap());
     let address = ready_address(&mut output, &mut String::new()).await;
     let admitted = common::client()
@@ -169,7 +176,7 @@ async fn connected_settings(http: &Client, settings: &str) -> Value {
     }
 }
 
-fn command(database: &str) -> Command {
+fn command(host_database: &str, machines_database: &str) -> Command {
     let mut key = [0; 32];
     getrandom::fill(&mut key).expect("generate a disposable session key");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
@@ -178,7 +185,8 @@ fn command(database: &str) -> Command {
         command.env("LLVM_PROFILE_FILE", profile);
     }
     command
-        .env("DATABASE_URL", database)
+        .env("DATABASE_URL", host_database)
+        .env("PRISM3D_MACHINES_DATABASE_URL", machines_database)
         .env("PRISM3D_BIND", "127.0.0.1:0")
         .env("PRISM3D_PUBLIC_URL", "http://localhost")
         .env("PRISM3D_SESSION_KEY", STANDARD.encode(key))

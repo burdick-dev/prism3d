@@ -30,7 +30,7 @@ async fn attach(
     Path(id): Path<Uuid>,
     Json(selection): Json<Selection>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     // Only an opaque choice from this clip's stable listing. No supplied
     // filenames, paths, addresses or credentials are accepted.
     let saved = sqlx::query(
@@ -58,7 +58,7 @@ async fn retry(
     Path(id): Path<Uuid>,
     Json(_): Json<Retry>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let saved = sqlx::query(
         "update timelapses set state=case when kind='bambu' and selected_file is null
            then 'capturing' else 'processing' end, error=null, attempts=0,available_at=now()

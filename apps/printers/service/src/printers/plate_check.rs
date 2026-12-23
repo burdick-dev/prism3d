@@ -91,7 +91,7 @@ async fn read(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Calibration>> {
-    let tx = state.admin_write(&headers).await?;
+    let (tx, _grant) = state.admin_write(&headers).await?;
     store::read(tx, id).await.map(Json)
 }
 
@@ -104,8 +104,9 @@ async fn request(
     let previews = state.cameras.plate_checks();
     let update = match action {
         Action::Preview | Action::Check => {
-            let tx = state.admin_write(&headers).await?;
+            let (tx, grant) = state.admin_write(&headers).await?;
             let settings = store::read(tx, id).await?;
+            drop(grant);
             if revision != settings.revision {
                 return Err(ApiError::Conflict("calibration_changed"));
             }
@@ -146,7 +147,7 @@ async fn request(
             store::Update::Add(area, name.to_owned(), image)
         }
     };
-    let tx = state.admin_write(&headers).await?;
+    let (tx, _grant) = state.admin_write(&headers).await?;
     Ok(Json(store::save(tx, id, revision, update).await?).into_response())
 }
 
@@ -171,7 +172,7 @@ async fn capture(
         photograph(&state.pool, &state.cameras, id, settings, check, None).await?;
 
     // Neither a revoked grant nor a changed camera may publish late pixels.
-    let mut tx = state.admin_write(headers).await?;
+    let (mut tx, _grant) = state.admin_write(headers).await?;
     store::verify(&mut tx, id, revision).await?;
     tx.commit().await.map_err(internal("verify plate check"))?;
     Ok(match result {

@@ -7,8 +7,11 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::header;
 use axum::routing::{MethodRouter, get};
-use prism3d_identity::ingress::Ingress;
+use prism3d_contracts::host::source_bindings_v1::SourceBindingsGrant;
+use prism3d_home_assistant::place_sensors::PlaceSensors;
+use prism3d_identity::ingress::{Ingress, VerifiedUser};
 use sqlx::PgPool;
+use sqlx::migrate::Migrator;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -24,7 +27,7 @@ pub use config::{
     BundleConfig, LocalConfig, PreparedLocal, StartupError, prepare_local, read_settings_key,
     web_root,
 };
-pub use identity::{LocalIdentity, LocalProductionSubmitters};
+pub use identity::{LocalIdentity, LocalProductionSubmitters, hold_local_filament_administration};
 pub use prism3d_ai::key_check::checked as checked_settings_key;
 pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
@@ -32,6 +35,73 @@ pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
 pub use release::WorkshopProfile;
 pub use source_configuration::PostgresSourceConfiguration;
+
+static MIGRATOR: Migrator = sqlx::migrate!();
+
+/// Apply Host migrations before composing any app routes.
+///
+/// # Errors
+/// Returns the migration error if the Host database is unavailable or its
+/// migration history does not match.
+pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+    let mut connection = pool.acquire().await?;
+    // Do not return a failed migrator's PostgreSQL advisory lock to the pool.
+    connection.close_on_drop();
+    MIGRATOR.run(&mut *connection).await
+}
+
+/// Check that an operator CLI is pointed at an initialized local Host, not
+/// an inventory database, an unknown migration history, or a Supervisor Host.
+/// This check never creates or changes records.
+///
+/// # Errors
+/// Returns the database error if Host state cannot be read.
+pub async fn validate_local_database(pool: &PgPool) -> sqlx::Result<bool> {
+    let installed: bool =
+        sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is not null")
+            .fetch_one(pool)
+            .await?;
+    if !installed {
+        return Ok(false);
+    }
+    let history: Vec<(i64, Vec<u8>, bool)> = sqlx::query_as(
+        "select version, checksum, success from public._sqlx_migrations order by version",
+    )
+    .fetch_all(pool)
+    .await?;
+    if history.len() != MIGRATOR.iter().count()
+        || !MIGRATOR
+            .iter()
+            .zip(history)
+            .all(|(expected, (version, checksum, success))| {
+                success && version == expected.version && checksum == expected.checksum.as_ref()
+            })
+    {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "select not exists (select from public.home_assistant_connection where url = 'supervisor')",
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// Keep the verified Supervisor profile ID for Host-owned personal settings.
+/// The Supervisor remains the sole authority for ingress and grants.
+///
+/// # Errors
+/// Returns the database error if the verified identity cannot be recorded.
+pub async fn record_supervisor_profile(pool: &PgPool, user: &VerifiedUser) -> sqlx::Result<()> {
+    sqlx::query(
+        "insert into profiles (id, name, suspended, printer_ids)
+         values ($1, 'Home Assistant user', true, '{}')
+         on conflict (id) do nothing",
+    )
+    .bind(user.profile())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 /// Serve the current release's Settings document only to a verified profile.
 pub fn settings_document<S>(host: Host) -> Router<S>
@@ -64,9 +134,18 @@ pub async fn supervisor_settings_routes(
     ingress: Ingress,
     settings_key: Option<Arc<SettingsKey>>,
     ai_reach: Reach,
+    sensors: Arc<dyn PlaceSensors>,
+    grant: SourceBindingsGrant,
 ) -> Result<Router, sqlx::Error> {
-    let sensors = prism3d_home_assistant::supervisor_routes(pool.clone(), ingress).await?;
-    Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(sensors))
+    source_configuration::register_supervisor(&pool).await?;
+    let routes = prism3d_home_assistant::supervisor_routes_with_filament(
+        pool.clone(),
+        ingress,
+        sensors,
+        grant,
+    )
+    .await?;
+    Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(routes))
 }
 
 /// Mount the Host's shell, health and sign-in routes without any app installed.

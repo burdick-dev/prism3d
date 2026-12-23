@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::extract::{Json, Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
+use prism3d_contracts::host::configuration_v1::SourceId;
 use prism3d_home_assistant_protocol::client::{SwitchState, VerifiedSwitch};
 use serde::Deserialize;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -47,35 +48,41 @@ pub(super) async fn switch(
 ) -> ApiResult<StatusCode> {
     let Json(request) = body.map_err(request_error)?;
     let (saved, mut target) = preflight(&app, printer_id, request.revision).await?;
-    let mut tx = timeout(
-        SETUP_WAIT,
-        exclusive_outlet(&app.pool, &saved.url, target.entity_id(), printer_id),
-    )
+
+    let source = saved.version.source;
+    let (_authority, _credentials, mut tx) = timeout(SETUP_WAIT, async {
+        // Recheck Admin after the provider preflight. The shared lock order
+        // (Host authorization, Host source, Machines outlet and binding) lets
+        // source changes and binding changes wait without a reverse dependency.
+        let authority = app
+            .recheck(&headers, Action::Administer)
+            .await
+            .map_err(internal("verify power access"))?
+            .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+        let credentials = saved
+            .connection
+            .hold_credentials()
+            .await
+            .map_err(internal("verify current Home Assistant credentials"))?
+            .ok_or(BINDING_CHANGED)?;
+        let tx = exclusive_outlet(&app.pool, source, target.entity_id(), printer_id).await?;
+        Ok((authority, credentials, tx))
+    })
     .await
     .map_err(|_elapsed| SETUP_TIMEOUT)??;
 
-    // Both states control the outlet directly, independent of the printer connection.
     let dispatch_by = Instant::now() + SETUP_WAIT;
     timeout_at(dispatch_by, async {
-        if !saved
-            .connection
-            .lock_binding(&mut tx, printer_id, request.revision)
+        if !store::lock_binding(&mut tx, printer_id, request.revision, source)
             .await
             .map_err(internal("check current printer power binding"))?
         {
             return Err(BINDING_CHANGED);
         }
+        // The device registry can change while waiting for the local locks.
+        // Reverify ownership on this authenticated socket immediately before send.
         if !target.verify_owner().await.or(Err(VERIFY_FAILED))? {
             return Err(SWITCH_UNAVAILABLE);
-        }
-        // An outlet has no atomic "only if idle" command. The route requires
-        // an Admin; recheck that grant after the network preflight too.
-        if !app
-            .recheck(&headers, &mut tx, Action::Administer)
-            .await
-            .map_err(internal("verify power access"))?
-        {
-            return Err(ApiError::Status(StatusCode::FORBIDDEN));
         }
         Ok(())
     })
@@ -90,7 +97,7 @@ pub(super) async fn switch(
     sent.confirm()
         .await
         .map_err(|_home_assistant_error| COMMAND_UNCONFIRMED)?;
-    // The DB transaction holds both locks through acknowledgement and releases on cancellation.
+    // All guards hold through acknowledgement and release on cancellation.
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -106,10 +113,11 @@ async fn preflight(
             .await
             .map_err(internal("read Home Assistant connection"))?
             .ok_or(BINDING_CHANGED)?;
-        let binding = store::switch_at_revision(&app.pool, printer_id, revision, &saved.url)
-            .await
-            .map_err(internal("read printer power binding"))?
-            .ok_or(BINDING_CHANGED)?;
+        let binding =
+            store::switch_at_revision(&app.pool, printer_id, revision, saved.version.source)
+                .await
+                .map_err(internal("read printer power binding"))?
+                .ok_or(BINDING_CHANGED)?;
         Ok((saved, binding))
     })
     .await
@@ -126,17 +134,17 @@ async fn preflight(
 
 async fn exclusive_outlet(
     pool: &PgPool,
-    url: &str,
+    source: SourceId,
     entity_id: &str,
     printer_id: Uuid,
 ) -> ApiResult<Transaction<'static, Postgres>> {
     let mut tx = store::begin_guarded(pool)
         .await
         .map_err(internal("start power switch check"))?;
-    store::lock_outlet(&mut tx, url, entity_id)
+    store::lock_outlet(&mut tx, source, entity_id)
         .await
         .map_err(internal("lock power switch ownership"))?;
-    if store::has_other_owner(&mut tx, url, entity_id, printer_id)
+    if store::has_other_owner(&mut tx, source, entity_id, printer_id)
         .await
         .map_err(internal("check power switch ownership"))?
     {

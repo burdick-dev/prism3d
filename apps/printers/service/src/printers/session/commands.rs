@@ -41,12 +41,19 @@ impl ControlCommand {
         &self,
         pool: &sqlx::PgPool,
         id: Uuid,
-    ) -> Result<(sqlx::PgTransaction<'static>, JobScope), SendError> {
+    ) -> Result<
+        (
+            sqlx::PgTransaction<'static>,
+            crate::permissions::GrantHold,
+            JobScope,
+        ),
+        SendError,
+    > {
         let mut tx = pool.begin().await.map_err(unavailable)?;
         // A delayed transport command must not interrupt a new, unowned print.
-        let actor = match self.control {
+        let (actor, grant) = match self.control {
             Control::Pause | Control::Resume | Control::Stop => {
-                self.caller.hold(&mut tx, Action::Administer).await
+                self.caller.hold(Action::Administer).await
             }
             _ => crate::printers::access::hold_operation(&self.caller, id, &mut tx).await,
         }
@@ -60,7 +67,7 @@ impl ControlCommand {
         } else {
             JobScope::IdleOnly
         };
-        Ok((tx, scope))
+        Ok((tx, grant, scope))
     }
 }
 
@@ -149,7 +156,7 @@ impl Session {
     async fn send_control(&mut self, command: &ControlCommand) -> Result<(), SendError> {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
-            let (_guard, scope) = command.authorize(&self.pool, self.id).await?;
+            let (_, _grant, scope) = command.authorize(&self.pool, self.id).await?;
             // Invalidate outstanding U1 reviews before a conflicting control
             // reaches the wire, even if the printer never replies to it.
             if self.printer.model.is_snapmaker_u1()
@@ -172,7 +179,7 @@ impl Session {
         };
         live.refresh_before_control(target).await?;
         let _gate = self.configuration.lock().await;
-        let (mut tx, scope) = command.authorize(&self.pool, self.id).await?;
+        let (mut tx, _grant, scope) = command.authorize(&self.pool, self.id).await?;
         let manual = store::manual_for(&mut *tx, &self.printer)
             .await
             .map_err(unavailable)?

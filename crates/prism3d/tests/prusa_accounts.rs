@@ -79,16 +79,17 @@ struct Workshop {
     origin: String,
     provider: Uuid,
     pool: PgPool,
+    host_pool: PgPool,
     cookies: tokio::sync::Mutex<HashMap<Uuid, String>>,
     prusa: fake::Prusa,
 }
 
 impl Workshop {
-    async fn new(pool: &PgPool) -> Self {
-        Self::serve(pool, common::Options::default()).await
+    async fn new(db: &common::Database) -> Self {
+        Self::serve(db, common::Options::default()).await
     }
 
-    async fn serve(pool: &PgPool, defaults: common::Options) -> Self {
+    async fn serve(db: &common::Database, defaults: common::Options) -> Self {
         let prusa = fake::Prusa::default();
         let provider = common::test_provider();
         let id = provider.id;
@@ -97,12 +98,13 @@ impl Workshop {
             prusa: prusa.serve().await,
             ..defaults
         };
-        let app = common::serve_with(pool, options).await;
+        let app = common::serve_with(db, options).await;
         Self {
             url: format!("{}{API}", app.url),
             origin: app.state.public_url,
             provider: id,
-            pool: pool.clone(),
+            pool: app.state.pool,
+            host_pool: app.host.pool,
             cookies: Default::default(),
             prusa,
         }
@@ -115,7 +117,7 @@ impl Workshop {
         if let Some(cookie) = cookies.get(&profile) {
             return cookie.clone();
         }
-        let cookie = common::profile_cookie(&self.pool, self.provider, profile).await;
+        let cookie = common::profile_cookie(&self.host_pool, self.provider, profile).await;
         cookies.insert(profile, cookie.clone());
         cookie
     }
@@ -266,8 +268,8 @@ async fn sealed(pool: &PgPool, id: Uuid) -> Option<Vec<u8>> {
 #[tokio::test]
 async fn sign_in_is_available_before_registration_and_reading_settings_never_contacts_prusa() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let accounts = workshop.status(ada).await;
     assert!(accounts.enabled);
     assert!(accounts.connections.is_empty());
@@ -284,14 +286,14 @@ async fn sign_in_is_available_before_registration_and_reading_settings_never_con
 async fn a_workshop_without_a_settings_key_cannot_begin_authorization() {
     let db = common::database().await;
     let workshop = Workshop::serve(
-        &db.pool,
+        &db,
         common::Options {
             settings_key: None,
             ..Default::default()
         },
     )
     .await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let accounts = workshop.status(ada).await;
     assert!(!accounts.enabled);
     assert!(accounts.connections.is_empty());
@@ -305,8 +307,8 @@ async fn a_workshop_without_a_settings_key_cannot_begin_authorization() {
 #[tokio::test]
 async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let client = common::client();
     for path in ["", "/callback?state=unknown&code=private"] {
         let url = format!("{}{path}", workshop.url);
@@ -360,8 +362,8 @@ async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
 #[tokio::test]
 async fn connect_requires_a_valid_name() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     for form in [
         new_connection("  ", "general"),
         new_connection("A\nB", "general"),
@@ -380,8 +382,8 @@ async fn connect_requires_a_valid_name() {
 #[tokio::test]
 async fn connect_rejects_incomplete_or_malformed_replacement_targets_before_registration() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     for mut form in [
         json!({"revision": Uuid::new_v4()}),
         json!({"id": Uuid::new_v4()}),
@@ -406,8 +408,8 @@ async fn connect_rejects_incomplete_or_malformed_replacement_targets_before_regi
 #[tokio::test]
 async fn a_profile_manages_multiple_named_grants_independently_by_id_and_revision() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let first = workshop.connect(ada, "  Studio  ", "studio-code").await;
     let stored = sealed(&db.pool, first.id).await.unwrap();
     assert!(!stored.is_empty());
@@ -470,9 +472,9 @@ async fn a_profile_manages_multiple_named_grants_independently_by_id_and_revisio
 #[tokio::test]
 async fn a_foreign_grant_is_indistinguishable_from_a_missing_one_even_with_its_revision() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "studio-code").await;
     let grant = sealed(&db.pool, saved.id).await.unwrap();
     let before = workshop.prusa.calls();
@@ -503,9 +505,9 @@ async fn a_foreign_grant_is_indistinguishable_from_a_missing_one_even_with_its_r
 #[tokio::test]
 async fn request_fields_cannot_select_another_profile() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "studio-code").await;
     let state = workshop.begin(ada, saved.replacement("Lab")).await;
     let before = workshop.prusa.calls();
@@ -538,9 +540,9 @@ async fn request_fields_cannot_select_another_profile() {
 #[tokio::test]
 async fn two_profiles_can_use_the_same_name_and_prusa_identity_but_not_each_others_tokens() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let first = workshop.connect(ada, "Studio", "studio.ada").await;
     let second = workshop.connect(grace, "Studio", "studio.grace").await;
     assert_ne!(first.id, second.id);
@@ -574,35 +576,30 @@ async fn two_profiles_can_use_the_same_name_and_prusa_identity_but_not_each_othe
 }
 
 #[tokio::test]
-async fn removing_a_profile_deletes_only_its_grants_and_pending_consent() {
+async fn removing_a_profile_blocks_only_its_prusa_grants_and_pending_consent() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
-    workshop.connect(ada, "Studio", "studio.ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
+    let removed = workshop.connect(ada, "Studio", "studio.ada").await;
     workshop.connect(ada, "Lab", "lab.ada").await;
     let saved = workshop.connect(grace, "Studio", "studio.grace").await;
     let state = workshop.begin(ada, new_connection("Home", "general")).await;
     let pending = workshop.begin(grace, saved.replacement("Lab")).await;
     sqlx::query("delete from profiles where id = $1")
         .bind(ada)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
-    let remaining: Vec<Uuid> = sqlx::query_scalar("select id from prusa_accounts")
-        .fetch_all(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(remaining, [saved.id]);
-    let initiators: Vec<Uuid> = sqlx::query_scalar("select profile_id from prusa_sign_ins")
-        .fetch_all(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(initiators, [grace]);
+    workshop
+        .action(ada, "test", &removed, StatusCode::UNAUTHORIZED)
+        .await;
     let response = workshop
         .callback_response(ada, &state, ("code", "late-code"))
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let new_ada = common::add_profile(&db.host_pool, "Ada").await;
+    assert!(workshop.status(new_ada).await.connections.is_empty());
     assert_eq!(workshop.only_account(grace).await, saved);
     workshop
         .action(grace, "test", &saved, StatusCode::NO_CONTENT)
@@ -620,8 +617,8 @@ async fn removing_a_profile_deletes_only_its_grants_and_pending_consent() {
 #[tokio::test]
 async fn duplicate_prusa_identities_and_case_insensitive_names_are_rejected_within_a_profile() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Studio", "studio.first").await;
     let grant = sealed(&db.pool, saved.id).await.unwrap();
     for (name, code) in [("Lab", "studio.second"), (" sTuDiO ", "lab-code")] {
@@ -641,8 +638,8 @@ async fn duplicate_prusa_identities_and_case_insensitive_names_are_rejected_with
 #[tokio::test]
 async fn replacement_can_reuse_its_own_identity_and_name_but_not_a_siblings() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let studio = workshop.connect(ada, "Studio", "studio.first").await;
     let lab = workshop.connect(ada, "Lab", "lab.first").await;
     let before = workshop.status(ada).await;
@@ -674,9 +671,9 @@ async fn replacement_can_reuse_its_own_identity_and_name_but_not_a_siblings() {
 #[tokio::test]
 async fn a_callback_is_profile_bound_and_cancellation_consumes_the_attempt() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     let state = workshop
         .begin(ada, new_connection("Studio", "library"))
         .await;
@@ -704,8 +701,8 @@ async fn a_callback_is_profile_bound_and_cancellation_consumes_the_attempt() {
 #[tokio::test]
 async fn failed_replacements_leave_the_verified_grant_in_place() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Studio", "original-code").await;
     let grant = sealed(&db.pool, saved.id).await.unwrap();
     for (status, outcome) in [
@@ -745,8 +742,8 @@ async fn failed_replacements_leave_the_verified_grant_in_place() {
 #[tokio::test]
 async fn stale_actions_and_pending_callbacks_cannot_restore_a_disconnected_account() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Studio", "first-code").await;
     let pending = workshop.begin(ada, saved.replacement("Lab")).await;
     workshop
@@ -770,8 +767,8 @@ async fn stale_actions_and_pending_callbacks_cannot_restore_a_disconnected_accou
 #[tokio::test]
 async fn transient_checks_can_recover_but_a_rejected_unrenewable_token_expires() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = workshop.connect(ada, "Studio", "no-refresh").await;
     for (upstream, expected) in [
         (StatusCode::TOO_MANY_REQUESTS, StatusCode::TOO_MANY_REQUESTS),
@@ -807,8 +804,8 @@ async fn transient_checks_can_recover_but_a_rejected_unrenewable_token_expires()
 #[tokio::test]
 async fn a_prusa_grant_prevents_implicit_key_rotation_and_explicit_replacement_forgets_it() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = workshop.connect(ada, "Studio", "stored-code").await;
     let grant = sealed(&db.pool, account.id).await.unwrap();
 

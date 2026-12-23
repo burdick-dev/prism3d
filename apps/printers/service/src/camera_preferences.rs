@@ -43,6 +43,18 @@ struct Preferences {
     max_fps: Option<i16>,
 }
 
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            live_feeds: LiveFeeds::All,
+            max_live_feeds: 2,
+            snapshot_interval_seconds: 10,
+            show_without_camera: true,
+            max_fps: None,
+        }
+    }
+}
+
 // Only an omitted field preserves the saved limit. Explicit null is not an integer.
 fn sent_fps<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<i16>, D::Error> {
     i16::deserialize(input).map(Some)
@@ -54,7 +66,8 @@ pub fn valid_camera_frame_rate(fps: u8) -> bool {
 }
 
 async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
-    let preferences = store::read(&state.pool, profile.0)
+    let _grant = profile.hold(&state).await?;
+    let preferences = store::read(&state.pool, profile.id.into())
         .await
         .map_err(internal("read camera preferences"))?;
     profile.read_response(preferences)
@@ -67,7 +80,8 @@ async fn save(
 ) -> ApiResult<StatusCode> {
     let preferences = profile.require_scope(input)?;
     validate(&preferences)?;
-    let saved = store::save(&state.pool, profile.0, preferences)
+    let _grant = profile.hold(&state).await?;
+    let saved = store::save(&state.pool, profile.id.into(), preferences)
         .await
         .map_err(internal("save camera preferences"))?;
     save_response(saved)

@@ -133,7 +133,7 @@ pub(super) async fn usb_workshop(db: &common::Database) -> (App, Uuid) {
         cameras: prism3d::Cameras::new(WAIT).with_usb_test_pattern(),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(db, options).await;
     let catalog: Value = reqwest::get(format!("{}/api/printers/usb-cameras", app.url))
         .await
         .unwrap()

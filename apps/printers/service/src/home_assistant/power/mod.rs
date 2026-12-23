@@ -7,6 +7,7 @@ use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
+use prism3d_contracts::host::configuration_v1::SourceError;
 use prism3d_home_assistant_protocol::client;
 use prism3d_home_assistant_protocol::devices::{Device, Kind, Reading};
 use serde::{Deserialize, Serialize};
@@ -14,11 +15,14 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::permissions::Action;
+
+pub use store::power_source_bindings;
 
 const NO_SOURCE: ApiError = ApiError::Conflict("Connect Home Assistant before choosing a device.");
 const SOURCE_CHANGED: ApiError = ApiError::CodedConflict {
     code: "home_assistant_source_changed",
-    reason: "The Home Assistant address changed. Choose a device again.",
+    reason: "The Home Assistant connection changed. Choose a device again.",
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -87,7 +91,7 @@ struct Bindings {
 }
 
 async fn bindings(State(app): State<AppState>) -> ApiResult<Json<Bindings>> {
-    let bindings = store::list(&app.pool, None)
+    let bindings = store::list(&app.pool)
         .await
         .map_err(internal("list printer power bindings"))?;
     Ok(Json(Bindings { bindings }))
@@ -112,18 +116,8 @@ async fn bind(
     headers: HeaderMap,
     Json(assignment): Json<Assignment>,
 ) -> ApiResult<Json<Binding>> {
-    if app
-        .source_configuration
-        .current()
-        .await
-        .map_err(internal("read Home Assistant connection"))?
-        .is_none()
-    {
-        return Err(NO_SOURCE);
-    }
-    // The browser still presents the canonical address, not a v1 source version.
-    // Resolve provider credentials afresh; a same-address rotation preserves
-    // selections. The legacy FK still protects the write in its own transaction.
+    // The picker still supplies the canonical address. Discover afresh on the
+    // exact saved version and fence that version, not the browser's address.
     let source = app
         .power_provider
         .load()
@@ -148,11 +142,45 @@ async fn bind(
         device_name: device.name,
         entities: assignment.entities,
     };
-    let tx = app.admin_write(&headers).await?;
-    store::save(tx, &source.url, &binding, edit.revision)
+    // Lock order: Host authorization -> Host source -> Machines. Host probes
+    // committed bindings under its exclusive source lock, so this hold must
+    // survive the local commit, including when a printer has metering only.
+    let authority = app
+        .recheck(&headers, Action::Administer)
+        .await
+        .map_err(internal("verify power binding access"))?
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+    let source_hold = app
+        .source_configuration
+        .hold(source.version)
+        .await
+        .map_err(source_error)?;
+    let tx = store::stage(&app.pool, source.version.source, &binding, edit.revision)
         .await
         .map_err(binding_error)?;
+    // Once COMMIT can be on the wire, a disconnected client must not drop
+    // the Host fence before Machines finishes committing the binding.
+    tokio::spawn(async move {
+        let result = tx.commit().await;
+        drop((source_hold, authority));
+        result
+    })
+    .await
+    .map_err(internal("finish printer power binding"))?
+    .map_err(internal("commit printer power binding"))?;
     Ok(Json(binding))
+}
+
+fn source_error(error: SourceError) -> ApiError {
+    match error {
+        SourceError::Changed => SOURCE_CHANGED,
+        SourceError::Forbidden | SourceError::Unavailable => {
+            tracing::warn!(%error, "could not verify Home Assistant source for printer power");
+            ApiError::Unavailable(
+                "Could not verify the current Home Assistant connection. Try again.",
+            )
+        }
+    }
 }
 
 fn connection_error(error: client::Error) -> ApiError {
@@ -168,7 +196,6 @@ fn connection_error(error: client::Error) -> ApiError {
 fn binding_error(error: store::SaveError) -> ApiError {
     match error {
         store::SaveError::PrinterMissing => ApiError::Status(StatusCode::NOT_FOUND),
-        store::SaveError::ConnectionChanged => SOURCE_CHANGED,
         store::SaveError::DeviceConflict => ApiError::Conflict(
             "Remove this printer's power binding before choosing another device.",
         ),
@@ -192,7 +219,7 @@ async fn detach(
     Query(removal): Query<Removal>,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
-    let mut tx = app.admin_write(&headers).await?;
+    let (mut tx, _authority) = app.admin_write(&headers).await?;
     let gone = store::detach(&mut tx, printer_id, removal.revision)
         .await
         .map_err(internal("remove printer power binding"))?;
@@ -222,26 +249,35 @@ struct PrinterReading {
 
 async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
     let mut sampled = None;
+    let mut source_hold = None;
     if let Some(saved) = app
         .power_provider
         .load()
         .await
         .map_err(internal("read Home Assistant connection"))?
     {
-        // The address can change between DB reads. Sample only for bindings at this source.
-        let revisions = store::revisions(&app.pool, &saved.url)
+        let revisions = store::revisions(&app.pool, saved.version.source)
             .await
             .map_err(internal("read printer power binding revisions"))?;
         if !revisions.is_empty()
             && let Ok(snapshot) = client::device_readings(&saved).await
         {
-            sampled = Some((revisions, snapshot));
+            // Rotation or replacement during the poll makes the sample stale.
+            // Hold its version while we resolve current local assignments.
+            match app.source_configuration.hold(saved.version).await {
+                Ok(hold) => {
+                    source_hold = Some(hold);
+                    sampled = Some((revisions, snapshot));
+                }
+                Err(SourceError::Changed) => {}
+                Err(error) => return Err(source_error(error)),
+            }
         }
     }
 
     // Current bindings are authoritative about configured roles. An edit during
     // the poll invalidates the sample, not the fact that a role is configured.
-    let bindings = store::list(&app.pool, None)
+    let bindings = store::list(&app.pool)
         .await
         .map_err(internal("list current printer power bindings"))?;
     let readings = bindings
@@ -264,5 +300,6 @@ async fn readings(State(app): State<AppState>) -> ApiResult<Json<Readings>> {
             }
         })
         .collect();
+    drop(source_hold);
     Ok(Json(Readings { readings }))
 }

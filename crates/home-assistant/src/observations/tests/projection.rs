@@ -200,7 +200,7 @@ async fn an_in_flight_snapshot_cannot_publish_to_a_binding_moved_to_another_addr
 
 #[tokio::test]
 async fn a_shared_host_without_the_place_schema_does_not_start_a_subscription() {
-    let database = test_support::migrated_by_prism3d().await;
+    let database = test_support::host_database().await;
     configure(&database.pool, ADDRESS).await;
     let unreachable = crate::store::Connection::manual("not an address".into(), "fixture".into());
     session(&database.pool, &Places::Shared, &unreachable, REVISION)
@@ -228,7 +228,7 @@ async fn a_stale_invalidation_does_not_clear_a_new_revisions_reading() {
 
 #[tokio::test]
 async fn an_installed_owner_recovers_after_its_projection_store_returns() {
-    let host = test_support::migrated_by_prism3d().await;
+    let host = test_support::host_database().await;
     let inventory = shared_database().await;
     let pool = &host.pool;
     configure(pool, ADDRESS).await;

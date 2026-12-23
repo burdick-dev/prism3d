@@ -85,7 +85,12 @@ async fn readings(
     let requested: HashSet<_> = request.entities.into_iter().collect();
     let bound = app
         .places
-        .bindings(&app.pool, saved.source_id.into(), &saved.credentials.url)
+        .bindings(
+            #[cfg(test)]
+            &app.pool,
+            saved.source_id.into(),
+            &saved.credentials.url,
+        )
         .await
         .map_err(internal("read place sensors"))?;
     let linked: HashSet<_> = bound
@@ -113,7 +118,7 @@ async fn readings(
     }
     let current = match &app.places {
         crate::place_sensors::Places::Absent => Ok(HashSet::new()),
-        // Do not require two connections from a legacy release's single pool.
+        #[cfg(test)]
         crate::place_sensors::Places::Shared => {
             // The source row stays held while reading the owner snapshot.
             crate::observations::storage::shared_bindings(

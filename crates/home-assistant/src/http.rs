@@ -172,6 +172,7 @@ async fn commit_draft(
     let revision = store::save(
         tx,
         &app.home_assistant.places,
+        app.home_assistant.power_bindings.as_ref(),
         &credentials,
         expected_revision,
     )
@@ -202,9 +203,14 @@ async fn remove(
     tokio::spawn(async move {
         let mut current = app.home_assistant.lock().await;
         let tx = admin_write(&app, &headers).await?;
-        store::remove(tx, &app.home_assistant.places, removal.revision)
-            .await
-            .map_err(write_error("remove Home Assistant settings"))?;
+        store::remove(
+            tx,
+            &app.home_assistant.places,
+            app.home_assistant.power_bindings.as_ref(),
+            removal.revision,
+        )
+        .await
+        .map_err(write_error("remove Home Assistant settings"))?;
         current.remove();
         Ok(StatusCode::NO_CONTENT)
     })
@@ -266,6 +272,9 @@ fn write_error(what: &'static str) -> impl FnOnce(store::WriteError) -> ApiError
         store::WriteError::PowerBound => ApiError::Conflict(
             "Remove printer power bindings before changing or removing the Home Assistant connection.",
         ),
+        store::WriteError::UnverifiedPower => {
+            ApiError::Unavailable("Printer power bindings could not be verified. Try again.")
+        }
         store::WriteError::ClimateBound => ApiError::Conflict(
             "Remove place climate sensor bindings before removing the Home Assistant connection.",
         ),

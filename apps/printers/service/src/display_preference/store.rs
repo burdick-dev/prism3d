@@ -3,22 +3,28 @@ use uuid::Uuid;
 
 use super::FleetView;
 
-pub(super) async fn read(pool: &PgPool, profile: Uuid) -> Result<Option<FleetView>, sqlx::Error> {
-    sqlx::query_scalar("select fleet_default_view from profiles where id = $1")
-        .bind(profile)
-        .fetch_optional(pool)
-        .await
+pub(super) async fn read(pool: &PgPool, profile: Uuid) -> sqlx::Result<FleetView> {
+    sqlx::query_scalar(
+        "select fleet_default_view from machine_profile_preferences where profile_id = $1",
+    )
+    .bind(profile)
+    .fetch_optional(pool)
+    .await
+    .map(Option::unwrap_or_default)
 }
 
 pub(super) async fn save(
     pool: &PgPool,
     profile: Uuid,
     default_view: FleetView,
-) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query("update profiles set fleet_default_view = $1 where id = $2")
-        .bind(default_view)
-        .bind(profile)
-        .execute(pool)
-        .await?;
+) -> sqlx::Result<bool> {
+    let updated = sqlx::query(
+        "insert into machine_profile_preferences (profile_id, fleet_default_view) values ($1, $2)
+         on conflict (profile_id) do update set fleet_default_view = excluded.fleet_default_view",
+    )
+    .bind(profile)
+    .bind(default_view)
+    .execute(pool)
+    .await?;
     Ok(updated.rows_affected() == 1)
 }

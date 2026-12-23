@@ -19,11 +19,11 @@ use prism3d_contracts::host::{
     },
 };
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-use crate::permissions::{Access, Authority, Decision, SessionCaller};
+use crate::permissions::{Access, Authority, Decision, GrantHold, SessionCaller};
 use crate::{
     Cameras, Equipment, Ports, PowerProvider, PowerSource, Runtime, Sessions, SourceConfiguration,
 };
@@ -64,27 +64,22 @@ impl Authority for IdentityFixture {
 
     fn hold<'a>(
         &'a self,
-        _: &'a mut PgConnection,
         _: &'a Caller,
-        _: Action,
-    ) -> Decision<'a, Option<Access>> {
+        _: &'a [Action],
+    ) -> Decision<'a, Option<(Access, GrantHold)>> {
         Box::pin(async {
-            Ok(
-                (!self.denied.load(Ordering::SeqCst)).then_some(Access::Admin {
+            Ok((!self.denied.load(Ordering::SeqCst)).then_some((
+                Access::Admin {
                     profile: Uuid::nil(),
                     version: 0,
-                }),
-            )
+                },
+                GrantHold::new(()),
+            )))
         })
     }
 
-    fn recheck<'a>(
-        &'a self,
-        _: &'a HeaderMap,
-        _: &'a mut PgConnection,
-        _: Action,
-    ) -> Decision<'a, bool> {
-        Box::pin(async { Ok(false) })
+    fn recheck<'a>(&'a self, _: &'a HeaderMap, _: Action) -> Decision<'a, Option<GrantHold>> {
+        Box::pin(async { Ok(None) })
     }
 }
 
@@ -155,6 +150,42 @@ async fn configured_runtime(pool: &PgPool) -> Runtime {
     let catalog = tempfile::tempdir().unwrap();
     let equipment = Equipment::configured(catalog.path(), "off").unwrap();
     test_runtime(pool, Arc::default(), equipment).await
+}
+
+#[tokio::test]
+async fn machines_migrate_twice_without_host_or_production_schema() {
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    crate::migrate(&db.pool).await.unwrap();
+    let history: Vec<String> =
+        sqlx::query_scalar("select description from _sqlx_migrations where success")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(history, ["machines"]);
+    let owner_only: bool = sqlx::query_scalar(
+        "select to_regclass('profiles') is null and to_regclass('home_assistant_connection') is null
+          and not exists (
+              select from pg_class where relnamespace = 'public'::regnamespace
+              and starts_with(relname, 'production_')
+          ) and not exists (
+              select from pg_type where typnamespace = 'public'::regnamespace
+              and starts_with(typname, 'production_')
+          ) and not exists (
+              select from information_schema.columns
+              where table_schema = 'public' and table_name = 'jobs' and column_name = 'dispatch_review_id'
+          )",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert!(owner_only);
+    let threshold: String =
+        sqlx::query_scalar("select threshold::text from print_recording_policy")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(threshold, "first_flow");
 }
 
 #[tokio::test]
@@ -256,13 +287,8 @@ async fn the_runtime_worker_marks_a_closed_capture_with_no_frames_as_failed() {
 
 #[tokio::test]
 async fn printer_starts_polls_saved_equipment_and_serves_without_any_other_service() {
-    let fixture = test_support::migrated_by_prism3d().await;
-    // Remove the Host admission table; a hidden dependency cannot admit by
-    // accidentally querying the legacy shared schema.
-    sqlx::query("alter table profiles rename to unopened_profiles")
-        .execute(&fixture.pool)
-        .await
-        .unwrap();
+    let fixture = test_support::postgres().await;
+    crate::migrate(&fixture.pool).await.unwrap();
     let peer = Router::new().route("/printer/objects/query", get(|| async {
         Json(json!({"result":{"status":{"print_stats":{"state":"printing","filename":"fixture.gcode"}}}}))
     }));

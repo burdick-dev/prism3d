@@ -6,13 +6,14 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
-use prism3d_contracts::host::identity_v1::{Admission, AdmissionTarget};
+use prism3d_contracts::host::identity_v1::{Action, Admission, AdmissionTarget, Caller, ProfileId};
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiResult, internal};
+use crate::permissions::GrantHold;
 
 const UNAUTHORIZED: ApiError = ApiError::Status(StatusCode::UNAUTHORIZED);
 
@@ -24,7 +25,10 @@ pub(super) struct ScopedPreference<T> {
 }
 
 /// Check the session before a handler runs, including before reading a PUT's body.
-pub(super) struct SignedInProfile(pub(super) Uuid);
+pub(super) struct SignedInProfile {
+    pub(super) id: ProfileId,
+    caller: Caller,
+}
 
 impl FromRequestParts<AppState> for SignedInProfile {
     type Rejection = ApiError;
@@ -42,7 +46,7 @@ impl FromRequestParts<AppState> for SignedInProfile {
             .admit(&caller, AdmissionTarget::Profile)
             .await
         {
-            Ok(Admission::Profile(profile)) => Ok(Self(profile.into())),
+            Ok(Admission::Profile(id)) => Ok(Self { id, caller }),
             _ => Err(UNAUTHORIZED),
         }
     }
@@ -51,22 +55,32 @@ impl FromRequestParts<AppState> for SignedInProfile {
 impl SignedInProfile {
     /// A draft prepared under a different profile must not change either profile.
     pub(super) fn require_scope<T>(&self, input: ScopedPreference<T>) -> ApiResult<T> {
-        if input.profile_scope != self.0 {
+        if input.profile_scope != Uuid::from(self.id) {
             return Err(ApiError::Status(StatusCode::PRECONDITION_FAILED));
         }
         Ok(input.preference)
     }
 
-    pub(super) fn read_response(&self, preference: Option<impl Serialize>) -> ApiResult {
+    /// Keep the matching profile and session current through local storage I/O.
+    pub(super) async fn hold(&self, state: &AppState) -> ApiResult<GrantHold> {
+        state
+            .identity
+            .hold(&self.caller, &[Action::Personal { owner: self.id }])
+            .await
+            .map_err(internal("authorize Machines preferences"))?
+            .map(|(_, hold)| hold)
+            .ok_or(UNAUTHORIZED)
+    }
+
+    pub(super) fn read_response(&self, preference: impl Serialize) -> ApiResult {
         let body = ScopedPreference {
-            preference: preference.ok_or(UNAUTHORIZED)?,
-            profile_scope: self.0,
+            preference,
+            profile_scope: self.id.into(),
         };
         Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
     }
 }
 
-/// A profile removed after the session check cannot have its preferences saved.
 pub(super) fn save_response(saved: bool) -> ApiResult<StatusCode> {
     saved.then_some(StatusCode::NO_CONTENT).ok_or(UNAUTHORIZED)
 }

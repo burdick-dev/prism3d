@@ -134,7 +134,7 @@ async fn an_admin_can_test_a_usb_device_before_adding_a_printer() {
         cameras: prism3d::Cameras::new(Duration::ZERO).with_usb_test_pattern(),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let catalog: Value = reqwest::get(format!("{}/api/printers/usb-cameras", app.url))
         .await
         .unwrap()
@@ -221,14 +221,14 @@ async fn guests_and_members_cannot_start_a_camera_test() {
     let peer: SocketAddr = address.parse().unwrap();
     let url = format!("rtsp://{SIGN_IN}@camera.invalid:{}/stream", peer.port());
     let provider = common::test_provider();
-    let member = common::session_cookie(&db.pool, provider.id).await;
+    let member = common::session_cookie(&db.host_pool, provider.id).await;
     for (cookie, status) in [(None, 401), (Some(member), 403)] {
         let options = common::Options {
             providers: vec![provider.clone()],
             cameras: prism3d::Cameras::with_fixture(Duration::ZERO, peer),
             ..common::Options::default()
         };
-        let app = anonymous::serve_with_cookie(&db.pool, options, cookie).await;
+        let app = anonymous::serve_with_cookie(&db, options, cookie).await;
         probe(&app, json!({"source":"url","camera":url}), status).await;
     }
     assert_eq!(camera.taken.load(Ordering::SeqCst), 0);

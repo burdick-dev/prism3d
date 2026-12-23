@@ -340,9 +340,11 @@ async fn standalone_starts_with_separate_empty_inventory_and_host_databases() {
     assert!(!listens("printer_positions"), "{channels:?}");
 
     // Mounting the same inventory in a different release no longer changes its history.
-    filament_service::start(&settings(&standalone.url))
-        .await
-        .unwrap();
+    drop(
+        filament_service::start(&settings(&standalone.url))
+            .await
+            .unwrap(),
+    );
 }
 
 #[tokio::test]

@@ -111,7 +111,7 @@ async fn a_recognized_still_address_shows_its_origin_without_its_secrets_and_kee
 {
     let db = common::database().await;
     let (app, id) = workshop(&db, "").await;
-    let guest = anonymous::serve(&db.pool).await;
+    let guest = anonymous::serve(&db).await;
     let mut last = None;
     for endpoint in [
         "hidden-frame.jpg?key=hidden-key",
@@ -199,7 +199,7 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
         json!({"custom":true,"kind":"auto","snapshot":ORIGIN})
     );
     assert!(!printer.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
-    let guest = listed(&anonymous::serve(&db.pool).await).await;
+    let guest = listed(&anonymous::serve(&db).await).await;
     assert!(guest.get("camera_config").is_none());
     assert_eq!(guest["camera"]["kind"], "rtsp");
     assert_eq!(guest["camera"]["shown"], "");

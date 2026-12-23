@@ -1,5 +1,5 @@
 //! A loopback Moonraker job with a separate still endpoint. Recording is
-//! opt-in; the gallery and worker share the migrated workshop database.
+//! opt-in; the gallery and worker share the migrated Machines database.
 use super::*;
 use axum::{Json, Router, extract::RawQuery, routing::get};
 use std::sync::Mutex;
@@ -67,7 +67,7 @@ async fn setup(db: &common::Database) -> (App, Uuid, Arc<Mutex<Print>>) {
     .parse::<std::net::SocketAddr>()
     .unwrap();
     let app = common::serve_with(
-        &db.pool,
+        db,
         common::Options {
             sessions: prism3d::Sessions::new(Duration::from_millis(50)),
             cameras: prism3d::Cameras::with_fixture(Duration::from_secs(2), camera),

@@ -51,7 +51,7 @@ async fn expire(db: &common::Database, grant: &Grant) {
 // Serve the same workshop and camera fixtures without that cookie for OBS.
 async fn signed_out(db: &common::Database, admin: &App) -> App {
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let options = common::Options {
@@ -59,7 +59,7 @@ async fn signed_out(db: &common::Database, admin: &App) -> App {
         providers: vec![common::test_provider()],
         ..common::Options::default()
     };
-    anonymous::serve_with(&db.pool, options).await
+    anonymous::serve_with(db, options).await
 }
 
 fn overlay(app: &App) -> reqwest::RequestBuilder {

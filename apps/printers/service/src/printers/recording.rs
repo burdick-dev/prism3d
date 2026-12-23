@@ -49,7 +49,7 @@ async fn save(
     headers: HeaderMap,
     Json(input): Json<Policy>,
 ) -> ApiResult<Response> {
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let saved = store::save(&mut tx, input)
         .await
         .map_err(internal("save print recording policy"))?

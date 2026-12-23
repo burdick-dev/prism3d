@@ -2,19 +2,19 @@
 //! anonymous access use `anonymous::serve` without a default cookie.
 pub use super::*;
 
-pub async fn serve(pool: &sqlx::PgPool) -> App {
-    serve_with(pool, Options::default()).await
+pub async fn serve(db: &Database) -> App {
+    serve_with(db, Options::default()).await
 }
 
 pub async fn serve_with_database() -> (Database, App) {
     let db = database().await;
-    let app = serve(&db.pool).await;
+    let app = serve(&db).await;
     (db, app)
 }
 
-pub async fn serve_with(pool: &sqlx::PgPool, mut options: Options) -> App {
+pub async fn serve_with(db: &Database, mut options: Options) -> App {
     let provider = test_provider();
-    let cookie = admin_cookie(pool, provider.id).await;
+    let cookie = admin_cookie(&db.host_pool, provider.id).await;
     options.providers.push(provider);
-    serve_with_cookie(pool, options, Some(cookie)).await
+    serve_with_cookie(db, options, Some(cookie)).await
 }

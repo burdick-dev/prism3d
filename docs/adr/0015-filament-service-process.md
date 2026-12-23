@@ -39,7 +39,12 @@ Register the **same Filament module** with the host in both releases. It receive
 - It applies its own pending migrations before serving requests and refuses to start if one fails.
 - No foreign key points into or out of its tables from another app. A printer, a job or a project is held as that app's id. Machine job identity, measured usage and positions arrive through the Machines contract ([#535](https://github.com/burdick-dev/prism3d/issues/535)), as [ADR 0010](0010-running-services.md#what-535-537-and-569-implement) specifies. Filament alone resolves historical occupancy to spools, applies corrections and writes the inventory ledger. It tolerates an id whose record Machines no longer has; ambiguous occupancy remains unassigned for review.
 
-Today, until [#539](https://github.com/burdick-dev/prism3d/issues/539), Filament still shares a database with `prism3d` when bundled. It records its migrations in `_filament_migrations`, and `printers` and `job_events` still hold foreign keys to its tables. It also reads and writes printer tables. Deleting a spool with a replacement updates `job_events.spool_id`. Recent prints and print usage join `jobs`, `job_events` and `job_usage`. AMS and external places take their names from `printers`. Only the bundle runs `0012`, a repair for historical AMS pairs. [#537](https://github.com/burdick-dev/prism3d/issues/537) and #539 remove all of these, as [ADR 0010](0010-running-services.md#what-535-537-and-569-implement) lists. Until then the [migration notes](../../crates/filament-service/migrations/README.md) describe the two paths, and switching between them on an existing database is refused.
+The fresh PostgreSQL [Filament baseline](../../crates/filament-service/migrations/README.md)
+is shared by bundled, standalone and Supervisor ingress releases. None of
+their admission modes owns identity tables in the inventory database. [#537](https://github.com/burdick-dev/prism3d/issues/537)
+and [#539](https://github.com/burdick-dev/prism3d/issues/539) retire the shared
+database, separate migration histories and bundle-only steps. No existing
+inventory is converted.
 
 **One origin:**
 - Keep one public origin behind the distribution's trusted ingress. The host serves the [shell document](0008-frontend-composition.md#routes-and-engines) for `/filament` and other installed pages. Filament registers its assets, `/api/filament/` and `/spoolman/` on the application's router. Modules do not publish separate ports.
@@ -121,4 +126,4 @@ still uses the proxy's profile gate.
 
 The mounted path does not execute shared-workshop migration steps or adopt
 a legacy database. See the [cutover and history notes](../development/machines-filament-cutover.md).
-#539 still owns the generalized migration path across all owners.
+#539 replaces the prior paths with the single fresh baseline per owner.

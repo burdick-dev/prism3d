@@ -101,13 +101,8 @@ async fn local(State(host): State<Host>, mut request: Request, next: Next) -> Ap
     Ok(response)
 }
 
-/// Only mount behind the host's ingress gate. No connection editor, saved
-/// token, test endpoint or manual fallback exists in this distribution.
-pub async fn supervisor_routes(pool: PgPool, ingress: Ingress) -> sqlx::Result<Router> {
-    supervisor_routes_with_places(pool, ingress, place_sensors::Places::Shared).await
-}
-
 /// Mount Supervisor sensors through Filament's registered projection, never its database.
+/// Only mount behind the Host's ingress gate.
 ///
 /// # Errors
 /// Returns a database error if the Host's provisioned Supervisor source cannot be read.

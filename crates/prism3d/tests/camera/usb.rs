@@ -90,7 +90,7 @@ async fn live(app: &App, id: Uuid) {
 async fn only_admins_choose_or_see_a_usb_device_but_every_workshop_viewer_can_watch_it() {
     let db = common::database().await;
     let (_, id) = super::workshop(&db, "").await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let usb = device(&app).await;
     let source = format!("usb:{usb}");
     let selection = json!({"camera_source":source});
@@ -112,11 +112,11 @@ async fn only_admins_choose_or_see_a_usb_device_but_every_workshop_viewer_can_wa
     );
 
     let provider = common::test_provider();
-    let member = common::session_cookie(&db.pool, provider.id).await;
+    let member = common::session_cookie(&db.host_pool, provider.id).await;
     for (cookie, status) in [(None, 401), (Some(member), 403)] {
         let mut options = connected();
         options.providers.push(provider.clone());
-        let viewer = anonymous::serve_with_cookie(&db.pool, options, cookie).await;
+        let viewer = anonymous::serve_with_cookie(&db, options, cookie).await;
         let response = catalog(&viewer, status).await;
         assert!(!response.text().await.unwrap().contains(&usb.to_string()));
         let refused = edit(&viewer, id, json!({"forget_camera":true})).await;
@@ -172,7 +172,7 @@ async fn moonraker() -> String {
 #[tokio::test]
 async fn usb_selected_at_add_survives_unplug_and_recovery_until_explicitly_switched() {
     let db = common::database().await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let usb = device(&app).await;
     let address = moonraker().await;
     let source = format!("usb:{usb}");
@@ -186,7 +186,7 @@ async fn usb_selected_at_add_survives_unplug_and_recovery_until_explicitly_switc
     assert_eq!(saved["camera"]["kind"], "usb");
     jpeg(&app, id).await;
 
-    let unplugged = common::serve(&db.pool).await;
+    let unplugged = common::serve(&db).await;
     let rename = json!({"address":address,"name":"Renamed"});
     assert_eq!(edit(&unplugged, id, rename).await.status(), 204);
     let kept = listed(&unplugged).await;
@@ -197,7 +197,7 @@ async fn usb_selected_at_add_survives_unplug_and_recovery_until_explicitly_switc
     assert_eq!(super::image(&unplugged, id).await.0, 502);
     assert_eq!(snapshot(&unplugged, id).await.status(), 502);
 
-    let reconnected = common::serve_with(&db.pool, connected()).await;
+    let reconnected = common::serve_with(&db, connected()).await;
     assert_eq!(device(&reconnected).await, usb);
     within(WAIT, live(&reconnected, id)).await;
     jpeg(&reconnected, id).await;
@@ -222,7 +222,7 @@ async fn refused(response: reqwest::Response) {
 #[tokio::test]
 async fn invalid_or_conflicting_usb_choices_never_save_a_partial_printer() {
     let db = common::database().await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let source = format!("usb:{}", device(&app).await);
     let address = moonraker().await;
     let missing = format!("usb:{}", Uuid::new_v4());
@@ -253,7 +253,7 @@ async fn invalid_or_conflicting_usb_choices_never_save_a_partial_printer() {
 #[tokio::test]
 async fn an_unplugged_device_cannot_be_newly_selected_but_can_be_cleared() {
     let (db, unplugged) = common::serve_with_database().await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let source = format!("usb:{}", device(&app).await);
     let address = moonraker().await;
     let selection = json!({
@@ -289,7 +289,7 @@ async fn an_unplugged_device_cannot_be_newly_selected_but_can_be_cleared() {
 #[tokio::test]
 async fn prusalink_can_use_a_separate_still_without_showing_its_key_while_usb_is_unplugged() {
     let db = common::database().await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let usb = device(&app).await;
     let printer = Router::new()
         .route(
@@ -338,7 +338,7 @@ async fn prusalink_can_use_a_separate_still_without_showing_its_key_while_usb_is
         cameras: Cameras::with_fixture(WAIT, peer),
         ..common::Options::default()
     };
-    let unplugged = common::serve_with(&db.pool, options).await;
+    let unplugged = common::serve_with(&db, options).await;
     assert_eq!(super::image(&unplugged, id).await.0, 502);
     jpeg(&unplugged, id).await;
     let replace = json!({
@@ -360,7 +360,7 @@ async fn a_bambu_only_returns_to_its_own_camera_when_usb_is_forgotten() {
     let chamber = super::chamber_camera(super::ACCESS_CODE).await;
     let port = chamber.parse::<std::net::SocketAddr>().unwrap().port();
     let (unplugged, id) = super::bambu_printer(&db, "bambu-a1", port).await;
-    let app = common::serve_with(&db.pool, connected()).await;
+    let app = common::serve_with(&db, connected()).await;
     let usb = device(&app).await;
     let mut change = json!({"name":"A1","model":"bambu-a1","address":"127.0.0.1:9"});
     let mut select = change.clone();

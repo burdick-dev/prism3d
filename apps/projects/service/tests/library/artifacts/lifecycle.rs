@@ -334,35 +334,3 @@ async fn the_list_is_private_to_the_uploader_even_from_an_admin() {
         response_json(put(api, owner, id, body).await, 422).await;
     }
 }
-
-#[tokio::test]
-async fn upgrading_gives_older_uploads_a_full_thirty_days() {
-    let db = test_support::postgres().await;
-    let pool = &db.pool;
-    let mut migrations = sqlx::migrate!("./migrations");
-    migrations.dangerous_set_table_name("_project_migrations");
-    migrations.run_to(27, pool).await.unwrap();
-    sqlx::query(
-        "with location as (
-             insert into project_storage_locations(name,kind)
-             values ('Workshop','deployment') returning id
-         )
-         insert into project_artifacts
-             (profile_id,upload_id,created_at,location_id,kind,original,plates)
-         select gen_random_uuid(),gen_random_uuid(),now()-interval '1 year',id,'gcode',
-                jsonb_build_object('file_name','old.gcode','size',100,'sha256',repeat('a',64)),
-                '[{\"number\":null}]' from location",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-    migrations.run(pool).await.unwrap();
-    let (state, days): (String, i32) = sqlx::query_as(
-        "select state, round(extract(epoch from removes_at-now())/86400)::integer
-         from project_artifact_retention",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    assert_eq!((state.as_str(), days), ("unused", 30));
-}

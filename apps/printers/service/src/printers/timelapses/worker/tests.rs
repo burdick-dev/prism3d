@@ -3,7 +3,8 @@ use super::*;
 const BROKEN_VIDEO: &[u8] = b"not a video";
 
 async fn saved_clip() -> (test_support::Postgres, Uuid, Uuid) {
-    let db = test_support::migrated_by_prism3d().await;
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
     let (clip, revision) = sqlx::query_as(
         "with job as (insert into jobs(id) values(gen_random_uuid()) returning id)
          insert into timelapses(job_id,printer_id,printer_name,name,kind,state,video,duration)

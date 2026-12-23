@@ -107,14 +107,23 @@ async fn start_server() -> Server {
     }
 }
 
-/// A Postgres that `prism3d` has migrated, as the filament service finds the shared database:
-/// `prism3d`'s first migration created the tables the filament service's migrations change.
-pub async fn migrated_by_prism3d() -> Postgres {
+/// A disposable Host database for tests whose owners cannot depend on Host.
+pub async fn host_database() -> Postgres {
     let postgres = postgres().await;
-    sqlx::migrate!("../prism3d/migrations")
+    sqlx::migrate!("../../host/service/migrations")
         .run(&postgres.pool)
         .await
-        .expect("prism3d migrations");
+        .expect("Host migrations");
+    postgres
+}
+
+/// A disposable Machines database for tests without a Machines dependency.
+pub async fn machines_database() -> Postgres {
+    let postgres = postgres().await;
+    sqlx::migrate!("../../apps/printers/service/migrations")
+        .run(&postgres.pool)
+        .await
+        .expect("Machines migrations");
     postgres
 }
 

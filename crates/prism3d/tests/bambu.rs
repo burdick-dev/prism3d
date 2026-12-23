@@ -250,7 +250,7 @@ async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() -> Tes
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let add = |serial, code| post(&app, "", printer_draft(&address, serial, code));
     assert_eq!(
         add(None, Some(CODE)).await?.text().await?,
@@ -282,7 +282,7 @@ async fn a_wrong_serial_fails_certificate_verification_on_check_and_save() -> Te
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let body = printer_draft(&address, Some("01P00A000000000"), Some(CODE));
     for path in ["/bambu-check", ""] {
         let refused = post(&app, path, body.clone()).await?;
@@ -338,7 +338,7 @@ async fn a_printer_without_developer_mode_is_not_saved() -> TestResult {
     let printer = Printer::printing(false);
     let address = broker(&printer);
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let refused = post(&app, "", draft(&address)).await?;
     assert_eq!(refused.text().await?, r#"{"error":"developer_mode"}"#);
     assert_eq!(saved(&db).await, 0);
@@ -400,7 +400,7 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
     let db = database().await;
     let (grant, access) = bind_filament_materials();
     let materials = printer_service::MaterialsPort::new(db.pool.clone(), access);
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     let holder = eventually(Duration::from_secs(10), async || {
@@ -466,7 +466,7 @@ async fn a_dryer_history_write_failure_does_not_hide_committed_ams_positions() -
     sqlx::query("alter table ams_drying_runs rename to unavailable_runs")
         .execute(&db.pool)
         .await?;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
     let slot = eventually(std::time::Duration::from_secs(10), async || {
         reader
@@ -798,7 +798,7 @@ async fn the_fleet_list_and_live_updates_describe_an_x1cs_filament_from_the_same
         filaments: Arc::new(printer_service::Catalog::load(file.path())),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let mut events = common::sse::Stream::open(&app).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
     let update = events
@@ -890,7 +890,7 @@ async fn member_fan_uses_the_live_bambu_report_even_when_storage_says_idle() -> 
     let address = broker(&printer);
     let db = database().await;
     let app = common::serve_with(
-        &db.pool,
+        &db,
         common::Options {
             sessions: prism3d::Sessions::new(std::time::Duration::from_secs(120)),
             ..common::Options::default()
@@ -907,7 +907,7 @@ async fn member_fan_uses_the_live_bambu_report_even_when_storage_says_idle() -> 
     sqlx::query("update printers set job_state='standby'")
         .execute(&db.pool)
         .await?;
-    let cookie = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let cookie = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let response = common::client()
         .post(format!("{}/api/printers/{id}/controls", app.url))
         .header("cookie", cookie)
@@ -1238,7 +1238,7 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
         ),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     let listed = listed_when(&app, |printer| printer["plate_image"].is_string()).await;
@@ -1292,7 +1292,7 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
         sessions: prism3d::Sessions::with_bambu_files_port(Duration::from_millis(50), port),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     let page = eventually(Duration::from_secs(20), async || {

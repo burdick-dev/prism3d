@@ -109,7 +109,7 @@ async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
 }
 
 async fn has_migration_history(pool: &sqlx::PgPool) -> bool {
-    sqlx::query_scalar("select to_regclass('public._project_migrations') is not null")
+    sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is not null")
         .fetch_one(pool)
         .await
         .expect("read the migration history")
@@ -238,76 +238,47 @@ async fn stop(service: &mut Child) {
 }
 
 #[tokio::test]
-async fn it_applies_its_own_migration_history_and_answers() {
+async fn projects_health_requires_exactly_one_trusted_profile() {
     let postgres = test_support::postgres().await;
     let bind = "127.0.0.1:0".parse().expect("bind");
-    for _ in 0..2 {
-        let (listener, router) = start(&postgres.url, bind).await.expect("start");
-        let histories = sqlx::query_scalar::<_, String>(
-            "select tablename::text from pg_tables
-             where schemaname = 'public'
-             and tablename in ('_project_migrations', '_sqlx_migrations', '_filament_migrations')",
-        )
-        .fetch_all(&postgres.pool)
+    let (listener, router) = start(&postgres.url, bind).await.expect("start");
+    let addr = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let client = reqwest::Client::new();
+    let health = client
+        .get(format!("http://{addr}/health"))
+        .send()
         .await
-        .expect("migration history");
-        assert_eq!(histories, ["_project_migrations"]);
+        .expect("health");
+    assert_eq!(health.status(), 200);
+    assert_eq!(health.text().await.expect("body"), "ok");
 
-        let addr = listener.local_addr().expect("address");
-        let server = tokio::spawn(async move { axum::serve(listener, router).await });
-        let client = reqwest::Client::new();
-        let health = client
-            .get(format!("http://{addr}/health"))
-            .send()
-            .await
-            .expect("health");
-        assert_eq!(health.status(), 200);
-        assert_eq!(health.text().await.expect("body"), "ok");
-
-        let url = format!("http://{addr}/api/projects/health");
-        let anonymous = client.get(&url).send().await.expect("anonymous request");
-        assert_eq!(anonymous.status(), 401);
-        let malformed = client
-            .get(&url)
-            .header("X-Prism3D-Profile", "not-a-profile")
-            .send()
-            .await
-            .expect("malformed profile");
-        assert_eq!(malformed.status(), 401);
-        let duplicate = client
-            .get(&url)
-            .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
-            .header("X-Prism3D-Profile", "2abb7249-545c-4439-ac38-707b6a932f1c")
-            .send()
-            .await
-            .expect("duplicate profile");
-        assert_eq!(duplicate.status(), 401);
-        let signed_in = client
-            .get(&url)
-            .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
-            .send()
-            .await
-            .expect("proxied request");
-        assert_eq!(signed_in.status(), 200);
-        server.abort();
-    }
-}
-
-#[tokio::test]
-async fn a_failed_migration_prevents_the_service_from_trying_to_bind() {
-    let postgres = test_support::postgres().await;
-    sqlx::query("create table _project_migrations (unexpected int)")
-        .execute(&postgres.pool)
+    let url = format!("http://{addr}/api/projects/health");
+    let anonymous = client.get(&url).send().await.expect("anonymous request");
+    assert_eq!(anonymous.status(), 401);
+    let malformed = client
+        .get(&url)
+        .header("X-Prism3D-Profile", "not-a-profile")
+        .send()
         .await
-        .expect("create unusable migration history");
-
-    let taken = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .expect("malformed profile");
+    assert_eq!(malformed.status(), 401);
+    let duplicate = client
+        .get(&url)
+        .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
+        .header("X-Prism3D-Profile", "2abb7249-545c-4439-ac38-707b6a932f1c")
+        .send()
         .await
-        .expect("take the service port");
-    let error = start(&postgres.url, taken.local_addr().expect("address"))
+        .expect("duplicate profile");
+    assert_eq!(duplicate.status(), 401);
+    let signed_in = client
+        .get(&url)
+        .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
+        .send()
         .await
-        .expect_err("startup must fail");
-    assert!(matches!(error, StartError::Migrate(_)), "{error}");
+        .expect("proxied request");
+    assert_eq!(signed_in.status(), 200);
+    server.abort();
 }
 
 #[tokio::test]

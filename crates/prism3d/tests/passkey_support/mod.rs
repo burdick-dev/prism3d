@@ -235,7 +235,7 @@ impl Browser {
 }
 
 pub async fn setup_code(db: &Database) -> String {
-    prism3d::setup_code(&db.pool).await.unwrap().unwrap()
+    prism3d::setup_code(&db.host_pool).await.unwrap().unwrap()
 }
 
 /// Who the workshop says `session` is, or None when it lets no one in on it.
@@ -276,7 +276,7 @@ pub async fn ada_in(db: &Database) -> (App, Authenticator, String) {
 }
 
 pub async fn ada_with(db: &Database, synced: bool) -> (App, Authenticator, String) {
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(db).await;
     let code = setup_code(db).await;
     let mut browser = Browser::new(&app);
     let mut passkey = Authenticator::new(&browser.origin);

@@ -11,10 +11,11 @@ use prism3d_contracts::host::identity_v1::{
     Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
     IdentityError, JobControl, ProfileId, bind_caller_audience,
 };
+use prism3d_identity::cookie::Session;
 use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool, PgTransaction};
 
 pub use production::LocalProductionSubmitters;
 
@@ -105,6 +106,43 @@ impl LocalIdentity {
         }
     }
 
+    /// Hold the authenticated caller's exact credential and grant for another
+    /// owner's operation. The returned transaction belongs to Host.
+    pub async fn hold_actions(
+        &self,
+        caller: &Caller,
+        actions: &[Action],
+    ) -> Result<Option<(Access, sqlx::PgTransaction<'static>)>, sqlx::Error> {
+        let Some((&first, rest)) = actions.split_first() else {
+            return Ok(None);
+        };
+        let mut guard = self.inner.host.pool.begin().await?;
+        let Some(access) = self.hold(&mut guard, caller, first).await? else {
+            return Ok(None);
+        };
+        if !rest
+            .iter()
+            .all(|&action| access.allows(legacy_action(action)))
+        {
+            return Ok(None);
+        }
+        Ok(Some((access, guard)))
+    }
+
+    /// Recheck a request and keep its grant stable through another owner's
+    /// operation. Dropping the returned Host transaction releases the hold.
+    pub async fn hold_request(
+        &self,
+        headers: &HeaderMap,
+        action: Action,
+    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+        let mut guard = self.inner.host.pool.begin().await?;
+        if !self.recheck(headers, &mut guard, action).await? {
+            return Ok(None);
+        }
+        Ok(Some(guard))
+    }
+
     /// Keep the current Admin grant (and, for API clients, the sign-in policy)
     /// locked through a write in another registered owner's store.
     pub async fn hold_filament_administration(
@@ -120,11 +158,7 @@ impl LocalIdentity {
         {
             return Ok(None);
         }
-        if require_sign_in
-            && !sqlx::query_scalar::<_, bool>("select required from sign_in_policy for share")
-                .fetch_one(&mut *guard)
-                .await?
-        {
+        if !filament_sign_in(&mut guard, require_sign_in).await? {
             return Ok(None);
         }
         Ok(Some(guard))
@@ -175,6 +209,34 @@ impl LocalIdentity {
         db.commit().await?;
         Ok(access)
     }
+}
+
+/// Keep the standalone Host's exact Admin grant through a Filament write.
+/// API client administration also requires the current policy to require sign-in.
+///
+/// # Errors
+/// Returns the database error if the grant or required policy cannot be held.
+pub async fn hold_local_filament_administration(
+    pool: &PgPool,
+    session: &Session,
+    require_sign_in: bool,
+) -> sqlx::Result<Option<PgTransaction<'static>>> {
+    let mut guard = pool.begin().await?;
+    if !permissions::hold(&mut guard, session, permissions::Action::Administer).await?
+        || !filament_sign_in(&mut guard, require_sign_in).await?
+    {
+        return Ok(None);
+    }
+    Ok(Some(guard))
+}
+
+async fn filament_sign_in(db: &mut PgConnection, require_sign_in: bool) -> sqlx::Result<bool> {
+    if !require_sign_in {
+        return Ok(true);
+    }
+    sqlx::query_scalar("select required from sign_in_policy for share")
+        .fetch_one(db)
+        .await
 }
 
 impl Identity for LocalIdentity {

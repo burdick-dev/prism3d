@@ -34,8 +34,8 @@ pub(super) fn edit_body(printer: &Value) -> Value {
 #[tokio::test]
 async fn edits_only_the_personal_labels_without_refreshing_the_snapshot_or_account() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let (_, mut printer) = w.enrolled(ada).await;
     let account = w.only_account(ada).await;
     let mut body = edit_body(&printer);
@@ -63,8 +63,8 @@ async fn edits_only_the_personal_labels_without_refreshing_the_snapshot_or_accou
 #[tokio::test]
 async fn rejects_invalid_labels_omitted_location_and_uneditable_fields() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let (_, printer) = w.enrolled(ada).await;
     for (field, value) in [
         ("name", json!("  ")),
@@ -88,9 +88,9 @@ async fn rejects_invalid_labels_omitted_location_and_uneditable_fields() {
 #[tokio::test]
 async fn requires_same_origin_and_the_owners_current_account_and_binding() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let bob = common::add_profile(&db.pool, "Bob").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let bob = common::add_profile(&db.host_pool, "Bob").await;
     let (_, printer) = w.enrolled(ada).await;
     let body = edit_body(&printer);
     let request = || {
@@ -123,8 +123,8 @@ async fn requires_same_origin_and_the_owners_current_account_and_binding() {
 #[tokio::test]
 async fn a_revoked_or_not_yet_reverified_binding_cannot_be_edited() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let (home, printer) = w.enrolled(ada).await;
     let mut body = edit_body(&printer);
     w.prusa.change_identity("unexpected");

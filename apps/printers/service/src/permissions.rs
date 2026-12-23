@@ -1,12 +1,10 @@
-//! Private HTTP and dispatch bridge for the existing shared Postgres layout.
-//! Host v1 provides decisions, not the grant locks that a physical command
-//! and a concurrent revocation must share.
+//! Protect Machines writes and commands with a fence from the identity owner.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::http::{HeaderMap, StatusCode};
 use prism3d_contracts::host::identity_v1::{Admission, Caller, Identity, IdentityError, ProfileId};
-use sqlx::{PgConnection, PgTransaction};
+use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -16,9 +14,22 @@ pub use prism3d_contracts::host::identity_v1::{Action, JobControl};
 
 pub type Decision<'a, T> = Pin<Box<dyn Future<Output = Result<T, sqlx::Error>> + Send + 'a>>;
 
-/// The release supplies one bound Host adapter. The endpoints below retain
-/// legacy grant/credential fencing until the owner databases separate.
-/// Passing a transaction here never grants access to it by itself.
+/// Host owns the credential and grant locks. Machines cannot query them or
+/// use the guard as a database connection.
+#[must_use = "keep the grant stable through the operation"]
+pub struct GrantHold {
+    _guard: Box<dyn Send>,
+}
+
+impl GrantHold {
+    pub fn new(guard: impl Send + 'static) -> Self {
+        Self {
+            _guard: Box::new(guard),
+        }
+    }
+}
+
+/// The release supplies one bound Host adapter.
 pub trait Authority: Identity {
     fn current<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Access>>;
 
@@ -26,17 +37,15 @@ pub trait Authority: Identity {
 
     fn hold<'a>(
         &'a self,
-        db: &'a mut PgConnection,
         caller: &'a Caller,
-        action: Action,
-    ) -> Decision<'a, Option<Access>>;
+        actions: &'a [Action],
+    ) -> Decision<'a, Option<(Access, GrantHold)>>;
 
     fn recheck<'a>(
         &'a self,
         headers: &'a HeaderMap,
-        db: &'a mut PgConnection,
         action: Action,
-    ) -> Decision<'a, bool>;
+    ) -> Decision<'a, Option<GrantHold>>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,10 +82,9 @@ impl SessionCaller {
 
     pub(crate) async fn hold(
         &self,
-        db: &mut PgConnection,
         action: Action,
-    ) -> Result<Option<Access>, sqlx::Error> {
-        self.authority.hold(db, &self.caller, action).await
+    ) -> Result<Option<(Access, GrantHold)>, sqlx::Error> {
+        self.authority.hold(&self.caller, &[action]).await
     }
 }
 
@@ -97,28 +105,25 @@ impl AppState {
     pub(crate) async fn admin_write(
         &self,
         headers: &HeaderMap,
-    ) -> ApiResult<PgTransaction<'static>> {
-        let mut tx = self
+    ) -> ApiResult<(PgTransaction<'static>, GrantHold)> {
+        let guard = self
+            .recheck(headers, Action::Administer)
+            .await
+            .map_err(internal("authorize equipment change"))?
+            .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+        let tx = self
             .pool
             .begin_with("begin isolation level read committed")
             .await
             .map_err(internal("begin equipment change"))?;
-        if !self
-            .recheck(headers, &mut tx, Action::Administer)
-            .await
-            .map_err(internal("authorize equipment change"))?
-        {
-            return Err(ApiError::Status(StatusCode::FORBIDDEN));
-        }
-        Ok(tx)
+        Ok((tx, guard))
     }
 
     pub(crate) async fn recheck(
         &self,
         headers: &HeaderMap,
-        db: &mut PgConnection,
         action: Action,
-    ) -> Result<bool, sqlx::Error> {
-        self.identity.recheck(headers, db, action).await
+    ) -> Result<Option<GrantHold>, sqlx::Error> {
+        self.identity.recheck(headers, action).await
     }
 }

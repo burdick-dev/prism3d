@@ -8,7 +8,14 @@ docker compose up --build -d
 
 Compose creates a private RustFS bucket for the Library and manages its local credentials. There are no keys to copy or profile flags to add. Neither the RustFS API nor its console is published.
 
-**Installing a new Library:** Projects requires its own PostgreSQL database. Earlier alpha schemas do not upgrade in place. Keep the old database, Library storage and compatible release intact; see [recovery](deployment.md#upgrade-and-restore). Don't change `PROJECT_S3_*` to switch buckets. A mismatched destination is unavailable, not a replacement for the original.
+The [fresh Projects baseline](../../apps/projects/service/migrations/0001_projects.sql)
+initializes its own PostgreSQL database. Earlier alpha installations are not
+upgrade or import sources. Preserve their databases and files with their
+matching binaries. For a backup of the current layout, keep the Projects
+database, every referenced bucket and folder, working directories, keys and
+configuration together. See [recovery](deployment.md#upgrade-and-restore).
+Changing `PROJECT_S3_*` does not move files: a mismatched destination is
+unavailable, not a replacement for the original.
 
 ## Find your projects
 

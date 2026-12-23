@@ -5,7 +5,7 @@ use super::*;
 #[tokio::test]
 async fn a_u1_shows_current_guidance_for_paused_and_failed_jobs() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let fake = fake_moonraker(true).await;
     let pickup = [2, 523, 1, 21];
     set_print_fault(&fake, "paused", pickup).await;
@@ -46,7 +46,7 @@ async fn a_u1_shows_current_guidance_for_paused_and_failed_jobs() {
 #[tokio::test]
 async fn editing_the_model_to_generic_moonraker_disables_u1_fault_decoding() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let fake = fake_moonraker(true).await;
     set_print_fault(&fake, "paused", [2, 523, 1, 21]).await;
     let created = add_printer(&app, "", &snapmaker(&fake.address)).await;
@@ -81,7 +81,7 @@ async fn editing_the_model_to_generic_moonraker_disables_u1_fault_decoding() {
 #[tokio::test]
 async fn an_ordinary_u1_pause_or_bad_exception_keeps_the_job_and_readings() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let fake = fake_moonraker(true).await;
     let created = add_printer(&app, "", &snapmaker(&fake.address)).await;
     assert_eq!(created.status(), 201);

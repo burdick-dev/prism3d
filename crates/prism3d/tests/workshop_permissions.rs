@@ -2,12 +2,14 @@
 mod common;
 mod passkey_support;
 
+use std::time::Duration;
+
 use axum::http::{HeaderMap, header};
 use passkey_support::{Authenticator, Browser, ada_in, call, grace_joins, setup_code};
 use prism3d::permissions::{self, Access, Action, Error, Grant, Job};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{ConnectOptions, PgPool};
 use tokio::process::Command;
 use uuid::Uuid;
 
@@ -66,7 +68,7 @@ async fn open_admission_does_not_hide_an_unavailable_credential_store() {
         StatusCode::UNAUTHORIZED
     );
     sqlx::query("update sign_in_policy set required=false")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let duplicate = check(ambiguous).await.unwrap();
@@ -74,7 +76,7 @@ async fn open_admission_does_not_hide_an_unavailable_credential_store() {
     assert_eq!(duplicate.headers()["x-prism3d-role"], "guest");
     assert!(!duplicate.headers().contains_key("x-prism3d-profile"));
     sqlx::query("alter table passkeys rename to unavailable_passkeys")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let failed = check(ada).await.unwrap();
@@ -144,7 +146,7 @@ async fn the_proxy_gets_the_verified_role_in_either_mode_not_a_browser_header() 
     for required in [true, false] {
         sqlx::query("update sign_in_policy set required=$1")
             .bind(required)
-            .execute(&db.pool)
+            .execute(&db.host_pool)
             .await
             .unwrap();
         let guest = check("check", "").await.unwrap();
@@ -250,7 +252,7 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
 #[tokio::test]
 async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let fake = headers("prism3d_session=bad");
     let guest = permissions::current(&app.host, &fake)
         .await
@@ -400,7 +402,117 @@ async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
         (one, two),
         (Ok(()), Err(Error::LastAdmin)) | (Err(Error::LastAdmin), Ok(()))
     ));
-    assert_eq!(admins(&db.pool).await.len(), 1);
+    assert_eq!(admins(&db.host_pool).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_machines_delete_holds_its_host_grant_until_the_write_finishes() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, mut key, profile) = grace_joins(&app, &ada).await;
+    let profile = Uuid::parse_str(&profile).unwrap();
+    permissions::change(&app.host, &headers(&ada), profile, 0, Grant::Admin)
+        .await
+        .unwrap();
+    preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
+    let grace = login(&app, &mut key).await;
+    let printer = registered_printer(&db.pool).await;
+    let mut gate = db.pool.begin().await.unwrap();
+    sqlx::query("select id from printers where id=$1 for update")
+        .bind(printer)
+        .fetch_one(&mut *gate)
+        .await
+        .unwrap();
+
+    let deletion = tokio::spawn(delete_printer(app.clone(), grace.clone(), printer));
+    wait_for_lock(&db.pool).await;
+    let demotion = tokio::spawn({
+        let host = app.host.clone();
+        async move { permissions::change(&host, &headers(&ada), profile, 1, Grant::Member(None)).await }
+    });
+    wait_for_lock(&db.host_pool).await;
+    gate.commit().await.unwrap();
+
+    assert_eq!(deletion.await.unwrap(), StatusCode::NO_CONTENT);
+    demotion.await.unwrap().unwrap();
+    assert!(!printer_is_registered(&db.pool, printer).await);
+    assert_eq!(
+        delete_printer(app, grace, printer).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_machines_delete_waiting_on_its_host_credential_is_refused_after_revocation() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let profile = id(&preview(&app, &ada, StatusCode::OK).await);
+    let printer = registered_printer(&db.pool).await;
+    let mut gate = db.host_pool.begin().await.unwrap();
+    sqlx::query("select id from passkeys where profile_id=$1 for update")
+        .bind(profile)
+        .fetch_one(&mut *gate)
+        .await
+        .unwrap();
+
+    let deletion = tokio::spawn(delete_printer(app, ada, printer));
+    wait_for_lock(&db.host_pool).await;
+    sqlx::query("delete from passkeys where profile_id=$1")
+        .bind(profile)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    gate.commit().await.unwrap();
+
+    assert_eq!(deletion.await.unwrap(), StatusCode::FORBIDDEN);
+    assert!(printer_is_registered(&db.pool, printer).await);
+}
+
+async fn registered_printer(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar(
+        "insert into printers(id,name,address)
+         values(gen_random_uuid(),'Retiring','http://127.0.0.1:9') returning id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn delete_printer(app: common::App, cookie: String, printer: Uuid) -> StatusCode {
+    call(
+        &app,
+        &cookie,
+        Method::DELETE,
+        &format!("/api/printers/{printer}"),
+        None,
+    )
+    .await
+    .0
+}
+
+async fn printer_is_registered(pool: &PgPool, printer: Uuid) -> bool {
+    sqlx::query_scalar("select exists(select from printers where id=$1 and address is not null)")
+        .bind(printer)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn wait_for_lock(pool: &PgPool) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists(select from pg_stat_activity
+             where datname=current_database() and wait_event_type='Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the operation waits in its owner's database");
 }
 
 #[tokio::test]
@@ -443,7 +555,7 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
         device.post("/login/passkey/add", &addition).await.0,
         StatusCode::CONFLICT
     );
-    assert_eq!(permissions::roster(&db.pool).await.unwrap().len(), 2);
+    assert_eq!(permissions::roster(&db.host_pool).await.unwrap().len(), 2);
     let after = login(&app, &mut key).await;
     assert_eq!(
         preview(&app, &after, StatusCode::OK).await["role"],
@@ -458,10 +570,13 @@ async fn admins(pool: &PgPool) -> Vec<Uuid> {
         .unwrap()
 }
 
-async fn command(db: &test_support::Postgres, args: &[&str]) -> std::process::Output {
+async fn command(host_pool: &PgPool, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     cmd.env_clear()
-        .env("DATABASE_URL", &db.url)
+        .env(
+            "DATABASE_URL",
+            host_pool.connect_options().to_url_lossy().as_str(),
+        )
         .arg("permissions")
         .args(args);
     if let Some(path) = std::env::var_os("LLVM_PROFILE_FILE") {
@@ -470,60 +585,20 @@ async fn command(db: &test_support::Postgres, args: &[&str]) -> std::process::Ou
     cmd.output().await.unwrap()
 }
 
-async fn legacy() -> test_support::Postgres {
-    let db = test_support::postgres().await;
-    sqlx::migrate!().run_to(43, &db.pool).await.unwrap();
-    db
-}
-
-#[tokio::test]
-async fn upgrade_never_elects_the_first_visitor_or_a_different_roster() {
-    let db = legacy().await;
-    let first = common::add_profile(&db.pool, "Ada").await;
-    let second = common::add_profile(&db.pool, "Grace").await;
-    prism3d::migrate(&db.pool).await.unwrap();
-    assert!(admins(&db.pool).await.is_empty());
-    assert!(!command(&db, &["nominate", "bad"]).await.status.success());
-    assert!(
-        !command(&db, &["nominate", &Uuid::new_v4().to_string()])
-            .await
-            .status
-            .success()
-    );
-    assert!(
-        command(&db, &["nominate", &second.to_string()])
-            .await
-            .status
-            .success()
-    );
-    let list = command(&db, &["list"]).await;
-    let roster: Vec<Value> = serde_json::from_slice(&list.stdout).unwrap();
-    assert_eq!(roster.len(), 2);
-    assert!(
-        roster
-            .iter()
-            .any(|p| p["id"] == json!(first) && p["nominated"] == false)
-    );
-    assert!(
-        roster
-            .iter()
-            .any(|p| p["id"] == json!(second) && p["nominated"] == true)
-    );
-    prism3d::migrate(&db.pool).await.unwrap();
-    assert!(admins(&db.pool).await.is_empty());
-    assert!(!command(&db, &["unknown"]).await.status.success());
-}
-
 #[tokio::test]
 async fn deployment_recovery_only_creates_a_new_admin_once() {
-    let db = test_support::postgres().await;
-    prism3d::migrate(&db.pool).await.unwrap();
-    assert!(!command(&db, &["recover-admin"]).await.status.success());
-    let existing = common::add_profile(&db.pool, "Old").await;
-    let old = command(&db, &["recover-admin"]).await;
-    let new = command(&db, &["recover-admin"]).await;
+    let db = common::database().await;
+    assert!(
+        !command(&db.host_pool, &["recover-admin"])
+            .await
+            .status
+            .success()
+    );
+    let existing = common::add_profile(&db.host_pool, "Old").await;
+    let old = command(&db.host_pool, &["recover-admin"]).await;
+    let new = command(&db.host_pool, &["recover-admin"]).await;
     assert!(old.status.success() && new.status.success());
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut browser = Browser::new(&app);
     let mut key = Authenticator::new(&browser.origin);
     let expired = std::str::from_utf8(&old.stdout).unwrap().trim();
@@ -540,7 +615,7 @@ async fn deployment_recovery_only_creates_a_new_admin_once() {
     let admin = preview(&app, &browser.session().unwrap(), StatusCode::OK).await;
     assert_eq!(admin["role"], "admin");
     assert_ne!(id(&admin), existing);
-    assert_eq!(admins(&db.pool).await, [id(&admin)]);
+    assert_eq!(admins(&db.host_pool).await, [id(&admin)]);
     assert_eq!(
         browser.join(&mut key, code, "Again").await,
         StatusCode::CONFLICT

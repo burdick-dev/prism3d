@@ -15,19 +15,9 @@ pub const VERSION: i64 = 1;
 
 pub async fn database() -> Postgres {
     let database = test_support::postgres().await;
-    // The release supplies these migrations; the Host needs no app tables.
-    sqlx::raw_sql(concat!(
-        include_str!(
-            "../../../../crates/filament-service/migrations/standalone/0033_local_identity.sql"
-        ),
-        include_str!("../../../../crates/filament-service/migrations/standalone/0034_local_ai.sql"),
-        include_str!(
-            "../../../../crates/filament-service/migrations/standalone/0036_home_assistant.sql"
-        ),
-    ))
-    .execute(&database.pool)
-    .await
-    .expect("migrate the Host schema on disposable Postgres");
+    prism3d_host::migrate(&database.pool)
+        .await
+        .expect("migrate the Host schema on disposable Postgres");
     database
 }
 

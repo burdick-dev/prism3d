@@ -133,7 +133,7 @@ async fn guests_and_members_cannot_inspect_issue_or_revoke_grants() {
     let body = draft(&app, printer).await;
     let (id, _) = create(&app, &body).await;
     let before = tokens(&app).await;
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let client = common::client();
     let url = endpoint(&app);
     for (cookie, status) in [("unrelated=guest", 401), (member.as_str(), 403)] {
@@ -196,7 +196,7 @@ async fn invalid_scopes_labels_and_lifetimes_are_refused_without_echoing_input()
 }
 
 pub(super) async fn private_printer(db: &common::Database) -> Uuid {
-    let profile = common::add_profile(&db.pool, "Private owner").await;
+    let profile = common::add_profile(&db.host_pool, "Private owner").await;
     sqlx::query_scalar(
         "with account as (
             insert into prusa_accounts (profile_id, id, name, subject_hash, revision)

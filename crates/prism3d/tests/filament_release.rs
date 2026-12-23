@@ -17,10 +17,11 @@ fn release_command() -> Command {
     command
 }
 
-fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
+fn workshop_command(host: &str, machines: &str, filament: &str, socket: &Path) -> Command {
     let mut command = release_command();
     command
-        .env("DATABASE_URL", workshop)
+        .env("DATABASE_URL", host)
+        .env("PRISM3D_MACHINES_DATABASE_URL", machines)
         .env("PRISM3D_FILAMENT_DATABASE_URL", filament)
         .env("PRISM3D_FILAMENT_PROXY_SOCKET", socket)
         .env("PRISM3D_BIND", "127.0.0.1:0")
@@ -156,7 +157,11 @@ async fn stop(child: &mut Child) {
 
 #[tokio::test]
 async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
-    let (workshop, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let (host, machines, filament) = tokio::join!(
+        test_support::postgres(),
+        test_support::postgres(),
+        test_support::postgres()
+    );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let client = Client::builder()
@@ -164,7 +169,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unix_socket(socket.clone())
         .build()
         .unwrap();
-    let mut child = workshop_command(&workshop.url, &filament.url, &socket)
+    let mut child = workshop_command(&host.url, &machines.url, &filament.url, &socket)
         .spawn()
         .unwrap();
     let health = "http://localhost/api/filament/health";
@@ -207,7 +212,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     next_invalidation(&mut inventory_events, "printer-slots").await;
     assert!(
         sqlx::query("select id from places")
-            .execute(&workshop.pool)
+            .execute(&machines.pool)
             .await
             .is_err(),
         "the live workshop process must not provision the peer table"
@@ -215,8 +220,8 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     drop(events);
     drop(inventory_events);
     stop(&mut child).await;
-    // Restart without deleting the socket or either database.
-    let mut restarted = workshop_command(&workshop.url, &filament.url, &socket)
+    // Restart without deleting the socket or any owner database.
+    let mut restarted = workshop_command(&host.url, &machines.url, &filament.url, &socket)
         .spawn()
         .unwrap();
     wait_ready(&client, &mut restarted, health).await;
@@ -234,11 +239,14 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
 
 #[tokio::test]
 async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_proxy() {
-    let workshop = test_support::postgres().await;
-    let production = test_support::postgres().await;
+    let (host, machines, production) = tokio::join!(
+        test_support::postgres(),
+        test_support::postgres(),
+        test_support::postgres()
+    );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    let mut command = workshop_command(&workshop.url, "", &socket);
+    let mut command = workshop_command(&host.url, &machines.url, "", &socket);
     let invalid = command.output().await.unwrap();
     assert_eq!(invalid.status.code(), Some(1));
     assert!(!socket.exists());
@@ -294,16 +302,17 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
 
 #[tokio::test]
 async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database() {
-    let (workshop, wrong_owner) = tokio::join!(test_support::postgres(), test_support::postgres());
-    filament_service::migrate_standalone(&wrong_owner.pool)
-        .await
-        .unwrap();
+    let (host, machines, wrong_owner) = tokio::join!(
+        test_support::postgres(),
+        test_support::postgres(),
+        test_support::host_database()
+    );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     for database in ["not-a-postgres-url", wrong_owner.url.as_str()] {
         let output = tokio::time::timeout(
             Duration::from_secs(15),
-            workshop_command(&workshop.url, database, &socket).output(),
+            workshop_command(&host.url, &machines.url, database, &socket).output(),
         )
         .await
         .expect("an unusable Filament store must not start serving")
@@ -311,128 +320,7 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
         assert_eq!(output.status.code(), Some(1));
         assert!(!socket.exists());
     }
-    filament_service::migrate_standalone(&wrong_owner.pool)
+    prism3d_host::migrate(&wrong_owner.pool)
         .await
-        .expect("the incorrectly selected inventory remains a valid standalone database");
-}
-
-#[tokio::test]
-async fn a_shared_library_is_refused_without_modifying_data_or_migration_history() {
-    let (workshop, filament) = tokio::join!(
-        test_support::migrated_by_prism3d(),
-        test_support::postgres(),
-    );
-    let mut projects = sqlx::migrate!("../../apps/projects/service/migrations");
-    projects.dangerous_set_table_name("_project_migrations");
-    projects.run(&workshop.pool).await.unwrap();
-    sqlx::query(
-        "with location as (
-            insert into project_storage_locations (name, kind)
-            values ('Legacy fixture', 'deployment') returning id
-         )
-         insert into projects (id, title, location_id)
-         select gen_random_uuid(), 'Saved bracket', id from location",
-    )
-    .execute(&workshop.pool)
-    .await
-    .unwrap();
-    let read = || async {
-        let history: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
-            "select 'workshop', version, checksum from _sqlx_migrations
-             union all select 'projects', version, checksum from _project_migrations order by 1, 2",
-        )
-        .fetch_all(&workshop.pool)
-        .await
-        .unwrap();
-        let library: Vec<(uuid::Uuid, String, uuid::Uuid)> =
-            sqlx::query_as("select id, title, location_id from projects")
-                .fetch_all(&workshop.pool)
-                .await
-                .unwrap();
-        (history, library)
-    };
-    let prior = read().await;
-    assert_eq!(prior.1[0].1, "Saved bracket");
-    let error = prism3d::migrate(&workshop.pool).await.unwrap_err();
-    assert!(
-        matches!(error, sqlx::migrate::MigrateError::Execute(ref source)
-            if source.as_database_error().and_then(|e| e.code()).as_deref() == Some("55000")),
-        "{error}"
-    );
-
-    let folder = tempfile::tempdir_in(".").unwrap();
-    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    for args in [&["migrate"][..], &[]] {
-        let output = tokio::time::timeout(
-            Duration::from_secs(15),
-            workshop_command(&workshop.url, &filament.url, &socket)
-                .args(args)
-                .output(),
-        )
-        .await
-        .expect("the workshop must refuse before serving")
-        .unwrap();
-        assert_eq!(output.status.code(), Some(1));
-    }
-    assert!(!socket.exists());
-    assert_eq!(read().await, prior);
-    let untouched: bool =
-        sqlx::query_scalar("select to_regclass('public._filament_migrations') is null")
-            .fetch_one(&filament.pool)
-            .await
-            .unwrap();
-    assert!(untouched);
-}
-
-#[tokio::test]
-async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
-    let (legacy, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
-    sqlx::migrate!("./migration-history")
-        .run_to(1, &legacy.pool)
-        .await
-        .unwrap();
-    sqlx::query("insert into spools (id, remaining_weight_grams) values (gen_random_uuid(), 417)")
-        .execute(&legacy.pool)
-        .await
-        .unwrap();
-    let prior = shared_workshop(&legacy.pool).await;
-    assert!(matches!(
-        prism3d::migrate(&legacy.pool).await,
-        Err(sqlx::migrate::MigrateError::VersionMissing(1))
-    ));
-    let folder = tempfile::tempdir_in(".").unwrap();
-    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    for arguments in [vec!["migrate"], vec![]] {
-        let output = tokio::time::timeout(
-            Duration::from_secs(15),
-            workshop_command(&legacy.url, &filament.url, &socket)
-                .args(arguments)
-                .output(),
-        )
-        .await
-        .expect("a legacy release must not start serving")
-        .unwrap();
-        assert_eq!(output.status.code(), Some(1));
-    }
-    assert!(!socket.exists());
-    assert_eq!(shared_workshop(&legacy.pool).await, prior);
-    let untouched: bool = sqlx::query_scalar(
-        "select not exists (select from pg_tables where schemaname = current_schema())",
-    )
-    .fetch_one(&filament.pool)
-    .await
-    .unwrap();
-    assert!(untouched);
-}
-
-async fn shared_workshop(pool: &PgPool) -> (i32, Vec<(i64, Vec<u8>)>) {
-    let grams = sqlx::query_scalar("select remaining_weight_grams::int from spools")
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    let history = sqlx::query_as("select version, checksum from _sqlx_migrations order by version")
-        .fetch_all(pool)
-        .await
-        .unwrap();
-    (grams, history)
+        .expect("the wrong owner retains a valid Host database");
 }

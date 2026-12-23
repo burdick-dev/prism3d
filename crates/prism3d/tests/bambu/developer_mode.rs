@@ -100,16 +100,21 @@ async fn monitoring_keeps_telemetry_but_cannot_publish_controls() -> TestResult 
 async fn a_single_connection_serves_both_dispatch_and_bambu_consent() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
-    let (db, app, id) = start_saved(&address, Some("verified")).await?;
+    let (mut db, app, id) = start_saved(&address, Some("verified")).await?;
     app.state.printer.sessions().stop(id.parse()?);
-    let pool = sqlx::postgres::PgPoolOptions::new()
+    db.pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(std::time::Duration::from_secs(2))
         .connect_with((*db.pool.connect_options()).clone())
         .await?;
-    let app = common::serve(&pool).await;
+    let app = common::serve(&db).await;
     printer.set_print([("bed_temper", json!(56.0))]).await;
-    prism3d::resume(&pool, &reqwest::Client::new(), app.state.printer.sessions()).await?;
+    prism3d::resume(
+        &db.pool,
+        &reqwest::Client::new(),
+        app.state.printer.sessions(),
+    )
+    .await?;
     listed_when(&app, |printer| printer["bed_temp"] == 56.0).await;
     assert_eq!(control(&app, &id, "light_on").await?.status(), 204);
     assert_eq!(received(&printer, 1).await.len(), 1);
@@ -265,7 +270,7 @@ async fn an_existing_printer_fails_closed_then_a_report_restores_verified_contro
     .bind(CODE)
     .execute(&db.pool)
     .await?;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let listed = listed_when(&app, |printer| printer["id"].is_string()).await;
     assert_eq!(listed["developer_mode"], "unverified");
     assert_eq!(listed["bambu_controls"], "monitoring_only");

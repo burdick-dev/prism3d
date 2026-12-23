@@ -19,7 +19,7 @@ async fn a_revoked_poll_cannot_retire_a_snapshot_even_without_a_detail_read() {
 }
 
 async fn setup(w: &Workshop) -> (Uuid, Account) {
-    let owner = common::add_profile(&w.pool, "Ada").await;
+    let owner = common::add_profile(&w.host_pool, "Ada").await;
     let account = w.connect(owner, "Home", "home").await;
     w.offer();
     let review = w.tested(owner, &account, json!([draft("A")])).await;
@@ -36,7 +36,7 @@ async fn setup(w: &Workshop) -> (Uuid, Account) {
 
 async fn revoke_during_listing(empty_listing: bool) {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = setup(&w).await;
     let before = w.fleet(owner).await;
     assert_eq!(before.len(), 1);
@@ -74,7 +74,7 @@ async fn revoke_login(w: &Workshop, owner: Uuid) {
         .expect("fixture received the listing");
     sqlx::query("delete from profile_sign_ins where profile_id = $1")
         .bind(owner)
-        .execute(&w.pool)
+        .execute(&w.host_pool)
         .await
         .unwrap();
     // Signing in again via the same issuer must not revive the old poll.

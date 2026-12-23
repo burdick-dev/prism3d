@@ -184,7 +184,7 @@ async fn fake_moonraker(printing: bool) -> FakeMoonraker {
 async fn signed_in_app(db: &Database) -> (App, String) {
     let provider = common::test_provider();
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let options = common::Options {
@@ -192,8 +192,8 @@ async fn signed_in_app(db: &Database) -> (App, String) {
         ..common::Options::default()
     };
     (
-        anonymous::serve_with(&db.pool, options).await,
-        common::admin_cookie(&db.pool, provider.id).await,
+        anonymous::serve_with(db, options).await,
+        common::admin_cookie(&db.host_pool, provider.id).await,
     )
 }
 
@@ -405,7 +405,7 @@ async fn the_printer_models_start_with_the_snapmaker_u1() {
 #[tokio::test]
 async fn the_model_catalog_lists_canonical_brands_or_explicit_null() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let models: Vec<Value> = common::client()
         .get(format!("{}/api/printer-models", app.url))
         .send()
@@ -532,7 +532,7 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         .await
         .unwrap();
     let app = common::serve_with(
-        &db.pool,
+        &db,
         common::Options {
             sessions: Sessions::default(),
             providers: vec![provider.clone()],
@@ -540,7 +540,7 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
         },
     )
     .await;
-    let cookie = common::session_cookie(&db.pool, provider.id).await;
+    let cookie = common::session_cookie(&db.host_pool, provider.id).await;
     for path in ["/api/printers", "/"] {
         let response = common::client()
             .get(format!("{}{path}", app.url))
@@ -563,7 +563,7 @@ struct Saved {
 
 async fn saved_printer(db: &Database) -> Saved {
     let moonraker = fake_moonraker(false).await.address;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut body = snapmaker(&moonraker);
     body["name"] = "U1".into();
     let created: Value = common::client()

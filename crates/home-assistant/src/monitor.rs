@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use prism3d_contracts::host::source_bindings_v1::SourceBindingsGrant;
+use prism3d_contracts::host::source_bindings_v1::{SourceBindings, SourceBindingsGrant};
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::types::chrono::{DateTime, Utc};
@@ -56,14 +56,10 @@ impl Status {
 pub struct HomeAssistantMonitor {
     current: Arc<Mutex<Current>>,
     pub(crate) places: Places,
+    pub(crate) power_bindings: Option<store::PowerBindings>,
 }
 
 impl HomeAssistantMonitor {
-    /// Load saved settings at startup; the provider handshake runs in the background.
-    pub async fn start(pool: &PgPool) -> sqlx::Result<Self> {
-        Self::start_with_places(pool, Places::Shared).await
-    }
-
     /// Load the Host's connection in a release that does not install Filament.
     ///
     /// # Errors
@@ -99,6 +95,7 @@ impl HomeAssistantMonitor {
         Ok(Self {
             current: Arc::new(Mutex::new(current)),
             places,
+            power_bindings: None,
         })
     }
 
@@ -108,7 +105,22 @@ impl HomeAssistantMonitor {
         Self {
             current: Arc::new(Mutex::new(current)),
             places,
+            power_bindings: None,
         }
+    }
+
+    /// Register the installed Machines owner before mounting manual settings.
+    #[must_use]
+    pub fn with_power_bindings(
+        mut self,
+        port: Arc<dyn SourceBindings>,
+        grant: SourceBindingsGrant,
+    ) -> Self {
+        self.power_bindings = Some(store::PowerBindings {
+            port,
+            grant: Arc::new(grant),
+        });
+        self
     }
 
     /// Serialize updates to the stored revision and the in-memory task, never provider I/O.

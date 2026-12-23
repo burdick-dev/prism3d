@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
-import { cleanupProjectsFixture } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
 import { element } from "../project-detail";
 import { detail, fixture, project, setText, snapshot, summary, warehouse } from "./fixture";
 
@@ -69,6 +69,29 @@ test("a lost capture receipt pins the exact generation and draft across a detail
   const requests = sent("POST", warehouse);
   expect(requests[0]?.body).toMatchObject({ generation: 7, name: "Baseline", release: false, description: null });
   expect(requests[1]?.body).toEqual(requests[0]?.body);
+});
+
+test("a replacement session never restores another profile's uncertain capture", async () => {
+  const { ui, root, mount, sent, runtime } = fixture({
+    routes: { [`GET ${warehouse}`]: { body: { snapshots: [] } }, [`POST ${warehouse}`]: { status: 503 } },
+  });
+  fireEvent.click(await ui.findByRole("button", { name: "Snapshots" }));
+  const view = within(await ui.findByRole("region", { name: "Snapshots" }));
+  setText(await view.findByRole("textbox", { name: "Snapshot name" }), "Private baseline");
+  await root.updateComplete;
+  fireEvent.click(view.getByRole("button", { name: "Create snapshot" }));
+  expect((await view.findByRole("alert")).getAttribute("data-error")).toBe("unconfirmed");
+  root.remove();
+
+  runtime.setSession({
+    epoch: 2,
+    access: { ...member.access, role: "member", profile: "bob", version: 1, printer_ids: null },
+  });
+  const remount = within(mount("projects-project-detail", element, { projectId: project.id }));
+  fireEvent.click(await remount.findByRole("button", { name: "Snapshots" }));
+  expect((await remount.findByRole<HTMLInputElement>("textbox", { name: "Snapshot name" })).value).toBe("");
+  expect(remount.queryByRole("button", { name: "Retry snapshot" })).toBeNull();
+  expect(sent("POST", warehouse)).toHaveLength(1);
 });
 
 test("restoring a snapshot leaves the source open and offers only the confirmed new project", async () => {

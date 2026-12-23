@@ -115,7 +115,12 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   const { manifest } = readAppBuild("projects");
   expect(manifest.routes.every((route) => "element" in route && route.element === "projects-page")).toBe(true);
   expect(manifest.routes.map(({ path }) => path)).toEqual(
-    expect.arrayContaining(["/library/{id}", "/workspace/uploads/{id}", "/projects/library/{id}", "/projects/workspace"]),
+    expect.arrayContaining([
+      "/library/{id}",
+      "/workspace/uploads/{id}",
+      "/projects/library/{id}",
+      "/projects/workspace",
+    ]),
   );
 });
 

@@ -26,29 +26,29 @@ interface PersonRow {
   readonly recovery: () => void;
 }
 
-export function personRow({
-  person,
-  own,
-  admin,
-  divider,
-  standalone,
-  busy,
-  grants,
-  passkeys,
-  remove,
-  device,
-  recovery,
-}: PersonRow) {
-  const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "Member";
+export function personRow(row: PersonRow) {
+  const { person, own, divider, grants, passkeys, busy } = row;
   return html`<article class="provider settings-page-people-row ${divider ? "settings-page-people-divider" : ""}" aria-label=${person.name}>
+    ${personSummary(row)}
+    ${personActions(row)}
+    ${grants}
+    ${own ? ownPasskeys({ ...passkeys, person, busy }) : nothing}
+  </article>`;
+}
+
+function personSummary({ person, own, admin, standalone }: PersonRow) {
+  const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "Member";
+  return html`
     <div>
       <p class="provider-name">${person.name}${own ? html`<span class="settings-page-people-you"> · You</span>` : nothing}
         ${admin || !standalone ? html`<span class="settings-page-people-role">${role}</span>` : nothing}</p>
       <p>${own ? signsInWith(person) : "Personal sign-in methods are private."}</p>
-    </div>
-    ${
-      own || admin
-        ? html`<div class="settings-page-people-row-actions">
+    </div>`;
+}
+
+function personActions({ own, admin, busy, device, recovery, remove }: PersonRow) {
+  if (!own && !admin) return nothing;
+  return html`<div class="settings-page-people-row-actions">
       ${
         own
           ? html`
@@ -57,15 +57,10 @@ export function personRow({
           : nothing
       }
       ${admin ? html`<button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>` : nothing}
-    </div>`
-        : nothing
-    }
-    ${grants}
-    ${own ? ownPasskeys({ ...passkeys, person, busy }) : nothing}
-  </article>`;
+    </div>`;
 }
 
-export function inviteRow(invite: Invite, busy: boolean, withdraw: () => void) {
+function inviteRow(invite: Invite, busy: boolean, withdraw: () => void) {
   return html`<article class="provider settings-page-people-row settings-page-people-divider" aria-label="Invite code">
     <div><p class="provider-name">Invite code</p><p>Made ${day(invite.created_at)} · ends ${day(invite.expires_at)}</p></div>
     <div class="settings-page-people-row-actions">
@@ -77,11 +72,12 @@ export function inviteRow(invite: Invite, busy: boolean, withdraw: () => void) {
 export function rosterRows(
   list: Roster,
   person: (person: Person, index: number) => TemplateResult,
-  invite: (invite: Invite) => TemplateResult,
+  busy: boolean,
+  withdraw: (id: string) => void,
 ) {
   return html`<div class="providers settings-page-people-rows">
     ${list.people.map(person)}
-    ${list.invites.map(invite)}
+    ${list.invites.map((invite) => inviteRow(invite, busy, () => withdraw(invite.id)))}
   </div>`;
 }
 

@@ -181,6 +181,47 @@ test("a concurrent deletion sends a refused edit back to the refreshed list", as
   expect(f.ui.queryByRole("list", { name: "Connected providers" })).toBeNull();
 });
 
+test("an unreadable roster after an edit conflict keeps the draft for a fresh revision", async () => {
+  const f = fixture();
+  f.listed([ollama]);
+  f.route("PUT", editPath, () => refusal(409, "provider_changed"));
+  f.mount();
+  await open(f, /^OpenAI-compatible/);
+  click(f.ui.getByRole("button", { name: "Edit connection" }));
+  edit(await f.ui.findByLabelText("API key (optional)"), key);
+  f.route("GET", list, () => refusal(503, "unavailable"));
+  click(f.ui.getByRole("button", { name: "Check and save" }));
+  expect((await f.ui.findByRole("alert")).dataset["error"]).toBe("unread");
+  expect(input(f.ui.getByLabelText("API key (optional)")).value).toBe(key);
+  f.listed([moved]);
+  click(f.ui.getByRole("button", { name: "Check and save" }));
+  await waitFor(() => expect(f.ui.queryByRole("alert")?.dataset["error"]).toBe("provider_changed"));
+  expect(input(f.ui.getByLabelText("API key (optional)")).value).toBe(key);
+  f.route("PUT", editPath, () => Response.json(moved));
+  click(f.ui.getByRole("button", { name: "Check and save" }));
+  await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${moved.address}` });
+  expect(f.sent("PUT", editPath).at(-1)).toEqual({ address: ollama.address, revision: moved.updated_at, key });
+});
+
+test("a failed background refresh after a successful check leaves the cached roster with an explicit retry", async () => {
+  const f = fixture();
+  f.listed([ollama]);
+  f.route("POST", list, () => {
+    f.route("GET", list, () => refusal(503, "unavailable"));
+    return Response.json(anthropic, { status: 201 });
+  });
+  f.mount();
+  await choose(f, /^Anthropic/);
+  click(f.ui.getByRole("button", { name: "Connect" }));
+  click(await f.ui.findByRole("button", { name: "Done" }));
+  expect((await f.ui.findByRole("alert")).dataset["error"]).toBe("list_stale");
+  expect(f.ui.getByRole("button", { name: /^OpenAI-compatible/ }).dataset["saved"]).toBe("shared");
+  f.listed([ollama, anthropic]);
+  click(f.ui.getByRole("button", { name: "Read again" }));
+  expect((await f.ui.findByRole("button", { name: /^Anthropic/ })).dataset["saved"]).toBe("key");
+  await waitFor(() => expect(f.ui.queryByRole("alert") === null).toBe(true));
+});
+
 test("removal failure stays inside the dialog, and a later confirmed removal refreshes Filament's shared query", async () => {
   const f = fixture();
   f.listed([ollama, anthropic]);

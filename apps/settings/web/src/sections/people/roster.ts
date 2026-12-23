@@ -1,4 +1,4 @@
-import type { Resource } from "@prism3d/shared/runtime";
+import type { Access, Resource } from "@prism3d/shared/runtime";
 import { host, json, listOf, nullableText, record, SettingsReadError, text } from "../sign-in/session";
 
 export interface Passkey {
@@ -25,8 +25,11 @@ export interface Invite {
   readonly expires_at: string;
 }
 
-export interface NewInvite extends Invite {
+/** The creation response supplies the secret once, not the roster's creation timestamp. */
+export interface NewInvite {
+  readonly id: string;
   readonly code: string;
+  readonly expires_at: string;
 }
 
 export interface PersonalCode {
@@ -51,18 +54,24 @@ function passkey(value: unknown): value is Passkey {
 }
 
 function person(value: unknown): value is Person {
-  if (!record(value)) return false;
+  return (
+    record(value) &&
+    text(value["id"]) &&
+    text(value["name"]) &&
+    validGrants(value) &&
+    listOf(value["sign_ins"], text) &&
+    listOf(value["passkeys"], passkey)
+  );
+}
+
+function validGrants(value: Record<string, unknown>) {
   const role = value["workshop_role"];
   const printers = value["printer_ids"];
   return (
-    text(value["id"]) &&
-    text(value["name"]) &&
     (role === "admin" || role === "member") &&
     typeof value["suspended"] === "boolean" &&
     Number.isSafeInteger(value["access_version"]) &&
-    (printers === null || listOf(printers, text)) &&
-    listOf(value["sign_ins"], text) &&
-    listOf(value["passkeys"], passkey)
+    (printers === null || listOf(printers, text))
   );
 }
 
@@ -71,11 +80,31 @@ function invite(value: unknown): value is Invite {
 }
 
 export function newInvite(value: unknown): value is NewInvite {
-  return record(value) && text(value["code"]) && invite(value);
+  return record(value) && text(value["id"]) && text(value["code"]) && text(value["expires_at"]);
 }
 
 export function personalCode(value: unknown): value is PersonalCode {
   return record(value) && text(value["code"]) && nullableText(value["expires_at"]);
+}
+
+function decodeRoster(value: unknown) {
+  if (!record(value) || !listOf(value["people"], person) || !listOf(value["invites"], invite)) {
+    throw new Error("Invalid people list");
+  }
+  return { you: value["you"], people: value["people"], invites: value["invites"] };
+}
+
+function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access): Roster {
+  if (access.role === "guest" || packet.you !== access.profile) throw new SettingsReadError(401);
+  const you = access.profile;
+  const own = packet.people.find(({ id }) => id === you);
+  if (access.role === "member") return { you, people: own ? [own] : [], invites: [] };
+
+  // Other profiles' sign-in methods do not belong in this element or its cached record.
+  const people = packet.people.map((person) =>
+    person.id === you ? person : { ...person, sign_ins: [], passkeys: [] },
+  );
+  return { you, people, invites: packet.invites };
 }
 
 export const roster: Resource<Roster> = {
@@ -84,19 +113,7 @@ export const roster: Resource<Roster> = {
   async read({ request, session }) {
     const response = await request("people");
     if (!response.ok) throw new SettingsReadError(response.status);
-    const value = await json(response);
-    if (!record(value) || !listOf(value["people"], person) || !listOf(value["invites"], invite)) {
-      throw new Error("Invalid people list");
-    }
-    if (session.access.role === "guest" || value["you"] !== session.access.profile) throw new SettingsReadError(401);
-    // Other profiles' sign-in methods do not belong in this element or its cached record.
-    const you = session.access.profile;
-    const people = value["people"].filter((person) => session.access.role === "admin" || person.id === you);
-    return {
-      you,
-      people: people.map((person) => (person.id === you ? person : { ...person, sign_ins: [], passkeys: [] })),
-      invites: session.access.role === "admin" ? value["invites"] : [],
-    };
+    return visibleRoster(decodeRoster(await json(response)), session.access);
   },
 };
 

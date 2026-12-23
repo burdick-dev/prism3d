@@ -1,12 +1,12 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError, signIn } from "../sign-in/session";
-import { type Change, changeRoster, messages, type Notice, type Result } from "./changes";
+import { type Change, changeRoster, type Notice, type Result, unknownChange } from "./changes";
 import { Confirmation } from "./confirmation";
 import { type Draft, grantView, printerList } from "./grants";
 import { askRemoval, passkeyRemoval, profileRemoval, type Removal } from "./removal";
-import { type Invite, type NewInvite, type Person, type PersonalCode, type Roster, roster } from "./roster";
-import { heading, inviteRow, invites, issuedCode, personRow, rosterRows, warning } from "./rows";
+import { type NewInvite, type Person, type PersonalCode, type Roster, roster } from "./roster";
+import { heading, invites, issuedCode, personRow, rosterRows, warning } from "./rows";
 
 export class SettingsPeople extends LocalSettingsSection {
   private readonly roster = new ResourceController<Roster>(this);
@@ -73,16 +73,20 @@ export class SettingsPeople extends LocalSettingsSection {
       this.confirmation.dismiss();
       signIn(this.ownerDocument, this.settings);
     }
-    if (!this.busy && this.invite && this.inviteFocus && this.inviteReconciled) {
-      if (this.settings?.visible && this.ownerDocument.activeElement === this.inviteFocus) {
-        this.querySelector('[data-code="invite"]')?.scrollIntoView({ block: "nearest" });
-      }
-      this.inviteFocus = null;
-    }
+    if (this.readyToRevealInvite) this.revealInvite();
   }
 
-  private get inviteReconciled() {
-    return this.roster.value?.status === "failed" || this.list?.invites.some(({ id }) => this.invite?.id === id);
+  private revealInvite() {
+    if (this.settings?.visible && this.ownerDocument.activeElement === this.inviteFocus) {
+      this.querySelector('[data-code="invite"]')?.scrollIntoView({ block: "nearest" });
+    }
+    this.inviteFocus = null;
+  }
+
+  private get readyToRevealInvite() {
+    const invite = this.invite;
+    if (this.busy || !invite || !this.inviteFocus) return false;
+    return this.roster.value?.status === "failed" || this.list?.invites.some(({ id }) => id === invite.id);
   }
 
   override disconnectedCallback() {
@@ -108,25 +112,27 @@ export class SettingsPeople extends LocalSettingsSection {
     this.inviteFocus = null;
   }
 
-  private async change(change: Change) {
+  private beginChange(change: Change) {
     const lease = this.lease;
     if (!lease || this.busy || this.expired || !this.isCurrent(lease)) return;
     this.busy = true;
     this.notice = undefined;
     if (change.kind === "device" || change.kind === "recovery") this.code = undefined;
     this.requestUpdate();
-    const result = await lease.runtime.mutate(changeRoster, change).catch(() => undefined);
+    return lease;
+  }
+
+  private async change(change: Change) {
+    const lease = this.beginChange(change);
+    if (!lease) return;
+    const result = await lease.runtime.mutate(changeRoster, change).catch(unknownChange);
     if (lease !== this.lease || !this.isCurrent(lease)) return;
     this.busy = false;
     this.showResult(change, result);
     this.requestUpdate();
   }
 
-  private showResult(change: Change, result: Result | undefined) {
-    if (!result) {
-      this.notice = { code: "unchanged", message: messages.unchanged };
-      return;
-    }
+  private showResult(change: Change, result: Result) {
     if (result.kind === "sign-in" && this.settings) signIn(this.ownerDocument, this.settings);
     else if (result.kind === "invite") this.invite = result.data;
     else if (result.kind === "code") this.code = result.data;
@@ -212,7 +218,8 @@ export class SettingsPeople extends LocalSettingsSection {
       ${rosterRows(
         list,
         (p, i) => this.person(p, p.id === list.you, i > 0),
-        (open) => this.openInvite(open, list),
+        busy,
+        (id) => void this.change({ kind: "remove", id, target: "invite", list }),
       )}
       ${code ? issuedCode(code, this.dismissCode) : nothing}
       ${this.admin ? invites(this.createInvite, invite, busy) : nothing}
@@ -227,10 +234,6 @@ export class SettingsPeople extends LocalSettingsSection {
             )
           : nothing
       }`;
-  }
-
-  private openInvite(open: Invite, list: Roster) {
-    return inviteRow(open, this.busy, () => void this.change({ kind: "remove", id: open.id, target: "invite", list }));
   }
 
   protected override render() {

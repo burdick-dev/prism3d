@@ -4,4 +4,4 @@ export {
   colorScheme,
   darkPreference,
   storedAppearance,
-} from "../../../shared/web/src/appearance-preference";
+} from "../../../shared/web/src/appearance-preference.ts";

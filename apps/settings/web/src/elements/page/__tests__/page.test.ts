@@ -10,7 +10,10 @@ import type {
 import { pack } from "../columns";
 import { element } from "../page";
 
-const printers = { id: "printers", settingsSections: ["printers-settings", "printers-streaming-overlays"] };
+const printers = {
+  id: "printers",
+  settingsSections: ["printers-settings", "printers-streaming-overlays", "printers-connected-account"],
+};
 const filament = { id: "filament", settingsSections: ["filament-settings"] };
 const projects = { id: "projects", settingsSections: ["projects-settings", "projects-connected-account"] };
 const admin: Session = { epoch: 0, access: { role: "admin", profile: "ada", version: 0 } };
@@ -175,7 +178,7 @@ test("unavailable Library sections restore focus to General without removing the
   await screen.findByText("Library settings are not available here.");
   expect(tabs().queryByRole("link", { name: "Library" })).toBeNull();
   await waitFor(() =>
-    expect(document.activeElement).toBe(tabs().getByRole("link", { name: "General", current: "page" })),
+    expect(document.activeElement === tabs().getByRole("link", { name: "General", current: "page" })).toBe(true),
   );
   expect(window.location.search).toBe("?category=projects");
 });
@@ -191,7 +194,7 @@ test("category history retains an editor, while a replacement session discards i
 
   window.history.back();
   await waitFor(() =>
-    expect(document.activeElement).toBe(tabs().getByRole("link", { name: "Filament", current: "page" })),
+    expect(document.activeElement === tabs().getByRole("link", { name: "Filament", current: "page" })).toBe(true),
   );
   expect(screen.getByRole("textbox", { name: "Example owner draft" })).toBe(draft);
   expect(draft.value).toBe("unsaved");
@@ -216,6 +219,47 @@ test("an account return is captured once and the address is reduced to its bookm
   expect(placed[0]?.element.settings?.returnUrl.searchParams.get("community")).toBe("connected");
   expect(window.location.search + window.location.hash).toBe("?category=general#connected-accounts");
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Connected accounts" }));
+});
+
+test("a Printers-only release clears the private account visit when leaving the document", async () => {
+  open("/settings?prusa=connected", [printers], { invoiceAi: false });
+  const card = within(await screen.findByRole("region", { name: "Connected accounts" }));
+  const oldEditor = await card.findByRole("textbox", { name: "Example owner draft" });
+  expect(card.queryByText("Public search and manual imports work without an account.")).toBeNull();
+  expect(placed[0]?.element.settings?.returnUrl.searchParams.get("prusa")).toBe("connected");
+  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  await waitFor(() => expect(oldEditor.isConnected).toBe(false));
+  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.at(-1)?.element.settings?.returnUrl.searchParams.has("prusa")).toBe(false);
+});
+
+test("a permission refresh preserves the same visit but a changed grant replaces it", async () => {
+  const context: SettingsContext = {
+    session: member,
+    installed: [filament],
+    ingressPath: "",
+    standaloneFilament: true,
+    climate: false,
+    invoiceAi: true,
+  };
+  const page = open("/settings?category=filament", [filament], context);
+  const preserved = await screen.findByRole("textbox", { name: "Example owner draft" });
+  page.settingsContext = { ...context };
+  await page.updateComplete;
+  expect(preserved.isConnected).toBe(true);
+  const changed: Session = { ...member, access: { role: "member", profile: "grace", version: 0, printer_ids: ["p1"] } };
+  page.settingsContext = { ...context, session: changed };
+  runtime.setSession(changed);
+  await page.updateComplete;
+  expect(preserved.isConnected).toBe(false);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+});
+
+test("a standalone Admin's unread sign-in policy stays unknown to Filament", async () => {
+  open("/settings?category=filament", [filament], { standaloneFilament: true });
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  await waitFor(() => expect(placed[0]?.element.settings?.policy).toBe("unavailable"));
 });
 
 test("Appearance is a browser preference with a labelled radio group", async () => {

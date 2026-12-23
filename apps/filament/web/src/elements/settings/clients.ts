@@ -1,35 +1,17 @@
 import { html, type LitElement, nothing } from "lit";
 import {
-  areas,
   type Client,
-  clientLine,
   clients,
   lostRegistration,
   type Registration,
   registration,
   revoke,
-  scopeLine,
   signInFirst,
   unread,
 } from "../../settings/clients";
-import { Refusal, unchanged, unconfirmed } from "../../settings/transport";
-import {
-  actions,
-  alert,
-  button,
-  Card,
-  CardRead,
-  card,
-  copyable,
-  data,
-  failure,
-  field,
-  formData,
-  row,
-  status,
-  submit,
-  value,
-} from "./card";
+import { admissionLost, Refusal, unchanged, unconfirmed } from "../../settings/transport";
+import { actions, alert, button, Card, CardRead, card, data, failure, formData, status, value } from "./card";
+import { clientRows, registrationForm, shownSecret } from "./client-templates";
 import { confirm, syncDialogs } from "./confirm";
 
 export class ClientCard extends Card {
@@ -56,21 +38,22 @@ export class ClientCard extends Card {
   }
 
   protected bind() {
-    this.read.bind(this.managed ? this.runtime : undefined);
-    if (!this.managed) this.reset();
-    const current = this.read.value;
-    if (current?.status === "signed-out" || current?.status === "not-installed") this.reset();
-    if (current?.status === "failed" && current.error instanceof Refusal) {
-      if ([401, 403, 404].includes(current.error.status)) this.secret = null;
-    }
+    const managed = this.managed;
+    this.read.bind(managed ? this.runtime : undefined);
+    if (!managed || noRead(this.read.value?.status)) return this.reset();
+    this.forgetUnavailableSecret();
+  }
+
+  private forgetUnavailableSecret() {
     const secret = this.secret;
-    if (
-      secret &&
-      current?.status === "ready" &&
-      current.data !== this.secretAgainst &&
-      !current.data.some(({ id }) => id === secret.id)
-    )
+    if (!secret) return;
+    if (admissionLost(this.readError)) {
       this.secret = null;
+      return;
+    }
+    const current = this.read.value;
+    if (current?.status !== "ready" || current.data === this.secretAgainst) return;
+    if (!current.data.some(({ id }) => id === secret.id)) this.secret = null;
   }
 
   protected reset() {
@@ -117,35 +100,31 @@ export class ClientCard extends Card {
 
   private body() {
     if (!this.managed) return this.waitForPolicy();
-    const error = this.readError;
-    if (this.closed || (error instanceof Refusal && error.status === 403)) return this.signInFirst();
+    if (this.closed || isClosed(this.readError)) return this.signInFirst();
     const entries = data(this.read.value);
     return html`
-      ${error ? alert(entries ? "API clients may be out of date. Reload to try again." : unread) : nothing}
+      ${this.readNotice(entries)}
       ${this.revoking ? nothing : alert(this.notice)}
-      ${
-        entries?.length
-          ? html`<div class="filament-settings-rows">${entries.map((client) =>
-              row(
-                client.name,
-                scopeLine(client.scopes),
-                clientLine(client),
-                button(
-                  "Revoke",
-                  () => {
-                    this.revoking = client;
-                    this.notice = null;
-                    this.update();
-                  },
-                  { secondary: true, disabled: this.busy, name: `Revoke ${client.name}` },
-                ),
-              ),
-            )}</div>`
-          : nothing
-      }
-      ${this.secret ? this.shown(this.secret) : entries ? this.registering() : nothing}
+      ${clientRows(entries, this.busy, (client) => this.askRevoke(client))}
+      ${this.editor(entries)}
       ${entries && this.revoking ? this.confirmRevoke(this.revoking) : nothing}
     `;
+  }
+
+  private readNotice(entries: Client[] | undefined) {
+    if (!this.readError) return nothing;
+    return alert(entries ? "API clients may be out of date. Reload to try again." : unread);
+  }
+
+  private editor(entries: Client[] | undefined) {
+    if (this.secret) return this.shown(this.secret);
+    return entries ? this.registering() : nothing;
+  }
+
+  private askRevoke(client: Client) {
+    this.revoking = client;
+    this.notice = null;
+    this.update();
   }
 
   private waitForPolicy() {
@@ -156,49 +135,18 @@ export class ClientCard extends Card {
   }
 
   private registering() {
-    if (!this.adding)
-      return actions(
-        button(
-          "Register a client",
-          () => {
-            this.adding = true;
-            this.notice = null;
-            this.update();
-          },
-          { disabled: this.busy },
-        ),
-      );
-    return html`<form @submit=${(event: SubmitEvent) => this.register(event)}>
-      <div class="filament-settings-fields">
-        ${field("name", "Name", 80)}
-        <fieldset class="filament-settings-permissions">
-          <legend class="filament-settings-name">What it may do</legend>
-          <ul class="filament-settings-list">
-            ${areas.map(
-              (area) => html`<li class="filament-settings-area">
-              <div class="filament-settings-area-description">
-                <p class="filament-settings-name">${area.name}</p><p class="filament-settings-quiet">${area.what}</p>
-              </div>
-              ${tick(area, "read")}
-              ${area.write ? tick(area, "write") : nothing}
-            </li>`,
-            )}
-          </ul>
-        </fieldset>
-      </div>
-      ${actions(
-        submit("Register", this.busy),
-        button(
-          "Cancel",
-          () => {
-            this.adding = false;
-            this.notice = null;
-            this.update();
-          },
-          { secondary: true, disabled: this.busy },
-        ),
-      )}
-    </form>`;
+    const edit = (adding: boolean) => {
+      this.adding = adding;
+      this.notice = null;
+      this.update();
+    };
+    return this.adding
+      ? registrationForm(
+          this.busy,
+          (event) => this.register(event),
+          () => edit(false),
+        )
+      : actions(button("Register a client", () => edit(true), { disabled: this.busy }));
   }
 
   private register(event: SubmitEvent) {
@@ -232,37 +180,23 @@ export class ClientCard extends Card {
   }
 
   private refused(error: unknown) {
-    if (error instanceof Refusal && error.status === 403) {
+    if (isClosed(error)) {
       this.reset();
       this.closed = true;
     } else this.notice = error instanceof Refusal ? error.message : unchanged;
   }
 
   private shown(secret: Registration) {
+    const address = this.context?.ingressPath ? null : `${this.context?.returnUrl.origin}/api/filament/v1/token`;
     const report = (notice: string) => {
       if (this.secret !== secret) return;
       this.copied = notice;
       this.update();
     };
-    return html`
-      <div class="filament-settings-well" role="status">
-        <p>Copy these into ${secret.name} now. The secret is not shown again; if it is lost, revoke the client and register it again.</p>
-        ${copyable("Client id", secret.id, report)}
-        ${copyable("Secret", secret.secret, report)}
-        ${
-          this.context?.ingressPath
-            ? html`<p>Use the integration address configured by your administrator for tokens, not the Home Assistant sidebar address.</p>`
-            : copyable("Token address", `${this.context?.returnUrl.origin}/api/filament/v1/token`, report)
-        }
-        <p class="filament-settings-quiet" aria-live="polite">${this.copied}</p>
-      </div>
-      ${actions(
-        button("Done", () => {
-          this.secret = null;
-          this.update();
-        }),
-      )}
-    `;
+    return shownSecret(secret, address, this.copied, report, () => {
+      this.secret = null;
+      this.update();
+    });
   }
 
   private confirmRevoke(client: Client) {
@@ -301,9 +235,10 @@ export class ClientCard extends Card {
   }
 }
 
-function tick(area: (typeof areas)[number], access: "read" | "write") {
-  return html`<label class="filament-settings-tick">
-    <input class="filament-settings-checkbox" type="checkbox" name="scope" aria-label=${`${area.name}: ${access}`} value=${`${area.key}:${access}`} />
-    ${access === "read" ? "Read" : "Write"}
-  </label>`;
+function noRead(status: string | undefined) {
+  return status === "signed-out" || status === "not-installed";
+}
+
+function isClosed(error: unknown) {
+  return error instanceof Refusal && error.status === 403;
 }

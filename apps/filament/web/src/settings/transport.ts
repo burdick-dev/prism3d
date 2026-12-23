@@ -17,6 +17,24 @@ export function nullableText(value: unknown): value is string | null {
   return value === null || text(value);
 }
 
+export function optionalText(value: unknown): value is string | null | undefined {
+  return value === undefined || nullableText(value);
+}
+
+export function texts(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(text);
+}
+
+export function boolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+/** Each field of a wire record must be validated, including explicitly optional fields. */
+export function shape<T extends Body>(fields: { [K in keyof T]-?: (value: unknown) => value is T[K] }) {
+  return (value: unknown): value is T =>
+    record(value) && Object.entries<(value: unknown) => boolean>(fields).every(([key, check]) => check(value[key]));
+}
+
 export function list<T>(value: unknown, item: (value: unknown) => value is T): T[] {
   if (Array.isArray(value) && value.every(item)) return value;
   throw new TypeError("Invalid Settings list");
@@ -30,6 +48,10 @@ export class Refusal extends Error {
   ) {
     super(message);
   }
+}
+
+export function admissionLost(error: unknown) {
+  return error instanceof Refusal && [401, 403, 404].includes(error.status);
 }
 
 export async function refusal(response: Response, fallback: string) {

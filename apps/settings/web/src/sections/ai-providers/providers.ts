@@ -54,45 +54,55 @@ function saved(provider: Provider) {
 type Details = Extract<ProviderEditor["view"], { at: "provider" }>;
 
 export function providerDetails(view: Details, editor: ProviderEditor, admin: boolean, id: string) {
-  const { provider, checked, dialog } = view;
+  const { provider, dialog } = view;
   const kept = keeping(provider);
-  const readOnly = provider.shared && !admin;
   return html`<div class="ai-panel settings-page-ai-panel">
     <h3 class="settings-page-ai-heading">${providerName(provider)}</h3>
     <p class="quiet settings-page-ai-copy">${audience(provider.shared)}</p>
     ${dialog === "remove" ? nothing : banner(editor.problem)}
-    <dl class="ai-details settings-page-ai-details">
-      <dt class="settings-page-ai-detail-label">${kept.what}</dt>
-      <dd class="settings-page-ai-copy">${kept.saved}</dd>
-      ${
-        checked
-          ? html`<dt class="settings-page-ai-detail-label">Check</dt>
-        <dd class="settings-page-ai-copy" role="status" data-state="checked">${kept.checked}</dd>`
-          : nothing
-      }
-    </dl>
+    ${connectionStatus(view, kept)}
+    <p class="settings-page-ai-copy">${kept.about}</p>
+    ${management(view, editor, admin, id, kept.change)}
+    ${dialog === "plan" ? planNotice(view, editor, id) : nothing}
+  </div>`;
+}
+
+function connectionStatus({ checked }: Details, kept: ReturnType<typeof keeping>) {
+  return html`<dl class="ai-details settings-page-ai-details">
+    <dt class="settings-page-ai-detail-label">${kept.what}</dt>
+    <dd class="settings-page-ai-copy">${kept.saved}</dd>
     ${
-      kept.links
-        ? html`<p class="ai-links settings-page-ai-links">
-      <a href=${manageUsage} target="_blank" rel="noreferrer">Manage usage ↗</a>
-      <a href=${learnMore} target="_blank" rel="noreferrer">Learn more ↗</a>
-    </p>`
+      checked
+        ? html`<dt class="settings-page-ai-detail-label">Check</dt>
+      <dd class="settings-page-ai-copy" role="status" data-state="checked">${kept.checked}</dd>`
         : nothing
     }
-    <p class="settings-page-ai-copy">${kept.about}</p>
+  </dl>
+  ${
+    kept.links
+      ? html`<p class="ai-links settings-page-ai-links">
+    <a href=${manageUsage} target="_blank" rel="noreferrer">Manage usage ↗</a>
+    <a href=${learnMore} target="_blank" rel="noreferrer">Learn more ↗</a>
+  </p>`
+      : nothing
+  }`;
+}
+
+function management(view: Details, editor: ProviderEditor, admin: boolean, id: string, changeLabel: string) {
+  const { provider, dialog } = view;
+  const canManage = admin || !provider.shared;
+  return html`
     <div class="actions settings-page-ai-actions">
       <button type="button" @click=${() => editor.list()}>Done</button>
       ${
-        readOnly
-          ? nothing
-          : html`
-        <button type="button" class="secondary" @click=${() => editor.edit(provider.kind, provider)}>${kept.change}</button>
+        canManage
+          ? html`
+        <button type="button" class="secondary" @click=${() => editor.edit(provider.kind, provider)}>${changeLabel}</button>
         <button type="button" class="secondary" @click=${() => editor.askRemove(view)}>Remove provider</button>`
+          : nothing
       }
     </div>
-    ${dialog === "remove" && !readOnly ? removeDialog(view, editor, id) : nothing}
-    ${dialog === "plan" ? planNotice(view, editor, id) : nothing}
-  </div>`;
+    ${canManage && dialog === "remove" ? removeDialog(view, editor, id) : nothing}`;
 }
 
 const shared =

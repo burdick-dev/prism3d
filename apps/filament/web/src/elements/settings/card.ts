@@ -7,7 +7,7 @@ import {
 } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing, type TemplateResult } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
-import { Refusal } from "../../settings/transport";
+import { admissionLost } from "../../settings/transport";
 
 export type Content = string | TemplateResult | typeof nothing;
 
@@ -43,23 +43,34 @@ export abstract class Card {
     done: (result: T) => void,
     failed: (error: unknown) => void,
   ) {
-    const runtime = this.runtime;
-    if (this.busy || !runtime || !this.context?.visible) return;
-    const generation = this.generation;
-    const current = () => this.host.isConnected && this.generation === generation;
-    this.busy = true;
-    this.update();
+    const start = this.startWrite();
+    if (!start) return;
+    const { runtime, generation } = start;
     try {
       const result = await work(runtime);
-      if (current()) done(result);
+      if (this.current(generation)) done(result);
     } catch (error) {
-      if (current() && !(error instanceof RuntimeError)) failed(error);
+      if (!(error instanceof RuntimeError) && this.current(generation)) failed(error);
     } finally {
-      if (current()) {
-        this.busy = false;
-        this.update();
-      }
+      this.finishWrite(generation);
     }
+  }
+
+  private startWrite() {
+    if (this.busy || !this.runtime || !this.context?.visible) return undefined;
+    this.busy = true;
+    this.update();
+    return { runtime: this.runtime, generation: this.generation };
+  }
+
+  private current(generation: number) {
+    return this.host.isConnected && this.generation === generation;
+  }
+
+  private finishWrite(generation: number) {
+    if (!this.current(generation)) return;
+    this.busy = false;
+    this.update();
   }
 
   protected get loginHref() {
@@ -96,7 +107,7 @@ export function failure(value: ReadValue<unknown> | undefined) {
 export function data<T>(value: ReadValue<T> | undefined): T | undefined {
   if (value?.status === "ready") return value.data;
   if (value?.status !== "failed") return undefined;
-  if (value.error instanceof Refusal && [401, 403, 404].includes(value.error.status)) return undefined;
+  if (admissionLost(value.error)) return undefined;
   return value.data;
 }
 

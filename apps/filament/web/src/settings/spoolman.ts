@@ -1,15 +1,18 @@
 import type { Mutation, Resource } from "@prism3d/shared/runtime";
 import {
   answer,
+  boolean,
   day,
   filament,
   httpRefusal,
   list,
   nullableText,
-  record,
+  optionalText,
   refusal,
   send,
+  shape,
   text,
+  texts,
   unchanged,
 } from "./transport";
 
@@ -86,34 +89,25 @@ export function deviceLine(device: Device): string {
 
 const path = "spoolman/addresses";
 
-function isAddress(value: unknown): value is Address {
-  if (!record(value)) return false;
-  const { id, network, name, created_at, last_request_at, tailnet_device, device_gone_since } = value;
-  return (
-    text(id) &&
-    text(network) &&
-    text(name) &&
-    text(created_at) &&
-    nullableText(last_request_at) &&
-    (tailnet_device === undefined || nullableText(tailnet_device)) &&
-    (device_gone_since === undefined || nullableText(device_gone_since))
-  );
-}
+const isAddress = shape<Address>({
+  id: text,
+  network: text,
+  name: text,
+  created_at: text,
+  last_request_at: nullableText,
+  tailnet_device: optionalText,
+  device_gone_since: optionalText,
+});
 
-function isDevice(value: unknown): value is Device {
-  if (!record(value)) return false;
-  const { id, name, os, addresses, online, last_seen, listed_as } = value;
-  return (
-    text(id) &&
-    text(name) &&
-    text(os) &&
-    Array.isArray(addresses) &&
-    addresses.every(text) &&
-    typeof online === "boolean" &&
-    nullableText(last_seen) &&
-    nullableText(listed_as)
-  );
-}
+const isDevice = shape<Device>({
+  id: text,
+  name: text,
+  os: text,
+  addresses: texts,
+  online: boolean,
+  last_seen: nullableText,
+  listed_as: nullableText,
+});
 
 export const addresses: Resource<Address[]> = {
   owner: filament,

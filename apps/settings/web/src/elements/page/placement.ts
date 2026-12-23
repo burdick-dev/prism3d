@@ -41,12 +41,15 @@ class SettingsPlacement extends LitElement {
       this.generation += 1;
       this.state = "idle";
     }
+    if (this.state instanceof HTMLElement) return this.configure(this.state);
+    if (this.state === "idle") this.loadIfNeeded();
+  }
+
+  private loadIfNeeded() {
     const { settings, owner, tag } = this;
-    if (this.state === "idle" && settings && (settings.visible || this.preload) && owner && tag) {
-      this.state = "loading";
-      void this.place(owner, tag, this.generation);
-    }
-    if (this.state instanceof HTMLElement) this.configure(this.state);
+    if (!settings || !owner || !tag || !(settings.visible || this.preload)) return;
+    this.state = "loading";
+    void this.place(owner, tag, this.generation);
   }
 
   protected override render() {

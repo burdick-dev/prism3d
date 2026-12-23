@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import type { Checks, Connection, Discovery, Enrollment, Job, Passed, Printer } from "../../settings/prusa-api";
+import { draft, outcomes, passedChecks } from "./enrollment-outcomes";
 
 const flowClass = "prusa-flow printers-connected-account-flow";
 const rowClass = "prusa-row printers-connected-account-printer";
@@ -93,34 +94,6 @@ function printerSummary({ model, online, state }: Printer) {
     [model, online === null ? null : online ? "Online" : "Offline", state].filter(Boolean).join(" · ") ||
     "Status unknown"
   );
-}
-
-function passedChecks(checks: Checks) {
-  const passed: Passed[] = [];
-  const links = new Set<string>();
-  let ambiguous = false;
-  for (const [printer, check] of checks) {
-    if (check.status !== "passed") continue;
-    const { id, organization_id, name } = printer;
-    const { proof, local } = check;
-    if (local) {
-      if (links.has(local.id)) ambiguous = true;
-      links.add(local.id);
-    }
-    passed.push({ id, organization_id, name, proof, ...(local && { local }) });
-  }
-  return { passed, ambiguous };
-}
-
-const outcomes = {
-  passed: "Passed",
-  offline: "Failed · Offline",
-  unavailable: "Failed · Unavailable through Prusa Connect",
-  already_added: "Already added",
-};
-
-function draft({ id, organization_id, name, proof, local }: Passed): Enrollment {
-  return { id, organization_id, name, proof, location: null, ...(local && { local_id: local.id }) };
 }
 
 function tested(flow: Flow, checks: Checks, passed: Passed[], ambiguous: boolean) {

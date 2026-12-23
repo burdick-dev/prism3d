@@ -1,3 +1,4 @@
+import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
 import {
   type Change,
@@ -5,6 +6,7 @@ import {
   choices,
   connectionProblem,
   kindLabel,
+  type Model,
   type Provider,
   providers,
   type Role,
@@ -186,22 +188,30 @@ export class InvoiceCard extends Card {
 
   private chosenRow(label: string, role: Role, choice: Choices[Role]) {
     const listing = choice ? this.listings.get(choice.provider) : undefined;
-    const model =
-      choice && listing?.status === "ready" ? (listing.data.find(({ id }) => id === choice.model) ?? null) : undefined;
-    const problem = listing?.status === "failed" && connectionProblem(listing.error).manage;
-    let detail = choice ? (model?.name ?? choice.model) : "None · Optional";
-    if (choice && problem) detail = `${choice.model} · Connection unavailable · Choose another`;
-    else if (choice && model === null)
-      detail = `${choice.model} · ${kindLabel[choice.kind]} no longer lists this model · Choose another`;
+    const { detail, gone } = chosenModel(choice, listing);
     return {
-      gone: model === null || Boolean(problem),
+      gone,
       row: html`<button type="button" class="filament-settings-model" data-chosen=${choice?.model ?? "none"}
         ?disabled=${this.busy} @click=${() => this.choose(role)}>
         <span>${label} ›</span>
-        <span class=${model === null || problem ? "filament-settings-model-error" : "filament-settings-quiet"}>${detail}</span>
+        <span class=${gone ? "filament-settings-model-error" : "filament-settings-quiet"}>${detail}</span>
       </button>`,
     };
   }
+}
+
+function chosenModel(choice: Choices[Role], listing: ReadValue<Model[]> | undefined) {
+  if (!choice) return { detail: "None · Optional", gone: false };
+  if (listing?.status === "failed" && connectionProblem(listing.error).manage) {
+    return { detail: `${choice.model} · Connection unavailable · Choose another`, gone: true };
+  }
+  if (listing?.status !== "ready") return { detail: choice.model, gone: false };
+  const model = listing.data.find(({ id }) => id === choice.model);
+  if (model) return { detail: model.name, gone: false };
+  return {
+    detail: `${choice.model} · ${kindLabel[choice.kind]} no longer lists this model · Choose another`,
+    gone: true,
+  };
 }
 
 const reads =

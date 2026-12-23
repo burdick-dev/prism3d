@@ -1,3 +1,4 @@
+import { spyOn } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, screen } from "@testing-library/dom";
 import type { SectionContext, SettingsSession } from "../../../../../../../shared/web/src/settings";
@@ -71,4 +72,19 @@ export async function submit(label: string) {
   const button = await screen.findByRole("button", { name: label });
   if (!(button instanceof HTMLButtonElement) || !button.form) throw new Error("Expected a submit button");
   fireEvent.submit(button.form);
+}
+
+/** Observe the browser redirect contract without following a real login return. */
+export async function signInReturn(next: string, action: () => Promise<void>) {
+  const previous = window.location.href;
+  window.history.replaceState(null, "", next);
+  const navigation = Promise.withResolvers<string>();
+  const assign = spyOn(window.location, "assign").mockImplementation((url) => navigation.resolve(String(url)));
+  try {
+    await action();
+    return await navigation.promise;
+  } finally {
+    assign.mockRestore();
+    window.history.replaceState(null, "", previous);
+  }
 }

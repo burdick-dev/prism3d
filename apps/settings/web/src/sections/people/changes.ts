@@ -5,10 +5,13 @@ import { type NewInvite, newInvite, type PersonalCode, personalCode, type Roster
 export type GrantRole = "admin" | "member" | "suspended";
 export type Target = "profile" | "invite" | "passkey";
 
-export type Change =
+type IssueChange =
   | { readonly kind: "invite" }
   | { readonly kind: "device" }
-  | { readonly kind: "recovery"; readonly id: string }
+  | { readonly kind: "recovery"; readonly id: string };
+
+export type Change =
+  | IssueChange
   | { readonly kind: "remove"; readonly id: string; readonly target: Target; readonly list: Roster }
   | { readonly kind: "rename"; readonly id: string; readonly label: string }
   | {
@@ -41,6 +44,10 @@ export type Result =
 
 function notice(code: keyof typeof messages, reload = false): Result {
   return { kind: "notice", notice: { code, message: messages[code] }, reload };
+}
+
+export function unknownChange() {
+  return notice("unchanged");
 }
 
 function command(change: Change): [string, Omit<RequestInit, "signal" | "credentials">] {
@@ -86,17 +93,19 @@ async function saveAccess(change: Extract<Change, { kind: "access" }>, response:
   return notice("access_unconfirmed");
 }
 
-async function issueCode(change: Change, response: Response): Promise<Result> {
-  if (response.status === 201) {
-    const data = await json(response);
-    if (change.kind === "invite") {
-      return newInvite(data) ? { kind: "invite", data } : notice("unread_invite", true);
-    }
-    return personalCode(data) ? { kind: "code", data } : notice("unread_code");
-  }
-  if (change.kind !== "invite" && response.status === 403) return notice("fresh_sign_in");
-  if (change.kind !== "invite" && response.status === 404) return { kind: "reload" };
+async function issueCode(change: IssueChange, response: Response): Promise<Result> {
+  if (response.status === 201) return issued(change, await json(response));
+  if (change.kind === "invite") return notice("unchanged");
+  if (response.status === 403) return notice("fresh_sign_in");
+  if (response.status === 404) return { kind: "reload" };
   return notice("unchanged");
+}
+
+function issued(change: IssueChange, data: unknown): Result {
+  if (change.kind === "invite") {
+    return newInvite(data) ? { kind: "invite", data } : notice("unread_invite", true);
+  }
+  return personalCode(data) ? { kind: "code", data } : notice("unread_code");
 }
 
 async function write(change: Change, { request }: RequestContext): Promise<Result> {

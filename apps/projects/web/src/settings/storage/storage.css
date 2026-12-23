@@ -2,8 +2,6 @@ projects-settings .projects-settings-storage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  margin-top: 0.75rem;
-  max-width: 58rem;
   padding: clamp(1rem, 3vw, 1.5rem);
   font: var(--type-body);
   overflow-wrap: anywhere;

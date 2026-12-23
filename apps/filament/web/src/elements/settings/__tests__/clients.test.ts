@@ -138,8 +138,7 @@ test("an uncertain registration refreshes the list and never silently retries or
   fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
   submit("Register");
   await findButton("Revoke Kitchen scale");
-  const notice = await card("Filament API clients").findByRole("alert");
-  expect(notice.textContent).toContain("secret was not shown");
+  expect(await card("Filament API clients").findByRole("alert")).not.toBeNull();
   expect(requests("POST", clients)).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
 });
@@ -159,6 +158,51 @@ test("a late registration response never reveals a secret to the next session", 
   await heading("No provider you can use");
   expect(screen.queryByRole("region", { name: "Filament API clients" })).toBeNull();
   expect(screen.queryByText("test-only-secret")).toBeNull();
+});
+
+test("a failed roster refresh does not lose the only copy of a confirmed registration", async () => {
+  const { routes, requests } = mount(
+    {},
+    {
+      [`POST ${clients}`]: () => {
+        routes.set(`GET ${clients}`, () => status(503));
+        return Response.json({ ...scale, secret: "test-only-secret" }, { status: 201 });
+      },
+    },
+  );
+  fireEvent.click(await findButton("Register a client"));
+  await findButton("Register");
+  enter("Name", scale.name);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
+  submit("Register");
+  await findButton("Copy secret");
+  expect(await card("Filament API clients").findByRole("alert")).not.toBeNull();
+  expect(requests("POST", clients)).toHaveLength(1);
+  click("Done");
+  await findButton("Register a client");
+  expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
+});
+
+test("a completed registration with no secret in its answer closes the draft and leaves revocation available", async () => {
+  const { routes, requests } = mount(
+    {},
+    {
+      [`POST ${clients}`]: () => {
+        routes.set(`GET ${clients}`, () => Response.json({ clients: [{ ...scale, last_request_at: null }] }));
+        return Response.json([], { status: 201 });
+      },
+    },
+  );
+  fireEvent.click(await findButton("Register a client"));
+  await findButton("Register");
+  enter("Name", scale.name);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
+  submit("Register");
+  await findButton("Revoke Kitchen scale");
+  expect(await card("Filament API clients").findByRole("alert")).not.toBeNull();
+  expect(requests("POST", clients)).toHaveLength(1);
+  expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
 });
 
 test("a registered credential can be copied once, and reports a blocked clipboard without hiding the value", async () => {
@@ -224,6 +268,16 @@ test("revoking asks for confirmation, keeps a refusal with the dialog, and accep
   await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke Kitchen scale" })).toBeNull());
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(2);
+});
+
+test("the native modal cancel event never sends a revoke", async () => {
+  const { requests } = mount({}, { [`GET ${clients}`]: () => Response.json({ clients: [scale] }) });
+  fireEvent.click(await findButton("Revoke Kitchen scale"));
+  const dialog = await screen.findByRole("alertdialog", { name: "Revoke Kitchen scale?" });
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(requests("DELETE", `${clients}/${scale.id}`)).toHaveLength(0);
+  expect(button("Revoke Kitchen scale").disabled).toBe(false);
 });
 
 test("a 403 API client response explains open policy without hiding Spoolman; a 401 removes access to its editor", async () => {

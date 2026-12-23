@@ -87,7 +87,14 @@ async function changeToken(change: TokenChange, { request }: RequestContext): Pr
   ).catch(() => null);
   if (!response) return { kind: "unconfirmed" };
   if (response.status === 401) return { kind: "sign-in" };
-  if (change.kind === "forget") return response.status === 204 ? { kind: "saved", data: null } : refused();
+  return change.kind === "forget" ? tokenRemoved(response.status) : tokenSaved(response);
+}
+
+function tokenRemoved(status: number): TokenOutcome {
+  return status === 204 ? { kind: "saved", data: null } : refused();
+}
+
+async function tokenSaved(response: Response): Promise<TokenOutcome> {
   if (response.status === 422) return refused(await refusal(response, unchanged));
   const body = response.ok ? await json(response) : null;
   return record(body) && connection(body["connection"]) ? { kind: "saved", data: body["connection"] } : refused();

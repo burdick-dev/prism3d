@@ -1,6 +1,12 @@
 import { html, nothing } from "lit";
 import { type Category, categories, categoryHref } from "./address";
 
+export function categoryUnavailable(label: string | undefined) {
+  return label
+    ? html`<p class="settings-page-unavailable" role="status">${label} settings are not available here.</p>`
+    : nothing;
+}
+
 export function settingsHeader(ingressPath: string, active: Category, visible: ReadonlySet<Category>) {
   return html`
     <header class="heading settings-page-header">

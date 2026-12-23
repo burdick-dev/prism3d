@@ -71,7 +71,7 @@ function paste(flow: ChatgptFlow, address: string, failure?: Problem, unread?: P
       ${
         failure?.code === "usage_limit"
           ? usageLink(false)
-          : html`<button type="submit" ?disabled=${!address.trim() || flow.link.status !== "ready"}>Finish sign-in</button>`
+          : html`<button type="submit" ?disabled=${!flow.finishableAddress}>Finish sign-in</button>`
       }
       ${openAction(flow, true)}
       <button type="button" class="secondary" @click=${() => flow.open()}>Cancel</button>

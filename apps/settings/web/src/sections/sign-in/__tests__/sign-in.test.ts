@@ -3,7 +3,7 @@ import type { FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
 import { SettingsSignIn } from "../sign-in";
-import { cleanup, place, screen, settings, status } from "./fixture";
+import { cleanup, place, screen, settings, signInReturn, status } from "./fixture";
 
 afterEach(cleanup);
 
@@ -76,4 +76,30 @@ test("a failed standalone policy read reports unavailable rather than open", asy
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("unread");
   expect(values).toEqual(["loading", "unavailable"]);
   expect(screen.queryByRole("switch", requireSignIn)).toBeNull();
+});
+
+test("a malformed policy answer never enables the switch", async () => {
+  mount(
+    settings(async (url, init) =>
+      url === "/api/sign-in-policy" ? Response.json({ required: "false" }) : workshop(true)(url, init),
+    ),
+  );
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unread");
+  expect(screen.queryByRole("switch", requireSignIn)).toBeNull();
+});
+
+test("a refused policy change leaves the confirmed value in place", async () => {
+  mount(settings(workshop(true)));
+  fireEvent.click(await screen.findByRole("switch", requireSignIn));
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("failed");
+  expect(screen.getByRole("switch", { ...requireSignIn, checked: false }).hasAttribute("disabled")).toBe(false);
+});
+
+test("a caller who loses permission to change sign-in returns to the current Settings URL", async () => {
+  const next = "/settings?category=filament#clients";
+  const destination = await signInReturn(next, async () => {
+    mount(settings(workshop(true, async () => status(403))));
+    fireEvent.click(await screen.findByRole("switch", requireSignIn));
+  });
+  expect(destination).toBe(`/login?next=${encodeURIComponent(next)}`);
 });

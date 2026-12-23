@@ -1,13 +1,13 @@
 import { settingsHref } from "../../../../../../shared/web/src/settings";
 
-export const categories = [
-  { id: "general", label: "General" },
+export const ownerCategories = [
   { id: "printers", label: "Printers", section: "printers-settings" },
   { id: "filament", label: "Filament", section: "filament-settings" },
   { id: "projects", label: "Library", section: "projects-settings" },
 ] as const;
+export const categories = [{ id: "general", label: "General" }, ...ownerCategories] as const;
 export type Category = (typeof categories)[number]["id"];
-export type OwnerCategory = Exclude<(typeof categories)[number], { readonly id: "general" }>;
+export type OwnerCategory = (typeof ownerCategories)[number];
 export type Target = "connected-accounts" | "ai-providers";
 
 export function categoryHref(ingressPath: string, category: Category) {
@@ -57,10 +57,19 @@ export function localSettingsAddress(view: Window, ingressPath: string, href: st
 }
 
 export function followSettingsLink(event: MouseEvent, navigate: (href: string) => boolean) {
-  const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
-  if (event.defaultPrevented || event.button !== 0 || modified) return;
-  const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute("download")) return;
+  if (!plainActivation(event)) return;
+  const anchor = ownWindowAnchor(event.target);
+  if (anchor && navigate(anchor.href)) event.preventDefault();
+}
+
+function plainActivation(event: MouseEvent) {
+  const modified = [event.metaKey, event.ctrlKey, event.shiftKey, event.altKey].some(Boolean);
+  return !event.defaultPrevented && event.button === 0 && !modified;
+}
+
+function ownWindowAnchor(target: EventTarget | null) {
+  const anchor = target instanceof Element ? target.closest("a[href]") : null;
+  if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute("download")) return undefined;
   if (anchor.target && anchor.target !== "_self") return;
-  if (navigate(anchor.href)) event.preventDefault();
+  return anchor;
 }

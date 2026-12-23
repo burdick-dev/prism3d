@@ -132,6 +132,18 @@ test("an unavailable ChatGPT start can be retried without leaving the Settings c
   expect(f.sent("POST", finish)).toEqual([]);
 });
 
+test("a ChatGPT start with a non-HTTPS link is refused without exposing a navigation target", async () => {
+  const f = signInFixture();
+  f.route("POST", start, () => Response.json({ address: "http://chatgpt.invalid/authorize" }));
+  await choose(f, /^ChatGPT/);
+  expect((await f.ui.findByRole("alert")).dataset["error"]).toBe("unreachable");
+  expect(f.ui.queryByRole("link", { name: "Continue with ChatGPT" })).toBeNull();
+  expect(f.sent("POST", finish)).toEqual([]);
+  f.route("POST", start, () => Response.json({ address: "https://chatgpt.invalid/redirect" }));
+  click(f.ui.getByRole("button", { name: "Try again" }));
+  expect((await continueLink(f)).getAttribute("href")).toBe("https://chatgpt.invalid/redirect");
+});
+
 test("a failed finish and failed restart preserve recovery in the paste step", async () => {
   const f = signInFixture();
   f.route("POST", finish, () => refusal(502, "sign_in_expired"));
@@ -216,6 +228,21 @@ test("a ChatGPT replacement overtaken by another revision shows the re-read prov
   await submit(f);
   expect((await f.ui.findByRole("alert")).dataset["error"]).toBe("provider_changed");
   expect(f.ui.getByRole("button", { name: "Sign in again" }).isConnected).toBe(true);
+});
+
+test("a ChatGPT replacement overtaken by a removal returns to the provider list", async () => {
+  const f = signInFixture(true);
+  f.route("POST", finish, () => {
+    f.listed([anthropic]);
+    return refusal(409, "provider_changed");
+  });
+  await open(f, /^ChatGPT/);
+  click(f.ui.getByRole("button", { name: "Sign in again" }));
+  await toPaste(f);
+  await submit(f);
+  expect((await f.ui.findByRole("button", { name: /^Anthropic/ })).dataset["saved"]).toBe("key");
+  expect(f.ui.queryByRole("button", { name: "Sign in again" })).toBeNull();
+  expect(f.ui.queryByRole("button", { name: /^ChatGPT/ })).toBeNull();
 });
 
 test("a refused first ChatGPT sign-in with no saved provider stays in the paste step", async () => {

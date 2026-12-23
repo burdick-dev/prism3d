@@ -124,42 +124,50 @@ function noneRow({ role, choices, listings, busy, onPick }: Chooser) {
 }
 
 function group(provider: Provider, args: Chooser) {
-  const { listings, general } = args;
+  const { listings } = args;
   const listing = listings.get(provider.id);
   const problem = listing?.status === "failed" ? connectionProblem(listing.error) : undefined;
   const name = kindLabel[provider.kind];
-  const last = data(listing);
   return html`<section class="filament-settings-model-group" aria-label=${provider.address ? `${name} · ${provider.address}` : name}
     data-unlisted=${problem?.reason ?? nothing}>
     <p class="filament-settings-eyebrow">${name} · ${provider.shared ? "Shared local service" : "Your provider"}</p>
     ${provider.address ? html`<p class="filament-settings-quiet">${provider.address}</p>` : nothing}
+    ${groupContents(provider, args, data(listing), problem)}
+  </section>`;
+}
+
+function groupContents(
+  provider: Provider,
+  args: Chooser,
+  last: Model[] | undefined,
+  problem: ReturnType<typeof connectionProblem> | undefined,
+) {
+  if (problem?.manage)
+    return args.general(
+      "filament-settings-model",
+      html`<span>Manage provider ›</span><span class="filament-settings-model-error">${problem.manage}</span>`,
+    );
+  return html`
+    ${problem ? modelRetry(provider, args, Boolean(last)) : nothing}
     ${
-      problem?.manage
-        ? general(
-            "filament-settings-model",
-            html`<span>Manage provider ›</span>
-      <span class="filament-settings-model-error">${problem.manage}</span>`,
-          )
-        : problem
-          ? html`
-      <button type="button" class="filament-settings-model" ?disabled=${args.busy} @click=${() => listings.retry(provider.id)}>
-        <span>Try again ›</span>
-        <span class="filament-settings-model-error">${
-          last
-            ? `Could not refresh the models listed by ${name}.`
-            : `Could not reach ${name}, so its models are not listed.`
-        }</span>
-      </button>`
-          : nothing
-    }
-    ${
-      last && !problem?.manage
+      last
         ? html`<ul class="filament-settings-list">
       ${last.map((model) => html`<li>${modelRow(provider.id, model, args)}</li>`)}
     </ul>`
         : nothing
     }
-  </section>`;
+  `;
+}
+
+function modelRetry(provider: Provider, { busy, listings }: Chooser, stale: boolean) {
+  const name = kindLabel[provider.kind];
+  const detail = stale
+    ? `Could not refresh the models listed by ${name}.`
+    : `Could not reach ${name}, so its models are not listed.`;
+  return html`<button type="button" class="filament-settings-model" ?disabled=${busy} @click=${() => listings.retry(provider.id)}>
+    <span>Try again ›</span>
+    <span class="filament-settings-model-error">${detail}</span>
+  </button>`;
 }
 
 function modelRow(provider: string, model: Model, { role, choices, busy, onPick }: Chooser) {

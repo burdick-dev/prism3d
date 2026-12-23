@@ -27,6 +27,18 @@ test("the profile-less API state offers sign-in without propagating the parent's
   expect(f.navigations).toEqual(["/login?next=%2Fsettings%23ai-providers"]);
 });
 
+test("a Supervisor ingress refusal does not offer the standalone workshop sign-in", async () => {
+  const f = fixture({ ingressPath: "/api/hassio_ingress/fixture" });
+  f.listed();
+  f.route("POST", list, () => refusal(401, "signed_out"));
+  f.mount();
+  await choose(f, /^Anthropic/);
+  click(f.ui.getByRole("button", { name: "Connect" }));
+  expect((await f.ui.findByRole("alert")).dataset["error"]).toBe("signed_out");
+  expect(f.ui.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(f.navigations).toEqual([]);
+});
+
 test("a write refused because the session ended drops the draft and opens local sign-in", async () => {
   const f = fixture();
   f.listed();

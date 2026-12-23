@@ -188,3 +188,43 @@ test("removing an unavailable backup changes only the backup and leaves the pref
   expect(requests("PUT", choices).map(({ body }) => body)).toEqual([{ backup: null }]);
   expect((await findButton(/^Preferred model/)).getAttribute("data-chosen")).toBe(cloudModel.id);
 });
+
+test.each([
+  [404, "", "gone"],
+  [409, "", "settings_key"],
+  [502, "sign_in_again", "sign_in_again"],
+] as const)(
+  "provider refusal %i %s points to General instead of retrying the same read",
+  async (http, code, reason) => {
+    mount(
+      { session: member, invoiceAi: true },
+      {
+        [`GET ${providers}`]: providerRoster,
+        [`GET ${modelPath(cloud.id)}`]: () => Response.json({ code }, { status: http }),
+        [`GET ${modelPath(local.id)}`]: () => Response.json({ models: [localModel] }),
+      },
+    );
+    fireEvent.click(await findButton("Choose a model"));
+    await heading("Models from your providers");
+    const refused = within(screen.getByRole("region", { name: "Anthropic" }));
+    expect(screen.getByRole("region", { name: "Anthropic" }).getAttribute("data-unlisted")).toBe(reason);
+    expect(refused.getByRole("link", { name: /^Manage provider/ }).getAttribute("href")).toBe("/settings#ai-providers");
+    expect(refused.queryByRole("button", { name: /^Try again/ })).toBeNull();
+    expect((await findButton(/^Local vision/)).disabled).toBe(false);
+  },
+);
+
+test("a malformed provider roster is not an empty roster and can be reread", async () => {
+  const { routes } = mount(
+    { session: member, invoiceAi: true },
+    {
+      [`GET ${providers}`]: () => Response.json({ providers: {}, keeps_keys: true }),
+    },
+  );
+  await heading("Model for reading invoices");
+  await card("Invoice reading").findByRole("alert");
+  expect(screen.queryByRole("heading", { name: "No provider you can use" })).toBeNull();
+  routes.set(`GET ${providers}`, providerRoster);
+  click("Retry");
+  await heading("No model chosen");
+});

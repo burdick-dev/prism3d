@@ -138,3 +138,19 @@ test("a native kind cannot be chosen twice, and compatible connections can", asy
   expect(kinds.getByRole("button", { name: /^Anthropic/ }).dataset["taken"]).toBe("connected");
   expect(kinds.getByRole("button", { name: /^OpenAI-compatible/ }).hasAttribute("disabled")).toBe(false);
 });
+
+test("changing provider and then cancelling the chooser discards the draft without checking it", async () => {
+  const f = fixture();
+  f.listed([ollama]);
+  f.mount();
+  await choose(f, /^Anthropic/);
+  edit(f.ui.getByLabelText("API key"), key);
+  click(f.ui.getByRole("button", { name: "Change provider" }));
+  await f.ui.findByRole("list", { name: "Provider kinds" });
+  click(f.ui.getByRole("button", { name: "Cancel" }));
+  const connected = within(await f.ui.findByRole("list", { name: "Connected providers" }));
+  expect(connected.getByRole("button", { name: /^OpenAI-compatible/ }).dataset["saved"]).toBe("shared");
+  await choose(f, /^Anthropic/);
+  expect(input(f.ui.getByLabelText("API key")).value).toBe("");
+  expect(f.sent("POST", list)).toEqual([]);
+});

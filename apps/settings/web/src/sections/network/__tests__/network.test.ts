@@ -1,8 +1,18 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
-import { cleanup, click, enter, place, screen, settings, status, submit } from "../../sign-in/__tests__/fixture";
+import {
+  cleanup,
+  click,
+  enter,
+  place,
+  screen,
+  settings,
+  signInReturn,
+  status,
+  submit,
+} from "../../sign-in/__tests__/fixture";
 import { SettingsNetwork } from "../network";
 
 afterEach(cleanup);
@@ -59,6 +69,14 @@ test("standalone Filament reports a missing endpoint as an outage, not an unsupp
   mount(settings(async () => status(404), { standaloneFilament: true }));
   const trusted = await screen.findByRole("region", { name: "Trusted proxies" });
   expect((await within(trusted).findByRole("alert")).dataset["code"]).toBe("unread");
+});
+
+test("a malformed Tailscale response does not offer to replace or remove a token", async () => {
+  mount(settings(async (url) => (url === proxyPath ? body() : Response.json({ connection: true }))));
+  const panel = await screen.findByRole("region", { name: "Tailscale" });
+  expect((await within(panel).findByRole("alert")).dataset["code"]).toBe("unread");
+  expect(within(panel).queryByRole("button", { name: "Remove token" })).toBeNull();
+  expect(within(panel).queryByRole("button", { name: "Replace token" })).toBeNull();
 });
 
 test("an address refused by the server keeps the proxy draft open", async () => {
@@ -173,4 +191,72 @@ test("a lost token removal answer refreshes the connection and is not treated as
   await screen.findByRole("button", { name: "Add a token" });
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("unconfirmed");
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove token" })).toBeNull());
+});
+
+test("an empty proxy form can be corrected and saves the named address", async () => {
+  let rows: ReturnType<typeof proxy>[] = [];
+  mount(
+    settings(async (url, init) => {
+      if (url === tailPath) return noToken();
+      if (url !== proxyPath) return status(404);
+      if (init.method === "POST") {
+        rows = [proxy("proxy-a", "192.0.2.15", "Workshop gateway")];
+        return status(201);
+      }
+      return body(rows);
+    }),
+  );
+  await click("Add a proxy");
+  await submit("Add");
+  await waitFor(() => expect(screen.getByRole("alert").dataset["code"]).toBe("no_address"));
+  enter("Address", "192.0.2.15");
+  await submit("Add");
+  await waitFor(() => expect(screen.getByRole("alert").dataset["code"]).toBe("no_name"));
+  enter("What it is", "Workshop gateway");
+  await submit("Add");
+  await screen.findByRole("article", { name: "Workshop gateway" });
+  expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
+});
+
+test("a token draft requires a credential before contacting the service", async () => {
+  let attempted = false;
+  mount(
+    settings(async (url, init) => {
+      if (url === proxyPath) return body();
+      if (init.method === "PUT") attempted = true;
+      return noToken();
+    }),
+  );
+  await click("Add a token");
+  await submit("Save");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("no_credential");
+  expect(attempted).toBe(false);
+});
+
+test("Network hides before returning a signed-out Admin to Settings sign-in", async () => {
+  const next = "/settings?category=filament";
+  const destination = await signInReturn(next, async () => {
+    mount(settings(async (url) => (url === proxyPath ? status(401) : noToken())));
+  });
+  expect(destination).toBe(`/login?next=${encodeURIComponent(next)}`);
+  expect(screen.queryByRole("region", { name: "Network" })).toBeNull();
+});
+
+test("copying the observed address passes the exact value, and a blocked clipboard leaves it selectable", async () => {
+  let address = "";
+  const copy = spyOn(navigator.clipboard, "writeText").mockImplementation(async (value) => {
+    address = value;
+  });
+  try {
+    mount(settings(async (url) => (url === proxyPath ? body() : noToken())));
+    const button = await screen.findByRole("button", { name: "Copy address seen" });
+    fireEvent.click(button);
+    await waitFor(() => expect(address).toBe("192.0.2.4"));
+    copy.mockRejectedValue(new Error("Clipboard permission denied"));
+    fireEvent.click(button);
+    // A clipboard error must leave the exact address present for manual copy.
+    await waitFor(() => expect(screen.getByRole("code").textContent).toBe("192.0.2.4"));
+  } finally {
+    copy.mockRestore();
+  }
 });

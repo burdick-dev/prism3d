@@ -10,6 +10,9 @@ type Step =
   | { readonly at: "finishing" }
   | { readonly at: "paste"; readonly address: string; readonly failure?: Problem | undefined };
 
+type FinishOutcome = Awaited<ReturnType<ReturnType<typeof providerApi>["finish"]>>;
+type Unfinished = Exclude<FinishOutcome, { status: "ok" }>;
+
 type Actions = {
   readonly update: () => void;
   readonly current: () => boolean;
@@ -73,39 +76,44 @@ export class ChatgptFlow {
     this.finish?.abort();
   }
 
+  get finishableAddress() {
+    if (this.step.at !== "paste" || this.link.status !== "ready" || this.step.failure?.code === "usage_limit")
+      return "";
+    return this.step.address.trim();
+  }
+
   async submit() {
-    if (
-      this.step.at !== "paste" ||
-      !this.step.address.trim() ||
-      !this.current() ||
-      this.link.status !== "ready" ||
-      this.step.failure?.code === "usage_limit"
-    )
-      return;
+    const address = this.finishableAddress;
+    if (!address || !this.current()) return;
     const controller = new AbortController();
     this.finish = controller;
-    const address = this.step.address.trim();
     this.step = { at: "finishing" };
     this.actions.update();
     const outcome = await this.api.finish(address, controller.signal);
     this.finish = undefined;
+    await this.handleFinish(outcome);
+  }
+
+  private async handleFinish(outcome: FinishOutcome) {
     if (!this.current()) return;
     if (outcome.status === "ok") return this.actions.saved(outcome.data);
-    const why =
-      outcome.status === "failed" && outcome.problem.code === "provider_changed" ? outcome.problem : undefined;
-    if ((outcome.status === "stopped" || why) && (await this.actions.settled(why))) return;
+    if (await this.reconcile(outcome)) return;
     if (!this.current()) return;
-    const failure = outcome.status === "failed" ? outcome.problem : undefined;
     if (outcome.status === "failed" && outcome.http === 401) return this.actions.signIn();
-    this.step = {
-      at: "paste",
-      address: "",
-      failure:
-        outcome.status === "failed" && outcome.http && failure
-          ? { ...failure, message: `${failure.message} Nothing was saved.` }
-          : failure,
-    };
+    this.step = { at: "paste", address: "", failure: finishFailure(outcome) };
     // The previous attempt is single-use, even if the finish was refused or stopped.
     await this.renew();
   }
+
+  private reconcile(outcome: Unfinished) {
+    if (outcome.status === "stopped") return this.actions.settled();
+    if (outcome.problem.code === "provider_changed") return this.actions.settled(outcome.problem);
+    return false;
+  }
+}
+
+function finishFailure(outcome: Unfinished) {
+  if (outcome.status === "stopped") return undefined;
+  const { problem, http } = outcome;
+  return http ? { ...problem, message: `${problem.message} Nothing was saved.` } : problem;
 }

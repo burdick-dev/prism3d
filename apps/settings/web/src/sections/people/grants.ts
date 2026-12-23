@@ -129,26 +129,37 @@ function chooseRole(event: Event, draft: Draft, changed: () => void) {
   changed();
 }
 
-function scope({ draft, hasPrinters, printers, changed }: Editor) {
-  if (draft.role === "suspended") return html`<p>Cannot sign in until access is restored.</p>`;
-  if (draft.role === "admin")
-    return html`<p>${
-      hasPrinters ? "Can manage people, equipment and all local printers." : "Can manage people and settings."
-    }</p>`;
-  if (!hasPrinters) return nothing;
+function scope(form: Editor) {
+  switch (form.draft.role) {
+    case "suspended":
+      return html`<p>Cannot sign in until access is restored.</p>`;
+    case "admin":
+      return html`<p>${
+        form.hasPrinters ? "Can manage people, equipment and all local printers." : "Can manage people and settings."
+      }</p>`;
+    case "member":
+      return form.hasPrinters ? printerScope(form) : nothing;
+    default:
+      return form.draft.role satisfies never;
+  }
+}
+
+function printerScope(form: Editor) {
+  const { draft, changed } = form;
   const ids = draft.printerIds;
   const chooseAll = () => {
     draft.printerIds = ids === null ? [] : null;
     changed();
   };
-  const data = printers?.status === "ready" || printers?.status === "failed" ? printers.data : undefined;
   return html`
     <label><input type="checkbox" .checked=${ids === null} @change=${chooseAll}>
       All local printers, including future printers</label>
-    ${
-      ids === null
-        ? nothing
-        : html`
+    ${ids === null ? nothing : printerChoices(ids, form)}`;
+}
+
+function printerChoices(ids: readonly string[], { draft, printers, changed }: Editor) {
+  const data = printers?.status === "ready" || printers?.status === "failed" ? printers.data : undefined;
+  return html`
       ${ids.length ? nothing : html`<p>No printers selected. This Member can monitor printers but cannot operate them.</p>`}
       ${
         printers?.status === "failed"
@@ -168,6 +179,5 @@ function scope({ draft, hasPrinters, printers, changed }: Editor) {
             )
           : nothing
       }
-    `
-    }`;
+      `;
 }

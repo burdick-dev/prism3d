@@ -13,18 +13,27 @@ function arrange(grid: HTMLElement) {
   const style = getComputedStyle(grid);
   const columns = Number.parseInt(style.getPropertyValue("--columns"), 10) || 1;
   const children = [...grid.children].filter((node): node is HTMLElement => node instanceof HTMLElement);
-  const visible = children.filter((card) => !card.hidden && card.offsetHeight !== 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
+  const wide = columns > 1;
+  const slots = wide ? packCards(children, columns, gap) : undefined;
+  grid.toggleAttribute("data-packed", wide);
+  for (const card of children) writePosition(card, slots?.get(card));
+}
+
+function packCards(children: readonly HTMLElement[], columns: number, gap: number) {
+  const visible = children.filter((card) => !card.hidden && card.offsetHeight !== 0);
   const height = visible.map((card) => Math.ceil(card.getBoundingClientRect().height));
   const packed = pack(height, columns, gap);
-  const slots = new Map(visible.map((card, i) => [card, { slot: packed[i], height: height[i] ?? 0 }]));
-  grid.toggleAttribute("data-packed", columns > 1);
-  for (const card of children) {
-    const entry = columns > 1 ? slots.get(card) : undefined;
-    const slot = entry?.slot;
-    card.style.gridColumn = slot ? String(slot.column + 1) : "";
-    card.style.gridRow = slot && entry ? `${Math.round(slot.top) + 1} / span ${Math.max(1, entry.height)}` : "";
-  }
+  return new Map(visible.map((card, i) => [card, { slot: packed[i], height: height[i] ?? 0 }]));
+}
+
+function writePosition(
+  card: HTMLElement,
+  entry: { slot: { column: number; top: number } | undefined; height: number } | undefined,
+) {
+  const slot = entry?.slot;
+  card.style.gridColumn = slot ? String(slot.column + 1) : "";
+  card.style.gridRow = slot && entry ? `${Math.round(slot.top) + 1} / span ${Math.max(1, entry.height)}` : "";
 }
 
 function measurementTargets(root: HTMLElement) {

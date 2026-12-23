@@ -6,13 +6,15 @@ import { LocalSettingsSection, type SectionSession, SettingsReadError, signIn } 
 
 const unread = "The sign-in settings could not be read.";
 const unchanged = "Sign-in could not be changed.";
+type Notice = "conflict" | "failed";
+type PolicyRead = ResourceController<Read>["value"];
 
 export class SettingsSignIn extends LocalSettingsSection {
   private readonly policy = new ResourceController<Read>(this);
   private lease: SectionSession | undefined;
   private lastPolicy: SectionContext["policy"] | undefined;
   private busy = false;
-  private notice: "conflict" | "failed" | undefined;
+  private notice: Notice | undefined;
 
   protected override willUpdate() {
     const lease = this.sectionSession(true);
@@ -39,8 +41,6 @@ export class SettingsSignIn extends LocalSettingsSection {
     const { settings, lease } = this;
     if (!settings || !lease) return;
     const value = this.policy.value;
-    const expired =
-      value?.status === "failed" && value.error instanceof SettingsReadError && value.error.status === 401;
     if (settings.standaloneFilament) {
       const next = publishedPolicy(value);
       if (next !== this.lastPolicy) {
@@ -48,17 +48,26 @@ export class SettingsSignIn extends LocalSettingsSection {
         settings.reportPolicy(next);
       }
     }
-    if (expired) signIn(this.ownerDocument, settings);
+    if (expired(value)) signIn(this.ownerDocument, settings);
   }
 
   private async toggle(read: Read) {
-    const lease = this.lease;
-    if (!lease || this.busy || (!read.required && !read.passkeys) || !this.isCurrent(lease)) return;
+    const lease = this.toggleLease(read);
+    if (!lease) return;
     this.busy = true;
     this.notice = undefined;
     this.requestUpdate();
     const result = await lease.runtime.mutate(savePolicy, read).catch(() => "failed" as const);
     if (lease !== this.lease || !this.isCurrent(lease)) return;
+    this.finishToggle(result);
+  }
+
+  private toggleLease(read: Read) {
+    if (this.busy || !canToggle(read) || !this.isCurrent(this.lease)) return undefined;
+    return this.lease;
+  }
+
+  private finishToggle(result: Awaited<ReturnType<typeof savePolicy.write>>) {
     this.busy = false;
     if (result === "unauthorized" && this.settings) signIn(this.ownerDocument, this.settings);
     if (result === "failed" || result === "conflict") this.notice = result;
@@ -69,9 +78,7 @@ export class SettingsSignIn extends LocalSettingsSection {
     if (!this.settings || !this.lease) return nothing;
     const standalone = this.settings.standaloneFilament;
     const value = this.policy.value;
-    const expired =
-      value?.status === "failed" && value.error instanceof SettingsReadError && value.error.status === 401;
-    const read = !expired && (value?.status === "ready" || value?.status === "failed") ? value.data : undefined;
+    const read = visiblePolicy(value);
     return html`
       <section class="settings-page-card">
         <header class="section-head settings-page-card-head">
@@ -82,18 +89,8 @@ export class SettingsSignIn extends LocalSettingsSection {
               : "With sign-in off, anyone who can reach this workshop can view printers, cameras, history and filament inventory. Guests cannot operate equipment or change stock."
           }</p>
         </header>
-        ${
-          !expired && value?.status === "failed"
-            ? html`<p role="alert" class="banner" data-code="unread">${unread}
-              ${read ? "The settings below may be out of date." : ""}</p>`
-            : nothing
-        }
-        ${
-          this.notice
-            ? html`<p role="alert" class="banner" data-code=${this.notice}>
-              ${this.notice === "conflict" ? needPasskeys : unchanged}</p>`
-            : nothing
-        }
+        ${readWarning(value)}
+        ${toggleNotice(this.notice)}
         ${read ? this.rows(read, standalone) : nothing}
       </section>`;
   }
@@ -104,7 +101,7 @@ export class SettingsSignIn extends LocalSettingsSection {
       <article class="provider settings-page-sign-in-row">
         <div><p class="provider-name">Require sign-in</p><p>${requireText(read, standalone)}</p></div>
         <button type="button" class="switch" role="switch" aria-label="Require sign-in"
-          aria-checked=${read.required ? "true" : "false"} ?disabled=${this.busy || (!read.required && !read.passkeys)}
+          aria-checked=${read.required ? "true" : "false"} ?disabled=${this.busy || !canToggle(read)}
           @click=${() => void this.toggle(read)}></button>
       </article>
       ${read.providers.map(
@@ -119,7 +116,34 @@ export class SettingsSignIn extends LocalSettingsSection {
   }
 }
 
-function publishedPolicy(value: ResourceController<Read>["value"]): SectionContext["policy"] {
+function canToggle({ required, passkeys }: Read) {
+  return required || passkeys;
+}
+
+function expired(value: PolicyRead) {
+  return value?.status === "failed" && value.error instanceof SettingsReadError && value.error.status === 401;
+}
+
+function visiblePolicy(value: PolicyRead) {
+  if (value?.status === "ready") return value.data;
+  if (value?.status === "failed" && !expired(value)) return value.data;
+  return undefined;
+}
+
+function readWarning(value: PolicyRead) {
+  if (value?.status !== "failed" || expired(value)) return nothing;
+  return html`<p role="alert" class="banner" data-code="unread">${unread}
+    ${value.data ? "The settings below may be out of date." : ""}</p>`;
+}
+
+function toggleNotice(notice: Notice | undefined) {
+  return notice
+    ? html`<p role="alert" class="banner" data-code=${notice}>
+    ${notice === "conflict" ? needPasskeys : unchanged}</p>`
+    : nothing;
+}
+
+function publishedPolicy(value: PolicyRead): SectionContext["policy"] {
   if (value?.status === "ready") return value.data.required ? "required" : "open";
   return value === undefined || value.status === "loading" ? "loading" : "unavailable";
 }

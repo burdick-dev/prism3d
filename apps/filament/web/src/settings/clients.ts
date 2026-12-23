@@ -1,16 +1,17 @@
-import type { Mutation, Resource } from "@prism3d/shared/runtime";
+import type { Mutation, RequestContext, Resource } from "@prism3d/shared/runtime";
 import {
+  admissionLost,
   answer,
   day,
   filament,
   httpRefusal,
   list,
   nullableText,
-  Refusal,
-  record,
   refusal,
   send,
+  shape,
   text,
+  texts,
   unchanged,
 } from "./transport";
 
@@ -68,20 +69,15 @@ export function clientLine(client: Client) {
 
 const path = "clients";
 
-function isClient(value: unknown): value is Client {
-  if (!record(value)) return false;
-  const { id, name, scopes, created_at, last_token_at, last_request_at, last_address } = value;
-  return (
-    text(id) &&
-    text(name) &&
-    Array.isArray(scopes) &&
-    scopes.every(text) &&
-    text(created_at) &&
-    nullableText(last_token_at) &&
-    nullableText(last_request_at) &&
-    nullableText(last_address)
-  );
-}
+const isClient = shape<Client>({
+  id: text,
+  name: text,
+  scopes: texts,
+  created_at: text,
+  last_token_at: nullableText,
+  last_request_at: nullableText,
+  last_address: nullableText,
+});
 
 export const clients: Resource<Client[]> = {
   owner: filament,
@@ -94,31 +90,36 @@ export const clients: Resource<Client[]> = {
 type Draft = { name: string; scopes: string[] };
 type Registered = { at: "saved"; list: Client[] | undefined; notice?: string } | { at: "lost" };
 
+async function postRegistration(draft: Draft, context: RequestContext) {
+  const response = await send(context, path, "POST", draft).catch(() => null);
+  if (!response || response.status === 201) return response;
+  if ([409, 422].includes(response.status)) throw await refusal(response, unchanged);
+  throw httpRefusal(response, unchanged);
+}
+
+const isRegistration = shape<Registration>({ id: text, name: text, secret: text });
+
+async function readRegistration(response: Response) {
+  const body = await answer(response, unshown).catch(() => null);
+  if (!isRegistration(body)) return null;
+  const { id, name, secret } = body;
+  return { id, name, secret };
+}
+
 /** Refresh the whole roster after registration, but deliver the one-time secret only to its editor. */
 export function registration(show: (secret: Registration) => void): Mutation<Draft, Registered> {
   return {
     owner: filament,
     record: () => clients.key,
     async write(draft, context) {
-      const response = await send(context, path, "POST", draft).catch(() => null);
+      const response = await postRegistration(draft, context);
       if (!response) return { at: "lost" };
-      if (response.status !== 201) {
-        if ([409, 422].includes(response.status)) throw await refusal(response, unchanged);
-        throw httpRefusal(response, unchanged);
-      }
-      const body = await answer(response, unshown).catch(() => null);
-      const current = await clients.read(context).catch((error: unknown) => {
-        if (error instanceof Refusal && [401, 403, 404].includes(error.status)) return null;
-        return undefined;
-      });
+      const secret = await readRegistration(response);
+      const current = await clients.read(context).catch((error: unknown) => (admissionLost(error) ? null : undefined));
       context.signal.throwIfAborted();
       if (current === null) return { at: "saved", list: undefined, notice: unshown };
-      if (!body || !text(body["id"]) || !text(body["name"]) || !text(body["secret"])) {
-        return { at: "saved", list: current, notice: unshown };
-      }
-      const id = body["id"];
-      if (!current || current.some((client) => client.id === id))
-        show({ id, name: body["name"], secret: body["secret"] });
+      if (!secret) return { at: "saved", list: current, notice: unshown };
+      if (!current || current.some(({ id }) => id === secret.id)) show(secret);
       return { at: "saved", list: current };
     },
     effects(outcome, _, cache) {

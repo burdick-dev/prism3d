@@ -7,12 +7,9 @@ import {
   addressLine,
   addressRows,
   type Device,
-  deviceLine,
   devices,
   empty,
   hint,
-  noDevices,
-  pickIntro,
   removeEntry,
   unread,
 } from "../../settings/spoolman";
@@ -34,6 +31,7 @@ import {
   value,
 } from "./card";
 import { confirm, syncDialogs } from "./confirm";
+import { tailnetPicker } from "./tailnet-picker";
 
 export class SpoolmanCard extends Card {
   private readonly addresses: CardRead<Address[]>;
@@ -150,7 +148,16 @@ export class SpoolmanCard extends Card {
 
   private editor(list: Device[] | null | undefined) {
     if (this.adding === "address") return this.addressForm();
-    if (this.adding === "tailnet" && list) return this.tailnetPicker(list);
+    if (this.adding === "tailnet" && list) {
+      return tailnetPicker(
+        list,
+        Boolean(failure(this.devices.value)),
+        this.problem,
+        this.busy,
+        (device) => this.add({ device }),
+        () => this.edit(null),
+      );
+    }
     return actions(
       button("Add an address", () => this.edit("address"), { disabled: this.busy }),
       list ? button("Add from tailnet", () => this.edit("tailnet"), { secondary: true, disabled: this.busy }) : nothing,
@@ -184,33 +191,6 @@ export class SpoolmanCard extends Card {
       this.problem = network ? "Say what is at this address." : "Give the address.";
       this.update();
     } else this.add({ network, name });
-  }
-
-  private tailnetPicker(list: Device[]) {
-    return html`<div class="filament-settings-fields">
-      <p>${pickIntro}</p>
-      ${failure(this.devices.value) ? alert("The tailnet devices may be out of date.") : nothing}
-      ${
-        list.length
-          ? html`<div class="filament-settings-rows">
-        ${list.map((device) =>
-          row(
-            device.name,
-            device.addresses.join(", "),
-            deviceLine(device),
-            button(device.listed_as ? "Listed" : "Add", () => this.add({ device: device.id }), {
-              secondary: true,
-              disabled: this.busy || device.listed_as !== null,
-              name: device.listed_as ? `${device.name} is listed` : `Add ${device.name}`,
-            }),
-          ),
-        )}
-      </div>`
-          : html`<p class="filament-settings-quiet">${noDevices}</p>`
-      }
-      ${alert(this.problem)}
-      ${actions(button("Done", () => this.edit(null), { disabled: this.busy }))}
-    </div>`;
   }
 
   private add(input: { network: string; name: string } | { device: string }) {

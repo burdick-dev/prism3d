@@ -1,6 +1,6 @@
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { LitElement } from "lit";
-import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import type { SectionContext, SettingsSession } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
 
 export const host = { id: "host" };
@@ -23,28 +23,26 @@ export abstract class LocalSettingsSection extends LitElement {
   protected sectionSession(admin = false): SectionSession | undefined {
     const { settings } = this;
     if (!this.isConnected || !settings || settings.ingressPath) return;
-    const access = settings.session.access;
-    if (admin && access.role !== "admin") return;
+    if (admin && settings.session.access.role !== "admin") return;
     const runtime = this.runtime ?? settingsRuntime(this);
     const session = runtime.session;
-    const current = session?.access;
-    if (
-      session &&
-      session.epoch === settings.session.epoch &&
-      current &&
-      current.role !== "guest" &&
-      current.role === access.role &&
-      current.profile === access.profile &&
-      current.version === access.version
-    ) {
-      return { runtime, session };
-    }
-    return undefined;
+    return session && sameSession(session, settings.session) ? { runtime, session } : undefined;
   }
 
   protected isCurrent(lease: SectionSession | undefined) {
     return Boolean(this.isConnected && lease && lease.session === this.sectionSession()?.session);
   }
+}
+
+function sameSession(actual: Session, expected: SettingsSession) {
+  const { access } = actual;
+  return (
+    actual.epoch === expected.epoch &&
+    access.role !== "guest" &&
+    access.role === expected.access.role &&
+    access.profile === expected.access.profile &&
+    access.version === expected.access.version
+  );
 }
 
 export function signIn(document: Document, settings: SectionContext) {

@@ -7,18 +7,19 @@ import type {
 } from "../../../../../../shared/web/src/settings";
 import { hasAccounts, SettingsAccounts } from "./accounts";
 import {
-  categories,
+  type Category,
   cleanReturn,
   followSettingsLink,
   localSettingsAddress,
   normalizeSettingsAddress,
   type OwnerCategory,
+  ownerCategories,
   readSettingsAddress,
 } from "./address";
 import { observeColumns } from "./columns";
-import { revealBookmark } from "./focus";
+import { categoryOfFocus, focusActiveCategory, revealBookmark } from "./focus";
 import { contributes, general, placement } from "./general";
-import { settingsHeader } from "./header";
+import { categoryUnavailable, settingsHeader } from "./header";
 
 export type VisitContext = SettingsContext & { readonly session: SettingsSession };
 
@@ -71,35 +72,33 @@ export class SettingsVisit extends LitElement {
   }
 
   protected override render() {
-    const enabled = categories.filter((category) => category.id === "general" || this.offered(category));
-    const requested = enabled.find(({ id }) => id === this.address.category);
-    const active = requested?.id ?? "general";
+    const enabled = new Set<Category>([
+      "general",
+      ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
+    ]);
+    const active = enabled.has(this.address.category) ? this.address.category : "general";
     const overlay = active === "printers" && this.overlaysAllowed && this.address.overlays;
-    if (!overlay) this.openedSettings = true;
-    const generalVisible = active === "general" && !overlay;
-    const context = this.sectionContext(generalVisible, "general");
-    return html`
-      <div class="settings-page-surface" @click=${(event: MouseEvent) => followSettingsLink(event, this.navigate)}>
-        ${
-          this.openedSettings
-            ? html`<div ?hidden=${overlay}>
-          ${settingsHeader(this.context.ingressPath, active, new Set(enabled.map(({ id }) => id)))}
-          ${requested ? nothing : this.unavailable()}
-          <div ?hidden=${!generalVisible}>${general(context, this.personalAccounts(context))}</div>
-          ${categories.map((item) => (item.id === "general" ? nothing : this.ownerPane(item, active === item.id && !overlay)))}
-        </div>`
-            : nothing
-        }
-        ${
-          this.overlaysAllowed
-            ? html`
-          <div ?hidden=${!overlay}>
-            ${placement(this.sectionContext(overlay, "overlays"), "printers", "printers-streaming-overlays")}
-          </div>`
-            : nothing
-        }
-      </div>
-    `;
+    this.openedSettings ||= !overlay;
+    return html`<div class="settings-page-surface" @click=${(event: MouseEvent) => followSettingsLink(event, this.navigate)}>
+      ${this.openedSettings ? this.categoryPanes(enabled, active, overlay) : nothing}
+      ${this.overlaysAllowed ? this.overlayPane(overlay) : nothing}
+    </div>`;
+  }
+
+  private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {
+    const context = this.sectionContext(active === "general" && !overlay, "general");
+    return html`<div ?hidden=${overlay}>
+      ${settingsHeader(this.context.ingressPath, active, enabled)}
+      ${categoryUnavailable(this.unavailableLabel(active))}
+      <div ?hidden=${!context.visible}>${general(context, this.personalAccounts(context))}</div>
+      ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay))}
+    </div>`;
+  }
+
+  private overlayPane(show: boolean) {
+    return html`<div ?hidden=${!show}>
+      ${placement(this.sectionContext(show, "overlays"), "printers", "printers-streaming-overlays")}
+    </div>`;
   }
 
   protected override updated() {
@@ -107,7 +106,9 @@ export class SettingsVisit extends LitElement {
     this.restoreLink = false;
     // Owner elements must release any native dialog in the old pane before
     // the document can move focus back into category navigation.
-    this.ownerDocument.defaultView?.requestAnimationFrame(() => this.focusCategory());
+    this.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      if (!this.address.target) focusActiveCategory(this);
+    });
   }
 
   private ownerPane(category: OwnerCategory, visible: boolean) {
@@ -161,11 +162,9 @@ export class SettingsVisit extends LitElement {
     );
   }
 
-  private unavailable() {
-    const unavailable = categories.find((item) => item.id === this.address.category);
-    return unavailable && unavailable.id !== "general" && this.admitted(unavailable)
-      ? html`<p class="settings-page-unavailable" role="status">${unavailable.label} settings are not available here.</p>`
-      : nothing;
+  private unavailableLabel(active: Category) {
+    if (active === this.address.category) return undefined;
+    return ownerCategories.find((item) => item.id === this.address.category && this.admitted(item))?.label;
   }
 
   private sectionContext(visible: boolean, section: string): SectionContext {
@@ -182,13 +181,10 @@ export class SettingsVisit extends LitElement {
 
   private reportAvailable(section: string, available: boolean) {
     if (!this.isConnected || this.available.get(section) === available) return;
-    const focused = this.ownerDocument.activeElement;
     this.available.set(section, available);
-    if (!available && focused instanceof HTMLAnchorElement && focused.matches(".settings-page-category")) {
-      const id = readSettingsAddress(new URL(focused.href)).category;
-      const category = categories.find((item) => item.id === id);
-      if (category && category.id !== "general" && !this.offered(category)) this.restoreLink = true;
-    }
+    const focusedId = categoryOfFocus(this);
+    const focused = ownerCategories.find(({ id }) => id === focusedId);
+    if (!available && focused && !this.offered(focused)) this.restoreLink = true;
     this.requestUpdate();
   }
 
@@ -231,11 +227,6 @@ export class SettingsVisit extends LitElement {
   private focusAddress() {
     this.stopReveal?.();
     if (this.address.target) this.stopReveal = revealBookmark(this, this.address.target);
-  }
-
-  private focusCategory() {
-    if (this.isConnected && !this.address.target)
-      this.querySelector<HTMLElement>(".settings-page-category[aria-current]")?.focus();
   }
 
   private navigate = (href: string) => {

@@ -5,6 +5,18 @@ import type { SectionContext } from "../../../../../../shared/web/src/settings";
 
 type Route = (init: RequestInit) => Response | Promise<Response>;
 type Call = { target: string; body: unknown };
+class TestStream extends EventTarget {
+  closed = false;
+
+  constructor(readonly url: string) {
+    super();
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
 const sessions = new Set<{ runtime: BrowserRuntime; frame: HTMLIFrameElement }>();
 
 afterEach(() => {
@@ -47,12 +59,18 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
   const calls: Call[] = [];
   const navigations: string[] = [];
   const availability: boolean[] = [];
+  const streams: TestStream[] = [];
   const runtime = installRuntime(doc, {
     installed: [
       { id: "host", apiBase: "/api/" },
       { id: "printers", apiBase: "/api/printers/" },
     ],
     ingressPath: input.ingressPath ?? "",
+    openChanges: (url) => {
+      const stream = new TestStream(url);
+      streams.push(stream);
+      return stream;
+    },
     fetch: async (url, init) => {
       const target = `${init.method ?? "GET"} ${url}`;
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
@@ -88,6 +106,7 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
     calls,
     navigations,
     availability,
+    streams,
     element,
     document: doc,
     screen: within(element),

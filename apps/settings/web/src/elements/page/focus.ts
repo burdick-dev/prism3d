@@ -1,4 +1,15 @@
-import type { Target } from "./address";
+import { readSettingsAddress, type Target } from "./address";
+
+export function categoryOfFocus(root: HTMLElement) {
+  const focused = root.ownerDocument.activeElement;
+  return focused instanceof HTMLAnchorElement && focused.matches(".settings-page-category")
+    ? readSettingsAddress(new URL(focused.href)).category
+    : undefined;
+}
+
+export function focusActiveCategory(root: HTMLElement) {
+  if (root.isConnected) root.querySelector<HTMLElement>(".settings-page-category[aria-current]")?.focus();
+}
 
 /** Bookmark targets may arrive after an installed contribution finishes loading. */
 export function revealBookmark(root: HTMLElement, id: Target) {

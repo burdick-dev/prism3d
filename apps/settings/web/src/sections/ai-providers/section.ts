@@ -1,4 +1,4 @@
-import { ResourceController, type Session } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, ResourceController, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
@@ -37,7 +37,7 @@ export class SettingsAiProviders extends LitElement {
   private editor: ProviderEditor | undefined;
   private session: Session | undefined;
   private refusedSession: Session | undefined;
-  private bound = false;
+  private observedRuntime: BrowserRuntime | undefined;
   private available: boolean | undefined;
 
   protected override createRenderRoot() {
@@ -45,9 +45,7 @@ export class SettingsAiProviders extends LitElement {
   }
 
   override disconnectedCallback() {
-    this.clearEditor();
-    this.resource.use(undefined, undefined);
-    this.bound = false;
+    this.observe();
     this.available = undefined;
     this.modal.close(false, this);
     super.disconnectedCallback();
@@ -56,32 +54,48 @@ export class SettingsAiProviders extends LitElement {
   protected override willUpdate() {
     if (!this.isConnected) return;
     const settings = this.settings;
-    const enabled = settings?.invoiceAi === true;
-    if (settings && this.available !== enabled) {
-      this.available = enabled;
-      settings.reportAvailable(enabled);
+    this.reportAvailability(settings);
+    if (!settings?.invoiceAi) {
+      this.observe();
+      return;
     }
-    if (enabled !== this.bound) {
-      this.bound = enabled;
-      this.resource.use(enabled ? settingsRuntime(this) : undefined, enabled ? aiProviders : undefined);
-    }
-    if (!enabled || !settings) return this.clearEditor();
-
     const runtime = settingsRuntime(this);
+    this.observe(runtime);
+    this.syncEditor(settings.session, runtime);
+  }
+
+  private reportAvailability(settings: SectionContext | undefined) {
+    if (!settings || this.available === settings.invoiceAi) return;
+    this.available = settings.invoiceAi;
+    settings.reportAvailable(this.available);
+  }
+
+  private observe(runtime?: BrowserRuntime) {
+    if (runtime === this.observedRuntime) return;
+    this.clearEditor();
+    this.observedRuntime = runtime;
+    this.resource.use(runtime, runtime && aiProviders);
+  }
+
+  private syncEditor(expected: Session, runtime: BrowserRuntime) {
     const session = runtime.session;
-    if (!session || !sameProfile(settings.session, session) || this.denied()) return this.clearEditor();
+    if (!session || !sameProfile(expected, session) || this.denied()) return this.clearEditor();
     if (this.session === session) return;
     this.clearEditor();
     this.session = session;
     this.editor = new ProviderEditor(providerApi(runtime), {
       update: () => this.requestUpdate(),
-      current: () => this.isConnected && this.session === session && runtime.session === session,
+      current: () => this.editorCurrent(session),
       signIn: () => {
         this.refusedSession = session;
         this.requestUpdate();
         this.signIn();
       },
     });
+  }
+
+  private editorCurrent(session: Session) {
+    return this.isConnected && this.session === session && this.observedRuntime?.session === session;
   }
 
   protected override updated() {
@@ -106,26 +120,30 @@ export class SettingsAiProviders extends LitElement {
   private denied() {
     const value = this.resource.value;
     return (
-      value?.status === "signed-out" ||
-      (value?.status === "failed" && accessLost(value.error)) ||
-      (this.refusedSession !== undefined && this.refusedSession === settingsRuntime(this).session)
+      value?.status === "signed-out" || (value?.status === "failed" && accessLost(value.error)) || this.sessionRefused()
     );
+  }
+
+  private sessionRefused() {
+    return this.refusedSession !== undefined && this.refusedSession === this.observedRuntime?.session;
   }
 
   private content() {
     const value = this.resource.value;
-    const editor = this.editor;
     if (this.denied()) return this.signedOut();
+    if (value?.status === "ready") return this.roster(value.data);
+    if (value?.status === "failed") return this.failedRead(value.data);
     if (value?.status === "not-installed") return this.failed(false);
-    if (value?.status === "failed" && !value.data) return this.failed(true);
-    if (!editor || !value || (value.status !== "ready" && value.status !== "failed") || !value.data) {
-      return html`<p class="quiet" role="status">Loading AI providers…</p>`;
-    }
-    const stale =
-      value.status === "failed"
-        ? { message: "Could not read the AI providers. This list may be out of date.", code: "list_stale" }
-        : undefined;
-    return this.editorContent(editor, value.data, stale);
+    return loading();
+  }
+
+  private failedRead(data: Providers | undefined) {
+    const stale = { message: "Could not read the AI providers. This list may be out of date.", code: "list_stale" };
+    return data ? this.roster(data, stale) : this.failed(true);
+  }
+
+  private roster(data: Providers, stale?: Problem) {
+    return this.editor ? this.editorContent(this.editor, data, stale) : loading();
   }
 
   private editorContent(editor: ProviderEditor, data: Providers, stale: Problem | undefined) {
@@ -161,11 +179,7 @@ export class SettingsAiProviders extends LitElement {
 
   private signedOut() {
     return html`<div class="ai-panel settings-page-ai-panel">
-      ${
-        this.refusedSession === settingsRuntime(this).session
-          ? banner({ code: "signed_out", message: "Sign in again to continue." })
-          : nothing
-      }
+      ${this.sessionRefused() ? banner({ code: "signed_out", message: "Sign in again to continue." }) : nothing}
       <p class="settings-page-ai-copy">Sign in with your profile to connect your AI providers.</p>
       ${
         this.settings?.ingressPath
@@ -192,6 +206,10 @@ export class SettingsAiProviders extends LitElement {
     this.editor = undefined;
     editor?.dispose();
   }
+}
+
+function loading() {
+  return html`<p class="quiet" role="status">Loading AI providers…</p>`;
 }
 
 customElements.define("settings-ai-providers", SettingsAiProviders);

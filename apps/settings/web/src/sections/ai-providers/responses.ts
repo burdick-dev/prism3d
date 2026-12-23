@@ -78,20 +78,26 @@ export type Request = {
 };
 
 export async function response(context: RequestContext, options: Request, fallback: string) {
-  const headers = new Headers({ Accept: "application/json" });
-  const body = JSON.stringify(options.body);
-  if (body !== undefined) headers.set("Content-Type", "application/json");
-  const answer = await context.request(options.path, {
-    headers,
-    method: options.method ?? "GET",
-    ...(body === undefined ? {} : { body }),
-  });
-  if (answer.ok) return answer;
+  const answer = await context.request(options.path, jsonRequest(options));
+  if (!answer.ok) throw await refusal(answer, fallback, options.redact);
+  return answer;
+}
 
+function jsonRequest({ method = "GET", body: payload }: Request): RequestInit {
+  const headers = new Headers({ Accept: "application/json" });
+  const body = JSON.stringify(payload);
+  if (body === undefined) return { method, headers };
+  headers.set("Content-Type", "application/json");
+  return { method, headers, body };
+}
+
+async function refusal(answer: Response, fallback: string, secrets?: readonly string[]) {
   const value: unknown = await answer.json().catch(() => null);
-  const error = object(value) && typeof value["error"] === "string" ? value["error"].trim() : "";
-  const code = object(value) && typeof value["code"] === "string" ? scrub(value["code"], options.redact) : undefined;
-  throw new RequestFailure(scrub(error || fallback, options.redact), answer.status, code);
+  if (!object(value)) return new RequestFailure(scrub(fallback, secrets), answer.status);
+  const { error, code } = value;
+  const message = typeof error === "string" ? error.trim() : "";
+  const reason = typeof code === "string" ? scrub(code, secrets) : undefined;
+  return new RequestFailure(scrub(message || fallback, secrets), answer.status, reason);
 }
 
 function scrub(text: string, secrets: readonly string[] = []) {

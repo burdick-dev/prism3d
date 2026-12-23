@@ -74,10 +74,28 @@ const BUNDLED: &str = recent_query!(
        group by sp.job_id, j.id order by at desc, sp.job_id limit $2) union all "
 );
 
-pub(crate) async fn save_summary(
+pub(crate) async fn save_summaries<'a>(
     tx: &mut Transaction<'_, Postgres>,
-    summary: &JobSummary,
+    summaries: impl Iterator<Item = &'a JobSummary>,
 ) -> Result<(), sqlx::Error> {
+    let jobs: Vec<_> = summaries.map(display).collect();
+    if jobs.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "insert into filament_job_display
+         select * from jsonb_populate_recordset(null::filament_job_display, $1)
+         on conflict (id) do update set name = excluded.name, printer = excluded.printer,
+             started_at = excluded.started_at, ended_at = excluded.ended_at,
+             state = excluded.state, progress = excluded.progress",
+    )
+    .bind(sqlx::types::Json(jobs))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn display(summary: &JobSummary) -> serde_json::Value {
     let state = match summary.state {
         JobState::Printing => "printing",
         JobState::Paused => "paused",
@@ -86,17 +104,15 @@ pub(crate) async fn save_summary(
         JobState::Failed => "failed",
         JobState::EndedWithoutOutcome => "ended",
     };
-    sqlx::query(
-        "insert into filament_job_display (id, name, printer, started_at, ended_at, state, progress)
-         values ($1, $2, $3, $4, $5, $6, $7)
-         on conflict (id) do update set name = excluded.name, printer = excluded.printer,
-             started_at = excluded.started_at, ended_at = excluded.ended_at,
-             state = excluded.state, progress = excluded.progress",
-    )
-    .bind(Uuid::from(summary.id)).bind(&summary.name).bind(&summary.machine_name_at_start)
-    .bind(summary.started_at).bind(summary.ended_at).bind(state).bind(summary.reported_progress.map(f64::from))
-    .execute(&mut **tx).await?;
-    Ok(())
+    serde_json::json!({
+        "id": Uuid::from(summary.id),
+        "name": summary.name,
+        "printer": summary.machine_name_at_start,
+        "started_at": summary.started_at,
+        "ended_at": summary.ended_at,
+        "state": state,
+        "progress": summary.reported_progress.map(f64::from),
+    })
 }
 
 /// Each requested spool's latest prints, with the limit applied separately to each spool.

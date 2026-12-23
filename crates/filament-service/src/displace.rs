@@ -82,6 +82,13 @@ impl Expected {
         to: &Destination,
         token: Option<Uuid>,
     ) -> Result<Option<HeldPlacement>, Failure> {
+        if state.machines.is_none()
+            && (self.seen_at.is_some() || self.from_place.is_some() || token.is_some())
+        {
+            return Err(Failure::Refused(
+                "This move requires a workshop printer.".into(),
+            ));
+        }
         if to.place.as_ref() != Some(&self.place) {
             return Err(rejected(PlacementError::Changed));
         }

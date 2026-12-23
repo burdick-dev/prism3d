@@ -287,6 +287,11 @@ pub async fn put(
     let mut hold = if let Some(expected) = &expected {
         expected.hold(&state, caller, &form, token).await?
     } else if headers.contains_key("x-filament-placement-review") {
+        if state.machines.is_none() {
+            return Err(Failure::Refused(
+                "This move requires a workshop printer.".into(),
+            ));
+        }
         let token = token.ok_or_else(|| {
             crate::machines::rejected(
                 prism3d_contracts::machines::readiness_v1::PlacementError::Expired,

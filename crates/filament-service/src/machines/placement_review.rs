@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
@@ -45,7 +45,7 @@ impl HeldPlacement {
         crate::displace::lock(tx, self.selected.place_id).await?;
         let target = self.selected.target().map_err(rejected)?;
         let mapped = occupancy::active_place(&mut **tx, target.machine, &target.position).await?;
-        let occupants = occupants(&mut **tx, &self.selected, true).await?;
+        let occupants = lock_occupants(&mut **tx, &self.selected).await?;
         if mapped == Some(self.selected.place_id) && occupants == self.occupants {
             Ok(())
         } else {
@@ -157,18 +157,28 @@ impl Machines {
         let Ok(snapshot) = self.materials.current(&self.materials_grant).await else {
             return tokens;
         };
+        let Ok(local) = preview_occupants(pool, selected).await else {
+            return tokens;
+        };
         for (index, slot) in selected.iter().enumerate() {
-            tokens[index] = self.issue_review(pool, caller, slot, &snapshot).await.ok();
+            let occupants = local
+                .get(&(slot.place_id, slot.inventory_position()))
+                .cloned()
+                .unwrap_or_default();
+            tokens[index] = self
+                .issue_review(caller, slot, &snapshot, occupants)
+                .await
+                .ok();
         }
         tokens
     }
 
     async fn issue_review(
         &self,
-        pool: &PgPool,
         caller: &Caller,
         selected: &SelectedSlot,
         snapshot: &[prism3d_contracts::machines::materials_v1::CurrentMachine],
+        occupants: Vec<Uuid>,
     ) -> Result<Uuid, PlacementError> {
         let target = selected.target()?;
         let review = self
@@ -176,9 +186,6 @@ impl Machines {
             .current_placement(&self.placement_grant, caller, &target)
             .await?;
         screen_matches(snapshot, &review, selected.seen_at)?;
-        let occupants = occupants(pool, selected, false)
-            .await
-            .map_err(|_| PlacementError::Unavailable)?;
         let mut reviews = self.reviews.lock().await;
         let now = Instant::now();
         reviews.retain(|_, saved| saved.review.expires_at() > now);
@@ -199,23 +206,33 @@ impl Machines {
     }
 }
 
-async fn occupants(
+async fn lock_occupants(
     db: impl PgExecutor<'_>,
     selected: &SelectedSlot,
-    lock: bool,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
-    let query = if lock {
+    sqlx::query_scalar(
         "select id from spools where place_id = $1 and position is not distinct from $2
-         and archived_at is null and removed_at is null and not on_order order by number for update"
-    } else {
-        "select id from spools where place_id = $1 and position is not distinct from $2
-         and archived_at is null and removed_at is null and not on_order order by number"
-    };
-    sqlx::query_scalar(query)
+         and archived_at is null and removed_at is null and not on_order order by number for update",
+    )
         .bind(selected.place_id)
         .bind(selected.inventory_position())
         .fetch_all(db)
         .await
+}
+
+type BySlot = HashMap<(Uuid, Option<i32>), Vec<Uuid>>;
+
+async fn preview_occupants(db: &PgPool, selected: &[SelectedSlot]) -> Result<BySlot, sqlx::Error> {
+    let places: Vec<_> = selected.iter().map(|slot| slot.place_id).collect();
+    let rows: Vec<(Uuid, Option<i32>, Vec<Uuid>)> = sqlx::query_as(
+        "select place_id, position, array_agg(id order by number) from spools where place_id = any($1)
+           and archived_at is null and removed_at is null and not on_order group by place_id, position",
+    )
+    .bind(places).fetch_all(db).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(place, position, spools)| ((place, position), spools))
+        .collect())
 }
 
 fn screen_matches(

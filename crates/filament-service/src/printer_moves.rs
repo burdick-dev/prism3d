@@ -28,10 +28,8 @@ pub(crate) async fn apply(
     if !mark_report(tx, place, position, fact.observed_at).await? || ambiguous {
         return Ok(());
     }
-    let tag = match &fact.state {
-        Occupancy::Loaded { tag: Some(tag) } if !tag.value.trim().is_empty() => Some(tag),
-        Occupancy::Empty => None,
-        _ => return Ok(()),
+    let Some(tag) = action_tag(&fact.state) else {
+        return Ok(());
     };
     let (ams, name): (bool, String) = sqlx::query_as(
         "select p.kind = 'ams', m.name from places p
@@ -70,6 +68,15 @@ pub(crate) async fn apply(
         moving::seen(tx, spool.id, Some(place), here, fact.observed_at, &name).await?;
     }
     Ok(())
+}
+
+/// None means no move; Some(None) means an observed empty position.
+fn action_tag(state: &Occupancy) -> Option<Option<&ReportedTag>> {
+    match state {
+        Occupancy::Loaded { tag: Some(tag) } if !tag.value.trim().is_empty() => Some(Some(tag)),
+        Occupancy::Empty => Some(None),
+        _ => None,
+    }
 }
 
 async fn mark_report(

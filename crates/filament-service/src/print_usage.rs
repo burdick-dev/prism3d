@@ -248,6 +248,9 @@ async fn revise_charge(
     let Some((net, remaining)) = stock else {
         return Ok(None);
     };
+    if net.is_zero() && old.is_none_or(|row| row.spool_id.is_none()) {
+        return Ok(None);
+    }
     let basis = basis(old.and_then(|row| row.charged_net_grams).unwrap_or(net))?;
     let spool_id = SpoolId::from(spool);
     let before = if let Some(old) = old.filter(|row| row.spool_id.is_some()) {

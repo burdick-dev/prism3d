@@ -160,9 +160,7 @@ impl Machines {
             }
         }
         let mut tx = begin_page(pool, "usage", after).await?;
-        for summary in summaries.values().flatten() {
-            crate::recent_prints::save_summary(&mut tx, summary).await?;
-        }
+        crate::recent_prints::save_summaries(&mut tx, summaries.values().flatten()).await?;
         for item in page.changes() {
             print_usage::apply(&mut tx, page.next().history.source, &item.usage).await?;
         }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page, type Response } from "@playwright/test";
 import { strToU8, unzipSync, zipSync } from "fflate";
-import { test } from "./owner-session";
+import { ownerSandbox, test } from "./owner-session";
 import {
   addRepresentation,
   clipFile,
@@ -109,9 +109,8 @@ const untitled = {
 const printables = { name: "Printables", domain: "printables.com", url: listing, thumbnail: preview, profile: "" };
 
 async function findWallHook(page: Page, title: string, site = printables) {
-  await page.goto("/library");
-  // A page route would miss the first navigation of the new listing tab.
-  const origin = new URL(page.url()).origin;
+  // Block external traffic before opening Projects; a page route would miss the first request from a listing tab.
+  const origin = ownerSandbox().baseURL;
   const requests: string[] = [];
   await page.context().route(
     (url) => url.origin !== origin,

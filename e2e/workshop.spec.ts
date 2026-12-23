@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { publishedUrl, releaseManifest } from "./release-document";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
-import { workshopPlacement } from "./workshop-placements";
 import { addSlotPrinter, addSlotSpool, openSlotDetails, slotSpoolColor, slotWeight } from "./workshop-spool";
 
 test("a person signs in", async ({ page }) => {
@@ -532,16 +532,20 @@ test("an open printer slot shows its Filament spool, live weight, and link to th
   await openSpool.click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
+  await expect(inventory).toHaveAttribute("href", "/filament");
+  await expect(inventory).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
 });
 
 test("a printer card remains usable when Filament cannot load and shows the spool after reload", async ({ page }) => {
   await signIn(page);
   const name = "Spool publication U1";
   const { path } = await addSlotSpool(page, await addSlotPrinter(page, name));
-  const { installed, filamentAsset } = await workshopPlacement(page);
-  expect(new Set(installed).has("filament")).toBe(true);
-  if (!filamentAsset) throw new Error("The installed Filament app did not publish its spool element");
-  const publication = new URL(filamentAsset, page.url());
+  const { apps } = await releaseManifest(page);
+  expect(apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "settings"]);
+  const publication = new URL(await publishedUrl(page, "@prism3d/filament/spool"), page.url());
   expect(publication.origin).toBe(new URL(page.url()).origin);
 
   // Fail only the registered module's publication, not any service endpoint.

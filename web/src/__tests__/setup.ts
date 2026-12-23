@@ -1,6 +1,7 @@
 // Gives `bun test` a browser DOM, and resets it and the fake API after every test.
 import { afterEach, beforeEach } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { setReleaseFixture } from "./release-fixture";
 
 GlobalRegistrator.register({
   url: "http://localhost/",
@@ -33,20 +34,7 @@ const { workshopClient } = await import("../workshop/data/query");
 const { initializeLitSlice, placePublished, setLitSession } = await import("../lit-slice/document");
 
 // Bun's DOM has no import map. Resolve the test document's publications to the real entry modules.
-const outlets = document.createElement("script");
-outlets.id = "prism3d-placements";
-outlets.type = "application/json";
-outlets.textContent = JSON.stringify({
-  installed: [
-    { id: "filament", apiBase: "/api/filament/" },
-    { id: "printers", apiBase: "/api/printers/" },
-  ],
-  elements: [
-    { owner: "printers", tag: "printers-card", module: "@prism3d/printers/card", stylesheet: "/lit-test.css" },
-    { owner: "filament", tag: "filament-spool", module: "@prism3d/filament/spool", stylesheet: "/lit-test.css" },
-  ],
-});
-document.head.append(outlets);
+setReleaseFixture();
 initializeLitSlice({
   runtime: () => import("../../../shared/web/src/runtime"),
   element: (name) =>
@@ -65,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setReleaseFixture();
   setLitSession(null);
   resetFakeApi();
   window.history.replaceState(null, "", "/");

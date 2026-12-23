@@ -1,0 +1,8 @@
+{
+  "id": "projects",
+  "routes": [{ "path": "/library", "legacy": true }, { "path": "/workspace", "legacy": true }],
+  "sidebar": [{ "path": "/library", "label": "Library" }, { "path": "/workspace", "label": "Workspace" }],
+  "settingsSections": [],
+  "elements": [],
+  "uses": []
+}

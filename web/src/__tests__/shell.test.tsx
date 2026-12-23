@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { render as guest } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { Shell } from "../shell";
 import { act, render, screen, within } from "./as-admin";
+import { setReleaseFixture } from "./release-fixture";
 
 afterEach(() => localStorage.removeItem("prism3d.sidebar"));
 
@@ -94,6 +95,7 @@ describe("the shell's navigation", () => {
   });
 
   test("the standalone Projects app still offers only its own destinations", () => {
+    setReleaseFixture(["projects", "settings"]);
     render(
       <Shell current="Workspace" product="projects">
         Projects page
@@ -104,9 +106,19 @@ describe("the shell's navigation", () => {
     expect(nav.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });
+
+  test("the frame omits an uninstalled app without changing the product brand", () => {
+    setReleaseFixture(["printers", "settings"]);
+    render(<Shell current="Printers">Page</Shell>);
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/"]);
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+  });
 });
 
 describe("Filament by Prism3D", () => {
+  beforeEach(() => setReleaseFixture(["filament", "settings"]));
+
   test("the expanded sidebar keeps Settings separate from inventory and names the installed product", async () => {
     const user = userEvent.setup();
     render(

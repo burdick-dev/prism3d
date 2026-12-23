@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
+import { setReleaseFixture } from "../../__tests__/release-fixture";
 import { ProjectsApp } from "../app";
 import { project } from "./directory-fixtures";
 import { settings, settingsPath } from "./fixtures";
@@ -11,6 +12,7 @@ const workspace = "/workspace";
 const noDesigns = { "GET /api/projects/designs": { body: { scope: "ada", revision: "one", items: [] } } };
 
 function open(path: string, standalone = false) {
+  if (standalone) setReleaseFixture(["projects", "settings"]);
   window.history.replaceState(null, "", path);
   const user = userEvent.setup();
   render(<ProjectsApp standalone={standalone} />);

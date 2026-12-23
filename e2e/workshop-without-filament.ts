@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { releaseManifest } from "./release-document";
 import { setUpWorkshop, setupCode } from "./sign-in";
-import { workshopPlacement } from "./workshop-placements";
 import { addSlotPrinter, openSlotDetails, slotPrinter } from "./workshop-spool";
 
 test("a Workshop without Filament keeps printer slot details without calling Filament", async ({ page }) => {
@@ -13,9 +13,11 @@ test("a Workshop without Filament keeps printer slot details without calling Fil
   });
 
   await setUpWorkshop(page, setupCode());
-  const placement = await workshopPlacement(page);
-  expect(placement.installed).toEqual(["printers"]);
-  expect(placement.filamentAsset).toBeUndefined();
+  const { apps } = await releaseManifest(page);
+  expect(apps.map(({ id }) => id)).toEqual(["printers", "settings"]);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Printers", exact: true })).toHaveAttribute("href", "/");
+  await expect(nav.getByRole("link")).toHaveCount(1);
   await addSlotPrinter(page);
   await page.reload();
 

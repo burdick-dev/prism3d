@@ -13,8 +13,8 @@ const printers: PublishedApp = {
       stylesheet: "elements/card.css",
     },
   ],
-  routes: [],
-  sidebar: [],
+  routes: [{ path: "/", legacy: true }],
+  sidebar: [{ path: "/", label: "Printers" }],
   settingsSections: [],
   uses: ["filament"],
 };
@@ -28,8 +28,8 @@ const filament: PublishedApp = {
       stylesheet: "elements/spool.css",
     },
   ],
-  routes: [],
-  sidebar: [],
+  routes: [{ path: "/filament", legacy: true }],
+  sidebar: [{ path: "/filament", label: "Filament" }],
   settingsSections: [],
   uses: [],
 };
@@ -49,23 +49,31 @@ test("Workshop registers both owners with their own asset surfaces and one set o
         "@prism3d/filament/spool": "/filament/assets/apps/filament/elements/filament-spool.js",
       },
     },
-    placements: {
-      installed: [
-        { id: "printers", apiBase: "/api/printers/" },
-        { id: "filament", apiBase: "/api/filament/" },
-      ],
-      elements: [
+    manifest: {
+      apps: [
         {
-          owner: "printers",
-          tag: "printers-card",
-          module: "@prism3d/printers/card",
-          stylesheet: "/assets/apps/printers/elements/card.css",
+          id: "printers",
+          apiBase: "/api/printers/",
+          sidebar: [{ path: "/", label: "Printers" }],
+          elements: [
+            {
+              tag: "printers-card",
+              module: "@prism3d/printers/card",
+              stylesheet: "/assets/apps/printers/elements/card.css",
+            },
+          ],
         },
         {
-          owner: "filament",
-          tag: "filament-spool",
-          module: "@prism3d/filament/spool",
-          stylesheet: "/filament/assets/apps/filament/elements/spool.css",
+          id: "filament",
+          apiBase: "/api/filament/",
+          sidebar: [{ path: "/filament", label: "Filament" }],
+          elements: [
+            {
+              tag: "filament-spool",
+              module: "@prism3d/filament/spool",
+              stylesheet: "/filament/assets/apps/filament/elements/spool.css",
+            },
+          ],
         },
       ],
     },
@@ -74,7 +82,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
 
 test("Printers-only omits the Filament registration even when Printers declares it as an optional dependency", () => {
   const document = releaseDocument([workshopApp], shared);
-  expect(document.placements.installed).toEqual([{ id: "printers", apiBase: "/api/printers/" }]);
-  expect(document.placements.elements.map(({ tag }) => tag)).toEqual(["printers-card"]);
+  expect(document.manifest.apps.map(({ id }) => id)).toEqual(["printers"]);
+  expect(document.manifest.apps.flatMap(({ elements }) => elements.map(({ tag }) => tag))).toEqual(["printers-card"]);
   expect(Object.keys(document.importMap.imports)).toEqual(["lit", "@prism3d/shared/runtime", "@prism3d/printers/card"]);
 });

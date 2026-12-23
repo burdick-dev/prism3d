@@ -1,85 +1,79 @@
 import type { FocusEvent, Ref } from "react";
+import type { Destination } from "../../shared/web/src/manifest";
 import { signInHere } from "./access";
 import { appHref, isIngress } from "./app-path";
-import { LIBRARY, WORKSPACE } from "./projects/paths";
 import { filamentBrand, prism3dRepository, SidebarAbout } from "./sidebar-about";
 import { useIconTooltip } from "./use-icon-tooltip";
 import "./sidebar-help.css";
 
-const projects = [
-  {
-    label: "Library",
-    href: LIBRARY,
-    icon: "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
-  },
-  { label: "Workspace", href: WORKSPACE, icon: "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4" },
-];
-
-const settings = {
-  label: "Settings",
-  href: "/settings",
-  icon: "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
+const icons: Readonly<Record<string, string>> = {
+  "/": "M3.5 2.5h13v15h-13zM3.5 5.5h13M6 5.5v2l4 3 4-3v-2M6 15.5v-2h8v2H6Zm-2.5 0h13",
+  "/filament":
+    "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
+  "/library":
+    "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
+  "/workspace": "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4",
+  "/settings":
+    "m8 2-.5 2.2-1.2.7-2.2-.7-1.8 3.1L4 8.8v1.4l-1.7 1.5 1.8 3.1 2.2-.7 1.2.7L8 17h3.6l.5-2.2 1.2-.7 2.2.7 1.8-3.1-1.7-1.5V8.8l1.7-1.5-1.8-3.1-2.2.7-1.2-.7-.5-2.2H8Zm4.5 7.5a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z",
 };
-
-const filament = {
-  label: "Filament",
-  href: "/filament",
-  icon: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
-};
-
-const monitoring = [
-  {
-    label: "Printers",
-    href: "/",
-    icon: "M3.5 2.5h13v15h-13zM3.5 5.5h13M6 5.5v2l4 3 4-3v-2M6 15.5v-2h8v2H6Zm-2.5 0h13",
-  },
-  filament,
-];
 
 export const products = {
-  prism3d: { brand: "Prism3D", menu: "Workshop", destinations: [...monitoring, ...projects] },
-  filament: { brand: filamentBrand, menu: filamentBrand, destinations: [filament] },
-  projects: { brand: "Projects", menu: "Projects", destinations: projects },
+  prism3d: { brand: "Prism3D", menu: "Workshop" },
+  filament: { brand: filamentBrand, menu: filamentBrand },
+  projects: { brand: "Projects", menu: "Projects" },
 };
 
 export type Product = keyof typeof products;
-type Destination = (typeof monitoring)[number];
-
 type NavigationProps = {
   current: string;
   guest: boolean;
-  product: Product;
+  destinations: readonly Destination[];
   collapsed: boolean;
   onSelect: () => void;
 };
 
-export function WorkshopLinks({ current, guest, product, collapsed, onSelect }: NavigationProps) {
-  const links = guest && product === "prism3d" ? monitoring : products[product].destinations;
-  const destinations =
-    guest && !isIngress()
-      ? [...links, { label: "Sign in", href: signInHere(), icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" }]
-      : links;
-  return destinations.map((item) => (
-    <SidebarLink key={item.href} item={item} active={item.label === current} collapsed={collapsed} onClick={onSelect} />
-  ));
+export function WorkshopLinks({ current, guest, destinations, collapsed, onSelect }: NavigationProps) {
+  return (
+    <>
+      {destinations.map((item) => (
+        <SidebarLink
+          key={item.path}
+          item={item}
+          active={item.label === current}
+          collapsed={collapsed}
+          onClick={onSelect}
+        />
+      ))}
+      {guest && !isIngress() && (
+        <SidebarLink
+          item={{ label: "Sign in", path: signInHere() }}
+          icon="M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4"
+          active={false}
+          collapsed={collapsed}
+          onClick={onSelect}
+        />
+      )}
+    </>
+  );
 }
 
 export function SidebarSettingsLink({
-  current,
+  item,
+  active,
   onClick,
   ref,
 }: {
-  current: string;
+  item: Destination;
+  active: boolean;
   onClick?: () => void;
   ref?: Ref<HTMLAnchorElement>;
 }) {
-  return (
-    <SidebarLink ref={ref} item={settings} active={current === settings.label} collapsed={false} onClick={onClick} />
-  );
+  return <SidebarLink ref={ref} item={item} active={active} collapsed={false} onClick={onClick} />;
 }
 
 type LinkProps = {
   item: Destination;
+  icon?: string | undefined;
   active: boolean;
   collapsed: boolean;
   onClick?: (() => void) | undefined;
@@ -108,19 +102,19 @@ function SidebarTooltip({ label }: { label: string }) {
   );
 }
 
-function SidebarLink({ item, active, collapsed, onClick, ref }: LinkProps) {
+function SidebarLink({ item, icon = icons[item.path], active, collapsed, onClick, ref }: LinkProps) {
   const tip = useSidebarTooltip(collapsed);
   return (
     <a
       ref={ref}
       className="sidebar-link"
-      href={appHref(item.href)}
+      href={appHref(item.path)}
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       onClick={onClick}
       {...tip.events}
     >
-      <SidebarIcon path={item.icon} />
+      {icon && <SidebarIcon path={icon} />}
       <span className="sidebar-link-label">{item.label}</span>
       {tip.open && <SidebarTooltip label={item.label} />}
     </a>

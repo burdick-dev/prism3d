@@ -106,6 +106,33 @@ test("a route cannot place a tag absent from its own manifest", () => {
   });
 });
 
+test("a legacy destination belongs to its app without claiming an element publication", () => {
+  const settings = {
+    id: "settings",
+    routes: [{ path: "/settings", legacy: true as const }],
+    sidebar: [{ path: "/settings", label: "Settings" }],
+    settingsSections: [],
+    elements: [],
+    uses: [],
+  };
+  const manifest = readPublishedApp(settings);
+  expect(manifest).toEqual(settings);
+  expect(importsFor([{ manifest, base: "/settings/" }], shared)).toEqual({
+    lit: "/ingress/lit.js",
+    "@prism3d/shared/runtime": "/ingress/runtime.js",
+  });
+});
+
+test("a destination cannot claim both a legacy screen and a published tag", () => {
+  const manifest = { ...declaration(), routes: [{ path: "/fixture", element: "fixture-record", legacy: true }] };
+  expect(() => readAppManifest(manifest)).toThrow(new Error("Invalid app manifest shape"));
+});
+
+test("an app without pages or elements has no manifest to install", () => {
+  const manifest = { ...declaration(), routes: [], elements: [], sidebar: [] };
+  expect(() => readAppManifest(manifest)).toThrow(new Error("App fixture publishes no elements or legacy routes"));
+});
+
 test("a published stylesheet must be an asset relative to the owning build", () => {
   const app = publication("library", "library-record", "record", "/library");
   const malformed = { ...app, elements: [{ ...app.elements[0], stylesheet: "../elsewhere.css" }] };

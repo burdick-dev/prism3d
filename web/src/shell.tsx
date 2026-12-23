@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
+import { readReleaseManifest, releaseNavigation } from "../../host/web/src/release-manifest";
 import { useAccess } from "./access";
 import { Mark } from "./brand/mark";
 import { useNarrowMenu } from "./shell-menu";
@@ -69,7 +70,9 @@ function SidebarNavigation({
   collapsed: boolean;
 }) {
   const guest = useAccess().role === "guest" && product !== "projects";
-  const settings = guest ? null : current;
+  const [manifest] = useState(() => readReleaseManifest(document));
+  const destinations = releaseNavigation(manifest, guest);
+  const settings = current !== null && destinations.settings;
   return (
     <div
       className="sidebar-middle"
@@ -82,19 +85,24 @@ function SidebarNavigation({
           <WorkshopLinks
             current={current}
             guest={guest}
-            product={product}
+            destinations={destinations.primary}
             collapsed={collapsed}
             onSelect={menu.select}
           />
-          {menu.open && settings !== null && (
-            <SidebarSettingsLink ref={menu.settingsLink} current={settings} onClick={menu.select} />
+          {menu.open && settings && (
+            <SidebarSettingsLink
+              ref={menu.settingsLink}
+              item={settings}
+              active={current === settings.label}
+              onClick={menu.select}
+            />
           )}
         </nav>
       )}
       {!collapsed && (
         <div className="sidebar-footer">
           <SidebarHelp product={product} />
-          {settings !== null && <SidebarSettingsLink current={settings} />}
+          {settings && <SidebarSettingsLink item={settings} active={current === settings.label} />}
         </div>
       )}
     </div>

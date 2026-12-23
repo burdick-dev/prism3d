@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, waitFor } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
+import { setReleaseFixture } from "../../__tests__/release-fixture";
 import { ProjectsApp } from "../app";
 import { workshop } from "./fixtures";
 
@@ -164,6 +165,7 @@ test("someone else's upload and a removed one look the same", async () => {
 });
 
 test("standalone Projects shows the same uploads without the workshop's screens", async () => {
+  setReleaseFixture(["projects", "settings"]);
   fakeApi({ [read]: list(bracket) });
   window.history.replaceState(null, "", "/workspace/uploads");
   render(<ProjectsApp standalone />);

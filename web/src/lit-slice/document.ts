@@ -1,12 +1,7 @@
-import { type ElementPublication, elementLoader } from "../../../shared/web/src/element-loader";
-import type { BrowserRuntime, InstalledApi, Session } from "../../../shared/web/src/runtime";
+import { type ReleaseManifest, readReleaseManifest } from "../../../host/web/src/release-manifest";
+import { elementLoader } from "../../../shared/web/src/element-loader";
+import type { BrowserRuntime, Session } from "../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
-
-type Publication = ElementPublication & { readonly owner: string };
-type PlacementConfig = {
-  readonly installed: readonly InstalledApi[];
-  readonly elements: readonly Publication[];
-};
 
 const runtimeModule = "@prism3d/shared/runtime";
 type LoadRuntime = () => Promise<typeof import("../../../shared/web/src/runtime")>;
@@ -16,19 +11,22 @@ const nativeImports = {
   runtime: () => import(/* @vite-ignore */ runtimeModule),
 } satisfies ImportModules;
 
-let config: PlacementConfig | undefined;
+let config: ReleaseManifest = { apps: [] };
 let modules: ImportModules = nativeImports;
 let runtime: Promise<BrowserRuntime> | undefined;
 let loadedRuntime: BrowserRuntime | undefined;
 let session: Session | null = null;
 
 export function initializeLitSlice(imports: ImportModules = nativeImports) {
-  const declarations = document.getElementById("prism3d-placements")?.textContent;
-  config = declarations ? (JSON.parse(declarations) as PlacementConfig) : undefined;
+  config = readReleaseManifest(document);
   modules = imports;
 }
 
-export const installed = (owner: string) => config?.installed.some(({ id }) => id === owner) ?? false;
+export const installed = (owner: string) => config.apps.some(({ id }) => id === owner);
+
+function publication({ apps }: ReleaseManifest, owner: string, tag: string) {
+  return apps.find(({ id }) => id === owner)?.elements.find((element) => element.tag === tag);
+}
 
 export function setLitSession(next: Session | null) {
   session = next;
@@ -36,18 +34,17 @@ export function setLitSession(next: Session | null) {
 }
 
 /** Runtime stays lazy on React-only routes. All Lit placements in this document share this instance. */
-function start(declarations: PlacementConfig) {
+function start(declarations: ReleaseManifest) {
   const place = elementLoader(modules.element);
-  const { installed, elements } = declarations;
   const ingressPath = appHref("/").slice(0, -1);
   return modules.runtime().then(({ installRuntime }) => {
     const loaded = installRuntime(document, {
-      installed,
+      installed: declarations.apps,
       ingressPath,
       placeElement: (owner, tag) => {
-        const publication = elements.find((entry) => entry.owner === owner && entry.tag === tag);
-        if (!publication) return Promise.reject(new Error(`No publication for ${tag}`));
-        return place(publication);
+        const element = publication(declarations, owner, tag);
+        if (!element) return Promise.reject(new Error(`No publication for ${tag}`));
+        return place(element);
       },
     });
     loaded.setSession(session);
@@ -57,8 +54,7 @@ function start(declarations: PlacementConfig) {
 }
 
 export async function placePublished(owner: string, tag: string) {
-  if (!config) throw new Error("The document has no element publications");
-  if (!config.elements.some((entry) => entry.owner === owner && entry.tag === tag)) {
+  if (!publication(config, owner, tag)) {
     throw new Error(`No publication for ${tag}`);
   }
   runtime ??= start(config);

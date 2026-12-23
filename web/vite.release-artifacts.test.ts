@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { type Document, Window } from "happy-dom";
 import { readAppBuild } from "../host/web/app-build.ts";
 import type { releaseDocument } from "../host/web/release-document.ts";
+import { releaseManifestId } from "../host/web/src/release-manifest.ts";
 
 type ReleaseDocument = ReturnType<typeof releaseDocument>;
 
@@ -13,19 +14,18 @@ function readBootstrap(html: Document) {
   expect(first?.getAttribute("type")).toBe("importmap");
   expect(html.querySelectorAll('script[type="importmap"]')).toHaveLength(1);
   const importMap: ReleaseDocument["importMap"] = JSON.parse(first?.textContent ?? "");
-  const placements: ReleaseDocument["placements"] = JSON.parse(
-    html.getElementById("prism3d-placements")?.textContent ?? "",
-  );
-  return { importMap, placements };
+  const manifest: ReleaseDocument["manifest"] = JSON.parse(html.getElementById(releaseManifestId)?.textContent ?? "");
+  const entry = html.querySelector('script[type="module"][src]')?.getAttribute("src");
+  return { importMap, manifest, entry };
 }
 
-async function readDocument(output: string) {
+async function readDocument(output: string, entry = "index.html") {
   const root = resolve(import.meta.dirname, output);
   const window = new Window({
     settings: { disableJavaScriptEvaluation: true, handleDisabledFileLoadingAsSuccess: true },
   });
   try {
-    const html = new window.DOMParser().parseFromString(readFileSync(resolve(root, "index.html"), "utf8"), "text/html");
+    const html = new window.DOMParser().parseFromString(readFileSync(resolve(root, entry), "utf8"), "text/html");
     return { root, ...readBootstrap(html) };
   } finally {
     await window.close();
@@ -35,8 +35,8 @@ async function readDocument(output: string) {
 test("Workshop and Filament use the owning publications; each document can load all its local assets", async () => {
   const workshop = await readDocument("dist");
   const filament = await readDocument("dist-filament");
-  expect(workshop.placements.installed.map(({ id }) => id)).toEqual(["printers", "filament"]);
-  expect(filament.placements.installed.map(({ id }) => id)).toEqual(["filament"]);
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "settings"]);
+  expect(filament.manifest).toEqual(workshop.manifest);
   for (const [document, mount] of [
     [workshop, "/"],
     [filament, "/filament/"],
@@ -56,9 +56,9 @@ test("Workshop and Filament use the owning publications; each document can load 
     if (!element) throw new Error(`Missing ${app} publication`);
     const output = `assets/apps/${app}/`;
     expect(document.importMap.imports[element.module]).toBe(`${mount}${output}${element.script}`);
-    expect(document.placements.elements.find(({ tag }) => tag === element.tag)?.stylesheet).toBe(
-      `${mount}${output}${element.stylesheet}`,
-    );
+    expect(
+      document.manifest.apps.find(({ id }) => id === app)?.elements.find(({ tag }) => tag === element.tag)?.stylesheet,
+    ).toBe(`${mount}${output}${element.stylesheet}`);
     for (const asset of [element.script, element.stylesheet]) {
       expect(readFileSync(resolve(document.root, output, asset))).toEqual(readFileSync(resolve(artifacts, asset)));
     }
@@ -69,10 +69,43 @@ test("Workshop and Filament use the owning publications; each document can load 
   );
 });
 
+test("standalone Filament shares its inventory entry and omits unrelated apps and publications", async () => {
+  const standalone = await readDocument("dist-filament", "standalone.html");
+  const bundle = await readDocument("dist-filament");
+  expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "settings"]);
+  expect(standalone.manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
+    "/filament",
+    "/settings",
+  ]);
+  expect(Object.keys(standalone.importMap.imports)).toEqual([
+    "lit",
+    "@prism3d/shared/runtime",
+    "@prism3d/filament/spool",
+  ]);
+  expect(standalone.entry).toBe(bundle.entry);
+});
+
+test("bundled Projects uses the same release manifest as the workshop", async () => {
+  const projects = await readDocument("dist-projects");
+  const workshop = await readDocument("dist");
+  expect(projects.manifest).toEqual(workshop.manifest);
+});
+
+test("standalone Projects retains its Library and Workspace destinations without other workshop apps", async () => {
+  const { manifest, importMap } = await readDocument("dist-projects-standalone");
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "settings"]);
+  expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
+    "/library",
+    "/workspace",
+    "/settings",
+  ]);
+  expect(Object.keys(importMap.imports)).toEqual(["lit", "@prism3d/shared/runtime"]);
+});
+
 test("the alternate Workshop artifact has no Filament registration or assets", async () => {
-  const { root, importMap, placements } = await readDocument("../host/web/dist/printers-only");
-  expect(placements.installed.map(({ id }) => id)).toEqual(["printers"]);
-  expect(placements.elements.map(({ tag }) => tag)).toEqual(["printers-card"]);
+  const { root, importMap, manifest } = await readDocument("../host/web/dist/printers-only");
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["printers", "settings"]);
+  expect(manifest.apps.flatMap(({ elements }) => elements.map(({ tag }) => tag))).toEqual(["printers-card"]);
   expect(Object.keys(importMap.imports)).toEqual(["lit", "@prism3d/shared/runtime", "@prism3d/printers/card"]);
   expect(existsSync(resolve(root, "assets/apps/filament"))).toBe(false);
 });

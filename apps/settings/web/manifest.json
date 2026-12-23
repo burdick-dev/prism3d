@@ -1,0 +1,8 @@
+{
+  "id": "settings",
+  "routes": [{ "path": "/settings", "legacy": true }],
+  "sidebar": [{ "path": "/settings", "label": "Settings" }],
+  "settingsSections": [],
+  "elements": [],
+  "uses": []
+}

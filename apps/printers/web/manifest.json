@@ -1,7 +1,7 @@
 {
   "id": "printers",
-  "routes": [],
-  "sidebar": [],
+  "routes": [{ "path": "/", "legacy": true }],
+  "sidebar": [{ "path": "/", "label": "Printers" }],
   "settingsSections": [],
   "elements": [{ "tag": "printers-card" }],
   "uses": ["filament"]

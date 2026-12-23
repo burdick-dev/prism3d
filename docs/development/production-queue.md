@@ -41,25 +41,25 @@ unavailable owner permits replay, release or dispatch. This seam is exercised
 with disposable owners; it is not mounted in the package and does not enroll
 execution holds or publish submissions.
 
-## What remains in #569
+## Shipped behavior and the legacy compatibility boundary
 
 The old workflow's Rust writers are now
 [integration fixtures only](../../crates/prism3d/tests/production/legacy).
-The packaged release had no submission, staging, confirmation or start
+The packaged release has no submission, staging, confirmation or start
 caller. Projects' compatibility socket and My Designs are unchanged.
-Machines still uses the legacy [acknowledged-attempt correlation](../../apps/printers/service/src/printers/job_records.rs)
-and [print history view](../../crates/prism3d/migrations/0060_print_recording.sql);
-the workshop keeps the historical tables, and the new queue never reads them
-to serve requests.
+The queue never reads Workshop's legacy Production tables to serve requests;
+bundle startup reads the old submissions table only to refuse a nonempty
+legacy queue rather than replacing it with an empty one.
 
-Machines publishes [qualified print observations](module-contracts.md#machines-recorded-prints-v1),
-but the transfer, review, attempt and outcome journal and verified v1
-associations are still missing. Preserve correlation before removing the
-legacy joins or foreign keys. Projects has `resolve`, `prepare` and `status`
-for loose input but not protected execution reads or reconciliation. A real
-handoff requires one ordered fence
-covering all relevant writers and exclusion through the device handoff.
-Projects still runs out of process in this bundle, and the current U1
-filename-only start does not supply a conditional handoff. Do not register a
-start caller or substitute the fixture loopback send for that evidence.
-See [protected dispatch v1](protected-dispatch-v1.md).
+The live Machines observer still correlates an exact native report with a
+legacy accepted attempt, including a report delayed past session restart.
+The [recorded_prints view](../../crates/prism3d/migrations/0060_print_recording.sql)
+preserves those links and their historical metadata. Disabling the workflow
+omits the queue but does not disable print recording or this compatibility
+path. Do not drop the historical evidence or the delayed matcher just because
+the release has no caller that creates a new legacy attempt.
+
+The [Machines v1 feed](module-contracts.md#machines-recorded-prints-v1)
+publishes qualified physical observations. It must not promote legacy links
+to verified v1 associations. A new protected workflow is outside #569 and
+is not a prerequisite for the queue or its packaging.

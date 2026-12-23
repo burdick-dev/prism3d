@@ -336,21 +336,17 @@ jobs:
           bun install --cwd web --frozen-lockfile
           bun install --cwd e2e --frozen-lockfile
           (cd e2e && bunx playwright install --with-deps chromium)
+      - name: Build the selected publication
+        run: bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build
       - name: Run the selected standalone browser suite
-        run: |
-          case "$PRISM3D_BROWSER_APP" in
-            filament|printers) bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build ;;
-            projects) ;;
-            *) exit 1 ;;
-          esac
-          cd e2e
-          bunx playwright test -c apps.config.ts --workers=2
-          case "$PRISM3D_BROWSER_APP" in
-            filament|printers)
-              bunx playwright test -c contracts.config.ts --workers=2 \
-                --project="$PRISM3D_BROWSER_APP-owner" --project="$PRISM3D_BROWSER_APP-stand-in"
-              ;;
-          esac
+        working-directory: e2e
+        run: bunx playwright test -c apps.config.ts --workers=2
+      - name: Run the same conformance tests against the owner and stand-in
+        if: matrix.app == 'filament' || matrix.app == 'printers'
+        working-directory: e2e
+        run: >-
+          bunx playwright test -c contracts.config.ts --workers=2
+          --project="$PRISM3D_BROWSER_APP-owner" --project="$PRISM3D_BROWSER_APP-stand-in"
 
   # #573: E2E runs locally during the refactor. Restore change-based selection with the gate and cache warm-up.
   e2e:

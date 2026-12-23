@@ -19,6 +19,13 @@ class RepositoryWorkflow(unittest.TestCase):
     def test_coverage_starts_without_waiting_for_the_browser_scenarios(self) -> None:
         self.assertEqual(sorted(self.jobs["coverage"]["needs"]), ["changes", "lint", "rust", "scripts", "web"])
 
+    def test_app_browser_is_independent_of_release_jobs_and_completes_each_selected_cell(self) -> None:
+        job = self.jobs["app-browser"]
+        self.assertEqual(job["needs"], "changes")
+        self.assertIs(job["strategy"]["fail-fast"], False)
+        self.assertFalse(job.get("continue-on-error", False))
+        self.assertNotIn("if", step(job, name="Run the selected standalone browser suite"))
+
 
 class EvidenceWorkflows(unittest.TestCase):
     def test_a_failed_profile_upload_fails_the_evidence_job(self) -> None:

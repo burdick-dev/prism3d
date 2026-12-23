@@ -16,6 +16,7 @@ class BrowserApps(unittest.TestCase):
             ("printers", "web/src/workshop/screen.tsx"),
             ("projects", "web/src/projects/app.tsx"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
+            ("settings", "apps/settings/web/src/elements/page/page.ts"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(browser_apps([path], self.consumers), [owner])
@@ -28,7 +29,7 @@ class BrowserApps(unittest.TestCase):
         )
         for path in paths:
             with self.subTest(path=path):
-                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers"])
+                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "settings"])
                 self.assertEqual(browser_apps([path], {"filament": {"projects"}}), ["filament", "projects"])
 
     def test_the_versioned_contract_selects_its_specific_readers(self) -> None:
@@ -51,8 +52,8 @@ class BrowserApps(unittest.TestCase):
             ".github/workflows/repo.yml",
         ):
             with self.subTest(path=path):
-                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "projects"])
-        self.assertEqual(browser_apps([], self.consumers), ["filament", "printers", "projects"])
+                self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "projects", "settings"])
+        self.assertEqual(browser_apps([], self.consumers), ["filament", "printers", "projects", "settings"])
 
     def test_independent_paths_are_combined_without_duplicates(self) -> None:
         self.assertEqual(

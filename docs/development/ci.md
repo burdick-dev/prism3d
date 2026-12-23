@@ -104,7 +104,8 @@ The checks are:
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The fixture suite rejects broken builds and verifies that a second app publishes two independent entries and can be selected in the bare host without bundling the sample
-- `e2e`: [temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
+- `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose
+- `e2e`: the [packaged sandbox is temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
@@ -116,6 +117,12 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
 In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
+
+The isolated browser matrix runs one selected app per runner. Implementation changes select the app itself.
+A changed browser manifest, conformance case or stand-in also selects its declared consumers. Versioned in-process
+ports use the owner and reader map in `tools/ci/browser_apps.py`; shared inputs and unclassified contracts
+select all browser apps. An empty selection is an expected skip; a selected matrix must succeed. Service jobs and
+coverage keep their existing requirements. The browser matrix does not produce or replace LCOV.
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
@@ -241,7 +248,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted PR E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host browser fixture. Its main-branch cache warm-up is paused too. The other checks and coverage gates still run as configured.
+During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted packaged E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host sample fixture. Its main-branch cache warm-up is paused too. The isolated `app-browser` matrix does not build or start those packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials, no existing `prism3d-e2e` Compose project, and the local sandbox ports free (8080, 9090, 18080 and 18081). Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -256,6 +263,28 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | Home Assistant App ingress | `sh e2e/run-ingress.sh` |
 | Package install, upgrade or restore | `python3 -m tools.packaging.recovery` |
 | Bare-host browser fixture | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.config.ts)` |
+
+Run the isolated suites separately. Install frozen dependencies from the root and install Chromium as above:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd web --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+
+bun run --cwd apps/filament/web build
+(cd e2e && PRISM3D_BROWSER_APP=filament bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project=filament-owner --project=filament-stand-in)
+
+bun run --cwd apps/printers/web build
+(cd e2e && PRISM3D_BROWSER_APP=printers bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project=printers-owner --project=printers-stand-in)
+
+bun run --cwd apps/projects/web build
+(cd e2e && PRISM3D_BROWSER_APP=projects bunx playwright test -c apps.config.ts)
+
+bun run --cwd apps/settings/web build
+(cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts)
+```
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.
 

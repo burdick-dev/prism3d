@@ -42,7 +42,7 @@ const server = await createServer({
   root: resolve(repository, "web"),
   configFile: false,
   appType: "custom",
-  plugins: [appDocument(), ...(selected === "projects" ? [] : [isolatedPublications(selected)])],
+  plugins: [appDocument(), isolatedPublications(selected)],
   optimizeDeps: {
     noDiscovery: true,
     include: ["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/client"],

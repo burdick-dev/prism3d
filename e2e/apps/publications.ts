@@ -5,9 +5,10 @@ import type { Plugin } from "vite";
 import { readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
-import { type AppOwner, publishStandIn } from "../contracts/publications";
+import { publishStandIn } from "../contracts/publications";
+import type { browserApp } from "./selection";
 
-export function isolatedPublications(owner: AppOwner): Plugin {
+export function isolatedPublications(owner: ReturnType<typeof browserApp>): Plugin {
   const latest = readAppBuild(owner);
   const owned = { ...latest, base: `/published/owner/${owner}/` };
   const root = resolve(import.meta.dirname, "../..");

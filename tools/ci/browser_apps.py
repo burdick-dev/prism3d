@@ -14,6 +14,7 @@ APP_PATHS = {
     ),
     "printers": ("apps/printers/", "web/src/workshop/", "web/src/overlays/", "web/src/timelapses/"),
     "projects": ("apps/projects/", "crates/project-service/", "web/projects/", "web/src/projects/"),
+    "settings": ("apps/settings/",),
 }
 
 # In-process ports have no web manifest. These are the app lanes affected by the

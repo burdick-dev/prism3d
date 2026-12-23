@@ -1,6 +1,5 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
-import { live } from "lit/directives/live.js";
 
 let nextId = 0;
 export function intakeId(part: string) {
@@ -44,9 +43,9 @@ interface TextOptions {
 
 export function field(label: string, value: string, change: (value: string) => void, options: TextOptions = {}) {
   const { type = "text", hint, invalid, required, disabled, max, placeholder } = options;
-  return html`<label class=${intakeClass("field")}>
+  return html`<label class=${intakeClass("form-field")}>
     <span>${label}</span>
-    <input class=${intakeClass("input")} aria-label=${label} type=${type} .value=${live(value)} maxlength=${max ?? nothing}
+    <input class=${intakeClass("form-input")} aria-label=${label} type=${type} .value=${value} maxlength=${max ?? nothing}
       ?required=${required} ?disabled=${disabled} aria-invalid=${invalid ? "true" : nothing} placeholder=${placeholder ?? nothing}
       @input=${(event: Event) => {
         if (event.currentTarget instanceof HTMLInputElement) change(event.currentTarget.value);
@@ -68,15 +67,15 @@ export function select(
   options: readonly Option[],
   disabled = false,
 ) {
-  return html`<label class=${intakeClass("field")}>
+  return html`<label class=${intakeClass("form-field")}>
     <span>${label}</span>
-    <select class=${intakeClass("input")} aria-label=${label} ?disabled=${disabled}
+    <select class=${intakeClass("form-input")} aria-label=${label} ?disabled=${disabled}
       @change=${(event: Event) => {
         if (event.currentTarget instanceof HTMLSelectElement) change(event.currentTarget.value);
       }}>
       ${options.map(
         (option) => html`<option value=${option.id} ?disabled=${option.disabled}
-        .selected=${live(option.id === value)}>${option.label}</option>`,
+        .selected=${option.id === value}>${option.label}</option>`,
       )}
     </select>
   </label>`;

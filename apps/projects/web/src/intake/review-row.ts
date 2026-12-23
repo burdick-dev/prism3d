@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import { type ProjectHistory, revisionChoices } from "../project-files/file-api";
-import { projectSize } from "../screen/project-presentation";
+import { fileCount, projectSize } from "../screen/project-presentation";
 import { extension } from "./file-problems";
 import type { IntakeTarget } from "./placements";
 import { type Credit, designation, type Entry, member } from "./review-plan";
@@ -13,6 +13,8 @@ interface Row {
   readonly initial: boolean;
   readonly history?: ProjectHistory | undefined;
   readonly invalid: boolean;
+  readonly creditOpen: boolean;
+  readonly toggleCredit: () => void;
   readonly change: (item: Entry) => void;
   readonly remove: () => void;
 }
@@ -67,9 +69,12 @@ const credits: readonly [keyof Credit, string][] = [
   ["license_url", "License URL"],
 ];
 
-function creditEditor({ item, invalid, change }: Row) {
-  return html`<details class=${intakeClass("credit")}>
-    <summary>Edit details</summary>
+function creditEditor({ item, invalid, change, creditOpen, toggleCredit }: Row) {
+  return html`<details class=${intakeClass("credit")} ?open=${creditOpen}>
+    <summary @click=${(event: Event) => {
+      event.preventDefault();
+      toggleCredit();
+    }}>Edit details</summary>
     <p>Optional credit for this file. Library keeps embedded details separately.</p>
     ${credits.map(([name, label]) =>
       field(
@@ -113,4 +118,16 @@ export function reviewRow(row: Row) {
     ${creditEditor(row)}
     ${invalid ? alert("invalid_credit", "Use HTTP or HTTPS links without credentials and keep each detail within 4,096 bytes.") : nothing}
   </fieldset>`;
+}
+
+export function selectionSummary(entries: readonly Entry[]) {
+  const total = entries.reduce((sum, item) => sum + item.size, 0);
+  const zip = entries.find(member);
+  const inbox = entries.map(({ source }) => source).find((source) => "kind" in source);
+  const duplicate = new Set(entries.map((item) => item.name.toLowerCase())).size !== entries.length;
+  return html`<p class=${intakeClass("label")}>Selected files</p>
+    <h3>${fileCount(entries.length)} · ${projectSize(total)}</h3>
+    ${zip ? html`<p>All files from ${zip.source.file.name} stay together. Remove the ZIP to change its contents.</p>` : nothing}
+    ${inbox ? html`<p>${inbox.file.name} is already on the server in ${inbox.inbox}. The original stays there.</p>` : nothing}
+    ${duplicate ? html`<p role="status">Duplicate names stay separate. Check each placement before saving.</p>` : nothing}`;
 }

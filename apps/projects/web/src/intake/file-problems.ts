@@ -6,6 +6,16 @@ export interface Problem {
   readonly message: string;
 }
 
+/** A locally refused selection; its code stays distinct from a service failure. */
+export class SelectionProblem extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 export function listingProblem(value: string): Problem | undefined {
   if (!value) return;
   if (!webUrl(value))

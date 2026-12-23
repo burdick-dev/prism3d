@@ -1,14 +1,14 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, type ReactiveControllerHost } from "lit";
+import { revisionCredit } from "../project-files/credit";
 import { type FileRevision, revisionChoices } from "../project-files/file-api";
 import type { Library, Project } from "../screen/library";
 import { projectSize } from "../screen/project-presentation";
-import { storedWebUrl } from "../screen/web-url";
-import { saveActions, saveFeedback } from "./grouped-intake";
 import { type RevisionStart, revisionAttempt } from "./import-attempts";
 import { IntakeTransfer } from "./intake-transfer";
 import type { BoundProject } from "./review-plan";
 import { LocationChoice, ProjectReview } from "./review-resources";
+import { saveActions, saveFeedback } from "./save-actions";
 import { alert, field, intakeClass, preventSubmit, select } from "./ui";
 
 interface RenderOptions {
@@ -173,7 +173,12 @@ export class RevisionCopy {
             [{ id: "", label: "Choose an exact save" }, ...options],
           )
     }
-    ${selected ? html`<p>${selected.file_name} · ${projectSize(selected.size)}</p>${credit(selected)}` : nothing}
+    ${
+      selected
+        ? html`<p>${selected.file_name} · ${projectSize(selected.size)}</p>
+        ${revisionCredit(selected.attribution, selected.file_name, this.fixed ? "projects-project-detail" : "projects-import-project")}`
+        : nothing
+    }
     ${this.revisionId && !retained(selected) ? alert("original_unavailable", "No retained original is available for this revision.") : nothing}`;
   }
 
@@ -233,40 +238,4 @@ function projectPicker(label: string, projects: Project[], value: string, change
   if (value && !options.some(({ id }) => id === value))
     options.push({ id: value, label: "Selected project unavailable" });
   return select(label, value, change, [{ id: "", label: "Choose a project" }, ...options]);
-}
-
-const fields = [
-  ["creator", "Creator"],
-  ["profile_author", "Profile author"],
-  ["license", "License"],
-  ["license_url", "License URL"],
-  ["source_url", "Source"],
-] as const;
-
-function credit({ attribution, file_name }: FileRevision) {
-  if (!attribution) return html`<p>Attribution unknown</p>`;
-  return html`<details class=${intakeClass("credit")} aria-label=${`Credit for ${file_name}`}>
-    <summary aria-label=${`Attribution for ${file_name}`}>Attribution</summary>
-    ${creditRecord(attribution)}
-    ${attribution.source_credits?.map(creditRecord)}
-  </details>`;
-}
-
-function creditRecord({
-  user,
-  embedded,
-  method,
-  acquired_at,
-}: Omit<NonNullable<FileRevision["attribution"]>, "source_credits">) {
-  const href = user.source_url && storedWebUrl(user.source_url)?.href;
-  return html`<p>Acquired: ${method} · <time datetime=${acquired_at}>${acquired_at}</time></p>
-    ${embedded.profile_title ? html`<p>Embedded profile: ${embedded.profile_title}</p>` : nothing}
-    <table class=${intakeClass("credit-table")}>
-      <thead><tr><th scope="col">Attribution</th><th scope="col">User supplied</th><th scope="col">Embedded</th></tr></thead>
-      <tbody>${fields.map(
-        ([key, label]) => html`<tr><th scope="row">${label}</th>
-        <td><bdi>${user[key]?.trim() || "Unknown"}</bdi></td><td><bdi>${embedded[key]?.trim() || "Unknown"}</bdi></td></tr>`,
-      )}</tbody>
-    </table>
-    ${href ? html`<a href=${href} target="_blank" rel="noreferrer">Open listing</a>` : nothing}`;
 }

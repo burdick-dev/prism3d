@@ -213,8 +213,8 @@ async function transfer(context: RequestContext, request: WriteRequest): Promise
     return project ? { status: "saved", project } : ambiguous(context, request, "");
   }
   const failure = problem(reply, response.status, attempt.kind);
-  if (![400, 401, 403, 404, 409, 412, 413, 422].includes(response.status))
-    return ambiguous(context, request, failure.message);
+  const rejected = attempt.kind === "manual" ? [409, 413, 422] : [400, 401, 403, 404, 409, 412, 413, 422];
+  if (!rejected.includes(response.status)) return ambiguous(context, request, failure.message);
   // A rejected replay does not establish that the original could not commit.
   if (action === "resend") return notConfirmed("check", `${failure.message} ${uncertain}`);
   return { status: "rejected", problem: failure };

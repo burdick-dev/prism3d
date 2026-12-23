@@ -23,7 +23,10 @@ export class DiscoverHandoff implements ReactiveController {
   private focusedReview = false;
   private dropDocument: Document | undefined;
 
-  constructor(private readonly host: ReactiveControllerHost & HTMLElement) {
+  constructor(
+    private readonly host: ReactiveControllerHost & HTMLElement,
+    private readonly requestListing = openListing,
+  ) {
     host.addController(this);
     this.dialog = new IntakeDialog(host);
     this.intake = new GroupedIntake(host);
@@ -47,7 +50,7 @@ export class DiscoverHandoff implements ReactiveController {
 
   action(result: ListingResult) {
     if (!this.library?.storage_configured || !webUrl(result.url)) return nothing;
-    return html`<button type="button" class="project-open" aria-haspopup="dialog" @click=${(event: MouseEvent) => this.open(event, result)}>
+    return html`<button type="button" class="project-open projects-discover-import-action" aria-haspopup="dialog" @click=${(event: MouseEvent) => this.open(event, result)}>
       ${this.drafts.has(result.url) ? "Resume import" : "Import this model"}
     </button>`;
   }
@@ -110,7 +113,7 @@ export class DiscoverHandoff implements ReactiveController {
     if (draft) this.intake.restore(draft);
     else {
       this.intake.begin(this.library.importScope);
-      openListing(this.host.ownerDocument.defaultView, url.href);
+      this.requestListing(this.host.ownerDocument.defaultView, url.href);
     }
     this.host.requestUpdate();
   }

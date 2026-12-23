@@ -65,14 +65,14 @@ export class FileActions implements ReactiveController {
   action(project: Project, parent?: SavedParent) {
     if (!project.can_move) return nothing;
     const title = parent ? "Save revision" : "Add file";
-    return html`<button type="button" class=${parent ? "project-chip" : "project-open"}
+    return html`<button type="button" class=${parent ? "projects-project-detail-file-chip" : "projects-project-detail-button"}
       aria-haspopup="dialog" aria-label=${parent ? `Save revision from ${label(parent)}` : title}
       @click=${(event: MouseEvent) => this.open(event, { project, parent, kind: "upload" })}>${title}</button>`;
   }
 
   forkAction(project: Project, parent: SavedParent) {
     if (!project.can_move || !retained(parent.revision)) return nothing;
-    return html`<button type="button" class="project-chip" aria-haspopup="dialog"
+    return html`<button type="button" class="projects-project-detail-file-chip" aria-haspopup="dialog"
       aria-label=${`Start from ${label(parent)}`}
       @click=${(event: MouseEvent) => this.open(event, { project, parent, kind: "fork" })}>From a saved revision</button>`;
   }

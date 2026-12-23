@@ -1,9 +1,9 @@
 import { html, nothing, type ReactiveControllerHost } from "lit";
-import type { Problem } from "./file-problems";
+import { type Problem, SelectionProblem } from "./file-problems";
 import type { InboxSource } from "./intake-api";
 import type { ListingResult } from "./listing";
 import { appendReview, type Review, startReview } from "./review-plan";
-import { designAccept, inspectSelection, SelectionProblem } from "./selection";
+import { designAccept, inspectSelection } from "./selection";
 import { alert, button, intakeClass, intakeId } from "./ui";
 
 export class DevicePicker {
@@ -42,17 +42,27 @@ export class DevicePicker {
     const label = more ? "Add more files" : "Choose files";
     return html`
       <fieldset class=${intakeClass("drop-zone")} aria-label="Design files" data-over=${String(this.over)} ?disabled=${this.reading}
+        @click=${this.chooseFromZone}
         @dragenter=${() => this.drag(true)} @dragover=${(event: DragEvent) => event.preventDefault()}
         @dragleave=${this.leave} @drop=${(event: DragEvent) => this.drop(event, listing)}>
         <strong>${this.over ? "Release to review" : more ? "Drop more files here" : "Drop files here"}</strong>
         <small>${this.over ? "Nothing will be uploaded yet." : "One file, several files or a ZIP"}</small>
         <input id=${this.id} type="file" hidden multiple accept=${designAccept} aria-label=${label}
           @change=${(event: Event) => this.choose(event, listing)} />
-        ${button(label, () => this.host.querySelector<HTMLInputElement>(`#${this.id}`)?.click(), { disabled: this.reading })}
+        ${button(label, this.chooseFile, { disabled: this.reading })}
       </fieldset>
       ${this.reading ? html`<p role="status">Checking files on this device…</p>` : nothing}
       ${this.error ? alert(this.error.code, this.error.message) : nothing}`;
   }
+
+  private chooseFile = () => {
+    this.host.querySelector<HTMLInputElement>(`#${this.id}`)?.click();
+  };
+
+  private chooseFromZone = ({ target }: MouseEvent) => {
+    // The real button handles keyboard activation; do not open the picker twice.
+    if (!this.reading && target instanceof Element && !target.closest("button, input")) this.chooseFile();
+  };
 
   private drag(over: boolean) {
     this.over = over && !this.reading;

@@ -1,17 +1,16 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, type ReactiveControllerHost } from "lit";
-import { repeat } from "lit/directives/repeat.js";
 import type { Library } from "../screen/library";
-import { fileCount, projectSize } from "../screen/project-presentation";
 import { DevicePicker } from "./device-picker";
 import { groupAttempt } from "./import-attempts";
 import { InboxPicker } from "./inbox-picker";
 import { IntakeTransfer } from "./intake-transfer";
 import type { ListingResult } from "./listing";
-import { type Entry, entryLabel, member, type Review, removeEntry, reviewPlan } from "./review-plan";
+import { entryLabel, type Review, removeEntry, reviewPlan } from "./review-plan";
 import { LocationChoice, ProjectReview } from "./review-resources";
-import { reviewRow } from "./review-row";
-import { alert, button, field, intakeClass, intakeId, preventSubmit, select } from "./ui";
+import { reviewRow, selectionSummary } from "./review-row";
+import { saveActions, saveFeedback } from "./save-actions";
+import { alert, field, intakeClass, intakeId, preventSubmit, select } from "./ui";
 
 interface RenderOptions {
   readonly runtime: BrowserRuntime;
@@ -24,6 +23,8 @@ interface RenderOptions {
 interface ReviewDraft {
   readonly review: Review;
   readonly scope: string | undefined;
+  readonly location: string | undefined;
+  readonly openCredits: readonly string[];
   readonly save: IntakeTransfer["draft"];
 }
 
@@ -36,9 +37,10 @@ export class GroupedIntake {
   readonly heading = intakeId("review-heading");
   private readonly project: ProjectReview;
   private readonly location: LocationChoice;
+  private readonly openCredits = new Set<string>();
   private scope: string | undefined;
 
-  constructor(host: ReactiveControllerHost & HTMLElement) {
+  constructor(private readonly host: ReactiveControllerHost & HTMLElement) {
     this.device = new DevicePicker(host);
     this.inbox = new InboxPicker(host);
     this.project = new ProjectReview(host);
@@ -59,11 +61,22 @@ export class GroupedIntake {
 
   get draft(): ReviewDraft | undefined {
     const review = this.device.review;
-    return review && this.save.error ? { review, scope: this.scope, save: this.save.draft } : undefined;
+    return review && this.save.error
+      ? {
+          review,
+          scope: this.scope,
+          save: this.save.draft,
+          location: this.location.selection,
+          openCredits: [...this.openCredits],
+        }
+      : undefined;
   }
 
   restore(draft: ReviewDraft) {
     this.scope = draft.scope;
+    this.location.restore(draft.location);
+    this.openCredits.clear();
+    for (const id of draft.openCredits) this.openCredits.add(id);
     this.device.update(draft.review);
     this.save.restore(draft.save);
   }
@@ -73,6 +86,7 @@ export class GroupedIntake {
     this.inbox.reset();
     this.save.reset();
     this.location.reset();
+    this.openCredits.clear();
     this.scope = undefined;
   }
 
@@ -86,7 +100,7 @@ export class GroupedIntake {
     return html`<h2 id=${this.heading} class=${intakeClass("heading")} tabindex="-1">${title}</h2>
       <form class=${intakeClass("grid")} aria-label="Review import" novalidate @submit=${preventSubmit}>
         <fieldset class=${`card ${intakeClass("panel")}`} ?disabled=${disabled}>
-          ${summary(review.entries)}
+          ${selectionSummary(review.entries)}
           ${projectChoice(review, options.library, this.device.update)}
           ${this.rows(review, plan)}
           ${plan.invalidPlacement ? alert("invalid_placement", "Choose only one update per file and check the selected revisions.") : nothing}
@@ -135,42 +149,35 @@ export class GroupedIntake {
     const current = this.project.current;
     if (review.projectId && !current)
       return this.project.feedback("Checking project files…", "Could not load this project's files.");
-    return repeat(
-      review.entries,
-      ({ id }) => id,
-      (item) =>
-        reviewRow({
-          item,
-          label: entryLabel(item, review.entries),
-          initial: !review.projectId && item.id === review.initial,
-          target: plan.targets.get(item.id) ?? { type: "project" },
-          history: current?.history,
-          invalid: plan.blocked.has(item.id),
-          change: (next) =>
-            this.device.update({ ...review, entries: review.entries.map((row) => (row.id === next.id ? next : row)) }),
-          remove: () => {
-            const next = removeEntry(review, item);
-            if (!next) {
-              this.save.reset();
-              this.location.reset();
-            }
-            this.device.update(next);
-          },
-        }),
+    return review.entries.map((item) =>
+      reviewRow({
+        item,
+        label: entryLabel(item, review.entries),
+        initial: !review.projectId && item.id === review.initial,
+        target: plan.targets.get(item.id) ?? { type: "project" },
+        history: current?.history,
+        invalid: plan.blocked.has(item.id),
+        creditOpen: this.openCredits.has(item.id),
+        toggleCredit: () => {
+          if (this.openCredits.has(item.id)) this.openCredits.delete(item.id);
+          else this.openCredits.add(item.id);
+          this.host.requestUpdate();
+        },
+        change: (next) =>
+          this.device.update({ ...review, entries: review.entries.map((row) => (row.id === next.id ? next : row)) }),
+        remove: () => {
+          const next = removeEntry(review, item);
+          if (!next) {
+            this.save.reset();
+            this.location.reset();
+          }
+          const remaining = new Set(next?.entries.map(({ id }) => id));
+          for (const id of this.openCredits) if (!remaining.has(id)) this.openCredits.delete(id);
+          this.device.update(next);
+        },
+      }),
     );
   }
-}
-
-function summary(entries: readonly Entry[]) {
-  const total = entries.reduce((sum, item) => sum + item.size, 0);
-  const zip = entries.find(member);
-  const inbox = entries.map(({ source }) => source).find((source) => "kind" in source);
-  const duplicate = new Set(entries.map((item) => item.name.toLowerCase())).size !== entries.length;
-  return html`<p class=${intakeClass("label")}>Selected files</p>
-    <h3>${fileCount(entries.length)} · ${projectSize(total)}</h3>
-    ${zip ? html`<p>All files from ${zip.source.file.name} stay together. Remove the ZIP to change its contents.</p>` : nothing}
-    ${inbox ? html`<p>${inbox.file.name} is already on the server in ${inbox.inbox}. The original stays there.</p>` : nothing}
-    ${duplicate ? html`<p role="status">Duplicate names stay separate. Check each placement before saving.</p>` : nothing}`;
 }
 
 function projectChoice(review: Review, library: Library, update: (review: Review) => void) {
@@ -213,34 +220,4 @@ function newProject(review: Review, update: (review: Review) => void) {
         )
       : nothing
   }`;
-}
-
-export function saveFeedback(save: IntakeTransfer, pending: string, refresh: () => void, label: string) {
-  if (save.pending) return html`<p role="status">${pending}</p>`;
-  const error = save.error;
-  if (!error) return nothing;
-  return html`${alert(error.code, error.message)}${save.pinned ? nothing : button(label, refresh, { secondary: true })}`;
-}
-
-interface Actions {
-  readonly runtime: BrowserRuntime;
-  readonly library: Library;
-  readonly saved: (id: string) => void;
-  readonly changed: boolean;
-  readonly ready: boolean;
-  readonly submit: () => void;
-  readonly cancel: () => void;
-}
-
-export function saveActions(save: IntakeTransfer, actions: Actions) {
-  const { runtime, library, saved, changed, ready, submit, cancel } = actions;
-  const retry = save.retryLabel;
-  return html`<div class=${intakeClass("actions")}>
-    ${
-      retry
-        ? button(retry, () => save.retry(runtime, library.importScope, saved), { disabled: changed })
-        : button("Save to Library", submit, { disabled: !ready })
-    }
-    ${button("Cancel", cancel, { secondary: true, disabled: save.pending })}
-  </div>`;
 }

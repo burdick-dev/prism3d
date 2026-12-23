@@ -3,7 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { GroupedIntake } from "../../intake/grouped-intake";
 import { ManualImport } from "../../intake/manual-import";
 import { RevisionCopy } from "../../intake/revision-start";
-import { alert, button, intakeClass, readFeedback } from "../../intake/ui";
+import { alert, button, intakeClass, intakeId, readFeedback } from "../../intake/ui";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
 import {
   DISCOVER,
@@ -15,7 +15,6 @@ import {
   signInHref,
   WORKSPACE,
 } from "../../screen/navigation";
-import { librarySections, pageHeader } from "../../screen/ui";
 import "./import-project.css";
 
 class ImportProject extends LitElement {
@@ -28,6 +27,7 @@ class ImportProject extends LitElement {
   declare context: ImportContext | undefined;
   declare runtime: BrowserRuntime | undefined;
   private readonly library = new ResourceController<Library>(this);
+  private readonly heading = intakeId("heading");
   private readonly grouped = new GroupedIntake(this);
   private readonly manual = new ManualImport(this);
   private readonly copy = new RevisionCopy(this);
@@ -36,6 +36,7 @@ class ImportProject extends LitElement {
   private copying = false;
   private copyTrigger: HTMLElement | undefined;
   private focused = "";
+  private announcedScope: string | undefined;
 
   constructor() {
     super();
@@ -64,11 +65,16 @@ class ImportProject extends LitElement {
   }
 
   protected override updated() {
+    const scope = this.current?.importScope;
+    if (scope && scope !== this.announcedScope) {
+      this.announcedScope = scope;
+      this.dispatchEvent(new CustomEvent("projects-scope", { bubbles: true, detail: scope }));
+    }
     const mode = this.mode;
     if (mode === this.focused) return;
     this.focused = mode;
     if (!this.arrived && (mode === "local" || mode === "manual")) return;
-    const id = mode === "review" ? this.grouped.heading : "projects-intake-heading";
+    const id = mode === "review" ? this.grouped.heading : this.heading;
     this.querySelector<HTMLElement>(`#${id}`)?.focus({ preventScroll: true });
   }
 
@@ -102,7 +108,7 @@ class ImportProject extends LitElement {
   }
 
   protected override render() {
-    return html`${pageHeader("Library")}${librarySections()}${this.content()}`;
+    return this.content();
   }
 
   private content() {
@@ -119,16 +125,16 @@ class ImportProject extends LitElement {
     if (!library?.storage_configured || !runtime) return this.storageFeedback(library);
     const options = { library, runtime, saved: this.saved, cancel: this.cancel };
     if (this.listing)
-      return html`${heading("Import 3MF")}${this.manual.render({ ...options, results: this.context?.results })}`;
+      return html`${heading(this.heading, "Import 3MF")}${this.manual.render({ ...options, results: this.context?.results })}`;
     if (this.copying)
-      return html`${heading("From a saved revision")}${this.copy.render({ ...options, cancel: this.cancelCopy })}`;
+      return html`${heading(this.heading, "From a saved revision")}${this.copy.render({ ...options, cancel: this.cancelCopy })}`;
     const review = this.grouped.device.review;
     if (review) return this.grouped.renderReview(review, options);
-    return html`${heading("Add to Library")}${this.chooser(library)}`;
+    return html`${heading(this.heading, "Add to Library")}${this.chooser(library)}`;
   }
 
   private storageFeedback(library?: Library) {
-    return html`${heading(this.listing ? "Import 3MF" : "Add to Library")}
+    return html`${heading(this.heading, this.listing ? "Import 3MF" : "Add to Library")}
       ${readFeedback(this.library.value, "Checking storage locations…", "Could not check if storage is configured.", () => this.library.retry())}
       ${
         library?.storage_configured === false
@@ -205,8 +211,8 @@ class ImportProject extends LitElement {
   private cancel = () => navigateProjects(LIBRARY, true, undefined, undefined, this.ownerDocument);
 }
 
-function heading(title: string) {
-  return html`<h2 id="projects-intake-heading" class=${intakeClass("heading")} tabindex="-1">${title}</h2>`;
+function heading(id: string, title: string) {
+  return html`<h2 id=${id} class=${intakeClass("heading")} tabindex="-1">${title}</h2>`;
 }
 
 export { ImportProject as element };

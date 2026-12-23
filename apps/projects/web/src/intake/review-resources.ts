@@ -66,6 +66,7 @@ export class LocationChoice {
   private runtime: BrowserRuntime | undefined;
   /** `undefined` suggests a default once; an empty string waits for consent. */
   private id: string | undefined;
+  private refreshKey: string | undefined;
 
   constructor(private readonly host: ReactiveControllerHost) {
     this.locations = new ResourceController(host);
@@ -74,17 +75,38 @@ export class LocationChoice {
   use(runtime?: BrowserRuntime) {
     if (this.runtime === runtime) return;
     this.runtime = runtime;
-    this.locations.use(runtime, runtime ? destinationsResource() : undefined);
+    this.bind();
   }
 
   reset() {
     this.id = undefined;
+    this.refreshKey = undefined;
   }
 
   refresh = () => {
-    this.choose("");
-    this.locations.retry();
+    this.id = "";
+    this.refreshKey = newId();
+    this.bind();
   };
+
+  get selection() {
+    return this.id;
+  }
+
+  restore(selection?: string) {
+    this.id = selection;
+  }
+
+  private bind() {
+    const runtime = this.runtime;
+    if (!runtime) {
+      this.locations.use(undefined, undefined);
+      return;
+    }
+    const resource = destinationsResource();
+    const definition = this.refreshKey ? { ...resource, key: [...resource.key, this.refreshKey] } : resource;
+    this.locations.use(runtime, definition);
+  }
 
   private choose = (id: string) => {
     this.id = id;

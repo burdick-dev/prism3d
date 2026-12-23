@@ -74,8 +74,8 @@ export class FileFields {
   private download(history?: ProjectHistory, parent?: SavedParent, locked = false) {
     const invalid = Boolean(this.file && revisionProblem(this.file, parent?.revision.file_name));
     const urlError = listingProblem(this.listing.trim());
-    return html`<label class=${intakeClass("field")}>Project file
-      <input type="file" class=${intakeClass("input")} aria-label="Project file" ?disabled=${locked} required
+    return html`<label class=${intakeClass("form-field")}>Project file
+      <input type="file" class=${intakeClass("form-input")} aria-label="Project file" ?disabled=${locked} required
         aria-invalid=${invalid ? "true" : nothing} @change=${this.choose} />
       <small class=${intakeClass("hint")}>${parent ? "Keep the same extension." : "Choose one file."}</small>
     </label>

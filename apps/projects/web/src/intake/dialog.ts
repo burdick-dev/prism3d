@@ -16,7 +16,7 @@ export class IntakeDialog {
 
   render(title: string, content: unknown, cancel: () => void, busy: boolean, wide = false) {
     return html`<dialog id=${this.id} class=${`dialog ${intakeClass("dialog")}`} aria-labelledby=${this.title}
-      data-review=${String(wide)} closedby=${busy ? "none" : "closerequest"}
+      data-review=${String(wide)}
       @cancel=${(event: Event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();

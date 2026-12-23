@@ -43,13 +43,13 @@ projects-project-detail .projects-project-detail-actions {
   gap: 0.625rem;
 }
 
-projects-project-detail .projects-project-detail-field {
+projects-project-detail .projects-project-detail-form-field {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
 }
 
-projects-project-detail .projects-project-detail-input {
+projects-project-detail .projects-project-detail-form-input {
   width: 100%;
   min-width: 0;
   padding: 0.65rem 0.75rem;
@@ -85,8 +85,17 @@ projects-project-detail .projects-project-detail-secondary {
   border: 1px solid var(--field);
 }
 
-projects-project-detail .projects-project-detail-comparison,
-projects-project-detail .projects-project-detail-credit-table {
+projects-project-detail .projects-project-detail-file-chip {
+  padding: 6px 12px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+  font: var(--type-body);
+}
+
+projects-project-detail .projects-project-detail-comparison {
   font: var(--type-secondary);
 }
 

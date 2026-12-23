@@ -81,13 +81,13 @@ projects-discover .projects-discover-row-heading {
   justify-content: space-between;
 }
 
-projects-discover .projects-discover-field {
+projects-discover .projects-discover-form-field {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
 }
 
-projects-discover .projects-discover-input {
+projects-discover .projects-discover-form-input {
   width: 100%;
   min-width: 0;
   padding: 0.65rem 0.75rem;

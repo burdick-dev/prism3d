@@ -1,5 +1,4 @@
 import { html, nothing } from "lit";
-import { live } from "lit/directives/live.js";
 import { type Derivation, type ProjectHistory, revisionChoices } from "../project-files/file-api";
 import { field, intakeClass } from "./ui";
 
@@ -53,7 +52,7 @@ export class InputPicker {
         ${choices.map(({ id, label }) => {
           const checked = this.selected.includes(id);
           return html`<label class=${intakeClass("check")}>
-            <input type="checkbox" .checked=${live(checked)} ?disabled=${disabled || (!checked && this.selected.length >= maxInputs)}
+            <input type="checkbox" .checked=${checked} ?disabled=${disabled || (!checked && this.selected.length >= maxInputs)}
               @change=${() => this.toggle(id)} />${label}
           </label>`;
         })}
@@ -81,8 +80,8 @@ export class InputPicker {
         disabled,
       },
     )}
-    <label class=${intakeClass("field")}>Settings
-      <textarea class=${intakeClass("input")} rows="3" aria-label="Settings" .value=${live(this.settings)}
+    <label class=${intakeClass("form-field")}>Settings
+      <textarea class=${intakeClass("form-input")} rows="3" aria-label="Settings" .value=${this.settings}
         ?disabled=${disabled} @input=${(event: Event) => {
           if (!(event.currentTarget instanceof HTMLTextAreaElement)) return;
           this.settings = event.currentTarget.value;

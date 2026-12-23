@@ -1,12 +1,18 @@
+import { SelectionProblem } from "./file-problems";
+
 // ZIP APPNOTE §4.3. Read metadata only; Projects checks the actual expanded
 // bytes, checksums, disguised nested bundles and decoded 3MF parts at staging.
-export const unsafeZip = "This ZIP has unsafe or conflicting paths or file types. Choose distinct, regular files.";
+export const unsafeZip = () =>
+  new SelectionProblem(
+    "This ZIP has unsafe or conflicting paths or file types. Choose distinct, regular files.",
+    "unsafe_archive",
+  );
 const invalidZip =
   "This ZIP is invalid or unsupported. Choose a complete, unencrypted ZIP or add the files separately.";
 const sentinel = 0xffffffff;
 
 function requireZip(valid: boolean) {
-  if (!valid) throw new Error(invalidZip);
+  if (!valid) throw new SelectionProblem(invalidZip, "invalid_archive");
 }
 
 async function read(file: File, offset: number, length: number) {
@@ -17,7 +23,10 @@ async function read(file: File, offset: number, length: number) {
   } catch {
     // A file on removable storage may no longer be available.
   }
-  throw new Error("Could not read the ZIP on this device. Check the file and choose it again.");
+  throw new SelectionProblem(
+    "Could not read the ZIP on this device. Check the file and choose it again.",
+    "unreadable_archive",
+  );
 }
 
 function uint64(view: DataView, at: number) {
@@ -34,7 +43,7 @@ async function endRecord(file: File) {
     if (tail.getUint32(i, true) !== 0x06054b50 || i + 22 + tail.getUint16(i + 20, true) !== length) continue;
     return { tail, i, end: file.size - length + i };
   }
-  throw new Error(invalidZip);
+  throw new SelectionProblem(invalidZip, "invalid_archive");
 }
 
 type Directory = { count: number; start: number; size: number };
@@ -83,7 +92,7 @@ function zip64Field(fields: DataView) {
     at += 4;
     requireZip(at + length <= fields.byteLength);
     // Alternate Unicode paths and Unix fields that can encode links/devices.
-    if ([0x7075, 0x000d, 0x756e].includes(id)) throw new Error(unsafeZip);
+    if ([0x7075, 0x000d, 0x756e].includes(id)) throw unsafeZip();
     if (id === 1) {
       requireZip(!zip64);
       zip64 = new DataView(fields.buffer, fields.byteOffset + at, length);
@@ -99,7 +108,7 @@ function extraFields(fields: DataView) {
   let offset = 0;
   return (value: number) => {
     if (value !== sentinel) return value;
-    if (!zip64) throw new Error(invalidZip);
+    if (!zip64) throw new SelectionProblem(invalidZip, "invalid_archive");
     const result = uint64(zip64, offset);
     offset += 8;
     return result;
@@ -112,15 +121,15 @@ function pathOf(fields: DataView, length: number) {
   try {
     return utf8.decode(new Uint8Array(fields.buffer, 0, length));
   } catch {
-    throw new Error(invalidZip);
+    throw new SelectionProblem(invalidZip, "invalid_archive");
   }
 }
 
 function checkType(attributes: number, directory: boolean) {
   const unixType = (attributes >>> 16) & 0o170000;
   const type = directory ? { unix: 0o040000, forbidden: 0 } : { unix: 0o100000, forbidden: 0x10 };
-  if (![0, type.unix].includes(unixType)) throw new Error(unsafeZip);
-  if (attributes & (0x08 | 0x40 | 0x400 | type.forbidden)) throw new Error(unsafeZip);
+  if (![0, type.unix].includes(unixType)) throw unsafeZip();
+  if (attributes & (0x08 | 0x40 | 0x400 | type.forbidden)) throw unsafeZip();
 }
 
 const centralHeader = { length: 46, signature: 0x02014b50, base: 6 };
@@ -196,7 +205,11 @@ async function checkDescriptor(file: File, entry: Header, at: number, length: nu
 
 export async function zipDirectory(file: File, signal?: AbortSignal) {
   const { count, start, end } = await directory(file);
-  if (count > 128) throw new Error("The ZIP unpacking limit is 128 entries including folders. Split the bundle.");
+  if (count > 128)
+    throw new SelectionProblem(
+      "The ZIP unpacking limit is 128 entries including folders. Split the bundle.",
+      "archive_limit",
+    );
   const entries = [];
   const headers = [];
   let expanded = 0;
@@ -208,7 +221,10 @@ export async function zipDirectory(file: File, signal?: AbortSignal) {
     requireZip(at <= end);
     expanded += item.size;
     if (expanded > 512 * 1024 ** 2) {
-      throw new Error("This ZIP exceeds the 512 MiB unpacking limit. Add the files separately or split the bundle.");
+      throw new SelectionProblem(
+        "This ZIP exceeds the 512 MiB unpacking limit. Add the files separately or split the bundle.",
+        "archive_limit",
+      );
     }
     headers.push(item);
     entries.push({ path: item.path, size: item.size });

@@ -1,0 +1,299 @@
+projects-discover {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+projects-discover[hidden] {
+  display: none;
+}
+
+projects-discover > .project-page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+projects-discover > .project-page-heading > h1 {
+  margin: 0;
+  font: var(--type-page-title);
+}
+
+projects-discover > .project-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+projects-discover .discover-panel,
+projects-discover .discover-results {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+projects-discover .discover-panel {
+  justify-items: start;
+}
+
+projects-discover .discover-card {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+projects-discover .discover-headline,
+projects-discover .discover-details-title {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+projects-discover .discover-summary,
+projects-discover .discover-query,
+projects-discover .discover-copy-status {
+  margin: 0;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+projects-discover .discover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+projects-discover .discover-copy-status:empty {
+  position: absolute;
+}
+
+projects-discover .discover-chip,
+projects-discover .discover-primary,
+projects-discover .discover-actions > .project-open,
+projects-discover > .project-chips > .project-chip,
+projects-discover > .project-page-heading > .project-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--type-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+projects-discover .discover-primary,
+projects-discover .discover-actions > .project-open,
+projects-discover > .project-page-heading > .project-open {
+  border-color: var(--accent);
+  color: var(--on-accent);
+  background: var(--accent);
+  font: var(--type-body-strong);
+}
+
+projects-discover > .project-chips > .project-chip[aria-current="page"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+}
+
+projects-discover .discover-chip:disabled,
+projects-discover .discover-primary:disabled,
+projects-discover .discover-chip[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+projects-discover .discover-chip:focus-visible,
+projects-discover .discover-primary:focus-visible,
+projects-discover .discover-card-preview:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+projects-discover .discover-search {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+projects-discover .discover-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+}
+
+projects-discover .discover-search-row > input {
+  min-width: 0;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--type-body);
+}
+
+projects-discover .discover-provider {
+  min-width: 0;
+  max-width: 100%;
+}
+
+projects-discover .discover-provider > select {
+  max-width: 100%;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+  cursor: pointer;
+}
+
+projects-discover .discover-communities {
+  position: relative;
+  max-width: 100%;
+}
+
+projects-discover .discover-communities > summary {
+  display: list-item;
+  list-style-position: inside;
+}
+
+projects-discover .discover-sites {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 0;
+  display: grid;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: min(22rem, 80vw);
+  max-height: min(22rem, 50dvh);
+  margin: 0.25rem 0 0;
+  padding: 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--field);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+projects-discover .discover-sites > legend {
+  padding: 0.15rem 0.3rem;
+  background: var(--surface);
+  font: var(--type-body-strong);
+}
+
+projects-discover .discover-site {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+projects-discover .discover-gallery {
+  --discover-columns: 3;
+  display: grid;
+  grid-template-columns: repeat(var(--discover-columns), minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+projects-discover .discover-gallery[data-packed] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+}
+
+projects-discover .discover-card-main {
+  position: relative;
+}
+
+projects-discover .discover-label {
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+projects-discover .discover-card-title,
+projects-discover .discover-details-listing {
+  margin: 0.25rem 0 0;
+  color: var(--ink);
+  font: var(--type-card-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+projects-discover .discover-card-preview {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* Extend the title's hit area over the image and excerpt, not the actions. */
+projects-discover .discover-card-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+projects-discover .discover-card-preview:hover {
+  text-decoration: underline;
+}
+
+projects-discover .discover-thumbnail:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+  margin-bottom: 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--sunken);
+  object-fit: contain;
+}
+
+projects-discover .discover-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 0.25rem 0 0;
+  overflow: hidden;
+  color: var(--muted);
+}
+
+@media (width < 1100px) {
+  projects-discover .discover-gallery {
+    --discover-columns: 2;
+  }
+}
+
+@media (width < 640px) {
+  projects-discover .discover-gallery {
+    --discover-columns: 1;
+  }
+}
+
+@media (width < 600px) {
+  projects-discover .discover-search-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  projects-discover .discover-provider {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

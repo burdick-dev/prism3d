@@ -1,14 +1,5 @@
 #!/bin/sh
+# The workshop and every bundled app, with sign-in. Add spec files or other Playwright arguments to narrow it.
 set -eu
-root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
-export COMPOSE_PROJECT_NAME=prism3d-e2e
-cleanup() {
-  docker compose -f "$root/compose.yaml" -f "$root/e2e/compose.yaml" down -v
-}
-trap cleanup EXIT
-cd "$root"
-docker compose -f compose.yaml -f e2e/compose.yaml up --build -d --wait
-cd "$root/e2e"
-bun install --frozen-lockfile
-bunx playwright install chromium
-bunx playwright test
+cd "$(dirname "$0")/.."
+exec python3 -m tools.e2e.sandbox bundled "$@"

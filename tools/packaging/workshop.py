@@ -137,13 +137,16 @@ def _check_compose_startup(found: Findings, services: dict[str, object], databas
 
 def _check_schema_service(found: Findings, services: dict[str, object], database_url: str, sandbox: bool) -> None:
     schema = at(services, "workshop-schema")
+    one_shot = {
+        "entrypoint": ["prism3d", "migrate"],
+        "command": None,
+        "restart": "no",
+    }
     found.expect(
         Rule.SCHEMA_SERVICE,
         at(schema, "build") == at(services, "prism3d", "build")
         and at(schema, "build", "target") == "prism3d"
-        and at(schema, "entrypoint") == ["prism3d", "migrate"]
-        and at(schema, "command") is None
-        and at(schema, "restart") == "no"
+        and {key: at(schema, key) for key in one_shot} == one_shot
         and not any(at(schema, key) for key in ("ports", "healthcheck", "volumes")),
     )
     found.expect(

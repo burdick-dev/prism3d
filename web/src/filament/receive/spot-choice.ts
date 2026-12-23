@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { Destination } from "../data/on-order";
-import type { PlaceCard, SpotChoice } from "../data/places";
+import type { PlaceCard } from "../data/places";
+import type { SpotChoice } from "../data/spool-changes";
 import { HOLDING } from "../data/spools";
 import { type Grid, gridOf, placeText } from "../data/spots";
 

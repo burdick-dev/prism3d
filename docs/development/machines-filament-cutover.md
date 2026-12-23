@@ -9,6 +9,11 @@ it is not used for module-to-module calls. Standalone and Supervisor keep local
 hosts, and do not register a Machines consumer. An installed store that cannot
 answer is not an omitted integration.
 
+An installed bundle validates both schemas before it starts serving. If a
+store fails while the release is running, the other owner does not acquire
+its tables, reset its cursor or replay a device command. On reconnection
+the owner resumes from its committed checkpoint.
+
 ## Owner data and recovery
 
 - Machines commits the occupancy and drying feeds and publishes full usage

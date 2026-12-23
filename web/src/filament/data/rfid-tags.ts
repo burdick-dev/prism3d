@@ -4,8 +4,7 @@
 
 import { type PlacementReview, unreadPlacementReview } from "../../placement-review";
 import { read } from "./catalog";
-import type { Expected } from "./places";
-import { type Changed, send } from "./spool-changes";
+import { type Changed, type Expected, send } from "./spool-changes";
 import type { Spool } from "./spools";
 
 /**

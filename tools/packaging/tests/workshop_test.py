@@ -35,13 +35,44 @@ def socket_mount(*, read_only: bool = False) -> dict[str, object]:
     return mount
 
 
+def compose_proxy(healthy: str, *, projects: bool, workflow: bool) -> dict[str, object]:
+    env = {"XDG_DATA_HOME": "/tmp", "XDG_CONFIG_HOME": "/tmp"}
+    if not projects:
+        env["PROJECTS_PROFILE"] = "without_projects"
+    if not workflow:
+        env["WORKFLOW_PROFILE"] = "without_workflow"
+    return {
+        "ports": [{"host_ip": "127.0.0.1", "target": 8080}],
+        "networks": {"default": None},
+        "depends_on": {"prism3d": {"condition": "service_healthy"}},
+        "healthcheck": {"test": ["CMD", "wget", "-q", "-O", "/dev/null", healthy]},
+        "environment": env,
+        "user": "10001:10001",
+        "volumes": [socket_mount(read_only=True)],
+    }
+
+
+def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external: bool) -> dict[str, object]:
+    depends_on = {"postgres": {"condition": "service_healthy"}, "filament-postgres": {"condition": "service_healthy"}}
+    return {
+        "build": {"target": "prism3d"},
+        "entrypoint": ["prism3d", "migrate"],
+        "environment": db_env.copy(),
+        "networks": {"default": None} if external else dict.fromkeys(networks),
+        "depends_on": {} if external else depends_on,
+        "restart": "no",
+    }
+
+
 def default(*, external: bool = False, projects: bool = True, workflow: bool = True) -> dict[str, object]:
     healthy = "http://127.0.0.1:8080/health"
     db_env = {
         "DATABASE_URL": DATABASE if external else LOCAL_DATABASE,
         "PRISM3D_FILAMENT_DATABASE_URL": FILAMENT_DATABASE if external else LOCAL_FILAMENT_DATABASE,
     }
-    networks = {} if external else {"database": {"internal": True}, "filament_database": {"internal": True}}
+    networks: dict[str, object] = (
+        {} if external else {"database": {"internal": True}, "filament_database": {"internal": True}}
+    )
     volumes: dict[str, object] = {
         "prism3d_settings": {},
         "workshop_ingress": {
@@ -51,33 +82,6 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
     }
     if workflow:
         volumes["project_staging"] = {}
-    proxy_env = {"XDG_DATA_HOME": "/tmp", "XDG_CONFIG_HOME": "/tmp"}
-    if not projects:
-        proxy_env["PROJECTS_PROFILE"] = "without_projects"
-    if not workflow:
-        proxy_env["WORKFLOW_PROFILE"] = "without_workflow"
-    proxy: dict[str, object] = {
-        "ports": [{"host_ip": "127.0.0.1", "target": 8080}],
-        "networks": {"default": None},
-        "depends_on": {"prism3d": {"condition": "service_healthy"}},
-        "healthcheck": {"test": ["CMD", "wget", "-q", "-O", "/dev/null", healthy]},
-        "environment": proxy_env,
-        "user": "10001:10001",
-        "volumes": [socket_mount(read_only=True)],
-    }
-    schema: dict[str, object] = {
-        "build": {"target": "prism3d"},
-        "entrypoint": ["prism3d", "migrate"],
-        "environment": db_env.copy(),
-        "networks": dict.fromkeys(networks) if not external else {"default": None},
-        "depends_on": {}
-        if external
-        else {
-            "postgres": {"condition": "service_healthy"},
-            "filament-postgres": {"condition": "service_healthy"},
-        },
-        "restart": "no",
-    }
     prism3d: dict[str, object] = {
         "scale": 1,
         "container_name": "workshop-check-prism3d-1",
@@ -96,7 +100,11 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
         "networks": {"default": None, **dict.fromkeys(networks)},
         "volumes": [socket_mount()],
     }
-    services = {"proxy": proxy, "prism3d": prism3d, "workshop-schema": schema}
+    services = {
+        "proxy": compose_proxy(healthy, projects=projects, workflow=workflow),
+        "prism3d": prism3d,
+        "workshop-schema": schema_job(db_env, networks, external=external),
+    }
     if projects:
         services.update(
             projects={

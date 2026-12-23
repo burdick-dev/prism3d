@@ -225,6 +225,39 @@ async fn usage_gets_the_exact_occupancy_fact_even_after_a_percentage_refresh() {
 }
 
 #[tokio::test]
+async fn replacing_an_ams_withdraws_the_old_mount_before_offering_positive_occupancy() {
+    let (postgres, printer) = database().await;
+    let pool = &postgres.pool;
+    let (grant, access) = bind_filament_materials();
+    let reader = crate::MaterialsPort::new(pool.clone(), access);
+    let mut positions = positions_of(&report("PLA"));
+    write(pool, printer, &positions).await.unwrap();
+    let cursor = reader.read_changes(&grant, None).await.unwrap().next();
+    for row in positions.iter_mut().filter(|row| row.holder == "ams:0") {
+        row.unit_serial = Some("replacement".into());
+    }
+    write(pool, printer, &positions).await.unwrap();
+    let page = reader.read_changes(&grant, Some(cursor)).await.unwrap();
+    let slot: Vec<_> = page
+        .changes()
+        .iter()
+        .filter_map(|change| match &change.fact {
+            MaterialFact::Occupancy(fact)
+                if fact.position.holder.as_ref() == "ams:0" && fact.position.slot.get() == 1 =>
+            {
+                Some(fact)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slot.len(), 2);
+    assert_eq!(slot[0].state, Occupancy::Detached);
+    assert!(matches!(slot[1].state, Occupancy::Loaded { tag: Some(_) }));
+    assert_ne!(slot[0].position.unit_serial, slot[1].position.unit_serial);
+    assert_eq!(slot[0].observed_at, slot[1].observed_at);
+}
+
+#[tokio::test]
 async fn a_failed_publication_rolls_back_the_current_snapshot_and_tail() {
     let (postgres, printer) = database().await;
     let pool = &postgres.pool;

@@ -430,7 +430,7 @@ async fn home_assistant_rejects_other_hosts_and_local_recovery() {
     let before = history(pool).await;
     assert!(matches!(
         migrate(pool).await,
-        Err(MigrateError::VersionMissing(37))
+        Err(MigrateError::VersionMissing(_))
     ));
     assert!(matches!(
         migrate_standalone(pool).await,
@@ -508,7 +508,8 @@ async fn standalone_keeps_an_already_applied_view_checksum() {
     migrate_standalone(&instance.pool).await.unwrap();
     assert!(history(&instance.pool).await.starts_with(&before));
     let name: String = sqlx::query_scalar(
-        "insert into places (id, kind, name) values (gen_random_uuid(), 'shelf', 'Original')
+        "insert into places (id, kind, name, column_count, row_count)
+         values (gen_random_uuid(), 'shelf', 'Original', 1, 1)
          returning name",
     )
     .fetch_one(&instance.pool)

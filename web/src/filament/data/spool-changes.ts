@@ -76,6 +76,21 @@ export async function send<T>(
 
 const spoolPath = (code: string) => `/api/filament/spools/${code}`;
 
+/** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
+export type SpotChoice = { column?: number | undefined; row?: number | undefined; position?: number };
+export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
+
+/** Moves a spool to a place; null means Holding, and no spot leaves it unpositioned. */
+export const moveSpool = (
+  code: string,
+  place: string | null,
+  spot: SpotChoice | null = null,
+  expected?: Expected,
+  review?: PlacementReview | null,
+) => send<Spool>("PUT", `${spoolPath(code)}/place`, { place, ...spot, expected }, review);
+
+export const returnSpool = (code: string) => send<Spool>("POST", `${spoolPath(code)}/return`);
+
 export const editSpool = (code: string, edit: SpoolEdit) => send<Spool>("PATCH", spoolPath(code), edit);
 
 export const weighSpool = (code: string, weighing: Weighing) =>

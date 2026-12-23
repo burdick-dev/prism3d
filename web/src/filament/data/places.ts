@@ -1,7 +1,6 @@
 // Places as the filament service answers them (/api/filament/places, #123 step 5.4), and how the
 // Places page reads them. Nothing here renders.
 
-import type { PlacementReview } from "../../placement-review";
 import { read } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
@@ -118,21 +117,6 @@ export const editPlace = (code: string, form: PlaceForm) =>
 export const deletePlace = (code: string) => send<null>("DELETE", `/api/filament/places/${encodeURIComponent(code)}`);
 
 export const orderPlaces = (codes: string[]) => send<null>("PUT", "/api/filament/places/order", { codes });
-
-/** A spot a move asks for; `column` is left out in a place with one column. An AMS has positions instead. */
-export type SpotChoice = { column?: number | undefined; row?: number | undefined; position?: number };
-export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
-
-/** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
-export const moveSpool = (
-  code: string,
-  place: string | null,
-  spot: SpotChoice | null = null,
-  expected?: Expected,
-  review?: PlacementReview | null,
-) => send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot, expected }, review);
-
-export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/spools/${code}/return`);
 
 /**
  * "Shelf · 3 columns × 2 rows · 8 spools", "Cabinet · 2 rows · has a dehumidifier · 3 spools",

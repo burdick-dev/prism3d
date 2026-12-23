@@ -1,4 +1,4 @@
-use std::{future::Future, pin::Pin};
+use std::{future::Future, num::NonZeroU32, pin::Pin};
 
 use axum::http::HeaderMap;
 use prism3d_contracts::host::identity_v1::{
@@ -276,5 +276,112 @@ async fn foreign_grants_callers_and_revoked_writes_cannot_get_a_placement_hold()
             )
             .await,
         Err(PlacementError::Forbidden)
+    ));
+}
+
+#[tokio::test]
+async fn ams_review_distinguishes_missing_ambiguous_and_unreported_positions() {
+    let (db, reader, grant, caller, mut target) = setup().await;
+    target.position.holder = "ams:0".try_into().unwrap();
+    target.position.unit_serial = Some("serial".try_into().unwrap());
+    assert!(matches!(
+        reader.current_placement(&grant, &caller, &target).await,
+        Err(PlacementError::TargetMissing)
+    ));
+    sqlx::query(
+        "insert into printer_positions (printer_id, holder, unit_id, unit_serial, position)
+         values ($1, 'ams:0', 0, 'serial', 1)",
+    )
+    .bind(Uuid::from(target.machine))
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let empty = reader
+        .current_placement(&grant, &caller, &target)
+        .await
+        .unwrap();
+    assert_eq!(
+        empty.snapshot().state,
+        PlacementState::AttachedAms(PlacementReport::Empty)
+    );
+
+    sqlx::query("update printer_positions set unreported = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let unreported = reader
+        .current_placement(&grant, &caller, &target)
+        .await
+        .unwrap();
+    assert_eq!(
+        unreported.snapshot().state,
+        PlacementState::AttachedAms(PlacementReport::Unreported)
+    );
+    sqlx::query("update printer_positions set ambiguous_holder = true")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        reader.current_placement(&grant, &caller, &target).await,
+        Err(PlacementError::Unavailable)
+    ));
+    sqlx::query(
+        "update printer_positions set ambiguous_holder = false, unit_serial = 'replacement'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert!(matches!(
+        reader
+            .hold_placement(
+                &grant,
+                &caller,
+                PlacementCheck {
+                    destination: &target,
+                    reviewed: &unreported,
+                    requirement: PlacementRequirement::Unchanged,
+                }
+            )
+            .await,
+        Err(PlacementError::Changed)
+    ));
+}
+
+#[tokio::test]
+async fn owner_outage_is_not_a_missing_machine_and_a_pending_writer_refuses_a_hold() {
+    let (db, reader, grant, caller, target) = setup().await;
+    let review = reader
+        .current_placement(&grant, &caller, &target)
+        .await
+        .unwrap();
+    let mut writer = db.pool.begin().await.unwrap();
+    first_report(&mut writer, &target).await.unwrap();
+    assert!(matches!(
+        reader
+            .hold_placement(
+                &grant,
+                &caller,
+                PlacementCheck {
+                    destination: &target,
+                    reviewed: &review,
+                    requirement: PlacementRequirement::Unchanged,
+                }
+            )
+            .await,
+        Err(PlacementError::Unavailable)
+    ));
+    writer.rollback().await.unwrap();
+    sqlx::query("delete from printers")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        reader.current_placement(&grant, &caller, &target).await,
+        Err(PlacementError::TargetMissing)
+    ));
+    db.pool.close().await;
+    assert!(matches!(
+        reader.current_placement(&grant, &caller, &target).await,
+        Err(PlacementError::Unavailable)
     ));
 }

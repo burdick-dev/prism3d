@@ -206,29 +206,37 @@ def _compose_socket_mounts(service: object) -> list[object]:
     ]
 
 
-def _check_compose_ingress(found: Findings, config: object, services: dict[str, object]) -> None:
-    opts = at(config, "volumes", "workshop_ingress", "driver_opts", "o")
+def _check_compose_socket_volume(found: Findings, volume: object) -> None:
+    driver_opts = at(volume, "driver_opts")
+    opts = at(driver_opts, "o")
     found.expect(
         Rule.SOCKET_VOLUME,
-        at(config, "volumes", "workshop_ingress", "driver") == "local"
+        at(volume, "driver") == "local"
         and isinstance(opts, str)
         and sorted(opts.split(",")) == ["gid=10001", "mode=0700", "size=1m", "uid=10001"]
-        and all(at(config, "volumes", "workshop_ingress", "driver_opts", key) == "tmpfs" for key in ("type", "device")),
+        and at(driver_opts, "type") == at(driver_opts, "device") == "tmpfs",
     )
+
+
+def _compose_socket_mount_is_private(mounts: list[object], read_only: bool) -> bool:
+    mount = at(mounts, 0)
+    return (
+        len(mounts) == 1
+        and at(mount, "type") == "volume"
+        and at(mount, "source") == "workshop_ingress"
+        and at(mount, "target") == SOCKET_DIR
+        and at(mount, "read_only") in ((True,) if read_only else (None, False))
+        and at(mount, "volume") in (None, {})
+    )
+
+
+def _check_compose_ingress(found: Findings, config: object, services: dict[str, object]) -> None:
+    _check_compose_socket_volume(found, at(config, "volumes", "workshop_ingress"))
     for name, service in services.items():
         mounts = _compose_socket_mounts(service)
-        if name in ("prism3d", "proxy"):
-            mount = at(mounts, 0)
-            valid = (
-                len(mounts) == 1
-                and at(mount, "type") == "volume"
-                and at(mount, "source") == "workshop_ingress"
-                and at(mount, "target") == SOCKET_DIR
-                and at(mount, "read_only") in ((True,) if name == "proxy" else (None, False))
-                and at(mount, "volume") in (None, {})
-            )
-        else:
-            valid = not mounts
+        valid = (
+            _compose_socket_mount_is_private(mounts, name == "proxy") if name in ("prism3d", "proxy") else not mounts
+        )
         found.expect(Rule.SOCKET_MOUNTS, valid and not at(service, "volumes_from"), name)
     found.expect(
         Rule.PROXY_RUNTIME,
@@ -444,6 +452,37 @@ def _helm_socket_mounts(container: object) -> list[object]:
     ]
 
 
+INGRESS_SECURITY_CONTEXT = {"runAsUser": 10001, "runAsGroup": 10001, "allowPrivilegeEscalation": False}
+
+
+def _check_helm_ingress_setup(found: Findings, setup: object, image: object) -> None:
+    found.expect(
+        Rule.SOCKET_INIT,
+        at(setup, "image") == image
+        and at(setup, "command") == ["install", "-d", "-m", "0700", "/ingress/private"]
+        and at(setup, "securityContext") == INGRESS_SECURITY_CONTEXT
+        and at(setup, "volumeMounts") == [{"name": "workshop-ingress", "mountPath": "/ingress"}]
+        and not any(at(setup, key) for key in ("args", "restartPolicy")),
+    )
+
+
+def _check_helm_proxy(found: Findings, proxy: object, socket_mount: dict[str, str]) -> None:
+    proxy_env = index(at(proxy, "env"))
+    found.expect(
+        Rule.PROXY_RUNTIME,
+        at(proxy, "securityContext") == INGRESS_SECURITY_CONTEXT
+        and all(at(proxy_env, key, "value") == value for key, value in CADDY_HOME.items()),
+    )
+    proxy_mounts = [
+        {"name": "ingress", "mountPath": "/etc/caddy", "readOnly": True},
+        {**socket_mount, "readOnly": True},
+    ]
+    found.expect(
+        Rule.PROXY_MOUNTS,
+        sorted(sequence(at(proxy, "volumeMounts")), key=lambda mount: str(at(mount, "name"))) == proxy_mounts,
+    )
+
+
 def _check_helm_ingress(found: Findings, pod: object) -> None:
     volume = at(index(at(pod, "volumes")), "workshop-ingress")
     found.expect(
@@ -451,41 +490,19 @@ def _check_helm_ingress(found: Findings, pod: object) -> None:
     )
     apps = _containers(pod)
     init = index(at(pod, "initContainers"))
-    setup = at(init, "ingress-directory")
-    as_owner = {"runAsUser": 10001, "runAsGroup": 10001, "allowPrivilegeEscalation": False}
-    found.expect(
-        Rule.SOCKET_INIT,
-        at(setup, "image") == at(apps, "prism3d", "image")
-        and at(setup, "command") == ["install", "-d", "-m", "0700", "/ingress/private"]
-        and at(setup, "securityContext") == as_owner
-        and at(setup, "volumeMounts") == [{"name": "workshop-ingress", "mountPath": "/ingress"}]
-        and not any(at(setup, key) for key in ("args", "restartPolicy")),
-    )
-    proxy = at(apps, "proxy")
-    proxy_env = index(at(proxy, "env"))
-    found.expect(
-        Rule.PROXY_RUNTIME,
-        at(proxy, "securityContext") == as_owner
-        and all(at(proxy_env, key, "value") == value for key, value in CADDY_HOME.items()),
-    )
+    workshop = at(apps, "prism3d")
+    _check_helm_ingress_setup(found, at(init, "ingress-directory"), at(workshop, "image"))
     private = {"name": "workshop-ingress", "mountPath": SOCKET_DIR, "subPath": "private"}
-    found.expect(Rule.SOCKET_MOUNTS, _helm_socket_mounts(at(apps, "prism3d")) == [private], "prism3d")
-    proxy_mounts = [{"name": "ingress", "mountPath": "/etc/caddy", "readOnly": True}, {**private, "readOnly": True}]
-    found.expect(
-        Rule.PROXY_MOUNTS,
-        sorted(sequence(at(proxy, "volumeMounts")), key=lambda mount: str(at(mount, "name"))) == proxy_mounts,
-    )
+    found.expect(Rule.SOCKET_MOUNTS, _helm_socket_mounts(workshop) == [private], "prism3d")
+    _check_helm_proxy(found, at(apps, "proxy"), private)
     peers = [container for name, container in apps.items() if name not in ("prism3d", "proxy")]
     peers += [container for name, container in init.items() if name != "ingress-directory"]
     for peer in peers:
         found.expect(Rule.SOCKET_MOUNTS, not _helm_socket_mounts(peer), str(at(peer, "name")))
 
 
-def _check_helm_workshop(found: Findings, pod: object) -> None:
-    _check_helm_startup(found, pod)
-    _check_helm_ingress(found, pod)
-    apps = _containers(pod)
-    prism3d = index(at(apps, "prism3d", "env"))
+def _check_helm_identity(found: Findings, workshop: object, volumes: object) -> None:
+    prism3d = index(at(workshop, "env"))
     for key in ("DATABASE_URL", FILAMENT_DATABASE):
         found.expect(Rule.APP_DATABASE_SECRET, at(prism3d, key) == _auth_secret(key), key)
     found.expect(
@@ -497,11 +514,17 @@ def _check_helm_workshop(found: Findings, pod: object) -> None:
     found.expect(
         Rule.SETTINGS_KEY,
         at(prism3d, SETTINGS_KEY_FILE, "value") == "/run/prism3d/settings/key"
-        and at(index(at(apps, "prism3d", "volumeMounts")), "settings")
+        and at(index(at(workshop, "volumeMounts")), "settings")
         == {"name": "settings", "mountPath": "/run/prism3d/settings", "readOnly": True}
-        and at(index(at(pod, "volumes")), "settings", "secret")
+        and at(index(volumes), "settings", "secret")
         == {"secretName": "settings", "items": [{"key": "key", "path": "key"}]},
     )
+
+
+def _check_helm_workshop(found: Findings, pod: object) -> None:
+    _check_helm_startup(found, pod)
+    _check_helm_ingress(found, pod)
+    _check_helm_identity(found, at(_containers(pod), "prism3d"), at(pod, "volumes"))
     for container in (*sequence(at(pod, "containers")), *sequence(at(pod, "initContainers"))):
         name = str(at(container, "name"))
         if name == "workshop-schema":
@@ -634,38 +657,52 @@ def check_database_chart(rendered: Sequence[object]) -> list[Problem]:
     return found.problems
 
 
-def check_caddy_filament(adapted: object) -> list[Problem]:
-    """Check Caddy's adapted JSON, not the spelling or formatting of its Caddyfile."""
-    found = Findings()
-    paths = {"/filament", "/filament/*", "/api/filament/*", "/spoolman/*"}
+FILAMENT_PATHS = {"/filament", "/filament/*", "/api/filament/*", "/spoolman/*"}
+
+
+def _matches_filament(route: object) -> bool:
+    return any(FILAMENT_PATHS.intersection(sequence(at(match, "path"))) for match in sequence(at(route, "match")))
+
+
+def _only_matches_filament(route: object) -> bool:
+    match = at(route, "match")
+    return (
+        len(sequence(match)) == 1
+        and keys(at(match, 0)) == ["path"]
+        and set(sequence(at(match, 0, "path"))) == FILAMENT_PATHS
+    )
+
+
+def _filament_proxy(adapted: object) -> object:
+    """Find the single unqualified Filament route and its only handler, a reverse proxy."""
     servers = mapping(at(adapted, "apps", "http", "servers"))
     routes = [
-        route
-        for server in servers.values()
-        for route in sequence(at(server, "routes"))
-        if any(paths.intersection(sequence(at(match, "path"))) for match in sequence(at(route, "match")))
+        route for server in servers.values() for route in sequence(at(server, "routes")) if _matches_filament(route)
     ]
-    route = at(routes, 0)
+    if len(routes) != 1 or not _only_matches_filament(routes[0]):
+        return None
+    route = routes[0]
     subroutes = at(route, "handle", 0, "routes")
     handlers = at(subroutes, 0, "handle")
-    proxy = at(handlers, 0)
-    fixed_route = (
-        len(routes) == 1
-        and keys(at(route, "match", 0)) == ["path"]
-        and len(sequence(at(route, "match"))) == 1
-        and paths == set(sequence(at(route, "match", 0, "path")))
-        and field(at(route, "handle"), "handler") == ["subroute"]
+    if (
+        field(at(route, "handle"), "handler") == ["subroute"]
         and len(sequence(subroutes)) == 1
         and at(subroutes, 0, "match") is None
         and field(handlers, "handler") == ["reverse_proxy"]
-    )
+    ):
+        return at(handlers, 0)
+    return None
+
+
+def check_caddy_filament(adapted: object) -> list[Problem]:
+    """Check Caddy's adapted JSON, not the spelling or formatting of its Caddyfile."""
+    found = Findings()
+    proxy = _filament_proxy(adapted)
     found.expect(
         Rule.CADDY_FILAMENT_UPSTREAM,
-        fixed_route
-        and at(proxy, "upstreams") == [{"dial": f"unix/{SOCKET}"}]
-        and at(proxy, "dynamic_upstreams") is None,
+        at(proxy, "upstreams") == [{"dial": f"unix/{SOCKET}"}] and at(proxy, "dynamic_upstreams") is None,
     )
-    if fixed_route:
+    if proxy is not None:
         found.expect(
             Rule.CADDY_ADDRESS_HEADERS,
             at(proxy, "headers", "request")

@@ -33,9 +33,9 @@ RUN set -eu; \
 # Select the same packages as the dependency build to preserve Cargo's feature
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
-COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api --exclude=host/service/tests --exclude=apps/printers/service/tests \
+COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api --exclude=host/service/tests --exclude=apps/printers/service/tests --exclude=storage/service/tests \
     crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament crates/filament-service crates/contracts \
-    host/service apps/printers/service shared/http shared/home-assistant ./
+    host/service apps/printers/service shared/http shared/home-assistant storage/service ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust

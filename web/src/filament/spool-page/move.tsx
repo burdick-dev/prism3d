@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from "react";
 import { Banner } from "../../ui";
 import { grams } from "../data/format";
-import { moveSpool, type PlaceCard, returnSpool, type SpotChoice } from "../data/places";
+import type { PlaceCard } from "../data/places";
 import { layout, moveDetail as printerDetail } from "../data/printer-places";
+import { moveSpool, returnSpool, type SpotChoice } from "../data/spool-changes";
 import { nameOf } from "../data/spool-names";
 import { HOLDING, type Spool } from "../data/spools";
 import { type Grid, gridOf, kindParts } from "../data/spots";

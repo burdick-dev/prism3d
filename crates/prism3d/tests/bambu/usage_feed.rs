@@ -16,25 +16,38 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{App, Printer, TestResult, broker, common, draft, post};
+use super::{App, CODE, Printer, SERIAL, TestResult, common, draft, mqtt, post};
 
 const TAG: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const AMS: &str = "19C06A510600123";
 
-async fn printer_report(printer: &Printer, job: &str, state: &str, remaining: i32) {
-    printer
-        .set_print([
-            ("gcode_state", json!(state)),
-            ("subtask_id", json!(job)),
-            (
-                "ams",
-                json!({"ams": [{"id": "0", "sn": AMS, "info": "1001", "tray": [
-                    {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF",
-                     "remain": remaining, "tray_info_idx": "GFA00", "tray_uuid": TAG}
-                ]}]}),
-            ),
-        ])
-        .await;
+fn fields(job: &str, state: &str, remaining: i32) -> serde_json::Map<String, serde_json::Value> {
+    json!({
+        "gcode_state": state,
+        "subtask_id": job,
+        "ams": {"ams": [{"id": "0", "sn": AMS, "info": "1001", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_color": "FF8800FF",
+             "remain": remaining, "tray_info_idx": "GFA00", "tray_uuid": TAG}
+        ]}]}
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+async fn publish(
+    printer: &Printer,
+    push: &mut impl FnMut(Report) -> ReportResult,
+    job: &str,
+    state: &str,
+    remaining: i32,
+) -> TestResult {
+    let fields = fields(job, state, remaining);
+    // Bambu normally pushes deltas to an already-open link. Keep its reply
+    // to a subsequent full request consistent with the newer report too.
+    printer.print.lock().await.extend(fields.clone());
+    push(json!({"print": fields}))?;
+    Ok(())
 }
 
 fn consumer(app: &App, machines_pool: &PgPool) -> Machines {
@@ -48,7 +61,7 @@ fn consumer(app: &App, machines_pool: &PgPool) -> Machines {
         usage_grant,
         Arc::new(PlacementPort::new(
             machines_pool.clone(),
-            app.state.identity.clone(),
+            prism3d::printer_authority(app.state.identity.clone()),
             placement_access,
         )),
         placement_grant,
@@ -85,35 +98,40 @@ async fn remaining(pool: &PgPool, spool: Uuid) -> f64 {
         .unwrap()
 }
 
-async fn wait_until(mut ready: impl AsyncFnMut() -> bool) {
+async fn wait_until(expected: &str, mut ready: impl AsyncFnMut() -> bool) {
     tokio::time::timeout(Duration::from_secs(15), async {
         while !ready().await {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })
     .await
-    .expect("the owner never committed the expected observation");
+    .unwrap_or_else(|_| panic!("the owner never committed {expected}"));
 }
 
 async fn wait_usage(
     reader: &UsageFeed,
     grant: &FilamentUsageGrant,
+    expected: &str,
     ready: impl Fn(&UsageRevision) -> bool,
-) {
-    wait_until(async || {
-        reader
+) -> UsageRevision {
+    let mut found = None;
+    wait_until(expected, async || {
+        found = reader
             .read_changes(grant, None)
             .await
             .unwrap()
             .changes()
             .iter()
-            .any(|change| ready(&change.usage))
+            .find(|change| ready(&change.usage))
+            .map(|change| change.usage.clone());
+        found.is_some()
     })
     .await;
+    found.unwrap()
 }
 
 async fn wait_started(pool: &PgPool, native_id: &str) {
-    wait_until(async || {
+    wait_until(&format!("opening job {native_id}"), async || {
         sqlx::query_scalar("select exists (select from jobs where printer_job_id = $1)")
             .bind(native_id)
             .fetch_one(pool)
@@ -131,39 +149,32 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     let filament = test_support::postgres().await;
     filament_service::migrate(&filament.pool).await?;
     let stock = spool(&filament.pool).await;
-    let has_machines_tables: bool = sqlx::query_scalar(
-        "select to_regclass('jobs') is not null or to_regclass('printer_positions') is not null",
-    )
-    .fetch_one(&filament.pool)
-    .await?;
-    assert!(
-        !has_machines_tables,
-        "Filament must not import Machines tables to catch up"
-    );
+    assert_no_machines_tables(&filament.pool).await?;
 
-    let printer = Printer::printing(true);
-    printer_report(&printer, "577", "RUNNING", 80).await;
-    let address = broker(&printer);
-    let app = common::serve_with(&db.pool, common::Options::default()).await;
-    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
-    wait_started(&db.pool, "577").await;
+    let (printer, app, mut push) = start_printing(&db.pool).await?;
 
     let (observer_grant, access) = bind_filament_usage();
     let observer = UsageFeed::new(db.pool.clone(), access);
-    printer_report(&printer, "577", "RUNNING", 76).await;
-    wait_usage(&observer, &observer_grant, |usage| {
-        usage.percentages.is_some()
-    })
+    publish(&printer, &mut push, "577", "RUNNING", 76).await?;
+    let first_usage = wait_usage(
+        &observer,
+        &observer_grant,
+        "the first percentage drop",
+        |usage| usage.percentages.is_some(),
+    )
     .await;
     let connected = consumer(&app, &db.pool);
     connected.catch_up(&filament.pool).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 760.0);
     drop(connected);
 
-    printer_report(&printer, "577", "FINISH", 74).await;
-    wait_usage(&observer, &observer_grant, |usage| {
-        usage.outcome == UsageOutcome::Finished
-    })
+    publish(&printer, &mut push, "577", "FINISH", 74).await?;
+    wait_usage(
+        &observer,
+        &observer_grant,
+        "completion of the first job",
+        |usage| usage.outcome == UsageOutcome::Finished,
+    )
     .await;
     assert_eq!(
         remaining(&filament.pool, stock).await,
@@ -183,16 +194,26 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
 
     // The next job reuses the same occupant observation, not a newly
     // fabricated occupancy event whose timestamp equals this job's start.
-    printer_report(&printer, "578", "RUNNING", 74).await;
+    publish(&printer, &mut push, "578", "RUNNING", 74).await?;
     wait_started(&db.pool, "578").await;
-    printer_report(&printer, "578", "FINISH", 73).await;
-    wait_usage(&observer, &observer_grant, |usage| {
-        usage.outcome == UsageOutcome::Finished
-            && usage
-                .percentages
-                .is_some_and(|value| f64::from(value.at_start) == 74.0)
-    })
+    publish(&printer, &mut push, "578", "FINISH", 73).await?;
+    let repeat_usage = wait_usage(
+        &observer,
+        &observer_grant,
+        "completion of the repeat job",
+        |usage| {
+            usage.outcome == UsageOutcome::Finished
+                && usage
+                    .percentages
+                    .is_some_and(|value| f64::from(value.at_start) == 74.0)
+        },
+    )
     .await;
+    assert_ne!(first_usage.job_id, repeat_usage.job_id);
+    let occupied_at = first_usage
+        .occupancy_observed_at
+        .expect("committed opening observation");
+    assert_eq!(repeat_usage.occupancy_observed_at, Some(occupied_at));
     restarted.catch_up(&filament.pool).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 730.0);
     assert!(
@@ -200,4 +221,38 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
         "recovery must not send equipment commands"
     );
     Ok(())
+}
+
+async fn assert_no_machines_tables(pool: &PgPool) -> TestResult {
+    let present: bool = sqlx::query_scalar(
+        "select to_regclass('jobs') is not null or to_regclass('printer_positions') is not null",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(
+        !present,
+        "Filament must not import Machines tables to catch up"
+    );
+    Ok(())
+}
+
+type Report = serde_json::Value;
+type ReportResult = Result<(), Box<rumqttd::local::LinkError>>;
+
+async fn start_printing(
+    pool: &PgPool,
+) -> Result<(Printer, App, impl FnMut(Report) -> ReportResult), Box<dyn std::error::Error>> {
+    let printer = Printer::printing(true);
+    printer
+        .print
+        .lock()
+        .await
+        .extend(fields("577", "RUNNING", 80));
+    let fake = printer.clone();
+    let (address, push) =
+        mqtt::reporting_broker(SERIAL, CODE, move |request| fake.answer(request))?;
+    let app = common::serve(pool).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
+    wait_started(pool, "577").await;
+    Ok((printer, app, push))
 }

@@ -1,6 +1,5 @@
 //! Fence conditional inventory actions against the saved Machines evidence.
 
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -17,7 +16,7 @@ use uuid::Uuid;
 use crate::permissions::{Access, Authority};
 
 use super::feed::Presence;
-use super::positions::{FALLBACK, MachineRow, slot_rows};
+use super::positions::{FALLBACK, MachineRow, SlotRow, slot_rows};
 
 pub struct PlacementPort {
     pool: PgPool,
@@ -164,64 +163,104 @@ async fn snapshot(
         return Ok(None);
     };
     let slots = slot_rows(db, Some(id)).await.map_err(unavailable)?;
-    let key = target.position.holder.as_ref();
-    let slot =
-        i32::try_from(target.position.slot.get()).map_err(|_| PlacementError::TargetMissing)?;
-    let serial = target.position.unit_serial.as_ref().map(AsRef::as_ref);
-    let current = slots
-        .iter()
-        .find(|r| r.holder == key && r.position == slot && r.attached);
-    let state = match current {
-        Some(row) if row.ambiguous_holder => return Err(PlacementError::Unavailable),
-        Some(row) if row.unit_serial.as_deref() == serial => {
-            let report = match row.presence() {
-                Presence::Loaded(tag) => PlacementReport::Loaded {
-                    tag: tag.map(|(kind, value)| ReportedTag { kind, value }),
-                },
-                Presence::Empty => PlacementReport::Empty,
-                Presence::Unreported => PlacementReport::Unreported,
-                Presence::Detached => return Ok(None),
-            };
-            if row.unit_id.is_some() {
-                PlacementState::AttachedAms(report)
-            } else if target.position.slot == NonZeroU32::MIN {
-                PlacementState::AttachedExternal(report)
-            } else {
-                return Ok(None);
-            }
-        }
-        None if key == FALLBACK
-            && serial.is_none()
-            && target.position.slot == NonZeroU32::MIN
-            && slots.iter().all(|row| !row.attached) =>
-        {
-            PlacementState::ManualExternal
-        }
-        _ => return Ok(None),
+    let address = TargetSlot::from_target(target)?;
+    let Some(state) = address.state(&slots)? else {
+        return Ok(None);
     };
     let generation: Uuid =
         sqlx::query_scalar("select generation from machine_material_stream where singleton")
             .fetch_one(db)
             .await
             .map_err(unavailable)?;
-    let mut tokens = Vec::with_capacity(16 * (slots.len() + 1));
-    tokens.extend_from_slice(generation.as_bytes());
-    // Ordered UUIDs retain the history of topology changes and detached rows.
-    // Sibling slots need not invalidate this review for spool-only changes.
-    for row in &slots {
-        tokens.extend_from_slice(row.topology_revision.as_bytes());
-        if row.holder == key && row.position == slot {
-            tokens.extend_from_slice(row.placement_revision.as_bytes());
-        }
-    }
-    let revision = Uuid::new_v5(&machine.placement_revision, &tokens);
     Ok(Some(PlacementSnapshot {
         target: target.clone(),
         configuration: machine.connection_revision.into(),
-        revision: revision.into(),
+        revision: address
+            .revision(generation, machine.placement_revision, &slots)
+            .into(),
         availability: machine.machine.availability(),
         state,
     }))
+}
+
+struct TargetSlot<'a> {
+    key: &'a str,
+    serial: Option<&'a str>,
+    number: i32,
+}
+
+impl<'a> TargetSlot<'a> {
+    fn from_target(target: &'a PlacementTarget) -> Result<Self, PlacementError> {
+        let position = &target.position;
+        Ok(Self {
+            key: position.holder.as_ref(),
+            serial: position.unit_serial.as_ref().map(AsRef::as_ref),
+            number: i32::try_from(position.slot.get())
+                .map_err(|_| PlacementError::TargetMissing)?,
+        })
+    }
+
+    fn matches(&self, row: &SlotRow) -> bool {
+        row.holder == self.key && row.position == self.number
+    }
+
+    fn external_slot(&self) -> bool {
+        self.number == 1
+    }
+
+    fn state(&self, slots: &[SlotRow]) -> Result<Option<PlacementState>, PlacementError> {
+        if let Some(row) = slots.iter().find(|row| row.attached && self.matches(row)) {
+            return self.attached_state(row);
+        }
+        let fallback = self.key == FALLBACK
+            && self.serial.is_none()
+            && self.external_slot()
+            && slots.iter().all(|row| !row.attached);
+        Ok(fallback.then_some(PlacementState::ManualExternal))
+    }
+
+    fn attached_state(&self, row: &SlotRow) -> Result<Option<PlacementState>, PlacementError> {
+        if row.ambiguous_holder {
+            return Err(PlacementError::Unavailable);
+        }
+        if row.unit_serial.as_deref() != self.serial {
+            return Ok(None);
+        }
+        let Some(report) = placement_report(row.presence()) else {
+            return Ok(None);
+        };
+        Ok(if row.unit_id.is_some() {
+            Some(PlacementState::AttachedAms(report))
+        } else {
+            self.external_slot()
+                .then_some(PlacementState::AttachedExternal(report))
+        })
+    }
+
+    fn revision(&self, generation: Uuid, machine_revision: Uuid, slots: &[SlotRow]) -> Uuid {
+        let mut tokens = Vec::with_capacity(16 * (slots.len() + 1));
+        tokens.extend_from_slice(generation.as_bytes());
+        // Ordered UUIDs retain the history of topology changes and detached
+        // rows. Sibling spool-only changes need not invalidate this review.
+        for row in slots {
+            tokens.extend_from_slice(row.topology_revision.as_bytes());
+            if self.matches(row) {
+                tokens.extend_from_slice(row.placement_revision.as_bytes());
+            }
+        }
+        Uuid::new_v5(&machine_revision, &tokens)
+    }
+}
+
+fn placement_report(presence: Presence) -> Option<PlacementReport> {
+    match presence {
+        Presence::Loaded(tag) => Some(PlacementReport::Loaded {
+            tag: tag.map(|(kind, value)| ReportedTag { kind, value }),
+        }),
+        Presence::Empty => Some(PlacementReport::Empty),
+        Presence::Unreported => Some(PlacementReport::Unreported),
+        Presence::Detached => None,
+    }
 }
 
 #[cfg(test)]

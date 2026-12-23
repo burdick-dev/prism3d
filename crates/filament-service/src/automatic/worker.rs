@@ -41,15 +41,8 @@ async fn scan(pool: &PgPool, sources: Option<&Sources>) -> sqlx::Result<()> {
     .fetch_all(pool)
     .await?;
     for place in places {
-        let source = match sources {
-            Some(sources) => match sources.meter_source().await {
-                Ok(source) => source,
-                Err(error) => {
-                    tracing::warn!(%error, "could not verify the automatic dryer's meter source");
-                    continue;
-                }
-            },
-            None => MeterSource::Shared,
+        let Some(source) = current_meter(sources).await else {
+            continue;
         };
         let mut tx = pool.begin().await?;
         match advance(&mut tx, place, source.scope()).await {
@@ -58,6 +51,19 @@ async fn scan(pool: &PgPool, sources: Option<&Sources>) -> sqlx::Result<()> {
         }
     }
     Ok(())
+}
+
+async fn current_meter(sources: Option<&Sources>) -> Option<MeterSource> {
+    let Some(sources) = sources else {
+        return Some(MeterSource::Shared);
+    };
+    match sources.meter_source().await {
+        Ok(source) => Some(source),
+        Err(error) => {
+            tracing::warn!(%error, "could not verify the automatic dryer's meter source");
+            None
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]

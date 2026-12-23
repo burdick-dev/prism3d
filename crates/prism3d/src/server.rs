@@ -123,8 +123,9 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_private_socket_marks_proxy_requests() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("workshop.sock");
+        // BSD sockaddr_un has a short path limit, including checkout prefixes.
+        let folder = tempfile::tempdir_in(".").unwrap();
+        let path = PathBuf::from(folder.path().file_name().unwrap()).join("workshop.sock");
         let proxy = Proxy::bind(Some(path.clone())).await.unwrap().unwrap();
         let address = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", address.local_addr().unwrap());
@@ -182,7 +183,7 @@ mod tests {
     async fn a_non_socket_is_not_removed() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("workshop.sock");
-        std::fs::write(&path, b"keep").unwrap();
+        tokio::fs::write(&path, b"keep").await.unwrap();
         assert!(Proxy::bind(Some(path.clone())).await.is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"keep");
         assert!(Proxy::bind(None).await.unwrap().is_none());

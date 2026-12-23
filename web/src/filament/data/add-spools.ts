@@ -47,17 +47,21 @@ export type Added = { ok: true; codes: string[] } | { ok: false; error: string }
 
 const unsaved = "The spool could not be saved. Try again.";
 
-/** Adds the spools. A refusal comes back with the service's words, ready to show. */
-export async function addSpools(form: NewSpools, review?: PlacementReview | null): Promise<Added> {
-  // Undefined means an ordinary add. Null means a slot was shown without a usable proof.
-  if (review === null || (form.rfid_tag && !review)) return { ok: false, error: unreadPlacementReview };
-  const response = await submit("POST", "/api/filament/spools", form, undefined, placementReviewHeaders(review));
+async function addedAnswer(response: Response | null): Promise<Added> {
   if (!response) return { ok: false, error: unsaved };
   const body = (await response.json().catch(() => null)) as {
     spools?: { code: string }[];
     error?: string;
   } | null;
   if (response.ok) return { ok: true, codes: (body?.spools ?? []).map((spool) => spool.code) };
-  const refused = response.status === 409 || response.status === 422;
+  const refused = [409, 422].includes(response.status);
   return { ok: false, error: refused && body?.error ? body.error : unsaved };
+}
+
+/** Adds the spools. A refusal comes back with the service's words, ready to show. */
+export async function addSpools(form: NewSpools, review?: PlacementReview | null): Promise<Added> {
+  // Undefined means an ordinary add. Null means a slot was shown without a usable proof.
+  if (review === null || (form.rfid_tag && !review)) return { ok: false, error: unreadPlacementReview };
+  const response = await submit("POST", "/api/filament/spools", form, undefined, placementReviewHeaders(review));
+  return addedAnswer(response);
 }

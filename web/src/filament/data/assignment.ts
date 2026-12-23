@@ -1,11 +1,11 @@
 import { materialName } from "../../material";
 import { placementReviewOf, unreadPlacementReview } from "../../placement-review";
 import { searched } from "../../spool-search";
-import { type Chip, type Expected, moveSpool, type PlaceCard, type Places } from "./places";
+import type { Chip, PlaceCard, Places } from "./places";
 import { readingAt } from "./printer-places";
 import { keys, refresh } from "./query";
 import { linkRfidTag, slotName } from "./rfid-tags";
-import type { Changed } from "./spool-changes";
+import { type Changed, type Expected, moveSpool } from "./spool-changes";
 import { HOLDING, type Spool } from "./spools";
 import { placeText } from "./spots";
 
@@ -68,8 +68,7 @@ function placementReviewAt(reviews: unknown, position: number | null) {
   return null;
 }
 
-/** Submit only the replacement that was confirmed. */
-export async function assignSpool(
+function submitAssignment(
   target: Target,
   { chip: { code }, fromPlace }: Choice,
   link: boolean,
@@ -79,14 +78,17 @@ export async function assignSpool(
   const expected = expectation(target, fromPlace);
   const review = expected ? placementReviewAt(place.placement_reviews, position) : null;
   if (expected && !review) {
-    void refresh(keys.places);
-    return { ok: false, error: unreadPlacementReview, code: "stale_placement_review" };
+    return Promise.resolve({ ok: false, error: unreadPlacementReview, code: "stale_placement_review" });
   }
   const spot = position === null ? null : { position };
-  const result =
-    link && report?.rfid_tag
-      ? await linkRfidTag(code, report.rfid_tag, review, expected)
-      : await moveSpool(code, place.code, spot, expected, review);
+  return link && report?.rfid_tag
+    ? linkRfidTag(code, report.rfid_tag, review, expected)
+    : moveSpool(code, place.code, spot, expected, review);
+}
+
+/** Submit only the replacement that was confirmed and refresh the affected inventory. */
+export async function assignSpool(target: Target, choice: Choice, link: boolean): Promise<Changed<Spool>> {
+  const result = await submitAssignment(target, choice, link);
   if (result.ok) {
     for (const key of [keys.places, keys.shelf, ["place"], ["spool"]]) void refresh(key);
   } else if (result.code === "stale_placement_review") {

@@ -181,13 +181,16 @@ async fn insert_place(
     name: &str,
 ) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("insert into places (id, kind, name) values ($1, $2, $3)")
-        .bind(id)
-        .bind(kind)
-        .bind(name)
-        .execute(&mut **tx)
-        .await
-        .expect("insert place");
+    sqlx::query(
+        "insert into places (id, kind, name, column_count, row_count)
+         values ($1, $2, $3, case when $2 = 'shelf' then 1 end, case when $2 = 'shelf' then 1 end)",
+    )
+    .bind(id)
+    .bind(kind)
+    .bind(name)
+    .execute(&mut **tx)
+    .await
+    .expect("insert place");
     id
 }
 
@@ -239,6 +242,27 @@ async fn separated_owners_have_no_peer_relations_even_after_restart() {
                 "{name} must not be accessible in the peer store"
             );
         }
+    }
+    for (pool, statement) in [
+        (&workshop.pool, "select id from spools"),
+        (
+            &workshop.pool,
+            "update spools set remaining_weight_grams = 0",
+        ),
+        (&filament.pool, "select id from printers"),
+        (&filament.pool, "update printers set name = 'peer write'"),
+    ] {
+        let error = sqlx::query(statement)
+            .execute(pool)
+            .await
+            .expect_err("peer table is inaccessible");
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("42P01"),
+        );
     }
     prism3d::migrate(&workshop.pool).await.unwrap();
     filament_service::migrate(&filament.pool).await.unwrap();

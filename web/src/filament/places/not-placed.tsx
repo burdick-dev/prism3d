@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Banner } from "../../ui";
 import { counted } from "../data/format";
-import { type Chip, notPlacedDetail, returnSpool } from "../data/places";
+import { type Chip, notPlacedDetail } from "../data/places";
+import { returnSpool } from "../data/spool-changes";
 import { HOLDING } from "../data/spools";
 import { StockChange } from "../frame";
 import { Head } from "./place-card";

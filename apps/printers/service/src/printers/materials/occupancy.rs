@@ -31,43 +31,57 @@ pub(in crate::printers) async fn publish_occupancy(
     // encodings; keep the equality stamp at the store's precision.
     let observed_at = DateTime::from_timestamp_micros(observed_at.timestamp_micros())
         .ok_or_else(|| sqlx::Error::protocol("invalid occupancy timestamp"))?;
-    let before: BTreeMap<_, _> = before.iter().map(|slot| (slot.key(), slot)).collect();
-    let mut withdrawals = Vec::new();
-    let mut reports = Vec::new();
-    let mut keys = Vec::new();
-    for new in &after {
-        let location = new.location();
-        let presence = new.presence();
-        if let Some(old) = before.get(&new.key()) {
-            if old.attached && old.location() != location {
-                withdrawals.push(occupancy(old.location(), observed_at, Presence::Detached));
-            }
-            if old.same_evidence(new, &presence) {
-                continue;
-            }
-        }
-        if !new.occupancy_recorded && new.attached {
-            continue; // Do not manufacture history from an unrefreshed legacy row.
-        }
-        keys.push(new.key());
-        if matches!(presence, Presence::Loaded(Some(_))) {
-            reports.push(occupancy(location, observed_at, presence));
-        } else {
-            withdrawals.push(occupancy(location, observed_at, presence));
-        }
-    }
-    withdrawals.extend(reports);
-    if withdrawals.is_empty() {
+    let (facts, keys) = occupancy_changes(before, &after, observed_at);
+    if facts.is_empty() {
         return Ok(false);
     }
     stamp(db, &keys, observed_at).await?;
-    append(db, withdrawals).await?;
+    append(db, facts).await?;
     Ok(true)
+}
+
+type SlotKey<'a> = (Uuid, &'a str, i32);
+
+fn occupancy_changes<'a>(
+    before: &[SlotRow],
+    after: &'a [SlotRow],
+    observed_at: DateTime<Utc>,
+) -> (Vec<Fact>, Vec<SlotKey<'a>>) {
+    let before: BTreeMap<_, _> = before.iter().map(|slot| (slot.key(), slot)).collect();
+    let mut withdrawals = Vec::new();
+    let mut tagged = Vec::new();
+    let mut keys = Vec::new();
+    for new in after {
+        let previous = before.get(&new.key()).copied();
+        if let Some(old) = previous.filter(|old| old.attached && old.location() != new.location()) {
+            withdrawals.push(occupancy(old.location(), observed_at, Presence::Detached));
+        }
+        let presence = new.presence();
+        if !is_new_evidence(previous, new, &presence) {
+            continue;
+        }
+        keys.push(new.key());
+        let pending = if matches!(presence, Presence::Loaded(Some(_))) {
+            &mut tagged
+        } else {
+            &mut withdrawals
+        };
+        pending.push(occupancy(new.location(), observed_at, presence));
+    }
+    // Withdraw ambiguous or superseded evidence before offering positive tags.
+    withdrawals.extend(tagged);
+    (withdrawals, keys)
+}
+
+fn is_new_evidence(previous: Option<&SlotRow>, current: &SlotRow, presence: &Presence) -> bool {
+    // Do not manufacture history from an unrefreshed legacy row.
+    (current.occupancy_recorded || !current.attached)
+        && previous.is_none_or(|old| !old.same_evidence(current, presence))
 }
 
 async fn stamp(
     db: &mut PgConnection,
-    keys: &[(Uuid, &str, i32)],
+    keys: &[SlotKey<'_>],
     observed_at: DateTime<Utc>,
 ) -> sqlx::Result<()> {
     sqlx::query(

@@ -500,46 +500,55 @@ class Run:
                 "filament-service",
             )
 
-    def check(self, local: Images | None) -> None:
+    def prepare_images(self, local: Images | None) -> str:
+        if local is None:
+            return "--build"
+        images = (
+            {"prism3d": local.workshop, "workshop-schema": local.workshop}
+            if self.package.host
+            else {"filament": local.filament}
+        )
+        for service, image in images.items():
+            self.engine("tag", "--", image, f"{self.project}-{service}")
+        return "--no-build"
+
+    def exercise(self, build: str) -> None:
         package = self.package
+        print(f"{package.name}: clean install")
+        self.clean_install(build)
+        self.verify("fresh")
+
+        print(f"{package.name}: migrating from the package baselines")
+        self.stop_apps()
+        for database in package.databases:
+            self.seed_baseline(database)
+        self.up("--no-build")
+        self.verify("upgraded")
+
+        print(f"{package.name}: recreating containers with current images and retained volumes")
+        self.up("--no-build", "--force-recreate")
+        self.verify("recreated")
+
+        print(f"{package.name}: backup and restore to fresh databases")
+        self.stop_apps()
+        for database in package.databases:
+            self.restore(database)
+        self.up("--no-build")
+        self.verify("restored")
+
+        print(f"{package.name}: verifying startup refusals")
+        self.stop_apps()
+        self.verify_refusals()
+
+    def check(self, local: Images | None) -> None:
         print(f"{self.project}: checking isolation")
         self.preflight()
         try:
-            if local:
-                if package.host:
-                    for service in ("prism3d", "workshop-schema"):
-                        self.engine("tag", "--", local.workshop, f"{self.project}-{service}")
-                else:
-                    self.engine("tag", "--", local.filament, f"{self.project}-filament")
-            print(f"{package.name}: clean install")
-            self.clean_install("--no-build" if local else "--build")
-            self.verify("fresh")
-
-            print(f"{package.name}: migrating from the package baselines")
-            self.stop_apps()
-            for database in package.databases:
-                self.seed_baseline(database)
-            self.up("--no-build")
-            self.verify("upgraded")
-
-            print(f"{package.name}: recreating containers with current images and retained volumes")
-            self.up("--no-build", "--force-recreate")
-            self.verify("recreated")
-
-            print(f"{package.name}: backup and restore to fresh databases")
-            self.stop_apps()
-            for database in package.databases:
-                self.restore(database)
-            self.up("--no-build")
-            self.verify("restored")
-
-            print(f"{package.name}: verifying startup refusals")
-            self.stop_apps()
-            self.verify_refusals()
+            self.exercise(self.prepare_images(local))
         finally:
             down = run(self.compose("down", "-v", "--rmi", "local", "-t", "5"), cwd=ROOT, env=self.env, check=False)
             if down.returncode != 0 and sys.exc_info()[0] is None:
-                raise ToolError(f"{package.name}: could not remove {self.project}")
+                raise ToolError(f"{self.package.name}: could not remove {self.project}")
 
 
 def check(local: Images | None) -> None:

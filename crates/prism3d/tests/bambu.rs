@@ -387,42 +387,47 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
     Ok(())
 }
 
-/// Wakes the test when the session writes `printer_positions`: the writer notifies on commit, as
-/// it does for the filament service, so the test awaits the write instead of polling for it.
-async fn positions_written(db: &common::Database) -> sqlx::postgres::PgListener {
-    let mut listener = sqlx::postgres::PgListener::connect_with(&db.pool)
-        .await
-        .unwrap();
-    listener.listen("printer_positions").await.unwrap();
-    listener
-}
-
 #[tokio::test]
 async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() -> TestResult {
+    use std::time::Duration;
+
+    use prism3d_contracts::machines::materials_v1::{
+        MaterialsReader, SlotReport, bind_filament_materials,
+    };
+
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;
-    let mut written = positions_written(&db).await;
+    let (grant, access) = bind_filament_materials();
+    let materials = printer_service::MaterialsPort::new(db.pool.clone(), access);
     let app = common::serve(&db.pool).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
-    tokio::time::timeout(std::time::Duration::from_secs(10), written.recv())
-        .await
-        .expect("the session never wrote its positions")
-        .unwrap();
-    let rows: Vec<(String, i32, bool, Option<String>)> = sqlx::query_as(
-        "select holder, position, loaded, material from printer_positions \
-         order by holder, position",
-    )
-    .fetch_all(&db.pool)
+
+    let holder = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let current = materials.current(&grant).await.unwrap();
+            if let Some(holder) = current
+                .into_iter()
+                .flat_map(|m| m.holders)
+                .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
+            {
+                break holder;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
     .await
-    .unwrap();
-    assert_eq!(
-        rows,
-        [
-            ("ams:0".to_string(), 1, true, Some("PLA".to_string())),
-            ("ams:0".to_string(), 2, false, None),
-        ]
-    );
+    .expect("Machines never published the AMS positions");
+    let [first, second] = holder.slots.as_slice() else {
+        panic!("unexpected AMS slots: {holder:?}")
+    };
+    assert_eq!(first.position.get(), 1);
+    let SlotReport::Loaded { details, .. } = &first.report else {
+        panic!("first slot was not reported loaded: {first:?}");
+    };
+    assert_eq!(details.material.as_deref(), Some("PLA"));
+    assert_eq!(second.position.get(), 2);
+    assert!(matches!(second.report, SlotReport::Empty { .. }));
     // The card is kept before the poll is saved, so it already shows this poll.
     let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
         .await

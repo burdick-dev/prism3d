@@ -39,13 +39,14 @@ export function observe<T>(
   client: QueryClient,
   resource: Resource<T>,
   context: (signal: AbortSignal) => RequestContext,
-  staleTime: () => number,
+  disconnected: () => boolean,
   publish: (value: ReadValue<T>) => void,
 ) {
   const observer = new QueryObserver(client, {
     queryKey: ownerKey(resource.owner.id, resource.key),
     queryFn: ({ signal }) => resource.read(context(signal)),
-    staleTime,
+    staleTime: () => (disconnected() ? 0 : (resource.staleTime ?? 5 * 60_000)),
+    refetchInterval: () => (disconnected() ? (resource.pollWhileDisconnected ?? false) : false),
   });
   function update() {
     const { error, data } = observer.getCurrentResult();

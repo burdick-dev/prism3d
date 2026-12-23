@@ -38,6 +38,19 @@ test("the page clears stale data and requests sign-in if a session expires on fo
   expect(screen.queryByText(/Signed in as member/)).toBeNull();
 });
 
+test("Settings returns to its category after the Host confirms that access expired", async () => {
+  window.history.replaceState(null, "", "/settings?category=filament#invoice-reading");
+  const api = fakeApi({ [endpoint]: { body: member } });
+  render(<WorkshopAccess requireProfile>Settings editor</WorkshopAccess>);
+  await screen.findByText("Settings editor");
+  api.route(endpoint, { status: 401 });
+  fireEvent(window, new Event("prism3d:refresh-access"));
+  await waitFor(() => {
+    expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament%23invoice-reading"]);
+  });
+  expect(screen.queryByText("Settings editor")).toBeNull();
+});
+
 test("a guest may not mount a page that needs a profile", async () => {
   const api = fakeApi({ [endpoint]: { body: { role: "guest" } } });
   render(<WorkshopAccess requireProfile>Private</WorkshopAccess>);

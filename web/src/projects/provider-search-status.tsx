@@ -1,4 +1,4 @@
-import { settingsPath } from "../settings/paths";
+import { settingsPath } from "../settings-link";
 import { Button } from "../ui";
 
 export const searchSettings = `${settingsPath("projects")}#discover-default-provider`;

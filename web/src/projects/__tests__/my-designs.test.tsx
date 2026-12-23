@@ -167,12 +167,19 @@ test("Back and cancel return to the opener without saving", async () => {
 });
 
 test("arrow keys outside Reorder do not move an item", async () => {
+  const elsewhere = document.createElement("button");
+  elsewhere.textContent = "Outside the editor";
+  document.body.append(elsewhere);
   const { user } = open([hinge, clip]);
-  const first = await screen.findByRole("article", { name: "Hinge" });
-  await user.click(within(first).getByRole("button", { name: "Reorder" }));
-  screen.getByRole("link", { name: "Settings" }).focus();
-  await user.keyboard("{ArrowDown}");
-  expect(screen.getByText("Position 1 of 2")).toBeTruthy();
+  try {
+    const first = await screen.findByRole("article", { name: "Hinge" });
+    await user.click(within(first).getByRole("button", { name: "Reorder" }));
+    elsewhere.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByText("Position 1 of 2")).toBeTruthy();
+  } finally {
+    elsewhere.remove();
+  }
 });
 
 test("changing profile discards a private draft, even when both queues are empty", async () => {

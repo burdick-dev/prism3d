@@ -1,0 +1,50 @@
+projects-settings {
+  display: block;
+}
+
+projects-settings .projects-settings-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+projects-settings .projects-settings-accounts-shortcut {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+projects-settings .projects-settings-shortcut-link {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+projects-settings .projects-settings-edit-status {
+  margin-block: 0 0.75rem;
+}
+
+projects-settings .projects-settings-field {
+  display: grid;
+  gap: 0.375rem;
+  font: var(--type-body);
+}
+
+projects-settings .projects-settings-hint {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-settings .projects-settings-dialog {
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+projects-settings .projects-settings-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}

@@ -40,8 +40,30 @@
         "vite": "8.4.5",
       },
     },
+    "apps/projects/web": {
+      "name": "@prism3d/projects",
+      "dependencies": {
+        "@prism3d/shared": "workspace:*",
+        "lit": "3.3.3",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "10.4.2",
+        "vite": "8.4.5",
+      },
+    },
     "apps/sample/web": {
       "name": "@prism3d/sample",
+      "dependencies": {
+        "@prism3d/shared": "workspace:*",
+        "lit": "3.3.3",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "10.4.2",
+        "vite": "8.4.5",
+      },
+    },
+    "apps/settings/web": {
+      "name": "@prism3d/settings",
       "dependencies": {
         "@prism3d/shared": "workspace:*",
         "lit": "3.3.3",
@@ -139,7 +161,11 @@
 
     "@prism3d/printers": ["@prism3d/printers@workspace:apps/printers/web"],
 
+    "@prism3d/projects": ["@prism3d/projects@workspace:apps/projects/web"],
+
     "@prism3d/sample": ["@prism3d/sample@workspace:apps/sample/web"],
+
+    "@prism3d/settings": ["@prism3d/settings@workspace:apps/settings/web"],
 
     "@prism3d/shared": ["@prism3d/shared@workspace:shared/web"],
 

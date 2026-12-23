@@ -1,6 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { filament, releaseElements } from "../host/web/vite.release.ts";
+import { releaseElements } from "../host/web/vite.release.ts";
 import { appearanceHead } from "./vite.appearance.ts";
 
 // The filament app is its own build (ADR 0008), served by the filament service at /filament. It
@@ -13,7 +13,7 @@ export default defineConfig({
   experimental: {
     renderBuiltUrl: (_, { hostType }) => ({ relative: hostType !== "html" }),
   },
-  plugins: [appearanceHead(), react(), releaseElements("/filament/assets/", [filament])],
+  plugins: [appearanceHead(), react(), releaseElements("/filament/assets/", "workshop")],
   build: {
     outDir: "../dist-filament",
     emptyOutDir: true,

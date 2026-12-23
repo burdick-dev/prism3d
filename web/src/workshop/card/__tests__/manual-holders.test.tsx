@@ -22,7 +22,7 @@ const generic = printer({ model: genericModel, name: "Workshop", id: "generic" }
 const external = { index: 1, external: true, holder: "external", loaded: false, color: null, material: null };
 
 test("a printer-reported holder is not called empty without an installed inventory", async () => {
-  await inComposition({ installed: [], elements: [] }, async () => {
+  await inComposition({ apps: [] }, async () => {
     render(<PrinterCard printer={printer({ slots: [{ ...external, unreported: true }] })} />);
     await screen.findByRole("status", { name: "Filament not installed" });
     expect(screen.queryByRole("button", { name: /assign.*spool/i })).toBeNull();

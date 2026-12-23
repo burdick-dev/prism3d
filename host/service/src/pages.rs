@@ -13,7 +13,7 @@ pub(crate) fn routes<S>(host: Host, printer_fallback: Option<MethodRouter<S>>) -
 where
     S: Clone + Send + Sync + 'static,
 {
-    let mut documents = Router::new().route("/settings", get(settings));
+    let mut documents = Router::new();
     if printer_fallback.is_some() {
         documents = documents
             .route("/timelapses", get(timelapses))
@@ -82,7 +82,7 @@ async fn home(State(state): State<Host>, request: Request, next: Next) -> Respon
     next.run(request).await
 }
 
-async fn settings(
+pub(super) async fn settings(
     State(state): State<Host>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,

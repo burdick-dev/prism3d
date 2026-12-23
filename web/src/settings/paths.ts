@@ -1,5 +1,8 @@
-import { appHref, appPath, appRequest, isIngress, reportIngressDenial } from "../app-path";
+import { appPath, appRequest, isIngress, reportIngressDenial } from "../app-path";
+import type { settingsPath } from "../settings-link";
 import { loginPath } from "../sign-in/flow";
+
+export { settingsPath } from "../settings-link";
 
 export const categories = [
   { key: "workshop", label: "General" },
@@ -10,13 +13,7 @@ export const categories = [
 
 export type Category = (typeof categories)[number]["key"];
 
-export type SettingsView = Category | "accounts" | "providers";
-
-export function settingsPath(category: SettingsView) {
-  if (category === "accounts") return appHref("/settings?category=general#connected-accounts");
-  if (category === "providers") return appHref("/settings#ai-providers");
-  return appHref(category === "workshop" ? "/settings" : `/settings?category=${category}`);
-}
+export type SettingsView = Parameters<typeof settingsPath>[0];
 
 /** Settings requests shared by the local and Home Assistant hosts. */
 export async function settingsRequest(path: string, options: RequestInit) {

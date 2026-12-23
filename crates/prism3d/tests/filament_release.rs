@@ -6,7 +6,10 @@ use std::{path::Path, process::Stdio, time::Duration};
 
 use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
-use tokio::process::{Child, Command};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader, Lines},
+    process::{Child, ChildStdout, Command},
+};
 
 fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
@@ -30,9 +33,9 @@ fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
     command
 }
 
-async fn wait_ready(client: &Client, child: &mut Child) {
+async fn wait_ready(client: &Client, child: &mut Child, health: &str) {
     tokio::time::timeout(Duration::from_secs(20), async {
-        while !ready(client).await {
+        while !ready(client, health).await {
             assert_eq!(
                 child.try_wait().unwrap(),
                 None,
@@ -42,15 +45,29 @@ async fn wait_ready(client: &Client, child: &mut Child) {
         }
     })
     .await
-    .expect("workshop did not open its private proxy socket");
+    .expect("workshop did not open its listener");
 }
 
-async fn ready(client: &Client) -> bool {
+async fn ready(client: &Client, health: &str) -> bool {
     client
-        .get("http://localhost/api/filament/health")
+        .get(health)
         .send()
         .await
         .is_ok_and(|r| r.status() == StatusCode::OK)
+}
+
+async fn wait_for_unavailable(logs: &mut Lines<BufReader<ChildStdout>>) {
+    let observed = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(line) = logs.next_line().await.unwrap() {
+            if line.contains("Filament inventory revision is unavailable") {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .expect("wait for the process to observe the failed reverse read");
+    assert!(observed, "the release stopped before observing the outage");
 }
 
 async fn next_reset(stream: &mut Response) {
@@ -118,9 +135,12 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .build()
         .unwrap();
     let mut child = workshop_command(&workshop.url, &filament.url, &socket)
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    wait_ready(&client, &mut child).await;
+    let mut logs = BufReader::new(child.stdout.take().unwrap()).lines();
+    let health = "http://localhost/api/filament/health";
+    wait_ready(&client, &mut child, health).await;
 
     let mut events = client
         .get("http://localhost/api/printers/events")
@@ -135,6 +155,17 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     next_reset(&mut events).await;
     create_place(&filament.pool, "Other shelf").await;
     next_reset(&mut events).await;
+    // Observe an unavailable owner, then restore the *same* revision.
+    sqlx::query("alter table filament_inventory_history rename to unavailable_history")
+        .execute(&filament.pool)
+        .await
+        .unwrap();
+    wait_for_unavailable(&mut logs).await;
+    sqlx::query("alter table unavailable_history rename to filament_inventory_history")
+        .execute(&filament.pool)
+        .await
+        .unwrap();
+    next_reset(&mut events).await;
     assert!(
         sqlx::query("select id from places")
             .execute(&workshop.pool)
@@ -148,7 +179,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     let mut restarted = workshop_command(&workshop.url, &filament.url, &socket)
         .spawn()
         .unwrap();
-    wait_ready(&client, &mut restarted).await;
+    wait_ready(&client, &mut restarted, health).await;
     let stock: serde_json::Value = client
         .get("http://localhost/api/filament/places")
         .send()
@@ -159,6 +190,36 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unwrap();
     assert_eq!(stock["places"][0]["name"], "Fixture shelf");
     stop(&mut restarted).await;
+}
+
+#[tokio::test]
+async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_proxy() {
+    let workshop = test_support::postgres().await;
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let mut command = workshop_command(&workshop.url, "", &socket);
+    let invalid = command.output().await.unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(!socket.exists());
+
+    let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = reserve.local_addr().unwrap();
+    drop(reserve);
+    let mut child = command
+        .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
+        .env("PRISM3D_BIND", addr.to_string())
+        .spawn()
+        .unwrap();
+    let client = Client::builder().no_proxy().build().unwrap();
+    wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
+    let status = client
+        .get(format!("http://{addr}/api/filament/health"))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    stop(&mut child).await;
 }
 
 #[tokio::test]
@@ -173,6 +234,10 @@ async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
         .await
         .unwrap();
     let prior = shared_workshop(&legacy.pool).await;
+    assert!(matches!(
+        prism3d::migrate(&legacy.pool).await,
+        Err(sqlx::migrate::MigrateError::VersionMissing(1))
+    ));
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     for arguments in [vec!["migrate"], vec![]] {
@@ -186,9 +251,6 @@ async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
         .expect("a legacy release must not start serving")
         .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("legacy shared workshop database")
-        ); // allow-text-assert: operator diagnostic disambiguates the refused layout
     }
     assert!(!socket.exists());
     assert_eq!(shared_workshop(&legacy.pool).await, prior);

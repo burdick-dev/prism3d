@@ -8,11 +8,46 @@ use prism3d_contracts::{
         },
         stock_v1::Mass,
     },
-    machines::usage_v1::{ReadError, UsageOutcome, UsageRevision},
+    machines::{
+        materials_v1::{Occupancy, OccupancyRevision},
+        usage_v1::{ReadError, UsageOutcome, UsageRevision},
+    },
 };
 use uuid::Uuid;
 
 use super::{Fixture, Subject, at, charge, known_tag, spool, weight};
+
+#[tokio::test]
+async fn occupancy_revisions_cannot_change_their_subject_or_advance_on_conflict() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let subject = Subject::new();
+    let observation = subject.occupied(at(2));
+    fixture.source.occupancy(observation.clone());
+    fixture.source.occupancy(OccupancyRevision {
+        revision: observation.revision.saturating_add(1),
+        ..observation.clone()
+    });
+    fixture.receiver().catch_up(pool).await.unwrap();
+    let read = || {
+        sqlx::query_as::<_, (i64, i64)>(
+            "select position, (select revision::bigint from filament_occupancy_evidence)
+             from filament_machines_checkpoints where feed = 'materials'",
+        )
+        .fetch_one(pool)
+    };
+    assert_eq!(read().await.unwrap(), (2, 2));
+    fixture.source.occupancy(OccupancyRevision {
+        state: Occupancy::Empty,
+        revision: observation.revision.saturating_add(2),
+        ..observation
+    });
+    assert!(matches!(
+        fixture.receiver().catch_up(pool).await,
+        Err(filament_service::machines::CatchUpError::Conflict)
+    ));
+    assert_eq!(read().await.unwrap(), (2, 2));
+}
 
 #[tokio::test]
 async fn an_estimate_charges_only_on_success_and_only_when_within_the_per_position_limit() {

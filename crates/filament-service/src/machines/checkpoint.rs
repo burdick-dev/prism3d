@@ -62,3 +62,54 @@ pub(super) async fn save(
 fn invalid_position(error: std::num::TryFromIntError) -> sqlx::Error {
     sqlx::Error::Protocol(error.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cursor() -> Cursor {
+        Cursor {
+            history: History {
+                source: Uuid::new_v4().into(),
+                generation: Uuid::new_v4().into(),
+            },
+            version: VERSION,
+            position: 3,
+        }
+    }
+
+    #[test]
+    fn a_page_cannot_jump_or_change_its_source_or_generation() {
+        let current = cursor();
+        assert!(validate(None, current, 3).is_ok());
+        assert!(validate(Some(current), current, 0).is_ok());
+        assert!(matches!(
+            validate(Some(current), cursor(), 0),
+            Err(ReadError::DifferentHistory)
+        ));
+        for next in [2, 4, 6] {
+            assert!(matches!(
+                validate(
+                    Some(current),
+                    Cursor {
+                        position: next,
+                        ..current
+                    },
+                    2
+                ),
+                Err(ReadError::InvalidHistory)
+            ));
+        }
+        assert!(
+            validate(
+                Some(current),
+                Cursor {
+                    position: 5,
+                    ..current
+                },
+                2
+            )
+            .is_ok()
+        );
+    }
+}

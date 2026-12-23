@@ -107,6 +107,42 @@ async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement
 }
 
 #[tokio::test]
+async fn deletion_preserves_stock_when_it_cannot_verify_latest_usage() {
+    let service = service().await;
+    let code = spool_at(&service, None).await;
+    let url = format!("/api/filament/spools/{code}");
+    sqlx::query("alter table printer_positions rename to unavailable_positions")
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 503);
+    assert_eq!(service.get(&url).await["code"], code);
+
+    sqlx::query("alter table unavailable_positions rename to printer_positions")
+        .execute(&service.machines_pool)
+        .await
+        .unwrap();
+    sqlx::query("alter table filament_machines_checkpoints rename to unavailable_checkpoints")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        service
+            .send(Method::GET, "/api/filament/places", None)
+            .await
+            .0,
+        500
+    );
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 500);
+    sqlx::query("alter table unavailable_checkpoints rename to filament_machines_checkpoints")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(service.get(&url).await["code"], code);
+    assert_eq!(service.send(Method::DELETE, &url, None).await.0, 204);
+}
+
+#[tokio::test]
 async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it() {
     let service = service().await;
     let printer = Uuid::from_u128(7);

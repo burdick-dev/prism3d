@@ -60,8 +60,8 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   const firstSaveStatus = await loseFirstSaveResponse(page);
   const save = page.getByRole("button", { name: "Save project", exact: true });
   await save.click();
+  await expect.poll(() => firstSaveStatus().status, { timeout: 20_000 }).toBe(201);
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(firstSaveStatus().status).toBe(201);
   await expect(page.getByLabel("Original listing URL", { exact: true })).toHaveValue(listing);
   await page.getByRole("button", { name: "Retry import" }).click();
 
@@ -275,8 +275,8 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   expect(firstSaveStatus().uploads).toBe(0);
   await save.click();
   const retry = dialog.getByRole("button", { name: "Check receipt" });
+  await expect.poll(() => firstSaveStatus().status, { timeout: 20_000 }).toBe(201);
   await expect(retry).toBeVisible();
-  expect(firstSaveStatus().status).toBe(201);
   await page.keyboard.press("Escape");
   const resume = page.getByRole("button", { name: "Resume import" });
   await expect(resume).toBeFocused();
@@ -474,7 +474,14 @@ test("a snapshot exports and restores the exact saves without rewinding the work
   }
   await panel.getByRole("button", { name: "Restore as new project" }).click();
   await panel.getByLabel("New project title").fill("Clamp fork");
-  await panel.getByRole("button", { name: "Confirm restore" }).click();
+  const [restoredProject] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && /\/snapshots\/[^/]+\/restore$/.test(new URL(response.url()).pathname),
+    ),
+    panel.getByRole("button", { name: "Confirm restore" }).click(),
+  ]);
+  expect(restoredProject.status()).toBe(201);
   await panel.getByRole("link", { name: "Open restored project" }).click();
   await expect(page.getByRole("heading", { name: "Clamp fork" })).toBeVisible();
   expect(page.url()).not.toBe(originalUrl);

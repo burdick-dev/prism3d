@@ -1,0 +1,93 @@
+filament-spool-detail .filament-spool-detail-list,
+filament-spool-detail .filament-spool-detail-rfid-choices,
+filament-spool-detail .filament-spool-detail-rows,
+filament-spool-detail .filament-spool-detail-notes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-spool-detail .filament-spool-detail-notes {
+  gap: 4px;
+}
+filament-spool-detail .filament-spool-detail-rows {
+  gap: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-row,
+filament-spool-detail .filament-spool-detail-list-row,
+filament-spool-detail .filament-spool-detail-rfid-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-rule {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+filament-spool-detail .filament-spool-detail-row-key {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+filament-spool-detail .filament-spool-detail-row-value {
+  margin: 0;
+  text-align: right;
+}
+
+filament-spool-detail .filament-spool-detail-list-row:not(:first-child),
+filament-spool-detail .filament-spool-detail-rfid-choice:not(:first-child) {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+filament-spool-detail .filament-spool-detail-list-row:not(:last-child),
+filament-spool-detail .filament-spool-detail-rfid-choice:not(:last-child) {
+  padding-bottom: 12px;
+}
+
+filament-spool-detail .filament-spool-detail-list-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+filament-spool-detail .filament-spool-detail-strong,
+filament-spool-detail .filament-spool-detail-now-in-catalog-title {
+  margin: 0;
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+filament-spool-detail .filament-spool-detail-list-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+filament-spool-detail .filament-spool-detail-print-grams {
+  color: var(--muted);
+  font: var(--type-body);
+  white-space: nowrap;
+}
+
+filament-spool-detail .filament-spool-detail-print-grams.unmeasured {
+  font: var(--type-secondary);
+}
+
+filament-spool-detail .filament-spool-detail-delete-take {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+}

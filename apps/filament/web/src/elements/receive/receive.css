@@ -1,0 +1,124 @@
+filament-receive {
+  display: block;
+}
+
+filament-receive[hidden] {
+  display: none;
+}
+
+filament-receive .filament-receive-page {
+  display: flex;
+  max-width: 980px;
+  flex-direction: column;
+  gap: 14px;
+}
+
+filament-receive .filament-receive-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 582fr) minmax(0, 378fr);
+  gap: 20px;
+  align-items: start;
+}
+
+filament-receive .filament-receive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+filament-receive .filament-receive-title {
+  font: var(--type-card-title);
+}
+
+filament-receive .filament-receive-note,
+filament-receive .filament-receive-field-name {
+  color: var(--muted);
+}
+
+filament-receive .filament-receive-note {
+  font: var(--type-secondary);
+}
+
+filament-receive .filament-receive-actions,
+filament-receive .filament-receive-move-spot-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+filament-receive .filament-receive-action {
+  min-height: 44px;
+}
+
+filament-receive .filament-receive-text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-secondary);
+  text-decoration: underline;
+}
+
+filament-receive .filament-receive-labels,
+filament-receive .filament-receive-fields,
+filament-receive .filament-receive-reusable-spools,
+filament-receive .filament-receive-move-spot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+
+filament-receive .filament-receive-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+filament-receive .filament-receive-field-value {
+  margin: 0;
+  font: var(--type-body-strong);
+  text-align: right;
+}
+
+filament-receive .filament-receive-reusable-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+filament-receive .filament-receive-reusable-option:has(input:checked) {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+filament-receive .filament-receive-reusable-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+filament-receive .filament-receive-radio {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+@media (max-width: 719px) {
+  filament-receive .filament-receive-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}

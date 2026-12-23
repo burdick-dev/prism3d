@@ -1,0 +1,180 @@
+@import "./file-browser.css";
+@import "./file-panels.css";
+
+projects-project-detail {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+projects-project-detail .projects-project-detail-input {
+  min-width: 0;
+  border: 1px solid var(--field);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.75rem;
+  color: var(--ink);
+  background: var(--bg);
+  font: inherit;
+}
+
+projects-project-detail .projects-project-detail-modal {
+  width: min(41rem, calc(100% - 2rem));
+}
+
+projects-project-detail .projects-project-detail-modal-body {
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(1rem, 4vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-form,
+projects-project-detail .projects-project-detail-field,
+projects-project-detail .projects-project-detail-attribution,
+projects-project-detail .projects-project-detail-files,
+projects-project-detail .projects-project-detail-about,
+projects-project-detail .projects-project-detail-file {
+  display: grid;
+  gap: 0.75rem;
+}
+
+projects-project-detail .projects-project-detail-revision:focus-visible,
+projects-project-detail .projects-project-detail-model:focus-visible,
+projects-project-detail .projects-project-detail-history:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+projects-project-detail .projects-project-detail-hero {
+  display: grid;
+  grid-template-columns: minmax(0, min(32%, 22rem)) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 1.875rem);
+}
+
+projects-project-detail .projects-project-detail-cover {
+  display: grid;
+  min-width: 0;
+  aspect-ratio: 4 / 3;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--sunken);
+  font: var(--type-card-title);
+}
+
+projects-project-detail .projects-project-detail-cover-image {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+projects-project-detail .projects-project-detail-attribution {
+  justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-body);
+}
+
+projects-project-detail .projects-project-detail-row,
+projects-project-detail .projects-project-detail-jumps,
+projects-project-detail .projects-project-detail-heading,
+projects-project-detail .projects-project-detail-tags,
+projects-project-detail .projects-project-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+}
+
+projects-project-detail .projects-project-detail-heading {
+  justify-content: space-between;
+}
+
+projects-project-detail .projects-project-detail-title {
+  font: var(--type-page-title);
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-section-title {
+  font: var(--type-headline);
+}
+
+projects-project-detail .projects-project-detail-subtitle {
+  font: var(--type-card-title);
+  margin: 0;
+}
+
+projects-project-detail .projects-project-detail-tag {
+  padding: 0.1875rem 0.625rem;
+  border-radius: 0.375rem;
+  background: var(--sunken);
+  font: var(--type-secondary);
+}
+
+projects-project-detail .projects-project-detail-about {
+  max-width: 48rem;
+}
+
+projects-project-detail .projects-project-detail-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-license,
+projects-project-detail .projects-project-detail-download-row {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+projects-project-detail .projects-project-detail-files,
+projects-project-detail .projects-project-detail-about {
+  scroll-margin-block: 1rem;
+}
+
+projects-project-detail .projects-project-detail-meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-project-detail .projects-project-detail-action,
+projects-project-detail .projects-project-detail-chip {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.65rem;
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--type-body-strong);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+projects-project-detail .projects-project-detail-action {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+projects-project-detail .projects-project-detail-action:disabled,
+projects-project-detail .projects-project-detail-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+projects-project-detail .projects-project-detail-link {
+  color: var(--ink);
+  text-underline-offset: 0.18em;
+}
+
+@media (max-width: 599px) {
+  projects-project-detail .projects-project-detail-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  projects-project-detail .projects-project-detail-cover {
+    max-height: 12rem;
+    width: 100%;
+  }
+}

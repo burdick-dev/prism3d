@@ -1,0 +1,87 @@
+filament-your-spools {
+  display: block;
+}
+filament-your-spools:not(:has(.filament-your-spools-spool-group, [role="alert"])) {
+  display: none;
+}
+filament-your-spools .filament-your-spools-spool-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+filament-your-spools .filament-your-spools-spool-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+filament-your-spools .filament-your-spools-spool-group-title {
+  font: var(--type-card-title);
+}
+filament-your-spools .filament-your-spools-spool-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-your-spools .filament-your-spools-spool-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+filament-your-spools .filament-your-spools-spool-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+filament-your-spools .filament-your-spools-spool-row:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+filament-your-spools .filament-your-spools-spool-name {
+  min-width: 0;
+  flex: 1;
+}
+filament-your-spools .filament-your-spools-spool-link,
+filament-your-spools .filament-your-spools-spool-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+filament-your-spools .filament-your-spools-spool-link {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+filament-your-spools .filament-your-spools-spool-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+filament-your-spools .filament-your-spools-spool-meta {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-your-spools .filament-your-spools-spool-title {
+  display: flex;
+  align-items: baseline;
+}
+filament-your-spools .filament-your-spools-spool-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font: var(--type-body-strong);
+}
+
+@media (max-width: 719px) {
+  filament-your-spools .filament-your-spools-spool-group {
+    gap: 2px;
+  }
+}

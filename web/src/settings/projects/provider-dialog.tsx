@@ -1,8 +1,8 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import type { SearchProviderInfo, SettingsAction } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
 import { SettingsDialog } from "../settings-dialog";
 import { CheckNotice, failureReason } from "./check-notice";
+import type { SearchProviderInfo, SettingsAction } from "./legacy/discover-api";
 import type { useEditor } from "./use-editor";
 import type { useProviderCheck } from "./use-provider-check";
 

@@ -77,6 +77,50 @@ test("the twenty consumers share a read and get one update each when its answer 
   }
 });
 
+test("only opted-in readers see a cached answer refreshing without a data change", async () => {
+  const { runtime, http, streamAt } = fixture();
+  const answer = record("red");
+  const normal = reader(runtime, answer);
+  const pagination = reader(runtime, { ...answer, reportRefreshing: true });
+  (await http.at(0)).reply({ name: "Before" });
+  await pagination.until((value) => value.status === "ready" && value.refreshing === false);
+  streamAt().change(["red"]);
+  const pending = await http.at(1);
+  expect(pagination.values.at(-1)).toEqual({ status: "ready", data: { name: "Before" }, refreshing: true });
+  expect(normal.values).toHaveLength(2);
+  pending.reply({ name: "Before" });
+  await settle();
+  expect(pagination.values.at(-1)).toEqual({ status: "ready", data: { name: "Before" }, refreshing: false });
+  expect(normal.values).toHaveLength(2);
+});
+
+test("caller cancellation and query teardown both abort a read with a caller signal", async () => {
+  const { runtime, http } = fixture();
+  const caller = new AbortController();
+  const original = record("red");
+  const definition = {
+    ...original,
+    read: async ({ request }: Parameters<typeof original.read>[0]) => {
+      const response = await request("records/red", { signal: caller.signal });
+      return await response.json();
+    },
+  };
+  const read = reader(runtime, definition);
+  const pending = await http.at(0);
+  runtime.setSession(bob);
+  expect(pending.init.signal?.aborted).toBe(true);
+  expect(caller.signal.aborted).toBe(false);
+  const current = await http.at(1);
+  const canceled = new DOMException("Superseded", "AbortError");
+  caller.abort(canceled);
+  expect(current.init.signal?.reason).toBe(canceled);
+  current.fail(canceled);
+  await read.until((answer) => answer.status === "failed");
+  pending.reply({ name: "Old account" });
+  await settle();
+  expect(read.values.some((answer) => answer.status === "ready")).toBe(false);
+});
+
 test("a targeted notice updates only the named owner records, including a kind-wide notice", async () => {
   const { runtime, http, streamAt } = fixture();
   const red = reader(runtime, record("red"));

@@ -20,7 +20,10 @@ struct Stream {
 
 impl Stream {
     async fn open(service: &Service) -> Self {
-        let response = service.fetch("/api/filament/events").await;
+        Self::from_response(service.fetch("/api/filament/events").await)
+    }
+
+    fn from_response(response: reqwest::Response) -> Self {
         assert_eq!(response.status(), 200);
         assert_eq!(
             response.headers()["content-type"].to_str().expect("type"),
@@ -149,6 +152,76 @@ async fn add_shelf(service: &Service, name: &str) -> String {
         .await;
     assert_eq!(status, 201, "{body}");
     body["code"].as_str().expect("code").to_string()
+}
+
+#[tokio::test]
+async fn climate_binding_notices_follow_committed_edits_without_binding_details() {
+    const SOURCE: &str = "http://127.0.0.1:1";
+    let source_id = uuid::Uuid::from_u128(1);
+    let (service, member) = support::local::with_member().await;
+    sqlx::query("insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only')")
+        .bind(SOURCE)
+        .bind(source_id)
+        .execute(&service.pool)
+        .await
+        .expect("configure the fixture source");
+    let shelf = add_shelf(&service, "Sensor shelf").await;
+    let client = member.client(0);
+    let mut stream = Stream::from_response(
+        client
+            .get(service.url("/api/filament/events"))
+            .send()
+            .await
+            .expect("open inventory stream"),
+    );
+    Stream::mark_report(&service).await;
+    stream.next_of("test-end").await;
+
+    let path = format!("/api/filament/place-climate/{shelf}");
+    let device = json!({
+        "source": SOURCE, "source_id": source_id, "device_id": "fixture-sensor",
+        "device_name": "Fixture hygrometer", "entities": { "humidity": "sensor.fixture_humidity" },
+    });
+    let (status, saved) = service
+        .send(reqwest::Method::PUT, &path, Some(device))
+        .await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(stream.next_of("places").await, json!({ "ids": [&shelf] }));
+    let bindings = || async {
+        client
+            .get(service.url("/api/filament/place-climate"))
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    let attached = bindings().await;
+    assert_eq!(attached["bindings"][0]["place"], shelf);
+    assert_eq!(attached["bindings"][0]["device_name"], "");
+    assert_eq!(attached["bindings"][0]["source"], "");
+
+    let stale = format!("{path}?revision={}", uuid::Uuid::nil());
+    assert_eq!(
+        service.send(reqwest::Method::DELETE, &stale, None).await.0,
+        409
+    );
+    Stream::mark_report(&service).await;
+    assert_eq!(stream.next().await.0, "test-end");
+    assert_eq!(bindings().await, attached);
+
+    let revision = saved["revision"].as_str().expect("binding revision");
+    let current = format!("{path}?revision={revision}");
+    assert_eq!(
+        service
+            .send(reqwest::Method::DELETE, &current, None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(stream.next_of("places").await, json!({ "ids": [&shelf] }));
+    assert_eq!(bindings().await, json!({ "bindings": [] }));
 }
 
 #[tokio::test]

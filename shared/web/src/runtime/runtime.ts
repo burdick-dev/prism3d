@@ -150,7 +150,7 @@ export class BrowserRuntime {
       lifetime.client,
       updates ? { ...resource, read: updates.read } : resource,
       (signal) => this.#context(lifetime, base, signal),
-      () => Boolean(owner.changes) && !lifetime.streams.isOpen(owner.id),
+      () => !lifetime.streams.isOpen(owner.id),
       publish,
     );
     return {
@@ -169,8 +169,9 @@ export class BrowserRuntime {
       session: lifetime.session,
       signal,
       request: (path, init) => {
-        signal.throwIfAborted();
-        return request(apiUrl(base, path), { cache: "no-store", ...init, signal, credentials: "same-origin" });
+        const pending = init?.signal ? AbortSignal.any([signal, init.signal]) : signal;
+        pending.throwIfAborted();
+        return request(apiUrl(base, path), { cache: "no-store", ...init, signal: pending, credentials: "same-origin" });
       },
     };
   }

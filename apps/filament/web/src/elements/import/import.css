@@ -1,0 +1,158 @@
+@import "./base.css";
+
+filament-import .filament-import-differ {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+filament-import .filament-import-value {
+  display: flex;
+  align-items: flex-start;
+}
+
+filament-import .filament-import-value-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+filament-import .filament-import-value-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+filament-import .filament-import-value-text {
+  width: 90px;
+  font: var(--type-body);
+}
+
+filament-import .filament-import-divider {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+filament-import .filament-import-tiles {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+filament-import .filament-import-tile {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+filament-import .filament-import-tile-count {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+filament-import .filament-import-tile-detail {
+  margin: 0;
+}
+
+filament-import .filament-import-here {
+  border-radius: 12px;
+}
+
+filament-import .filament-import-here-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-body);
+}
+
+filament-import .filament-import-here-link {
+  color: var(--ink);
+}
+
+filament-import .filament-import-over {
+  gap: 14px;
+}
+
+filament-import .filament-import-over-name {
+  width: 300px;
+}
+
+filament-import .filament-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+filament-import .filament-import-retry {
+  align-self: flex-start;
+}
+
+/* Keep each file value with its choice even when long names wrap. */
+@media (max-width: 719px) {
+  filament-import .filament-import-body {
+    overflow-wrap: anywhere;
+    gap: 16px;
+  }
+
+  filament-import .filament-import-card,
+  filament-import .filament-import-file {
+    padding: 16px;
+  }
+
+  filament-import .filament-import-kinds,
+  filament-import .filament-import-file,
+  filament-import .filament-import-term,
+  filament-import .filament-import-value,
+  filament-import .filament-import-row,
+  filament-import .filament-import-place,
+  filament-import .filament-import-refill,
+  filament-import .filament-import-tiles {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  filament-import .filament-import-row,
+  filament-import .filament-import-place,
+  filament-import .filament-import-refill,
+  filament-import .filament-import-differ {
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--sunken);
+  }
+
+  filament-import .filament-import-field,
+  filament-import .filament-import-chip,
+  filament-import .filament-import-term-name,
+  filament-import .filament-import-row-name,
+  filament-import .filament-import-value-heading {
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+  }
+
+  filament-import .filament-import-chip {
+    white-space: normal;
+  }
+
+  filament-import .filament-import-card-title,
+  filament-import .filament-import-foot,
+  filament-import .filament-import-prices {
+    flex-wrap: wrap;
+  }
+
+  filament-import .filament-import-actions {
+    flex-wrap: wrap-reverse;
+  }
+}

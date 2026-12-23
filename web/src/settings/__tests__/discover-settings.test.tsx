@@ -3,16 +3,8 @@ import { render, screen, waitFor, waitForElementToBeRemoved, within } from "@tes
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
-import {
-  brave,
-  enginesPath,
-  searxng,
-  settings,
-  settingsPath,
-  tavily,
-  testPath,
-} from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
+import { brave, enginesPath, searxng, settings, settingsPath, tavily, testPath } from "./projects-fixtures";
 
 async function openSettings() {
   window.history.replaceState(null, "", "/settings?category=projects");

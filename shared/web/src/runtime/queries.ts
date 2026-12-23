@@ -1,4 +1,4 @@
-import { matchQuery, type QueryClient, type QueryFilters, QueryObserver } from "@tanstack/query-core";
+import { matchQuery, type QueryClient, type QueryFilters, QueryObserver, replaceEqualDeep } from "@tanstack/query-core";
 import type { ReadValue, RequestContext, Resource, ResourceKey } from "./contracts";
 
 export const ownerKey = (owner: string, key: ResourceKey) => [owner, ...key];
@@ -27,14 +27,18 @@ export function refresh(client: QueryClient, filters: QueryFilters) {
 
 export function sameValue<T>(previous: ReadValue<T> | undefined, next: ReadValue<T>) {
   if (previous?.status !== next.status) return false;
-  if (next.status === "ready") return previous.status === "ready" && Object.is(previous.data, next.data);
+  if (next.status === "ready") {
+    return (
+      previous.status === "ready" && Object.is(previous.data, next.data) && previous.refreshing === next.refreshing
+    );
+  }
   if (next.status === "failed") {
     return previous.status === "failed" && Object.is(previous.data, next.data) && previous.error === next.error;
   }
   return true;
 }
 
-/** Fetch metadata is deliberately not an observable value. Query Core retains equal data by reference. */
+/** Query Core retains equal data by reference. Refreshing is reported only when requested. */
 export function observe<T>(
   client: QueryClient,
   resource: Resource<T>,
@@ -42,20 +46,27 @@ export function observe<T>(
   disconnected: () => boolean,
   publish: (value: ReadValue<T>) => void,
 ) {
+  const reconcile = resource.reconcile;
   const observer = new QueryObserver(client, {
     queryKey: ownerKey(resource.owner.id, resource.key),
     queryFn: ({ signal }) => resource.read(context(signal)),
-    staleTime: () => (disconnected() ? 0 : (resource.staleTime ?? 5 * 60_000)),
+    staleTime: () => (resource.owner.changes && disconnected() ? 0 : (resource.staleTime ?? 5 * 60_000)),
     refetchInterval: () => (disconnected() ? (resource.pollWhileDisconnected ?? false) : false),
+    ...(reconcile
+      ? {
+          structuralSharing: (previous: unknown, incoming: unknown) =>
+            replaceEqualDeep(previous, reconcile(previous as T | undefined, incoming as T)),
+        }
+      : {}),
   });
   function update() {
-    const { error, data } = observer.getCurrentResult();
+    const { error, data, isFetching } = observer.getCurrentResult();
     const next: ReadValue<T> =
       error !== null
         ? { status: "failed", error, data }
         : data === undefined
           ? { status: "loading" }
-          : { status: "ready", data };
+          : { status: "ready", data, ...(resource.reportRefreshing ? { refreshing: isFetching } : {}) };
     publish(next);
   }
   let started = false;

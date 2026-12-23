@@ -21,7 +21,7 @@ export function PreparationCheck({ printer, state }: { printer: Printer; state: 
   return (
     <div role="status" aria-label="Automatic plate check">
       {outcome && (
-        <p className="preparation-check" data-warning={outcome.warning}>
+        <p className="preparation-check" data-result={preparation_result} data-warning={outcome.warning}>
           <strong>{outcome.label}</strong> · Keep clear while the printer is running. Inspect in person when safe.
         </p>
       )}

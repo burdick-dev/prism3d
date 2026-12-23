@@ -1,7 +1,8 @@
 //! The filament service against a disposable Postgres.
 
-use filament_service::{Mode, Settings};
+use filament_service::{Mode, Settings, StartError};
 use sqlx::PgPool;
+use sqlx::migrate::MigrateError;
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
     sqlx::query_scalar::<_, bool>("select to_regclass($1) is not null")
@@ -9,6 +10,24 @@ async fn table_exists(pool: &PgPool, name: &str) -> bool {
         .fetch_one(pool)
         .await
         .expect("look up table")
+}
+
+/// The channels that `LISTEN` statements such as `LISTEN "filament_changes"` name.
+fn channels(statements: &[String]) -> Vec<String> {
+    statements
+        .iter()
+        .flat_map(|statements| statements.split(';'))
+        .filter_map(|statement| statement.split_whitespace().nth(1))
+        .map(|channel| channel.trim_matches('"').to_string())
+        .collect()
+}
+
+/// What the program logs for a start that was refused.
+fn logged<T>(refused: Result<T, StartError>) -> String {
+    match refused {
+        Ok(_) => panic!("it started"),
+        Err(error) => error.to_string(),
+    }
 }
 
 fn settings(database_url: &str) -> Settings {
@@ -91,7 +110,7 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
             _ => None,
         })
         .await;
-        assert_eq!(refused, Err(public.to_string()), "{url:?}");
+        assert_eq!(logged(refused), public, "{url:?}");
     }
 
     let bad_bind = filament_service::run(|name| match name {
@@ -101,21 +120,14 @@ async fn the_program_refuses_to_start_on_bad_settings_or_an_unusable_database() 
         _ => None,
     })
     .await;
-    assert_eq!(
-        bad_bind,
-        Err("FILAMENT_BIND must be an ip:port address".to_string())
-    );
+    assert_eq!(logged(bad_bind), "FILAMENT_BIND must be an ip:port address");
     let unusable = filament_service::run(|name| match name {
         "DATABASE_URL" => Some("not a database url".to_string()),
         "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
         _ => None,
     })
     .await;
-    let message = unusable.expect_err("refused");
-    assert!(
-        message.starts_with("database connection failed"),
-        "{message}"
-    );
+    assert!(matches!(unusable, Err(StartError::Database(_))));
 }
 
 #[test]
@@ -186,22 +198,22 @@ async fn app_requires_its_own_host_and_supervisor_configuration_before_connectin
     assert_eq!(app.mode, Mode::HomeAssistant);
     assert_eq!(app.bind.to_string(), "0.0.0.0:8099");
     assert_eq!(
-        filament_service::start(&app).await.unwrap_err(),
+        logged(filament_service::start(&app).await),
         "the Home Assistant App requires Supervisor ingress"
     );
     let verifier = prism3d_identity::ingress::Ingress::fixture(1);
     assert_eq!(
-        filament_service::start_home_assistant(&settings(database), verifier, |_| None)
-            .await
-            .err()
-            .expect("a bundled database must not start in App mode"),
-        "Supervisor ingress requires the Home Assistant App database"
+        logged(
+            filament_service::start_home_assistant(&settings(database), verifier, |_| None).await
+        ),
+        "Supervisor ingress requires the Home Assistant App database",
+        "a bundled database must not start in App mode"
     );
     for (token, error) in [
         (None, "SUPERVISOR_TOKEN"),
         (Some("fixture"), "FILAMENT_INTEGRATION_BIND"),
     ] {
-        let reason = filament_service::run(|name| match name {
+        let refused = filament_service::run(|name| match name {
             "DATABASE_URL" => Some(database.into()),
             "PRISM3D_PUBLIC_URL" => Some(app.public_url.clone()),
             "FILAMENT_MODE" => Some("home-assistant".into()),
@@ -210,8 +222,8 @@ async fn app_requires_its_own_host_and_supervisor_configuration_before_connectin
             "FILAMENT_INTEGRATION_BIND" => Some("invalid".into()),
             _ => None,
         })
-        .await
-        .unwrap_err();
+        .await;
+        let reason = logged(refused);
         assert!(reason.starts_with(error), "{reason}");
     }
 }
@@ -223,7 +235,7 @@ async fn standalone_cannot_start_in_proxy_identity_mode_even_on_loopback() {
     for address in ["0.0.0.0:8080", "127.0.0.1:8080"] {
         standalone.bind = address.parse().unwrap();
         assert_eq!(
-            filament_service::start(&standalone).await.unwrap_err(),
+            logged(filament_service::start(&standalone).await),
             "standalone Filament requires local sign-in configuration"
         );
     }
@@ -264,29 +276,25 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     .fetch_all(&standalone.pool)
     .await
     .expect("active subscriptions");
-    assert!(listeners.iter().any(|q| q.contains("filament_changes")));
-    assert!(!listeners.iter().any(|q| q.contains("printer_positions")));
+    let channels = channels(&listeners);
+    let listens = |channel: &str| channels.iter().any(|listened| listened == channel);
+    assert!(listens("filament_changes"), "{channels:?}");
+    assert!(!listens("printer_positions"), "{channels:?}");
 
     let workshop = test_support::migrated_by_prism3d().await;
     filament_service::migrate(&workshop.pool).await.unwrap();
     config.database_url.clone_from(&workshop.url);
-    let refused = filament_service::start_with_identity(&config, key, vec![])
-        .await
-        .unwrap_err();
-    assert!(
-        refused.starts_with("database migration failed"),
-        "{refused}"
-    );
+    let refused = filament_service::start_with_identity(&config, key, vec![]).await;
+    assert!(matches!(
+        refused,
+        Err(StartError::Migration(MigrateError::VersionMissing(_)))
+    ));
 }
 
 #[tokio::test]
 async fn it_refuses_to_start_when_the_database_url_is_unusable() {
     let refused = filament_service::start(&settings("not a database url")).await;
-    let message = refused.expect_err("refused");
-    assert!(
-        message.starts_with("database connection failed"),
-        "{message}"
-    );
+    assert!(matches!(refused, Err(StartError::Database(_))));
 }
 
 #[tokio::test]
@@ -298,8 +306,10 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
     let mut busy = settings(&postgres.url);
     busy.bind = taken.local_addr().expect("address");
     let refused = filament_service::start(&busy).await;
-    let message = refused.expect_err("refused");
-    assert!(message.starts_with("bind failed"), "{message}");
+    let Err(StartError::Bind(error)) = refused else {
+        panic!("not refused for its port");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
 }
 
 #[tokio::test]
@@ -307,7 +317,7 @@ async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
     let postgres = test_support::postgres().await;
     let refused = filament_service::start(&settings(&postgres.url)).await;
     assert_eq!(
-        refused.expect_err("refused"),
+        logged(refused),
         "the spool tables do not exist yet: prism3d creates them, so start it first"
     );
     assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
@@ -320,10 +330,12 @@ async fn bundled_startup_refuses_a_standalone_database() {
         .await
         .expect("standalone database");
     let refused = filament_service::start(&settings(&postgres.url)).await;
-    let message = refused.expect_err("must not serve standalone");
     assert!(
-        message.starts_with("database migration failed"),
-        "{message}"
+        matches!(
+            refused,
+            Err(StartError::Migration(MigrateError::VersionMissing(0)))
+        ),
+        "must not serve standalone"
     );
 }
 
@@ -337,9 +349,5 @@ async fn it_refuses_to_start_when_a_migration_fails() {
         .await
         .expect("create a broken history");
     let refused = filament_service::start(&settings(&postgres.url)).await;
-    let message = refused.expect_err("refused");
-    assert!(
-        message.starts_with("database migration failed"),
-        "{message}"
-    );
+    assert!(matches!(refused, Err(StartError::Migration(_))));
 }

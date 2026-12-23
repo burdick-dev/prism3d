@@ -2,6 +2,7 @@
 //! fixtures are invented.
 
 use chrono::NaiveDate;
+use filament::import::Fault;
 use filament::import::ImportedSpool;
 use filament::import::Source;
 use filament::import::read;
@@ -22,6 +23,12 @@ fn refusal(file: &str) -> String {
     read(Source::FilamentProfiles, file.as_bytes())
         .expect_err("refused")
         .to_string()
+}
+
+fn fault(file: &str) -> Fault {
+    read(Source::FilamentProfiles, file.as_bytes())
+        .expect_err("refused")
+        .fault()
 }
 
 fn grams(value: i64) -> Option<Decimal> {
@@ -271,11 +278,11 @@ fn a_number_date_or_hex_that_does_not_read_is_refused_naming_the_row() {
 #[test]
 fn a_file_that_is_not_a_my_spools_export_is_refused() {
     let spoolman = "comment,filament.id,filament.name,id,used_weight\n,1,PLA,1,10\n";
-    assert!(refusal(spoolman).contains("not a My Spools export from 3D Filament Profiles"));
-    assert!(refusal("hello\nworld\n").contains("not a My Spools export"));
-    assert!(refusal("{\"spools\": 3}").contains("not a list of spools"));
-    assert!(refusal("[1, 2]").contains("not a list of spools"));
-    assert!(refusal("{not json").contains("not a list of spools"));
+    assert_eq!(fault(spoolman), Fault::NotThisExport);
+    assert_eq!(fault("hello\nworld\n"), Fault::NotThisExport);
+    assert_eq!(fault("{\"spools\": 3}"), Fault::NotAList);
+    assert_eq!(fault("[1, 2]"), Fault::NotAList);
+    assert_eq!(fault("{not json"), Fault::NotAList);
     assert_eq!(refusal("  \n "), "The file is empty.");
     assert_eq!(
         refusal("short_code,brand,color\n,Overture,White\n"),

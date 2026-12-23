@@ -39,8 +39,12 @@ class Lines(unittest.TestCase):
             {("lines", "crates/prism3d/src/app.rs"): 401},
         )
 
-    def test_tracked_app_and_host_service_sources_are_measured_with_the_rust_limit(self) -> None:
-        sources = [Path("host/service/src/lib.rs"), Path("apps/printers/service/src/preferences/store.rs")]
+    def test_tracked_service_sources_are_measured_with_the_rust_limit(self) -> None:
+        sources = [
+            Path("host/service/src/lib.rs"),
+            Path("apps/printers/service/src/preferences/store.rs"),
+            Path("storage/service/src/lib.rs"),
+        ]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             run(["git", "init", "-q"], cwd=root)

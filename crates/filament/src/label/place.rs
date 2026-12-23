@@ -2,6 +2,7 @@
 //! kind and name across the top, and a QR code that opens the place's page bottom right, beside a
 //! line saying so. Every length below is in printer dots, Figma's points times 4/3.
 
+use super::Undrawn;
 use super::svg::Font;
 use super::svg::HEIGHT;
 use super::svg::Ink;
@@ -13,7 +14,10 @@ use super::svg::page;
 use super::svg::qr;
 use super::svg::text;
 
-const PAD: f64 = 16.0;
+/// The padding as a whole number of dots, for the QR code's corner.
+const PAD_DOTS: u32 = 16;
+// A u32 always fits an f64; `From` cannot be called in a constant.
+const PAD: f64 = PAD_DOTS as f64;
 const GAP: f64 = 5.0;
 /// The space between the help text and the QR code.
 const BESIDE: f64 = 16.0;
@@ -53,7 +57,7 @@ impl PlaceLabel {
 
     /// The code as an SVG 40 mm wide and 30 mm high, its text still text. A link too long for a
     /// sharp QR code is an error, as on every label.
-    pub fn svg(&self) -> Result<String, String> {
+    pub fn svg(&self) -> Result<String, Undrawn> {
         let mut out = page();
         let inner = f64::from(WIDTH) - 2.0 * PAD;
         let kind = fit(&self.kind, KIND, inner);
@@ -74,10 +78,11 @@ impl PlaceLabel {
             Ink::Start,
         );
         let row = name_top + NAME.line() + GAP;
-        let corner = (WIDTH - PAD as u32, HEIGHT - PAD as u32);
+        let corner = (WIDTH - PAD_DOTS, HEIGHT - PAD_DOTS);
         let qr_left = qr(&mut out, &self.link, QR_BOX, corner)?;
-        for (at, line) in wrap(HELP_TEXT, qr_left - BESIDE - PAD).iter().enumerate() {
-            let baseline = row + at as f64 * HELP_LINE + HELP.ascent();
+        let lines = wrap(HELP_TEXT, qr_left - BESIDE - PAD);
+        for (at, line) in (0_u32..).zip(&lines) {
+            let baseline = row + f64::from(at) * HELP_LINE + HELP.ascent();
             text(&mut out, (PAD, baseline), HELP, line, Ink::Start);
         }
         out.push_str("</svg>");

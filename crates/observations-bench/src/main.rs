@@ -5,11 +5,12 @@ mod graph;
 mod layout;
 mod postgres;
 mod recovery;
+mod report;
 mod sqlite;
 mod workload;
 
 use std::error::Error as _;
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use thiserror::Error;
@@ -27,6 +28,8 @@ enum Error {
     Archive(#[from] archive::Error),
     #[error(transparent)]
     Recovery(#[from] recovery::Error),
+    #[error(transparent)]
+    Report(#[from] report::Error),
     #[error("emit disposable Postgres replay")]
     Postgres(#[from] std::io::Error),
 }
@@ -36,15 +39,22 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
-            let mut cause = error.source();
-            while let Some(source) = cause {
-                eprintln!("  {source}");
-                cause = source.source();
-            }
+            // Standard error is the last place to say why. If it is closed, the exit code says so.
+            let _ = explain(&error, &mut io::stderr().lock());
             ExitCode::FAILURE
         }
     }
+}
+
+/// Writes `error` and each of its causes, one to a line.
+fn explain(error: &Error, to: &mut impl Write) -> io::Result<()> {
+    writeln!(to, "{error}")?;
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        writeln!(to, "  {source}")?;
+        cause = source.source();
+    }
+    Ok(())
 }
 
 fn run(args: &[String]) -> Result<(), Error> {
@@ -75,16 +85,16 @@ fn run(args: &[String]) -> Result<(), Error> {
 }
 
 fn sqlite(cases: &[Workload]) -> Result<(), Error> {
-    println!("sqlite_version,{}", rusqlite::version());
-    println!(
+    report::line(format_args!("sqlite_version,{}", rusqlite::version()))?;
+    report::line(format_args!(
         "columns,sqlite_write,workload,layout,received,stored,write_ms,peak_db_bytes,peak_wal_bytes,peak_shm_bytes,db_bytes_before_prune,removed,prune_ms,db_bytes_after_prune,free_pages,probe_count"
-    );
-    println!(
+    ))?;
+    report::line(format_args!(
         "columns,sqlite_read,workload,layout,end_hour,window_hours,points,elapsed_ms,overlapped_write"
-    );
-    println!(
+    ))?;
+    report::line(format_args!(
         "columns,sqlite_recovery,layout,reopen_and_catch_up_ms,committed_graph_rows,valid_graph_rows,unavailable_after_cursor,expired_cursor_detected"
-    );
+    ))?;
     for &workload in cases {
         graph::run(workload)?;
     }
@@ -95,9 +105,9 @@ fn sqlite(cases: &[Workload]) -> Result<(), Error> {
 }
 
 fn archives(cases: &[Workload]) -> Result<(), Error> {
-    println!(
+    report::line(format_args!(
         "columns,archive,workload,format,chunk_seconds,records,chunks,bytes,encode_and_sync_ms,reopen_select_ms,full_decode_ms,selected_chunks,bytes_read,selected_records,recovered_next_records"
-    );
+    ))?;
     for &workload in cases {
         archive::run(workload)?;
     }

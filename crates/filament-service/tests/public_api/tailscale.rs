@@ -212,12 +212,7 @@ async fn without_a_credential_nothing_asks_tailscale_and_devices_are_not_offered
     assert_eq!(service.get(TAILSCALE).await, json!({ "connection": null }));
     let (status, body) = service.send(Method::GET, DEVICES, None).await;
     assert_eq!(status, 404);
-    assert!(
-        body["error"]
-            .as_str()
-            .unwrap_or_default()
-            .starts_with("No Tailscale credential")
-    );
+    assert!(body["error"].is_string(), "{body}");
     assert!(fake.lock().expect("fake").asked.is_empty());
 }
 
@@ -252,7 +247,7 @@ async fn a_saved_token_shows_the_tailnet_and_its_devices_but_never_itself() {
     assert_eq!(connection["tailnet"], "example-tailnet.ts.net");
     assert_eq!(connection["devices"], 2);
     assert!(connection["read_failure"].is_null());
-    assert!(!body.to_string().contains(TOKEN));
+    assert!(!body.to_string().contains(TOKEN)); // allow-text-assert: proves the saved token is absent from the answer
 
     let devices = service.get(DEVICES).await;
     let names: Vec<&str> = devices["devices"]

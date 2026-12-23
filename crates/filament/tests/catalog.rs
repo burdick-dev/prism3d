@@ -15,6 +15,7 @@ use filament::catalog::Query;
 use filament::catalog::Source;
 use filament::catalog::StoreLink;
 use filament::catalog::TypeSource;
+use filament::catalog::Unreadable;
 
 /// Color ids in the test catalog.
 const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -50,18 +51,16 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
     let overview = catalog.overview().expect("query");
     assert_eq!(overview.version, Some("2026.12.12.1"));
     let credit = overview.attribution.expect("credit");
-    assert!(
-        credit.starts_with(
-            "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
-             https://openfilamentdatabase.org), makers' own technical data sheets"
-        ),
-        "{credit}"
+    // The credit of each source the test catalog lists, the one it starts from first.
+    assert_eq!(
+        credit,
+        "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+         https://openfilamentdatabase.org), makers' own technical data sheets, each linked from \
+         its filament (gathered by burdick-dev, MIT, \
+         https://github.com/burdick-dev/prism3d-filament-catalog) and OpenPrintTag (Prusa \
+         Research, MIT, https://openprinttag.org). Each value names the catalog it came from. \
+         Wrong color or setting? Correct it at that catalog."
     );
-    assert!(
-        credit.contains("OpenPrintTag (Prusa Research, MIT, https://openprinttag.org)"),
-        "{credit}"
-    );
-    assert!(!credit.contains("FilamentColors"), "{credit}");
     assert_eq!(overview.filament_count, 5);
     assert_eq!(overview.brand_count, 4);
     let materials: Vec<(&str, usize)> = overview
@@ -375,9 +374,13 @@ fn a_filaments_field_credits_include_only_the_sources_that_supplied_values() {
         .credit(&basic.sources.used().collect())
         .expect("query")
         .expect("credit");
-    assert!(credit.contains("Open Filament Database"), "{credit}");
-    assert!(credit.contains("OpenPrintTag"), "{credit}");
-    assert!(!credit.contains("technical data sheets"), "{credit}");
+    assert_eq!(
+        credit,
+        "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+         https://openfilamentdatabase.org) and OpenPrintTag (Prusa Research, MIT, \
+         https://openprinttag.org). Each value names the catalog it came from. Wrong color or \
+         setting? Correct it at that catalog."
+    );
 
     // A missing sources map does not imply the origin supplied each value.
     let silk = catalog.filament("bambu-pla-silk").unwrap().unwrap();
@@ -664,8 +667,15 @@ fn a_filament_carries_the_values_its_sheets_state_that_the_catalog_held_back() {
         doubted.quote.as_deref(),
         Some("Tensile modulus (Z) ISO 527 1230 ± 1430 MPa")
     );
-    assert!(doubted.url.ends_with("prusament-petg-tds.pdf"));
-    assert!(doubted.reason.starts_with("it depends on its test piece"));
+    assert_eq!(
+        doubted.url,
+        "https://example.test/maker/prusament-petg-tds.pdf"
+    );
+    assert_eq!(
+        doubted.reason,
+        "it depends on its test piece, and its reader doubts the sheet's word that they were \
+         printed: at 205 °C, outside the 230–250 °C it recommends"
+    );
 
     let none = catalog
         .filament("bambu-pla-basic")
@@ -799,14 +809,20 @@ fn a_catalog_whose_schema_is_not_the_published_one_is_refused() {
         "insert into brands (id, name, origin, missing_since) values (",
     );
     let folder = written("schema", &added, &rows);
-    let refused = Catalog::open(&folder).expect_err("refused").to_string();
-    assert!(refused.ends_with(": brands differ"), "{refused}");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(
+        matches!(&refused, Unreadable::Schema(differ) if differ == &["brands"]),
+        "{refused}"
+    );
 
     let no_index = test_support::CATALOG_SCHEMA
         .replace("CREATE INDEX colors_filament on colors(filament_id);", "");
     let folder = written("index", &no_index, test_support::CATALOG_ROWS);
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("colors_filament"), "{refused}");
+    assert!(
+        matches!(&refused, Unreadable::Schema(differ) if differ == &["colors_filament"]),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -818,7 +834,10 @@ fn a_catalog_naming_a_source_prism3d_does_not_know_is_refused() {
     );
     let folder = written("source", test_support::CATALOG_SCHEMA, &rows);
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("somewhere"), "{refused}");
+    assert!(
+        matches!(&refused, Unreadable::UnknownSources(unknown) if unknown == &["somewhere"]),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -844,18 +863,65 @@ fn a_catalog_is_opened_only_with_the_manifest_that_names_its_sha256() {
     let other = named.replace(r#""catalog.sqlite.gz": ""#, r#""catalog.sqlite.gz": "00"#);
     std::fs::write(&manifest, other).expect("manifest");
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("sha256"), "{refused}");
+    assert!(
+        matches!(&refused, Unreadable::NotListedFile { actual, listed } if *listed == format!("00{actual}")),
+        "{refused}"
+    );
     std::fs::write(&manifest, r#"{"version": "x", "files": {}}"#).expect("manifest");
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("lists no sha256"), "{refused}");
+    assert!(matches!(refused, Unreadable::Unlisted), "{refused}");
     std::fs::remove_file(&manifest).expect("manifest");
     assert!(Catalog::open(&folder).is_err());
 }
 
+#[test]
+fn a_folder_where_the_catalogs_file_should_be_is_refused_as_an_unread_file() {
+    let folder =
+        std::env::temp_dir().join(format!("prism3d-catalog-folder-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("catalog.sqlite.gz")).expect("folder");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(matches!(refused, Unreadable::File(_)), "{refused}");
+}
+
+#[test]
+fn a_catalog_file_that_is_not_gzip_is_refused_as_a_file_that_does_not_unpack() {
+    use sha2::Digest;
+
+    let folder = std::env::temp_dir().join(format!("prism3d-catalog-plain-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let plain = b"a catalog nobody packed";
+    let sha256: String = sha2::Sha256::digest(plain)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(folder.join("catalog.sqlite.gz"), plain).expect("catalog");
+    let manifest = serde_json::json!({ "version": "x", "files": { "catalog.sqlite.gz": sha256 } });
+    std::fs::write(folder.join("manifest.json"), manifest.to_string()).expect("manifest");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(matches!(refused, Unreadable::File(_)), "{refused}");
+}
+
 /// The test catalog's rows with `from` replaced by `to`, which must be there.
 fn rows_with(from: &str, to: &str) -> String {
-    assert!(test_support::CATALOG_ROWS.contains(from), "{from}");
-    test_support::CATALOG_ROWS.replacen(from, to, 1)
+    let rows = test_support::CATALOG_ROWS.replacen(from, to, 1);
+    assert_ne!(rows, test_support::CATALOG_ROWS, "{from}");
+    rows
+}
+
+/// The table, or table and column, whose rows refused the catalog.
+fn place(refused: &Unreadable) -> &str {
+    match refused {
+        Unreadable::Rows { place, .. } => place,
+        other => panic!("rows at fault, not {other:?}"),
+    }
+}
+
+/// The rows or values that refused the catalog.
+fn found(refused: &Unreadable) -> &[String] {
+    match refused {
+        Unreadable::Rows { found, .. } => found,
+        other => panic!("rows at fault, not {other:?}"),
+    }
 }
 
 #[test]
@@ -891,7 +957,7 @@ fn a_catalog_whose_json_columns_do_not_parse_is_refused() {
             &rows_with(from, to),
         );
         let refused = Catalog::open(&folder).expect_err(column);
-        assert!(refused.to_string().contains(column), "{column}: {refused}");
+        assert_eq!(place(&refused), column, "{refused}");
     }
 }
 
@@ -921,7 +987,7 @@ fn a_catalog_whose_rows_name_a_source_it_does_not_list_is_refused() {
             &rows_with(from, to),
         );
         let refused = Catalog::open(&folder).expect_err(column);
-        assert!(refused.to_string().contains(column), "{column}: {refused}");
+        assert_eq!(place(&refused), column, "{refused}");
     }
 }
 
@@ -961,9 +1027,9 @@ fn an_erratum_the_page_could_not_read_is_skipped_but_fails_the_build_check() {
             [Some("tensile_modulus"), Some("elongation_at_break"), None]
         );
         // The image build's check refuses it, naming the column and the erratum.
-        let refused = catalog.check_errata().expect_err(column).to_string();
-        assert!(refused.contains(column), "{column}: {refused}");
-        assert!(refused.contains("prusa-petg 0"), "{column}: {refused}");
+        let refused = catalog.check_errata().expect_err(column);
+        assert_eq!(place(&refused), column, "{refused}");
+        assert_eq!(found(&refused), ["prusa-petg 0"], "{column}: {refused}");
     }
     let sound = catalog();
     assert!(sound.check_errata().is_ok());
@@ -974,9 +1040,8 @@ fn a_catalog_with_an_erratum_of_a_kind_prism3d_does_not_know_is_refused() {
     let rows = rows_with("'doubted');", "'guessed');");
     let folder = written("errata-kind", test_support::CATALOG_SCHEMA, &rows);
     let refused = Catalog::open(&folder).expect_err("refused");
-    let refused = refused.to_string();
-    assert!(refused.contains("errata.kind"), "{refused}");
-    assert!(refused.contains("guessed"), "{refused}");
+    assert_eq!(place(&refused), "errata.kind", "{refused}");
+    assert_eq!(found(&refused), ["guessed"], "{refused}");
 }
 
 #[test]
@@ -1025,9 +1090,9 @@ fn a_catalog_whose_filament_types_cannot_be_read_is_refused() {
             test_support::CATALOG_SCHEMA,
             &rows_with(from, to),
         );
-        let refused = Catalog::open(&folder).expect_err(column).to_string();
-        assert!(refused.contains(column), "{column}: {refused}");
-        assert!(refused.contains(named), "{column}: {refused}");
+        let refused = Catalog::open(&folder).expect_err(column);
+        assert_eq!(place(&refused), column, "{refused}");
+        assert_eq!(found(&refused), [named], "{column}: {refused}");
     }
 }
 
@@ -1040,7 +1105,8 @@ fn a_catalog_whose_alias_is_another_colors_own_id_is_refused() {
     );
     let folder = written("alias", test_support::CATALOG_SCHEMA, &rows);
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains(BASIC_JADE), "{refused}");
+    assert_eq!(place(&refused), "color_aliases", "{refused}");
+    assert_eq!(found(&refused), [BASIC_JADE], "{refused}");
 
     let rows = format!(
         "{}\ninsert into color_aliases values ('an-alias', 'no-such-color', 'openprinttag', NULL);",
@@ -1048,7 +1114,8 @@ fn a_catalog_whose_alias_is_another_colors_own_id_is_refused() {
     );
     let folder = written("dangling", test_support::CATALOG_SCHEMA, &rows);
     let refused = Catalog::open(&folder).expect_err("refused");
-    assert!(refused.to_string().contains("an-alias"), "{refused}");
+    assert_eq!(place(&refused), "color_aliases", "{refused}");
+    assert_eq!(found(&refused), ["an-alias"], "{refused}");
 }
 
 #[test]
@@ -1065,9 +1132,12 @@ fn a_search_too_long_to_answer_cheaply_is_refused_not_cut_short() {
     };
     let most = ["pla"; MAX_WORDS].join(" ");
     assert_eq!(search(most.clone()).expect("answered").total, 4);
-    let refused = search(format!("{most} basic")).expect_err("refused");
+    // One word more, and still short enough that only the number of words can refuse it.
+    let wordy = format!("{most} basic");
+    assert!(wordy.chars().count() <= MAX_QUERY);
+    let refused = search(wordy).expect_err("refused");
     assert!(matches!(refused, Error::Refused(_)), "{refused}");
-    assert!(refused.to_string().contains("words"), "{refused}");
+    // One word, so only its length can refuse it.
     let refused = search("p".repeat(MAX_QUERY + 1)).expect_err("refused");
-    assert!(refused.to_string().contains("characters"), "{refused}");
+    assert!(matches!(refused, Error::Refused(_)), "{refused}");
 }

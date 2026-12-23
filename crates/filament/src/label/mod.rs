@@ -8,12 +8,14 @@
 mod place;
 mod render;
 mod svg;
+mod undrawn;
 
 pub use place::PlaceLabel;
 pub use render::Format;
 pub use render::render;
 pub use render::render_place;
 pub use svg::svg;
+pub use undrawn::Undrawn;
 
 use crate::catalog::Color;
 use crate::catalog::Filament;

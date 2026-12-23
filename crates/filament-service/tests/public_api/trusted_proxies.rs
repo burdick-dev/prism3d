@@ -102,6 +102,8 @@ async fn a_proxy_that_is_not_an_address_or_has_no_name_is_refused() {
     assert_eq!(status, 422, "{body}");
     let (status, body) = trust(&service, "192.168.1.5", "  ").await;
     assert_eq!(status, 422, "{body}");
+    let (status, body) = trust(&service, "  ", "Caddy").await;
+    assert_eq!(status, 422, "{body}");
 }
 
 #[tokio::test]

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+use resvg::tiny_skia::IntSize;
 use resvg::tiny_skia::Pixmap;
 use resvg::tiny_skia::Transform;
 use svg2pdf::usvg::Options;
@@ -14,7 +15,9 @@ use svg2pdf::usvg::fontdb::Database;
 
 use super::Label;
 use super::PlaceLabel;
+use super::Undrawn;
 use super::svg::svg;
+use super::undrawn::words;
 
 /// Figtree Regular, SemiBold and Bold (SIL Open Font License; `fonts/OFL.txt`).
 pub(super) const FONTS: [&[u8]; 3] = [
@@ -63,19 +66,20 @@ impl Format {
 }
 
 /// The label drawn as `format`.
-pub fn render(label: &Label, format: Format) -> Result<Vec<u8>, String> {
+pub fn render(label: &Label, format: Format) -> Result<Vec<u8>, Undrawn> {
     file(&svg(label)?, format)
 }
 
 /// The place code drawn as `format`.
-pub fn render_place(label: &PlaceLabel, format: Format) -> Result<Vec<u8>, String> {
+pub fn render_place(label: &PlaceLabel, format: Format) -> Result<Vec<u8>, Undrawn> {
     file(&label.svg()?, format)
 }
 
 /// A drawn 40 × 30 mm template as `format`.
-fn file(svg: &str, format: Format) -> Result<Vec<u8>, String> {
+fn file(svg: &str, format: Format) -> Result<Vec<u8>, Undrawn> {
     let tree = Tree::from_str(svg, &options())
-        .map_err(|error| format!("label template unreadable: {error}"))?;
+        .map_err(words)
+        .map_err(Undrawn::Template)?;
     match format {
         Format::Svg | Format::Png => {
             let outlines = tree.to_string(&WriteOptions::default());
@@ -91,26 +95,26 @@ fn file(svg: &str, format: Format) -> Result<Vec<u8>, String> {
             svg2pdf::ConversionOptions::default(),
             svg2pdf::PageOptions { dpi: 96.0 },
         )
-        .map_err(|error| format!("label PDF failed: {error}")),
+        .map_err(words)
+        .map_err(Undrawn::Pdf),
     }
 }
 
 /// One pixel per printer dot, so the QR code's squares stay whole.
-fn png(outlines: &str) -> Result<Vec<u8>, String> {
+fn png(outlines: &str) -> Result<Vec<u8>, Undrawn> {
     // resvg uses its own usvg version. Only the geometry crosses this boundary, not a Tree
     // or a second set of font options.
     let tree = resvg::usvg::Tree::from_str(outlines, &resvg::usvg::Options::default())
-        .map_err(|error| format!("label outlines unreadable: {error}"))?;
-    let mut pixmap = Pixmap::new(DOTS.0, DOTS.1).ok_or("label PNG has no size")?;
+        .map_err(words)
+        .map_err(Undrawn::Outlines)?;
+    let mut pixmap = Pixmap::new(DOTS.0, DOTS.1).ok_or(Undrawn::NoSize)?;
     let size = tree.size();
-    let scale = Transform::from_scale(
-        f64::from(DOTS.0) as f32 / size.width(),
-        f64::from(DOTS.1) as f32 / size.height(),
-    );
+    let dots = IntSize::from_wh(DOTS.0, DOTS.1)
+        .ok_or(Undrawn::NoSize)?
+        .to_size();
+    let scale = Transform::from_scale(dots.width() / size.width(), dots.height() / size.height());
     resvg::render(&tree, scale, &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|error| format!("label PNG failed: {error}"))
+    pixmap.encode_png().map_err(words).map_err(Undrawn::Png)
 }
 
 /// Parsing options that know Figtree and nothing else, loaded once.
@@ -134,11 +138,12 @@ fn options() -> Options<'static> {
 
 #[cfg(test)]
 mod tests {
+    use super::Undrawn;
     use super::png;
 
     #[test]
     fn unreadable_label_outlines_return_an_error_instead_of_a_png() {
         let error = png("<svg").expect_err("invalid outlines");
-        assert!(error.starts_with("label outlines unreadable: "), "{error}");
+        assert!(matches!(error, Undrawn::Outlines(_)), "{error}");
     }
 }

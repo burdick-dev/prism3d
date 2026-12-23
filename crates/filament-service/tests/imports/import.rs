@@ -6,6 +6,8 @@ use crate::support;
 
 use std::time::Duration;
 
+use filament::import::Source;
+use filament::import::read;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -521,7 +523,8 @@ async fn a_file_the_reader_cannot_read_is_refused() {
         .post(IMPORT, json!({ "source": "spoolman", "file": FILE }))
         .await;
     assert_eq!(status, 422, "{body}");
-    assert!(body["error"].as_str().expect("error").contains("Spoolman"));
+    let refusal = read(Source::Spoolman, FILE.as_bytes()).expect_err("the reader refuses the file");
+    assert_eq!(body["error"], refusal.message());
 }
 
 /// Three spools of one Spoolman filament, two of them agreeing on every value the third differs

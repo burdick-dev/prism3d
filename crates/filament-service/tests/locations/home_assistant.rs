@@ -32,6 +32,11 @@ async fn remote(sensors: Sensors) -> String {
     format!("http://{address}")
 }
 
+/// Fails when an answer gives back the token the connection was saved with.
+fn token_is_absent_from(answer: &Value) {
+    assert!(!answer.to_string().contains("local-fixture")); // allow-text-assert: proves the saved token is absent from the answer
+}
+
 async fn connect(service: &Service, sensors: Sensors) -> Value {
     let url = remote(sensors).await;
     let (status, saved) = service
@@ -43,10 +48,10 @@ async fn connect(service: &Service, sensors: Sensors) -> Value {
         .await;
     assert_eq!(status, 200, "{saved}");
     assert_eq!(saved["status"]["state"], "connected");
-    assert!(!saved.to_string().contains("local-fixture"));
+    token_is_absent_from(&saved);
     let discovery = service.get(DEVICES).await;
     assert_eq!(discovery["source"], url);
-    assert!(!discovery.to_string().contains("local-fixture"));
+    token_is_absent_from(&discovery);
     discovery
 }
 

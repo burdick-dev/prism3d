@@ -149,7 +149,7 @@ pub fn address_for(
 /// An OpenAI-compatible server's address. One on the person's network needs its host confirmed,
 /// and only such a host may use plain HTTP.
 pub fn address(sent: &str, confirmed: Option<&str>) -> Result<Address, Refusal> {
-    let url = Url::parse(sent).map_err(|_| Refusal::Address)?;
+    let url = Url::parse(sent).map_err(|_not_an_address| Refusal::Address)?;
     let host = host_of(&url)?;
     let local = on_network(&url);
     let confirmed = confirmed.map(|host| host.trim().to_ascii_lowercase());

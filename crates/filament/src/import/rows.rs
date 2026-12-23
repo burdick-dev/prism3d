@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use super::Fault;
 use super::Refused;
 use super::Source;
 use crate::details::hex_color;
@@ -36,14 +37,17 @@ impl Table {
     /// Reads `file` as JSON when it starts with `[` or `{`, and as CSV otherwise.
     pub fn read(file: &[u8], source: Source) -> Result<Self, Refused> {
         if file.len() > MAX_FILE {
-            return Err(Refused::new(format!(
-                "The file is larger than {} MB, too large to be a spool export.",
-                MAX_FILE / 1024 / 1024
-            )));
+            return Err(Refused::of(
+                Fault::TooLarge,
+                format!(
+                    "The file is larger than {} MB, too large to be a spool export.",
+                    MAX_FILE / 1024 / 1024
+                ),
+            ));
         }
         let file = file.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(file);
         match file.iter().find(|byte| !byte.is_ascii_whitespace()) {
-            None => Err(Refused::new("The file is empty.")),
+            None => Err(Refused::of(Fault::Empty, "The file is empty.")),
             Some(b'[' | b'{') => json(file, source),
             Some(_) => csv(file),
         }
@@ -58,7 +62,7 @@ impl Table {
             .all(|keys| keys.iter().any(|key| self.has(&[key])));
         (empty_json || has_all)
             .then_some(self)
-            .ok_or_else(|| Refused::new(words))
+            .ok_or_else(|| Refused::of(Fault::NotThisExport, words))
     }
 
     /// Changes every value of a CSV file with `change`, and leaves a JSON file's alone.
@@ -88,12 +92,15 @@ impl Table {
 
 fn json(file: &[u8], source: Source) -> Result<Table, Refused> {
     let not_export = || {
-        Refused::new(format!(
-            "This JSON file is not a list of spools exported from {}.",
-            source.name()
-        ))
+        Refused::of(
+            Fault::NotAList,
+            format!(
+                "This JSON file is not a list of spools exported from {}.",
+                source.name()
+            ),
+        )
     };
-    let value: Value = serde_json::from_slice(file).map_err(|_| not_export())?;
+    let value: Value = serde_json::from_slice(file).map_err(|_not_json| not_export())?;
     // The 3D Filament Profiles API answers `{data, as_of}`; a list may also sit under `spools`.
     let list = match value {
         Value::Object(mut object) => ["data", "spools"]
@@ -162,7 +169,10 @@ fn text(value: Value) -> String {
 }
 
 fn too_many() -> Refused {
-    Refused::new(format!("The file has more than {MAX_SPOOLS} spools."))
+    Refused::of(
+        Fault::TooManySpools,
+        format!("The file has more than {MAX_SPOOLS} spools."),
+    )
 }
 
 fn csv(file: &[u8]) -> Result<Table, Refused> {
@@ -234,7 +244,7 @@ impl Row {
                 Decimal::from_str(&value)
                     .or_else(|_| Decimal::from_scientific(&value))
                     .map(|number| number.normalize())
-                    .map_err(|_| self.refuse(&key, &value, "a number"))
+                    .map_err(|_not_a_number| self.refuse(&key, &value, "a number"))
             })
             .transpose()
     }
@@ -271,7 +281,7 @@ impl Row {
                     .get(..6)
                     .filter(|_| digits.len() == 8 && digits.bytes().all(|b| b.is_ascii_hexdigit()));
                 hex_color(opaque.unwrap_or(digits))
-                    .map_err(|_| self.refuse(&key, &value, "a hex color"))
+                    .map_err(|_not_hex| self.refuse(&key, &value, "a hex color"))
             })
             .collect()
     }

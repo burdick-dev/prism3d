@@ -6,6 +6,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::problem::FieldError;
+use crate::number::whole;
 
 /// The units a client asked to be answered in, one for each kind of quantity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,21 +36,26 @@ fn one_of(name: &str, choices: &[&'static str]) -> Option<&'static str> {
 impl Units {
     /// The units in `?units=`, or what is wrong with it. Nothing named is the defaults.
     pub fn parse(value: Option<&str>) -> Result<Self, FieldError> {
-        let mut units = Self::default();
         let Some(value) = value else {
-            return Ok(units);
+            return Ok(Self::default());
         };
+        Self::named(value).map_err(|pair| {
+            FieldError::parameter(
+                "units",
+                format!(
+                    "{pair} is not a unit. Name a kind and its unit, such as weight:oz, \
+                     length:m, temperature:F or duration:h."
+                ),
+            )
+        })
+    }
+
+    /// The units `value` names, over the defaults, or the first of its pairs that is not a kind
+    /// and one of its units.
+    fn named(value: &str) -> Result<Self, &str> {
+        let mut units = Self::default();
         for pair in value.split(',') {
-            let wrong = || {
-                FieldError::parameter(
-                    "units",
-                    format!(
-                        "{pair} is not a unit. Name a kind and its unit, such as weight:oz, \
-                         length:m, temperature:F or duration:h."
-                    ),
-                )
-            };
-            let (kind, unit) = pair.split_once(':').ok_or_else(wrong)?;
+            let (kind, unit) = pair.split_once(':').ok_or(pair)?;
             let chosen = match kind {
                 "weight" => one_of(unit, &["g", "kg", "oz", "lb"]).map(|unit| units.weight = unit),
                 "length" => one_of(unit, &["mm", "m", "ft"]).map(|unit| units.length = unit),
@@ -57,7 +63,7 @@ impl Units {
                 "duration" => one_of(unit, &["min", "h"]).map(|unit| units.duration = unit),
                 _ => None,
             };
-            chosen.ok_or_else(wrong)?;
+            chosen.ok_or(pair)?;
         }
         Ok(units)
     }
@@ -183,21 +189,39 @@ fn read(
     (kind, named, example): (&str, &str, &str),
     units: &[Unit],
 ) -> Result<f64, FieldError> {
-    let wrong = |detail: String| FieldError::body(pointer, detail);
-    let quantity = quantity.ok_or_else(|| {
-        wrong(format!(
-            "Send a {kind}, such as {{\"value\": {example}\"}}."
-        ))
-    })?;
+    converted(quantity, units).map_err(|wrong| {
+        let detail = match wrong {
+            Wrong::Missing => format!("Send a {kind}, such as {{\"value\": {example}\"}}."),
+            Wrong::Value => format!("A {kind}'s value is a number."),
+            Wrong::Unit => format!("A {kind}'s unit is {named}."),
+        };
+        FieldError::body(pointer, detail)
+    })
+}
+
+/// What is wrong with a quantity a request sends.
+#[derive(Debug, PartialEq, Eq)]
+enum Wrong {
+    /// It was left out.
+    Missing,
+    /// Its value is not a finite number.
+    Value,
+    /// Its unit is not one of those offered.
+    Unit,
+}
+
+/// A quantity a request sends, converted by the function of its unit among `units`.
+fn converted(quantity: Option<&Value>, units: &[Unit]) -> Result<f64, Wrong> {
+    let quantity = quantity.ok_or(Wrong::Missing)?;
     let value = quantity["value"]
         .as_f64()
         .filter(|value| value.is_finite())
-        .ok_or_else(|| wrong(format!("A {kind}'s value is a number.")))?;
+        .ok_or(Wrong::Value)?;
     let unit = quantity["unit"].as_str().unwrap_or_default();
     let (_, convert) = units
         .iter()
         .find(|(name, _)| *name == unit)
-        .ok_or_else(|| wrong(format!("A {kind}'s unit is {named}.")))?;
+        .ok_or(Wrong::Unit)?;
     Ok(convert(value))
 }
 
@@ -211,13 +235,11 @@ fn significant(value: f64) -> f64 {
     if value == 0.0 || !value.is_finite() {
         return value;
     }
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a float's exponent fits in an i32"
-    )]
-    let magnitude = value.abs().log10().ceil() as i32;
-    let scale = 10f64.powi(6 - magnitude);
-    (value * scale).round() / scale
+    // A float's exponent always fits an i32, so the value is never answered as it came.
+    whole::<i32>(value.abs().log10().ceil()).map_or(value, |magnitude| {
+        let scale = 10f64.powi(6 - magnitude);
+        (value * scale).round() / scale
+    })
 }
 
 #[cfg(test)]
@@ -225,6 +247,7 @@ mod tests {
     use serde_json::json;
 
     use super::Units;
+    use super::Wrong;
 
     #[test]
     fn answers_are_in_the_defaults_unless_the_client_names_its_units() {
@@ -294,12 +317,23 @@ mod tests {
         let error = super::density(Some(&wrong), "/filament/density").unwrap_err();
         assert_eq!(error.pointer, "#/filament/density");
         assert_eq!(error.detail, "A density's unit is g/cm3.");
-        let error = super::celsius(None, "/t").unwrap_err();
-        assert!(
-            error.detail.starts_with("Send a temperature"),
-            "{}",
-            error.detail
+        assert_eq!(super::celsius(None, "/t").unwrap_err().pointer, "#/t");
+    }
+
+    #[test]
+    fn a_quantity_is_refused_for_being_left_out_or_for_its_value_or_for_its_unit() {
+        let units: &[super::Unit] = &[("C", |c| c), ("F", |f| (f - 32.0) * 5.0 / 9.0)];
+        let read = |quantity: Option<serde_json::Value>| super::converted(quantity.as_ref(), units);
+        assert_eq!(read(None), Err(Wrong::Missing));
+        assert_eq!(
+            read(Some(json!({ "value": "hot", "unit": "C" }))),
+            Err(Wrong::Value)
         );
+        assert_eq!(
+            read(Some(json!({ "value": 210, "unit": "K" }))),
+            Err(Wrong::Unit)
+        );
+        assert_eq!(read(Some(json!({ "value": 212, "unit": "F" }))), Ok(100.0));
     }
 
     #[test]
@@ -330,11 +364,9 @@ mod tests {
             let error = Units::parse(Some(wrong)).unwrap_err();
             assert_eq!(error.pointer, "#/units", "{wrong}");
         }
-        assert!(
-            Units::parse(Some("temperature:K"))
-                .unwrap_err()
-                .detail
-                .starts_with("temperature:K ")
+        assert_eq!(
+            Units::named("weight:oz,temperature:K,speed:mm"),
+            Err("temperature:K")
         );
     }
 }

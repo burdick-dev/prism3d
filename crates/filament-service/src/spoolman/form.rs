@@ -19,7 +19,7 @@ pub type Fields = Map<String, Value>;
 
 /// The body as a JSON object, or Spoolman's answer to a body it could not read.
 pub fn object(body: &[u8]) -> Result<Fields, Response> {
-    let Json(form) = Json::<Value>::from_bytes(body).map_err(|_| {
+    let Json(form) = Json::<Value>::from_bytes(body).map_err(|_not_json| {
         let input = String::from_utf8_lossy(body);
         invalid(
             json!(["body", 0]),
@@ -149,7 +149,7 @@ pub fn required_number(fields: &Fields, name: &str) -> Result<i64, Response> {
 pub fn decimal(grams: f64) -> Result<Decimal, Response> {
     Decimal::try_from(grams)
         .map(|grams| grams.round_dp(3))
-        .map_err(|_| message(StatusCode::BAD_REQUEST, "The weight is too large."))
+        .map_err(|_too_large| message(StatusCode::BAD_REQUEST, "The weight is too large."))
 }
 
 /// A key Prism3D does not take, sent with a value other than `same`, the one it would answer.
@@ -233,6 +233,14 @@ mod tests {
         assert_eq!(flag_at(&sent, "archived").ok(), Some(Some(true)));
         assert_eq!(required_number(&sent, "filament_id").ok(), Some(12));
         assert_eq!(decimal(1.23456).ok(), Decimal::try_from(1.235).ok());
+    }
+
+    #[test]
+    fn a_weight_too_large_to_keep_is_a_bad_request() {
+        assert_eq!(
+            decimal(1e30).map_err(|refused| refused.status()),
+            Err(StatusCode::BAD_REQUEST)
+        );
     }
 
     #[tokio::test]

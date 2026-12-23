@@ -30,6 +30,7 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
+use crate::number::whole;
 pub(crate) use selection::in_use;
 
 pub(crate) const SESSION_CONFLICT: &str =
@@ -45,7 +46,7 @@ const LONGEST_HOURS: f64 = 168.0;
 const CLOCK_SLACK: TimeDelta = TimeDelta::minutes(5);
 
 /// How hot, how long and when: what Record drying and Edit drying both send.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Timing {
     pub temperature_celsius: i32,
     pub hours: f64,
@@ -65,7 +66,8 @@ pub(crate) fn duration_seconds(temperature_celsius: i32, hours: f64) -> Result<i
         )));
     }
     // Whole seconds; at least one, so a very short run is still a run.
-    Ok(((hours * 3600.0).round() as i64).max(1))
+    // The checks above keep the seconds well inside an i64.
+    Ok(whole::<i64>(hours * 3600.0).map_or(1, |seconds| seconds.max(1)))
 }
 
 impl Timing {
@@ -80,7 +82,7 @@ impl Timing {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct NewRun {
     /// A dryer's code, or none for somewhere else.
     place: Option<String>,

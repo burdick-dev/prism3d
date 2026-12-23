@@ -13,6 +13,8 @@ use super::units::celsius;
 use super::units::minutes;
 use crate::drying::NewRun;
 use crate::drying::Timing;
+use crate::number::seconds;
+use crate::number::whole;
 
 /// A time, such as `2026-12-10T20:00:00Z`.
 fn time(value: Option<&Value>, pointer: &str, reading: &mut Reading) -> Option<DateTime<Utc>> {
@@ -29,7 +31,7 @@ fn time(value: Option<&Value>, pointer: &str, reading: &mut Reading) -> Option<D
 fn temperature(value: Option<&Value>, reading: &mut Reading) -> Option<i32> {
     match celsius(value, "/temperature") {
         // Runs are 1 to 150 °C, which the change checks; a value far outside is refused here.
-        Ok(celsius) if celsius.abs() < 10_000.0 => Some(celsius.round() as i32),
+        Ok(celsius) if celsius.abs() < 10_000.0 => whole(celsius),
         Ok(_) => {
             reading.wrong("/temperature", "Send a temperature from 1 to 150 °C.");
             None
@@ -154,7 +156,9 @@ pub fn correction(patch: &Value, now: &Row) -> Result<(Timing, Option<Option<Str
         sent => temperature(sent, &mut reading),
     };
     let hours = match members.get("duration") {
-        None => now.duration_seconds.map(|seconds| seconds as f64 / 3600.0),
+        None => now
+            .duration_seconds
+            .map(|count| seconds(count).as_secs_f64() / 3600.0),
         sent => hours(sent, &mut reading),
     };
     let notes = members

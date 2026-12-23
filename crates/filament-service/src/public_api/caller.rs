@@ -18,7 +18,6 @@ use crate::caller_address;
 #[derive(Debug)]
 pub struct Caller {
     /// Print ids and report ids are scoped to it.
-    #[allow(dead_code, reason = "usage reports read it once they are served")]
     pub client: Uuid,
     scopes: Vec<String>,
 }

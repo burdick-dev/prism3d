@@ -51,7 +51,9 @@ impl Server {
 pub async fn postgres() -> Postgres {
     static NEXT_DATABASE: AtomicU64 = AtomicU64::new(0);
     let server = shared_server().await;
-    let admin = connect_when_ready(&server.database_url("postgres")).await;
+    let admin = connect_when_ready(&server.database_url("postgres"))
+        .await
+        .expect("the Postgres container accepts connections once it has restarted");
     // The identifier is a fixed prefix and digits, never input. All fixture databases leave with
     // the container.
     let name = format!("test_{}", NEXT_DATABASE.fetch_add(1, Ordering::Relaxed));
@@ -123,16 +125,38 @@ fn one_time_password() -> String {
 }
 
 /// Postgres logs "ready" once before its final restart, so the first connection can fail.
-async fn connect_when_ready(url: &str) -> PgPool {
-    let mut last_error = None;
-    for _ in 0..20 {
-        match PgPool::connect(url).await {
-            Ok(pool) => return pool,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
+/// Gives the last refusal when twenty tries, a quarter of a second apart, all fail.
+async fn connect_when_ready(url: &str) -> Result<PgPool, sqlx::Error> {
+    connect_within(url, 20, Duration::from_millis(250)).await
+}
+
+/// The first of `tries` connections that is accepted, `pause` apart, or the last refusal.
+async fn connect_within(url: &str, tries: u32, pause: Duration) -> Result<PgPool, sqlx::Error> {
+    let mut connected = PgPool::connect(url).await;
+    for _ in 1..tries {
+        if connected.is_ok() {
+            break;
         }
+        tokio::time::sleep(pause).await;
+        connected = PgPool::connect(url).await;
     }
-    panic!("postgres did not accept connections: {last_error:?}");
+    connected
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::connect_within;
+
+    #[tokio::test]
+    async fn an_address_that_is_never_accepted_gives_its_last_refusal_once_the_tries_run_out() {
+        let refused = connect_within("not a database address", 3, Duration::from_millis(1))
+            .await
+            .expect_err("no server is named");
+        assert!(
+            matches!(refused, sqlx::Error::Configuration(_)),
+            "{refused}"
+        );
+    }
 }

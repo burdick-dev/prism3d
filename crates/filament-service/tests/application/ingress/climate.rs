@@ -28,6 +28,20 @@ async fn an_app_rechecks_a_refused_sensor_connection_without_a_manual_editor() {
 }
 
 #[tokio::test]
+async fn sensor_status_and_discovery_never_carry_the_supervisor_token() {
+    let app = app().await;
+    let admin = browser(ADMIN);
+    let settings = format!("{}/api/settings/home-assistant", app.url);
+    for client in [&admin, &browser(MEMBER)] {
+        let health = body(client.get(format!("{settings}/status")), 200).await;
+        assert!(!health.to_string().contains("fixture")); // allow-text-assert: the secret "fixture" is absent
+    }
+    let discovery = body(admin.get(format!("{settings}/devices")), 200).await;
+    assert_eq!(discovery["source"], "supervisor");
+    assert!(!discovery.to_string().contains("fixture")); // allow-text-assert: the secret "fixture" is absent
+}
+
+#[tokio::test]
 async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admin() {
     let app = app().await;
     let member = browser(MEMBER);
@@ -46,13 +60,11 @@ async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admi
             health["state"].as_str(),
             Some("checking" | "connected")
         ));
-        assert!(!health.to_string().contains("fixture"));
         assert!(health.get("url").is_none());
     }
     expect(member.get(&devices), 403).await;
     let discovery = body(admin.get(&devices), 200).await;
     assert_eq!(discovery["source"], "supervisor");
-    assert!(!discovery.to_string().contains("fixture"));
     let dryer = body(
         admin
             .post(format!("{}/api/filament/places", app.url))

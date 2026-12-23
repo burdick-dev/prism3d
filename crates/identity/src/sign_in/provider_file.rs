@@ -69,40 +69,109 @@ impl Secrets<'_> {
     }
 }
 
+/// Why the providers file stopped the start.
+#[derive(Debug, thiserror::Error)]
+enum FileError {
+    #[error("PRISM3D_PROVIDERS_FILE {}: {source}", path.display())]
+    Unreadable {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("PRISM3D_PROVIDERS_FILE {}: {source}", path.display())]
+    Listed {
+        path: PathBuf,
+        #[source]
+        source: ListError,
+    },
+}
+
+/// Why a list of providers was refused.
+#[derive(Debug, thiserror::Error)]
+enum ListError {
+    /// The text is not a TOML table of providers.
+    #[error("{}", .0.message())]
+    Shape(#[source] Box<toml::de::Error>),
+    #[error("provider {key}: {problem}")]
+    Provider {
+        key: String,
+        #[source]
+        problem: Problem,
+    },
+}
+
+/// What is wrong with one provider's entry.
+#[derive(Debug, thiserror::Error)]
+enum Problem {
+    /// A field is unknown, missing or of the wrong type.
+    #[error("{}", .0.message())]
+    Shape(#[source] Box<toml::de::Error>),
+    #[error("client_secret_file {}: {source}", path.display())]
+    SecretFile {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("client_secret_env {0} is not set")]
+    SecretUnset(String),
+    #[error("give client_secret_file or client_secret_env, not both")]
+    TwoSecrets,
+    #[error("client_secret_file or client_secret_env is required")]
+    NoSecret,
+    #[error("name is required without a preset")]
+    Nameless,
+    #[error("preset {0} is not google, apple or github")]
+    UnknownPreset(String),
+    #[error("the {preset} preset sets {field}; leave it out")]
+    PresetSets { preset: String, field: &'static str },
+    #[error("{0}")]
+    Invalid(&'static str),
+}
+
 /// The providers in the file at `path`, or none without a path. A file that cannot be read, or a
 /// provider in it that is not right, stops the start, and the error names the file.
 pub fn read_providers_file(path: Option<&str>, secrets: &Secrets) -> Result<Vec<Provider>, String> {
+    providers_file(path, secrets).map_err(|error| error.to_string())
+}
+
+fn providers_file(path: Option<&str>, secrets: &Secrets) -> Result<Vec<Provider>, FileError> {
     let Some(path) = path.filter(|path| !path.trim().is_empty()) else {
         return Ok(Vec::new());
     };
-    (secrets.file)(Path::new(path))
-        .map_err(|error| error.to_string())
-        .and_then(|text| read_providers(&text, secrets))
-        .map_err(|error| format!("PRISM3D_PROVIDERS_FILE {path}: {error}"))
+    let path = PathBuf::from(path);
+    let text = match (secrets.file)(&path) {
+        Ok(text) => text,
+        Err(source) => return Err(FileError::Unreadable { path, source }),
+    };
+    providers(&text, secrets).map_err(|source| FileError::Listed { path, source })
 }
 
 /// The providers in `text`, in key order, each checked before the service starts. An error names
 /// the provider it is about.
 pub fn read_providers(text: &str, secrets: &Secrets) -> Result<Vec<Provider>, String> {
-    let file: File = toml::from_str(text).map_err(|error| error.message().to_string())?;
+    providers(text, secrets).map_err(|error| error.to_string())
+}
+
+fn providers(text: &str, secrets: &Secrets) -> Result<Vec<Provider>, ListError> {
+    let file: File = toml::from_str(text).map_err(|error| ListError::Shape(Box::new(error)))?;
     file.providers
         .into_iter()
         .map(|(key, table)| {
             table
                 .try_into::<Entry>()
-                .map_err(|error| error.message().to_string())
+                .map_err(|error| Problem::Shape(Box::new(error)))
                 .and_then(|entry| provider(&key, entry, secrets))
-                .map_err(|error| format!("provider {key}: {error}"))
+                .map_err(|problem| ListError::Provider { key, problem })
         })
         .collect()
 }
 
-fn provider(key: &str, entry: Entry, secrets: &Secrets) -> Result<Provider, String> {
+fn provider(key: &str, entry: Entry, secrets: &Secrets) -> Result<Provider, Problem> {
     let client_secret = secret(&entry, secrets)?;
     let provider = match entry.preset.clone() {
         Some(preset) => from_preset(&preset, entry, client_secret)?,
         None => NewProvider {
-            name: entry.name.ok_or("name is required without a preset")?,
+            name: entry.name.ok_or(Problem::Nameless)?,
             protocol: entry.protocol.unwrap_or_else(|| "oidc".to_string()),
             issuer_url: entry.issuer,
             authorize_url: entry.authorize_url,
@@ -114,16 +183,16 @@ fn provider(key: &str, entry: Entry, secrets: &Secrets) -> Result<Provider, Stri
             client_secret,
         },
     };
-    provider.validate()?;
+    provider.validate().map_err(Problem::Invalid)?;
     Ok(provider.with_id(Uuid::new_v5(&NAMESPACE, key.as_bytes())))
 }
 
 /// A preset fills the protocol fields, so the entry may only name the provider and set its scope.
-fn from_preset(preset: &str, entry: Entry, client_secret: String) -> Result<NewProvider, String> {
+fn from_preset(preset: &str, entry: Entry, client_secret: String) -> Result<NewProvider, Problem> {
     let found = presets()
         .iter()
         .find(|known| known.name.eq_ignore_ascii_case(preset))
-        .ok_or_else(|| format!("preset {preset} is not google, apple or github"))?;
+        .ok_or_else(|| Problem::UnknownPreset(preset.to_string()))?;
     let set = [
         ("protocol", entry.protocol.is_some()),
         ("issuer", entry.issuer.is_some()),
@@ -133,7 +202,10 @@ fn from_preset(preset: &str, entry: Entry, client_secret: String) -> Result<NewP
         ("response_mode", entry.response_mode.is_some()),
     ];
     if let Some((field, _)) = set.iter().find(|(_, set)| *set) {
-        return Err(format!("the {preset} preset sets {field}; leave it out"));
+        return Err(Problem::PresetSets {
+            preset: preset.to_string(),
+            field,
+        });
     }
     Ok(NewProvider {
         name: entry.name.unwrap_or_else(|| found.name.to_string()),
@@ -151,17 +223,17 @@ fn from_preset(preset: &str, entry: Entry, client_secret: String) -> Result<NewP
 
 /// The client secret, read from the file or the environment variable the entry names: one of
 /// them, never both. A secret file's trailing newline is not part of the secret.
-fn secret(entry: &Entry, secrets: &Secrets) -> Result<String, String> {
+fn secret(entry: &Entry, secrets: &Secrets) -> Result<String, Problem> {
     let secret = match (&entry.client_secret_file, &entry.client_secret_env) {
-        (Some(path), None) => (secrets.file)(path)
-            .map_err(|error| format!("client_secret_file {}: {error}", path.display()))?,
+        (Some(path), None) => (secrets.file)(path).map_err(|source| Problem::SecretFile {
+            path: path.clone(),
+            source,
+        })?,
         (None, Some(name)) => {
-            (secrets.env)(name).ok_or_else(|| format!("client_secret_env {name} is not set"))?
+            (secrets.env)(name).ok_or_else(|| Problem::SecretUnset(name.clone()))?
         }
-        (Some(_), Some(_)) => {
-            return Err("give client_secret_file or client_secret_env, not both".to_string());
-        }
-        (None, None) => return Err("client_secret_file or client_secret_env is required".into()),
+        (Some(_), Some(_)) => return Err(Problem::TwoSecrets),
+        (None, None) => return Err(Problem::NoSecret),
     };
     Ok(secret.trim_end_matches(['\r', '\n']).to_string())
 }

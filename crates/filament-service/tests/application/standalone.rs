@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use filament_service::{Mode, Settings, start_with_identity};
+use filament_service::{Mode, Settings, StartError, start_with_identity};
 use prism3d_identity::{Secrets, cookie, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
 use serde_json::{Value, json};
@@ -29,12 +29,10 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
             })
         };
     for key in [None, Some(STANDARD.encode([0; 31])), Some("bad".into())] {
-        assert!(
-            run(key, None, None, false)
-                .await
-                .unwrap_err()
-                .starts_with("PRISM3D_SESSION_KEY")
-        );
+        assert!(matches!(
+            run(key, None, None, false).await,
+            Err(StartError::SessionKey)
+        ));
     }
     let key = Some(STANDARD.encode([0; 32]));
     let error = run(
@@ -43,20 +41,20 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
         None,
         false,
     )
-    .await
-    .unwrap_err();
-    assert!(error.starts_with("PRISM3D_PROVIDERS_FILE"));
+    .await;
+    assert!(matches!(error, Err(StartError::Providers(_))));
     for (file, replace) in [(Some("/nonexistent/settings-key"), false), (None, true)] {
-        let error = run(key.clone(), None, file, replace).await.unwrap_err();
-        assert!(error.starts_with("PRISM3D_SETTINGS_KEY"), "{error}");
+        let error = run(key.clone(), None, file, replace).await;
+        assert!(matches!(error, Err(StartError::SettingsKey(_))), "{file:?}");
     }
-    assert!(
-        run(key, None, None, false)
-            .await
-            .unwrap_err()
-            .starts_with("database connection failed")
-    );
+    assert!(matches!(
+        run(key, None, None, false).await,
+        Err(StartError::Database(_))
+    ));
 }
+
+/// The test build's page as a standalone host serves it: marked for that host, under its name.
+const STANDALONE_INDEX: &str = r#"<!doctype html><html data-filament-host="standalone"><title>Filament by Prism3D</title><div id="root"></div></html>"#;
 
 fn command(database: &str, mode: &str, action: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_filament-service"))
@@ -158,7 +156,6 @@ async fn join(client: &Client, base: &str, code: &str) -> String {
         .unwrap();
     assert_eq!(choices["setup"], true);
     assert_eq!(choices["providers"][0]["name"], "Local");
-    assert!(!choices.to_string().contains("fixture"));
     let start = client
         .post(format!("{base}/login/join"))
         .form(&[
@@ -192,6 +189,22 @@ async fn join(client: &Client, base: &str, code: &str) -> String {
             .contains_key(header::SET_COOKIE)
     );
     cookie(&done).to_owned()
+}
+
+#[tokio::test]
+async fn the_sign_in_choices_never_carry_the_provider_secret() {
+    let db = test_support::postgres().await;
+    let base = host(&db, session_key(), vec![provider().await]).await;
+    let choices: Value = Client::new()
+        .get(format!("{base}/api/sign-in"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(choices["providers"][0]["name"], "Local");
+    assert!(!choices.to_string().contains("fixture")); // allow-text-assert: the secret "fixture" is absent
 }
 
 fn settings(db: &test_support::Postgres) -> Settings {
@@ -239,25 +252,19 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(filament_service::serve(listener, router));
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
-    for path in [
-        "/login?next=/library",
-        "/filament",
-        "/filament/places",
-        "/filament/s/K7Q2M",
-    ] {
+    let page = async |path: &str| {
         let response = client.get(format!("{base}{path}")).send().await.unwrap();
         assert_eq!(response.status(), 200, "{path}");
-        let body = response.text().await.unwrap();
-        assert!(
-            body.contains(r#"data-filament-host="standalone""#),
-            "{path}"
-        );
-        assert!(body.contains("<title>Filament by Prism3D</title>"));
-        if path.starts_with("/login") {
-            assert!(body.contains("Back to Filament"));
-            assert!(!body.contains("Library"));
-        }
+        response.text().await.unwrap()
+    };
+    for path in ["/filament", "/filament/places", "/filament/s/K7Q2M"] {
+        assert_eq!(page(path).await, STANDALONE_INDEX, "{path}");
     }
+    let login = page("/login?next=/library").await;
+    assert!(login.contains(r#"data-filament-host="standalone""#));
+    assert!(login.contains("<title>Filament by Prism3D</title>"));
+    assert!(login.contains("Back to Filament"));
+    assert!(!login.contains("Library"));
     let url = format!("{base}/settings?category=filament");
     let denied = client
         .get(&url)
@@ -284,25 +291,15 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
         allowed.headers()[header::CACHE_CONTROL],
         "private, no-store"
     );
-    assert!(
-        allowed
-            .text()
-            .await
-            .unwrap()
-            .contains(r#"data-filament-host="standalone""#)
-    );
+    assert_eq!(allowed.text().await.unwrap(), STANDALONE_INDEX);
 
     let index = settings.web_root.join("index.html");
     std::fs::write(&index, "<title>Old build</title>").unwrap();
-    let error = start_with_identity(&settings, session_key(), vec![])
-        .await
-        .unwrap_err();
-    assert!(error.contains("host marker"));
+    let error = start_with_identity(&settings, session_key(), vec![]).await;
+    assert!(matches!(error, Err(StartError::Unmarked)));
     std::fs::write(index, [0xff]).unwrap();
-    let error = start_with_identity(&settings, session_key(), vec![])
-        .await
-        .unwrap_err();
-    assert!(error.contains("cannot read Filament index"));
+    let error = start_with_identity(&settings, session_key(), vec![]).await;
+    assert!(matches!(error, Err(StartError::Index(_))));
     std::fs::remove_dir_all(settings.web_root).unwrap();
 }
 

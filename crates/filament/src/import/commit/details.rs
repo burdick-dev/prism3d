@@ -57,7 +57,7 @@ fn linked(catalog: &Catalog, id: &str, spool: &ImportedSpool, refill: bool) -> R
     let mut details = Details::copy(&filament, &color, size, catalog.version());
     details.credit = catalog.credit(&details.sources())?;
     let catalog_id = Uuid::parse_str(&color.id)
-        .map_err(|_| refused(format!("The catalog color {id} cannot be linked.")))?;
+        .map_err(|_not_a_uuid| refused(format!("The catalog color {id} cannot be linked.")))?;
     Ok(Made {
         catalog_id: Some(catalog_id),
         edits: values::own(&details, values::of_file(spool)),

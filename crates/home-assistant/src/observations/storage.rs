@@ -212,7 +212,10 @@ mod tests {
         .unwrap();
         let readings = registry.into_device_readings(states);
         let original = Bindings::from([binding(Uuid::new_v4())]);
-        assert!(!entities(&original).contains("sensor.spare"));
+        assert_eq!(
+            entities(&original),
+            HashSet::from(["sensor.watts".to_owned(), "sensor.total".to_owned()])
+        );
         let rows = observations(&original, &original, &readings);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].entity_id, "sensor.watts");

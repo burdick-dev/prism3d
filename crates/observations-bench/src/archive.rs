@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::graph::ms;
+use crate::report;
 use crate::workload::{HOUR, OUTAGE, Sample, Series, Workload};
 use codec::Codec;
 
@@ -21,6 +22,8 @@ const TEN_MINUTES: i64 = 600;
 pub(crate) enum Error {
     #[error("archive files")]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    Report(#[from] report::Error),
     #[error("archive manifest")]
     Manifest(#[from] serde_json::Error),
     #[error("archive frame")]
@@ -115,7 +118,7 @@ fn variant(
         return Err(Error::DifferentReadback("full session"));
     }
     let recovered = interrupt(dir.path(), &reopened, source)?;
-    println!(
+    report::line(format_args!(
         "archive,{},{},{},{},{},{},{:.3},{:.3},{:.3},{},{},{},{}",
         workload.name(),
         format.name(),
@@ -130,7 +133,7 @@ fn variant(
         select_bytes + manifest_bytes,
         selected.len(),
         recovered
-    );
+    ))?;
     Ok(())
 }
 

@@ -7,6 +7,13 @@ use sqlx::PgPool;
 
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 
+/// The attribution a copy of Bambu Lab PLA Basic carries: the notice its two catalogs' licenses
+/// ask for, as the test catalog's `sources` rows word it.
+pub const BAMBU_BASIC_CREDIT: &str = "Catalog data from the Open Filament Database (SimplyPrint, \
+    MIT, https://openfilamentdatabase.org) and OpenPrintTag (Prusa Research, MIT, \
+    https://openprinttag.org). Each value names the catalog it came from. Wrong color or setting? \
+    Correct it at that catalog.";
+
 /// The headers a private listener receives from the workshop proxy.
 pub fn workshop_client(role: &'static str) -> reqwest::Client {
     let mut headers = reqwest::header::HeaderMap::new();

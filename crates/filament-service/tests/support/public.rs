@@ -72,12 +72,16 @@ impl Answer {
     }
 }
 
+/// The media types the API answers JSON as: a resource, and a problem (RFC 9457).
+const JSON: [&str; 2] = ["application/json", "application/problem+json"];
+
 /// The body of an answer of `content_type`: JSON read, a file as its text, `null` for none.
 fn body_of(content_type: &str, bytes: &[u8]) -> Value {
     if bytes.is_empty() {
         return Value::Null;
     }
-    if content_type.contains("json") {
+    let kind = content_type.split(';').next().unwrap_or_default().trim();
+    if JSON.contains(&kind) {
         return serde_json::from_slice(bytes)
             .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(bytes)));
     }

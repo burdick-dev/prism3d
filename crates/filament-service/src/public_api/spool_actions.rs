@@ -84,7 +84,7 @@ pub async fn in_stock(
         .map_err(|error| Problem::invalid(vec![error]))?;
     let remaining = Decimal::try_from(left)
         .map(|grams| grams.round_dp(3))
-        .map_err(|_| {
+        .map_err(|_too_large| {
             Problem::invalid(vec![FieldError::body(
                 "/remaining",
                 "The weight is too large.",
@@ -149,7 +149,8 @@ pub async fn remove_tag(
     Path((code, id)): Path<(SpoolCode, String)>,
 ) -> Result<Response, Problem> {
     caller.needs(SPOOLS)?;
-    let id = Uuid::parse_str(&id).map_err(|_| Problem::not_found("This spool has no such tag."))?;
+    let id = Uuid::parse_str(&id)
+        .map_err(|_not_an_id| Problem::not_found("This spool has no such tag."))?;
     tags::take_off(&state, &code, id).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

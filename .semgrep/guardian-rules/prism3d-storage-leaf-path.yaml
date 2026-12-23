@@ -11,7 +11,7 @@ rules:
       include:
         - "**/library/storage.rs"
         - "**/library/storage/filesystem.rs"
-        - "**/library/storage/read_only.rs"
+        - "storage/service/src/**"
     pattern-either:
       - patterns:
           - pattern-inside: |

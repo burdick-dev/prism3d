@@ -1,7 +1,7 @@
 //! A caller of the Spoolman-compatible API (ADR 0014) on the allowlist, and its requests, each
 //! answer checked against `api/spoolman/spoolman.yaml` by [`super::contract`].
 
-use reqwest::Method;
+use reqwest::{Method, Response, StatusCode, header::CONTENT_TYPE};
 use serde_json::Value;
 use serde_json::json;
 
@@ -55,8 +55,8 @@ pub async fn number(service: &Service, code: &str) -> i64 {
 
 /// The path template in the contract that names `path`, such as `/setting/{key}` for
 /// `/setting/currency`.
-pub fn template(path: &str) -> String {
-    let document = contract::read("api/spoolman/spoolman.yaml");
+fn template(path: &str) -> &'static str {
+    let document = contract::spoolman();
     let path = path.split('?').next().unwrap_or_default();
     let parts: Vec<&str> = path.split('/').collect();
     let named = |template: &&String| {
@@ -65,24 +65,42 @@ pub fn template(path: &str) -> String {
             && pieces
                 .iter()
                 .zip(&parts)
-                .all(|(piece, part)| piece == part || piece.starts_with('{'))
+                .all(|(piece, part)| piece == part || (piece.starts_with('{') && !part.is_empty()))
     };
-    let templates: Vec<String> = document["paths"]
-        .as_object()
-        .expect("paths")
-        .keys()
-        .cloned()
-        .collect();
-    templates
-        .iter()
-        .find(|template| *template == path)
-        .or_else(|| templates.iter().find(named))
+    let paths = document["paths"].as_object().expect("paths");
+    paths
+        .get_key_value(path)
+        .map(|(name, _)| name)
+        .or_else(|| paths.keys().find(named))
         .unwrap_or_else(|| panic!("the contract serves no {path}"))
-        .clone()
 }
 
-/// `method` of `path` under `/spoolman/api/v1` from the printer, with `body` sent as it is,
-/// checked against the contract: its status and its body, `null` for none.
+/// Read and check the real response's HTTP status, media type and body against the contract.
+pub async fn answer(response: Response, method: &Method, path: &str) -> (u16, Value) {
+    let status = response.status();
+    let content_type = response.headers().get(CONTENT_TYPE).cloned();
+    let content_type = content_type
+        .as_ref()
+        .map_or("", |header| header.to_str().expect("content type"));
+    let bytes = response.bytes().await.expect("response body");
+    let body = if status == StatusCode::NO_CONTENT {
+        assert!(bytes.is_empty(), "{method} {path} answered 204 with a body");
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).expect("JSON response")
+    };
+    contract::check_spoolman(
+        &method.as_str().to_ascii_lowercase(),
+        template(path),
+        status.as_u16(),
+        content_type,
+        &body,
+    );
+    (status.as_u16(), body)
+}
+
+/// Sends without checking a request body, so deliberately malformed inputs reach the service.
+/// The real answer is still checked against the contract.
 pub async fn send(
     service: &Service,
     method: Method,
@@ -97,24 +115,16 @@ pub async fn send(
         .header("x-prism3d-client-address", PRINTER);
     if let Some(body) = body {
         request = request
-            .header("content-type", "application/json")
+            .header(CONTENT_TYPE, "application/json")
             .body(body.to_string());
     }
     let response = request.send().await.expect("request");
-    let status = response.status().as_u16();
-    let text = response.text().await.expect("body");
-    let body: Value = if text.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text).expect("json")
-    };
-    let method = method.as_str().to_lowercase();
-    contract::check_spoolman(&method, &template(path), status, &body);
-    (status, body)
+    answer(response, &method, path).await
 }
 
-/// As [`send`], with a JSON body.
+/// Sends a JSON body the contract accepts and checks the service's response.
 pub async fn call(service: &Service, method: Method, path: &str, body: Value) -> (u16, Value) {
+    contract::check_spoolman_request(&method.as_str().to_ascii_lowercase(), template(path), &body);
     send(service, method, path, Some(&body.to_string())).await
 }
 

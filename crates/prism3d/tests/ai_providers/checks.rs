@@ -108,9 +108,10 @@ async fn a_key_this_server_cannot_open_is_neither_checked_nor_listed() {
         let second = Workshop::new(&db.pool, settings_key).await;
         let (status, refused) = second.offered(&ada, &claude["id"]).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(refused["error"].as_str().unwrap().contains("settings key"));
+        assert_eq!(refused["code"], "no_settings_key");
         let kept = second.change(&ada, &claude["id"], anthropic(None)).await;
         assert_eq!(kept.0, StatusCode::CONFLICT);
+        assert_eq!(kept.1["code"], "no_settings_key");
     }
 }
 

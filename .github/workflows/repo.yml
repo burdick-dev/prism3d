@@ -56,6 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Check workflows
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint@sha256:ef8299f97635c4c30e2298f48f30763ab782a4ad2c95b744649439a039421e36 -color
@@ -70,6 +71,21 @@ jobs:
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
         run: bun test crates/filament-service/api
+      - name: Reject breaking changes to the versioned public APIs
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          archive=oasdiff_1.46.0_linux_amd64.tar.gz
+          download="$RUNNER_TEMP/$archive"
+          curl --fail --silent --show-error --location \
+            "https://github.com/oasdiff/oasdiff/releases/download/v1.46.0/$archive" \
+            --output "$download"
+          echo "f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9  $download" | sha256sum --check
+          tar -xzf "$download" -C "$RUNNER_TEMP" oasdiff
+          export PATH="$RUNNER_TEMP:$PATH"
+          python3 -B -m unittest tools.ci.tests.openapi_compatibility_test
+          python3 -m tools.ci.openapi_compatibility --base HEAD^1
       - name: Test the catalog build script and the benchmark summary
         run: bun test scripts e2e/benchmarks
       - name: Type-check the behavioral tests

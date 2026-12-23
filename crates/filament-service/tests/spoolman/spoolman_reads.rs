@@ -7,10 +7,10 @@ use crate::support;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
-use support::spoolman::call;
 use support::spoolman::get;
 use support::spoolman::listed;
 use support::spoolman::red;
+use support::spoolman::send;
 use support::spoolman::shelf;
 
 #[tokio::test]
@@ -24,6 +24,14 @@ async fn the_server_answers_as_the_spoolman_release_it_follows() {
     );
     assert_eq!(get(&service, "/field/spool").await, (200, json!([])));
     assert_eq!(get(&service, "/field/printer").await.0, 422);
+}
+
+#[tokio::test]
+async fn the_root_only_serves_websocket_upgrades() {
+    let service = listed().await;
+    let (status, body) = get(&service, "/").await;
+    assert_eq!(status, 404);
+    assert!(body["message"].is_string());
 }
 
 #[tokio::test]
@@ -98,7 +106,7 @@ async fn a_filament_or_a_vendor_is_never_changed_here() {
         (Method::DELETE, "/vendor/1", 400),
     ];
     for (method, path, refused) in refusals {
-        let (status, body) = call(&service, method.clone(), path, json!({ "name": "Mine" })).await;
+        let (status, body) = send(&service, method.clone(), path, Some(r#"{"name":"Mine"}"#)).await;
         assert_eq!(status, refused, "{method} {path}: {body}");
         assert!(body["message"].is_string());
     }

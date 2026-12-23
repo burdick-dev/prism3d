@@ -28,10 +28,11 @@ The token endpoint, the catalog's three reads, reading spools and places (`GET /
 
 The service's tests check each answer they get from it against this document: `tests/support/contract.rs` finds the operation's response for the status and content type, and validates the body against its schema. An answer the document does not describe fails the test that got it, and so does a status it does not list for the operation. Each request body a test sends is checked against the operation's `requestBody` too, except one sent on purpose to be refused.
 
+The PR compatibility gate compares both public v1 documents against the tested merge's first parent, including before the first published release. To run it locally with `oasdiff` 1.46.0 installed, run `python3 -m tools.ci.openapi_compatibility --base origin/main` from the repository root. Review changes to units and meaning even when the wire schema is unchanged.
+
 ## Still to come
 
-These are the ADR's other checks, which arrive with the service that meets the document:
+The ADR also calls for:
 
 - a schema-driven fuzzer drives the running service;
-- a client generated from it runs the ADR's scenarios against the real service;
-- once `v1` is first published, each change is compared with it, and a breaking change fails the build.
+- a client generated from the document runs the ADR's scenarios against the real service.

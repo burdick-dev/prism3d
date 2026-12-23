@@ -129,7 +129,10 @@ class TextAssertions(unittest.TestCase):
 
     def test_membership_in_a_collection_of_values_is_not_counted(self) -> None:
         source = "expect(codes).toContain(spool.code);\nexpect(states).toEqual([ready]);\n"
-        self.assertEqual(measure_source([("web/src/filament/__tests__/list.test.tsx", source)]), {})
+        self.assertEqual(
+            measure_source([("apps/filament/web/src/elements/my-spools/__tests__/list.test.ts", source)]),
+            {},
+        )
 
     def test_a_line_marked_with_its_reason_is_exempt(self) -> None:
         source = 'expect(log).not.toContain("hunter2"); // allow-text-assert: the access code must not be logged\n'

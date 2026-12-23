@@ -17,7 +17,7 @@ export interface RequestContext {
   readonly session: Session;
   readonly signal: AbortSignal;
   /** Same-origin, owner-relative request. App definitions interpret status codes and bodies. */
-  readonly request: (path: string, init?: Omit<RequestInit, "signal" | "credentials">) => Promise<Response>;
+  readonly request: (path: string, init?: Omit<RequestInit, "credentials">) => Promise<Response>;
 }
 
 export type FetchApi = (url: string, init: RequestInit) => Promise<Response>;
@@ -35,6 +35,10 @@ export interface Resource<T> {
   readonly key: ResourceKey;
   /** Defaults to five minutes. With a configured stream, it is zero while not connected. */
   readonly staleTime?: number;
+  /** Opt in for controls whose actions must wait for a background read to finish. */
+  readonly reportRefreshing?: boolean;
+  /** Resolve out-of-order owner snapshots before comparing them structurally. */
+  readonly reconcile?: (previous: T | undefined, incoming: T) => T;
   /** Optional polling while this resource is observed and its owner's stream is not open. */
   readonly pollWhileDisconnected?: number;
   readonly read: (context: RequestContext) => Promise<T>;
@@ -44,7 +48,7 @@ export interface Resource<T> {
 
 export type ReadValue<T> =
   | { readonly status: "signed-out" | "not-installed" | "loading" }
-  | { readonly status: "ready"; readonly data: T }
+  | { readonly status: "ready"; readonly data: T; readonly refreshing?: boolean }
   | { readonly status: "failed"; readonly error: Error; readonly data: T | undefined };
 
 export interface WriteEffects {

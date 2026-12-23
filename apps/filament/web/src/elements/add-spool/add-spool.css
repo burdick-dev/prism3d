@@ -1,0 +1,287 @@
+@import "./slot-dialog.css";
+
+filament-add-spool {
+  display: block;
+}
+
+filament-add-spool[hidden] {
+  display: none;
+}
+
+filament-add-spool .filament-add-spool-form {
+  display: flex;
+  max-width: none;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+filament-add-spool .filament-add-spool-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+filament-add-spool .filament-add-spool-main,
+filament-add-spool .filament-add-spool-side,
+filament-add-spool .filament-add-spool-card,
+filament-add-spool .filament-add-spool-start,
+filament-add-spool .filament-add-spool-options,
+filament-add-spool .filament-add-spool-option-text,
+filament-add-spool .filament-add-spool-start-search,
+filament-add-spool .filament-add-spool-start-results {
+  display: flex;
+  flex-direction: column;
+}
+
+filament-add-spool .filament-add-spool-main {
+  min-width: 0;
+  flex: 1;
+  gap: 20px;
+}
+
+filament-add-spool .filament-add-spool-side {
+  width: 360px;
+  flex: none;
+  gap: 8px;
+}
+
+filament-add-spool .filament-add-spool-card {
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+filament-add-spool .filament-add-spool-title {
+  font: var(--type-card-title);
+}
+
+filament-add-spool .filament-add-spool-hint,
+filament-add-spool .filament-add-spool-rfid-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-add-spool .filament-add-spool-tag-pick,
+filament-add-spool .filament-add-spool-more {
+  align-self: flex-start;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+  font: var(--type-body-strong);
+}
+
+filament-add-spool .filament-add-spool-more {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+}
+
+filament-add-spool .filament-add-spool-color {
+  flex-direction: row;
+  align-items: center;
+}
+
+filament-add-spool .filament-add-spool-color-name {
+  min-width: 0;
+  flex: 1;
+  font: var(--type-body-strong);
+}
+
+filament-add-spool .filament-add-spool-change {
+  color: var(--accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+filament-add-spool .filament-add-spool-back,
+filament-add-spool .filament-add-spool-text-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+filament-add-spool .filament-add-spool-text-link {
+  text-decoration: underline;
+}
+
+filament-add-spool .filament-add-spool-chips,
+filament-add-spool .filament-add-spool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-add-spool .filament-add-spool-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+filament-add-spool .filament-add-spool-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+filament-add-spool .filament-add-spool-wide {
+  grid-column: 1 / -1;
+}
+
+filament-add-spool .filament-add-spool-field-name {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+
+filament-add-spool .filament-add-spool-input {
+  width: 100%;
+  height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+filament-add-spool .filament-add-spool-input[readonly] {
+  background: var(--sunken);
+}
+
+filament-add-spool .filament-add-spool-label-preview {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+}
+
+filament-add-spool .filament-add-spool-save {
+  width: 100%;
+  padding: 9px 16px;
+  font: var(--type-body-strong);
+}
+
+filament-add-spool .filament-add-spool-start {
+  max-width: 980px;
+  gap: 14px;
+}
+
+filament-add-spool .filament-add-spool-start-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 582fr) minmax(0, 378fr);
+  gap: 20px;
+  align-items: start;
+}
+
+filament-add-spool .filament-add-spool-options {
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+filament-add-spool .filament-add-spool-option {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+filament-add-spool .filament-add-spool-kinds {
+  display: flex;
+  gap: 12px;
+}
+
+filament-add-spool .filament-add-spool-kind {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+filament-add-spool .filament-add-spool-kind:has(input:checked) {
+  padding: 15px;
+  border: 2px solid var(--ink);
+  background: var(--sunken);
+}
+
+filament-add-spool .filament-add-spool-radio-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+filament-add-spool .filament-add-spool-radio {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+filament-add-spool .filament-add-spool-combo {
+  position: relative;
+}
+
+filament-add-spool .filament-add-spool-combo-arrow {
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  pointer-events: none;
+}
+
+filament-add-spool .filament-add-spool-start-result {
+  padding: 8px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+filament-add-spool .filament-add-spool-start-result[aria-selected="true"],
+filament-add-spool .filament-add-spool-start-result:hover {
+  background: var(--sunken);
+}
+
+@media (max-width: 1023px) {
+  filament-add-spool .filament-add-spool-columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  filament-add-spool .filament-add-spool-side {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  filament-add-spool .filament-add-spool-start-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  filament-add-spool .filament-add-spool-kinds {
+    flex-direction: column;
+  }
+}

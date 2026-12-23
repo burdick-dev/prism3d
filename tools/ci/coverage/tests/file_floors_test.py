@@ -184,7 +184,7 @@ class FileFloors(unittest.TestCase):
             "web/src/feature.test.ts",
             "web/src/test/fixtures.tsx",
             "web/src/workshop/fixtures.ts",
-            "web/src/filament/main.tsx",
+            "web/src/projects/main.tsx",
             "web/src/vite-env.d.ts",
             "web/src/layout.css",
             "apps/sample/web/src/elements/record/__tests__/record.test.ts",

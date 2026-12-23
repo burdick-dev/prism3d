@@ -1,10 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { mountSignIn } from "../../../host/web/src/sign-in/mount";
+import favicon from "../../../shared/web/favicon.svg";
 import { WorkshopAccess } from "../access";
 import { appHref, appPath } from "../app-path";
 import { startAppearance } from "../appearance";
-import favicon from "../brand/favicon.svg";
 import { initializeLitSlice } from "../lit-slice/document";
 import { ProjectsRoute } from "../lit-slice/projects-route";
 import "@fontsource-variable/figtree";

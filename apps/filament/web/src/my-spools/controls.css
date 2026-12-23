@@ -1,0 +1,40 @@
+filament-my-spools .filament-my-spools-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: min(410px, 100%);
+}
+filament-my-spools .filament-my-spools-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+filament-my-spools .filament-my-spools-search-input::placeholder {
+  color: var(--muted);
+}
+filament-my-spools .filament-my-spools-place {
+  appearance: auto;
+  max-width: min(20rem, 100%);
+  text-overflow: ellipsis;
+}
+filament-my-spools .filament-my-spools-brands {
+  flex-basis: 100%;
+  --filament-menu-left: 0;
+  --filament-menu-right: auto;
+}
+
+@media (max-width: 719px) {
+  filament-my-spools .filament-my-spools-search {
+    flex: 1;
+    min-width: 0;
+  }
+  filament-my-spools .filament-my-spools-place {
+    max-width: 45%;
+  }
+}

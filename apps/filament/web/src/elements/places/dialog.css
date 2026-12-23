@@ -1,0 +1,56 @@
+filament-places .filament-places-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
+}
+filament-places .filament-places-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+filament-places .filament-places-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+}
+filament-places .filament-places-dialog-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+filament-places .filament-places-dialog-heading {
+  margin: 0;
+  font: var(--type-headline);
+}
+filament-places .filament-places-sheet-handle {
+  display: none;
+}
+filament-places .filament-places-reusable-new {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+@media (max-width: 719px) {
+  filament-places .filament-places-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    border-radius: 18px 18px 0 0;
+  }
+  filament-places .filament-places-dialog-body {
+    padding: 18px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  filament-places .filament-places-sheet-handle {
+    display: block;
+    align-self: center;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--field);
+  }
+}

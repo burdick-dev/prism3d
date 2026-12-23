@@ -1,4 +1,4 @@
-import { placeRoleLabels, roles } from "../../filament/data/place-climate";
+import { placeRoleLabels, roles } from "../../../../shared/web/src/filament-place";
 
 export const roleLabel = {
   plug_state: "Plug state",

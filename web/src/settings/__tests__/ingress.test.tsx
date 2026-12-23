@@ -1,11 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useRef } from "react";
+import { showAccessFailure } from "../../../../host/web/src/filament/access-failure";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
 import { setReleaseFixture } from "../../__tests__/release-fixture";
-import { FilamentHost, filamentHost } from "../../filament/host";
-import { FilamentRoot } from "../../lit-slice/filament-route";
+import { type AccessFailure, WorkshopAccess } from "../../access";
+import { FilamentHost, filamentHost } from "../../legacy-host";
+import { LitSettings } from "../../lit-slice/settings-route";
+import { Shell } from "../../shell";
 import { choicesPath, localModels, modelsPath, none, ollama, on } from "../invoice-models/__tests__/fixtures";
 import { climatePath, connectionPath, devicesPath, powerPath } from "./home-assistant-fixtures";
 
@@ -26,6 +30,18 @@ afterEach(() => {
   delete document.documentElement.dataset["ingressPath"];
 });
 
+function Failure({ status, retry }: AccessFailure) {
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice.current) showAccessFailure(notice.current, status, retry, true);
+  }, [status, retry]);
+  return (
+    <Shell current={null} product="filament">
+      <div ref={notice} />
+    </Shell>
+  );
+}
+
 function open(path = "/settings", person: unknown = member) {
   setReleaseFixture(["filament", "settings"]);
   document.documentElement.dataset["filamentHost"] = "home-assistant";
@@ -43,7 +59,11 @@ function open(path = "/settings", person: unknown = member) {
   });
   render(
     <FilamentHost value={filamentHost()}>
-      <FilamentRoot />
+      <WorkshopAccess requireProfile ingressFailure={Failure}>
+        <Shell current="Settings" product="filament">
+          <LitSettings />
+        </Shell>
+      </WorkshopAccess>
     </FilamentHost>,
   );
   return { api, user: userEvent.setup() };

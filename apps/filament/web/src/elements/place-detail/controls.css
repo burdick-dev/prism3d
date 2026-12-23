@@ -1,0 +1,75 @@
+filament-place-detail .filament-place-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+filament-place-detail .filament-place-detail-header-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+filament-place-detail .filament-place-detail-chip.on {
+  border-color: var(--ink);
+  background: var(--sunken);
+  color: var(--ink);
+}
+filament-place-detail .filament-place-detail-form {
+  display: flex;
+  max-width: none;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+filament-place-detail .filament-place-detail-field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.66px;
+  text-transform: uppercase;
+}
+filament-place-detail .filament-place-detail-input,
+filament-place-detail .filament-place-detail-search {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+filament-place-detail .filament-place-detail-place-fields,
+filament-place-detail .filament-place-detail-place-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+filament-place-detail .filament-place-detail-actions,
+filament-place-detail .filament-place-detail-actions-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+filament-place-detail .filament-place-detail-place-checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+@media (max-width: 719px) {
+  filament-place-detail .filament-place-detail-header-note {
+    margin-top: 1rem;
+    font: var(--type-secondary);
+  }
+}

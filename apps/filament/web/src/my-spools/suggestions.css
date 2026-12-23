@@ -1,0 +1,135 @@
+filament-my-spools .filament-my-spools-suggestions {
+  display: contents;
+}
+
+filament-my-spools .filament-my-spools-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+
+filament-my-spools .filament-my-spools-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+filament-my-spools .filament-my-spools-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+}
+
+filament-my-spools .filament-my-spools-dialog-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+filament-my-spools .filament-my-spools-dialog-heading {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+filament-my-spools .filament-my-spools-sheet-handle {
+  display: none;
+}
+
+filament-my-spools .filament-my-spools-now-in-catalog {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+filament-my-spools .filament-my-spools-holder-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+filament-my-spools .filament-my-spools-pill {
+  flex: none;
+}
+filament-my-spools .filament-my-spools-now-in-catalog-title {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+filament-my-spools .filament-my-spools-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-my-spools .filament-my-spools-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+filament-my-spools .filament-my-spools-link-head,
+filament-my-spools .filament-my-spools-link-row {
+  display: grid;
+  grid-template-columns: 160px repeat(2, minmax(0, 200px));
+  align-items: center;
+  gap: 12px;
+}
+filament-my-spools .filament-my-spools-link-head {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+filament-my-spools .filament-my-spools-link-row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+filament-my-spools .filament-my-spools-link-label {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+filament-my-spools .filament-my-spools-link-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font: var(--type-body);
+}
+filament-my-spools .filament-my-spools-radio {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+@media (max-width: 719px) {
+  filament-my-spools .filament-my-spools-dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+
+  filament-my-spools .filament-my-spools-dialog-body {
+    gap: 16px;
+    padding: 12px 20px 28px;
+  }
+
+  filament-my-spools .filament-my-spools-sheet-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    align-self: center;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  filament-my-spools .filament-my-spools-link-head,
+  filament-my-spools .filament-my-spools-link-row {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1fr));
+  }
+}

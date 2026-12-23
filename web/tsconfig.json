@@ -22,5 +22,5 @@
     "noPropertyAccessFromIndexSignature": true,
     "types": ["bun"]
   },
-  "include": ["src", "filament", "projects"]
+  "include": ["src", "projects"]
 }

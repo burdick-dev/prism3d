@@ -75,7 +75,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | Today | Goes to | Web member |
 | --- | --- | --- |
 | `web/src/workshop/`, `web/src/overlays/`, `web/src/timelapses/` | `apps/printers/web` | `@prism3d/printers` |
-| `web/src/filament/`, `web/filament/` | `apps/filament/web` | `@prism3d/filament` |
+| Filament pages, elements and tests (moved from `web/src/filament/`) | `apps/filament/web` | `@prism3d/filament` |
 | `web/src/projects/`, `web/projects/` | `apps/projects/web` | `@prism3d/projects` |
 | Production's screens, which [#572](https://github.com/burdick-dev/prism3d/issues/572) builds | `apps/production/web` | `@prism3d/production` |
 | [Automations](../adr/0010-running-services.md#user-defined-automations) editor, preview and run history | `apps/automations/web` | `@prism3d/automations` |
@@ -164,13 +164,13 @@ Mutations use the same owner-relative record key across all writes for that reco
 
 The first release slice [#552](https://github.com/burdick-dev/prism3d/issues/552) builds Filament's `filament-spool` and Printers' `printers-card` before building the existing documents in `web/`. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element.
 
-The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The temporary Workshop/Filament React adapters in `web/src/lit-slice/` preserve existing controls and sign-in; they are not another element API. The Filament Weight card supplies its existing stock snapshot until that page's reads and writes migrate.
+The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The Workshop's React placement adapter in `web/src/lit-slice/` is not another element API. Filament's Weight card places the same publication by spool code, and the runtime shares the same spool snapshot across detail, Weight and the printer card.
 
 The release document in `host/web` supplies one installed-app manifest to the Lit frame and element loader. Its native import map uses the same publications; JS and CSS remain on the app asset surfaces. Settings is a publication in each release and reads section declarations from installed owner manifests. An installed owner can report an unavailable section without changing release membership. Compose and Helm use the same Projects profile for routing and for the Host document: omitting Projects removes its destinations and contributions; a Projects outage does not uninstall it.
 
 The existing proxy still admits requests and the app servers still recognize their own routes. In the bundle, the proxy hands off a successful, marked HTML entry to the Host; redirects, denials, missing files and API responses remain with their owners. Standalone Filament and Home Assistant read one bounded HTML entry at startup; only older builds that predate the release manifest fall back to `index.html`. Home Assistant applies its server-validated ingress prefix to the entry and publications. The Lit frame and sign-in have no app screens. Adapters still place the existing React owner screens until those migrate; [#558](https://github.com/burdick-dev/prism3d/issues/558) removes the remaining React bridges and temporary test composition.
 
-The rest of the Filament and Workshop clients are unchanged. In particular, Workshop's `printer`/`removed` events carry list updates, not generic invalidation notices; the existing Workshop code still applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
+Filament publishes its inventory layout and screens from one build. The same publications run in the bare host, the workshop, standalone Filament and ingress; the host adapters supply the appropriate frame and session without owning inventory reads. Workshop's `printer`/`removed` events still carry list updates, not generic invalidation notices; the Workshop applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
 
 ### Worked example: the bare-host sample
 

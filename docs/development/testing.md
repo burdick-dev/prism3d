@@ -13,7 +13,7 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | Code | Proven by |
 | --- | --- |
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
-| Web screens and elements | `bun test src` from `web/` |
+| Web screens and elements | `bun run test:elements` from the repository root for Lit; `bun test src` from `web/` for the remaining legacy screens |
 | Behavior that needs a real browser, or that crosses apps | A Playwright scenario in `e2e/` |
 | Build, CI and release tooling | Its own tests under `tools/` ([tooling languages](ci.md#tooling-languages)) |
 
@@ -102,6 +102,16 @@ In any test, also reject:
 ### Web component tests
 
 Test a [Lit element](../adr/0008-frontend-composition.md#the-element-contract) by mounting its real tag with a fresh runtime, without its page, shell or Settings. Set public attributes and properties, find controls by role or label, and check the state a person is in or the published DOM event. Preserve the behaviors covered by existing tests. Exercise loading, empty, success, error, recovery and lost access where they apply. Change the identifier or remove the element to check that a late answer cannot replace the current record.
+
+To check the built Filament app with the bare host and no shell, Settings or other app:
+
+```sh
+bun run --cwd apps/filament/web build
+PRISM3D_BARE_APP=filament bun run --filter @prism3d/host build
+(cd e2e && bunx playwright test -c bare-host.filament.config.ts)
+```
+
+This smoke uses a verified guest fixture session and disposable catalog answers. It checks placement through the built manifest, not the packaged authentication or API.
 
 Today Bun preloads happy-dom through `web/bunfig.toml`. Tests use Testing Library and user-event; `web/src/__tests__/fake-api.ts` answers `fetch`. Verify custom element registration, updates and disconnects in the harness before relying on them. Light DOM does not guarantee accessibility or simulated browser behavior. Check real browser behavior in Playwright. [#560](https://github.com/burdick-dev/prism3d/issues/560) covers per-app browser suites, not a change to today's commands.
 

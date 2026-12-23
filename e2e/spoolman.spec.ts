@@ -77,7 +77,7 @@ test("without a Tailscale token, Settings offers to add one and the allowlist ha
   await expect(tailscale.getByRole("button", { name: "Add a token" })).toBeVisible();
   await tailscale.getByRole("button", { name: "Add a token" }).click();
   await tailscale.getByRole("button", { name: "Save" }).click();
-  await expect(tailscale.getByRole("alert")).toHaveAttribute("data-error", "no_credential");
+  await expect(tailscale.getByRole("alert")).toHaveAttribute("data-code", "no_credential");
   await page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Filament" }).click();
   const spoolman = page.getByRole("region", { name: "Spoolman-compatible API" });
   await expect(spoolman).toBeVisible();

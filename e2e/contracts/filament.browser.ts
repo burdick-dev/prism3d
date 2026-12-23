@@ -80,6 +80,38 @@ test("reports a missing spool instead of offering a link or zero stock", async (
   await expect(page.getByRole("link", { name: "Open spool →", ...exact })).toHaveCount(0);
 });
 
+test("opening the native stream refreshes stock through the ingress prefix without a notice", async ({ host }) => {
+  const { page, prefix } = host;
+  const code = await createSpool(host);
+  const opening = Promise.withResolvers<void>();
+  let grams = 799.6;
+  await page.route(
+    (url) => url.pathname === `${prefix}${spoolPath(code)}`,
+    (route) =>
+      route.fulfill({
+        json: { code, remaining_grams: grams, starting_grams: 1000, archived_at: null, color: null },
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === `${prefix}/api/filament/events`,
+    async (route) => {
+      await opening.promise;
+      // Keep the fixture's live stream open; a finite reply would also trigger the runtime's drop recovery.
+      await route.continue();
+    },
+  );
+  await host.open();
+  const weight = remainingWeight(page.getByRole("main"));
+  try {
+    await mount(page, code, "weight");
+    await expect(weight).toHaveAttribute("value", "799.6");
+    grams = 642.5;
+  } finally {
+    opening.resolve();
+  }
+  await expect(weight).toHaveAttribute("value", "642.5");
+});
+
 test("keeps a failed stock read distinct from missing and recovers when retried", async ({ host }) => {
   const { page, prefix } = host;
   const code = await createSpool(host);

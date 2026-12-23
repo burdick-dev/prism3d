@@ -1,4 +1,4 @@
-import { defineSignIn } from "../../../../host/web/src/sign-in/sign-in";
+import { mountSignIn } from "../../../../host/web/src/sign-in/mount";
 
 const mounted = new Set<HTMLElement>();
 
@@ -8,10 +8,10 @@ export function unmount() {
 }
 
 export function mount(product?: "filament") {
-  defineSignIn();
-  const element = document.createElement("prism3d-sign-in");
-  if (product) element.setAttribute("product", product);
-  document.body.append(element);
+  const root = document.createElement("div");
+  document.body.append(root);
+  mounted.add(root);
+  const element = mountSignIn(root, product);
   mounted.add(element);
   return element;
 }

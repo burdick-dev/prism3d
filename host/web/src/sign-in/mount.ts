@@ -6,4 +6,5 @@ export function mountSignIn(root: HTMLElement, product: "workshop" | "filament" 
   const page = root.ownerDocument.createElement("prism3d-sign-in");
   page.setAttribute("product", product);
   root.replaceChildren(page);
+  return page;
 }

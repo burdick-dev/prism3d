@@ -102,19 +102,14 @@ impl Workshop {
     }
 }
 
-/// Every text a queue row tells, whether on its own or in a list.
-fn texts(row: &Value) -> Vec<&str> {
-    row.as_object()
-        .expect("a queue row")
-        .values()
-        .flat_map(|value| {
-            value
-                .as_array()
-                .map_or(std::slice::from_ref(value), Vec::as_slice)
-        })
-        .map(|value| value.as_str().unwrap_or_default())
-        .filter(|text| !text.is_empty())
-        .collect()
+/// Every text a queue row tells, however deeply a list or an object nests it.
+fn texts(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(text) => vec![text],
+        Value::Array(items) => items.iter().flat_map(texts).collect(),
+        Value::Object(fields) => fields.values().flat_map(texts).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
+    }
 }
 
 fn plate(copies: i32) -> Plate {

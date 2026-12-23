@@ -577,10 +577,8 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
         .execute(&db.pool)
         .await
         .unwrap();
-    let next = tokio::time::timeout(std::time::Duration::from_secs(4), stream.chunk())
+    let next = tokio::time::timeout(std::time::Duration::from_secs(4), whole_events(&mut stream))
         .await
-        .unwrap()
-        .unwrap()
         .unwrap();
     let event = std::str::from_utf8(&next).unwrap();
     let told = event_payloads(event);
@@ -593,6 +591,17 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     );
     assert!(!event.contains("Studio private") && !event.contains(id)); // allow-text-assert: the name is absent
     assert!(!event.contains("fixture-build")); // allow-text-assert: its firmware is absent
+}
+
+/// What a stream sends next, read until a blank line ends its last event, since one read may
+/// stop part-way through an event.
+async fn whole_events(stream: &mut reqwest::Response) -> Vec<u8> {
+    let mut sent = Vec::new();
+    while !sent.ends_with(b"\n\n") {
+        let chunk = stream.chunk().await.unwrap();
+        sent.extend_from_slice(&chunk.expect("the stream stays open"));
+    }
+    sent
 }
 
 /// The JSON payload of every event in what a stream sent.

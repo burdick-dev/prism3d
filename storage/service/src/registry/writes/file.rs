@@ -17,7 +17,7 @@ const HEADROOM: u64 = 64 * 1024 * 1024;
 pub(super) const MIN_CHARGE: i64 = 4096;
 const CHUNK: usize = 16 * 1024;
 
-type Stamp = [u8; 32];
+pub(super) type Stamp = [u8; 32];
 
 pub(super) enum Stage {
     Complete(Stamp),
@@ -140,6 +140,28 @@ fn name(object: ObjectId) -> String {
     format!(".prism3d-stage-{}", Uuid::from(object))
 }
 
+pub(super) fn candidate(
+    root: &File,
+    object: ObjectId,
+    size: u64,
+    expected: Stamp,
+) -> Result<File, StorageError> {
+    let file = regular_file(root, name(object).as_ref()).map_err(uncertain)?;
+    confirm(&file, size, expected)?;
+    Ok(file)
+}
+
+pub(super) fn confirm(file: &File, size: u64, expected: Stamp) -> Result<(), StorageError> {
+    let metadata = file.metadata().map_err(uncertain)?;
+    if metadata.len() != size {
+        return Err(StorageError::Unverified);
+    }
+    if stamp(&metadata) != expected {
+        return Err(StorageError::Uncertain);
+    }
+    Ok(())
+}
+
 fn linked_stamp(root: &File, leaf: &str, file: &File) -> Result<Stamp, StorageError> {
     let found = regular_file(root, leaf.as_ref()).map_err(uncertain)?;
     let expected = stamp(&file.metadata().map_err(uncertain)?);
@@ -164,7 +186,7 @@ fn stamp(metadata: &Metadata) -> Stamp {
     evidence
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, StorageError> + Send + 'static,
 ) -> Result<T, StorageError> {
     tokio::task::spawn_blocking(work).await.map_err(uncertain)?

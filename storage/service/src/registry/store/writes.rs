@@ -1,5 +1,5 @@
 use prism3d_contracts::storage::objects_v1::{
-    LocationId, ObjectId, OwnerId, StorageError, WriteId, WriteRequest,
+    Content, LocationId, ObjectId, ObjectRef, OwnerId, StorageError, WriteId, WriteRequest,
 };
 use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::FromRow;
@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store};
 use crate::registry::writes::uncertain;
+
+mod publication;
 
 const WRITES: &str = "storage_writes";
 const BUDGET: &str = "storage_write_budget";
@@ -40,6 +42,8 @@ pub(in crate::registry) struct Write {
     pub sha256: Vec<u8>,
     pub state: State,
     pub stamp: Option<Vec<u8>>,
+    pub published: bool,
+    release_id: Option<Uuid>,
 }
 
 impl Write {
@@ -49,6 +53,20 @@ impl Write {
 
     pub fn location(&self) -> LocationId {
         self.location_id.into()
+    }
+
+    pub fn reference(&self) -> Result<ObjectRef, StorageError> {
+        Ok(ObjectRef {
+            object: self.object(),
+            content: Content {
+                bytes: u64::try_from(self.bytes).map_err(uncertain)?,
+                sha256: self.sha256.as_slice().try_into().map_err(uncertain)?,
+            },
+        })
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.published && self.release_id.is_none()
     }
 
     pub fn matches(&self, request: WriteRequest) -> bool {
@@ -64,12 +82,21 @@ impl Store {
         owner: OwnerId,
         id: WriteId,
     ) -> Result<Option<Write>, StorageError> {
+        self.find_write(owner, Expr::col("write_id").eq(Uuid::from(id)))
+            .await
+    }
+
+    async fn find_write(
+        &self,
+        owner: OwnerId,
+        predicate: Expr,
+    ) -> Result<Option<Write>, StorageError> {
         let mut select = Query::select();
         select
-            .columns(WRITE_COLUMNS)
+            .columns(WRITE_COLUMNS.into_iter().chain(["published", "release_id"]))
             .from(WRITES)
             .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
-            .and_where(Expr::col("write_id").eq(Uuid::from(id)));
+            .and_where(predicate);
         with_pool!(self, select, |pool, sql, args| {
             sqlx::query_as_with(sql, args)
                 .fetch_optional(pool)

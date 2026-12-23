@@ -5,7 +5,7 @@ mod root;
 mod store;
 mod writes;
 
-pub use writes::LocalWrites;
+pub use writes::LocalObjects;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -27,6 +27,7 @@ use store::{Binding, Store};
 pub struct LocalRegistry {
     store: Store,
     roots: BTreeMap<String, PathBuf>,
+    readers: writes::Readers,
 }
 
 /// Metadata for a rename, not proof of root availability or permission to use it.
@@ -71,10 +72,10 @@ impl From<OpenRootError> for RegistryError {
 }
 
 impl LocalRegistry {
-    /// Bind an internal write handle to one release-supplied owner verifier.
+    /// Bind an internal object handle to one release-supplied owner verifier.
     #[must_use]
-    pub fn writes(&self, access: OwnerAccess) -> LocalWrites<'_> {
-        LocalWrites::new(self, access)
+    pub fn objects(&self, access: OwnerAccess) -> LocalObjects<'_> {
+        LocalObjects::new(self, access)
     }
 
     /// Apply only Storage's SQLite migrations to its private, local database.
@@ -90,6 +91,7 @@ impl LocalRegistry {
         Ok(Self {
             store: Store::Sqlite(pool),
             roots,
+            readers: writes::Readers::default(),
         })
     }
 
@@ -106,6 +108,7 @@ impl LocalRegistry {
         Ok(Self {
             store: Store::Postgres(pool),
             roots,
+            readers: writes::Readers::default(),
         })
     }
 

@@ -1,6 +1,10 @@
-//! Private local write preparation. Publication and live reads are absent.
+//! Owner-scoped local objects on the verified registry.
 
 mod file;
+mod publication;
+mod reader;
+
+pub(super) use reader::Readers;
 
 use std::fmt::Display;
 use std::fs::File;
@@ -13,16 +17,16 @@ use prism3d_contracts::storage::objects_v1::{
 use super::store::{State, Write};
 use super::{LocalRegistry, RegistryError};
 
-/// Storage-internal preparation bound to one registered owner's verifier.
+/// Storage-internal lifecycle bound to one registered owner's verifier.
 ///
-/// This is not a `ManagedObjects` port: it cannot publish or return an
-/// object reference, and does not own release or reclaim.
-pub struct LocalWrites<'a> {
+/// This is not a complete `ManagedObjects` port: it does not abandon
+/// reservations, reclaim bytes or handle divergent restore.
+pub struct LocalObjects<'a> {
     registry: &'a LocalRegistry,
     access: OwnerAccess,
 }
 
-impl<'a> LocalWrites<'a> {
+impl<'a> LocalObjects<'a> {
     pub(super) fn new(registry: &'a LocalRegistry, access: OwnerAccess) -> Self {
         Self { registry, access }
     }
@@ -63,7 +67,7 @@ impl<'a> LocalWrites<'a> {
         retry(&write, request)
     }
 
-    /// Report durable preparation progress without changing state.
+    /// Report durable write progress without changing state.
     ///
     /// # Errors
     ///
@@ -75,7 +79,7 @@ impl<'a> LocalWrites<'a> {
         id: WriteId,
     ) -> Result<WriteStatus, StorageError> {
         let owner = self.access.authorize(grant)?;
-        progress(self.find(owner, id).await?.state)
+        progress(&self.find(owner, id).await?)
     }
 
     /// Copy the complete stream to a private candidate under the bound root.
@@ -192,11 +196,14 @@ fn retry(write: &Write, request: WriteRequest) -> Result<WriteStatus, StorageErr
     if !write.matches(request) {
         return Err(StorageError::Conflict);
     }
-    progress(write.state)
+    progress(write)
 }
 
-fn progress(state: State) -> Result<WriteStatus, StorageError> {
-    match state {
+fn progress(write: &Write) -> Result<WriteStatus, StorageError> {
+    if write.published {
+        return Ok(WriteStatus::Published(write.reference()?));
+    }
+    match write.state {
         State::Reserved => Ok(WriteStatus::Reserved),
         State::Staging => Err(StorageError::Uncertain),
         State::Staged => Ok(WriteStatus::Staged),

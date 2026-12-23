@@ -1,6 +1,8 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
 mod common;
+#[path = "writes/publication.rs"]
+mod publication;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,8 +68,8 @@ async fn foreign_and_reminted_grants_are_refused_before_destination_or_write_loo
         let (grant, access) = bind_owner(owner);
         let (reminted, _) = bind_owner(owner);
         let (foreign, foreign_access) = bind_owner(Uuid::new_v4().into());
-        let writes = registry.writes(access);
-        let other = registry.writes(foreign_access);
+        let writes = registry.objects(access);
+        let other = registry.objects(foreign_access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
 
@@ -134,7 +136,7 @@ async fn exact_retry_keeps_its_original_binding_and_candidate_across_restart() {
         let other = registry.register(OTHER, "Other").await.unwrap();
         let owner = Uuid::new_v4().into();
         let (grant, access) = bind_owner(owner);
-        let writes = registry.writes(access);
+        let writes = registry.objects(access);
         let payload = vec![0x9b; 70_001]; // More than one staging buffer.
         let intent = request(location.id, &payload);
         assert_eq!(
@@ -169,7 +171,7 @@ async fn exact_retry_keeps_its_original_binding_and_candidate_across_restart() {
 
         let restarted = fixture.connect().await;
         let (fresh, access) = bind_owner(owner);
-        let writes = restarted.writes(access);
+        let writes = restarted.objects(access);
         assert_eq!(
             writes.write_status(&grant, intent.id).await,
             Err(StorageError::Forbidden)
@@ -217,8 +219,8 @@ async fn competing_charge_transactions_allow_only_one_reservation_that_fits() {
         let second = fixture.connect().await;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
         let (other_grant, other_access) = bind_owner(Uuid::new_v4().into());
-        let a = first.writes(access);
-        let b = second.writes(other_access);
+        let a = first.objects(access);
+        let b = second.objects(other_access);
         let left = request(first.register(ROOT, "Left").await.unwrap().id, b"");
         let right = request(second.register(OTHER, "Right").await.unwrap().id, b"");
 
@@ -278,8 +280,8 @@ async fn concurrent_identical_reservations_share_one_charge() {
         let owner = Uuid::new_v4().into();
         let (grant, access) = bind_owner(owner);
         let (second_grant, second_access) = bind_owner(owner);
-        let a = first.writes(access);
-        let b = second.writes(second_access);
+        let a = first.objects(access);
+        let b = second.objects(second_access);
         let stat = rustix::fs::statvfs(fixture.path(ROOT)).unwrap();
         let mut intent = request(location, b"");
         intent.content.bytes = (stat.f_bavail * stat.f_frsize / 4) * 3;
@@ -308,7 +310,7 @@ async fn a_known_incomplete_stream_is_discarded_before_retrying_the_same_intent(
         let registry = fixture.connect().await;
         let location = registry.register(ROOT, "Local").await.unwrap().id;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
-        let writes = registry.writes(access);
+        let writes = registry.objects(access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
         let overlong = [BYTES, b"x"].concat();
@@ -347,7 +349,7 @@ async fn verification_reopens_the_exact_candidate_and_refuses_corruption_or_subs
         let registry = fixture.connect().await;
         let location = registry.register(ROOT, "Local").await.unwrap().id;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
-        let writes = registry.writes(access);
+        let writes = registry.objects(access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
         writes
@@ -416,8 +418,8 @@ async fn staging_pins_the_verified_root_and_concurrent_staging_cannot_replace_it
         let owner = Uuid::new_v4().into();
         let (grant, access) = bind_owner(owner);
         let (second_grant, second_access) = bind_owner(owner);
-        let writes = registry.writes(access);
-        let second = concurrent.writes(second_access);
+        let writes = registry.objects(access);
+        let second = concurrent.objects(second_access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
         let empty_write = request(location, b"");
@@ -438,6 +440,10 @@ async fn staging_pins_the_verified_root_and_concurrent_staging_cannot_replace_it
             );
             assert_eq!(
                 second.verify(&second_grant, intent.id).await,
+                Err(StorageError::Uncertain)
+            );
+            assert_eq!(
+                second.publish(&second_grant, intent.id).await,
                 Err(StorageError::Uncertain)
             );
             fs::rename(path, &moved).unwrap();
@@ -488,7 +494,7 @@ async fn a_cancelled_attempt_remains_uncertain_after_a_fresh_connection() {
         let location = registry.register(ROOT, "Local").await.unwrap().id;
         let owner = Uuid::new_v4().into();
         let (grant, access) = bind_owner(owner);
-        let writes = registry.writes(access);
+        let writes = registry.objects(access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
         let (entered, ready) = oneshot::channel();
@@ -504,7 +510,7 @@ async fn a_cancelled_attempt_remains_uncertain_after_a_fresh_connection() {
         drop(registry);
         let restarted = fixture.connect().await;
         let (fresh, access) = bind_owner(owner);
-        let writes = restarted.writes(access);
+        let writes = restarted.objects(access);
         assert_eq!(writes.write_status(&fresh, intent.id).await, Err(StorageError::Uncertain));
         assert_eq!(writes.reserve(&fresh, intent).await, Err(StorageError::Uncertain));
         assert_eq!(writes.stage(&fresh, intent.id, &mut NeverRead).await, Err(StorageError::Conflict));
@@ -519,7 +525,7 @@ async fn failure_cleanup_does_not_discard_a_replacement_leaf() {
         let registry = fixture.connect().await;
         let location = registry.register(ROOT, "Local").await.unwrap().id;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
-        let writes = registry.writes(access);
+        let writes = registry.objects(access);
         let intent = request(location, BYTES);
         writes.reserve(&grant, intent).await.unwrap();
         let (entered, ready) = oneshot::channel();

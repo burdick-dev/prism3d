@@ -54,6 +54,15 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page).toHaveURL(workspace);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
 
+  await page.goto("/projects/workspace/uploads?from=bookmark");
+  await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/projects/library?from=bookmark");
+  await expect(
+    page.getByRole("navigation", { name: "Library", exact: true }).getByRole("link", { name: "Projects" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+
   await page.goto(settings);
   const sections = page.getByRole("navigation", { name: "Settings categories" });
   await expect(sections.getByRole("link")).toHaveCount(2);

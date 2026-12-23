@@ -133,6 +133,13 @@ test("standalone Projects retains its Library and Workspace destinations without
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/projects/page",
+    "@prism3d/projects/library",
+    "@prism3d/projects/discover",
+    "@prism3d/projects/import-project",
+    "@prism3d/projects/project-detail",
+    "@prism3d/projects/my-designs",
+    "@prism3d/projects/print-uploads",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/settings/page",

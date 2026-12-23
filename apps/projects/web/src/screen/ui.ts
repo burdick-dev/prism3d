@@ -6,16 +6,16 @@ import { projectsOwner } from "./owner";
 import { projectKind } from "./project-presentation";
 import { discoveryPreview } from "./web-url";
 
-export const banner = (content: unknown, code?: string) =>
-  html`<p class="banner project-banner" role="alert" data-error=${code ?? nothing}>${content}</p>`;
+export const banner = (content: unknown, code?: string, ownedClass = "project-banner") =>
+  html`<p class=${`banner ${ownedClass}`} role="alert" data-error=${code ?? nothing}>${content}</p>`;
 
 export const pageHeader = (title: string, action: unknown = nothing) =>
   html`<header class="heading project-page-heading"><h1>${title}</h1>${action}</header>`;
 
-export function librarySections(discover = false) {
+export function librarySections(discover = false, className = "project-chip") {
   return html`<nav class="project-chips" aria-label="Library">
-    ${projectLink(LIBRARY, "Projects", { className: "project-chip", current: !discover })}
-    ${projectLink(DISCOVER, "Discover", { className: "project-chip", current: discover })}
+    ${projectLink(LIBRARY, "Projects", { className, current: !discover })}
+    ${projectLink(DISCOVER, "Discover", { className, current: discover })}
   </nav>`;
 }
 
@@ -27,11 +27,11 @@ export function workspaceHeader() {
     </nav>`;
 }
 
-export function importLink(importContext?: ImportContext) {
+export function importLink(importContext?: ImportContext, className = "project-open") {
   return projectLink(
     importContext ? `${IMPORT_PROJECT}?source=listing` : IMPORT_PROJECT,
     importContext ? "Import 3MF" : "Add to Library",
-    { className: "project-open", importContext },
+    { className, importContext },
   );
 }
 
@@ -46,16 +46,21 @@ type CoverOptions = {
   thumbnail?: boolean;
   failed?: ReadonlySet<string>;
   onError?: (source: string) => void;
+  frameClass?: string;
+  imageClass?: string;
 };
 
-export function projectCover(project: Project, { page, runtime, thumbnail, failed, onError }: CoverOptions) {
+export function projectCover(
+  project: Project,
+  { page, runtime, thumbnail, failed, onError, frameClass = "library-cover", imageClass }: CoverOptions,
+) {
   const embedded = project.details?.has_cover ? projectAsset(page, coverPath(project.id), runtime) : undefined;
   const sources = [embedded, discoveryPreview(project.discovery?.thumbnail_url)];
   const source = sources.find((url) => url && !failed?.has(url));
-  return html`<div class="library-cover">
+  return html`<div class=${frameClass}>
     ${
       source
-        ? html`<img src=${source} alt=${`Cover for ${project.title}`} loading=${thumbnail ? "lazy" : nothing}
+        ? html`<img class=${imageClass ?? nothing} src=${source} alt=${`Cover for ${project.title}`} loading=${thumbnail ? "lazy" : nothing}
       decoding="async" referrerpolicy="no-referrer" @error=${() => onError?.(source)}>`
         : html`<span aria-hidden="true">${projectKind(project)}</span>`
     }

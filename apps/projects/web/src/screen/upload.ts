@@ -13,11 +13,12 @@ export function upload(
   body: FormData | string,
   fallback: string,
   scope?: string,
+  timeout = saveTimeoutMs,
 ) {
   const headers = new Headers({ "X-Prism3D-Upload": "1" });
   if (typeof body === "string") headers.set("Content-Type", "application/json");
   if (scope) headers.set(importScopeHeader, scope);
-  return context.request(path, { method: "POST", headers, body }).catch(() => {
+  return context.request(path, { method: "POST", headers, body, signal: AbortSignal.timeout(timeout) }).catch(() => {
     context.signal.throwIfAborted();
     throw new Error(fallback);
   });

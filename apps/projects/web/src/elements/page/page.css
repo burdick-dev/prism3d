@@ -4,14 +4,7 @@ projects-page {
   gap: 1rem;
 }
 
-projects-page > .project-page-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-projects-page > .project-page-heading h1 {
+projects-page > .projects-page-title {
   margin: 0;
   font: var(--type-page-title);
 }
@@ -23,7 +16,7 @@ projects-page > .project-chips {
   align-items: center;
 }
 
-projects-page > .project-chips > .project-chip {
+projects-page .projects-page-chip {
   padding: 6px 12px;
   border: 1px solid var(--field);
   border-radius: 999px;
@@ -33,7 +26,7 @@ projects-page > .project-chips > .project-chip {
   text-decoration: none;
 }
 
-projects-page > .project-chips > .project-chip[aria-current="page"] {
+projects-page .projects-page-chip[aria-current="page"] {
   border-color: var(--ink);
   background: var(--sunken);
   font: var(--type-body-strong);

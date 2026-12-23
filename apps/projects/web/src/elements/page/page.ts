@@ -11,7 +11,7 @@ import {
   UPLOADS,
 } from "../../screen/navigation";
 import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
-import { banner, librarySections, pageHeader } from "../../screen/ui";
+import { banner, librarySections } from "../../screen/ui";
 import "./page.css";
 
 type Placement = { tag: string; inputs: Record<string, unknown> };
@@ -41,6 +41,7 @@ class ProjectsPage extends LitElement {
   readonly #memory = new RouteMemory();
   #visit: Visit | undefined;
   #screen: HTMLElement | undefined;
+  #tag: string | undefined;
   #placementFailed = false;
   #loading: symbol | undefined;
 
@@ -81,9 +82,15 @@ class ProjectsPage extends LitElement {
   };
 
   #show(current: Visit) {
+    const target = placement(current, this.#memory.filter);
+    if (target?.tag === "projects-print-uploads" && this.#tag === target.tag && this.#screen) {
+      Object.assign(this.#screen, target.inputs);
+      this.#announce();
+      return;
+    }
     this.#screen = undefined;
     this.#placementFailed = false;
-    const target = placement(current, this.#memory.filter);
+    this.#tag = target?.tag;
     this.#loading = target ? Symbol(target.tag) : undefined;
     this.#announce();
     this.requestUpdate();
@@ -125,7 +132,11 @@ class ProjectsPage extends LitElement {
 
   protected override render() {
     const path = this.#visit?.path ?? LIBRARY;
-    return html`${inWorkspace(path) || path === DISCOVER ? nothing : html`${pageHeader("Library")}${librarySections()}`}
+    return html`${
+      inWorkspace(path) || path === DISCOVER
+        ? nothing
+        : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
+    }
       <div class="projects-outlet" @projects-scope=${this.#scope} @projects-filter=${this.#filter}>
         ${this.#content()}
       </div>`;

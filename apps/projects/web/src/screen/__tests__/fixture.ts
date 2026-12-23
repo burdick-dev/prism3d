@@ -1,4 +1,3 @@
-import { afterEach } from "bun:test";
 import { BrowserRuntime, type RuntimeOptions, type Session } from "@prism3d/shared/runtime";
 
 export const member: Session = {
@@ -20,7 +19,7 @@ type Options = {
 const runtimes = new Set<BrowserRuntime>();
 const assign = window.location.assign;
 
-afterEach(() => {
+export function cleanupProjectsFixture() {
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   window.location.assign = assign;
@@ -28,7 +27,7 @@ afterEach(() => {
   delete document.documentElement.dataset["filamentHost"];
   for (const runtime of runtimes) runtime.setSession(null);
   runtimes.clear();
-});
+}
 
 function beforeAbort<T>(answer: T | Promise<T>, signal: AbortSignal | null | undefined) {
   if (!signal) return Promise.resolve(answer);

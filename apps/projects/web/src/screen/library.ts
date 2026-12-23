@@ -1,4 +1,4 @@
-import type { Resource } from "@prism3d/shared/runtime";
+import type { RequestContext, Resource } from "@prism3d/shared/runtime";
 import { LibraryReadError, projectsOwner, readProjectJson } from "./owner";
 import { presentProject } from "./project-presentation";
 import { importScopeHeader } from "./upload";
@@ -96,11 +96,15 @@ export function destinationsResource(): Resource<StorageLocation[]> {
   return {
     owner: projectsOwner,
     key: ["storage", "destinations"],
-    async read(context) {
-      const { locations } = await readProjectJson<{ locations: StorageLocation[] }>(context, "storage/destinations");
-      return locations.map(({ id, name, kind, is_default, available }) => ({ id, name, kind, is_default, available }));
-    },
+    read: readDestinations,
   };
+}
+
+export async function readDestinations(context: RequestContext, signal?: AbortSignal) {
+  const response = await context.request("storage/destinations", { signal: signal ?? null });
+  if (!response.ok) throw new LibraryReadError(response.status);
+  const { locations }: { locations: StorageLocation[] } = await response.json();
+  return locations.map(({ id, name, kind, is_default, available }) => ({ id, name, kind, is_default, available }));
 }
 
 export function errorMessage(error: unknown, fallback: string) {

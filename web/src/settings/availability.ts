@@ -10,9 +10,6 @@ const initialOmissions = {
   community: false,
   proxies: false,
   tailscale: false,
-  fleetDisplay: false,
-  camerasView: false,
-  printHistory: false,
 };
 
 export const SettingsAvailability = createContext<((section: Section, unavailable: boolean) => void) | null>(null);
@@ -23,17 +20,14 @@ export function useSettingsAvailability(admin: boolean) {
     setOmitted((previous) => (previous[section] === unavailable ? previous : { ...previous, [section]: unavailable }));
   }, []);
   // Host and permission determine what mounts. The bundle also omits optional sections after loading.
-  const { product, printers, invoiceAi } = useFilamentCapabilities();
-  const supported = { workshop: true, printers, filament: invoiceAi || admin, projects: product === "prism3d" };
-  return { report, supported, missing: missingCategories(supported, omitted, admin), omitted };
+  const { product, invoiceAi } = useFilamentCapabilities();
+  const supported = { workshop: true, filament: invoiceAi || admin, projects: product === "prism3d" };
+  return { report, supported, missing: missingCategories(supported, omitted), omitted };
 }
 
-function missingCategories(supported: Record<Category, boolean>, omitted: typeof initialOmissions, admin: boolean) {
-  const printerSections = [omitted.fleetDisplay, omitted.camerasView];
-  if (admin) printerSections.push(omitted.printHistory);
+function missingCategories(supported: Record<Category, boolean>, omitted: typeof initialOmissions) {
   return {
     workshop: false,
-    printers: !supported.printers || printerSections.every(Boolean),
     filament: !supported.filament || (omitted.clients && omitted.spoolman),
     projects: !supported.projects || (omitted.projects && omitted.community),
   };

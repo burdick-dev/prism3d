@@ -2,13 +2,11 @@ import { type ReactNode, useState } from "react";
 import { useAccess } from "../access";
 import { DialogVisibility } from "../dialog-visibility";
 import { useFilamentCapabilities, useHomeAssistantApp, useStandaloneFilament } from "../filament/host";
-import { LitSettings } from "../lit-slice/settings-route";
 import { PageHeader } from "../ui";
 import { AiProviders } from "./ai-providers/section";
 import { ApiClients } from "./api-clients/section";
 import { Appearance } from "./appearance";
 import { SettingsAvailability, useSettingsAvailability } from "./availability";
-import { CameraSettings } from "./camera-settings";
 import { SettingsColumns } from "./columns";
 import { ConnectedAccounts } from "./connected-accounts/section";
 import { useAccountVisit } from "./connected-accounts/use-account-visit";
@@ -18,8 +16,6 @@ import { InvoiceModels } from "./invoice-models/section";
 import { useSettingsLocation } from "./location";
 import { type Category, categories, type SettingsView, settingsPath } from "./paths";
 import { People } from "./people/section";
-import { PrintHistorySettings } from "./print-history";
-import { PrinterDisplaySettings } from "./printer-display";
 import { ProjectsSettings } from "./projects/section";
 import { SignInSettings } from "./sign-in/section";
 import type { SignInPolicy } from "./sign-in/state";
@@ -28,13 +24,11 @@ import { TailscaleSettings } from "./tailscale/section";
 import { TrustedProxies } from "./trusted-proxies/section";
 import "./settings-page.css";
 
-function resolveView(requested: SettingsView, missing: Record<Category, boolean>, admin: boolean) {
+function resolveView(requested: SettingsView, missing: Record<Category, boolean>) {
   const category = requested === "accounts" || requested === "providers" ? "workshop" : requested;
   const active = missing[category] ? "workshop" : category;
   const unavailable = active !== category ? categories.find(({ key }) => key === category) : undefined;
-  const overlays =
-    admin && active === "printers" && new URLSearchParams(window.location.search).get("view") === "overlays";
-  return { active, unavailable, overlays };
+  return { active, unavailable };
 }
 
 export function Settings() {
@@ -44,8 +38,7 @@ export function Settings() {
   const ingress = useHomeAssistantApp();
   const [policy, setPolicy] = useState<SignInPolicy>(ingress ? "required" : "loading");
   const { report, supported, missing, omitted } = useSettingsAvailability(admin);
-  const { active, unavailable, overlays } = resolveView(requested, missing, admin);
-  if (overlays) return <LitSettings />;
+  const { active, unavailable } = resolveView(requested, missing);
   return (
     <div className="settings-page">
       <SettingsHeader location={location} missing={missing} active={active} />
@@ -58,11 +51,6 @@ export function Settings() {
         <CategoryPane active={active} category="workshop">
           <GeneralSettings admin={admin} omitted={omitted} requested={requested} onPolicy={setPolicy} />
         </CategoryPane>
-        {supported.printers && (
-          <CategoryPane active={active} category="printers">
-            <PrinterSettings admin={admin} omitted={omitted} />
-          </CategoryPane>
-        )}
         {supported.filament && (
           <CategoryPane active={active} category="filament">
             <FilamentSettings admin={admin} omitted={omitted} policy={policy} />
@@ -198,26 +186,6 @@ function FilamentSettings({ admin, omitted, policy }: Sections & { policy: SignI
       {admin && <ApiClients policy={standalone ? policy : undefined} />}
       {admin && <SpoolmanAccess />}
       {!standalone && models}
-    </SettingsColumns>
-  );
-}
-
-function PrinterSettings({ admin, omitted }: Sections) {
-  return (
-    <SettingsColumns layoutKey={`${omitted.fleetDisplay}:${omitted.camerasView}:${omitted.printHistory}`}>
-      <PrinterDisplaySettings />
-      <CameraSettings />
-      {admin && (
-        <section className="settings-card">
-          <SettingsHeading title="Streaming overlays" scope="Workshop">
-            Share one printer’s camera and selected details with OBS.
-          </SettingsHeading>
-          <a className="streaming-settings-link" href={`${settingsPath("printers")}&view=overlays`}>
-            Open streaming overlays
-          </a>
-        </section>
-      )}
-      {admin && <PrintHistorySettings />}
     </SettingsColumns>
   );
 }

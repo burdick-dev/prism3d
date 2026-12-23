@@ -127,11 +127,22 @@ test("ingress Member uses prefixed links and has no local identity actions", asy
   expect(placed[0]?.element.settings?.policy).toBe("required");
 });
 
-test("a Guest never receives private Settings placements", async () => {
-  open("/settings?category=filament", [printers, filament, projects], { session: guest });
+test.each(["filament", "printers"])("a Guest never receives private Settings placements at %s", async (category) => {
+  open(`/settings?category=${category}`, [printers, filament, projects], { session: guest });
   expect((await screen.findByRole("status")).textContent).toBe("Sign in to open Settings.");
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(placed).toEqual([]);
+});
+
+test("a member can return to General when no Printers preference cards are available", async () => {
+  open("/settings?category=printers", [printers], { session: member });
+  const section = await screen.findByRole("textbox", { name: "Example owner draft" });
+  const memberContribution = placed.find(({ tag }) => tag === "printers-settings")?.element;
+  if (!memberContribution?.settings) throw new Error("Missing member's Printers contribution");
+  memberContribution.settings.reportAvailable(false);
+  await waitFor(() => expect(tabs().queryByRole("link", { name: "Printers" }) === null).toBe(true));
+  expect(tabs().getByRole("link", { name: "General", current: "page" }).getAttribute("href")).toBe("/settings");
+  expect(section.closest("[hidden]") !== null).toBe(true);
 });
 
 test("a Member cannot open the Admin overlays view by its explicit URL", async () => {

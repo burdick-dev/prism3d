@@ -14,6 +14,8 @@ const otherRevision = "1896056c-abd2-4660-9835-8a297c78f4b4";
 const layout = { default_view: "cards", profile_scope: "profile-one" };
 const historyCard = { name: "Print history" };
 const thresholdControl = { name: "Record a print at" };
+const cameraCard = { name: "Cameras view" };
+const rateControl = { name: "Maximum frame rate" };
 const cameras = {
   live_feeds: "all",
   max_live_feeds: 2,
@@ -187,6 +189,60 @@ test("a failed layout write leaves the chooser open; Escape dismisses it without
   expect(view.sent(`PUT ${display}`)).toHaveLength(1);
 });
 
+test("every offered camera frame rate saves a number and Original saves zero", async () => {
+  let saved = cameras;
+  const view = mount({
+    [`GET ${camera}`]: () => Response.json(saved),
+    [`PUT ${camera}`]: (init) => {
+      if (typeof init.body === "string") saved = { ...saved, ...JSON.parse(init.body) };
+      return status(204);
+    },
+  });
+  const rate = await view.screen.findByRole<HTMLSelectElement>("combobox", rateControl);
+  expect(rate.value).toBe("0");
+  expect(Array.from(rate.options, ({ value }) => value)).toEqual(["0", "1", "2", "5", "10", "15"]);
+  for (const fps of [1, 2, 5, 10, 15, 0]) {
+    const writes = view.sent(`PUT ${camera}`).length;
+    fireEvent.change(rate, { target: { value: String(fps) } });
+    await waitFor(() => expect(view.sent(`PUT ${camera}`)).toHaveLength(writes + 1));
+    await waitFor(() => expect(!rate.disabled && rate.value === String(fps)).toBe(true));
+  }
+  expect(view.sent(`PUT ${camera}`)).toEqual([1, 2, 5, 10, 15, 0].map((max_fps) => ({ ...cameras, max_fps })));
+});
+
+test("pausing camera playback preserves the hidden feed and refresh limits", async () => {
+  let saved = { ...cameras, live_feeds: "limited", max_fps: 5 };
+  const view = mount({
+    [`GET ${camera}`]: () => Response.json(saved),
+    [`PUT ${camera}`]: (init) => {
+      if (typeof init.body === "string") saved = { ...saved, ...JSON.parse(init.body) };
+      return status(204);
+    },
+  });
+  const card = within(await view.screen.findByRole("region", cameraCard));
+  const feeds = await card.findByRole<HTMLSelectElement>("combobox", { name: "Maximum live feeds" });
+  const interval = card.getByRole<HTMLSelectElement>("combobox", { name: "Refresh other tiles every" });
+  const mode = card.getByRole<HTMLSelectElement>("combobox", { name: "Live feeds" });
+  fireEvent.change(feeds, { target: { value: "16" } });
+  await waitFor(() => expect(view.sent(`PUT ${camera}`)).toHaveLength(1));
+  await waitFor(() => expect(!feeds.disabled && feeds.value === "16").toBe(true));
+  fireEvent.change(interval, { target: { value: "120" } });
+  await waitFor(() => expect(view.sent(`PUT ${camera}`)).toHaveLength(2));
+  await waitFor(() => expect(!interval.disabled && interval.value === "120").toBe(true));
+  fireEvent.change(mode, { target: { value: "paused" } });
+  await waitFor(() => expect(view.sent(`PUT ${camera}`)).toHaveLength(3));
+  await waitFor(() => expect(!mode.disabled && mode.value === "paused").toBe(true));
+  expect(card.queryByRole("combobox", { name: "Maximum live feeds" })).toBeNull();
+  expect(card.queryByRole("combobox", { name: "Refresh other tiles every" })).toBeNull();
+  expect(card.getByRole<HTMLSelectElement>("combobox", rateControl).value).toBe("5");
+  expect(view.sent(`PUT ${camera}`).at(-1)).toEqual({
+    ...cameras,
+    live_feeds: "paused",
+    max_live_feeds: 16,
+    snapshot_interval_seconds: 120,
+  });
+});
+
 test("a failed camera write preserves the saved controls and accepts a new frame-rate change", async () => {
   let saved = { ...cameras, live_feeds: "limited", max_fps: 5 };
   const view = mount({ [`GET ${camera}`]: () => Response.json(saved), [`PUT ${camera}`]: () => status(503) });
@@ -231,9 +287,11 @@ test("a rejected camera write reads the new profile and never applies its old-pr
 
 test.each([
   { live_feeds: "unknown" },
-  { max_fps: 4 },
-  { max_live_feeds: 0 },
-  { snapshot_interval_seconds: 14 },
+  { max_fps: 3 },
+  { max_fps: "5" },
+  { max_fps: null },
+  { max_live_feeds: 17 },
+  { snapshot_interval_seconds: 11 },
   { show_without_camera: "yes" },
   { profile_scope: "" },
 ])("does not turn a malformed camera preference into an editable default: %p", async (bad) => {
@@ -244,6 +302,31 @@ test.each([
   view.route(`GET ${camera}`, () => Response.json(cameras));
   fireEvent.click(card.getByRole("button", { name: "Try again" }));
   await card.findByRole("combobox", { name: "Live feeds" });
+});
+
+test("camera read failure offers retry without exposing a default or sending a write", async () => {
+  const view = mount({ [`GET ${camera}`]: () => status(503) });
+  const card = within(await view.screen.findByRole("region", cameraCard));
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+  expect(card.queryByRole("combobox", { name: "Live feeds" })).toBeNull();
+  view.route(`GET ${camera}`, () => Response.json(cameras));
+  fireEvent.click(card.getByRole("button", { name: "Try again" }));
+  expect((await card.findByRole<HTMLSelectElement>("combobox", { name: "Live feeds" })).value).toBe("all");
+  expect(view.sent(`PUT ${camera}`)).toEqual([]);
+});
+
+test("Fleet display and Cameras view each remain usable when the other is unavailable", async () => {
+  const withoutCameras = mount({ [`GET ${display}`]: () => Response.json(layout) });
+  await withoutCameras.screen.findByRole("button", { name: "Default view: Cards" });
+  await waitFor(() => expect(withoutCameras.screen.queryByRole("region", cameraCard) === null).toBe(true));
+  expect(withoutCameras.availability.at(-1)).toBe(true);
+
+  const withoutDisplay = mount({ [`GET ${camera}`]: () => Response.json(cameras) });
+  await withoutDisplay.screen.findByRole("combobox", { name: "Live feeds" });
+  await waitFor(() =>
+    expect(withoutDisplay.screen.queryByRole("region", { name: "Fleet display" }) === null).toBe(true),
+  );
+  expect(withoutDisplay.availability.at(-1)).toBe(true);
 });
 
 test("blocks a stale recording policy after a failed conflict readback and then recovers", async () => {
@@ -395,4 +478,19 @@ test("a previous profile's late write cannot put its old camera choices into the
   await settle();
   expect(view.screen.queryByRole("alert")).toBeNull();
   expect(view.screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+});
+
+test("a late successful camera save cannot undo focus readback for the current profile", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const view = mount({ [`GET ${camera}`]: () => Response.json(cameras), [`PUT ${camera}`]: () => pending.promise });
+  const mode = await view.screen.findByRole<HTMLSelectElement>("combobox", { name: "Live feeds" });
+  fireEvent.change(mode, { target: { value: "limited" } });
+  await waitFor(() => expect(mode.disabled).toBe(true));
+  view.route(`GET ${camera}`, () => Response.json({ ...cameras, live_feeds: "paused", profile_scope: "profile-two" }));
+  view.document.defaultView?.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(mode.value).toBe("paused"));
+  pending.resolve(status(204));
+  await waitFor(() => expect(!mode.disabled && mode.value === "paused").toBe(true));
+  expect(view.screen.queryByRole("combobox", { name: "Maximum live feeds" })).toBeNull();
+  expect(view.sent(`PUT ${camera}`)).toEqual([{ ...cameras, live_feeds: "limited" }]);
 });

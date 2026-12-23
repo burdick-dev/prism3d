@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from "../../__tests__/as-admin";
+import { act, render, screen, waitFor, within } from "../../__tests__/as-admin";
 import { Settings } from "../settings";
 import { connectionPath, homeAssistantApi } from "./home-assistant-fixtures";
 import { settings, settingsPath, storageSettingsPath as storagePath } from "./projects-fixtures";
@@ -23,7 +23,6 @@ function categories() {
 test("opens General by default and offers only available Settings categories", async () => {
   open();
   const links = categories();
-  await waitForElementToBeRemoved(links.getByRole("link", { name: "Printers" }));
   expect(links.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
   expect(links.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Filament", "Library"]);
   expect(await screen.findByRole("heading", { name: "Home Assistant" })).toBeTruthy();

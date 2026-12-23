@@ -1,19 +1,17 @@
 import { appPath, appRequest, isIngress, reportIngressDenial } from "../app-path";
-import type { settingsPath } from "../settings-link";
 import { loginPath } from "../sign-in/flow";
 
 export { settingsPath } from "../settings-link";
 
 export const categories = [
   { key: "workshop", label: "General" },
-  { key: "printers", label: "Printers" },
   { key: "filament", label: "Filament" },
   { key: "projects", label: "Library" },
 ] as const;
 
 export type Category = (typeof categories)[number]["key"];
 
-export type SettingsView = Parameters<typeof settingsPath>[0];
+export type SettingsView = Category | "accounts" | "providers";
 
 /** Settings requests shared by the local and Home Assistant hosts. */
 export async function settingsRequest(path: string, options: RequestInit) {

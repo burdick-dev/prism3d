@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useOneAtATime } from "../../workshop/data/use-one-at-a-time";
+import { useOneAtATime } from "../../use-one-at-a-time";
 import { testDiscoverConnection, testSearxngConnection } from "./legacy/discover-api";
 import type { useEditor } from "./use-editor";
 

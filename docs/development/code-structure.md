@@ -74,7 +74,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 
 | Today | Goes to | Web member |
 | --- | --- | --- |
-| `web/src/workshop/`, `web/src/overlays/`, `web/src/timelapses/` | `apps/printers/web` | `@prism3d/printers` |
+| Workshop fleet, printer editing, cameras, overlays, timelapses and printer history | `apps/printers/web` | `@prism3d/printers` |
 | Filament pages, elements and tests (moved from `web/src/filament/`) | `apps/filament/web` | `@prism3d/filament` |
 | Projects pages, elements and tests (moved from `web/src/projects/`) | `apps/projects/web` | `@prism3d/projects` |
 | Production's screens, which [#572](https://github.com/burdick-dev/prism3d/issues/572) builds | `apps/production/web` | `@prism3d/production` |
@@ -162,9 +162,9 @@ An element binds the current resource to a `ResourceController` in `willUpdate`.
 
 Mutations use the same owner-relative record key across all writes for that record. They return the app adapter's outcome and never retry automatically. The adapter decides which outcomes require refresh, and only a full answer can replace a matching read value. Sign-out or a switch rejects old pending writes locally; it cannot undo a request that already reached the service.
 
-The first release slice [#552](https://github.com/burdick-dev/prism3d/issues/552) builds Filament's `filament-spool` and Printers' `printers-card` before building the existing documents in `web/`. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element.
+Printers builds its own Workshop, timelapse, plate-check and streaming-overlay route elements. The release entry admits the existing routes and places the matching publication; it does not contain these screens. The Workshop layout switches between the fleet and editor, leaving reads, writes and media lifetimes to those elements. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element. See the [bare Printers browser proof](../../e2e/printers-bare.md) for the app without release navigation, Settings or peers.
 
-The Workshop document imports the spool from Filament's `/filament/assets/` surface only when an identified spool is shown. The Workshop's React placement adapter in `web/src/lit-slice/` is not another element API. Filament's Weight card places the same publication by spool code, and the runtime shares the same spool snapshot across detail, Weight and the printer card.
+Printers requests the spool from Filament's `/filament/assets/` publication only when it has an identified spool to show. Filament's Weight card places the same publication by spool code. The runtime shares the spool snapshot across detail, Weight and the printer card while keeping it separate from the shared printer list.
 
 The release document in `host/web` supplies one installed-app manifest to the Lit frame and element loader. Its native import map uses the same publications; JS and CSS remain on the app asset surfaces. Settings is a publication in each release and reads section declarations from installed owner manifests. An installed owner can report an unavailable section without changing release membership. Compose and Helm use the same Projects profile for routing and for the Host document: omitting Projects removes its destinations and contributions; a Projects outage does not uninstall it.
 

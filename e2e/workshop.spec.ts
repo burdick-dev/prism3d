@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { publishedUrl, releaseManifest } from "./release-document";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
@@ -161,11 +162,11 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   await expect(history.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
   const latest = history.getByRole("definition").first();
   await expect.poll(async () => Number.parseFloat((await latest.textContent()) ?? "")).toBe(25);
-  await expect(history.locator("path.reading, circle.lone").first()).toBeVisible();
+  await expect(history.locator("path.printers-history-reading, circle.printers-history-lone").first()).toBeVisible();
   // Set temperature is folded under it. Its refusal reads as a note, not as another tile.
   // Opening the fold shows the setter straight away, with no second Set temperature row.
   await setter.getByText("Details and Set temperature").click();
-  await expect(setter.getByRole("button", { name: "Set temperature" })).toHaveCount(0);
+  await expect(setter.getByRole("button", { name: "Set temperature", exact: true })).toHaveCount(0);
   await setter.getByLabel("Temperature in degrees").fill("999");
   await setter.getByRole("button", { name: "Heat to 999°" }).click();
   await expect(setter.getByRole("alert")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -320,16 +321,15 @@ test("cards pack into the columns the window allows, and follow it when it narro
 });
 
 test("desktop search and controls share a row without shifting the printer count or cards", async ({ page }) => {
-  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
-  const printers = ["standby", "printing", "printing"].map((job_state, index) => ({
-    id: String(index),
-    name: `Printer ${index + 1}`,
-    model,
-    status: "connected",
-    job_state,
-    toolheads: [],
-    light_on: null,
-  }));
+  const printers = ["standby", "printing", "printing"].map((job_state, index) =>
+    printerFixture({
+      id: String(index),
+      name: `Printer ${index + 1}`,
+      model: snapmakerU1,
+      status: "connected",
+      job_state,
+    }),
+  );
   await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
   // The list here is made up, so the stack's change stream must not add the printers other tests
   // save to it: without the stream, the workshop reads this list on its timer.

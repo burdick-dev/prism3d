@@ -1,0 +1,263 @@
+/* Match the preceding advisory and the card's job summary without styling another publication. */
+printers-job {
+  display: contents;
+}
+
+printers-job .printers-job-block {
+  --printers-job-tone: var(--status-offline);
+  display: grid;
+  gap: 0.35rem;
+}
+
+printers-job .printers-job-block[data-state="printing"] {
+  --printers-job-tone: var(--status-printing);
+}
+
+printers-job .printers-job-block[data-state="paused"] {
+  --printers-job-tone: var(--status-paused);
+}
+
+printers-job .printers-job-block[data-state="finished"] {
+  --printers-job-tone: var(--status-finished);
+}
+
+printers-job .printers-job-block[data-state="failed"] {
+  --printers-job-tone: var(--status-failed);
+}
+
+printers-job .printers-job-state-line,
+printers-job .printers-job-headline,
+printers-job .printers-job-detail,
+printers-job .printers-job-name,
+printers-job .printers-job-recovery-line {
+  margin: 0;
+}
+
+printers-job .printers-job-button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+printers-job .printers-job-button.secondary,
+printers-job .printers-job-button:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
+printers-job .printers-job-state-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+printers-job .printers-job-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: var(--type-body-strong);
+}
+
+printers-job .printers-job-state-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--printers-job-tone);
+}
+
+printers-job .printers-job-indicator {
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+printers-job .printers-job-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+printers-job .printers-job-headline-title {
+  font: var(--type-headline);
+}
+
+printers-job .printers-job-cloud-estimate {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+printers-job .printers-job-since {
+  font: var(--type-body-strong);
+  color: var(--muted);
+}
+
+printers-job .printers-job-detail {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-job .printers-job-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--type-body);
+}
+
+printers-job .printers-job-bar {
+  margin-top: 0.25rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+printers-job .printers-job-segment {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--printers-job-tone);
+}
+
+printers-job .printers-job-moving {
+  width: 22%;
+  margin-left: 30%;
+}
+
+printers-job .printers-job-clear {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-left: 3px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--sunken);
+}
+
+printers-job .printers-job-clear-label {
+  margin: 0;
+  font: var(--type-body);
+}
+
+printers-job .printers-job-clear-error {
+  margin: 0;
+  font: var(--type-secondary);
+  color: var(--status-failed);
+}
+
+printers-job .printers-job-error {
+  --printers-job-fault: var(--danger);
+  --printers-job-fault-title: var(--danger);
+  --printers-job-fault-detail: var(--ink);
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--danger-bg);
+}
+
+printers-job .printers-job-error[data-level="act"] {
+  --printers-job-fault: var(--status-paused);
+  --printers-job-fault-title: var(--ink);
+  --printers-job-fault-detail: var(--muted);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--status-paused);
+}
+
+printers-job .printers-job-error-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  justify-self: stretch;
+  margin: 0;
+}
+
+printers-job .printers-job-error-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--printers-job-fault);
+}
+
+printers-job .printers-job-error-name {
+  flex: 1;
+  font: var(--type-body-strong);
+  color: var(--printers-job-fault-title);
+}
+
+printers-job .printers-job-error-level {
+  font: var(--type-label);
+  text-transform: uppercase;
+  color: var(--printers-job-fault);
+}
+
+printers-job .printers-job-error-detail,
+printers-job .printers-job-error-code {
+  margin: 0;
+  font: var(--type-secondary);
+}
+
+printers-job .printers-job-error-detail {
+  color: var(--printers-job-fault-detail);
+}
+
+printers-job .printers-job-error-code {
+  color: var(--muted);
+}
+
+printers-job .printers-job-error-link {
+  color: inherit;
+}
+
+printers-job .printers-job-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+printers-job .printers-job-recovery {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.25rem;
+  font: var(--type-body);
+}
+
+printers-job .printers-job-recovery-actions:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+printers-job .printers-job-confirm {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--status-paused);
+  border-radius: 0.625rem;
+}
+
+printers-job .printers-job-confirm-title {
+  padding-inline: 0.25rem;
+  font: var(--type-body-strong);
+  color: var(--ink);
+}
+
+printers-job .printers-job-confirm-actions {
+  margin-top: 0.625rem;
+}

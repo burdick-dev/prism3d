@@ -11,9 +11,17 @@ export type LinkDraft = { printer: OverlayPrinter; options: OverlayOptions; labe
 export type CreationStatus = "ready" | "pending" | "conflict" | "failed";
 export type RevocationStatus = Exclude<CreationStatus, "conflict">;
 
-export function linkDialog(uid: string, name: string, css: string, contents: TemplateResult, close: () => void) {
+export function linkDialog(
+  uid: string,
+  name: string,
+  css: string,
+  contents: TemplateResult,
+  close: () => void,
+  description?: string,
+) {
   const id = `${uid}-dialog`;
   return html`<dialog class=${`dialog printers-settings-dialog printers-streaming-overlays-dialog ${css}`} aria-labelledby=${id}
+    role=${description ? "alertdialog" : nothing} aria-describedby=${description ?? nothing}
     @cancel=${(event: Event) => {
       event.preventDefault();
       close();
@@ -168,10 +176,11 @@ export function revocationForm(
   status: RevocationStatus,
   cancel: () => void,
   revoke: () => void,
+  description: string,
 ) {
   const pending = status === "pending";
   return html`
-    <p>Stop sharing ${printer} through “${token.label}”? Existing viewers will lose access.</p>
+    <p id=${description}>Stop sharing ${printer} through “${token.label}”? Existing viewers will lose access.</p>
     ${status === "failed" ? banner("Could not revoke this link. Try again.", "revoke_failed") : nothing}
     <div class="actions printers-streaming-overlays-actions">
       <button type="button" class="secondary printers-streaming-overlays-button" ?disabled=${pending} @click=${cancel}>Cancel</button>

@@ -1,17 +1,17 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 async function longFleet(page: Page) {
-  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
-  const printers = Array.from({ length: 24 }, (_, index) => ({
-    id: String(index),
-    name: `Printer ${String(index + 1).padStart(2, "0")}`,
-    model,
-    status: "connected",
-    job_state: index < 12 ? "printing" : "standby",
-    toolheads: [],
-    light_on: null,
-  }));
+  const printers = Array.from({ length: 24 }, (_, index) =>
+    printerFixture({
+      id: String(index),
+      name: `Printer ${String(index + 1).padStart(2, "0")}`,
+      model: snapmakerU1,
+      status: "connected",
+      job_state: index < 12 ? "printing" : "standby",
+    }),
+  );
   await page.route("**/api/printers", (route) => route.fulfill({ json: printers }));
   await page.route("**/api/printers/events", (route) => route.abort());
   await signIn(page);

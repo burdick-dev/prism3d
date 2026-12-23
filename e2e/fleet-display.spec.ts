@@ -1,16 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 const profileScope = "67156da3-620e-499c-889b-8359d95ddd16";
 const preferencePath = "**/api/printers/display-preference";
 
 async function simulatedFleet(page: Page) {
-  const model = { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" };
-  const printer = { model, toolheads: [], bed_temp: 60, light_on: null };
+  const printer = { model: snapmakerU1, bed_temp: 60 };
   await page.route("**/api/printers", (route) =>
     route.fulfill({
       json: [
-        {
+        printerFixture({
           ...printer,
           id: "atlas",
           name: "Atlas",
@@ -18,8 +18,8 @@ async function simulatedFleet(page: Page) {
           job_state: "paused",
           job_name: "bracket.3mf",
           job_progress: 0.62,
-        },
-        { ...printer, id: "core", name: "Core One", status: "unavailable", job_state: "standby" },
+        }),
+        printerFixture({ ...printer, id: "core", name: "Core One", status: "unavailable", job_state: "standby" }),
       ],
     }),
   );

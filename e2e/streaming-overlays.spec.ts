@@ -1,20 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
-const printer = {
+const printer = printerFixture({
   id: "studio",
   name: "Atlas",
-  model: { name: "Snapmaker U1" },
+  model: snapmakerU1,
   job_state: "printing",
   job_progress: 0.64,
   job_name: "private.gcode",
-  toolheads: [],
   nozzle_temp: 218,
   bed_temp: 60,
   remaining_seconds: 4680,
   details: { layer: 192, total_layers: 300 },
   camera: { kind: "usb", shown: "USB camera" },
-};
+});
 
 async function builder(page: Page) {
   await signIn(page);

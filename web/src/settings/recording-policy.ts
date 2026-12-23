@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { refresh, workshopClient } from "../workshop/data/query";
+import { refresh, workshopClient } from "./legacy-printers/query";
 import { signInToSettings } from "./paths";
 
 export const thresholds = {

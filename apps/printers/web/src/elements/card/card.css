@@ -1,3 +1,5 @@
+@import "./connection.css";
+
 /* The fleet packs, measures and observes each direct grid child, so the host needs a box. */
 printers-card {
   display: block;
@@ -34,4 +36,228 @@ printers-card .printers-card-name {
 printers-card .printers-card-model {
   margin-top: 0.1rem;
   font: var(--type-secondary);
+}
+
+printers-card .printers-card-well {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.75rem;
+  background: var(--sunken);
+}
+
+printers-card .printers-card-machine {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+printers-card .printers-card-tools {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: end;
+}
+
+printers-card .printers-card-disclosure,
+printers-card .printers-card-return,
+printers-card .printers-card-camera-button,
+printers-card .printers-card-menu-trigger {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+printers-card .printers-card-disclosure:hover,
+printers-card .printers-card-disclosure[aria-expanded="true"],
+printers-card .printers-card-camera-button[aria-pressed="true"],
+printers-card .printers-card-menu-trigger:hover,
+printers-card .printers-card-menu-trigger[aria-expanded="true"] {
+  background: var(--sunken);
+}
+
+printers-card .printers-card-disclosure:focus-visible,
+printers-card .printers-card-return:focus-visible,
+printers-card .printers-card-camera-button:focus-visible,
+printers-card .printers-card-menu-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+printers-card .printers-card-return {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+printers-card .printers-card-disclosure-icon {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+printers-card .printers-card-disclosure-icon.expanded {
+  transform: rotate(180deg);
+}
+
+printers-card .printers-card-menu {
+  position: relative;
+}
+
+printers-card .printers-card-actions-list {
+  position: absolute;
+  z-index: 3;
+  inset: 2.4rem 0 auto auto;
+  width: 12.5rem;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+printers-card .printers-card-menu-item {
+  display: block;
+  text-decoration: none;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  font-weight: 500;
+}
+
+printers-card .printers-card-menu-item:is(:hover, :focus-visible) {
+  background: var(--sunken);
+}
+
+printers-card .printers-card-access {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0.65rem 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  color: var(--ink);
+  text-align: start;
+  font: var(--type-secondary);
+}
+
+printers-card .printers-card-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0.65rem 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-card .printers-card-fact {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  padding: 0.22rem 0.5rem;
+}
+
+printers-card .printers-card-fact.warn {
+  color: var(--status-paused);
+}
+
+printers-card .printers-card-notices {
+  position: relative;
+}
+
+printers-card .printers-card-notices-panel {
+  position: absolute;
+  z-index: 4;
+  min-width: min(18rem, 70vw);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+printers-card .printers-card-place-message {
+  margin-top: 0.65rem;
+}
+
+printers-card .printers-card-prusa-source,
+printers-card .printers-card-prusa-sources-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-card .printers-card-prusa-route {
+  margin-top: 0.75rem;
+}
+
+printers-card .printers-card-prusa-sources {
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.5rem;
+}
+
+printers-card .printers-card-cloud-job {
+  margin-top: 0.75rem;
+}
+
+printers-card .printers-card-cloud-bar {
+  height: 0.45rem;
+  margin-top: 0.5rem;
+  background: var(--sunken);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+printers-card .printers-card-cloud-fill {
+  display: block;
+  height: 100%;
+  background: var(--status-printing);
+}
+
+@container card (width < 420px) {
+  printers-card .printers-card-well {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  printers-card .printers-card-machine {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (width < 720px), (pointer: coarse) {
+  printers-card .printers-card-disclosure,
+  printers-card .printers-card-return,
+  printers-card .printers-card-camera-button,
+  printers-card .printers-card-menu-trigger {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }

@@ -1,9 +1,10 @@
 import { html, nothing, type ReactiveController } from "lit";
+import { graphics } from "../../overlay/graphics";
+import { previewData } from "../../overlay/preview-data";
 import type { OverlayPrinter } from "../../settings/overlay-api";
 import { type OverlayOptions, outputSize } from "../../settings/overlay-options";
 import type { SettingsElement } from "../../settings/view";
 import { playCamera } from "./camera-preview";
-import { graphics } from "./graphics";
 import type { LinkPanel } from "./link-panel";
 
 type CameraStatus = Parameters<Parameters<typeof playCamera>[4]>[0];
@@ -98,7 +99,7 @@ function previewFrame(printer: OverlayPrinter, options: OverlayOptions, playback
     : nothing;
   const status = playing ? cameraStatus(playback) : nothing;
   return html`<div class="overlay-frame printers-streaming-overlays-frame" data-layout=${options.layout}>
-    ${graphics(printer, options, media)}
+    ${graphics("printers-streaming-overlays", previewData(printer), options, media)}
     ${status === nothing ? nothing : html`<div class="printers-streaming-overlays-camera-status">${status}</div>`}
   </div>`;
 }

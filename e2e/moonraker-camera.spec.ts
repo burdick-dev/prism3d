@@ -1,20 +1,19 @@
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
 test("a capped camera stops claiming Live between sparse key frames and resumes on the same socket", async ({
   page,
 }) => {
-  const printer = {
+  const printer = printerFixture({
     id: "sparse",
     name: "Sparse camera",
-    address: "http://printer.invalid",
     status: "connected",
-    model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+    model: snapmakerU1,
     job_state: "standby",
-    toolheads: [],
     camera: { kind: "webrtc", shown: "Chamber", mjpeg_fallback: true },
-  };
+  });
   await page.clock.install();
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
@@ -67,14 +66,13 @@ async function rotatePreview(page: Page) {
 for (const width of [390, 1356]) {
   test(`Moonraker camera selection and preview at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const printer = {
+    const printer = printerFixture({
       id: "camera-fixture",
       name: "Workshop U1",
       address: "http://printer.local:7125",
       status: "connected",
-      model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+      model: snapmakerU1,
       job_state: "standby",
-      toolheads: [],
       camera: {
         kind: "webrtc",
         mjpeg_fallback: true,
@@ -102,7 +100,7 @@ for (const width of [390, 1356]) {
           { uid: "top", name: "Overhead", service: "rtsp", enabled: true, kind: "rtsp" },
         ],
       },
-    };
+    });
     let opened = false;
     let relayClosed = false;
     const relays: WebSocketRoute[] = [];

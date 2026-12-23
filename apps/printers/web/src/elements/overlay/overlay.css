@@ -1,0 +1,240 @@
+printers-overlay > .printers-overlay-output {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template-columns: min(100vw, 100vh * 16 / 9);
+}
+
+printers-overlay > .printers-overlay-output[data-layout="portrait"] {
+  grid-template-columns: min(100vw, 100vh * 9 / 16);
+}
+
+/* Keep the shared artwork template styled like the Settings preview. Each publication scopes its own CSS. */
+printers-overlay .printers-overlay-graphics {
+  position: relative;
+  container-type: size;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  --overlay-unit: 2.35cqw;
+}
+
+printers-overlay .printers-overlay-graphics[data-layout="portrait"] {
+  aspect-ratio: 9 / 16;
+  --overlay-unit: 3.4cqw;
+}
+
+printers-overlay .printers-overlay-art {
+  --overlay-scale: 1;
+  --overlay-backdrop: color-mix(in srgb, var(--scrim) var(--overlay-opacity), transparent);
+  --overlay-accent: linear-gradient(to right, var(--overlay-from), var(--overlay-to));
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font: 600 calc(var(--overlay-unit) * var(--overlay-scale)) / 1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-scrim);
+  text-shadow: 0 0.04em 0.15em var(--scrim);
+}
+
+printers-overlay .printers-overlay-art[data-size="small"] {
+  --overlay-scale: 0.8;
+}
+
+printers-overlay .printers-overlay-art[data-size="large"] {
+  --overlay-scale: 1.2;
+}
+
+printers-overlay .printers-overlay-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8em;
+  padding: 1.1em 1em 0 1.25em;
+}
+
+printers-overlay .printers-overlay-identity {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  min-width: 0;
+  margin-top: 0.16em;
+  padding: 0.53em 1.25em 0.53em 1em;
+  border-radius: 2em;
+  background: var(--overlay-backdrop);
+}
+
+printers-overlay .printers-overlay-printer {
+  min-width: 0;
+  font-size: 1.06em;
+  font-weight: 700;
+}
+
+printers-overlay .printers-overlay-ellipsis {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+printers-overlay .printers-overlay-model {
+  font-size: 0.82em;
+  font-weight: 500;
+}
+
+printers-overlay .printers-overlay-status {
+  font-size: 0.95em;
+}
+
+printers-overlay .printers-overlay-status[data-with-printer] {
+  flex: none;
+  max-width: 60%;
+}
+
+printers-overlay .printers-overlay-status::before {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  aspect-ratio: 1;
+  margin-right: 0.55em;
+  border-radius: 50%;
+  background: var(--overlay-from);
+  vertical-align: 0.06em;
+}
+
+printers-overlay .printers-overlay-logo {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.45em 0.65em 0.45em 0.55em;
+  border-radius: 0.55em;
+  color: var(--scrim);
+  background: var(--on-scrim);
+  text-shadow: none;
+  font-size: 0.96em;
+}
+
+printers-overlay .printers-overlay-mark {
+  width: 1.5em;
+}
+
+printers-overlay .printers-overlay-strip {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 1em;
+  padding: 0.9em 1.45em 1em;
+}
+
+printers-overlay .printers-overlay-strip[data-style="classic"] {
+  padding-top: 2.5em;
+  background: linear-gradient(transparent, var(--overlay-backdrop));
+}
+
+printers-overlay .printers-overlay-strip[data-style="ribbon"] {
+  border-top: 0.2em solid;
+  border-image: var(--overlay-accent) 1;
+  background: var(--overlay-backdrop);
+}
+
+printers-overlay .printers-overlay-strip[data-layout="portrait"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1.25em;
+}
+
+printers-overlay .printers-overlay-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25em;
+  min-width: 0;
+  font-size: 0.95em;
+  font-weight: 400;
+}
+
+printers-overlay .printers-overlay-job[data-style="minimal"] {
+  justify-items: start;
+  gap: 0.4em;
+}
+
+printers-overlay .printers-overlay-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1em 1em;
+  font-size: 1.26em;
+  font-weight: 600;
+}
+
+printers-overlay .printers-overlay-percent {
+  font-size: 1.82em;
+  line-height: 1.07;
+  font-weight: 700;
+}
+
+printers-overlay .printers-overlay-percent[data-style="minimal"] {
+  font-size: 1.15em;
+}
+
+printers-overlay .printers-overlay-temperatures {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45em 1.75em;
+  max-width: 53%;
+  margin: 0 2.25em 0.35em auto;
+}
+
+printers-overlay .printers-overlay-temperatures[data-layout="portrait"] {
+  max-width: none;
+  justify-content: flex-start;
+  margin: 0;
+}
+
+printers-overlay .printers-overlay-temperatures[data-style="minimal"] {
+  gap: 0.4em;
+  margin: 0 0 0 auto;
+}
+
+printers-overlay .printers-overlay-temperature {
+  word-spacing: 0.45em;
+}
+
+printers-overlay .printers-overlay-pill {
+  max-width: 100%;
+  padding: 0.3em 0.7em;
+  border-radius: 1.5em;
+  background: var(--overlay-backdrop);
+}
+
+printers-overlay .printers-overlay-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.38em;
+  background: var(--overlay-backdrop);
+}
+
+printers-overlay .printers-overlay-meter {
+  display: block;
+  height: 100%;
+  background: var(--overlay-accent);
+}
+
+printers-overlay .printers-overlay-media {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+printers-overlay .printers-overlay-picture {
+  place-self: center;
+  width: var(--overlay-camera-width, 100%);
+  height: var(--overlay-camera-height, 100%);
+  transform: var(--overlay-camera-rotate, none);
+  object-fit: contain;
+}

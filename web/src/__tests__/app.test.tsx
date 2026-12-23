@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { App } from "../App";
 import { AccessContext } from "../access";
+import { setLitSession } from "../lit-slice/document";
+import { PrintersPage } from "../lit-slice/printers-route";
 import { render, screen } from "./as-admin";
 import { fakeApi } from "./fake-api";
+import { inComposition } from "./lit-document";
 
 describe("the app", () => {
   test("shows the workshop at / with Printers marked as the current page", async () => {
@@ -17,11 +20,24 @@ describe("the app", () => {
   test("admins can open calibration for a single shared printer", async () => {
     window.history.replaceState(null, "", "/plate-check/one");
     fakeApi({
-      "GET /api/printers/one/plate-check": { body: { name: "Atlas", revision: "a", area: null, references: [] } },
+      "GET /api/printers/one/plate-check": {
+        body: { name: "Atlas", revision: "a", area: null, references: [], trigger: null, pre_print_enabled: false },
+      },
     });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Plate check" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Take new photo" })).toBeTruthy();
+  });
+
+  test("a missing Workshop publication reports a load failure without reading printers", async () => {
+    const api = fakeApi();
+    await inComposition({ apps: [] }, async () => {
+      render(<PrintersPage path="/" />);
+      const failure = await screen.findByRole("alert");
+      expect(failure.getAttribute("data-error")).toBe("publication_unavailable");
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(api.sent("GET", "/api/printers")).toEqual([]);
+    });
   });
 
   test("admins can open the timelapse gallery without reading the fleet", async () => {
@@ -37,8 +53,10 @@ describe("the app", () => {
   test("a member cannot open recordings or capture settings via a direct link", async () => {
     window.history.replaceState(null, "", "/timelapses?view=settings");
     fakeApi({ "GET /api/printers": { body: [] }, "GET /api/printer-models": { body: [] } });
+    const access = { role: "member", profile: "Member", version: 1, printer_ids: null } as const;
+    setLitSession({ epoch: 1, access });
     render(
-      <AccessContext value={{ role: "member", profile: "Member", version: 1, printer_ids: null }}>
+      <AccessContext value={access}>
         <App />
       </AccessContext>,
     );

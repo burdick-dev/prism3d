@@ -1,0 +1,19 @@
+printers-job .printers-job-advisory {
+  margin: 0.625rem 0 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+printers-job .printers-job-advisory[data-warning="true"] {
+  --printers-job-advisory-tone: var(--status-paused);
+  background: color-mix(in srgb, var(--light-on) 18%, var(--surface));
+}
+
+printers-job .printers-job-advisory-title {
+  color: var(--printers-job-advisory-tone, inherit);
+}

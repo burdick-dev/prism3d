@@ -1,21 +1,24 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { printerFixture } from "../../../fleet-data/__tests__/printer-fixture";
+import { noDetails } from "../../../fleet-data/details";
+import type { Printer } from "../../../fleet-data/printers";
 import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
-import type { OverlayPrinter } from "../../../settings/overlay-api";
 import { element } from "../streaming-overlays";
 
 const path = "/api/printers/overlay-tokens";
 const fleetRoute = "GET /api/printers/";
-const printer: OverlayPrinter = {
+const defaultFields = ["name", "status", "progress", "layers", "left", "nozzle", "bed"];
+const defaultScope = "Printer name · Status · Progress bar · Layers · Time left · Nozzle · Bed";
+const printer = printerFixture({
   id: "one",
   name: "Bench One",
-  model: { name: "XL" },
   camera: { kind: "mjpeg", shown: "Studio camera" },
   overlay_revision: ["connection", "camera", "still", "discovery"],
   job_state: "printing",
   job_name: "/private/gadget.3mf",
   job_progress: 0.62,
-};
+});
 const fleet = () => Response.json([printer]);
 const saved = {
   id: "token-one",
@@ -95,7 +98,7 @@ test("the builder confirms the selected details and expiry before showing a bear
   fireEvent.click(create);
   const dialog = within(await view.screen.findByRole("dialog", { name: "Create OBS link" }));
   expect(dialog.getByText("Bench One · 1080 × 1920 · 5 fps")).toBeTruthy();
-  expect(dialog.queryByText(/Camera video/)).toBeNull();
+  expect(dialog.getByText(`${defaultScope} · File name. No controls or other printers.`)).toBeDefined();
   expect(view.sent(`POST ${path}`)).toEqual([]);
   fireEvent.input(dialog.getByRole("textbox", { name: "Label" }), { target: { value: " Broadcast " } });
   fireEvent.change(dialog.getByRole("combobox", { name: "Expires after" }), { target: { value: "1" } });
@@ -104,9 +107,13 @@ test("the builder confirms the selected details and expiry before showing a bear
   if (!issue.form) throw new Error("Create link should submit the scope form");
   fireEvent.submit(issue.form);
   const url = new URL((await view.screen.findByRole<HTMLInputElement>("textbox", { name: "OBS URL" })).value);
+  expect(url.origin).toBe(view.settings.returnUrl.origin);
   expect(url.pathname).toBe("/overlay");
   expect(url.searchParams.get("layout")).toBe("portrait");
+  expect(url.searchParams.get("video")).toBe("0");
+  expect(url.searchParams.get("fields")).toBe([...defaultFields, "file"].join(","));
   expect(url.hash).toBe("#fixture-token");
+  expect(view.screen.getByRole("link", { name: "Open overlay" }).getAttribute("href")).toBe(url.href);
   expect(view.sent(`POST ${path}`)).toEqual([
     {
       printer_id: "one",
@@ -139,39 +146,81 @@ test("a changed source refuses repeat creation until the draft is rechecked", as
 });
 
 test("keyboard moves to tokens; a confirmed revocation may be retried on failure", async () => {
+  const backup = { ...saved, id: "backup", label: "Backup broadcast" };
   const view = mount({
     [fleetRoute]: fleet,
-    [`GET ${path}`]: () => Response.json({ tokens: [saved] }),
+    [`GET ${path}`]: () => Response.json({ tokens: [saved, backup] }),
     [`DELETE ${path}/${saved.id}`]: () => status(503),
   });
   const builder = await view.screen.findByRole("tab", { name: "Overlay builder" });
   fireEvent.keyDown(builder, { key: "ArrowRight" });
   const revoke = await view.screen.findByRole("button", { name: "Revoke Broadcast" });
   expect(view.document.activeElement === view.screen.getByRole("tab", { name: "Overlay tokens" })).toBe(true);
+  const confirm = () =>
+    view.screen.findByRole("alertdialog", {
+      name: "Revoke overlay token?",
+      description: "Stop sharing Bench One through “Broadcast”? Existing viewers will lose access.",
+    });
   fireEvent.click(revoke);
-  const dialog = within(await view.screen.findByRole("dialog", { name: "Revoke overlay token?" }));
-  expect(view.sent(`DELETE ${path}/${saved.id}`)).toHaveLength(0);
+  fireEvent.click(within(await confirm()).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.screen.queryByRole("alertdialog")).toBeNull());
+  expect(view.sent(`DELETE ${path}/${saved.id}`)).toEqual([]);
+  fireEvent.click(revoke);
+  const dialog = within(await confirm());
   fireEvent.click(dialog.getByRole("button", { name: "Revoke link" }));
   expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("revoke_failed");
   view.route(`DELETE ${path}/${saved.id}`, () => status(204));
-  view.route(`GET ${path}`, () => Response.json({ tokens: [{ ...saved, revoked: true }] }));
+  view.route(`GET ${path}`, () => Response.json({ tokens: [{ ...saved, revoked: true }, backup] }));
   fireEvent.click(dialog.getByRole("button", { name: "Revoke link" }));
   await view.screen.findByText("Bench One · Revoked");
-  await waitFor(() => expect(view.screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(view.screen.queryByRole("alertdialog")).toBeNull());
   expect(view.screen.queryByRole("button", { name: "Revoke Broadcast" })).toBeNull();
+  expect(view.screen.getByRole("button", { name: "Revoke Backup broadcast" })).toBeDefined();
+  expect(view.sent(`DELETE ${path}/${backup.id}`)).toEqual([]);
 });
 
-test("private Buddy cameras cannot enter the preview or confirmed sharing scope", async () => {
-  const view = mount({
-    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "mjpeg", buddy: { printerId: "private" } } }]),
+const privateCamera = () =>
+  mount({
+    [fleetRoute]: () =>
+      Response.json([
+        {
+          ...printer,
+          camera: { kind: "mjpeg", shown: "Private", buddy: { printerId: "private", cameraId: "private-camera" } },
+        },
+      ]),
+    [`POST ${path}`]: created,
   });
+
+test("private Buddy cameras cannot enter the preview or confirmed sharing scope", async () => {
+  const view = privateCamera();
   const video = await view.screen.findByRole<HTMLInputElement>("checkbox", { name: "Include camera video" });
   expect(video.checked).toBe(false);
   expect(video.disabled).toBe(true);
   expect(view.screen.queryByRole("button", { name: "Show preview" })).toBeNull();
-  fireEvent.click(view.screen.getByRole("button", { name: "Create OBS link" }));
-  const dialog = within(await view.screen.findByRole("dialog", { name: "Create OBS link" }));
-  expect(dialog.queryByText(/Camera video/)).toBeNull();
+  const review = await draftLink(view, "Status");
+  expect(review.dialog.getByText("Anyone with the link can see")).toBeDefined();
+  expect(review.dialog.getByText(`${defaultScope}. No controls or other printers.`)).toBeDefined();
+  fireEvent.click(review.dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.screen.queryByRole("dialog")).toBeNull());
+  expect(view.sent(`POST ${path}`)).toEqual([]);
+});
+
+test("confirming an overlay on a private camera sends only the selected telemetry scope", async () => {
+  const view = privateCamera();
+  const confirmed = await draftLink(view, "Status");
+  fireEvent.submit(confirmed.form);
+  const url = new URL((await view.screen.findByRole<HTMLInputElement>("textbox", { name: "OBS URL" })).value);
+  expect(url.searchParams.get("video")).toBe("0");
+  expect(view.sent(`POST ${path}`)).toEqual([
+    {
+      printer_id: printer.id,
+      revision: printer.overlay_revision,
+      label: "Status",
+      fields: defaultFields,
+      video: false,
+      lifetime_hours: 24,
+    },
+  ]);
 });
 
 test("an unavailable Printers app leaves the section empty and does not read the fleet", async () => {
@@ -346,7 +395,7 @@ test("a denied clipboard write focuses and selects the issued URL", async () => 
   }
 });
 
-function previewFixture(printers: OverlayPrinter[] = [printer]) {
+function previewFixture(printers: Printer[] = [printer]) {
   const view = mount({ [fleetRoute]: () => Response.json(printers) });
   // Happy DOM does not load images; deliver load and error events explicitly on the preview surface.
   const base = view.document.createElement("base");
@@ -428,7 +477,7 @@ test("a video-only source stops preview when hidden and requires a shared detail
 
 test("the issued URL preserves the output controls without starting the camera preview", async () => {
   const view = mount({
-    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "rtsp" } }]),
+    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "rtsp", shown: "Fixture" } }]),
     [`POST ${path}`]: created,
   });
   const fps = await view.screen.findByRole("combobox", { name: "Frame rate" });
@@ -463,10 +512,10 @@ test("the preview shows a paused job's estimated remaining time and active tool 
       job_state: "paused",
       job_progress: 0.5,
       print_duration: 3900,
-      details: { layer: 5, total_layers: 20 },
+      details: { ...noDetails, layer: 5, total_layers: 20 },
       toolheads: [
-        { active: false, temperature: 190 },
-        { active: true, temperature: 224.5 },
+        { label: "T0", active: false, temperature: 190, target: 200 },
+        { label: "T1", active: true, temperature: 224.5, target: 225 },
       ],
       nozzle_temp: 199,
     },
@@ -482,7 +531,7 @@ test("the preview shows a paused job's estimated remaining time and active tool 
 
 test("switching between preparing, offline and idle printers does not show stale job progress", async () => {
   const view = previewFixture([
-    { ...printer, details: { preparing: true } },
+    { ...printer, details: { ...noDetails, preparing: "Heating" } },
     { ...printer, id: "two", name: "Bench Two", status: "unavailable" },
     { ...printer, id: "three", name: "Bench Three", job_state: "complete", plate_cleared: true },
   ]);

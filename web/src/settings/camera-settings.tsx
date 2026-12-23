@@ -1,6 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { useId } from "react";
 import { Banner, Button, Select } from "../ui";
+import { useSectionAvailability } from "./availability";
+import { SettingsHeading } from "./heading";
 import {
   type CameraPreferences,
   cameraFeedLimits,
@@ -8,10 +10,8 @@ import {
   cameraSnapshotIntervals,
   saveCameraPreferences,
   useCameraPreferences,
-} from "../workshop/data/camera-preferences";
-import { workshopClient } from "../workshop/data/query";
-import { useSectionAvailability } from "./availability";
-import { SettingsHeading } from "./heading";
+} from "./legacy-printers/camera-preferences";
+import { workshopClient } from "./legacy-printers/query";
 import "./printer-settings.css";
 
 const modes = {

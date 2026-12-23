@@ -40,6 +40,7 @@ urlencoding = "2"
 prism3d-storage = { path = "../../storage/service", default-features = false }
 
 [dev-dependencies]
+html5ever = "0.40"
 printer-service = { path = "../../apps/printers/service" }
 prism3d-ai = { path = "../ai" }
 prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }

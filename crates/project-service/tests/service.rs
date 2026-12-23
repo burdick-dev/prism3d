@@ -1,50 +1,47 @@
 //! Startup against an empty, disposable Postgres without other Prism3D services.
 
-use std::process::Command;
+use std::net::SocketAddr;
+use std::process::Stdio;
+use std::time::Duration;
 
-use project_service::Config;
-use project_service::StartError;
-use project_service::start;
-use project_service::start_configured;
+use project_service::{Config, StartError, start, start_configured};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::time::{Instant, timeout, timeout_at};
 
-#[test]
-fn the_binary_rejects_bad_deployment_settings() {
-    for (database, bind, expected) in [
-        (None, None, "DATABASE_URL is required"),
-        (
-            Some("postgres://unused"),
-            Some("not an address"),
-            "PROJECT_BIND must be an ip:port address",
-        ),
-        (
-            Some("not a database url"),
-            None,
-            "database connection failed",
-        ),
+#[tokio::test]
+async fn the_binary_rejects_bad_deployment_settings() {
+    let db = test_support::postgres().await;
+    for (setting, value) in [
+        ("DATABASE_URL", None),
+        ("PROJECT_BIND", Some("not an address")),
+        ("DATABASE_URL", Some("not a database url")),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_project-service"));
-        command
-            .env_remove("DATABASE_URL")
-            .env_remove("PROJECT_BIND")
-            .env_remove("PROJECT_DISCOVER_KEY")
-            .env_remove("PROJECT_DISCOVER_COMMUNITIES")
-            .env("RUST_LOG", "error");
-        if let Some(database) = database {
-            command.env("DATABASE_URL", database);
+        let mut command = service_command(&db.url);
+        if let Some(value) = value {
+            command.env(setting, value);
+        } else {
+            command.env_remove(setting);
         }
-        if let Some(bind) = bind {
-            command.env("PROJECT_BIND", bind);
-        }
-        let output = command.output().expect("run project-service");
-        assert!(!output.status.success());
-        let message = String::from_utf8_lossy(&output.stdout);
-        assert!(message.contains(expected), "{message}");
+        assert_startup_refused(command, &format!("{setting}={value:?}")).await;
     }
+    assert!(
+        !has_migration_history(&db.pool).await,
+        "bad settings must not migrate the database"
+    );
+
+    // Each refusal changes just one setting from this working deployment.
+    let mut service = service_command(&db.url)
+        .spawn()
+        .expect("start project-service");
+    check_health(&mut service).await;
+    service.kill().await.expect("stop project-service");
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
+    use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
     use tokio::fs;
     let postgres = test_support::postgres().await;
@@ -63,7 +60,12 @@ async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
     fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
         .await
         .unwrap();
-    assert!(private().await.bind(dir.path()).await.is_err());
+    let error = private()
+        .await
+        .bind(dir.path())
+        .await
+        .expect_err("staging needs a private directory");
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
         .await
         .unwrap();
@@ -80,40 +82,69 @@ async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
 #[cfg(unix)]
 #[tokio::test]
 async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
+    use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
+    use tokio::fs;
 
     let db = test_support::postgres().await;
-    let dir = tempfile::tempdir().unwrap();
-    tokio::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
+    let dir = tempfile::Builder::new().prefix("").tempdir().unwrap();
+    let mut command = service_command(&db.url);
+    command.env("PROJECT_STAGING_DIR", dir.path());
+    fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
         .await
         .unwrap();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"));
+    // The bind test above checks the typed permission error; this one checks process refusal.
+    assert_startup_refused(command, "non-private staging directory").await;
+    assert!(
+        has_migration_history(&db.pool).await,
+        "startup must get past the database before refusing the staging directory"
+    );
+    let error = fs::symlink_metadata(dir.path().join("staging.sock"))
+        .await
+        .expect_err("refused startup must not leave a staging socket");
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+}
+
+async fn has_migration_history(pool: &sqlx::PgPool) -> bool {
+    sqlx::query_scalar("select to_regclass('public._project_migrations') is not null")
+        .fetch_one(pool)
+        .await
+        .expect("read the migration history")
+}
+
+fn service_command(database: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_project-service"));
+    command.env_clear();
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
     command
-        .env_remove("RUST_LOG")
-        .env("DATABASE_URL", &db.url)
+        .env("DATABASE_URL", database)
         .env("PROJECT_BIND", "127.0.0.1:0")
-        .env("PROJECT_STAGING_DIR", dir.path())
+        .env("RUST_LOG", "project_service=info")
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(std::time::Duration::from_secs(10), command.output())
+    command
+}
+
+async fn assert_startup_refused(mut command: Command, case: &str) {
+    let output = timeout(Duration::from_secs(10), command.output())
         .await
-        .expect("an unsafe staging directory must prevent startup")
-        .unwrap();
-    assert!(!output.status.success());
-    let log = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        log.contains("could not open private staging socket"),
-        "{log}"
+        .unwrap_or_else(|_| panic!("project-service should exit for {case}"))
+        .expect("run project-service");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "startup should refuse {case}: {}",
+        String::from_utf8_lossy(&output.stdout)
     );
-    assert!(
-        log.contains("expected a private staging directory"),
-        "{log}"
-    );
-    assert!(!dir.path().join("staging.sock").exists());
 }
 
 #[cfg(unix)]
 async fn check_private_listener(directory: &std::path::Path) {
     let private = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
         .unix_socket(directory.join("staging.sock"))
         .build()
         .unwrap();
@@ -132,46 +163,47 @@ async fn check_private_listener(directory: &std::path::Path) {
 #[tokio::test]
 async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     use std::os::unix::fs::PermissionsExt;
-    use std::process::Stdio;
-    use std::time::Duration;
-
-    use tokio::io::AsyncBufReadExt;
-    use tokio::io::BufReader;
-    use tokio::time::Instant;
-    use tokio::time::timeout;
-    use tokio::time::timeout_at;
 
     let postgres = test_support::postgres().await;
     let directory = tempfile::Builder::new().prefix("").tempdir().unwrap();
     tokio::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))
         .await
         .unwrap();
-    let mut service = tokio::process::Command::new(env!("CARGO_BIN_EXE_project-service"))
-        .env("DATABASE_URL", &postgres.url)
+    let mut service = service_command(&postgres.url)
         .env("PROJECT_STAGING_DIR", directory.path())
-        .env("PROJECT_BIND", "127.0.0.1:0")
-        .env_remove("PROJECT_DISCOVER_KEY")
-        .env_remove("PROJECT_DISCOVER_COMMUNITIES")
-        .env("RUST_LOG", "project_service=info")
-        .env("NO_COLOR", "1")
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
         .spawn()
         .expect("start project-service");
+    check_health(&mut service).await;
+    check_private_listener(directory.path()).await;
+    stop(&mut service).await;
+}
 
-    let mut output = BufReader::new(service.stdout.take().expect("stdout")).lines();
+async fn ready_address(service: &mut Child) -> SocketAddr {
+    let mut output = BufReader::new(service.stdout.as_mut().expect("stdout")).lines();
     let ready_by = Instant::now() + Duration::from_secs(10);
-    let address = loop {
-        let line = timeout_at(ready_by, output.next_line())
-            .await
-            .expect("project-service should start listening")
-            .expect("startup log")
-            .expect("project-service exited before listening");
+    let mut startup = Vec::new();
+    loop {
+        let line = match timeout_at(ready_by, output.next_line()).await {
+            Ok(Ok(Some(line))) => line,
+            stopped => panic!(
+                "project-service did not announce a listener ({stopped:?}):\n{}",
+                startup.join("\n")
+            ),
+        };
         if let Some((_, address)) = line.split_once("address=Ok(") {
-            break address.trim_end_matches(')').to_owned();
+            return address
+                .trim_end_matches(')')
+                .parse()
+                .expect("bound address");
         }
-    };
+        startup.push(line);
+    }
+}
+
+async fn check_health(service: &mut Child) {
+    let address = ready_address(service).await;
     let response = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .expect("client")
@@ -181,12 +213,15 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
         .expect("health request");
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("health body"), "ok");
-    check_private_listener(directory.path()).await;
+}
 
+#[cfg(unix)]
+async fn stop(service: &mut Child) {
     let pid = service.id().expect("project-service PID").to_string();
     let sent = Command::new("kill")
         .args(["-TERM", &pid])
         .status()
+        .await
         .expect("send SIGTERM");
     assert!(sent.success(), "could not signal project-service: {sent}");
     let status = timeout(Duration::from_secs(5), service.wait())

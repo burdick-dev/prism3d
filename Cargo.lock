@@ -2290,6 +2290,7 @@ dependencies = [
  "filament",
  "futures-util",
  "getrandom 0.4.4",
+ "html5ever",
  "jsonschema",
  "printer-service",
  "prism3d-ai",

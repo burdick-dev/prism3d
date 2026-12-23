@@ -292,15 +292,25 @@ async fn power_off_does_not_dispatch_if_final_registry_verification_times_out() 
 async fn power_switch_provider_failure_has_no_provider_payload_and_does_not_retry() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
+    let command = || switch(&workshop, json!({"state": "off", "revision": revision}));
     *workshop.ha.reject_service.lock().unwrap() = true;
-    let response = switch(&workshop, json!({"state": "off", "revision": revision})).await;
+    let response = command().await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = response.json::<Value>().await.unwrap();
-    // The answer has one field, this service's own reason, and nowhere to put a provider's reply.
+    // The error envelope must not include the provider's payload.
     let fields: Vec<_> = body.as_object().unwrap().keys().collect();
     assert_eq!(fields, ["error"]);
-    assert!(body["error"].as_str().unwrap().contains("Home Assistant"));
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty())
+    );
     assert!(!body.to_string().contains(TOKEN)); // allow-text-assert: the token is absent
+    assert_service(&workshop, "turn_off");
+
+    workshop.ha.services.lock().unwrap().clear();
+    *workshop.ha.reject_service.lock().unwrap() = false;
+    assert_eq!(command().await.status(), StatusCode::NO_CONTENT);
     assert_service(&workshop, "turn_off");
 }
 

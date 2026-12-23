@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Router};
 use prism3d_host::{Host, LocalIdentity, admission};
 use prism3d_identity::{
     ForwardedIdentity, matches_profile,
@@ -38,7 +38,24 @@ pub(super) fn routes(
             authenticate,
         )))
         .merge(admission::public_api_routes(host.clone(), public))
-        .merge(documents.route_layer(middleware::from_fn_with_state(host, document)))
+        .merge(documents.route_layer(middleware::from_fn_with_state(host.clone(), document)))
+        .route(
+            "/api/filament/health",
+            axum::routing::get(health).with_state(host),
+        )
+}
+
+async fn health(
+    State(host): State<Host>,
+    proxy: Option<Extension<ProxyIngress>>,
+    headers: HeaderMap,
+) -> Result<&'static str, StatusCode> {
+    // Direct local readiness probes have no cookie. The public path keeps the
+    // same admission as other private Filament routes.
+    if proxy.is_some() {
+        sign_in::authorize(&host, &headers, Target::Inventory).await?;
+    }
+    Ok("ok")
 }
 
 async fn document(State(host): State<Host>, request: Request, next: Next) -> Response {

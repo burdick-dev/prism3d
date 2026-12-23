@@ -134,6 +134,17 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
         .execute(&bundle.host.pool)
         .await
         .unwrap();
+    for (origin, status) in [
+        (&bundle.direct, StatusCode::OK),
+        (&bundle.proxy, StatusCode::UNAUTHORIZED),
+    ] {
+        let probe = client
+            .get(format!("{origin}{API}/health"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(probe.status(), status);
+    }
     let unauthenticated = client.get(&catalog).send().await.unwrap();
     assert_eq!(unauthenticated.status(), StatusCode::FOUND);
     assert_eq!(

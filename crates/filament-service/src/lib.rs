@@ -186,6 +186,7 @@ fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> R
     let routes = match host {
         Admission::Standalone(host) => {
             standalone::routes(host, private, clients, public, state.clone())
+                .route("/api/filament/health", get(health))
         }
         Admission::Bundled(host, identity, document) => bundled::routes(
             host,
@@ -198,7 +199,8 @@ fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> R
         Admission::Fixture => private
             .merge(clients)
             .merge(public)
-            .merge(web::bundled(web_root, state.clone())),
+            .merge(web::bundled(web_root, state.clone()))
+            .route("/api/filament/health", get(health)),
     };
     let sanitize = state.identity.is_some();
     let routes = routes
@@ -207,7 +209,6 @@ fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> R
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("private, no-store"),
         ))
-        .route("/api/filament/health", get(health))
         .merge(spoolman::routes(state.clone()))
         // The login screen needs its scripts even when the app requires a session.
         .nest_service(

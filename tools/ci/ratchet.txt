@@ -39,9 +39,6 @@ text-assert web/src/settings/spoolman/__tests__/tailnet.test.ts 1
 text-assert web/src/settings/tailscale/__tests__/connection.test.ts 1
 text-assert web/src/settings/trusted-proxies/__tests__/section.test.tsx 1
 text-assert web/src/workshop/__tests__/camera.test.tsx 1
-text-assert web/src/workshop/__tests__/controls.test.tsx 1
 text-assert web/src/workshop/__tests__/snapshot-urls.test.tsx 1
 text-assert web/src/workshop/__tests__/usb-camera.test.tsx 2
-text-assert web/src/workshop/card/__tests__/history.test.tsx 1
-text-assert web/src/workshop/data/__tests__/history.test.ts 3
 text-assert web/src/workshop/forms/__tests__/add-prusalink.test.tsx 2

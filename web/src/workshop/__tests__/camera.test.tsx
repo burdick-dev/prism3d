@@ -390,12 +390,9 @@ describe("a Bambu printer's camera", () => {
     workshop({ camera: bambu });
     const { user, feed } = await openCamera();
     nth(FakeSocket.opened, 0).say(JSON.stringify({ error: "liveview" }));
-    await waitFor(() =>
-      expect(feed.getByRole("alert").textContent).toContain(
-        "Turn on LAN Mode Liveview in the printer's network settings.",
-      ),
-    );
+    expect((await feed.findByRole("alert")).getAttribute("data-state")).toBe("liveview");
     await user.click(feed.getByRole("button", { name: "Try again" }));
+    expect(feed.queryByRole("alert")).toBeNull();
     expect(FakeSocket.opened).toHaveLength(2);
   });
 });

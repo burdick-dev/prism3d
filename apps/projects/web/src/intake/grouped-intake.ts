@@ -93,9 +93,7 @@ export class GroupedIntake {
   renderReview(review: Review, options: RenderOptions) {
     const changed = !this.scope || this.scope !== options.library.importScope;
     const disabled = changed || this.device.reading || Boolean(this.save.pinned);
-    const project = this.project.current;
-    const location = this.location.destination;
-    const plan = reviewPlan(review, location?.id, project);
+    const plan = reviewPlan(review, this.location.destination?.id, this.project.current);
     const title = review.entries.length > 1 ? "Save files to Library" : "Save to Library";
     return html`<h2 id=${this.heading} class=${intakeClass("heading")} tabindex="-1">${title}</h2>
       <form class=${intakeClass("grid")} aria-label="Review import" novalidate @submit=${preventSubmit}>
@@ -106,28 +104,28 @@ export class GroupedIntake {
           ${plan.invalidPlacement ? alert("invalid_placement", "Choose only one update per file and check the selected revisions.") : nothing}
           ${this.save.pinned ? nothing : this.device.render(options.listing)}
         </fieldset>
-        <aside class=${`card ${intakeClass("panel")}`}>
-          <p class=${intakeClass("label")}>Details</p><h3>Where files go</h3>
-          ${this.destination(review, disabled)}
-          ${plan.files.size ? html`<p>Saving uploads the selected files and any ZIP to the Projects server.</p>` : nothing}
-          <p>Each new file has its own history. Credit and license details are optional.</p>
-          ${changed ? alert("profile_changed", "Your profile changed. Return to Library and start a new review.") : nothing}
-          ${saveFeedback(this.save, "Saving to Library…", () => this.refresh(review), review.projectId ? "Refresh project" : "Refresh locations")}
-          ${saveActions(this.save, {
-            ...options,
-            changed,
-            ready: Boolean(plan.plan) && !disabled,
-            submit: () => {
-              const scope = this.scope;
-              if (!disabled && plan.plan && scope) {
-                const name = project?.project.location_name ?? location?.name ?? "";
-                const confirmed = plan.plan;
-                this.save.start(options.runtime, () => groupAttempt(confirmed, plan.files, scope, name), options.saved);
-              }
-            },
-          })}
-        </aside>
+        ${this.confirmation(review, options, plan, changed, disabled)}
       </form>`;
+  }
+
+  private confirmation(review: Review, options: RenderOptions, plan: Plan, changed: boolean, disabled: boolean) {
+    const ready = Boolean(plan.plan) && !disabled;
+    return html`<aside class=${`card ${intakeClass("panel")}`}>
+      <p class=${intakeClass("label")}>Details</p><h3>Where files go</h3>
+      ${this.destination(review, disabled)}
+      ${plan.files.size ? html`<p>Saving uploads the selected files and any ZIP to the Projects server.</p>` : nothing}
+      <p>Each new file has its own history. Credit and license details are optional.</p>
+      ${changed ? alert("profile_changed", "Your profile changed. Return to Library and start a new review.") : nothing}
+      ${saveFeedback(this.save, "Saving to Library…", () => this.refresh(review), review.projectId ? "Refresh project" : "Refresh locations")}
+      ${saveActions(this.save, { ...options, changed, ready, submit: () => this.submit(options, plan, ready) })}
+    </aside>`;
+  }
+
+  private submit(options: RenderOptions, { plan, files }: Plan, ready: boolean) {
+    const scope = this.scope;
+    if (!ready || !plan || !scope) return;
+    const location = this.project.current?.project.location_name ?? this.location.destination?.name ?? "";
+    this.save.start(options.runtime, () => groupAttempt(plan, files, scope, location), options.saved);
   }
 
   private refresh(review: Review) {

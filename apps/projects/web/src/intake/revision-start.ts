@@ -114,25 +114,33 @@ export class RevisionCopy {
   }
 
   private plan(): RevisionStart | undefined {
-    const current = this.source.current;
     const name = this.name.trim();
+    const source = this.sourceBinding();
+    const target = this.targetBinding(name);
+    return source && target ? { source, ...target } : undefined;
+  }
+
+  private sourceBinding() {
+    const current = this.source.current;
     const revision = current?.history.files
       .flatMap(({ revisions }) => revisions)
       .find(({ id }) => id === this.revisionId);
-    if (!current || !retained(revision) || !name) return;
-    const source = { ...current.binding, revision_id: this.revisionId };
+    return current && retained(revision) ? { ...current.binding, revision_id: this.revisionId } : undefined;
+  }
+
+  private targetBinding(name: string): Omit<RevisionStart, "source"> | undefined {
+    if (!name) return;
     if (this.newModel) {
       const destination = this.destination.current;
       if (!destination || name.length > 80) return;
       return {
-        source,
         location_id: destination.project.location_id,
         destination: { ...destination.binding, type: "new_model", name },
       };
     }
     const location = this.location.destination;
     return location && name.length <= 160
-      ? { source, location_id: location.id, destination: { type: "new", title: name } }
+      ? { location_id: location.id, destination: { type: "new", title: name } }
       : undefined;
   }
 

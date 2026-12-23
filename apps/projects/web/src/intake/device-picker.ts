@@ -108,11 +108,7 @@ export class DevicePicker {
       if (inspection.signal.aborted) return;
       this.update(this.review ? appendReview(this.review, selected) : startReview(selected, listing));
     } catch (error) {
-      if (!inspection.signal.aborted)
-        this.error = {
-          code: error instanceof SelectionProblem ? error.code : "invalid_selection",
-          message: error instanceof Error ? error.message : "Could not read the selected files.",
-        };
+      if (!inspection.signal.aborted) this.error = selectionError(error);
     } finally {
       if (this.inspection === inspection) {
         this.inspection = undefined;
@@ -120,4 +116,12 @@ export class DevicePicker {
       }
     }
   }
+}
+
+function selectionError(error: unknown): Problem {
+  if (error instanceof SelectionProblem) return error;
+  return {
+    code: "invalid_selection",
+    message: error instanceof Error ? error.message : "Could not read the selected files.",
+  };
 }

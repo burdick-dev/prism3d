@@ -1,6 +1,15 @@
 projects-project-detail .projects-project-detail-dialog {
   width: min(35rem, calc(100% - 2rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--surface);
   overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
 }
 
 projects-project-detail .projects-project-detail-dialog[data-review="true"] {
@@ -28,6 +37,16 @@ projects-project-detail .projects-project-detail-content {
 
 projects-project-detail .projects-project-detail-panel {
   padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+projects-project-detail .projects-project-detail-alert {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-radius: 0.7rem;
 }
 
 projects-project-detail .projects-project-detail-grid {

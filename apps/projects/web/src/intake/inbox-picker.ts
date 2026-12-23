@@ -10,7 +10,8 @@ export class InboxPicker {
   private readonly resource: ResourceController<{ files: InboxFile[]; truncated: boolean }>;
   private readonly id = intakeId("inbox");
   private runtime: BrowserRuntime | undefined;
-  private current: { name: string; visit: number } | undefined;
+  private current: string | undefined;
+  private observedVisit = 0;
   private named: string | undefined;
   private visit = 0;
   open = false;
@@ -20,15 +21,25 @@ export class InboxPicker {
   }
 
   use(runtime: BrowserRuntime | undefined, names: readonly string[] = []) {
-    const name = this.open && runtime ? (this.named && names.includes(this.named) ? this.named : names[0]) : undefined;
-    if (this.runtime === runtime && this.current?.name === name && this.current?.visit === this.visit) return;
+    const name = this.open && runtime ? this.availableInbox(names) : undefined;
+    if (this.runtime === runtime && this.current === name && this.observedVisit === this.visit) return;
     this.runtime = runtime;
-    this.current = name ? { name, visit: this.visit } : undefined;
-    const definition = name ? inboxResource(name) : undefined;
-    this.resource.use(
-      runtime,
-      definition ? { ...definition, key: [...definition.key, this.id, this.visit] } : undefined,
-    );
+    this.current = name;
+    this.observedVisit = this.visit;
+    this.bind(runtime, name);
+  }
+
+  private availableInbox(names: readonly string[]) {
+    return this.named && names.includes(this.named) ? this.named : names[0];
+  }
+
+  private bind(runtime?: BrowserRuntime, name?: string) {
+    if (!name) {
+      this.resource.use(undefined, undefined);
+      return;
+    }
+    const definition = inboxResource(name);
+    this.resource.use(runtime, { ...definition, key: [...definition.key, this.id, this.visit] });
   }
 
   reset() {
@@ -40,7 +51,7 @@ export class InboxPicker {
   render(names: readonly string[], selectSource: (source: InboxSource) => void, disabled: boolean, local?: unknown) {
     const [first] = names;
     if (!first) return local ?? nothing;
-    const inbox = this.current?.name ?? first;
+    const inbox = this.current ?? first;
     return html`${this.open ? nothing : local}
       <div class=${intakeClass("inbox")}>
         <button type="button" id=${this.id} class=${intakeClass("secondary")} aria-expanded=${this.open ? "true" : "false"}

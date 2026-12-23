@@ -1,4 +1,4 @@
-import { type BrowserRuntime, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type ReadValue, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { GroupedIntake } from "../../intake/grouped-intake";
 import { ManualImport } from "../../intake/manual-import";
@@ -112,17 +112,17 @@ class ImportProject extends LitElement {
   }
 
   private content() {
-    const value = this.library.value;
-    if (
-      value?.status === "signed-out" ||
-      (value?.status === "failed" && value.error instanceof LibraryReadError && value.error.status === 401)
-    ) {
+    if (needsSignIn(this.library.value)) {
       return html`${alert("sign_in", "Library requires sign-in. Sign in again to continue.")}
         <a class=${intakeClass("button")} href=${signInHref(this.ownerDocument)}>Sign in</a>`;
     }
     const library = this.current;
     const runtime = this.activeRuntime;
     if (!library?.storage_configured || !runtime) return this.storageFeedback(library);
+    return this.importForm(library, runtime);
+  }
+
+  private importForm(library: Library, runtime: BrowserRuntime) {
     const options = { library, runtime, saved: this.saved, cancel: this.cancel };
     if (this.listing)
       return html`${heading(this.heading, "Import 3MF")}${this.manual.render({ ...options, results: this.context?.results })}`;
@@ -138,7 +138,7 @@ class ImportProject extends LitElement {
       ${readFeedback(this.library.value, "Checking storage locations…", "Could not check if storage is configured.", () => this.library.retry())}
       ${
         library?.storage_configured === false
-          ? html`<p class="banner" role="alert" data-error="no_storage_location">
+          ? html`<p class=${`banner ${intakeClass("alert")}`} role="alert" data-error="no_storage_location">
         Add a storage location in Settings → Library to enable imports.
         <a href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md" target="_blank" rel="noreferrer">Set up Library</a>
       </p>`
@@ -213,6 +213,11 @@ class ImportProject extends LitElement {
 
 function heading(id: string, title: string) {
   return html`<h2 id=${id} class=${intakeClass("heading")} tabindex="-1">${title}</h2>`;
+}
+
+function needsSignIn(value?: ReadValue<Library>) {
+  if (value?.status === "signed-out") return true;
+  return value?.status === "failed" && value.error instanceof LibraryReadError && value.error.status === 401;
 }
 
 export { ImportProject as element };

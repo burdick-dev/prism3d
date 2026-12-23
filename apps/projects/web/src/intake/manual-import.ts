@@ -64,24 +64,13 @@ export class ManualImport {
   }
 
   render(options: RenderOptions) {
-    const { library, runtime, saved, cancel } = options;
-    const source = this.source;
-    const changed = Boolean(this.profile && this.profile.scope !== library.importScope);
-    const destination = this.location.destination;
-    const fields = this.fields();
-    const listing = options.results?.find(({ url }) => url === fields.source_url);
-    const retry = this.save.retryLabel;
-    const ready = Boolean(source && destination && webUrl(fields.source_url) && !this.save.pinned && !changed);
+    const { library } = options;
+    const changed = this.changedProfile(library);
+    const listing = options.results?.find(({ url }) => url === this.draft.source_url.trim());
     return html`<form class=${`card ${intakeClass("panel")} ${intakeClass("manual")}`} aria-label="Import 3MF"
       @submit=${(event: SubmitEvent) => {
         event.preventDefault();
-        if (ready && source && destination) {
-          this.save.start(
-            runtime,
-            () => manualAttempt(source, fields, destination, library.importScope ?? "", listing),
-            saved,
-          );
-        }
+        this.submit(options, listing);
       }}>
       <p>Choose a completed 3MF and its listing.</p>
       ${this.location.render(Boolean(this.save.pinned), this.save.pinned?.location)}
@@ -89,18 +78,44 @@ export class ManualImport {
         ${this.file(library)}
         ${this.attribution(listing)}
       </fieldset>
-      ${changed ? alert("profile_changed", "Your profile changed. Return to Library and start a new import.") : nothing}
-      ${this.save.pending ? html`<p role="status">Saving project…</p>` : nothing}
-      ${this.save.error ? alert(this.save.error.code, this.save.error.message) : nothing}
-      <div class=${intakeClass("actions")}>
-        ${button("Cancel", cancel, { secondary: true, disabled: this.save.pending })}
-        ${
-          retry
-            ? button(retry, () => this.save.retry(runtime, library.importScope, saved), { disabled: changed })
-            : button("Save project", undefined, { type: "submit", disabled: !ready })
-        }
-      </div>
+      ${this.feedback(changed)}
+      ${this.actions(options, changed)}
     </form>`;
+  }
+
+  private changedProfile(library: Library) {
+    return Boolean(this.profile && this.profile.scope !== library.importScope);
+  }
+
+  private feedback(changed: boolean) {
+    const problem = this.save.error;
+    return html`${changed ? alert("profile_changed", "Your profile changed. Return to Library and start a new import.") : nothing}
+      ${this.save.pending ? html`<p role="status">Saving project…</p>` : nothing}
+      ${problem ? alert(problem.code, problem.message) : nothing}`;
+  }
+
+  private actions({ library, runtime, saved, cancel }: RenderOptions, changed: boolean) {
+    const retry = this.save.retryLabel;
+    const ready = Boolean(this.source && this.location.destination && webUrl(this.draft.source_url.trim()));
+    return html`<div class=${intakeClass("actions")}>
+      ${button("Cancel", cancel, { secondary: true, disabled: this.save.pending })}
+      ${
+        retry
+          ? button(retry, () => this.save.retry(runtime, library.importScope, saved), { disabled: changed })
+          : button("Save project", undefined, {
+              type: "submit",
+              disabled: !ready || changed || Boolean(this.save.pinned),
+            })
+      }
+    </div>`;
+  }
+
+  private submit({ runtime, library, saved }: RenderOptions, listing?: ListingResult) {
+    const fields = this.fields();
+    const { source } = this;
+    const location = this.location.destination;
+    if (!source || !location || !webUrl(fields.source_url) || this.changedProfile(library)) return;
+    this.save.start(runtime, () => manualAttempt(source, fields, location, library.importScope ?? "", listing), saved);
   }
 
   private file(library: Library) {

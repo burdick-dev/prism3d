@@ -1,4 +1,4 @@
-import type { Mutation } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, Mutation } from "@prism3d/shared/runtime";
 import { type Derivation, refreshFilesKeys } from "../project-files/file-api";
 import { errorMessage, isNonEmptyString, projectApi, projectResource } from "../screen/library";
 import { projectsOwner } from "../screen/owner";
@@ -36,7 +36,7 @@ function body(save: FileSave) {
   return form;
 }
 
-export const writeFile: Mutation<Write, Outcome> = {
+const writeFile: Mutation<Write, Outcome> = {
   owner: projectsOwner,
   record: ({ id }) => projectResource(id).key,
   async write({ id, replay, draft }, context) {
@@ -61,3 +61,18 @@ export const writeFile: Mutation<Write, Outcome> = {
     if (outcome.status === "saved") cache.invalidate(...refreshFilesKeys(id));
   },
 };
+
+export async function saveFile(runtime: BrowserRuntime, draft: FileSave, replay: boolean): Promise<Outcome> {
+  const input: Write = { id: draft.id, replay, draft };
+  try {
+    return await runtime.mutate(writeFile, input);
+  } catch {
+    return {
+      status: "uncertain",
+      problem: { code: "uncertain", message: "Could not confirm the file save. Try again." },
+    };
+  } finally {
+    // Do not retain the local file through the runtime's completed mutation.
+    input.draft = undefined;
+  }
+}

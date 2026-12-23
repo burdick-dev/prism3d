@@ -7,13 +7,13 @@ import { navigateProjects, projectAddress } from "../screen/navigation";
 import { IntakeDialog } from "./dialog";
 import { FileFields, type SavedParent } from "./file-fields";
 import type { Problem } from "./file-problems";
-import { type FileSave, writeFile } from "./file-save";
+import { type FileSave, saveFile } from "./file-save";
 import { RevisionCopy, retained } from "./revision-start";
 import { alert, button, intakeClass, readFeedback } from "./ui";
 
-type Active =
-  | { kind: "upload"; project: Project; parent: SavedParent | undefined }
-  | { kind: "fork"; project: Project; parent: SavedParent };
+type Upload = { kind: "upload"; project: Project; parent: SavedParent | undefined };
+type Fork = { kind: "fork"; project: Project; parent: SavedParent };
+type Active = Upload | Fork;
 type Attempt =
   | { status: "editing"; problem?: Problem }
   | { status: "pending"; save: FileSave }
@@ -59,7 +59,8 @@ export class FileActions implements ReactiveController {
     this.runtime = runtime;
     this.session = runtime?.session;
     this.projectId = projectId;
-    this.bind();
+    this.bindUpload(this.active?.kind === "upload" ? this.active : undefined);
+    this.bindFork(this.active?.kind === "fork" ? this.active : undefined);
   }
 
   action(project: Project, parent?: SavedParent) {
@@ -96,24 +97,25 @@ export class FileActions implements ReactiveController {
     if (this.active) this.modal.show();
   }
 
-  private bind() {
-    const active = this.active;
-    const fork = active?.kind === "fork";
-    const upload = active?.kind === "upload" ? active.project.id : undefined;
+  private bindUpload(active?: Upload) {
+    const upload = active?.project.id;
     if (upload !== this.boundUpload) {
       this.boundUpload = upload;
       this.history.use(this.runtime, upload ? filesResource(upload) : undefined);
     }
-    if (fork !== this.watchingLibrary) {
-      this.watchingLibrary = fork;
-      this.library.use(this.runtime, fork ? libraryResource() : undefined);
+    if (active) this.fields.use(this.currentHistory, active.parent);
+  }
+
+  private bindFork(active?: Fork) {
+    if (Boolean(active) !== this.watchingLibrary) {
+      this.watchingLibrary = Boolean(active);
+      this.library.use(this.runtime, active ? libraryResource() : undefined);
     }
-    if (fork && !this.openedCopy && this.library.value?.status === "ready") {
+    if (active && !this.openedCopy && this.library.value?.status === "ready") {
       this.copy.begin(this.library.value.data.importScope, { ...active.parent, project: active.project });
       this.openedCopy = true;
     }
-    this.copy.use(fork && this.openedCopy ? this.runtime : undefined);
-    if (active?.kind === "upload") this.fields.use(this.currentHistory, active.parent);
+    this.copy.use(active && this.openedCopy ? this.runtime : undefined);
   }
 
   private open(event: MouseEvent, active: Active) {
@@ -163,7 +165,7 @@ export class FileActions implements ReactiveController {
       ${button("Cancel", this.cancel, { secondary: true })}`;
   }
 
-  private upload(active: Extract<Active, { kind: "upload" }>, title: string) {
+  private upload(active: Upload, title: string) {
     const { project, parent } = active;
     const locked = this.state.status !== "editing";
     const pending = this.state.status === "pending";
@@ -178,14 +180,18 @@ export class FileActions implements ReactiveController {
       <p>Saving uploads this file to <strong>${project.location_name}</strong>. Project members can access it.</p>
       ${pending ? html`<p role="status">Saving to ${project.location_name}…</p>` : nothing}
       ${problem ? alert(problem.code, problem.message) : nothing}
-      <div class=${intakeClass("actions")}>
-        ${button("Cancel", this.cancel, { secondary: true, disabled: pending })}
-        ${button("problem" in this.state && this.state.problem ? "Retry save" : title, undefined, {
-          type: "submit",
-          disabled: pending || (!locked && (!this.fields.file || Boolean(this.fields.problem(history, parent)))),
-        })}
-      </div>
+      ${this.confirmUpload(title, Boolean(this.fields.file && !this.fields.problem(history, parent)))}
     </form>`;
+  }
+
+  private confirmUpload(title: string, ready: boolean) {
+    const state = this.state;
+    const pending = state.status === "pending";
+    const label = "problem" in state && state.problem ? "Retry save" : title;
+    return html`<div class=${intakeClass("actions")}>
+      ${button("Cancel", this.cancel, { secondary: true, disabled: pending })}
+      ${button(label, undefined, { type: "submit", disabled: pending || (state.status === "editing" && !ready) })}
+    </div>`;
   }
 
   private change = () => {
@@ -193,51 +199,38 @@ export class FileActions implements ReactiveController {
     this.host.requestUpdate();
   };
 
-  private async submit(active: Extract<Active, { kind: "upload" }>) {
+  private async submit(active: Upload) {
     const runtime = this.runtime;
     const state = this.state;
-    const file = this.fields.file;
-    const { project, parent } = active;
-    if (!runtime || state.status === "pending" || !file) return;
-    if (state.status === "editing" && this.fields.problem(this.currentHistory, parent)) return;
-    const draft =
-      state.status === "uncertain"
-        ? state.save
-        : {
-            id: project.id,
-            saveId: newId(),
-            file,
-            listing: this.fields.listing.trim(),
-            modelId: this.fields.model,
-            parentId: parent?.revision.id,
-            derivation: this.fields.derivation,
-          };
+    const replay = state.status === "uncertain";
+    const draft = replay ? state.save : this.fileDraft(active);
+    if (!runtime || state.status === "pending" || !draft) return;
     const pending: Attempt = { status: "pending", save: draft };
     this.state = pending;
     this.host.requestUpdate();
     const session = runtime.session;
-    const input: { id: string; replay: boolean; draft: FileSave | undefined } = {
-      id: project.id,
-      replay: state.status === "uncertain",
-      draft,
-    };
-    const result = await runtime
-      .mutate(writeFile, input)
-      .catch(() => ({
-        status: "uncertain" as const,
-        problem: { code: "uncertain", message: "Could not confirm the file save. Try again." },
-      }))
-      .finally(() => {
-        input.draft = undefined;
-      });
+    const result = await saveFile(runtime, draft, replay);
     if (this.state !== pending || runtime.session !== session) return;
     if (result.status === "saved") this.dismiss(true);
-    else {
-      this.state =
-        result.status === "uncertain"
-          ? { status: "uncertain", save: draft, problem: result.problem }
-          : { status: "editing", problem: result.problem };
-      this.host.requestUpdate();
-    }
+    else this.failed(result.status, draft, result.problem);
+  }
+
+  private fileDraft({ project, parent }: Upload): FileSave | undefined {
+    const { file, listing, model, derivation } = this.fields;
+    if (!file || this.fields.problem(this.currentHistory, parent)) return;
+    return {
+      id: project.id,
+      saveId: newId(),
+      file,
+      listing: listing.trim(),
+      modelId: model,
+      parentId: parent?.revision.id,
+      derivation,
+    };
+  }
+
+  private failed(status: "uncertain" | "rejected", save: FileSave, problem: Problem) {
+    this.state = status === "uncertain" ? { status, save, problem } : { status: "editing", problem };
+    this.host.requestUpdate();
   }
 }

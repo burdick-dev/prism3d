@@ -30,7 +30,18 @@ projects-import-project .projects-import-project-credit {
 
 projects-import-project .projects-import-project-panel {
   padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
   color: var(--ink);
+}
+
+projects-import-project .projects-import-project-alert {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-radius: 0.7rem;
 }
 
 projects-import-project .projects-import-project-content {

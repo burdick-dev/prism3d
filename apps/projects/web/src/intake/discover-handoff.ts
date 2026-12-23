@@ -34,18 +34,17 @@ export class DiscoverHandoff implements ReactiveController {
 
   use(runtime?: BrowserRuntime, library?: Library) {
     const scope = library?.importScope;
-    if (
-      runtime !== this.runtime ||
-      runtime?.session !== this.session ||
-      (scope && this.scope && scope !== this.scope)
-    ) {
-      this.reset();
-    }
+    if (this.identityChanged(runtime, scope)) this.reset();
     this.runtime = runtime;
     this.session = runtime?.session;
     this.library = library;
     if (scope) this.scope = scope;
     this.intake.use(this.listing && library?.storage_configured ? runtime : undefined, library);
+  }
+
+  private identityChanged(runtime?: BrowserRuntime, scope?: string) {
+    if (runtime !== this.runtime || runtime?.session !== this.session) return true;
+    return Boolean(scope && this.scope && scope !== this.scope);
   }
 
   action(result: ListingResult) {

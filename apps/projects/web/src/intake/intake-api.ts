@@ -1,6 +1,7 @@
 import type { Resource } from "@prism3d/shared/runtime";
 import { LibraryReadError } from "../screen/library";
 import { projectsOwner } from "../screen/owner";
+import { object } from "./receipt";
 
 export interface InboxFile {
   readonly name: string;
@@ -21,20 +22,20 @@ interface Inbox {
 }
 
 function inboxFile(value: unknown): value is InboxFile {
-  if (!value || typeof value !== "object") return false;
+  if (!object(value)) return false;
+  const { name, version, size, modified_at } = value;
   return (
-    "name" in value &&
-    typeof value.name === "string" &&
-    "version" in value &&
-    typeof value.version === "string" &&
-    "size" in value &&
-    typeof value.size === "number" &&
-    Number.isSafeInteger(value.size) &&
-    value.size >= 0 &&
-    "modified_at" in value &&
-    typeof value.modified_at === "number" &&
-    Number.isFinite(new Date(value.modified_at * 1000).getTime())
+    typeof name === "string" &&
+    typeof version === "string" &&
+    typeof size === "number" &&
+    Number.isSafeInteger(size) &&
+    size >= 0 &&
+    timestamp(modified_at)
   );
+}
+
+function timestamp(value: unknown) {
+  return typeof value === "number" && Number.isFinite(new Date(value * 1000).getTime());
 }
 
 function inbox(value: unknown): Inbox | undefined {

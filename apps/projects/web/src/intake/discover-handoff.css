@@ -1,5 +1,10 @@
 projects-discover .projects-discover-dialog {
   width: min(35rem, calc(100% - 2rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 
@@ -69,6 +74,19 @@ projects-discover .projects-discover-listing-link {
 projects-discover .projects-discover-panel,
 projects-discover .projects-discover-row {
   padding: 0.875rem;
+}
+
+projects-discover .projects-discover-panel {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+projects-discover .projects-discover-alert {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-radius: 0.7rem;
 }
 
 projects-discover .projects-discover-row {

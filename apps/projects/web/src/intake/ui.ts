@@ -24,7 +24,7 @@ export function button(label: string, click?: (event: MouseEvent) => void, optio
 }
 
 export function alert(code: string, message: string) {
-  return html`<p class="banner" role="alert" data-error=${code}>${message}</p>`;
+  return html`<p class=${`banner ${intakeClass("alert")}`} role="alert" data-error=${code}>${message}</p>`;
 }
 
 export function preventSubmit(event: Event) {

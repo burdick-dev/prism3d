@@ -19,9 +19,13 @@ export function object(value: unknown): value is Record<string, unknown> {
 
 function matches(value: unknown, expected: ExpectedEntry) {
   if (!object(value)) return false;
-  const { id, member, file_id, revision_id, model_id, bundle_sha256 } = value;
+  const { id, member, file_id, revision_id } = value;
   if (id !== expected.id || member !== expected.member) return false;
   if (!isNonEmptyString(file_id) || !isNonEmptyString(revision_id)) return false;
+  return matchesOrigin(value, expected);
+}
+
+function matchesOrigin({ model_id, bundle_sha256 }: Record<string, unknown>, expected: ExpectedEntry) {
   if (expected.startsModel) return isNonEmptyString(model_id) && bundle_sha256 === undefined;
   if (expected.member === undefined) return bundle_sha256 === undefined;
   return typeof bundle_sha256 === "string" && /^[a-f0-9]{64}$/.test(bundle_sha256);
@@ -32,8 +36,15 @@ export function groupProjectId(value: unknown, { destination, entries }: GroupRe
   const { project_id, entries: received } = value;
   if (typeof project_id !== "string" || !project_id) return;
   if (destination.type === "existing" && destination.project_id !== project_id) return;
-  if (!Array.isArray(received) || received.length !== entries.length) return;
-  return entries.every((entry, index) => matches(received[index], entry)) ? project_id : undefined;
+  return receivedEntries(received, entries) ? project_id : undefined;
+}
+
+function receivedEntries(received: unknown, entries: readonly ExpectedEntry[]) {
+  return (
+    Array.isArray(received) &&
+    received.length === entries.length &&
+    entries.every((entry, index) => matches(received[index], entry))
+  );
 }
 
 export function receipt(context: RequestContext, id: string, scope: string) {

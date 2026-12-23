@@ -142,13 +142,7 @@ export function reviewPlan(review: Review, location: string | undefined, current
   const currentHistory = current ? { ...current.project, history: current.history } : undefined;
   const group = dest && previewIntake(review.entries.map(selection), dest, targets, currentHistory);
   const location_id = current?.project.location_id ?? location;
-  const credits = new Map(review.entries.map(({ id, credit }) => [id, cleanCredit(credit)]));
-  const blocked = new Set(
-    Array.from(credits)
-      .filter(([, credit]) => credit && !validCredit(credit))
-      .map(([id]) => id),
-  );
-  const entries = group?.entries.map((value) => ({ ...value, attribution: credits.get(value.id) }));
+  const { entries, blocked } = attachCredit(review.entries, group);
   const plan =
     group && entries && location_id && !blocked.size
       ? { ...group, entries, location_id, discovery: presentation(review) }
@@ -160,4 +154,15 @@ export function reviewPlan(review: Review, location: string | undefined, current
     files: deviceFiles(review.entries),
     invalidPlacement: dest !== null && group === null,
   };
+}
+
+function attachCredit(selected: readonly Entry[], group: ReturnType<typeof previewIntake> | null) {
+  const credits = new Map(selected.map(({ id, credit }) => [id, cleanCredit(credit)]));
+  const blocked = new Set(
+    Array.from(credits)
+      .filter(([, credit]) => credit && !validCredit(credit))
+      .map(([id]) => id),
+  );
+  const entries = group?.entries.map((value) => ({ ...value, attribution: credits.get(value.id) }));
+  return { entries, blocked };
 }

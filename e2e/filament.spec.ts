@@ -713,9 +713,15 @@ test("on order, a row opens its spool and the rest of the page still works", asy
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Without labels" }).click();
   await expect(page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding")).toBeVisible();
+  const showingPlaces = page.waitForResponse(
+    (response) => response.url().endsWith("/api/filament/places") && response.request().method() === "GET",
+  );
   await page.goto("/filament/places");
+  const places = await showingPlaces;
+  expect(places.status()).toBe(200);
+  expect((await places.json()).not_placed).toContainEqual(expect.objectContaining({ code: first }));
   const holding = page.getByRole("region", { name: "Holding" });
-  await expect(holding.getByRole("link", { name: `· ${first}` })).toBeVisible();
+  await expect(holding.locator(`a[href="/filament/spools/${first}"]`)).toBeVisible();
 
   await page.goto(`/filament/spools?ordered=true&q=${tag}`);
   await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(1);

@@ -1,16 +1,17 @@
 use std::fs::File;
 
-use prism3d_contracts::storage::objects_v1::{ByteStream, LocationId, ObjectRef, StorageError};
-use tokio::sync::OwnedSemaphorePermit;
+use prism3d_contracts::storage::objects_v1::{
+    ByteStream, LocationId, ObjectRef, OwnerId, StorageError,
+};
 
-use crate::registry::buckets::RemoteBucket;
+use crate::registry::buckets::{RemoteBucket, ScratchCharge};
 use crate::registry::store::Budget;
 
 use super::{LocalObjects, file, local_error, remote};
 
 pub(super) enum Destination {
     Local(File),
-    Bucket(RemoteBucket),
+    Bucket(RemoteBucket, OwnerId),
 }
 
 pub(super) struct Candidate {
@@ -20,12 +21,13 @@ pub(super) struct Candidate {
     // The local directory was verified before this payload was opened.
     pub _root: Option<File>,
     // A private remote copy still consumes scratch until the last FD closes.
-    pub _scratch: Option<OwnedSemaphorePermit>,
+    pub _scratch: Option<ScratchCharge>,
 }
 
 impl LocalObjects<'_> {
     pub(super) async fn destination(
         &self,
+        owner: OwnerId,
         location: LocationId,
     ) -> Result<Destination, StorageError> {
         let binding = self
@@ -36,7 +38,7 @@ impl LocalObjects<'_> {
             .map_err(local_error)?;
         if binding.bucket_binding.is_some() {
             let deployment = self.registry.s3.as_ref().ok_or(StorageError::Unavailable)?;
-            return Ok(Destination::Bucket(deployment.open(&binding).await?));
+            return Ok(Destination::Bucket(deployment.open(&binding).await?, owner));
         }
         let root = self
             .registry
@@ -53,7 +55,7 @@ impl Destination {
             Self::Local(root) => Ok(Budget::Local {
                 available: file::available(root).await?,
             }),
-            Self::Bucket(remote) => {
+            Self::Bucket(remote, _) => {
                 remote::bound(bytes)?;
                 Ok(Budget::Bucket {
                     maximum: remote.maximum,
@@ -71,7 +73,7 @@ impl Destination {
             Self::Local(root) => {
                 file::stage(root, reference.object, reference.content.bytes, source).await
             }
-            Self::Bucket(remote) => remote::stage(remote, reference, source).await,
+            Self::Bucket(remote, owner) => remote::stage(remote, owner, reference, source).await,
         }
     }
 
@@ -84,8 +86,8 @@ impl Destination {
             Self::Local(root) => {
                 file::verify(root, reference.object, reference.content.bytes).await
             }
-            Self::Bucket(remote) => {
-                remote::readable(remote, reference, stamp, ()).await?;
+            Self::Bucket(remote, owner) => {
+                remote::readable(remote, owner, reference, stamp, ()).await?;
                 Ok(file::Evidence {
                     sha256: reference.content.sha256,
                     stamp,
@@ -120,7 +122,9 @@ impl Destination {
                 })
                 .await
             }
-            Self::Bucket(remote) => remote::readable(remote, reference, stamp, pin).await,
+            Self::Bucket(remote, owner) => {
+                remote::readable(remote, owner, reference, stamp, pin).await
+            }
         }
     }
 }

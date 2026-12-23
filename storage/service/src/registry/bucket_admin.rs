@@ -6,6 +6,7 @@ use super::store::Binding;
 use super::{
     Admin, AdminError, BucketCredentials, Location, LocationRevision, S3Deployment, name_for_edit,
 };
+use crate::s3::PutFailure;
 
 impl Admin<'_> {
     /// Enroll a fresh dedicated namespace using only a deployment-approved key.
@@ -39,7 +40,14 @@ impl Admin<'_> {
         let bucket = configured.bind(&binding, &credentials)?;
         binding.bucket_credentials = Some(deployment.seal(&binding, &credentials)?);
         self.registry.store.claim_bucket(&binding).await?;
-        bucket.enroll().await?;
+        match bucket.enroll().await {
+            Ok(()) => (),
+            Err(PutFailure::BeforePut(error)) => {
+                self.registry.store.cancel_bucket_claim(&binding).await?;
+                return Err(error.into());
+            }
+            Err(PutFailure::AfterAttempt(error)) => return Err(error.into()),
+        }
         self.authorize(caller).await?;
         Ok(self.registry.store.confirm_bucket(&binding).await?)
     }

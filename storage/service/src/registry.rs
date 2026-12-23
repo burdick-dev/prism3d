@@ -7,6 +7,7 @@ mod root;
 mod store;
 mod writes;
 
+pub use crate::s3::S3Transport;
 pub use admin::{Admin, AdminError};
 pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
 pub use writes::LocalObjects;

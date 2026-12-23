@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 
-use prism3d_contracts::storage::objects_v1::StorageError;
-use tokio::sync::Semaphore;
+use prism3d_contracts::storage::objects_v1::{OwnerId, StorageError};
 
-use crate::s3::{Bucket, Destination};
+use crate::s3::{Bucket, Destination, S3Transport};
 
 use super::store::Binding;
 
@@ -16,6 +15,40 @@ use vault::Vault;
 // Each slot can retain one bounded anonymous file until the last reader or
 // transfer worker closes it, even if the initiating caller dropped.
 const SCRATCH_SLOTS: usize = 4;
+const OWNER_SCRATCH_SLOTS: usize = 2;
+
+#[derive(Clone, Default)]
+pub(super) struct ScratchPool(Arc<Mutex<HashMap<OwnerId, usize>>>);
+
+impl ScratchPool {
+    pub(super) fn charge(&self, owner: OwnerId) -> Result<ScratchCharge, StorageError> {
+        let mut active = self.0.lock().map_err(super::writes::uncertain)?;
+        if active.values().sum::<usize>() >= SCRATCH_SLOTS {
+            return Err(StorageError::Unavailable);
+        }
+        let count = active.entry(owner).or_default();
+        if *count >= OWNER_SCRATCH_SLOTS {
+            return Err(StorageError::Unavailable);
+        }
+        *count += 1;
+        Ok(ScratchCharge(self.clone(), owner))
+    }
+}
+
+pub(super) struct ScratchCharge(ScratchPool, OwnerId);
+
+impl Drop for ScratchCharge {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0.0.lock()
+            && let Some(count) = active.get_mut(&self.1)
+        {
+            *count -= 1;
+            if *count == 0 {
+                active.remove(&self.1);
+            }
+        }
+    }
+}
 
 /// Deployment evidence for one dedicated bucket, not authority to use a
 /// different bucket. The deployment must exclude deletion, recreation or
@@ -53,6 +86,7 @@ impl ProtectedBucket {
         bucket: &str,
         maximum_bytes: u64,
         custody: Arc<dyn BucketCustody>,
+        transport: S3Transport,
     ) -> Result<Self, StorageError> {
         let Ok(maximum) = i64::try_from(maximum_bytes) else {
             return Err(StorageError::Capacity);
@@ -61,7 +95,7 @@ impl ProtectedBucket {
             return Err(StorageError::Capacity);
         }
         Ok(Self {
-            address: Destination::new(endpoint, region, bucket)?,
+            address: Destination::new(endpoint, region, bucket, transport)?,
             maximum,
             custody,
         })
@@ -94,7 +128,7 @@ impl ProtectedBucket {
 pub struct S3Deployment {
     buckets: BTreeMap<String, ProtectedBucket>,
     vault: Vault,
-    pub(super) scratch: Arc<Semaphore>,
+    scratch: ScratchPool,
 }
 
 impl S3Deployment {
@@ -106,7 +140,7 @@ impl S3Deployment {
             vault: Vault::new(deployment_key),
             // A bounded verified copy stays charged until the worker/stream
             // closes it, not just until open_range returns.
-            scratch: Arc::new(Semaphore::new(SCRATCH_SLOTS)),
+            scratch: ScratchPool::default(),
         }
     }
 
@@ -143,7 +177,31 @@ impl S3Deployment {
 pub(super) struct RemoteBucket {
     pub bucket: Bucket,
     pub maximum: i64,
-    pub scratch: Arc<Semaphore>,
+    pub scratch: ScratchPool,
     pub marker: uuid::Uuid,
-    _custody: Arc<dyn BucketCustody>,
+    pub(super) _custody: Arc<dyn BucketCustody>,
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn scratch_reserves_room_for_another_owner_but_never_exceeds_the_global_limit() {
+        let pool = ScratchPool::default();
+        let [a, b, c] = std::array::from_fn(|_| OwnerId::from(Uuid::new_v4()));
+        let first = pool.charge(a).unwrap();
+        let _second = pool.charge(a).unwrap();
+        assert_eq!(pool.charge(a).err(), Some(StorageError::Unavailable));
+        let _third = pool.charge(b).unwrap();
+        let _fourth = pool.charge(b).unwrap();
+        assert_eq!(pool.charge(c).err(), Some(StorageError::Unavailable));
+        drop(first);
+        let charge = pool.charge(c).unwrap();
+        assert_eq!(pool.charge(a).err(), Some(StorageError::Unavailable));
+        drop(charge);
+        pool.charge(a).unwrap();
+    }
 }

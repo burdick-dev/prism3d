@@ -52,7 +52,7 @@ impl<'a> LocalObjects<'a> {
             return Err(StorageError::Capacity);
         };
         let budget = self
-            .destination(request.location)
+            .destination(owner, request.location)
             .await?
             .budget(request.content.bytes)
             .await?;
@@ -134,7 +134,7 @@ impl<'a> LocalObjects<'a> {
         if write.disposition != Disposition::Pending || write.state != State::Reserved {
             return Err(StorageError::Conflict);
         }
-        let destination = self.destination(write.location()).await?;
+        let destination = self.destination(owner, write.location()).await?;
         let reference = write.reference()?;
         let store = &self.registry.store;
         if !store
@@ -177,7 +177,7 @@ impl<'a> LocalObjects<'a> {
             State::Staged | State::Verified => saved_stamp(&write)?,
         };
         let reference = write.reference()?;
-        let destination = self.destination(write.location()).await?;
+        let destination = self.destination(owner, write.location()).await?;
         let found = destination.verify(reference, stamp).await?;
         if reference.content.sha256 != found.sha256 {
             return Err(StorageError::Unverified);

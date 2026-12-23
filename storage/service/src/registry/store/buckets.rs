@@ -7,6 +7,29 @@ use super::{
 };
 
 impl Store {
+    /// Remove just this unconfirmed claim after proof no marker PUT began.
+    pub(in crate::registry) async fn cancel_bucket_claim(
+        &self,
+        binding: &Binding,
+    ) -> Result<(), RegistryError> {
+        let mut delete = Query::delete();
+        delete
+            .from_table(LOCATIONS)
+            .and_where(Expr::col("id").eq(binding.id))
+            .and_where(Expr::col("revision").eq(binding.revision))
+            .and_where(Expr::col("bucket_ready").eq(false));
+        with_pool!(self, delete, |pool, sql, args| {
+            let changed = sqlx::query_with(sql, args)
+                .execute(pool)
+                .await
+                .map_err(edit_error)?;
+            if changed.rows_affected() != 1 {
+                return Err(RegistryError::Conflict);
+            }
+        });
+        Ok(())
+    }
+
     /// Claim the address and marker before touching the remote namespace.
     pub(in crate::registry) async fn claim_bucket(
         &self,

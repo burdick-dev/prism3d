@@ -4,6 +4,16 @@ use aws_sdk_s3::config::http::HttpRequest;
 use prism3d_contracts::storage::objects_v1::StorageError;
 use sha2::{Digest, Sha256};
 
+/// Transport security required by trusted deployment configuration.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum S3Transport {
+    /// Require HTTPS.
+    #[default]
+    Tls,
+    /// Explicitly allow HTTP only on an isolated trusted private network.
+    TrustedPrivateHttp,
+}
+
 /// One explicit path-style destination supplied by trusted deployment code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Destination {
@@ -18,9 +28,17 @@ impl Destination {
     /// # Errors
     ///
     /// Returns `Conflict` for an invalid endpoint, region, or bucket.
-    pub(crate) fn new(endpoint: &str, region: &str, bucket: &str) -> Result<Self, StorageError> {
+    pub(crate) fn new(
+        endpoint: &str,
+        region: &str,
+        bucket: &str,
+        transport: S3Transport,
+    ) -> Result<Self, StorageError> {
         let endpoint = canonical_endpoint(endpoint).ok_or(StorageError::Conflict)?;
-        if !valid_region(region) || !valid_bucket(bucket) {
+        if !valid_region(region)
+            || !valid_bucket(bucket)
+            || matches!(transport, S3Transport::Tls) && !endpoint.starts_with("https://")
+        {
             return Err(StorageError::Conflict);
         }
         Ok(Self {

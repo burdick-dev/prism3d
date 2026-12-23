@@ -15,7 +15,7 @@ use rustfs::Rustfs;
 impl Rustfs {
     fn destination(&self) -> Destination {
         let name = format!("storage-{}", Uuid::new_v4().simple());
-        Destination::new(&self.endpoint, "us-east-1", &name).unwrap()
+        private_destination(&self.endpoint, "us-east-1", &name).unwrap()
     }
 
     fn transport(&self, destination: &Destination, marker: Uuid) -> Bucket {
@@ -105,6 +105,21 @@ async fn a_disagreeing_response_body_never_fills_beyond_the_requested_spool() {
 }
 
 #[tokio::test]
+async fn an_unwritable_output_is_not_a_verified_copy() {
+    let source = tempfile::NamedTempFile::new().unwrap();
+    let mut output = tokio::fs::File::open(source.path()).await.unwrap();
+    let body = GetObjectOutput::builder()
+        .content_length(1)
+        .body(ByteStream::from_static(b"x"))
+        .build();
+    assert_eq!(
+        copy_exact(body, 1, &mut output).await,
+        Err(StorageError::Unavailable)
+    );
+    assert_eq!(output.metadata().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
 async fn lost_post_put_identity_is_not_evidence_of_success_or_safe_retry() {
     let fixture = Fixture::enrolled().await;
     let wrong = fixture
@@ -123,7 +138,10 @@ async fn enrollment_fails_closed_if_the_empty_listing_cannot_be_checked() {
         "different-credential",
         Uuid::new_v4(),
     );
-    assert_eq!(denied.enroll().await, Err(StorageError::Unavailable));
+    assert_eq!(
+        denied.enroll().await,
+        Err(PutFailure::BeforePut(StorageError::Unavailable))
+    );
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
 }
 
@@ -135,7 +153,7 @@ async fn unrepresentable_upload_length_is_rejected_before_contacting_the_destina
             .bucket
             .put(Uuid::new_v4().into(), spool(b"small"), u64::MAX)
             .await,
-        Err(StorageError::Unverified)
+        Err(PutFailure::BeforePut(StorageError::Unverified))
     );
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
 }
@@ -149,12 +167,40 @@ fn alternate_success_statuses_cannot_acknowledge_the_exact_requested_s3_operatio
     }
 }
 
+fn private_destination(
+    endpoint: &str,
+    region: &str,
+    bucket: &str,
+) -> Result<Destination, StorageError> {
+    Destination::new(endpoint, region, bucket, S3Transport::TrustedPrivateHttp)
+}
+
+#[test]
+fn plaintext_requires_the_trusted_private_network_opt_in() {
+    assert_eq!(
+        Destination::new(
+            "http://rustfs",
+            "us-east-1",
+            "storage",
+            S3Transport::default()
+        ),
+        Err(StorageError::Conflict)
+    );
+    assert_eq!(
+        private_destination("http://rustfs", "us-east-1", "storage")
+            .unwrap()
+            .endpoint(),
+        "http://rustfs"
+    );
+}
+
 #[test]
 fn destination_rejects_non_origins_and_unsafe_path_components() {
+    let user_info = format!("http://fixture:{}@rustfs", Uuid::new_v4().simple());
     for endpoint in [
         "",
         "ftp://rustfs",
-        "http://user:secret@rustfs",
+        user_info.as_str(),
         "http://@rustfs",
         "http://rustfs/%2e",
         "http://rustfs/.",
@@ -168,30 +214,42 @@ fn destination_rejects_non_origins_and_unsafe_path_components() {
         "http://[not-an-ip]",
     ] {
         assert_eq!(
-            Destination::new(endpoint, "us-east-1", "storage"),
+            private_destination(endpoint, "us-east-1", "storage"),
             Err(StorageError::Conflict)
         );
     }
     assert_eq!(
-        Destination::new("http://rustfs", "us-east-1", "../storage"),
+        private_destination("http://rustfs", "us-east-1", "../storage"),
         Err(StorageError::Conflict)
     );
     assert_eq!(
-        Destination::new("http://rustfs", "invalid/region", "storage"),
+        private_destination("http://rustfs", "invalid/region", "storage"),
         Err(StorageError::Conflict)
     );
 }
 
 #[test]
 fn fingerprint_binds_the_normalized_origin_bucket_and_region() {
-    let original = Destination::new("https://RUSTFS.:443/", "us-east-1", "storage").unwrap();
-    let canonical = Destination::new("https://rustfs.", "us-east-1", "storage").unwrap();
+    let original = Destination::new(
+        "https://RUSTFS.:443/",
+        "us-east-1",
+        "storage",
+        S3Transport::Tls,
+    )
+    .unwrap();
+    let canonical =
+        Destination::new("https://rustfs.", "us-east-1", "storage", S3Transport::Tls).unwrap();
     assert_eq!(original.endpoint(), "https://rustfs.");
     assert_eq!(original.fingerprint(), canonical.fingerprint());
     for other in [
-        Destination::new("https://rustfs.:9000", "us-east-1", "storage"),
-        Destination::new("https://rustfs.", "us-west-2", "storage"),
-        Destination::new("https://rustfs.", "us-east-1", "another"),
+        Destination::new(
+            "https://rustfs.:9000",
+            "us-east-1",
+            "storage",
+            S3Transport::Tls,
+        ),
+        Destination::new("https://rustfs.", "us-west-2", "storage", S3Transport::Tls),
+        Destination::new("https://rustfs.", "us-east-1", "another", S3Transport::Tls),
     ] {
         assert_ne!(original.fingerprint(), other.unwrap().fingerprint());
     }
@@ -199,7 +257,7 @@ fn fingerprint_binds_the_normalized_origin_bucket_and_region() {
 
 #[test]
 fn debug_does_not_expose_either_credential() {
-    let destination = Destination::new("http://127.0.0.1", "us-east-1", "storage").unwrap();
+    let destination = private_destination("http://127.0.0.1", "us-east-1", "storage").unwrap();
     let access = Uuid::new_v4().simple().to_string();
     let secret = Uuid::new_v4().simple().to_string();
     let bucket = Bucket::new(&destination, &access, &secret, Uuid::nil());
@@ -219,8 +277,14 @@ async fn enrollment_installs_the_exact_marker_but_never_adopts_it() {
         b"01234567-89ab-cdef-0123-456789abcdef"
     );
     assert_eq!(bucket.verify().await, Ok(()));
-    assert_eq!(bucket.enroll().await, Err(StorageError::Conflict));
-    assert_eq!(fixture.bucket.enroll().await, Err(StorageError::Conflict));
+    assert_eq!(
+        bucket.enroll().await,
+        Err(PutFailure::BeforePut(StorageError::Conflict))
+    );
+    assert_eq!(
+        fixture.bucket.enroll().await,
+        Err(PutFailure::BeforePut(StorageError::Conflict))
+    );
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
 }
 
@@ -244,7 +308,10 @@ async fn an_unmarked_nonempty_bucket_is_not_enrolled() {
         .put_new("prior-object", 4, ByteStream::from_static(b"keep"))
         .await
         .unwrap();
-    assert_eq!(fixture.bucket.enroll().await, Err(StorageError::Conflict));
+    assert_eq!(
+        fixture.bucket.enroll().await,
+        Err(PutFailure::BeforePut(StorageError::Conflict))
+    );
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
     assert_eq!(fixture.stored("prior-object").await, b"keep");
 }
@@ -272,7 +339,7 @@ async fn a_second_put_cannot_replace_the_candidate_at_the_same_key() {
     assert_eq!(bucket.put(id, spool(b"\x00abc\xff"), 5).await, Ok(()));
     assert_eq!(
         bucket.put(id, spool(b"other"), 5).await,
-        Err(StorageError::Conflict)
+        Err(PutFailure::AfterAttempt(StorageError::Conflict))
     );
     let key = format!(
         "objects/{}/00000000-0000-0000-0000-000000000017",
@@ -303,7 +370,7 @@ async fn size_disagreement_does_not_create_a_candidate_or_change_the_output_spoo
     for size in [2, 4] {
         assert_eq!(
             bucket.put(id, spool(b"abc"), size).await,
-            Err(StorageError::Unverified)
+            Err(PutFailure::BeforePut(StorageError::Unverified))
         );
     }
     assert_eq!(
@@ -328,7 +395,7 @@ async fn a_wrong_marker_refuses_both_object_operations() {
     let mut output = File::from_std(spool(b"unchanged"));
     assert_eq!(
         wrong.put(id, spool(b"abc"), 3).await,
-        Err(StorageError::WrongRoot)
+        Err(PutFailure::BeforePut(StorageError::WrongRoot))
     );
     assert_eq!(
         wrong.get(id, 3, &mut output).await,

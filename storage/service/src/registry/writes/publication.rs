@@ -29,7 +29,7 @@ impl LocalObjects<'_> {
         require_verified(write.state)?;
         let stamp = saved_stamp(&write)?;
         let opened = self
-            .destination(write.location())
+            .destination(owner, write.location())
             .await?
             .readable(reference, stamp, ())
             .await?;
@@ -70,7 +70,7 @@ impl LocalObjects<'_> {
         if !range.fits(reference.content.bytes) {
             return Err(StorageError::InvalidRange);
         }
-        let destination = self.destination(write.location()).await?;
+        let destination = self.destination(owner, write.location()).await?;
         let stamp = saved_stamp(&write)?;
         let reader = RangeReader::open(
             &self.registry.readers,
@@ -210,7 +210,7 @@ mod tests {
         objects.stage(&grant, intent.id, &mut Empty).await.unwrap();
         objects.verify(&grant, intent.id).await.unwrap();
         let reference = objects.publish(&grant, intent.id).await.unwrap();
-        let destination = objects.destination(location).await.unwrap();
+        let destination = objects.destination(owner, location).await.unwrap();
         let stamp = saved_stamp(&objects.find(owner, intent.id).await.unwrap()).unwrap();
         let range = ByteRange {
             offset: 0,

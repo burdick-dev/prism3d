@@ -29,6 +29,13 @@ use tracing::instrument::WithSubscriber;
 use uuid::Uuid;
 
 pub(crate) use destination::Destination;
+pub use destination::S3Transport;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PutFailure {
+    BeforePut(StorageError),
+    AfterAttempt(StorageError),
+}
 
 const MARKER_KEY: &str = ".prism3d-storage-v1";
 // The marker is a canonical hyphenated UUID, without a trailing newline.
@@ -38,6 +45,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Short-lived transport for exactly one configured bucket and registered namespace.
+#[derive(Clone)]
 pub(crate) struct Bucket {
     client: Client,
     name: String,
@@ -93,7 +101,7 @@ impl Bucket {
     ///
     /// `Conflict` for a nonempty bucket or a known conditional rejection, `Unavailable`
     /// if emptiness cannot be checked, and `Uncertain` if installation cannot be confirmed.
-    pub(crate) async fn enroll(&self) -> Result<(), StorageError> {
+    pub(crate) async fn enroll(&self) -> Result<(), PutFailure> {
         let Ok(listing) = self
             .client
             .list_objects_v2()
@@ -103,18 +111,19 @@ impl Bucket {
             .with_subscriber(tracing::Dispatch::none())
             .await
         else {
-            return Err(StorageError::Unavailable);
+            return Err(PutFailure::BeforePut(StorageError::Unavailable));
         };
         if !listing.contents().is_empty() || listing.key_count().is_some_and(|count| count > 0) {
-            return Err(StorageError::Conflict);
+            return Err(PutFailure::BeforePut(StorageError::Conflict));
         }
         if listing.is_truncated() != Some(false) || listing.key_count() != Some(0) {
-            return Err(StorageError::Unavailable);
+            return Err(PutFailure::BeforePut(StorageError::Unavailable));
         }
         let marker = self.marker.hyphenated().to_string();
         self.put_new(MARKER_KEY, MARKER_BYTES.into(), marker.into_bytes().into())
-            .await?;
-        self.confirm_put().await
+            .await
+            .map_err(PutFailure::AfterAttempt)?;
+        self.confirm_put().await.map_err(PutFailure::AfterAttempt)
     }
 
     /// Verify the exact canonical UUID bytes of the marker, without fallback or initialization.
@@ -166,29 +175,29 @@ impl Bucket {
         object: ObjectId,
         input: StdFile,
         size: u64,
-    ) -> Result<(), StorageError> {
+    ) -> Result<(), PutFailure> {
         let Ok(length) = i64::try_from(size) else {
-            return Err(StorageError::Unverified);
+            return Err(PutFailure::BeforePut(StorageError::Unverified));
         };
         let mut file = File::from_std(input);
-        let metadata = file.metadata().await.map_err(unavailable_io)?;
+        let metadata = file.metadata().await.map_err(before_put_io)?;
         if !metadata.is_file() || metadata.len() != size {
-            return Err(StorageError::Unverified);
+            return Err(PutFailure::BeforePut(StorageError::Unverified));
         }
-        file.seek(SeekFrom::Start(0))
-            .await
-            .map_err(unavailable_io)?;
+        file.seek(SeekFrom::Start(0)).await.map_err(before_put_io)?;
         let Ok(body) = ByteStream::read_from()
             .file(file)
             .length(Length::Exact(size))
             .build()
             .await
         else {
-            return Err(StorageError::Unavailable);
+            return Err(PutFailure::BeforePut(StorageError::Unavailable));
         };
-        self.verify().await?;
-        self.put_new(&self.object_key(object), length, body).await?;
-        self.confirm_put().await
+        self.verify().await.map_err(PutFailure::BeforePut)?;
+        self.put_new(&self.object_key(object), length, body)
+            .await
+            .map_err(PutFailure::AfterAttempt)?;
+        self.confirm_put().await.map_err(PutFailure::AfterAttempt)
     }
 
     /// Download the whole candidate into an exclusive private output spool.
@@ -328,6 +337,10 @@ fn unavailable_io(error: std::io::Error) -> StorageError {
     // SDK body errors may contain remote details; only retain the I/O class.
     tracing::warn!(kind = ?error.kind(), "S3 spool I/O unavailable");
     StorageError::Unavailable
+}
+
+fn before_put_io(error: std::io::Error) -> PutFailure {
+    PutFailure::BeforePut(unavailable_io(error))
 }
 
 /// These three S3 operations prescribe HTTP 200. A partial or alternate success

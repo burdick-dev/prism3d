@@ -17,11 +17,11 @@ use prism3d_contracts::storage::objects_v1::{
     ByteRange, ManagedObjects, ReleaseRequest, StorageError, WriteStatus, bind_owner,
 };
 use prism3d_storage::registry::{
-    AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment,
+    AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment, S3Transport,
 };
 use uuid::Uuid;
 
-use super::{BYTES, Slice, on_both_engines, request};
+use super::{BYTES, Pause, Paused, Slice, on_both_engines, request};
 use rustfs::Rustfs;
 
 const DEPLOYMENT_SLOT: &str = "s3-dedicated";
@@ -113,6 +113,7 @@ impl BucketFixture {
             bucket,
             TEST_BUDGET,
             self.custody.clone(),
+            S3Transport::TrustedPrivateHttp,
         )
         .unwrap();
         S3Deployment::new(key, [(DEPLOYMENT_SLOT.into(), protected)].into())
@@ -149,13 +150,17 @@ impl BucketFixture {
     }
 
     async fn deny_candidate_uploads(&self) {
+        self.deny_uploads("objects/*").await;
+    }
+
+    async fn deny_uploads(&self, key: &str) {
         let policy = serde_json::json!({
             "Version": "2012-10-17",
             "Statement": [{
                 "Effect": "Deny",
                 "Principal": "*",
                 "Action": "s3:PutObject",
-                "Resource": format!("arn:aws:s3:::{}/objects/*", self.name),
+                "Resource": format!("arn:aws:s3:::{}/{key}", self.name),
             }]
         });
         self.control
@@ -513,18 +518,174 @@ async fn scratch_copies_remain_bounded_until_the_readers_are_dropped() {
             length: 1,
         };
         let mut readers = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..2 {
             readers.push(objects.open_range(&grant, reference, range).await.unwrap());
         }
         assert_eq!(
             objects.open_range(&grant, reference, range).await.err(),
             Some(StorageError::Unavailable)
         );
-        drop(readers.pop().unwrap());
+        let (another, access) = bind_owner(Uuid::new_v4().into());
+        let other = registry.objects(access);
+        let other_write = request(location.id, BYTES);
+        other.reserve(&another, other_write).await.unwrap();
+        other
+            .stage(&another, other_write.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        other.verify(&another, other_write.id).await.unwrap();
+        let other_reference = other.publish(&another, other_write.id).await.unwrap();
+        for _ in 0..2 {
+            readers.push(
+                other
+                    .open_range(&another, other_reference, range)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let (third, access) = bind_owner(Uuid::new_v4().into());
+        let third_owner = registry.objects(access);
+        assert_eq!(
+            third_owner.open_range(&third, reference, range).await.err(),
+            Some(StorageError::Missing)
+        );
+        drop(readers.remove(0));
         let mut next = objects.open_range(&grant, reference, range).await.unwrap();
         let mut first = [0];
         assert_eq!(next.read(&mut first).await.unwrap(), 1);
         assert_eq!(first, [BYTES[0]]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn enrollment_retries_only_if_the_marker_put_never_started() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let admin = registry.admin(&host);
+        let invalid = BucketCredentials::new(
+            Uuid::new_v4().simple().to_string(),
+            Uuid::new_v4().simple().to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            admin
+                .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Same slot and name", invalid)
+                .await,
+            Err(StorageError::Unavailable.into())
+        );
+        s3.deny_uploads(".prism3d-storage-v1").await;
+        assert_eq!(
+            admin
+                .enroll_bucket(
+                    &caller,
+                    DEPLOYMENT_SLOT,
+                    "Same slot and name",
+                    s3.credentials()
+                )
+                .await,
+            Err(StorageError::Uncertain.into())
+        );
+        s3.control
+            .delete_bucket_policy()
+            .bucket(&s3.name)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            admin
+                .enroll_bucket(
+                    &caller,
+                    DEPLOYMENT_SLOT,
+                    "Same slot and name",
+                    s3.credentials()
+                )
+                .await,
+            Err(AdminError::Conflict)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn losing_the_marker_before_candidate_put_allows_the_exact_stage_retry() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let location = registry
+            .admin(&host)
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Dedicated", s3.credentials())
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let exact = request(location.id, BYTES);
+        objects.reserve(&grant, exact).await.unwrap();
+        let marker = s3
+            .control
+            .get_object()
+            .bucket(&s3.name)
+            .key(".prism3d-storage-v1")
+            .send()
+            .await
+            .unwrap()
+            .body
+            .collect()
+            .await
+            .unwrap()
+            .into_bytes();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (resume, until) = tokio::sync::oneshot::channel();
+        let mut stream = Paused {
+            bytes: Slice(BYTES),
+            pause: Some(Pause(entered, until)),
+        };
+        let replace = async {
+            ready.await.unwrap();
+            s3.mutate(".prism3d-storage-v1", b"not the enrolled marker")
+                .await;
+            resume.send(Ok(())).unwrap();
+        };
+        let (result, ()) = tokio::join!(objects.stage(&grant, exact.id, &mut stream), replace);
+        assert_eq!(result, Err(StorageError::WrongRoot));
+        assert_eq!(
+            objects.write_status(&grant, exact.id).await.unwrap(),
+            WriteStatus::Reserved
+        );
+        s3.control
+            .put_object()
+            .bucket(&s3.name)
+            .key(".prism3d-storage-v1")
+            .body(marker.into())
+            .send()
+            .await
+            .unwrap();
+        objects
+            .stage(&grant, exact.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        objects.verify(&grant, exact.id).await.unwrap();
+        assert_eq!(
+            objects.publish(&grant, exact.id).await.unwrap().content,
+            exact.content
+        );
     })
     .await;
 }

@@ -13,13 +13,17 @@ function knownOption(options: object, value: unknown) {
   return nonempty(value) && Object.hasOwn(options, value);
 }
 
+function optionalSource(value: unknown) {
+  return value === null || (nonempty(value) && storedWebUrl(value) !== null);
+}
+
 function validDetails(value: unknown): value is DesignDetails {
   if (!record(value)) return false;
   const { title, notes, printer_type, material, source_url, stage, priority } = value;
   return (
     nonempty(title) &&
     [notes, printer_type, material].every((text) => text === null || typeof text === "string") &&
-    (source_url === null || (nonempty(source_url) && storedWebUrl(source_url) !== null)) &&
+    optionalSource(source_url) &&
     knownOption(stages, stage) &&
     knownOption(priorities, priority)
   );

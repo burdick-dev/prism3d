@@ -10,6 +10,7 @@ import { DesignReads } from "../../designs/reads";
 import { DesignSession } from "../../designs/session";
 import { type Actions, button, notice } from "../../designs/view";
 import { type ImportContext, LIBRARY, type ReturnPoint, restoreReturnFocus, signInHref } from "../../screen/navigation";
+import { projectsIngress } from "../../screen/owner";
 import "./my-designs.css";
 
 class MyDesigns extends LitElement {
@@ -154,7 +155,7 @@ class MyDesigns extends LitElement {
   }
 
   private signIn() {
-    if (this.signInCheck === this.visit.check) return;
+    if (this.signInCheck === this.visit.check || projectsIngress(this.ownerDocument)) return;
     this.signInCheck = this.visit.check;
     const href = signInHref(this.ownerDocument);
     if (href) this.ownerDocument.defaultView?.location.assign(href);
@@ -177,20 +178,24 @@ class MyDesigns extends LitElement {
 
   private restoreRouteFocus(queue: DesignQueue) {
     const point = this.point;
-    if (!point || this.restored === point) return;
+    if (!point || this.restored === point || !this.routeReady(queue, point)) return;
+    this.restored = point;
+    restoreReturnFocus(this, point);
+  }
+
+  private routeReady(queue: DesignQueue, point: ReturnPoint) {
     const screen = this.visit.editor?.screen;
-    const reference = this.reads.reference.value;
-    const library = this.reads.library.value;
-    const onList = screen?.kind === "list";
-    const onDetail = screen?.kind === "detail" && point.trigger === `design:${screen.id}`;
-    const listReady =
-      onList &&
-      (queue.items.length || point.trigger === LIBRARY || library?.status === "ready" || library?.status === "failed");
-    const detailReady = onDetail && reference?.status === "ready";
-    if (listReady || detailReady) {
-      this.restored = point;
-      restoreReturnFocus(this, point);
-    }
+    if (screen?.kind === "list") return this.listReady(queue, point);
+    return (
+      screen?.kind === "detail" &&
+      point.trigger === `design:${screen.id}` &&
+      this.reads.reference.value?.status === "ready"
+    );
+  }
+
+  private listReady(queue: DesignQueue, point: ReturnPoint) {
+    const status = this.reads.library.value?.status;
+    return queue.items.length > 0 || point.trigger === LIBRARY || status === "ready" || status === "failed";
   }
 
   protected override render() {

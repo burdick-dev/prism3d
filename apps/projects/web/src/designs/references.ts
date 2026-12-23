@@ -72,11 +72,18 @@ function snapshotSelection({ name, files, file_count }: Detail) {
 }
 
 async function resolve(target: LibraryTarget, context: RequestContext): Promise<ResolvedReference> {
-  const { project_id, model_id, revision_id, snapshot_id } = target;
+  const { project_id } = target;
   const project = await projectResource(project_id).read(context);
   if (!nonempty(project.id) || !nonempty(project.title)) throw new Error("Invalid Library project");
   if (project.id !== project_id) throw new LibraryReadError(404);
-  const { title } = project;
+  return exactReference(target, project.title, context);
+}
+
+async function exactReference(
+  { project_id, model_id, revision_id, snapshot_id }: LibraryTarget,
+  title: string,
+  context: RequestContext,
+): Promise<ResolvedReference> {
   const href = projectAddress(project_id);
   if (model_id !== undefined) {
     const { models } = await readHistory(project_id, context);

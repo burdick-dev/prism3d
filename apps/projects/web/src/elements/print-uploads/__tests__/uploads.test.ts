@@ -222,6 +222,6 @@ test("a definitively refused file is not retryable; no destination means no uplo
   await screen.findByText(
     "Upload didn't finish. clip.gcode wasn't queued. Couldn't reach the workshop's storage location.",
   );
-  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unfinished");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unfinished");
   expect(api.sent("POST", path)).toHaveLength(1);
 });

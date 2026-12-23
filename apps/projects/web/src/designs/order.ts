@@ -42,7 +42,7 @@ function adjust(editor: Editor, length: number, step: number) {
 
 export function handleOrderKey(event: KeyboardEvent, editor: Editor, queue: DesignQueue, render: () => void) {
   if (editor.screen.kind !== "order" || editor.stale(queue) || editor.write.status === "saving") return;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if ([event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean)) return;
   const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
   if (!step) return;
   event.preventDefault();

@@ -1,7 +1,7 @@
 import { type BrowserRuntime, RuntimeError } from "@prism3d/shared/runtime";
 import { newId } from "../screen/id";
 import type { ImportContext, ReturnPoint } from "../screen/navigation";
-import { designMutation } from "./api";
+import { type DesignError, designMutation } from "./api";
 import { Editor } from "./editor";
 import type { DesignId, DesignQueue, DesignWrite } from "./model";
 import { DesignNavigation, type Screen } from "./navigation";
@@ -54,23 +54,29 @@ export class DesignSession {
   accept(queue: DesignQueue, point: ReturnPoint | undefined, context: ImportContext | undefined) {
     if (this.scope !== undefined && this.scope !== queue.scope) this.dropVisit(true);
     this.scope = queue.scope;
+    this.ensureNavigation(queue, point, context);
+    this.complete(queue);
+    this.syncEditor(queue);
+  }
+
+  private ensureNavigation(queue: DesignQueue, point: ReturnPoint | undefined, context: ImportContext | undefined) {
     const view = this.page.defaultView;
-    if (!this.navigation && view) {
-      this.navigation = new DesignNavigation(
-        this.page,
-        view,
-        queue.items,
-        this.trustedArrival ? point : undefined,
-        this.trustedArrival ? context?.bookmark : undefined,
-      );
-    }
+    if (this.navigation || !view) return;
+    this.navigation = new DesignNavigation(
+      this.page,
+      view,
+      queue.items,
+      this.trustedArrival ? point : undefined,
+      this.trustedArrival ? context?.bookmark : undefined,
+    );
+  }
+
+  private complete(queue: DesignQueue) {
     const done = this.completion;
     this.completion = undefined;
-    if (done && done.editor === this.editor && done.scope === queue.scope) {
-      if (done.screen) this.show(done.screen, queue, done.focus);
-      else done.editor.write = { status: "idle" };
-    }
-    this.syncEditor(queue);
+    if (!done || done.editor !== this.editor || done.scope !== queue.scope) return;
+    if (done.screen) this.show(done.screen, queue, done.focus);
+    else done.editor.write = { status: "idle" };
   }
 
   show(screen: Screen, queue: DesignQueue, focus?: string) {
@@ -96,20 +102,29 @@ export class DesignSession {
     this.effects.render();
     try {
       const outcome = await runtime.mutate(designMutation, { queue, change });
-      if (this.editor !== editor || runtime.session !== session) return;
-      if (outcome.status === "saved") {
-        this.completion = { editor, scope: queue.scope, screen: next?.(outcome.id), focus };
-        this.effects.verify();
-        return;
-      }
-      editor.refuse(outcome.error, change);
-      if (outcome.error.status === 401) this.effects.signIn();
-      if (needsCheck(outcome.error.status, change)) this.effects.verify();
+      if (!this.current(editor, runtime, session)) return;
+      if (outcome.status === "saved") return this.saved(editor, queue, next?.(outcome.id), focus);
+      this.refused(editor, outcome.error, change);
     } catch (error) {
-      if (this.editor !== editor || runtime.session !== session || error instanceof RuntimeError) return;
+      if (!this.current(editor, runtime, session) || error instanceof RuntimeError) return;
       editor.refuse(new Error("Could not confirm the response. Reload My Designs before trying again."), change);
     }
     this.effects.render();
+  }
+
+  private current(editor: Editor, runtime: BrowserRuntime, session: BrowserRuntime["session"]) {
+    return this.editor === editor && runtime.session === session;
+  }
+
+  private saved(editor: Editor, queue: DesignQueue, screen: Screen | undefined, focus: string | undefined) {
+    this.completion = { editor, scope: queue.scope, screen, focus };
+    this.effects.verify();
+  }
+
+  private refused(editor: Editor, error: DesignError, change: DesignWrite) {
+    editor.refuse(error, change);
+    if (error.status === 401) this.effects.signIn();
+    if (needsCheck(error.status, change)) this.effects.verify();
   }
 
   private replaceEditor(queue?: DesignQueue) {

@@ -1,7 +1,7 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { coverPath, type Project } from "./library";
-import { DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink, UPLOADS, WORKSPACE } from "./navigation";
+import { DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink } from "./navigation";
 import { projectsOwner } from "./owner";
 import { projectKind } from "./project-presentation";
 import { discoveryPreview } from "./web-url";
@@ -17,14 +17,6 @@ export function librarySections(discover = false, className = "project-chip") {
     ${projectLink(LIBRARY, "Projects", { className, current: !discover })}
     ${projectLink(DISCOVER, "Discover", { className, current: discover })}
   </nav>`;
-}
-
-export function workspaceHeader() {
-  return html`${pageHeader("Workspace")}
-    <nav aria-label="Workspace" class="project-chips">
-      ${projectLink(WORKSPACE, "My Designs", { className: "project-chip", current: "page" })}
-      ${projectLink(UPLOADS, "Print uploads", { className: "project-chip" })}
-    </nav>`;
 }
 
 export function importLink(importContext?: ImportContext, className = "project-open") {

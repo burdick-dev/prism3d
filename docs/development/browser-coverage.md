@@ -62,6 +62,19 @@ The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owne
 | Printers displays and follows a real Filament spool. | The spool cases in `workshop.spec.ts`: native update after a real Filament write, link to the corresponding spool, local failed publication, reload recovery. `printers/filament-placement.browser.ts` proves the consumer with a stand-in but cannot replace this crossing. |
 | An owner contributes its settings and does not break other installed owners when down. | `settings.spec.ts`, `reduced-release.ts`, and `release-routing.spec.ts`; retain the user-facing distinctions between service unavailable and not installed. |
 
+The remaining bundled specs use these boundaries:
+
+| Spec | Boundary that needs the release |
+| --- | --- |
+| `community-accounts.spec.ts`, `default-search-provider.spec.ts`, `searxng-engines.spec.ts` | Settings credential consent/revocation or saved provider/engine preferences applied by Projects and Discover. |
+| `filament-api.spec.ts`, `spoolman.spec.ts` | Settings-to-Filament client lifecycle, proxy-to-Filament address provenance, and Host network policy. |
+| `filament.spec.ts`, `recent-prints.spec.ts` | Host admission and bookmarks, Machines slots/history consumed by Filament, and the missing AI provider link into Settings. |
+| `fleet-display.spec.ts`, `prusa-accounts.spec.ts` | Settings-to-fleet preferences and scoped Prusa consent/discovery across Host return, Settings, and the fleet. |
+| `navigation.spec.ts`, `workshop.spec.ts` | Release shell, installed links, app navigation, preference propagation and the actual Filament spool publication on a printer. |
+| `passkeys.spec.ts`, `people.spec.ts`, `projects.spec.ts`, `release-routing.spec.ts` | Host identity and session revocation, admission and exact return destinations, invite/setup/device transitions, and shared Lit release assets. |
+| `saved-connections.spec.ts`, `settings.spec.ts` | Host provider/source configuration and owner Settings contributions, including owner outage and recovery. |
+| `streaming-overlays.spec.ts`, `usb-camera.spec.ts` | Settings configures the Printers overlay; a signed-out browser sees only the token-scoped projection and loses the actual relay on revocation. The release also provides the transparent canvas before modules are loaded. |
+
 In-process Machines material/placement and Host AI contracts are not private browser HTTP projections. Filament's
 slot cases that read real `printer_positions` still need the Machines/Filament bundle; the isolated route's API
 fixture does not verify that owner crossing. The local owner suites use the same official random-port runner as

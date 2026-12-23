@@ -84,6 +84,13 @@ test("keeps a failed stock read distinct from missing and recovers when retried"
   const { page, prefix } = host;
   const code = await createSpool(host);
   const path = `${prefix}${spoolPath(code)}`;
+  // This case requires the user's retry. A stream opening could independently
+  // refresh the read and remove the button before the click. The live-event
+  // case above exercises that separate transport without intercepting it.
+  await page.route(
+    (url) => url.pathname === `${prefix}/api/filament/events`,
+    (route) => route.fulfill({ status: 204 }),
+  );
   let failed = true;
   await page.route(
     (url) => url.pathname === path,

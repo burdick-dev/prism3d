@@ -213,3 +213,30 @@ async fn owners_are_admins_but_unverifiable_authority_is_never_cached() {
     state.write().unwrap().info["data"]["supervisor"] = json!("2026.10.3");
     assert_eq!(owner.authorize(Action::Administer).await, Err(UNAVAILABLE));
 }
+
+#[tokio::test]
+async fn a_supervisor_that_does_not_answer_leaves_the_claims_unverified() {
+    // A port nothing listens on: its listener is gone before the first request.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut ingress = Ingress::new("fixture".into()).unwrap();
+    ingress.0.fixture(listener.local_addr().unwrap());
+    drop(listener);
+    let refused = ingress.verify(SUPERVISOR.into(), &headers()).await;
+    assert_eq!(refused.err(), Some(UNAVAILABLE));
+}
+
+#[tokio::test]
+async fn a_supervisor_answer_past_the_size_limit_leaves_the_claims_unverified() {
+    let (ingress, state) = fixture().await;
+    state.write().unwrap().info["padding"] = json!("x".repeat(1 << 20));
+    let refused = ingress.verify(SUPERVISOR.into(), &headers()).await;
+    assert_eq!(refused.err(), Some(UNAVAILABLE));
+}
+
+#[tokio::test]
+async fn a_person_in_more_than_one_group_is_denied() {
+    let (ingress, state) = fixture().await;
+    state.write().unwrap().reply["result"][0]["group_ids"] = json!([MEMBER, ADMIN]);
+    let refused = ingress.verify(SUPERVISOR.into(), &headers()).await;
+    assert_eq!(refused.err(), Some(DENIED));
+}

@@ -60,6 +60,13 @@ async fn a_message_that_is_not_json_is_an_unexpected_reply() {
     assert!(matches!(refused, Err(Error::UnexpectedReply)));
 }
 
+#[tokio::test]
+async fn a_saved_address_that_does_not_read_as_one_is_unreachable() {
+    let connection = Connection::manual("not an address".to_owned(), "fixture".to_owned());
+    let refused = Subscription::connect(&connection).await;
+    assert!(matches!(refused, Err(Error::Unreachable)));
+}
+
 fn event(id: u64, entity: &str) -> Value {
     json!({"id":id,"type":"event","event":{
         "event_type":"state_changed","data":{"entity_id":entity,"new_state":null}

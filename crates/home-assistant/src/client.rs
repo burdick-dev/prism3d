@@ -228,7 +228,10 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
     let token = match &connection.auth {
         super::store::Auth::Manual(token) => token,
         super::store::Auth::Supervisor(ingress) => {
-            return ingress.core_socket().await.or(Err(Error::Unreachable));
+            return ingress
+                .core_socket()
+                .await
+                .map_err(|_status| Error::Unreachable);
         }
     };
     let mut url = Url::parse(&format!("{}/api/websocket", connection.url))

@@ -45,7 +45,7 @@ struct TokenRequest {
 }
 
 /// An OAuth refusal (RFC 6749 section 5.2).
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum Refusal {
     InvalidRequest(&'static str),
     UnsupportedGrantType,
@@ -203,12 +203,9 @@ mod tests {
     use super::WrongScope;
     use super::granted;
 
-    /// What is wrong with the scopes asked for, when that is why the grant is refused.
-    fn refused(asked: &str, allowed: &[String]) -> Option<WrongScope> {
-        let Err(Refusal::InvalidScope(wrong)) = granted(Some(asked), allowed.to_vec()) else {
-            return None;
-        };
-        Some(wrong)
+    /// The refusal of a grant that asks for `asked`.
+    fn refused(asked: &str, allowed: &[String]) -> Option<Refusal> {
+        granted(Some(asked), allowed.to_vec()).err()
     }
 
     fn owned(scopes: &[&str]) -> Vec<String> {
@@ -225,12 +222,19 @@ mod tests {
         );
         assert_eq!(
             refused("places:write", &allowed),
-            Some(WrongScope::NotAllowed("places:write".to_string()))
+            Some(Refusal::InvalidScope(WrongScope::NotAllowed(
+                "places:write".to_string()
+            )))
         );
         assert_eq!(
             refused("spools:admin", &allowed),
-            Some(WrongScope::Unknown("spools:admin".to_string()))
+            Some(Refusal::InvalidScope(WrongScope::Unknown(
+                "spools:admin".to_string()
+            )))
         );
-        assert_eq!(refused(" ", &allowed), Some(WrongScope::Empty));
+        assert_eq!(
+            refused(" ", &allowed),
+            Some(Refusal::InvalidScope(WrongScope::Empty))
+        );
     }
 }

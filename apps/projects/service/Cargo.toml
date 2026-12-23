@@ -46,6 +46,7 @@ prism3d-storage = { path = "../../../storage/service" }
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+production-service = { path = "../../production/service" }
 reqwest = { version = "0.12", default-features = false, features = ["multipart"] }
 testcontainers = { version = "0.27", features = ["http_wait"] }
 test-support = { path = "../../../crates/test-support" }

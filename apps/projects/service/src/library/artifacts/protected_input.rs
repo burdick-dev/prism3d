@@ -1,4 +1,4 @@
-//! The Projects-owned `resolve` and `prepare` operations of protected input v1.
+//! Projects' loose-input resolution, acquisition and exact status read.
 //! Execution authority, dispatch and reconciliation are not part of this adapter.
 
 mod holds;
@@ -9,8 +9,9 @@ use prism3d_contracts::host::identity_v1::{
     Action, Admission, Caller, Identity, IdentityError, ProfileId,
 };
 use prism3d_contracts::projects::protected_input_v1::{
-    ArtifactId, BoundInput, ByteCount, InputError, InputFormat, InputSelection, Original, Plate,
-    Preparation, Prepared, ProductionInputGrant, ProjectsAccess, ProjectsHistory, Sha256Digest,
+    ArtifactId, BoundInput, ByteCount, Hold, HoldStatus, HoldStatusReader, InputError, InputFormat,
+    InputPreparation, InputSelection, Operation, Original, Plate, Preparation, Prepared,
+    ProductionInputGrant, ProductionRecoveryGrant, ProjectsAccess, ProjectsHistory, Sha256Digest,
     Source,
 };
 use sqlx::PgTransaction;
@@ -20,7 +21,7 @@ use super::{Library, lifecycle, records};
 use crate::library::{ApiError, settings};
 
 /// Projects' adapter for resolving and holding an inspected loose G-code upload.
-/// It neither exposes bytes nor implements the execution or recovery ports.
+/// It neither exposes bytes nor changes the protection of an existing hold.
 pub struct LooseInput {
     library: Library,
     access: ProjectsAccess,
@@ -83,13 +84,9 @@ impl LooseInput {
             return Err(InputError::Forbidden);
         }
         input.check_history(self.history)?;
-        let artifact = loose_artifact(input.selection)?;
-        let id = Uuid::from(artifact);
-        if input.original.id != id.into() || input.original.format != InputFormat::Gcode {
-            return Err(InputError::Conflict);
-        }
+        let artifact = exact_loose_artifact(input)?;
         let mut tx = self.lock_owned(submitter, artifact).await?;
-        let holds = holds::Acquisition::read(&mut tx, preparation, id).await?;
+        let holds = holds::Acquisition::read(&mut tx, preparation, artifact.into()).await?;
         if holds.needs_verification()
             && self.verify(&mut tx, submitter, artifact).await? != input.original
         {
@@ -98,6 +95,27 @@ impl LooseInput {
         let prepared = holds.acquire(&mut tx).await?;
         tx.commit().await.map_err(database_failure)?;
         Ok(prepared)
+    }
+
+    /// Look up the exact request or execution obligation without a human
+    /// session. Absence applies only to verified v1 input history; it says
+    /// nothing about legacy references or physical execution.
+    ///
+    /// # Errors
+    /// Refuses a foreign grant, changed binding or unverified store. A failure
+    /// does not authorize rearming, releasing or fetching the original.
+    pub async fn status(
+        &self,
+        grant: &ProductionRecoveryGrant,
+        hold: Hold,
+    ) -> Result<Option<HoldStatus>, InputError> {
+        self.access.recovery(grant)?;
+        hold.input.check_history(self.history)?;
+        let artifact = exact_loose_artifact(hold.input)?;
+        let mut tx = self.library.pool.begin().await.map_err(database_failure)?;
+        let status = holds::status(&mut tx, hold, artifact.into()).await?;
+        tx.commit().await.map_err(database_failure)?;
+        Ok(status)
     }
 
     async fn submitter(
@@ -169,6 +187,36 @@ impl LooseInput {
     }
 }
 
+impl InputPreparation for LooseInput {
+    fn resolve<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        selection: InputSelection,
+    ) -> Operation<'a, BoundInput> {
+        Box::pin(LooseInput::resolve(self, grant, caller, selection))
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        preparation: Preparation,
+    ) -> Operation<'a, Prepared> {
+        Box::pin(LooseInput::prepare(self, grant, caller, preparation))
+    }
+}
+
+impl HoldStatusReader for LooseInput {
+    fn status<'a>(
+        &'a self,
+        grant: &'a ProductionRecoveryGrant,
+        hold: Hold,
+    ) -> Operation<'a, Option<HoldStatus>> {
+        Box::pin(LooseInput::status(self, grant, hold))
+    }
+}
+
 fn loose_artifact(selection: InputSelection) -> Result<ArtifactId, InputError> {
     match (selection.source, selection.plate) {
         (Source::Artifact(artifact), Plate::Loose) => Ok(artifact),
@@ -176,6 +224,16 @@ fn loose_artifact(selection: InputSelection) -> Result<ArtifactId, InputError> {
             Err(InputError::UnsupportedInput)
         }
     }
+}
+
+fn exact_loose_artifact(input: BoundInput) -> Result<ArtifactId, InputError> {
+    let artifact = loose_artifact(input.selection)?;
+    if input.original.id != Uuid::from(artifact).into()
+        || input.original.format != InputFormat::Gcode
+    {
+        return Err(InputError::Conflict);
+    }
+    Ok(artifact)
 }
 
 fn usable_error(error: ApiError) -> InputError {

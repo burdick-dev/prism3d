@@ -1,5 +1,5 @@
-//! The bundle's Production queue. It owns the store, not file access or
-//! machine sessions. This entry point does not admit queue writes or dispatch.
+//! The bundle's Production queue and input preparation journal. It owns
+//! neither file access nor machine sessions and does not dispatch.
 
 mod store;
 
@@ -11,7 +11,7 @@ use prism3d_contracts::host::production_access_v1::{
     ProductionAccessError, ProductionAccessGrant, ProductionSubmitters, SubmitterStatus,
 };
 
-pub use store::{Entry, StartError, Store};
+pub use store::{Entry, PreparationError, RequestInputRecovery, StartError, Store};
 
 /// Failure to read the queue with current viewer and submitter authority.
 #[derive(Debug, thiserror::Error)]

@@ -1,5 +1,6 @@
 use prism3d_contracts::projects::protected_input_v1::{
-    ExecutionState, InputError, Preparation, Prepared, RequestState,
+    ExecutionState, Hold as ScopedHold, HoldId, HoldStatus, InputError, Preparation, Prepared,
+    RequestState,
 };
 use sqlx::PgTransaction;
 use uuid::Uuid;
@@ -32,6 +33,32 @@ struct Hold {
 }
 
 impl Hold {
+    async fn exact(
+        tx: &mut PgTransaction<'_>,
+        hold: ScopedHold,
+        artifact_id: Uuid,
+    ) -> Result<Self, InputError> {
+        let (id, input_request) = match hold.id {
+            HoldId::Request(request) => (request.into(), None),
+            HoldId::Execution { request, execution } => (execution.into(), Some(request.into())),
+        };
+        let input = hold.input;
+        let input_size = i64::try_from(input.original.size.0.get()).map_err(|error| {
+            tracing::debug!(%error, "Protected input length does not fit in the store");
+            InputError::Conflict
+        })?;
+        let binding = Binding {
+            artifact_id,
+            profile_id: input.submitter.into(),
+            input_request,
+            input_store: input.history.store.into(),
+            input_generation: input.history.generation.into(),
+            input_digest: input.original.digest.0.to_vec(),
+            input_size,
+        };
+        Self::read(tx, id, binding).await
+    }
+
     async fn read(
         tx: &mut PgTransaction<'_>,
         id: Uuid,
@@ -94,6 +121,21 @@ impl Hold {
     }
 }
 
+pub(super) async fn status(
+    tx: &mut PgTransaction<'_>,
+    hold: ScopedHold,
+    artifact_id: Uuid,
+) -> Result<Option<HoldStatus>, InputError> {
+    let saved = Hold::exact(tx, hold, artifact_id).await?;
+    let Some(state) = saved.state else {
+        return Ok(None);
+    };
+    Ok(Some(match hold.id {
+        HoldId::Request(_) => HoldStatus::Request(request_state(state)?),
+        HoldId::Execution { .. } => HoldStatus::Execution(execution_state(state)),
+    }))
+}
+
 pub(super) struct Acquisition {
     request: Hold,
     execution: Option<Hold>,
@@ -105,25 +147,9 @@ impl Acquisition {
         preparation: Preparation,
         artifact_id: Uuid,
     ) -> Result<Self, InputError> {
-        let input = preparation.input;
-        let binding = |input_request| {
-            Ok(Binding {
-                artifact_id,
-                profile_id: input.submitter.into(),
-                input_request,
-                input_store: input.history.store.into(),
-                input_generation: input.history.generation.into(),
-                input_digest: input.original.digest.0.to_vec(),
-                input_size: i64::try_from(input.original.size.0.get()).map_err(|error| {
-                    tracing::debug!(%error, "Protected input length does not fit in the store");
-                    InputError::Conflict
-                })?,
-            })
-        };
-        let request_id = preparation.request.into();
-        let request = Hold::read(tx, request_id, binding(None)?).await?;
-        let execution = match preparation.execution {
-            Some(id) => Some(Hold::read(tx, id.into(), binding(Some(request_id))?).await?),
+        let request = Hold::exact(tx, preparation.request_hold(), artifact_id).await?;
+        let execution = match preparation.execution_hold() {
+            Some(hold) => Some(Hold::exact(tx, hold.into(), artifact_id).await?),
             None => None,
         };
         if request.state == Some(State::Released)
@@ -143,16 +169,20 @@ impl Acquisition {
     }
 
     pub(super) async fn acquire(self, tx: &mut PgTransaction<'_>) -> Result<Prepared, InputError> {
-        let request = match self.request.acquire(tx).await? {
-            State::Pending => RequestState::Pending,
-            State::Released => RequestState::Released,
-            State::Live | State::Uncertain | State::Printed => return Err(InputError::Conflict),
-        };
+        let request = request_state(self.request.acquire(tx).await?)?;
         let execution = match self.execution {
             Some(hold) => Some(execution_state(hold.acquire(tx).await?)),
             None => None,
         };
         Ok(Prepared { request, execution })
+    }
+}
+
+fn request_state(state: State) -> Result<RequestState, InputError> {
+    match state {
+        State::Pending => Ok(RequestState::Pending),
+        State::Released => Ok(RequestState::Released),
+        State::Live | State::Uncertain | State::Printed => Err(InputError::Conflict),
     }
 }
 

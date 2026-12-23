@@ -5151,6 +5151,7 @@ dependencies = [
  "percent-encoding",
  "prism3d-contracts",
  "prism3d-storage",
+ "production-service",
  "quick-xml",
  "reqwest 0.12.28",
  "roxmltree 0.21.3",

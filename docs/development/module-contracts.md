@@ -87,7 +87,20 @@ Filament's durable accounting, including replacement and correction.
 
 **Projects implementation.** [`LooseInput`](../../apps/projects/service/src/library/artifacts/protected_input.rs) implements the `resolve` and `prepare` operations for the shipped input shape: a private, inspected loose G-code artifact. It uses Host's `Submit` decision and Projects' artifact ownership before checking bytes. Both release grants and a Projects-audience caller are required. Verification reuses Projects' original storage and the holds use the same table, cleanup and removal checks as existing references. Legacy socket references are not interpreted as v1 holds: they lack a recorded v1 history and execution parent. An exact preparation retry reports the saved state; it does not authorize reading bytes or operating a machine.
 
-**Compatibility and evidence.** [The Projects integration suite](../../apps/projects/service/tests/library/artifacts/protected_input.rs) uses a Host identity stand-in and disposable stores for acquisition, retry and rollback. The socket and release wiring are unchanged. There is no implementation here of the rest of `ProtectedInput` or `Retention`: #569 must supply execution authority and release wiring, and verified owner facts are needed before recovery can close or associate holds. Composition must provide externally verified Projects history and refuse to bind after an unreconciled restore. The contract fixtures do not prove that restore or the cross-owner ordering. Existing [revision](../../apps/projects/service/tests/library/protection.rs) and [artifact plate](../../apps/projects/service/tests/library/artifacts/protection.rs) integration scenarios cover the legacy protections, not new v1 selections.
+**Status reads.** `LooseInput::status` implements the exact background lookup for
+an existing loose-input request or execution, including when the original
+session has ended. It verifies the recovery grant and Projects history before
+reading the hold and compares the same immutable binding as acquisition.
+Legacy references are not v1 obligations. Reading does not change a hold,
+verify bytes, establish a machine outcome or authorize release.
+
+`InputPreparation` and `HoldStatusReader` are separate, narrower interfaces
+with the same operation semantics. Neither changes the published
+`ProtectedInput` or `Retention` trait. [Production's journal](production-queue.md#internal-request-input-preparation)
+uses these interfaces for request-only preparation and read-only recovery,
+not a retry on lost receipt or a deployed write path.
+
+**Compatibility and evidence.** [The Projects integration suite](../../apps/projects/service/tests/library/artifacts/protected_input.rs) uses a Host identity stand-in and disposable stores for acquisition, status, retry and rollback. The socket and release wiring are unchanged. The remaining `ProtectedInput` execution operations and `Retention` reconciliation and association are not wired; verified owner facts are needed before recovery can close or associate holds. Composition must provide externally verified Projects history and refuse to bind after an unreconciled restore. The contract fixtures do not prove that restore or the cross-owner ordering. Existing [revision](../../apps/projects/service/tests/library/protection.rs) and [artifact plate](../../apps/projects/service/tests/library/artifacts/protection.rs) integration scenarios cover the legacy protections, not new v1 selections.
 
 ## Machines dispatch status v1
 

@@ -92,7 +92,7 @@ impl Admin<'_> {
     /// unavailable root, and a reached directory whose marker cannot be verified.
     pub async fn probe_local(&self, caller: &Caller, id: LocationId) -> Result<(), AdminError> {
         self.authorize(caller).await?;
-        drop(self.registry.open(id).await?);
+        self.registry.probe_local(id).await?;
         Ok(())
     }
 

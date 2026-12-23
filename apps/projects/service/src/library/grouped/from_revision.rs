@@ -206,7 +206,9 @@ pub(super) async fn start(
     }
     let staged = result?;
     request.check(&mut tx).await?;
+    let location = request.selection.location_id;
     let receipt = request.publish(&mut tx, &staged).await?;
+    settings::confirm_managed(&state, location).await?;
     let incoming = (receipt.entries[0].revision_id, staged.content);
     working::commit(&state, tx, receipt.project_id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(receipt)))

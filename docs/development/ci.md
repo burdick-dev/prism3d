@@ -171,7 +171,11 @@ For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` 
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
-`docker compose up` is the throwaway workshop. It uses real services, Postgres, and a private RustFS bucket, with no mocks. `e2e/run.sh` starts that same file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra file serves the Mock Service Worker handlers. It is not a substitute for `cargo test`, which uses its own disposable Postgres and object store.
+`docker compose up` is the throwaway workshop. It uses real services, Postgres,
+and private managed local Storage, with no mocks. `e2e/run.sh` starts that same
+file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra
+file serves the Mock Service Worker handlers. It is not a substitute for
+`cargo test`, which uses its own disposable databases and storage fixtures.
 
 ### Browser sandboxes
 

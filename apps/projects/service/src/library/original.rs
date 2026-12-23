@@ -105,6 +105,22 @@ impl StagedFile {
         StagedOriginal::capture(input, file_name)?.finish(parts)
     }
 
+    /// Envelopes normally need no additional time; let large managed originals
+    /// finish staging and both Storage readback checks without changing intake limits.
+    pub(super) fn storage_deadline(&self, backend: &Backend) -> std::time::Duration {
+        if !matches!(backend, Backend::Managed(_)) {
+            return STORAGE_TIMEOUT;
+        }
+        let parts = self.parts.as_ref().map_or(0, |package| {
+            package
+                .manifest()
+                .parts()
+                .iter()
+                .fold(0_u64, |sum, part| sum.saturating_add(part.size()))
+        });
+        super::managed::transfer_timeout(self.original.size.saturating_add(parts)) * 3
+    }
+
     pub(super) async fn store(&self, backend: &Backend, lease: &Lease) -> Result<(), ApiError> {
         if let Some(parts) = &self.parts {
             store_parts(parts, backend, lease).await?;
@@ -168,9 +184,18 @@ fn read_verified(
     size: u64,
     mut output: impl Write,
 ) -> Result<(), ApiError> {
-    let invalid = || ApiError::storage("verify stored blob");
     let input =
         storage::open_fetched(spool, key).map_err(ApiError::storage_cause("verify stored blob"))?;
+    decode_blob(input, key, size, &mut output)
+}
+
+pub(super) fn decode_blob(
+    input: File,
+    key: BlobKey,
+    size: u64,
+    mut output: impl Write,
+) -> Result<(), ApiError> {
+    let invalid = || ApiError::storage("verify stored blob");
     let mut gzip = GzDecoder::new(BufReader::new(Reader(input)));
     let digest = three_mf::copy_and_hash(&mut Reader(&mut gzip), &mut output, "blob", size)
         .map_err(ApiError::storage_cause("verify stored blob"))?;
@@ -224,6 +249,15 @@ impl Original {
         destination: &Backend,
         lease: &Lease,
     ) -> Result<(), ApiError> {
+        if let (Backend::Managed(source), Backend::Managed(destination)) = (source, destination) {
+            return source
+                .copy_to(
+                    destination,
+                    super::managed::original_content(self),
+                    self.sha256,
+                )
+                .await;
+        }
         let spool = self.verify(source, lease).await?;
         destination
             .put_original(
@@ -243,6 +277,9 @@ pub(super) async fn download(
     backend: &Backend,
     lease: &Lease,
 ) -> Result<(File, u64), ApiError> {
+    if let Backend::Managed(storage) = backend {
+        return storage.download(&original).await;
+    }
     let spool = original.fetch(backend).await?;
     with_codec(lease.clone(), move || {
         let mut output =

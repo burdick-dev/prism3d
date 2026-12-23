@@ -1,0 +1,389 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::{
+    BUCKET_BUDGET, DisposableCustody, Fixture, ProtectedBucket, REGION, S3Deployment, S3Transport,
+    enrollment,
+};
+use crate::{
+    Api, Arc, ByteStream, Config, Duration, Rustfs, SOURCE, Uuid, Value, fixture, form, json,
+    originals, overwrite_blob, response_json, revisions, settings,
+};
+
+struct FreshLibrary {
+    api: Api,
+    admin: Uuid,
+    local: Uuid,
+    storage: Rustfs,
+    endpoint: String,
+    _root: tempfile::TempDir,
+    _db: test_support::Postgres,
+}
+
+impl FreshLibrary {
+    async fn start(storage: Rustfs, relay: Option<String>) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let db = test_support::postgres().await;
+        let mut registry = Fixture::registry(&storage, &root, &db).await;
+        if let Some(endpoint) = &relay {
+            let slot = ProtectedBucket::new(
+                endpoint,
+                REGION,
+                &storage.bucket,
+                BUCKET_BUDGET,
+                Arc::new(DisposableCustody),
+                S3Transport::TrustedPrivateHttp,
+            )
+            .unwrap();
+            registry =
+                registry.with_s3(S3Deployment::new([7; 32], [("remote".into(), slot)].into()));
+        }
+        let local = registry
+            .register("Library", "Workshop Library")
+            .await
+            .unwrap()
+            .id;
+        let managed = project_service::ManagedStorage::from_registry(
+            Uuid::new_v4(),
+            Arc::new(registry),
+            local,
+        );
+        let api = Api::start(Config::default().with_managed_storage(managed)).await;
+        Self {
+            api,
+            admin: Uuid::new_v4(),
+            local: local.into(),
+            endpoint: relay.unwrap_or_else(|| storage.server.endpoint.clone()),
+            storage,
+            _root: root,
+            _db: db,
+        }
+    }
+
+    async fn fresh() -> Self {
+        Self::start(Rustfs::start().await, None).await
+    }
+
+    async fn settings(&self) -> Value {
+        settings::read(&self.api, self.admin).await
+    }
+
+    async fn save(&self, action: Value, status: u16) -> Value {
+        settings::save(&self.api, Some(self.admin), action, status).await
+    }
+
+    fn add_s3(&self, current: &Value) -> Value {
+        enrollment(&self.storage, current, &self.endpoint)
+    }
+
+    async fn enroll(&self) -> (Value, Uuid) {
+        let current = self.settings().await;
+        let enrolled = self.save(self.add_s3(&current), 200).await;
+        let remote = enrolled["locations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|location| location["name"] == "Remote Library")
+            .unwrap();
+        let id = revisions::uuid(&remote["id"]);
+        (enrolled, id)
+    }
+}
+
+fn location(settings: &Value, id: Uuid) -> &Value {
+    settings["locations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|location| location["id"] == id.to_string())
+        .unwrap()
+}
+
+fn edit(action: &str, id: Uuid, current: &Value) -> Value {
+    json!({"action":action, "id":id, "revision":current["revision"]})
+}
+
+fn rename(id: Uuid, current: &Value, name: &str) -> Value {
+    let mut request = edit("rename", id, current);
+    request["name"] = json!(name);
+    request
+}
+
+fn rotate(storage: &Rustfs, id: Uuid, current: &Value) -> Value {
+    let mut request = edit("rotate", id, current);
+    request["access_key_id"] = json!(storage.server.access);
+    request["secret_access_key"] = json!(storage.server.secret);
+    request
+}
+
+#[tokio::test]
+async fn fresh_projects_lists_local_as_the_default_and_uses_it_for_an_implicit_import() {
+    let f = FreshLibrary::fresh().await;
+    let url = f.api.endpoint.replace("/library", "/storage/destinations");
+    let writer = Uuid::new_v4();
+    let picker = f
+        .api
+        .client
+        .get(url)
+        .header("X-Prism3D-Profile", writer.to_string())
+        .send()
+        .await
+        .unwrap();
+    let picker = response_json(picker, 200).await;
+    assert_eq!(picker["locations"].as_array().unwrap().len(), 1);
+    let local = location(&picker, f.local);
+    assert_eq!(local["name"], "Workshop Library");
+    assert_eq!(local["is_default"], true);
+    assert_eq!(local["available"], true);
+
+    let bytes = fixture();
+    let request = form(Uuid::new_v4(), "Desk bracket", SOURCE, bytes.clone());
+    let saved = response_json(f.api.import(writer, request).await, 201).await;
+    assert_eq!(saved["location_id"], f.local.to_string());
+    originals::assert_bytes(&f.api, writer, &saved, &bytes).await;
+    assert_eq!(location(&f.settings().await, f.local)["kind"], "filesystem");
+}
+
+async fn member_cannot_save(f: &FreshLibrary, request: &Value) {
+    let url = f.api.endpoint.replace("/library", "/storage/settings");
+    let member = f
+        .api
+        .client
+        .put(url)
+        // Same profile, but the trusted Host did not grant Admin on this request.
+        .header("X-Prism3D-Profile", f.admin.to_string())
+        .header("X-Prism3D-Role", "member")
+        .json(request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(member.status(), 403, "{}", request["action"]);
+}
+
+#[tokio::test]
+async fn each_storage_mutation_requires_the_host_to_grant_admin() {
+    let f = FreshLibrary::fresh().await;
+    let initial = f.settings().await;
+    let add = f.add_s3(&initial);
+    member_cannot_save(&f, &add).await;
+    let added = f.save(add, 200).await;
+    let remote = revisions::uuid(&added["locations"][1]["id"]);
+    assert_eq!(location(&added, remote)["name"], "Remote Library");
+
+    let name = rename(remote, &added, "Studio");
+    member_cannot_save(&f, &name).await;
+    let named = f.save(name, 200).await;
+    assert_eq!(location(&named, remote)["name"], "Studio");
+
+    let rotation = rotate(&f.storage, remote, &named);
+    member_cannot_save(&f, &rotation).await;
+    let rotated = f.save(rotation, 200).await;
+    assert_eq!(location(&rotated, remote)["available"], true);
+
+    let select = edit("make_default", remote, &rotated);
+    member_cannot_save(&f, &select).await;
+    let selected = f.save(select, 200).await;
+    assert_eq!(location(&selected, remote)["is_default"], true);
+    let local_again = f.save(edit("make_default", f.local, &selected), 200).await;
+
+    let remove = edit("remove", remote, &local_again);
+    member_cannot_save(&f, &remove).await;
+    let removed = f.save(remove, 200).await;
+    assert_eq!(removed["locations"], json!([location(&removed, f.local)]));
+}
+
+#[tokio::test]
+async fn a_stale_settings_revision_cannot_overwrite_a_committed_rename() {
+    let f = FreshLibrary::fresh().await;
+    let initial = f.settings().await;
+    let committed = f.save(rename(f.local, &initial, "Workshop"), 200).await;
+    assert_ne!(committed["revision"], initial["revision"]);
+    assert_eq!(location(&committed, f.local)["name"], "Workshop");
+
+    f.save(rename(f.local, &initial, "Stale editor"), 409).await;
+    assert_eq!(f.settings().await, committed);
+}
+
+#[tokio::test]
+async fn even_an_empty_default_location_cannot_be_removed() {
+    let f = FreshLibrary::fresh().await;
+    let (current, remote) = f.enroll().await;
+    let selected = f.save(edit("make_default", remote, &current), 200).await;
+    assert_eq!(location(&selected, remote)["in_use"], false);
+    assert_eq!(location(&selected, remote)["is_default"], true);
+
+    f.save(edit("remove", remote, &selected), 409).await;
+    assert_eq!(f.settings().await, selected);
+}
+
+#[tokio::test]
+async fn a_nondefault_location_with_a_project_cannot_be_removed() {
+    let f = FreshLibrary::fresh().await;
+    let (_, remote) = f.enroll().await;
+    let bytes = fixture();
+    let request = form(Uuid::new_v4(), "Desk bracket", SOURCE, bytes.clone())
+        .text("location_id", remote.to_string());
+    let saved = response_json(f.api.import(f.admin, request).await, 201).await;
+    assert_eq!(saved["location_id"], remote.to_string());
+    let bound = f.settings().await;
+    assert_eq!(location(&bound, remote)["in_use"], true);
+    assert_eq!(location(&bound, remote)["is_default"], false);
+
+    f.save(edit("remove", remote, &bound), 409).await;
+    assert_eq!(f.settings().await, bound);
+    originals::assert_bytes(&f.api, f.admin, &saved, &bytes).await;
+}
+
+#[tokio::test]
+async fn removal_conflicts_during_an_upload_before_the_location_has_a_saved_project() {
+    let storage = Rustfs::start().await;
+    let armed = Arc::new(AtomicBool::new(false));
+    let gate = armed.clone();
+    // The first GET after enrollment checks the bucket binding before Storage
+    // reserves a write. A Storage write or a saved project could mask a lost Projects fence.
+    let (endpoint, relay, checking, resume) =
+        settings::gated_relay(storage.server.endpoint.clone(), move |request| {
+            gate.load(Ordering::SeqCst) && request.method() == reqwest::Method::GET
+        })
+        .await;
+    let f = FreshLibrary::start(storage, Some(endpoint)).await;
+    let (current, remote) = f.enroll().await;
+    assert_eq!(location(&current, remote)["is_default"], false);
+    assert_eq!(location(&current, remote)["in_use"], false);
+    let bytes = fixture();
+    let request = form(Uuid::new_v4(), "Desk bracket", SOURCE, bytes.clone())
+        .text("location_id", remote.to_string());
+    armed.store(true, Ordering::SeqCst);
+
+    let (uploaded, ()) = tokio::join!(f.api.import(f.admin, request), async {
+        tokio::time::timeout(Duration::from_secs(5), checking.notified())
+            .await
+            .expect("upload reached the bucket binding check");
+        f.save(edit("remove", remote, &current), 409).await;
+        resume.notify_one();
+    });
+    let saved = response_json(uploaded, 201).await;
+    assert_eq!(saved["location_id"], remote.to_string());
+    originals::assert_bytes(&f.api, f.admin, &saved, &bytes).await;
+    relay.abort();
+}
+
+#[tokio::test]
+async fn credentials_for_a_real_unapproved_bucket_do_not_allow_it_to_be_enrolled() {
+    let f = FreshLibrary::fresh().await;
+    let unapproved = Rustfs::start().await;
+    let initial = f.settings().await;
+    let rejected = enrollment(&unapproved, &initial, &unapproved.server.endpoint);
+    f.save(rejected, 409).await;
+    assert_eq!(f.settings().await, initial);
+    let contents = unapproved
+        .s3
+        .list_objects_v2()
+        .bucket(&unapproved.bucket)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(contents.key_count(), Some(0));
+
+    let accepted = f.save(f.add_s3(&initial), 200).await;
+    assert_eq!(
+        accepted["locations"][1]["external"],
+        json!({"endpoint":f.endpoint, "region":REGION, "bucket":f.storage.bucket})
+    );
+}
+
+#[tokio::test]
+async fn an_approved_bucket_must_be_empty_before_it_can_be_enrolled() {
+    let f = FreshLibrary::fresh().await;
+    let initial = f.settings().await;
+    let key = "already-present.step";
+    let existing = b"do not adopt or overwrite this object";
+    overwrite_blob(&f.storage, key, ByteStream::from_static(existing)).await;
+
+    f.save(f.add_s3(&initial), 409).await;
+    assert_eq!(f.settings().await, initial);
+    let object = f
+        .storage
+        .s3
+        .get_object()
+        .bucket(&f.storage.bucket)
+        .key(key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        object.body.collect().await.unwrap().into_bytes(),
+        existing.as_slice()
+    );
+    f.storage
+        .s3
+        .delete_object()
+        .bucket(&f.storage.bucket)
+        .key(key)
+        .send()
+        .await
+        .unwrap();
+
+    let enrolled = f.save(f.add_s3(&initial), 200).await;
+    assert_eq!(
+        enrolled["locations"][1]["external"]["bucket"],
+        f.storage.bucket
+    );
+}
+
+#[tokio::test]
+async fn exact_originals_keep_their_location_after_rotation_and_a_default_change() {
+    let f = FreshLibrary::fresh().await;
+    let (current, remote) = f.enroll().await;
+    let selected = f.save(edit("make_default", remote, &current), 200).await;
+    let bytes = fixture();
+    let before = form(Uuid::new_v4(), "Desk bracket", SOURCE, bytes.clone());
+    let remote_project = response_json(f.api.import(f.admin, before).await, 201).await;
+    assert_eq!(remote_project["location_id"], remote.to_string());
+
+    let rotated = f.save(rotate(&f.storage, remote, &selected), 200).await;
+    assert_ne!(rotated["revision"], selected["revision"]);
+    assert_eq!(location(&rotated, remote)["available"], true);
+    originals::assert_bytes(&f.api, f.admin, &remote_project, &bytes).await;
+
+    let changed = f.save(edit("make_default", f.local, &rotated), 200).await;
+    assert_eq!(location(&changed, f.local)["is_default"], true);
+    // The new default does not have these bytes. Read the old project before
+    // creating another copy of the same fixture at the new default.
+    originals::assert_bytes(&f.api, f.admin, &remote_project, &bytes).await;
+    let after = form(Uuid::new_v4(), "Second bracket", SOURCE, bytes);
+    let local_project = response_json(f.api.import(f.admin, after).await, 201).await;
+    assert_eq!(local_project["location_id"], f.local.to_string());
+}
+
+#[tokio::test]
+async fn settings_add_rotate_and_read_responses_never_echo_bucket_credentials() {
+    let f = FreshLibrary::fresh().await;
+    let (added, remote) = f.enroll().await;
+    let invalid = "incorrect-fixture-secret";
+    let mut request = rotate(&f.storage, remote, &added);
+    request["secret_access_key"] = json!(invalid);
+    let rejected = f.save(request, 503).await;
+    assert_eq!(f.settings().await, added);
+
+    let rotated = f.save(rotate(&f.storage, remote, &added), 200).await;
+    let current = f.settings().await;
+    for response in [&added, &rotated, &current] {
+        assert_eq!(
+            location(response, remote)["external"],
+            json!({"endpoint":f.endpoint, "region":REGION, "bucket":f.storage.bucket})
+        );
+    }
+    for response in [added, rejected, rotated, current] {
+        let json = response.to_string();
+        for credential in [
+            f.storage.server.access.as_str(),
+            f.storage.server.secret.as_str(),
+            invalid,
+        ] {
+            assert!(
+                !json.contains(credential),
+                "Settings leaked a bucket credential"
+            ); // allow-text-assert: storage credentials are secrets
+        }
+    }
+}

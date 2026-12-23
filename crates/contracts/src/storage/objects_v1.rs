@@ -128,6 +128,18 @@ pub trait ByteStream: Send {
     fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Operation<'a, usize>;
 }
 
+/// Recheck exactly the selected destination without granting byte access.
+/// This is not a reservation, a default selector, or an Admin capability.
+pub trait LocationVerifier: Send + Sync {
+    /// Verify the saved destination identity in the calling owner's scope.
+    /// Returns no path, credentials, storage handle or reference.
+    fn check_location<'a>(
+        &'a self,
+        grant: &'a OwnerGrant,
+        location: LocationId,
+    ) -> Operation<'a, ()>;
+}
+
 /// Storage verifies the grant before lookup, validation or disclosure. The
 /// owning module authorizes use of its own domain records; this is not a
 /// delegation port for end users, other modules, or location administrators.

@@ -14,8 +14,8 @@ use super::original::StagedOriginal;
 use super::storage::Backend;
 use super::upload::Failure;
 use super::{
-    ApiError, Import, Lease, Library, Profile, Project, STORAGE_TIMEOUT, cleanup, settings, store,
-    upload, with_codec, working,
+    ApiError, Import, Lease, Library, Profile, Project, cleanup, settings, store, upload,
+    with_codec, working,
 };
 
 pub(super) const SCOPE: &str = "X-Prism3D-Import-Scope";
@@ -270,9 +270,12 @@ async fn publish(
         .await
         .map_err(Failure::File)?;
     let leftovers = cleanup::expect(&state.pool, location, [&staged]).await?;
-    tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, &lease))
-        .await
-        .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
+    tokio::time::timeout(
+        staged.storage_deadline(&backend),
+        staged.store(&backend, &lease),
+    )
+    .await
+    .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
     // Serialize receipt creation only after I/O. The location reservation
     // prevents removal throughout; the current default is irrelevant here.
     settings::lock(&mut tx).await?;
@@ -297,6 +300,7 @@ async fn publish(
     )
     .await?;
     cleanup::stored(&mut tx, leftovers).await?;
+    backend.confirm_binding().await?;
     let incoming = (project.revision_id, staged.content);
     working::commit(state, tx, project.id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(project)))

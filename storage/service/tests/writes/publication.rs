@@ -5,7 +5,7 @@ use prism3d_contracts::storage::objects_v1::{
     ByteRange, ByteStream, ObjectRef, OwnerGrant, ReleaseRequest, StorageError, WriteRequest,
     WriteStatus, bind_owner,
 };
-use prism3d_storage::registry::LocalObjects;
+use prism3d_storage::registry::{LocalObjects, LocalRegistry};
 use uuid::Uuid;
 
 use super::{BYTES, OTHER, ROOT, Slice, candidates, on_both_engines, request};
@@ -16,7 +16,7 @@ struct PublishedFixture {
 }
 
 async fn published(
-    objects: &LocalObjects<'_>,
+    objects: &LocalObjects<&LocalRegistry>,
     grant: &OwnerGrant,
     request: WriteRequest,
     bytes: &[u8],
@@ -66,7 +66,7 @@ async fn drain(reader: &mut dyn ByteStream) -> Vec<u8> {
 }
 
 async fn rejects_open(
-    objects: &LocalObjects<'_>,
+    objects: &LocalObjects<&LocalRegistry>,
     grant: &OwnerGrant,
     reference: ObjectRef,
     interval: ByteRange,

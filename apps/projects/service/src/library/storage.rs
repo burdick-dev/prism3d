@@ -2,6 +2,7 @@ mod destination;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod filesystem;
 mod inventory;
+mod managed;
 mod publication;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) mod read_only {
@@ -24,6 +25,7 @@ use super::ApiError;
 use crate::three_mf::{BlobKey, Limits, Manifest, StagedPackage};
 pub(super) use destination::{Destination, DestinationId};
 pub(super) use inventory::{Observed, eligible_working_path};
+pub(super) use managed::BoundLocation;
 pub(super) use publication::{MANIFEST_LIMIT, portable_character};
 pub(crate) use s3::{Bucket, Storage};
 
@@ -63,6 +65,7 @@ pub(in crate::library) enum Backend {
     S3(Bucket),
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     Filesystem(filesystem::Filesystem),
+    Managed(BoundLocation),
 }
 
 impl Backend {
@@ -99,7 +102,19 @@ impl Backend {
             Self::S3(bucket) => bucket.head().await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.available().await,
+            Self::Managed(storage) => storage.check().await.is_ok(),
         }
+    }
+
+    pub(super) async fn confirm_binding(&self) -> Result<(), ApiError> {
+        if let Self::Managed(storage) = self {
+            tokio::time::timeout(super::settings::PROBE_TIMEOUT, storage.check())
+                .await
+                .map_err(ApiError::storage_cause(
+                    "time out checking the bound location",
+                ))??;
+        }
+        Ok(())
     }
 
     /// Return only blobs that still require verification before publication.
@@ -113,6 +128,18 @@ impl Backend {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => {
                 fs.put(staged.blobs().map(|(key, path)| (key, path.to_owned())))
+                    .await?;
+                Ok(BTreeSet::new())
+            }
+            Self::Managed(storage) => {
+                let paths: std::collections::BTreeMap<_, _> = staged.blobs().collect();
+                storage
+                    .put_parts(staged.manifest(), |key| {
+                        paths
+                            .get(&key)
+                            .map(|path| path.to_path_buf())
+                            .ok_or_else(|| ApiError::local("locate staged part"))
+                    })
                     .await?;
                 Ok(BTreeSet::new())
             }
@@ -133,6 +160,11 @@ impl Backend {
             Self::S3(bucket) => bucket.put_parts(files).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.put(files).await,
+            Self::Managed(storage) => {
+                storage
+                    .put_parts(manifest, |key| Ok(directory.join(key.to_string())))
+                    .await
+            }
         }
     }
 
@@ -154,6 +186,7 @@ impl Backend {
             Self::S3(bucket) => bucket.fetch(keys, maximum).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.fetch(keys, maximum).await,
+            Self::Managed(storage) => storage.fetch(keys, maximum).await,
         }
     }
 
@@ -174,6 +207,10 @@ impl Backend {
                 fs.put_original(key, path, size).await?;
                 Ok(true)
             }
+            Self::Managed(storage) => {
+                storage.put_gzip(key, size, path).await?;
+                Ok(true)
+            }
         }
     }
 
@@ -184,6 +221,7 @@ impl Backend {
             Self::S3(bucket) => bucket.delete(keys).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.delete(keys).await,
+            Self::Managed(_) => Err(ApiError::storage("reconcile managed Library release")),
         }
     }
 
@@ -196,6 +234,7 @@ impl Backend {
             Self::S3(bucket) => bucket.read_small_part(key, maximum).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.read_small_part(key, maximum).await,
+            Self::Managed(storage) => storage.small(key, maximum).await,
         }
     }
 
@@ -211,6 +250,7 @@ impl Backend {
             Self::S3(bucket) => bucket.read_part_prefix(key, maximum).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => fs.read_part_prefix(key, maximum).await,
+            Self::Managed(storage) => storage.prefix(key, maximum).await,
         }
     }
 }

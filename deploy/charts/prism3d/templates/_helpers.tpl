@@ -71,19 +71,15 @@ periodSeconds: 5
       value: "127.0.0.1:8084"
     - name: PROJECT_SEARXNG_ENABLED
       value: "false"
-    - name: PROJECT_STORAGE_SETTINGS_KEY_FILE
-      value: /run/project-settings/key
+    - name: PROJECT_STORAGE_DATA_DIR
+      value: /var/lib/project-storage
     {{- if .Values.workflow }}
     - name: PROJECT_STAGING_DIR
       value: /run/project-staging
     {{- end }}
-    {{- with .Values.projects.storageSecret }}
-    {{- $secret := . }}
-    {{- range $key := list "PROJECT_S3_ENDPOINT" "PROJECT_S3_REGION" "PROJECT_S3_BUCKET" "PROJECT_S3_ACCESS_KEY_ID" "PROJECT_S3_SECRET_ACCESS_KEY" }}
-    - name: {{ $key }}
-      valueFrom:
-        secretKeyRef: {name: {{ $secret | quote }}, key: {{ $key }}}
-    {{- end }}
+    {{- if .Values.projects.storageS3Secret }}
+    - name: PROJECT_STORAGE_S3_DIR
+      value: /run/project-storage-s3
     {{- end }}
     {{- with .Values.projects.connectorsSecret }}
     {{- $secret := . }}
@@ -96,9 +92,14 @@ periodSeconds: 5
   readinessProbe:
     {{- include "prism3d.probe" "http://127.0.0.1:8084/health" | nindent 4 }}
   volumeMounts:
-    - name: project-settings
-      mountPath: /run/project-settings
+    - name: project-storage
+      mountPath: /var/lib/project-storage
+      subPath: private
+    {{- if .Values.projects.storageS3Secret }}
+    - name: project-storage-s3
+      mountPath: /run/project-storage-s3
       readOnly: true
+    {{- end }}
     {{- if .Values.workflow }}
     - name: staging
       mountPath: /run/project-staging

@@ -105,6 +105,10 @@ impl ProtectedBucket {
         self.address.fingerprint()
     }
 
+    pub(super) fn address(&self) -> &Destination {
+        &self.address
+    }
+
     pub(super) fn bind(
         &self,
         binding: &Binding,
@@ -146,6 +150,17 @@ impl S3Deployment {
 
     pub(super) fn configured(&self, key: &str) -> Result<&ProtectedBucket, StorageError> {
         self.buckets.get(key).ok_or(StorageError::Unavailable)
+    }
+
+    pub(super) fn unique_key(&self, address: &Destination) -> Result<&str, StorageError> {
+        let mut matching = self
+            .buckets
+            .iter()
+            .filter(|(_, bucket)| bucket.address() == address);
+        match (matching.next(), matching.next()) {
+            (Some((key, _)), None) => Ok(key),
+            _ => Err(StorageError::Conflict),
+        }
     }
 
     pub(super) fn seal(

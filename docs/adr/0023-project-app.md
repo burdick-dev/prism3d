@@ -220,13 +220,13 @@ The workshop uses one bucket for all its profiles. Settings can select an existi
 
 [Storage](0029-managed-storage.md#locations-and-access) registers and verifies named locations. Projects selects one default for new projects and owns each project's binding, content hashes, immutable revisions, permissions and retention rules. It uses the Storage contract for bytes on both filesystem and S3 backends. The browser works through Projects and never needs storage credentials or filesystem access to the server. A managed root is not an Inbox for incoming files.
 
-Each project has a stable location ID, not a reference to whichever destination is currently the default. On upgrade, register the existing destination as the initial default and bind existing projects to it without copying or rewriting their data. Never assume a previously configured external Library lives in the bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
+Each project has a stable location ID, not a reference to whichever destination is currently the default. [#617](https://github.com/burdick-dev/prism3d/issues/617) starts with fresh installations, not importing pre-Milestone 1 databases or adopting preexisting roots or buckets. For a supported future upgrade, preserve the existing destination and project binding without copying or rewriting their data. Never assume an external Library lives in a bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
 
 An import binds to the displayed location. Recheck it when committing, including when settings change during the transfer. Reject a removed or replaced destination rather than redirecting the upload. Existing revisions, covers and downloads resolve through the project's binding, even when another location becomes the default.
 
 **Move project** copies all retained data to the selected location and verifies the manifests and part hashes. Changes to the project during the copy must be included or prevent the switch. Commit the binding change atomically, preserving IDs, history, attribution and membership. Keep the source authoritative until then. Cleanup must not remove a blob another revision, reader or pending operation still needs at that location. A failed copy or interrupted verification leaves the original available and the move retryable.
 
-Verify with disposable S3 and filesystem locations: upgrade an existing Library, change the default during an import, move a project in both directions, and interrupt a move before switching. Check that shared parts remain readable at the source and that the same project and revision IDs still download correctly after a successful move.
+Verify with disposable fresh S3 and filesystem locations: change the default during an import, move a project in both directions, and interrupt a move before switching. Check that shared parts remain readable at the source and that the same project and revision IDs still download correctly after a successful move.
 
 ### Exact original 3MF downloads
 

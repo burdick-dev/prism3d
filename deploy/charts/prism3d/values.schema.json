@@ -17,8 +17,9 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "image": { "type": "string" },
-        "settingsKeySecret": { "type": "string" },
-        "storageSecret": { "type": "string" },
+        "storageSize": { "type": "string", "minLength": 1 },
+        "storageClassName": { "type": "string" },
+        "storageS3Secret": { "type": "string" },
         "connectorsSecret": { "type": "string" }
       }
     }

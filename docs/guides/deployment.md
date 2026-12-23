@@ -130,11 +130,15 @@ In a dedicated namespace provision these Secrets outside Helm:
 - `settings`: a file `key` with 64 random hexadecimal digits, unique to
   the installation. Required for the workshop. For standalone it is
   [optional for local models](filament-standalone.md#optional-settings-key-for-ai-providers).
-- `storage-key` for Projects: another independent 64-hex-digit `key` to
-  encrypt storage settings. `projects.storageSecret` can name a separate
-  Secret with `PROJECT_S3_ENDPOINT`, `PROJECT_S3_BUCKET`, `PROJECT_S3_REGION`,
-  `PROJECT_S3_ACCESS_KEY_ID` and `PROJECT_S3_SECRET_ACCESS_KEY` for a private,
-  pre-existing S3-compatible bucket. Compose accepts the same variables.
+- Optional `projects.storageS3Secret`: a separate Secret with `key` and
+  `slots.json` for [deployment-approved S3 buckets](projects-library.md#connect-a-trusted-s3-compatible-bucket).
+  No additional Secret is needed for the default local Library.
+
+Projects gets one `ReadWriteOnce` claim for its private Storage catalog and
+default Library, separate from its PostgreSQL data. The default request is
+`projects.storageSize=10Gi`. Use a storage class with local disk semantics for
+SQLite (set `projects.storageClassName` when the cluster's default is not
+suitable). This is single-instance storage, not a shared filesystem for replicas.
 
 Use managed Postgres or install the optional **single-instance**, non-HA
 `deploy/charts/postgres` chart with a default storage class. Install a release
@@ -164,8 +168,7 @@ helm install queue deploy/charts/postgres -n workshop --wait \
   --set database=production,existingSecret=queue-db,size=8Gi
 helm install workshop deploy/charts/prism3d -n workshop --wait \
   --set image=prism3d:alpha,projects.image=projects:alpha \
-  --set publicUrl=https://workshop.example.org,existingSecret=auth,settingsKeySecret=settings \
-  --set projects.settingsKeySecret=storage-key,projects.storageSecret=bucket
+  --set publicUrl=https://workshop.example.org,existingSecret=auth,settingsKeySecret=settings
 ```
 
 For **standalone** with its own prepared database:
@@ -187,10 +190,11 @@ policy. No chart provisions an external bucket or a public endpoint.
 | Without Projects or workflow | `deploy/compose/no-projects.yaml` | `projects.enabled=false,workflow=false` |
 | Keep Projects, omit the queue, its database and staging | `deploy/compose/no-workflow.yaml` | `workflow=false` |
 | Without local search | `deploy/compose/no-searxng.yaml` | Already omitted |
+| Allow deployment-approved S3 destinations | `deploy/compose/project-s3.yaml` | `projects.storageS3Secret` |
 | Service health export | `deploy/compose/telemetry.yaml` plus `PRISM3D_OTLP_HOST` | `otlpHost` |
 
-The full Compose sandbox includes private RustFS storage and SearXNG;
-Helm uses operator-supplied object storage and no local search engine.
+Both packages default to a persistent local Library with no object server.
+Compose includes SearXNG; Helm does not ship a local search engine.
 `projects.connectorsSecret` supplies optional `PROJECT_DISCOVER_KEY`,
 `PROJECT_COMMUNITY_KEY` and MyMiniFactory client credentials. See
 [Discover](discover.md) and [Library](projects-library.md). The reduced
@@ -272,9 +276,10 @@ store. Keep the old database, Library storage, keys and matching release
 intact. To retain access, keep using that compatible release. Do not remove
 tables or history, bypass the schema job, or point the new Library at the
 old bucket or managed roots with an empty database. There is no supported
-conversion from the shared layout. For a new evaluation use separate fresh
-databases **and** separate Library storage. An existing owner-only Projects
-database uses its existing migrations and can be kept or restored as below.
+conversion from the shared layout. The first managed Storage version is also
+fresh-only for Projects installations already using a dedicated PostgreSQL
+database with legacy files. Keep the existing installation intact. For a new
+evaluation use separate fresh databases **and** separate Library storage.
 
 The Production queue check refuses to replace a nonempty legacy queue with a
 new store. Preserve the original database and release. Do not delete queue
@@ -288,8 +293,11 @@ records to get past the check; this release does not migrate them.
    the old connection owner has stopped.
 2. Take an encrypted backup of each database, matching settings and identity
    keys, provider files and any project objects and filesystem roots.
-   For Compose preserve `prism3d_settings`, `project_storage_keys`,
-   `project_storage_settings_keys` and `projects_blobs` when present. Back up
+   For Compose preserve `prism3d_settings` and `projects_storage` when present.
+   For Helm preserve the Projects `project-storage` claim; it contains both the
+   SQLite catalog and the default Library. Keep any trusted S3 configuration and
+   key as well. For legacy releases preserve their original bucket, keys and
+   volumes unchanged; this release does not enroll them. Back up
    the workflow's `production_data` separately from `postgres_data` and
    `filament_data`. Record the Host grant history with the deployment settings.
    Standalone has its own optional settings-key file. Never use key
@@ -323,8 +331,8 @@ records to get past the check; this release does not migrate them.
    new list before reopening traffic. Expect no `postgres`, `filament-postgres`,
    `projects-postgres` or `production-postgres` after switching to external Postgres.
    Without the workflow, `production-postgres` is omitted without losing Projects.
-   Expect no `projects`, `projects-postgres`, `project-storage-init`, `rustfs`
-   or `searxng` with `deploy/compose/no-projects.yaml`. Keep the old volumes and
+   Expect no `projects`, `projects-postgres` or `searxng` with
+   `deploy/compose/no-projects.yaml`. Keep the old volumes and
    backups until recovery is verified.
 6. To recover, restore into **fresh** dedicated databases, restore the
    matching files and keys, and start compatible images with the original

@@ -164,7 +164,7 @@ def values(product: str, named: Images) -> str:
     common = f"existingSecret=original,settingsKeySecret=settings,publicUrl=https://{product}.example.org"
     if product == "prism3d":
         apps = f"image={named.prism3d},projects.image={named.projects}"
-        return f"{common},{apps},projects.settingsKeySecret=storage"
+        return f"{common},{apps}"
     return f"{common},image={named.filament}"
 
 
@@ -305,8 +305,6 @@ class Cluster:
         for database in databases(product):
             self.database(product, database, "original")
             self.check_owner(product, database)
-        if product == "prism3d":
-            self.secret(product, "storage", "--from-file=key=/dev/stdin", secrets.token_hex(32) + "\n")
         workload = "prism3d-test-0" if product == "prism3d" else "deployment/filament-test"
         self.helm("install", "test", chart, product, "--set", values(product, named))
         self.verify_databases(product, "original")

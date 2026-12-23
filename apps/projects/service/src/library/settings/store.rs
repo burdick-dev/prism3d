@@ -101,6 +101,25 @@ pub(super) async fn replace(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn project_destinations(
+    tx: &mut PgTransaction<'_>,
+    ids: &[Uuid],
+    names: &[String],
+) -> Result<bool, ApiError> {
+    let changed = sqlx::query(
+        "insert into project_storage_locations as current (id,name,kind)
+         select id, name, 'managed' from unnest($1::uuid[],$2::text[]) as enrolled(id,name)
+         on conflict (id) do update set name=excluded.name
+         where current.kind='managed' and current.name is distinct from excluded.name",
+    )
+    .bind(ids)
+    .bind(names)
+    .execute(&mut **tx)
+    .await?;
+    Ok(changed.rows_affected() != 0)
+}
+
 pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
     sqlx::query_scalar::<_, Option<Uuid>>(
         "select default_id from project_storage_settings where singleton",

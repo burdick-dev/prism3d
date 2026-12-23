@@ -136,6 +136,7 @@ pub(super) async fn attach(
     }
     let staged = result?;
     let receipt = plan.publish(&mut tx, profile.0, &staged, &intent).await?;
+    settings::confirm_managed(&state, plan.location_id).await?;
     let incoming = (receipt.entries[0].revision_id, staged.content);
     working::commit(&state, tx, plan.project_id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(receipt)))

@@ -12,8 +12,6 @@ services:
       PRISM3D_HOST_GRANT_HISTORY: ""
   projects: !reset null
   projects-postgres: !reset null
-  project-storage-init: !reset null
-  rustfs: !reset null
   searxng: !reset null
   prism3d:
     networks:
@@ -33,19 +31,12 @@ services:
 
 networks:
   production_database: !reset null
-  project_storage: !reset null
   project_search: !reset null
   projects_database: !reset null
 
 volumes:
   production_data: !reset null
   projects_data: !reset null
-  projects_blobs: !reset null
-  project_storage_keys: !reset null
-  project_storage_settings_keys: !reset null
+  projects_storage: !reset null
   project_staging: !reset null
   project_search_socket: !reset null
-
-configs:
-  project_buckets: !reset null
-  private_project_bucket: !reset null

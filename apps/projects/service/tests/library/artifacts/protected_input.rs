@@ -10,6 +10,8 @@ use prism3d_contracts::projects::protected_input_v1::{
     InputSelection, Plate, Preparation, Prepared, ProductionInputGrant, ProductionRecoveryGrant,
     ProjectsAccess, ProjectsHistory, RequestState, Sha256Digest, Source, bind_projects_input,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use prism3d_storage::registry::LocalRegistry;
 use production_service::{PreparationError, RequestInputRecovery, Store};
 use project_service::LooseInput;
 
@@ -142,6 +144,111 @@ const PENDING: Prepared = Prepared {
     request: RequestState::Pending,
     execution: Some(ExecutionState::Pending),
 };
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn managed_api() -> (tempfile::TempDir, test_support::Postgres, Api, Uuid) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    let storage_db = test_support::postgres().await;
+    let registry = Arc::new(
+        LocalRegistry::postgres(storage_db.pool.clone(), [("library".into(), path)].into())
+            .await
+            .unwrap(),
+    );
+    let location = registry
+        .register("library", "Local Library")
+        .await
+        .unwrap()
+        .id;
+    let storage =
+        project_service::ManagedStorage::from_registry(Uuid::new_v4(), registry, location);
+    let api = Api::start(Config::default().with_managed_storage(storage)).await;
+    (root, storage_db, api, location.into())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn managed_retention_releases_only_after_the_last_private_reference_expires() {
+    let (_root, storage_db, api, location) = managed_api().await;
+    let owner = Uuid::new_v4();
+    let another = Uuid::new_v4();
+    let upload = || selection(Uuid::new_v4(), location, NAME, TOOLPATH);
+    let first = response_json(send(&api, owner, upload()).await, 201).await;
+    let second = response_json(send(&api, another, upload()).await, 201).await;
+    let first_id = uuid(&first["id"]);
+    let second_id = uuid(&second["id"]);
+    super::lifecycle::age(&api, first_id, 720).await;
+    api.cleanup.pass().await;
+    assert_eq!(get(&api, owner, first_id, "/original").await.status(), 404);
+    check_original(&api, another, &second, TOOLPATH).await;
+
+    super::lifecycle::age(&api, second_id, 720).await;
+    api.cleanup.pass().await;
+    assert_eq!(
+        get(&api, another, second_id, "/original").await.status(),
+        404
+    );
+    let objects: Vec<(i64, bool)> =
+        sqlx::query_as("select bytes, release_id is not null from storage_writes")
+            .fetch_all(&storage_db.pool)
+            .await
+            .unwrap();
+    assert_eq!(objects, vec![(TOOLPATH.len() as i64, true)]);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn an_uncertain_print_keeps_the_managed_original_past_normal_expiry() {
+    use project_service::retention::{Change, Reference, State, Target};
+
+    let (_root, _storage_db, api, location) = managed_api().await;
+    let profile = Uuid::new_v4();
+    let form = selection(Uuid::new_v4(), location, NAME, TOOLPATH);
+    let saved = response_json(send(&api, profile, form).await, 201).await;
+    let artifact = uuid(&saved["id"]);
+    let hold = Reference {
+        id: Uuid::new_v4(),
+        profile,
+        target: Target::Artifact(artifact),
+    };
+    hold.acquire(api.pool()).await.unwrap();
+    assert_eq!(
+        hold.apply(api.pool(), Change::Start).await.unwrap(),
+        State::Live
+    );
+    assert_eq!(
+        hold.apply(api.pool(), Change::Uncertain).await.unwrap(),
+        State::Uncertain
+    );
+
+    super::lifecycle::age(&api, artifact, 720).await;
+    api.cleanup.pass().await;
+    check_original(&api, profile, &saved, TOOLPATH).await;
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn storage_administration_does_not_grant_private_artifact_download() {
+    let (_root, _storage_db, api, location) = managed_api().await;
+    let form = selection(Uuid::new_v4(), location, NAME, TOOLPATH);
+    let saved = response_json(send(&api, Uuid::new_v4(), form).await, 201).await;
+    let artifact = uuid(&saved["id"]);
+    let admin_read =
+        axum::http::Request::get(format!("/api/projects/artifacts/{artifact}/original"))
+            .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "admin")
+            .body(axum::body::Body::empty())
+            .unwrap();
+    assert_eq!(
+        api.router
+            .clone()
+            .oneshot(admin_read)
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+}
 
 #[tokio::test]
 async fn production_recovers_the_exact_committed_request_hold_after_session_revocation() {

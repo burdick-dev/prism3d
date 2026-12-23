@@ -24,7 +24,24 @@ spec:
         {{- end }}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.projects.enabled }}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      {{- end }}
       initContainers:
+        {{- if .Values.projects.enabled }}
+        - name: project-storage-directory
+          image: {{ .Values.projects.image | quote }}
+          command: ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/library"]
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: project-storage
+              mountPath: /storage
+        {{- end }}
         {{- if .Values.workflow }}
         # Projects refuses staging directories accessible to any other UID.
         - name: staging-directory
@@ -172,11 +189,12 @@ spec:
           secret:
             secretName: {{ .Values.providersSecret | quote }}
         {{- end }}
-        {{- if .Values.projects.enabled }}
-        - name: project-settings
+        {{- if and .Values.projects.enabled .Values.projects.storageS3Secret }}
+        - name: project-storage-s3
           secret:
-            secretName: {{ required "Set projects.settingsKeySecret" .Values.projects.settingsKeySecret | quote }}
-            items: [{key: key, path: key}]
+            secretName: {{ .Values.projects.storageS3Secret | quote }}
+            defaultMode: 0440
+            items: [{key: key, path: key}, {key: slots.json, path: slots.json}]
         {{- end }}
         {{- if .Values.workflow }}
         - name: staging
@@ -184,3 +202,16 @@ spec:
             medium: Memory
             sizeLimit: 1Mi
         {{- end }}
+  {{- if .Values.projects.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: project-storage
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.projects.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.projects.storageSize | quote }}
+  {{- end }}

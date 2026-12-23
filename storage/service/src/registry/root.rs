@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::RegistryError;
 use crate::{RootMarkerId, directory, open_verified_root};
 
-const MARKER: &str = ".prism3d-storage";
+pub(super) const MARKER: &str = ".prism3d-storage";
 
 pub(super) async fn open(path: PathBuf, id: RootMarkerId) -> Result<File, RegistryError> {
     tokio::task::spawn_blocking(move || Ok(open_verified_root(&path, MARKER, id)?)).await?

@@ -14,6 +14,9 @@ from pathlib import Path
 from tools.packaging.checks import Findings, Problem, at, exit_on_signals, mapping, require
 from tools.process import ROOT, exit_status, output, run
 
+# The probe needs a curl with Unix socket support but no app or bucket server.
+PROBE_IMAGE = "curlimages/curl:8.18.0"
+
 
 class Rule(Enum):
     PUBLISHED_PORT = "SearXNG must not publish a port"
@@ -34,7 +37,7 @@ def check_boundary(config: object) -> list[Problem]:
 
 
 def probe_override(image: str) -> dict[str, object]:
-    """Use the Projects UID and mounts, but only the curl binary from the pinned storage image."""
+    """Use the Projects UID and mounts with a curl-only probe image."""
     projects = {
         "image": image,
         "user": "10001:999",
@@ -46,10 +49,9 @@ def probe_override(image: str) -> dict[str, object]:
 
 def check() -> None:
     base: list[str | Path] = ["docker", "compose", "--env-file", "/dev/null", "-f", ROOT / "compose.yaml"]
-    image = output([*base, "config", "--images", "project-storage-init"]).strip()
     with tempfile.TemporaryDirectory() as fixture:
         override = Path(fixture) / "override.json"
-        override.write_text(json.dumps(probe_override(image)))
+        override.write_text(json.dumps(probe_override(PROBE_IMAGE)))
         compose: list[str | Path] = [*base, "-f", override, "-p", f"prism3d-project-search-check-{os.getpid()}"]
         require("bundled search", check_boundary(json.loads(output([*compose, "config", "--format", "json"]))))
 

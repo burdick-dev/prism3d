@@ -1,11 +1,14 @@
+use std::ops::Deref;
+
 use prism3d_contracts::storage::objects_v1::{
     ByteRange, ByteStream, ManagedObjects, ObjectRef, Operation, OwnerGrant, ReleaseRequest,
     WriteId, WriteRequest, WriteStatus,
 };
 
 use super::LocalObjects;
+use crate::registry::LocalRegistry;
 
-impl ManagedObjects for LocalObjects<'_> {
+impl<R: Deref<Target = LocalRegistry> + Send + Sync> ManagedObjects for LocalObjects<R> {
     fn reserve<'a>(
         &'a self,
         grant: &'a OwnerGrant,

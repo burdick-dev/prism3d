@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
@@ -69,6 +70,7 @@ test("a protected Workspace bookmark returns to My Designs and keeps mobile hist
 
 test("Discover and its settings use the existing Prism3D sign-in", async ({ page }) => {
   await signIn(page);
+  await expectDefaultLocalLibrary(page);
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/library");
   await page.getByRole("link", { name: "Discover", exact: true }).click();

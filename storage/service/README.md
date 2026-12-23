@@ -5,17 +5,16 @@ Its SQLx
 migrations under `migrations/sqlite/` and `migrations/postgres/` keep the same
 Storage-owned history on fresh databases. Use a dedicated PostgreSQL database or
 a private SQLite file on local persistent storage, not inside a managed root.
-Neither the release nor Projects starts or uses the registry.
+Projects in fresh installations uses this registry for managed destinations.
 
 The `registry` feature is enabled by default. A caller that only opens
 descriptor-relative files, such as the standalone Filament document reader,
 can disable default features without linking the registry's database code.
 
 Trusted deployment code supplies a map from root keys to dedicated, existing
-directories. An explicit registration of a new key requires an empty directory;
-the caller must ensure the intended root is present before enrollment. Storage
-does not create directories or reuse an existing marker, including a Projects
-marker. Registration claims the name and root key in the database before
+directories. Fresh registration requires an empty directory; the caller must
+ensure the intended root is present before enrollment. Storage does not create
+directories. Registration claims the name and root key in the database before
 publishing a Storage marker without replacement. It verifies the marker before
 committing the row.
 
@@ -32,11 +31,35 @@ The database and filesystem cannot commit together. A crash or cancellation
 after marker publication can leave an unregistered marker. Registration refuses
 that directory rather than adopting, overwriting or deleting its marker.
 
+## Fresh local deployment enrollment
+
+`LocalRegistry::initialize_fresh_local` lets trusted release composition supply
+a stable ID for a fresh, private destination. The first call requires an empty
+directory. On an exact retry it verifies the saved `.prism3d-storage` marker
+without reinitializing, even if the destination now contains files. It does
+not adopt a legacy directory or recover an unregistered marker. An offline
+or replaced directory stays unavailable.
+
+An exact retry matches the original ID, key and trimmed name. It returns the
+current location metadata only after rechecking the saved marker. Renaming the
+display label does not change enrollment intent. Neither enrollment nor
+administrative probing returns a directory or object handle.
+
+**Deployment establishes and maintains custody, not marker verification.**
+Keep the root and managed entries private to Storage and exclude external
+changes, directory substitution and overlapping roots. If native working
+directories are exposed for editing, isolate that access from the markers and
+managed candidates. A copied marker can impersonate the original root on
+reopen, and a pinned descriptor cannot stop outside writes. Do not enroll or
+reopen a destination when custody is uncertain.
+
 ## Local object lifecycle
 
 `LocalRegistry::objects` binds an internal handle to a trusted, release-supplied
-v1 `OwnerAccess`. Each call checks that exact grant before looking up an
-owner's write, object or release ID. The reservation saves the expected size,
+v1 `OwnerAccess`. `LocalRegistry::owned_objects` uses the same adapter and
+shares the registry and reader leases when the port must outlive a borrow.
+Each call checks that exact grant before looking up an owner's write, object
+or release ID. The reservation saves the expected size,
 SHA-256, destination and a Storage-assigned candidate ID in one transaction
 with the capacity charge.
 An identical retry returns saved progress, not a fresh allocation. A changed
@@ -119,9 +142,10 @@ lifecycle separately.
 S3 stages one private candidate per write with conditional no-overwrite uploads.
 It does not serve `Range` responses directly. It retrieves and hashes a bounded
 private whole-object copy before publication or opening a reader, then serves
-only the requested logical bytes from that descriptor. The current adapter
-allows at most 64 MiB per remote object, four concurrent scratch copies per
-registry, and two per owner. Permits remain charged through late I/O. A stage
+only the requested logical bytes from that descriptor. The adapter supports
+up to 5 GiB per object (the S3 single-request PUT limit), four concurrent
+scratch copies per registry, and two per owner. Scratch preallocates local disk
+while preserving database headroom. Permits remain charged through late I/O. A stage
 can return to its exact reservation only when no candidate PUT began; uncertain
 attempts remain fenced. A provider or bucket failure never falls back to local
 storage.
@@ -129,10 +153,9 @@ The S3 budget comes from trusted deployment configuration because the S3 API
 does not report free space. Charges are not refunded by logical release or
 abandon.
 
-`LocalRegistry::objects` implements the v1 `ManagedObjects` port. This adapter
-is not wired to a release. Existing Projects root and bucket adoption, physical
-reclaim, cross-process reader fencing, and restore/snapshot coordination are
-separate. Projects still uses its existing storage.
+`LocalRegistry::objects` implements the v1 `ManagedObjects` port. Physical
+reclaim, cross-process reader fencing and restore coordination are separate.
+Pre-Milestone 1 Library import and namespace adoption are not supported.
 
 From the repository root, run `cargo test --locked -p prism3d-storage` with
 Docker available. The same owner scenarios exercise fresh file-backed SQLite

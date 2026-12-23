@@ -100,7 +100,7 @@ def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
 
 def project_service(*, external: bool) -> dict[str, object]:
     dependencies = {"workshop-schema": {"condition": "service_completed_successfully"}}
-    networks = {"default": None, "project_storage": None}
+    networks = {"default": None}
     if not external:
         networks["projects_database"] = None
         dependencies["projects-postgres"] = {"condition": "service_healthy"}
@@ -162,10 +162,8 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
             services["projects-postgres"] = postgres("projects_database", "projects_data", "projects")
         services.update(
             projects=project_service(external=external),
-            rustfs={},
             searxng={},
         )
-        services["project-storage-init"] = {}
     for name, (network, volume, database) in stores.items():
         volumes[volume] = {}
         services[name] = postgres(network, volume, database)
@@ -349,11 +347,11 @@ class DefaultWorkshop(unittest.TestCase):
                 ),
             ),
             (
-                Problem(Rule.PRIVATE_ENVIRONMENT, "rustfs"),
+                Problem(Rule.PRIVATE_ENVIRONMENT, "searxng"),
                 changed(
                     valid,
                     "services",
-                    "rustfs",
+                    "searxng",
                     "environment",
                     to={"PRISM3D_FILAMENT_DATABASE_URL": LOCAL_FILAMENT_DATABASE},
                 ),
@@ -399,7 +397,7 @@ class WorkshopOverlays(unittest.TestCase):
         self.assertEqual(check_no_projects(valid), [])
         cases: list[tuple[Rule, object]] = [
             (Rule.SERVICES, changed(valid, "services", "filament", to={})),
-            (Rule.VOLUMES, changed(valid, "volumes", "projects_blobs", to={})),
+            (Rule.VOLUMES, changed(valid, "volumes", "projects_storage", to={})),
             (Rule.PROXY_PROFILES, changed(valid, "services", "proxy", "environment", "EXTRA", to="1")),
         ]
         for rule, config in cases:
@@ -642,7 +640,6 @@ def full_chart() -> list[object]:
             DATABASE_URL=database,
             PRISM3D_PUBLIC_URL=URL,
             PROJECT_BIND="127.0.0.1:8084",
-            PROJECT_S3_SECRET_ACCESS_KEY=secret("s3", "secret"),
         ),
     }
     telemetry = {

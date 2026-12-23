@@ -3,25 +3,35 @@
 mod admin;
 mod bucket_admin;
 mod buckets;
+mod local;
+mod locations;
 mod root;
 mod store;
+mod workspace;
 mod writes;
 
 pub use crate::s3::S3Transport;
 pub use admin::{Admin, AdminError};
 pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
+pub use locations::{BucketAddress, LocationDetails, LocationKind, Locations};
+pub use workspace::{
+    LocalWorkspace, OpenWorkspaceError, PENDING_FILE_PREFIX, ProjectsWorkspace, RemoteEntry,
+    RemoteManifest, RemoteWorkspace, Workspace, WorkspaceDirectory, WorkspaceMode,
+    publish_new_file,
+};
 pub use writes::LocalObjects;
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use prism3d_contracts::storage::objects_v1::{LocationId, OwnerAccess};
 use sqlx::{PgPool, SqlitePool, migrate::MigrateError};
 use uuid::Uuid;
 
-use crate::{OpenRootError, RootMarkerId};
+use crate::OpenRootError;
 use store::{Binding, Store};
 
 /// A dedicated Storage database and an immutable snapshot of deployment-supplied roots.
@@ -80,8 +90,17 @@ impl From<OpenRootError> for RegistryError {
 impl LocalRegistry {
     /// Bind an internal object handle to one release-supplied owner verifier.
     #[must_use]
-    pub fn objects(&self, access: OwnerAccess) -> LocalObjects<'_> {
+    pub fn objects(&self, access: OwnerAccess) -> LocalObjects<&Self> {
         LocalObjects::new(self, access)
+    }
+
+    /// Bind a shareable object port to one release-supplied owner verifier.
+    ///
+    /// The port shares this registry's destination configuration and reader
+    /// leases with any other handles; its calls still require the exact grant.
+    #[must_use]
+    pub fn owned_objects(self: &Arc<Self>, access: OwnerAccess) -> LocalObjects<Arc<Self>> {
+        LocalObjects::new(Arc::clone(self), access)
     }
 
     /// Apply only Storage's SQLite migrations to its private, local database.
@@ -127,30 +146,6 @@ impl LocalRegistry {
         self
     }
 
-    /// Register a new, existing empty directory by its deployment root key.
-    ///
-    /// # Errors
-    ///
-    /// Refuses unavailable, nonempty or already registered roots. Never adopts
-    /// an existing marker. Interruption between filesystem publication and the
-    /// database commit can leave a marker without a row; retries fail closed
-    /// rather than adopt, overwrite or clean up that marker.
-    pub async fn register(&self, root_key: &str, name: &str) -> Result<Location, RegistryError> {
-        let name = name_for_edit(name)?;
-        let path = self.path(root_key)?;
-        let binding = Binding {
-            id: Uuid::new_v4(),
-            name: name.into(),
-            revision: Uuid::new_v4(),
-            root_key: root_key.into(),
-            marker: Uuid::new_v4(),
-            bucket_binding: None,
-            bucket_credentials: None,
-            bucket_ready: false,
-        };
-        self.store.register(binding, path).await
-    }
-
     /// Get the current metadata for this ID without touching the filesystem.
     ///
     /// # Errors
@@ -174,25 +169,18 @@ impl LocalRegistry {
         self.store.rename(id, revision, name_for_edit(name)?).await
     }
 
-    /// Resolve only the saved binding and return the pinned verified directory.
+    /// Resolve only a managed local binding and return the pinned verified directory.
     /// Use the descriptor, never a second path lookup, for subsequent I/O.
     ///
     /// # Errors
     ///
     /// An unknown ID is `Missing`. A missing configuration or unreachable path
     /// is unavailable. A reached directory with a missing or different marker
-    /// is `WrongRoot`. This method never initializes a directory.
+    /// is `WrongRoot`. A remote binding is `Conflict`. This method never
+    /// initializes a directory.
     pub async fn open(&self, id: LocationId) -> Result<File, RegistryError> {
         let binding = self.store.binding(id).await?;
-        if binding.bucket_binding.is_some() {
-            return Err(RegistryError::Conflict);
-        }
         self.open_local(&binding).await
-    }
-
-    async fn open_local(&self, binding: &Binding) -> Result<File, RegistryError> {
-        let path = self.path(&binding.root_key)?;
-        root::open(path, RootMarkerId(binding.marker)).await
     }
 
     fn path(&self, key: &str) -> Result<PathBuf, RegistryError> {

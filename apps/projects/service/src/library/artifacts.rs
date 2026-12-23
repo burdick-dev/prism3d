@@ -18,8 +18,7 @@ use uuid::Uuid;
 
 use super::original::StagedOriginal;
 use super::{
-    ApiError, Library, Profile, STORAGE_TIMEOUT, cleanup, download, files, intake, settings,
-    upload, with_codec,
+    ApiError, Library, Profile, cleanup, download, files, intake, settings, upload, with_codec,
 };
 use records::Artifact;
 
@@ -107,10 +106,14 @@ pub(super) async fn upload(
         return Ok((StatusCode::OK, Json(existing)));
     };
     let backend = settings::backend(&mut tx, &state, receipt.location_id).await?;
-    timeout(STORAGE_TIMEOUT, file.store(&backend, &lease))
-        .await
-        .map_err(|_elapsed| ApiError::storage("time out storing artifact"))??;
+    timeout(
+        file.storage_deadline(&backend),
+        file.store(&backend, &lease),
+    )
+    .await
+    .map_err(|_elapsed| ApiError::storage("time out storing artifact"))??;
     cleanup::stored(&mut tx, leftovers).await?;
+    backend.confirm_binding().await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }

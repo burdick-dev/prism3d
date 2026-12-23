@@ -28,7 +28,7 @@ jobs:
       - name: Lint shell scripts
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh deploy/container/provision-project-storage.sh docker/fetch-catalog.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh
+          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh docker/fetch-catalog.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh
       - name: Lint and type-check the tooling
         run: |
           pipx run ruff==0.17.4 check tools
@@ -46,7 +46,7 @@ jobs:
         run: docker compose -f compose.yaml -f deploy/compose/tailscale.yaml config --quiet
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
         run: python3 -m tools.packaging.catalog_override
-      - name: Check bundled Projects storage provisioning
+      - name: Check packaged Projects Storage boundaries
         run: python3 -m tools.packaging.project_storage
       - name: Check private SearXNG transport
         run: python3 -m tools.packaging.project_search

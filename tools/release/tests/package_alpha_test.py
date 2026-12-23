@@ -121,6 +121,7 @@ class ComposeBundles(unittest.TestCase):
                 "deploy/compose/no-projects.yaml",
                 "deploy/compose/no-searxng.yaml",
                 "deploy/compose/no-workflow.yaml",
+                "deploy/compose/project-s3.yaml",
                 "deploy/compose/tailscale.yaml",
                 "deploy/compose/telemetry.yaml",
                 "deploy/compose/usb-camera.yaml",

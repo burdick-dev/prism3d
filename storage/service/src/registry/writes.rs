@@ -6,10 +6,12 @@ mod port;
 mod publication;
 mod reader;
 mod remote;
+mod verifier;
 
 pub(super) use reader::Readers;
 
 use std::fmt::Display;
+use std::ops::Deref;
 
 use prism3d_contracts::storage::objects_v1::{
     ByteStream, OwnerAccess, OwnerGrant, OwnerId, StorageError, WriteId, WriteRequest, WriteStatus,
@@ -22,13 +24,13 @@ use super::{LocalRegistry, RegistryError};
 ///
 /// This local adapter is not wired to any release. It does not reclaim bytes
 /// or handle divergent restore.
-pub struct LocalObjects<'a> {
-    registry: &'a LocalRegistry,
+pub struct LocalObjects<R> {
+    registry: R,
     access: OwnerAccess,
 }
 
-impl<'a> LocalObjects<'a> {
-    pub(super) fn new(registry: &'a LocalRegistry, access: OwnerAccess) -> Self {
+impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
+    pub(super) fn new(registry: R, access: OwnerAccess) -> Self {
         Self { registry, access }
     }
 

@@ -1,9 +1,11 @@
 use std::fs::File;
+use std::ops::Deref;
 
 use prism3d_contracts::storage::objects_v1::{
-    ByteStream, LocationId, ObjectRef, OwnerId, StorageError,
+    ByteStream, LocationId, ObjectRef, OwnerGrant, OwnerId, StorageError,
 };
 
+use crate::registry::LocalRegistry;
 use crate::registry::buckets::{RemoteBucket, ScratchCharge};
 use crate::registry::store::Budget;
 
@@ -24,7 +26,23 @@ pub(super) struct Candidate {
     pub _scratch: Option<ScratchCharge>,
 }
 
-impl LocalObjects<'_> {
+impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
+    /// Check the selected destination's saved identity without accessing an
+    /// object or returning a filesystem or bucket handle.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unauthorized grant or a destination that cannot prove its
+    /// registered binding. A successful probe does not reserve capacity.
+    pub async fn check_location(
+        &self,
+        grant: &OwnerGrant,
+        location: LocationId,
+    ) -> Result<(), StorageError> {
+        let owner = self.access.authorize(grant)?;
+        self.destination(owner, location).await.map(drop)
+    }
+
     pub(super) async fn destination(
         &self,
         owner: OwnerId,
@@ -56,7 +74,7 @@ impl Destination {
                 available: file::available(root).await?,
             }),
             Self::Bucket(remote, _) => {
-                remote::bound(bytes)?;
+                crate::s3::checked_put_length(bytes)?;
                 Ok(Budget::Bucket {
                     maximum: remote.maximum,
                 })

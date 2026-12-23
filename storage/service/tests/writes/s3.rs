@@ -1,5 +1,7 @@
 #[path = "../common/rustfs.rs"]
 mod rustfs;
+#[path = "s3/size.rs"]
+mod size;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -107,11 +109,15 @@ impl BucketFixture {
     }
 
     fn deployment(&self, key: [u8; 32], bucket: &str) -> S3Deployment {
+        self.deployment_with_budget(key, bucket, TEST_BUDGET)
+    }
+
+    fn deployment_with_budget(&self, key: [u8; 32], bucket: &str, maximum: u64) -> S3Deployment {
         let protected = ProtectedBucket::new(
             &self.server.endpoint,
             REGION,
             bucket,
-            TEST_BUDGET,
+            maximum,
             self.custody.clone(),
             S3Transport::TrustedPrivateHttp,
         )
@@ -223,6 +229,14 @@ async fn owner_lifecycle_uses_one_enrolled_bucket_and_verified_private_reads() {
             Some(StorageError::Forbidden)
         );
         let mut reader = objects.open_range(&grant, reference, range).await.unwrap();
+        // A same-size change beyond the range must not be hidden by serving a
+        // fresh prefix. A reader already backed by private bytes still works.
+        s3.mutate(&s3.object_key().await, b"one exact private byte versioN")
+            .await;
+        assert_eq!(
+            objects.open_range(&grant, reference, range).await.err(),
+            Some(StorageError::Unverified)
+        );
         let release = ReleaseRequest {
             id: Uuid::new_v4().into(),
             reference,

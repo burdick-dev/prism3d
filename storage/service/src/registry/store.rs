@@ -27,6 +27,19 @@ pub(super) struct Binding {
 }
 
 impl Binding {
+    pub(super) fn local(id: LocationId, name: &str, root_key: &str, marker: RootMarkerId) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            revision: Uuid::new_v4(),
+            root_key: root_key.into(),
+            marker: marker.0,
+            bucket_binding: None,
+            bucket_credentials: None,
+            bucket_ready: false,
+        }
+    }
+
     pub(super) fn location(self) -> Location {
         Location {
             id: self.id.into(),
@@ -37,6 +50,7 @@ impl Binding {
 }
 
 const LOCATIONS: &str = "storage_locations";
+const LOCAL_ENROLLMENTS: &str = "storage_local_enrollments";
 const BINDING_COLUMNS: [&str; 5] = ["id", "name", "revision", "root_key", "marker"];
 const BUCKET_COLUMNS: [&str; 3] = ["bucket_binding", "bucket_credentials", "bucket_ready"];
 
@@ -72,23 +86,89 @@ pub(super) use writes::{Budget, Disposition, State, Write};
 impl Store {
     pub(super) async fn register(
         &self,
-        binding: Binding,
+        binding: &Binding,
         path: PathBuf,
-    ) -> Result<Location, RegistryError> {
+    ) -> Result<(), RegistryError> {
         let mut insert = Query::insert();
-        binding_insert(&mut insert, &binding);
-        with_pool!(self, insert, |pool, sql, args| {
+        binding_insert(&mut insert, binding);
+        with_pool!(self, insert, |pool, sql, args, builder| {
             let mut tx = pool.begin().await?;
-            // Claim the root key and name before touching the directory. If
-            // initialization fails, dropping the transaction rolls back the row.
+            // Claim the root and name before checking or changing any files.
             sqlx::query_with(sql, args)
                 .execute(&mut *tx)
                 .await
                 .map_err(edit_error)?;
+            let (sql, args) = enrollment_insert(binding).build_sqlx(builder());
+            sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                .execute(&mut *tx)
+                .await?;
             root::initialize(path, RootMarkerId(binding.marker)).await?;
             tx.commit().await?;
         });
-        Ok(binding.location())
+        Ok(())
+    }
+
+    pub(super) async fn enrollment_name(&self, id: Uuid) -> Result<Option<String>, RegistryError> {
+        let mut select = Query::select();
+        select
+            .column("original_name")
+            .from(LOCAL_ENROLLMENTS)
+            .and_where(Expr::col("location_id").eq(id));
+        with_pool!(self, select, |pool, sql, args| {
+            Ok(sqlx::query_scalar_with(sql, args)
+                .fetch_optional(pool)
+                .await?)
+        })
+    }
+
+    pub(super) async fn enrolled_locations(&self) -> Result<Vec<Location>, RegistryError> {
+        let mut select = Query::select();
+        select
+            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
+            .from(LOCATIONS)
+            .and_where(
+                Expr::col("bucket_binding")
+                    .is_null()
+                    .or(Expr::col("bucket_ready").eq(true)),
+            )
+            .order_by("name", sea_query::Order::Asc);
+        with_pool!(self, select, |pool, sql, args| {
+            let rows: Vec<Binding> = sqlx::query_as_with(sql, args).fetch_all(pool).await?;
+            Ok(rows.into_iter().map(Binding::location).collect())
+        })
+    }
+
+    pub(super) async fn remove_empty(&self, location: Location) -> Result<(), RegistryError> {
+        let where_id = || Expr::col("location_id").eq(Uuid::from(location.id));
+        let mut remove = Query::delete();
+        let writes = Query::select()
+            .column("write_id")
+            .from("storage_writes")
+            .and_where(where_id())
+            .take();
+        remove
+            .from_table(LOCATIONS)
+            .and_where(Expr::col("id").eq(Uuid::from(location.id)))
+            .and_where(Expr::col("revision").eq(location.revision.0))
+            .and_where(Expr::exists(writes).not());
+        with_pool!(self, remove, |pool, sql, args, builder| {
+            let mut tx = pool.begin().await?;
+            let mut clear = Query::delete();
+            clear.from_table(LOCAL_ENROLLMENTS).and_where(where_id());
+            let (clear_sql, clear_args) = clear.build_sqlx(builder());
+            sqlx::query_with(sqlx::AssertSqlSafe(clear_sql), clear_args)
+                .execute(&mut *tx)
+                .await?;
+            let result = sqlx::query_with(sql, args)
+                .execute(&mut *tx)
+                .await
+                .map_err(edit_error)?;
+            if result.rows_affected() != 1 {
+                return Err(RegistryError::Conflict);
+            }
+            tx.commit().await?;
+            Ok(())
+        })
     }
 
     pub(super) async fn binding(&self, id: LocationId) -> Result<Binding, RegistryError> {
@@ -136,6 +216,14 @@ impl Store {
                 .map_err(edit_error)
         })
     }
+}
+
+fn enrollment_insert(binding: &Binding) -> sea_query::InsertStatement {
+    Query::insert()
+        .into_table(LOCAL_ENROLLMENTS)
+        .columns(["location_id", "original_name"])
+        .values_panic([binding.id.into(), binding.name.as_str().into()])
+        .take()
 }
 
 fn binding_insert(insert: &mut sea_query::InsertStatement, binding: &Binding) {

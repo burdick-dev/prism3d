@@ -105,6 +105,20 @@ async fn a_disagreeing_response_body_never_fills_beyond_the_requested_spool() {
 }
 
 #[tokio::test]
+async fn a_failed_copy_does_not_truncate_away_the_scratch_reservation() {
+    let answer = GetObjectOutput::builder()
+        .content_length(3)
+        .body(ByteStream::from_static(b"ab"))
+        .build();
+    let mut output = File::from_std(spool(b"\0\0\0"));
+    assert_eq!(
+        copy_exact(answer, 3, &mut output).await,
+        Err(StorageError::Unverified)
+    );
+    assert_eq!(output.metadata().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn an_unwritable_output_is_not_a_verified_copy() {
     let source = tempfile::NamedTempFile::new().unwrap();
     let mut output = tokio::fs::File::open(source.path()).await.unwrap();
@@ -146,15 +160,17 @@ async fn enrollment_fails_closed_if_the_empty_listing_cannot_be_checked() {
 }
 
 #[tokio::test]
-async fn unrepresentable_upload_length_is_rejected_before_contacting_the_destination() {
+async fn upload_above_the_single_put_ceiling_is_rejected_before_contacting_the_destination() {
     let fixture = Fixture::fresh().await;
-    assert_eq!(
-        fixture
-            .bucket
-            .put(Uuid::new_v4().into(), spool(b"small"), u64::MAX)
-            .await,
-        Err(PutFailure::BeforePut(StorageError::Unverified))
-    );
+    for size in [5 * 1024 * 1024 * 1024 + 1, u64::MAX] {
+        assert_eq!(
+            fixture
+                .bucket
+                .put(Uuid::new_v4().into(), spool(b"small"), size)
+                .await,
+            Err(PutFailure::BeforePut(StorageError::Capacity))
+        );
+    }
     assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
 }
 

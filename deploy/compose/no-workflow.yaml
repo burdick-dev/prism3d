@@ -27,8 +27,7 @@ services:
     environment:
       PROJECT_STAGING_DIR: !reset null
     volumes: !override
-      - project_storage_keys:/run/project-storage:ro
-      - project_storage_settings_keys:/run/project-settings:ro
+      - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro
 volumes:
   project_staging: !reset null

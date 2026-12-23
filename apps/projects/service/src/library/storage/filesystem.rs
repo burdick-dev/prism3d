@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use digest_io::IoWrapper;
 use flate2::bufread::GzDecoder;
+use prism3d_storage::registry::{LocalWorkspace, publish_new_file};
 use prism3d_storage::{
     RootMarkerId, copy_exact_file, open_verified_root, read_marker, verify_marker,
 };
@@ -22,6 +23,9 @@ use uuid::Uuid;
 use super::read_only::{MARKER, directory, directory_flags, regular_file};
 use super::{ApiError, BlobKey, Limits, blocking, spool_limit};
 use crate::library::worker::Reader;
+
+pub(super) use inventory::{scan_working, snapshot_working, verify_manifest};
+pub(super) use publication::{publish_manifest, publish_working};
 
 #[derive(Clone)]
 pub(in crate::library) struct Filesystem {
@@ -72,6 +76,10 @@ impl Filesystem {
         })
         .await
         .is_ok()
+    }
+
+    pub(super) fn workspace(&self) -> LocalWorkspace {
+        LocalWorkspace::standalone(self.path.clone(), RootMarkerId(self.id))
     }
 
     pub(super) async fn put(
@@ -206,6 +214,11 @@ pub(super) fn open_spooled(path: &Path) -> io::Result<File> {
     regular_file(dir, name)
 }
 
+fn workspace_relative(path: &str) -> io::Result<&str> {
+    path.strip_prefix("Projects/")
+        .ok_or_else(|| io::ErrorKind::InvalidInput.into())
+}
+
 struct Root(File);
 
 impl Root {
@@ -215,6 +228,10 @@ impl Root {
 
     fn verified(path: &Path, id: Uuid) -> io::Result<Self> {
         Ok(Self(open_verified_root(path, MARKER, RootMarkerId(id))?))
+    }
+
+    fn publish(&self, name: &str, data: impl Read) -> io::Result<bool> {
+        publish_new_file(&self.0, name, data)
     }
 
     fn initialize(&self, id: Uuid) -> io::Result<()> {

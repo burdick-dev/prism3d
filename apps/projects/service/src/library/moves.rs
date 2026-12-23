@@ -1,5 +1,6 @@
 mod records;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::Json;
@@ -7,15 +8,18 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use futures_util::TryStreamExt;
+use prism3d_contracts::storage::objects_v1::Content;
 use serde::Deserialize;
 use sqlx::PgTransaction;
 use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::storage::{self, Backend};
-use super::{ApiError, Lease, Library, STORAGE_TIMEOUT, presentation, settings, store, with_codec};
+use super::{
+    ApiError, Lease, Library, STORAGE_TIMEOUT, cleanup, presentation, settings, store, with_codec,
+};
 use crate::Profile;
-use crate::three_mf::{self, Limits, Manifest};
+use crate::three_mf::{self, BlobKey, Limits, Manifest};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,10 +103,21 @@ impl Move {
         let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
         let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
         if self.needed(current, revision)? {
-            records::switch(tx, id, self.location_id, &copied).await?;
+            records::switch(tx, id, self.location_id, &copied.revisions).await?;
+            if state.managed_storage.is_some() {
+                cleanup::moved(tx, self.source_id, &copied.contents).await?;
+            }
+            source.confirm_binding().await?;
+            destination.confirm_binding().await?;
         }
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct Copied {
+    revisions: Vec<records::Key>,
+    contents: BTreeSet<BlobKey>,
 }
 
 async fn copy_history(
@@ -112,33 +127,25 @@ async fn copy_history(
     destination: &Backend,
     limits: Limits,
     lease: &Lease,
-) -> Result<Vec<records::Key>, ApiError> {
+) -> Result<Copied, ApiError> {
     let mut revisions = records::revisions(tx, id, false);
-    let mut copied = Vec::new();
+    let mut copied = Copied::default();
     while let Some(revision) = revisions.try_next().await? {
-        copied.push(copy_revision(source, destination, revision, limits, lease).await?);
+        let (key, manifest) = revision.checked()?;
+        if let Some(manifest) = manifest {
+            copied.contents.extend(manifest.blob_keys());
+            copy_parts(source, destination, manifest, limits, lease).await?;
+        }
+        if let Some(original) = &key.original {
+            original.copy_to(source, destination, lease).await?;
+            copied.contents.insert(original.sha256);
+        }
+        copied.revisions.push(key);
     }
-    if copied.is_empty() {
+    if copied.revisions.is_empty() {
         return Err(changed());
     }
     Ok(copied)
-}
-
-async fn copy_revision(
-    source: &Backend,
-    destination: &Backend,
-    revision: records::Revision,
-    limits: Limits,
-    lease: &Lease,
-) -> Result<records::Key, ApiError> {
-    let (key, manifest) = revision.checked()?;
-    if let Some(manifest) = manifest {
-        copy_parts(source, destination, manifest, limits, lease).await?;
-    }
-    if let Some(original) = &key.original {
-        original.copy_to(source, destination, lease).await?;
-    }
-    Ok(key)
 }
 
 async fn copy_parts(
@@ -158,6 +165,24 @@ async fn copy_parts(
             .is_none()
     {
         return Err(ApiError::storage("check moved package limits"));
+    }
+    if let (Backend::Managed(from), Backend::Managed(to)) = (source, destination) {
+        let contents: BTreeMap<_, _> = parts
+            .iter()
+            .map(|part| (part.digest(), part.size()))
+            .collect();
+        for (key, bytes) in contents {
+            from.copy_to(
+                to,
+                Content {
+                    bytes,
+                    sha256: key.bytes(),
+                },
+                key,
+            )
+            .await?;
+        }
+        return Ok(());
     }
     let manifest = Arc::new(manifest);
     let directory = verified_parts(source, manifest.clone(), limits, lease).await?;

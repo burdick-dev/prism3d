@@ -130,15 +130,18 @@ ENV FILAMENT_CATALOG=/usr/share/filament/catalog
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]
 
-# Bundled Projects is reached only through the proxy.
+# Bundled and standalone Projects are reached only through their trusted proxy.
 FROM runtime AS projects
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects
+RUN useradd --system --user-group --uid 10001 --no-create-home --shell /usr/sbin/nologin projects \
+    && install -d -o projects -g projects -m 0700 \
+        /var/lib/project-storage /var/lib/project-storage/library
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 COPY --from=web /src/web/dist-projects /usr/share/projects/web
 COPY --from=web /src/web/dist-projects-standalone /usr/share/projects/standalone-web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
 ENV PROJECT_WEB_ROOT=/usr/share/projects/web
+ENV PROJECT_STORAGE_DATA_DIR=/var/lib/project-storage
 EXPOSE 8080
 ENTRYPOINT ["project-service"]
 

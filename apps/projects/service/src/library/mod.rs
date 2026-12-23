@@ -1,4 +1,5 @@
 pub mod accounting;
+mod api_error;
 mod artifacts;
 mod bundle;
 mod cleanup;
@@ -8,6 +9,7 @@ mod files;
 mod grouped;
 mod inbox;
 mod intake;
+mod managed;
 mod mesh;
 mod models;
 mod moves;
@@ -24,7 +26,6 @@ mod worker;
 mod working;
 
 use std::collections::BTreeMap;
-use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,7 +33,7 @@ use std::time::Duration;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
@@ -41,9 +42,11 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use uuid::Uuid;
 
+use api_error::{ApiError, TRANSFERS_BUSY};
 pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
 pub(crate) use inbox::Inboxes;
+pub use managed::{BindError as ManagedStorageBindError, ManagedStorage};
 pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
 use store::Project;
@@ -63,6 +66,7 @@ pub(crate) struct Library {
     storage: Storage,
     storage_key: Option<StorageKey>,
     storage_roots: Arc<BTreeMap<String, PathBuf>>,
+    managed_storage: Option<ManagedStorage>,
     support_folders: Arc<SupportFolders>,
     inboxes: Inboxes,
     slots: Arc<Semaphore>,
@@ -94,6 +98,7 @@ impl Library {
             storage: config.storage.clone(),
             storage_key: config.storage_key.clone(),
             storage_roots: Arc::new(config.storage_roots.clone()),
+            managed_storage: config.managed_storage.clone(),
             support_folders: Arc::new(config.support_folders.clone()),
             inboxes: config.inboxes.clone(),
             slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
@@ -214,8 +219,8 @@ pub(crate) fn routes(library: Library) -> (Router, Router, Cleanup) {
 /// The private proxy (or the standalone host) must assert administration
 /// separately from the profile. Project membership never grants it.
 async fn require_admin(
-    _: Profile,
-    request: axum::extract::Request,
+    profile: Profile,
+    mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let mut roles = request.headers().get_all("x-prism3d-role").iter();
@@ -226,8 +231,15 @@ async fn require_admin(
         )
         .into_response();
     }
+    request
+        .extensions_mut()
+        .insert(StorageSettingsAdmin(profile));
     next.run(request).await
 }
+
+/// Request-local role proof from the private release admission boundary.
+#[derive(Clone, Copy)]
+struct StorageSettingsAdmin(Profile);
 
 #[derive(Serialize)]
 struct List {
@@ -304,95 +316,8 @@ fn is_credential_free_web_url(url: &Url) -> bool {
         && url.password().is_none()
 }
 
-#[derive(Debug, PartialEq)]
-struct ApiError(StatusCode, &'static str);
-
-impl ApiError {
-    fn not_found() -> Self {
-        Self(StatusCode::NOT_FOUND, "Project or revision not found.")
-    }
-
-    fn invalid(message: &'static str) -> Self {
-        Self(StatusCode::UNPROCESSABLE_ENTITY, message)
-    }
-
-    fn size_limit() -> Self {
-        Self(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "The selection exceeds a processing limit. Check the file count and import details.",
-        )
-    }
-
-    fn storage(operation: &'static str) -> Self {
-        tracing::warn!(operation, "Projects storage unavailable");
-        STORAGE_UNAVAILABLE
-    }
-
-    fn local(operation: &'static str) -> Self {
-        tracing::warn!(operation, "Projects temporary file unavailable");
-        PROCESSING_UNAVAILABLE
-    }
-
-    fn internal(operation: &'static str) -> Self {
-        tracing::error!(operation, "Projects Library failed");
-        REQUEST_FAILED
-    }
-
-    // The `_cause` forms give the same answers and keep the cause in the log, never in the answer.
-    fn storage_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
-        move |cause| {
-            tracing::warn!(operation, %cause, "Projects storage unavailable");
-            STORAGE_UNAVAILABLE
-        }
-    }
-
-    fn local_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
-        move |cause| {
-            tracing::warn!(operation, %cause, "Projects temporary file unavailable");
-            PROCESSING_UNAVAILABLE
-        }
-    }
-
-    fn internal_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
-        move |cause| {
-            tracing::error!(operation, %cause, "Projects Library failed");
-            REQUEST_FAILED
-        }
-    }
-}
-
-const TRANSFERS_BUSY: ApiError = ApiError(
-    StatusCode::SERVICE_UNAVAILABLE,
-    "Project transfers are busy. Try again shortly.",
-);
-const STORAGE_UNAVAILABLE: ApiError = ApiError(
-    StatusCode::SERVICE_UNAVAILABLE,
-    "Project storage is unavailable. Check the storage location and try again.",
-);
-const PROCESSING_UNAVAILABLE: ApiError = ApiError(
-    StatusCode::SERVICE_UNAVAILABLE,
-    "Project file processing is unavailable. Check server temporary storage and try again.",
-);
-const REQUEST_FAILED: ApiError = ApiError(
-    StatusCode::INTERNAL_SERVER_ERROR,
-    "Could not complete the Library request.",
-);
-
-impl From<sqlx::Error> for ApiError {
-    fn from(error: sqlx::Error) -> Self {
-        tracing::error!(code = ?error.as_database_error().and_then(|e| e.code()), "Projects Library database failed");
-        Self(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not complete the Library request.",
-        )
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        crate::json_error(self.0, self.1)
-    }
-}
+#[cfg(test)]
+use api_error::{PROCESSING_UNAVAILABLE, REQUEST_FAILED, STORAGE_UNAVAILABLE};
 
 #[cfg(test)]
 mod tests;

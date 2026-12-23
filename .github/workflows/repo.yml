@@ -86,8 +86,8 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           python3 -B -m unittest tools.ci.tests.openapi_compatibility_test
           python3 -m tools.ci.openapi_compatibility --base HEAD^1
-      - name: Test the catalog build script and the benchmark summary
-        run: bun test scripts e2e/benchmarks
+      - name: Test browser tooling and the catalog build script
+        run: bun test scripts e2e/benchmarks e2e/apps/routes.test.ts
       - name: Type-check the behavioral tests
         working-directory: e2e
         run: |

@@ -5,6 +5,7 @@ import { readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
 import { publishStandIn } from "../contracts/publications";
+import { matchedRoute } from "./routes";
 import type { browserApp } from "./selection";
 
 export function isolatedPublications(owner: ReturnType<typeof browserApp>, scratch: string): Plugin {
@@ -81,13 +82,4 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
       },
     },
   };
-}
-
-function matchedRoute(routes: ReturnType<typeof readAppBuild>["manifest"]["routes"], pathname: string) {
-  const path = pathname.replace(/\/$/, "") || "/";
-  return routes
-    .filter((route) => "element" in route)
-    .find(
-      ({ path: route }) => route === path || new RegExp(`^${route.replace(/\{[a-z0-9_-]+\}/g, "[^/]+")}$`).test(path),
-    );
 }

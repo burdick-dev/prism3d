@@ -1,4 +1,3 @@
-import { afterEach } from "bun:test";
 import { type BrowserRuntime, type FetchApi, installRuntime, type Session } from "@prism3d/shared/runtime";
 import { within } from "@testing-library/dom";
 import type { Camera, Printer } from "../../../fleet-data/printers";
@@ -31,16 +30,18 @@ export function printer(overrides: Partial<Printer> = {}): Printer {
   };
 }
 
-const fixtures = new Set<{ frame: HTMLIFrameElement; runtime: BrowserRuntime; restore: () => void }>();
-afterEach(() => {
-  for (const { frame, runtime, restore } of fixtures) {
-    frame.contentDocument?.body.replaceChildren();
+const fixtures = new Set<{ frame: HTMLIFrameElement; runtime: BrowserRuntime; camera: element; restore: () => void }>();
+export async function cleanCameras() {
+  for (const { frame, runtime, restore, camera } of fixtures) {
+    camera.remove();
     runtime.setSession(null);
+    // Disconnection can schedule a final paint. Keep its Lit markers alive until it settles.
+    await camera.updateComplete;
     frame.remove();
     restore();
   }
   fixtures.clear();
-});
+}
 
 function happyDom(view: Window): { setViewport: (size: { width?: number; height?: number }) => void } {
   const controls: unknown = Reflect.get(view, "happyDOM");
@@ -102,10 +103,10 @@ export function mount({ setup, fetch = async () => new Response(null, { status: 
   const originalSize = { width: window.innerWidth, height: window.innerHeight };
   setViewport(viewport ?? { width: 1200, height: 800 });
   runtime.setSession(session);
-  fixtures.add({ runtime, frame, restore: () => setViewport(originalSize) });
   view.customElements.define("printers-camera", element);
   const camera = doc.createElement("printers-camera");
   if (!(camera instanceof element)) throw new Error("Expected a camera element");
+  fixtures.add({ runtime, frame, camera, restore: () => setViewport(originalSize) });
   camera.printer = printer();
   setup?.(camera);
   doc.body.append(camera);

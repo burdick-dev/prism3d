@@ -143,11 +143,12 @@ test("failed captures without frames cannot retry; internal protocol codes are n
   expect(failed.getByRole("status").getAttribute("data-result")).toBe("no_frames");
   const bambu = within(screen.getByRole("article", { name: "Box" }));
   expect(bambu.getByRole<HTMLButtonElement>("button", { name: "Retry" }).disabled).toBe(false);
-  expect(bambu.getByRole("status").textContent).not.toContain("listing_failed");
-  expect(failed.getByRole("status").textContent).not.toContain("missing_frames");
-  expect(within(screen.getByRole("article", { name: "Lid" })).getByRole("status").textContent).not.toContain(
-    "invalid_music",
-  );
+  expect(bambu.getByRole("status").getAttribute("data-result")).toBe("recording_failed");
+  expect(
+    within(screen.getByRole("article", { name: "Lid" }))
+      .getByRole("status")
+      .getAttribute("data-result"),
+  ).toBe("render_failed");
 });
 
 test("active jobs update without reload and finished recordings offer playback", async () => {

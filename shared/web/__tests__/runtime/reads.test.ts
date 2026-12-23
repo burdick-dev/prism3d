@@ -12,6 +12,33 @@ test("the host installs one runtime per document", () => {
   expect(installRuntime(second, { installed: [] })).not.toBe(runtime);
 });
 
+test("caller cancellation and query teardown both abort a read with a caller signal", async () => {
+  const { runtime, http } = fixture();
+  const caller = new AbortController();
+  const original = record("red");
+  const definition = {
+    ...original,
+    read: async ({ request }: Parameters<typeof original.read>[0]) => {
+      const response = await request("records/red", { signal: caller.signal });
+      return await response.json();
+    },
+  };
+  const read = reader(runtime, definition);
+  const pending = await http.at(0);
+  runtime.setSession(bob);
+  expect(pending.init.signal?.aborted).toBe(true);
+  expect(caller.signal.aborted).toBe(false);
+  const current = await http.at(1);
+  const canceled = new DOMException("Superseded", "AbortError");
+  caller.abort(canceled);
+  expect(current.init.signal?.reason).toBe(canceled);
+  current.fail(canceled);
+  await read.until((answer) => answer.status === "failed");
+  pending.reply({ name: "Old account" });
+  await settle();
+  expect(read.values.some((answer) => answer.status === "ready")).toBe(false);
+});
+
 test("places only installed publications and distinguishes missing assembly from an uninstalled app", async () => {
   const item = document.createElement("div");
   const installed = [{ id: "inventory", apiBase: "/api/inventory/" }];

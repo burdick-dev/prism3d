@@ -140,7 +140,8 @@ test("groups readings by unit and shows its warning, slot warnings, and external
   const unit = within(await screen.findByRole("region", { name: "AMS 1" }));
   expect(unit.getByText("Humidity 34%").className).toBe("printers-filament-sr");
   expect(unit.getByText("Temperature 21.9°").className).toBe("printers-filament-sr");
-  expect(unit.getByRole("region", { name: "Filament unit problem" }).textContent).toContain("Check the unit.");
+  const warning = within(unit.getByRole("region", { name: "Filament unit problem" }));
+  expect(warning.getByText("Check the unit.").tagName).toBe("P");
   const tile = unit.getByRole("button", { name: /1 Info: Couldn't read the spool PLA 94% left/ });
   fireEvent.click(tile);
   const open = within(await unit.findByRole("region", { name }));

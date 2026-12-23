@@ -133,6 +133,33 @@ test("session rotation refuses queued writes and discards an already sent write'
   expect(http.seen).toHaveLength(2);
 });
 
+test("a caller deadline aborts only its request, not its session", async () => {
+  const { runtime, http } = fixture();
+  const caller = new AbortController();
+  const phases: AbortSignal[] = [];
+  const withSignal: Mutation<Edit, Outcome> = {
+    ...edit,
+    async write({ id }, { request, signal }) {
+      phases.push(signal);
+      const response = await request(`records/${id}`, { method: "PATCH", signal: caller.signal });
+      return response.json();
+    },
+  };
+  const invoked = runtime.mutate(withSignal, { id: "red", name: "Pending" });
+  const result = invoked.catch((error: unknown) => error);
+  const pending = await http.at(0);
+  const cancel = new DOMException("Canceled", "AbortError");
+  caller.abort(cancel);
+  expect(pending.init.credentials).toBe("same-origin");
+  expect(pending.init.signal?.reason).toBe(cancel);
+  expect(phases[0]?.aborted).toBe(false);
+  pending.fail(cancel);
+  expect(await result).toBe(cancel);
+  expect(runtime.session?.access.role).toBe("admin");
+  await expect(runtime.mutate(withSignal, { id: "red", name: "Already canceled" })).rejects.toBe(cancel);
+  expect(http.seen).toHaveLength(1);
+});
+
 test("no mutation dispatches while its owner is missing or the runtime is signed out", async () => {
   const { runtime, http } = fixture({ installed: [{ id: "inventory", apiBase: "/api/inventory" }] });
   await expect(runtime.mutate({ ...edit, owner: machines }, { id: "red", name: "Other" })).rejects.toHaveProperty(

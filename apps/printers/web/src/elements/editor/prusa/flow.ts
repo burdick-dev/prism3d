@@ -139,13 +139,13 @@ export class PrusaEditor {
   private async refused(task: Task, signal: AbortSignal, error: unknown) {
     if (status(error, 401)) this.unavailable = "guest";
     else if (error instanceof ReadbackError) this.unavailable = "failed";
-    else if (status(error, 409)) await this.refreshConflict(task, signal);
+    else if (status(error, 409)) await this.refreshConflict(task, signal, failure(error));
     else if (status(error, 422) && (task.action === "test-printers" || task.action === "enroll"))
       this.error = { code: "selection", message: "Check your printer selection, names and locations." };
     else this.error = failure(error);
   }
 
-  private async refreshConflict(task: Task, signal: AbortSignal) {
+  private async refreshConflict(task: Task, signal: AbortSignal, problem: Problem) {
     try {
       const accounts = await probe(this.host.runtime, hostOwner, signal, readAccounts);
       if (signal.aborted) return;
@@ -159,7 +159,7 @@ export class PrusaEditor {
         };
       } else {
         this.panel = { kind: "choose" };
-        this.error = stale;
+        this.error = problem;
       }
     } catch (error) {
       if (!signal.aborted) this.unavailable = status(error, 401) ? "guest" : "failed";
@@ -219,8 +219,8 @@ export class PrusaEditor {
         busy: Boolean(this.busy),
         target: this.target,
         close: () => this.host.close(),
-        update: (review) => {
-          panel.review = review;
+        update: (next) => {
+          panel.review = typeof next === "function" ? next(panel.review ?? review) : next;
           this.host.update();
         },
         revise: (checks) => {

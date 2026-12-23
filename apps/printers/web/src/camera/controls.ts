@@ -20,8 +20,8 @@ export function feedIcon(icon: keyof typeof paths) {
   </svg>`;
 }
 
-export function cameraButton(name: string, pressed: boolean, onToggle: () => void) {
-  return html`<button type="button" class="icon-button camera-button"
+export function cameraButton(name: string, pressed: boolean, onToggle: () => void, className = "camera-button") {
+  return html`<button type="button" class=${`icon-button ${className}`}
     aria-label=${`Camera on ${name}`} aria-pressed=${pressed ? "true" : "false"} @click=${onToggle}>
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M2.5 5h2.2l1.2-1.6h4.2L11.3 5h2.2v7.5h-11z"
@@ -38,10 +38,19 @@ interface TileAction {
   readonly focusTarget?: CameraAction | "return" | undefined;
   readonly pressed?: boolean;
   readonly disabled?: boolean;
+  readonly className?: string;
 }
 
-export function cameraTileAction({ icon, label, onClick, focusTarget, pressed, disabled }: TileAction) {
-  return html`<button type="button" class="printers-camera-tile-action" data-camera-focus=${focusTarget ?? nothing}
+export function cameraTileAction({
+  icon,
+  label,
+  onClick,
+  focusTarget,
+  pressed,
+  disabled,
+  className = "printers-camera-tile-action",
+}: TileAction) {
+  return html`<button type="button" class=${className} data-camera-focus=${focusTarget ?? nothing}
     aria-label=${label} aria-pressed=${pressed === undefined ? nothing : pressed ? "true" : "false"}
     title=${label} ?disabled=${disabled} @click=${onClick}>
     <span class="printers-camera-tile-icon">${feedIcon(icon)}</span>

@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { noDetails } from "../../../fleet-data/details";
-import { mount, printer } from "./fixture";
+import { cleanCameras, mount, printer } from "./fixture";
+
+afterEach(cleanCameras);
 
 test("on a phone, fullscreen and Escape keep the same card feed and restore focus", async () => {
   const { camera, screen, doc } = mount({ viewport: { width: 390 } });

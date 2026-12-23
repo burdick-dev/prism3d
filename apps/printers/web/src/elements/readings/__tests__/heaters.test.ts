@@ -2,7 +2,7 @@ import { afterEach, expect, jest, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { noDetails } from "../../../fleet-data/details";
 import type { PrinterError } from "../../../fleet-data/errors";
-import { input, mount, nozzle, openPanel, openSetter, printer, result } from "./fixture";
+import { cleanReadings, input, mount, nozzle, openPanel, openSetter, printer, result } from "./fixture";
 
 const fault: PrinterError = {
   category: "temperature",
@@ -14,7 +14,10 @@ const fault: PrinterError = {
   level: "stop",
 };
 
-afterEach(() => jest.useRealTimers());
+afterEach(async () => {
+  jest.useRealTimers();
+  await cleanReadings();
+});
 
 test("folds the heater details and setter under history requested for the actual toolhead", async () => {
   const view = mount(printer());

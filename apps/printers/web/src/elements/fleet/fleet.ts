@@ -1,17 +1,23 @@
 import { type Access, type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing } from "lit";
-import { fleetResults, type FleetView } from "../../fleet-data/fleet";
+import { html, LitElement } from "lit";
+import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
 import { printerHref } from "../../fleet-data/links";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import type { PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../fleet-data/prusa-links";
 import { modelsResource, printersResource } from "../../fleet-data/resources";
-import { type CameraPreferences, cameraPreferences, type FleetLayout, type FleetPreference, fleetPreference } from "../../settings/preferences";
-import { cameraPlacement, CameraState, floatingCamera } from "./camera-state";
+import {
+  type CameraPreferences,
+  cameraPreferences,
+  type FleetLayout,
+  type FleetPreference,
+  fleetPreference,
+} from "../../settings/preferences";
+import { CameraState, cameraPlacement, floatingCamera } from "./camera-state";
 import { CloudDemand, cloudForVisit } from "./cloud";
 import { Masonry } from "./masonry";
-import { fleetNotices } from "./notices";
+import { fleetHeading, fleetNotices } from "./notices";
 import { fleetCards } from "./placement";
 import { statusFilters, toolbar } from "./toolbar";
 import { FleetVisit } from "./visit";
@@ -20,7 +26,6 @@ import "./fleet.css";
 const guest: Access = { role: "guest" };
 const emptyPersonal: PrusaPrinter[] = [];
 let instances = 0;
-
 function answer<T>(read: ReadValue<T> | undefined) {
   return read?.status === "ready" || read?.status === "failed" ? read.data : undefined;
 }
@@ -34,7 +39,11 @@ class PrintersFleet extends LitElement {
   private readonly personal = new ResourceController<PrusaPrinter[] | null>(this);
   private readonly masonry = new Masonry();
   private readonly cameras = new CameraState(
-    this, () => this.visit, (id) => this.current(id), () => this.requestUpdate(), (message) => {
+    this,
+    () => this.visit,
+    (id) => this.current(id),
+    () => this.requestUpdate(),
+    (message) => {
       this.notice = message;
       this.requestUpdate();
     },
@@ -110,7 +119,8 @@ class PrintersFleet extends LitElement {
     window?.addEventListener("pageshow", this.restored, options);
     this.ownerDocument.addEventListener("visibilitychange", this.refreshPrivate, options);
     this.privatePoll = setInterval(() => {
-      if (!this.ownerDocument.hidden && this.personal.value?.status === "ready" && this.personal.value.data !== null) this.personal.retry();
+      if (!this.ownerDocument.hidden && this.personal.value?.status === "ready" && this.personal.value.data !== null)
+        this.personal.retry();
     }, 10_000);
   }
 
@@ -157,7 +167,9 @@ class PrintersFleet extends LitElement {
   };
 
   private add = () => {
-    this.dispatchEvent(new CustomEvent("printer-editor-open", { detail: { mode: "add" }, bubbles: true, composed: true }));
+    this.dispatchEvent(
+      new CustomEvent("printer-editor-open", { detail: { mode: "add" }, bubbles: true, composed: true }),
+    );
   };
 
   private disclose = (event: Event) => {
@@ -190,7 +202,8 @@ class PrintersFleet extends LitElement {
       this.session = this.runtime.session;
       this.refreshPrivate();
     }
-    const personal = this.personal.value?.status === "ready" ? this.personal.value.data ?? emptyPersonal : emptyPersonal;
+    const personal =
+      this.personal.value?.status === "ready" ? (this.personal.value.data ?? emptyPersonal) : emptyPersonal;
     const rows = answer(this.fleet.value) ?? null;
     this.combined = combineFleet(rows, personal, answer(this.models.value) ?? null);
     this.bindCameras(this.combined.fleet);
@@ -228,7 +241,7 @@ class PrintersFleet extends LitElement {
     const access = this.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
-    return html`${this.header(access.role === "admin")}
+    return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/timelapses"), this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
         note: this.notice,
@@ -247,19 +260,6 @@ class PrintersFleet extends LitElement {
       )}
       ${floatingCamera(this, floating, maxFps)}`;
   }
-
-  private header(admin: boolean) {
-    return html`<header class="heading printers-fleet-heading">
-      <div><h1>Printers</h1><p class="printers-fleet-description">A live view of the machines in your workshop.</p></div>
-      ${admin ? html`<div class="printer-actions printers-fleet-actions">
-        <a class="printers-fleet-timelapses" href=${printerHref(this.ownerDocument, "/timelapses")}>Timelapses</a>
-        <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${this.add}>
-          <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
-        </button>
-      </div>` : nothing}
-    </header>`;
-  }
-
 }
 
 export { PrintersFleet as element };

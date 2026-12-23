@@ -145,13 +145,17 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   const workshop = await readDocument("../host/web/dist/printers-only");
   const { root, importMap, manifest } = workshop;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["printers", "settings"]);
+  const { manifest: printers } = readAppBuild("printers");
+  expect(printers.routes).toEqual([
+    { path: "/", element: "printers-workshop" },
+    { path: "/timelapses", element: "printers-timelapses" },
+    { path: "/plate-check/{id}", element: "printers-plate-check" },
+    { path: "/overlay", element: "printers-overlay" },
+  ]);
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
-    "@prism3d/printers/card",
-    "@prism3d/printers/settings",
-    "@prism3d/printers/connected-account",
-    "@prism3d/printers/streaming-overlays",
+    ...printers.elements.map(({ module }) => module),
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(workshop, "printers", "/");

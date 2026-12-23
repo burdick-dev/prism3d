@@ -18,7 +18,9 @@ describe("the app", () => {
   test("admins can open calibration for a single shared printer", async () => {
     window.history.replaceState(null, "", "/plate-check/one");
     fakeApi({
-      "GET /api/printers/one/plate-check": { body: { name: "Atlas", revision: "a", area: null, references: [] } },
+      "GET /api/printers/one/plate-check": {
+        body: { name: "Atlas", revision: "a", area: null, references: [], trigger: null, pre_print_enabled: false },
+      },
     });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Plate check" })).toBeTruthy();

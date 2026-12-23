@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
-import { mount } from "./fixture";
+import { afterEach, expect, test } from "bun:test";
+import { cleanCameras, mount } from "./fixture";
+
+afterEach(cleanCameras);
 
 test("an allocated still uses the ingress snapshot API rather than opening the live relay", async () => {
   const request = Promise.withResolvers<string>();

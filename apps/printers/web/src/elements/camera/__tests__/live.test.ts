@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { mjpeg, mount, printer, session, tick } from "./fixture";
+import { cleanCameras, mjpeg, mount, printer, session, tick } from "./fixture";
+
+afterEach(cleanCameras);
 
 test("the first MJPEG frame marks live playback without replacing the ingress relay", async () => {
   const { camera, screen } = mount();

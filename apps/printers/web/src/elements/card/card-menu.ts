@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { bambuControlCopy } from "../../fleet-data/bambu-control-copy";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
 import { printerHref } from "../../fleet-data/links";
+import { machine } from "../../fleet-data/machine";
 import { bambuControls, type Printer } from "../../fleet-data/printers";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
 
@@ -17,6 +18,17 @@ export type CardMenuView = {
   remove: () => void;
   manage: (mode: "edit" | "remove") => void;
 };
+
+export function cardHeader(row: FleetPrinter, tools: ReturnType<typeof html>) {
+  return html`<header class="printers-card-header">
+    <div class="printers-card-well">${machine(row.model.drawing, 88, "machine printers-card-machine")}</div>
+    <div class="printers-card-identity">
+      <h2 class="printers-card-name" title=${row.name}>${row.name}</h2>
+      <p class="model printers-card-model" title=${row.model.name}>${row.model.name}</p>
+    </div>
+    <div class="printers-card-tools">${tools}</div>
+  </header>`;
+}
 
 type Items = { edit: { label: string; invoke: () => void } | undefined; connection: { label: string; invoke: () => void } | undefined; remove: { label: string; invoke: () => void } | undefined };
 

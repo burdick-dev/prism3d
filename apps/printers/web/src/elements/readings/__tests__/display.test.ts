@@ -1,8 +1,10 @@
-import { expect, jest, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { noDetails } from "../../../fleet-data/details";
 import type { PrusaLink } from "../../../fleet-data/prusa-links";
-import { mount, nozzle, openPanel, openSetter, personal, printer } from "./fixture";
+import { cleanReadings, mount, nozzle, openPanel, openSetter, personal, printer } from "./fixture";
+
+afterEach(cleanReadings);
 
 test("the next panel closes the previous one, and both the tile and the close button dismiss it", async () => {
   const view = mount(printer());

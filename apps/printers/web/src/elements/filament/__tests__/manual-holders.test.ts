@@ -1,5 +1,5 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import {
   ams,
   blue,
@@ -130,9 +130,11 @@ test("an unassigned holder never claims a sensor reading; a linked cloud view on
   const api = fixture({ session: member, routes: { [lookup]: () => matched(null) } });
   const node = api.mount(printer({ slots: [holder], status: "unavailable" }), { manualOnly: true });
   const button = await screen.findByRole("button", { name: unassigned });
-  expect(screen.getByText(/Assign a spool in Filament → Places/).textContent).toContain(
-    "This printer does not report its filament.",
-  );
+  const external = within(screen.getByRole("region", { name: "External" }));
+  expect(
+    external.getByText("Assign a spool in Filament → Places. This printer does not report its filament.").tagName,
+  ).toBe("P");
+  expect(external.queryByText("Empty")).toBeNull();
   fireEvent.click(button);
   expect((await screen.findByText("No spool is assigned to it.")).tagName).toBe("P");
   expect(externalPanel().queryByRole("button", { name: /Assign/ })).toBeNull();
@@ -157,7 +159,8 @@ test("reading and failure do not mean Empty; retry gives stock weight but no rem
   await openTile(/Ext 1.*Sea.*PLA.*523 g.*SEA01/);
   await waitFor(() => expect(externalPanel().getByText(sea.hex).tagName).toBe("DD"));
   expect(externalPanel().queryByText("Remaining")).toBeNull();
-  expect(screen.getByText(/From your inventory/).textContent).toContain("This printer does not report its filament.");
+  const external = within(screen.getByRole("region", { name: "External" }));
+  expect(external.getByText("From your inventory. This printer does not report its filament.").tagName).toBe("P");
 });
 
 test("a manual holder polls only while disconnected and stops on removal", async () => {

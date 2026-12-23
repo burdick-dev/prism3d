@@ -14,12 +14,16 @@ import { prusaSnapshot } from "./sections";
 
 export function cameraHeader(printer: FleetPrinter, open: boolean, change: (action: "toggle") => void) {
   if (!printer.camera || (!("snapshot" in printer) && reach(printer) === "offline")) return nothing;
-  return cameraButton(printer.name, open, () => change("toggle"));
+  return cameraButton(printer.name, open, () => change("toggle"), "camera-button printers-card-camera-button");
 }
 
 export function cameraReturn(name: string, change: (action: "return") => void) {
   return cameraTileAction({
-    focusTarget: "return", icon: "collapse", label: `Return to camera, ${name}`, onClick: () => change("return"),
+    focusTarget: "return",
+    icon: "collapse",
+    label: `Return to camera, ${name}`,
+    onClick: () => change("return"),
+    className: "printers-card-return",
   });
 }
 
@@ -32,19 +36,36 @@ type CameraView = {
 };
 
 export function cardCamera(
-  host: HTMLElement, printer: FleetPrinter, link: PrusaLink | undefined, view: CameraView, local?: Printer, operable = false,
+  host: HTMLElement,
+  printer: FleetPrinter,
+  link: PrusaLink | undefined,
+  view: CameraView,
+  local?: Printer,
+  operable = false,
 ) {
   const { layout, mode, playback, interval, maxFps } = view;
-  const presentation = layout === "cameras" && mode !== "card" ? (!printer.camera || mode === "row" ? "row" : "tile") : "card";
+  const presentation =
+    layout === "cameras" && mode !== "card" ? (!printer.camera || mode === "row" ? "row" : "tile") : "card";
   const hasSnapshot = Boolean(snapshotSource(printer, link ? new Map([[printer.id, link]]) : undefined));
-  const light = local && !printer.camera?.buddy ? feedLight(local, operable ? (command) => {
-    void controlPrinter(runtimeFor(host.ownerDocument), local, command);
-  } : undefined) : null;
+  const light =
+    local && !printer.camera?.buddy
+      ? feedLight(
+          local,
+          operable
+            ? (command) => {
+                void controlPrinter(runtimeFor(host.ownerDocument), local, command);
+              }
+            : undefined,
+        )
+      : null;
   return html`<div class="printers-card-camera camera-fleet-item" data-camera-printer=${printer.id}>
-    ${keyed(presentation, publication(host, "printers-camera", {
-      attributes: { "printer-id": printer.id, presentation },
-      properties: { printer, playback, interval, maxFps, light, hasSnapshot },
-    }))}
+    ${keyed(
+      presentation,
+      publication(host, "printers-camera", {
+        attributes: { "printer-id": printer.id, presentation },
+        properties: { printer, playback, interval, maxFps, light, hasSnapshot },
+      }),
+    )}
     ${presentation === "card" ? nothing : prusaSnapshot(host, printer, link)}
   </div>`;
 }

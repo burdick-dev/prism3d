@@ -37,7 +37,8 @@ class PrintersWorkshop extends LitElement {
   };
 
   protected override render() {
-    const returning = this.prusaReturn && runtimeFor(this.ownerDocument).session?.access.role !== "guest";
+    const access = runtimeFor(this.ownerDocument).session?.access;
+    const returning = this.prusaReturn && access && access.role !== "guest";
     const editor = this.editor ?? (returning ? { mode: "prusa-return" as const } : undefined);
     return html`<div class="printers-workshop-view" @printer-editor-open=${this.open} @printer-editor-close=${this.close}>
       ${cache(editor ? this.editorView(editor) : html`${publication(this, "printers-fleet")}`)}

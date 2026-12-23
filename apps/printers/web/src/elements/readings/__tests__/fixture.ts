@@ -1,6 +1,7 @@
-import { afterEach, expect } from "bun:test";
+import { expect } from "bun:test";
 import { type BrowserRuntime, installRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, within } from "@testing-library/dom";
+import { LitElement } from "lit";
 import { type NozzleInfo, noDetails } from "../../../fleet-data/details";
 import { personalPrinter } from "../../../fleet-data/fleet-printer";
 import type { Printer, PrinterModel } from "../../../fleet-data/printers";
@@ -95,13 +96,18 @@ export const personal = () =>
 
 const lifetimes: { runtime: BrowserRuntime; frame: HTMLIFrameElement }[] = [];
 
-afterEach(() => {
+export async function cleanReadings() {
   for (const lifetime of lifetimes.splice(0)) {
-    lifetime.frame.contentDocument?.body.replaceChildren();
+    const body = lifetime.frame.contentDocument?.body;
+    const mounted = Array.from(body?.querySelectorAll("*") ?? []).filter(
+      (node): node is LitElement => node instanceof LitElement,
+    );
+    body?.replaceChildren();
     lifetime.runtime.setSession(null);
+    await Promise.all(mounted.map((node) => node.updateComplete));
     lifetime.frame.remove();
   }
-});
+}
 
 interface Placement {
   readonly owner: string;

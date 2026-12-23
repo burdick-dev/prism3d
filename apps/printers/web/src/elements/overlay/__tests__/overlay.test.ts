@@ -103,7 +103,7 @@ test("without a fragment the source stays silent; only a fragment authorizes a c
     },
   ]);
   expect(view.cacheModes).toEqual(["no-store"]);
-  expect(view.host.outerHTML).not.toContain("demo%2Dgrant"); // Keep the credential out of live markup.
+  expect(view.host.outerHTML).not.toContain("demo%2Dgrant"); // allow-text-assert: a credential never enters markup.
   expect(view.screen.queryByRole("link")).toBeNull();
   expect(view.screen.queryByRole("button")).toBeNull();
 });

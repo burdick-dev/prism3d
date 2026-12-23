@@ -1,6 +1,7 @@
 import { afterEach, expect } from "bun:test";
 import { type BrowserRuntime, installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { LitElement } from "lit";
 import type { Printer, PrinterModel } from "../../../fleet-data/printers";
 import { element } from "../editor";
 
@@ -68,14 +69,23 @@ type Route = (init: RequestInit) => Response | Promise<Response>;
 
 afterEach(async () => {
   for (const { runtime, frame, control } of fixtures) {
+    const children = Array.from(control.querySelectorAll("*")).filter(
+      (node): node is LitElement => node instanceof LitElement,
+    );
     control.remove();
-    // Let a queued Lit update settle before happy-dom destroys the frame's DOM.
-    await control.updateComplete;
     runtime.setSession(null);
+    // An installed preview can also have queued a final update on disconnect.
+    await Promise.all([control, ...children].map(settleUpdates));
     frame.remove();
   }
   fixtures.clear();
 });
+
+async function settleUpdates(element: LitElement) {
+  while (!(await element.updateComplete)) {
+    // Lit reports false if an update schedules another update.
+  }
+}
 
 export function mount({
   mode = "add",
@@ -83,12 +93,14 @@ export function mount({
   routes = {},
   session = admin,
   search = "",
+  placeElement,
 }: {
   mode?: InstanceType<typeof element>["mode"];
   printer?: string;
   routes?: Record<string, Route>;
   session?: Session;
   search?: string;
+  placeElement?: (owner: string, tag: string) => Promise<HTMLElement>;
 } = {}) {
   const frame = document.createElement("iframe");
   const settings = Reflect.get(window, "happyDOM").settings;
@@ -117,6 +129,7 @@ export function mount({
   const calls: { target: string; body: unknown }[] = [];
   const streams: TestStream[] = [];
   const runtime = installRuntime(doc, {
+    ...(placeElement && { placeElement }),
     installed: [
       { id: "host", apiBase: "/api/" },
       { id: "printers", apiBase: "/api/printers/" },

@@ -16,7 +16,7 @@ type Options = {
   busy: boolean;
   route: string;
   target?: Target | undefined;
-  update(review: Review): void;
+  update(review: Review | ((current: Review) => Review)): void;
   test(printers: Printer[], prior?: Checks): void;
   enroll(printers: Enrollment[]): void;
   close(): void;
@@ -71,10 +71,14 @@ function selection(review: Extract<Review, { kind: "select" }>, options: Options
               ? row(printer.name, "Already added")
               : html`<label class="printers-editor-row"><input class="printers-editor-check" type="checkbox" .checked=${selected.has(printer)}
             ?disabled=${busy} @change=${(event: Event) => {
-              const next = new Set(selected);
-              if (checked(event)) next.add(printer);
-              else next.delete(printer);
-              update({ kind: "select", selected: next });
+              const selected = checked(event);
+              update((current) => {
+                if (current.kind !== "select") return current;
+                const next = new Set(current.selected);
+                if (selected) next.add(printer);
+                else next.delete(printer);
+                return { kind: "select", selected: next };
+              });
             }}><span>${printer.name}<small class="printers-editor-small">${summary(printer)}</small></span></label>`
           }
         </li>`,
@@ -139,9 +143,18 @@ function names(review: DraftReview, { id, update }: Options) {
   const { passed, drafts, checks } = review;
   const invalid = drafts.some(({ name }) => !name.trim());
   const edit = (index: number, patch: Partial<Pick<Enrollment, "name" | "location">>) =>
-    update({ ...review, drafts: drafts.map((item, at) => (at === index ? { ...item, ...patch } : item)) });
+    update((current) =>
+      current.kind === "names"
+        ? { ...current, drafts: current.drafts.map((item, at) => (at === index ? { ...item, ...patch } : item)) }
+        : current,
+    );
   return html`<form class="printers-editor-flow" @submit=${(event: Event) => {
-    if (formOf(event) && !invalid) update({ ...review, kind: "confirm" });
+    if (formOf(event))
+      update((current) =>
+        current.kind === "names" && current.drafts.every(({ name }) => name.trim())
+          ? { ...current, kind: "confirm" }
+          : current,
+      );
   }}>
     ${step("names", `Choose private names and locations for ${count(passed.length)}.`)}
     ${drafts.map(

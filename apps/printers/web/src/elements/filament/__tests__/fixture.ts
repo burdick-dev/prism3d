@@ -7,8 +7,11 @@ import { element } from "../filament";
 customElements.define("printers-filament", element);
 
 const runtimes = new Set<BrowserRuntime>();
+const mounts = new Set<InstanceType<typeof element>>();
+
 export function clean() {
-  document.body.replaceChildren();
+  for (const mount of mounts) mount.remove();
+  mounts.clear();
   for (const runtime of runtimes) runtime.setSession(null);
   runtimes.clear();
 }
@@ -138,6 +141,7 @@ export function fixture(options: Partial<RuntimeOptions> & { session?: Session; 
       if (settings.id) node.setAttribute("printer-id", settings.id);
       node.manualOnly = settings.manualOnly ?? false;
       node.canEdit = settings.canEdit ?? false;
+      mounts.add(node);
       document.body.append(node);
       return node;
     },

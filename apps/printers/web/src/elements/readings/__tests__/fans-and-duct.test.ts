@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { noDetails } from "../../../fleet-data/details";
-import { bambu, input, mount, openPanel, openSetter, printer, result } from "./fixture";
+import { bambu, cleanReadings, input, mount, openPanel, openSetter, printer, result } from "./fixture";
+
+afterEach(cleanReadings);
 
 const duct = { ...noDetails, air_duct: { mode: 0, modes: [0, 1] } };
 

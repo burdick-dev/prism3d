@@ -133,9 +133,11 @@ test("refused or failed writes stay in the picker and show the refusal or a safe
 
 test("unavailable candidate stock can be retried, and an empty match is distinct", async () => {
   const { api, picker } = await open({ routes: { [list]: () => new Response(null, { status: 500 }) } });
-  expect((await picker.findByRole("alert")).textContent).toContain("Your spools can't be read right now.");
+  const failure = within(await picker.findByRole("alert"));
+  expect(picker.queryByRole("group", { name: "Your spools" })).toBeNull();
+  expect(picker.getByRole("button", { name: "Assign" })).toHaveProperty("disabled", true);
   api.route(list, () => Response.json({ groups: [listed("BLU01", "PLA Basic", "#1F4FBF")] }));
-  fireEvent.click(picker.getByRole("button", { name: "Try again" }));
+  fireEvent.click(failure.getByRole("button", { name: "Try again" }));
   expect((await picker.findByText(/None of your spools match/)).tagName).toBe("P");
   expect(picker.queryByRole("alert")).toBeNull();
 });

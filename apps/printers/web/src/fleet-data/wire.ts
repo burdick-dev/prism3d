@@ -30,7 +30,34 @@ export function isPrinterModel(value: unknown): value is PrinterModel {
 function isToolhead(value: unknown): value is Toolhead {
   if (!record(value)) return false;
   const { label, temperature, target, active, nozzle } = value;
-  return text(label) && nullable(temperature, number) && nullable(target, number) && boolean(active) && optional(nozzle, record);
+  return (
+    text(label) &&
+    nullable(temperature, number) &&
+    nullable(target, number) &&
+    boolean(active) &&
+    optional(nozzle, isNozzleInfo)
+  );
+}
+
+function isNozzleInfo(value: unknown) {
+  if (!record(value)) return false;
+  const { diameter, material, flow, wear, max_temp, serial, filament, filament_id, filament_color } = value;
+  return (
+    [diameter, wear, max_temp].every((item) => nullable(item, number)) &&
+    [material, flow, serial, filament, filament_id, filament_color].every((item) => nullable(item, text))
+  );
+}
+
+function isFilament(value: unknown) {
+  if (!record(value)) return false;
+  const { name, color_name, id, nozzle_min, nozzle_max, k, brand, bed_min, bed_max, density, cataloged } = value;
+  return (
+    [name, color_name, id].every((item) => nullable(item, text)) &&
+    [nozzle_min, nozzle_max, k].every((item) => nullable(item, number)) &&
+    optional(brand, (item) => nullable(item, text)) &&
+    [bed_min, bed_max, density].every((item) => optional(item, (entry) => nullable(entry, number))) &&
+    optional(cataloged, boolean)
+  );
 }
 
 function isSlot(value: unknown): value is Slot {
@@ -43,7 +70,7 @@ function isSlot(value: unknown): value is Slot {
     nullable(color, text) &&
     [unit, remaining].every((item) => optional(item, number)) &&
     [external, unreported].every((item) => optional(item, boolean)) &&
-    optional(filament, record) &&
+    optional(filament, isFilament) &&
     optional(tag, (item) => record(item) && text(item["kind"]) && text(item["value"])) &&
     optional(holder, text)
   );
@@ -76,12 +103,26 @@ function isOrientation(value: unknown) {
 
 function hasReadings(value: Record<string, unknown>) {
   const {
-    status, job_state, job_name, job_progress, nozzle_temp, bed_temp, chamber_temp, print_duration,
-    remaining_seconds, settable, light_on, details, errors, plate_cleared,
+    status,
+    job_state,
+    job_name,
+    job_progress,
+    nozzle_temp,
+    bed_temp,
+    chamber_temp,
+    print_duration,
+    remaining_seconds,
+    settable,
+    light_on,
+    details,
+    errors,
+    plate_cleared,
   } = value;
   return (
     [status, job_state, job_name].every((item) => nullable(item, text)) &&
-    [job_progress, nozzle_temp, bed_temp, chamber_temp, print_duration, remaining_seconds].every((item) => nullable(item, number)) &&
+    [job_progress, nozzle_temp, bed_temp, chamber_temp, print_duration, remaining_seconds].every((item) =>
+      nullable(item, number),
+    ) &&
     nullable(light_on, boolean) &&
     optional(plate_cleared, boolean) &&
     optional(details, isDetails) &&
@@ -102,9 +143,24 @@ function isDetails(value: unknown) {
 
 export function isPrinter(value: unknown): value is Printer {
   if (!record(value)) return false;
-  const { id, model, name, address, toolheads, slots, has_token, camera, camera_choices, camera_config, overlay_revision } = value;
+  const {
+    id,
+    model,
+    name,
+    address,
+    toolheads,
+    slots,
+    has_token,
+    camera,
+    camera_choices,
+    camera_config,
+    overlay_revision,
+  } = value;
   return (
-    text(id) && id.length > 0 && text(name) && text(address) &&
+    text(id) &&
+    id.length > 0 &&
+    text(name) &&
+    text(address) &&
     isPrinterModel(model) &&
     listOf(toolheads, isToolhead) &&
     nullable(slots, (item) => listOf(item, isSlot)) &&

@@ -347,6 +347,7 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
         .execute(&service.machines_pool)
         .await
         .expect("printer");
+    service.catch_up_materials().await;
     let mut stream = Stream::open(&service).await;
     let write = |attached: bool| {
         let pool = service.machines_pool.clone();
@@ -355,7 +356,8 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
                 "insert into printer_positions (printer_id, holder, unit_id, unit_model, \
                  position, note, attached) values ($1, 'ams:32', 32, 'AMS 3H', 1, \
                  'may_be_on_external_holder', $2) on conflict (printer_id, holder, position) \
-                 do update set attached = $2, seen_at = now()",
+                 do update set attached = $2, seen_at = now() \
+                 where printer_positions.attached is distinct from excluded.attached",
             )
             .bind(printer)
             .bind(attached)
@@ -366,14 +368,18 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
     };
 
     write(true).await;
-    service.wake_materials();
+    service.catch_up_materials().await;
+    Stream::mark_report(&service).await;
     assert_eq!(stream.next_position_event().await, "places");
+    assert_eq!(stream.next_position_event().await, "test-end");
     // A repeat cannot hide in the unplug's batch or pass merely because the listener is slow.
     write(true).await;
     service.catch_up_materials().await;
     Stream::mark_report(&service).await;
     assert_eq!(stream.next_position_event().await, "test-end");
     write(false).await;
-    service.wake_materials();
+    service.catch_up_materials().await;
+    Stream::mark_report(&service).await;
     assert_eq!(stream.next_position_event().await, "places");
+    assert_eq!(stream.next_position_event().await, "test-end");
 }

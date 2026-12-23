@@ -90,11 +90,17 @@ pub async fn delete_spool(
     replacement: Option<&str>,
     take_usage: bool,
 ) -> Result<(), Failure> {
-    state.reconcile_prints().await?;
+    state.reconcile_before_delete().await?;
     let mut change = state.pool.begin().await?;
     // Serialize replacements in both modes before locking either spool. In the bundle this
     // also keeps usage accounting from charging a print while its spool changes.
     print_usage::lock(&mut change).await?;
+    if !print_usage::history_verified(&mut change).await? {
+        return Err(Failure::Conflict(
+            "Inventory history could not be verified after restore. Reconcile it before deleting a spool."
+                .into(),
+        ));
+    }
     let spool = current(&mut change, code).await?;
     let found = prepare_delete(&mut change, spool.id).await?;
     match replacement {

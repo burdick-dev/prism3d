@@ -17,21 +17,25 @@ use rust_decimal::Decimal;
 use sqlx::{PgExecutor, types::Json};
 use uuid::Uuid;
 
-use super::Owner;
+use super::{
+    Owner,
+    stock_errors::{placement_failure, unavailable, write_error},
+};
 use crate::{
-    Failure,
     details::{Stored, stored},
     history::{self, Change},
-    machines::{active_place, commit_placement},
+    machines::{active_place, commit_placement, rollback_placement},
     moving, print_usage,
 };
+
+type Answer<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
 
 impl SlotStockReader for Owner {
     fn resolve_slot<'a>(
         &'a self,
         caller: &'a Caller,
         slot: &'a PlacementTarget,
-    ) -> Pin<Box<dyn Future<Output = Result<SlotStock, StockReadError>> + Send + 'a>> {
+    ) -> Answer<'a, SlotStock, StockReadError> {
         Box::pin(async move {
             self.identity
                 .admit(caller, AdmissionTarget::Inventory)
@@ -46,7 +50,7 @@ impl StockMatcher for Owner {
         &'a self,
         grant: &'a StockMatchGrant,
         query: &'a StockMatch,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<StockSpool>, StockReadError>> + Send + 'a>> {
+    ) -> Answer<'a, Vec<StockSpool>, StockReadError> {
         Box::pin(async move {
             self.stock_access
                 .as_ref()
@@ -244,7 +248,7 @@ impl MachinePlacementWriter for Owner {
         &'a self,
         caller: &'a Caller,
         command: &'a ConfirmPlacement<'a>,
-    ) -> Pin<Box<dyn Future<Output = Result<PlacementResult, PlacementError>> + Send + 'a>> {
+    ) -> Answer<'a, PlacementResult, PlacementError> {
         Box::pin(async move {
             let target = &command.reviewed.snapshot().target;
             self.identity
@@ -269,17 +273,12 @@ impl MachinePlacementWriter for Owner {
                 .await?;
             let mut tx = self.pool.begin().await.map_err(write_error)?;
             let result = place(&mut tx, command).await;
-            match result {
-                Ok(result) => {
-                    commit_placement(tx, hold).await?;
-                    Ok(result)
-                }
-                Err(error) => {
-                    tx.rollback().await.map_err(write_error)?;
-                    drop(hold);
-                    Err(error)
-                }
+            if result.is_ok() {
+                commit_placement(tx, hold).await?;
+            } else {
+                rollback_placement(tx, hold).await?;
             }
+            result
         })
     }
 }
@@ -391,23 +390,4 @@ async fn eligible(
         _ => {}
     }
     Ok(code)
-}
-
-fn unavailable(error: sqlx::Error) -> StockReadError {
-    tracing::warn!(%error, "Filament could not read its stock");
-    StockReadError::Unavailable
-}
-
-fn write_error(error: sqlx::Error) -> PlacementError {
-    tracing::warn!(%error, "Filament could not commit inventory placement");
-    PlacementError::Unavailable
-}
-
-fn placement_failure(error: Failure) -> PlacementError {
-    match error {
-        Failure::Database(error) => write_error(error),
-        Failure::NotFound(_) => PlacementError::Missing,
-        Failure::Conflict(_) => PlacementError::Changed,
-        _ => PlacementError::Refused,
-    }
 }

@@ -148,7 +148,7 @@ async fn slot(
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
     caller: Option<Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
-    if slot.printer.is_some() {
+    if access.can_edit && slot.printer.is_some() {
         state.reconcile_moves().await?;
     }
     let selected = match slot.printer {

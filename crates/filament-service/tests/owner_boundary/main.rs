@@ -23,6 +23,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 mod source;
+mod usage_rules;
 
 use source::{Fixture, Subject, at};
 

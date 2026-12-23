@@ -52,6 +52,12 @@ pub(crate) struct Print {
     attribution_gap: Option<String>,
 }
 
+pub(crate) async fn history_verified(tx: &mut Change<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("select not receipts_fenced from filament_inventory_history")
+        .fetch_one(&mut **tx)
+        .await
+}
+
 impl Print {
     pub(crate) fn attribution(&self) -> Result<Attribution, CatchUpError> {
         let source = self.usage_source.ok_or(CatchUpError::Conflict)?;
@@ -174,28 +180,38 @@ async fn evidence(tx: &mut Change<'_>, fact: &UsageRevision) -> Result<Evidence,
     .map(|(_, evidence)| evidence)
 }
 
-pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<(), CatchUpError> {
-    // Only events previously missing evidence can reconcile automatically. A prior ambiguity
-    // requires review; a later move or tag link cannot turn it into historical evidence.
+pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, CatchUpError> {
+    // Each newly arrived historical observation queues only the relevant waiters.
+    // A mismatch is exhausted on this attempt, without endlessly scanning it.
+    const BATCH: usize = 256;
     let pending: Vec<Print> = sqlx::query_as(
-        "select p.* from spool_prints p where attribution_gap = 'occupancy'
-           and (p.usage_evidence ->> 'at') is not null and exists (
-             select from filament_occupancy_evidence e
-             where e.machine = (p.usage_evidence ->> 'machine')::uuid
-               and e.holder = p.holder and e.position = p.position
-               and e.observed_at = (p.usage_evidence ->> 'at')::timestamptz)
-         order by p.created_at, p.job_id, p.holder, p.position",
+        "select p.* from filament_usage_reconcile q join spool_prints p using (usage_source, usage_fact)
+         order by p.created_at, p.job_id, p.holder, p.position limit $1",
     )
+    .bind(i64::try_from(BATCH).map_err(|_| CatchUpError::Conflict)?)
     .fetch_all(&mut **tx)
     .await?;
+    let more = pending.len() == BATCH;
     for row in pending {
         let old = row.attribution()?;
-        let found = evidence(tx, &old.evidence).await?;
-        if !matches!(found, Evidence::MissingOccupancy) {
-            apply_mapping(tx, old.key.source, &old.evidence, Some(&row), found).await?;
+        if matches!(
+            old.mapping,
+            Mapping::Unassigned(Unassigned::MissingOccupancy)
+        ) {
+            let found = evidence(tx, &old.evidence).await?;
+            if !matches!(found, Evidence::MissingOccupancy) {
+                apply_mapping(tx, old.key.source, &old.evidence, Some(&row), found).await?;
+            }
         }
+        sqlx::query(
+            "delete from filament_usage_reconcile where (usage_source, usage_fact) = ($1, $2)",
+        )
+        .bind(Uuid::from(old.key.source))
+        .bind(Uuid::from(old.key.fact))
+        .execute(&mut **tx)
+        .await?;
     }
-    Ok(())
+    Ok(more)
 }
 
 async fn apply_mapping(
@@ -232,6 +248,9 @@ async fn revise_charge(
     let Some((net, remaining)) = stock else {
         return Ok(None);
     };
+    if net.is_zero() && old.is_none_or(|row| row.spool_id.is_none()) {
+        return Ok(None);
+    }
     let basis = basis(old.and_then(|row| row.charged_net_grams).unwrap_or(net))?;
     let spool_id = SpoolId::from(spool);
     let before = if let Some(old) = old.filter(|row| row.spool_id.is_some()) {

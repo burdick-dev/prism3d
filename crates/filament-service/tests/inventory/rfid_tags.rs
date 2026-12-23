@@ -237,14 +237,14 @@ async fn linking_a_tag_places_the_spool_even_after_the_report_was_processed() {
 #[tokio::test]
 async fn a_changed_tag_sends_the_old_spool_to_holding_without_guessing_its_replacement() {
     let service = service().await;
-    service.reads(H2D, "external:255", 1, Some(TAG)).await;
+    service.report_tag(H2D, "external:255", 1, TAG).await;
     let tag = |value: &str| {
         json!({
             "kind":"bambu_rfid", "value":value, "printer":H2D, "holder":"external:255"
         })
     };
     let old = add_from_tag(&service, tag(TAG)).await;
-    service.reads(H2D, "external:255", 1, Some(OTHER)).await;
+    service.report_tag(H2D, "external:255", 1, OTHER).await;
     let places = service.get("/api/filament/places").await;
     assert_eq!(codes(&places, "not_placed"), [json!(old)]);
     let holder = &places["places"][0];
@@ -283,18 +283,25 @@ async fn a_confirmed_move_cannot_displace_a_spool_the_person_did_not_see() {
     let service = service().await;
     service.reads(H2D, "ams:0", 3, None).await;
     let places = service.get("/api/filament/places").await;
-    let ams = &places["places"][0]["code"];
+    let ams = &places["places"][0];
+    let review = ams["placement_reviews"][0]["token"]
+        .as_str()
+        .expect("review");
+    let code = &ams["code"];
+    let seen_at = &ams["readings"][0]["seen_at"];
     let first = spool(&service, BASIC_RED).await;
     let second = spool(&service, JADE_WHITE).await;
-    let to = json!({ "place": ams, "position": 3, "expected": { "place": ams, "occupants": [] } });
+    let to = json!({
+        "place": code, "position": 3,
+        "expected": { "place": code, "occupants": [], "seen_at": seen_at }
+    });
     for (code, expected) in [(&first, 200), (&second, 409)] {
-        let review = service.slot_review(H2D, "ams:0", 3).await;
         let (status, answer) = service
             .send_reviewed(
                 Method::PUT,
                 &format!("/api/filament/spools/{code}/place"),
                 Some(to.clone()),
-                review.as_deref(),
+                Some(review),
             )
             .await;
         assert_eq!(status, expected, "{answer}");
@@ -416,7 +423,26 @@ async fn the_slots_whose_tag_no_spool_has_are_listed_until_one_is_linked() {
     service.reads(H2D, "ams:0", 4, None).await;
     service.reads(H2D, "external:255", 1, Some(OTHER)).await;
 
-    let answer = service.get("/api/filament/rfid-tags/unlinked").await;
+    let mut answer = service.get("/api/filament/rfid-tags/unlinked").await;
+    let reviews: Vec<Uuid> = answer["slots"]
+        .as_array_mut()
+        .expect("slots")
+        .iter_mut()
+        .map(|slot| {
+            serde_json::from_value(
+                slot.as_object_mut()
+                    .expect("slot")
+                    .remove("placement_review")
+                    .expect("placement review"),
+            )
+            .expect("placement review UUID")
+        })
+        .collect();
+    assert_eq!(reviews.len(), 2);
+    assert_ne!(
+        reviews[0], reviews[1],
+        "different slots have different proofs"
+    );
 
     assert_eq!(
         answer["slots"],
@@ -449,7 +475,14 @@ async fn the_slots_whose_tag_no_spool_has_are_listed_until_one_is_linked() {
     );
 
     let code = spool(&service, BASIC_RED).await;
-    let (status, linked) = link(&service, &code, in_ams(TAG, 3)).await;
+    let (status, linked) = service
+        .send_reviewed(
+            Method::POST,
+            &format!("/api/filament/spools/{code}/rfid-tag"),
+            Some(in_ams(TAG, 3)),
+            Some(&reviews[0].to_string()),
+        )
+        .await;
     assert_eq!(status, 200, "{linked}");
     // A product the catalog does not have reads by the color's family.
     sqlx::query("update printer_positions set product = 'PLA Galaxy' where tag = $1")

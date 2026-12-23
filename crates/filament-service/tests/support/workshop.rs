@@ -7,7 +7,6 @@ use axum::{
     extract::Request,
     http::HeaderMap,
     middleware::{self, Next},
-    response::Response,
 };
 use filament_service::{Settings, machines::Machines, place_climate::Sources};
 use printer_service::{

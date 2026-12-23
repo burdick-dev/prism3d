@@ -66,6 +66,10 @@ impl Fixture {
         self.issuer.issue(Uuid::from_u128(1))
     }
 
+    pub fn other_caller(&self) -> Caller {
+        self.issuer.issue(Uuid::from_u128(2))
+    }
+
     pub fn owner(&self, machines: Option<Arc<Machines>>) -> Owner {
         let catalog = filament::catalog::Catalog::open(test_support::catalog())
             .unwrap()
@@ -124,6 +128,7 @@ pub(super) struct Source {
 
 struct Feed<T> {
     history: materials::History,
+    floor: u64,
     records: Vec<T>,
 }
 
@@ -134,6 +139,7 @@ impl<T> Feed<T> {
                 source: Uuid::new_v4().into(),
                 generation: Uuid::new_v4().into(),
             },
+            floor: 0,
             records: Vec::new(),
         }
     }
@@ -141,7 +147,7 @@ impl<T> Feed<T> {
     fn window(&self) -> materials::ReplayWindow {
         materials::ReplayWindow {
             history: self.history,
-            floor: 0,
+            floor: self.floor,
             tail: u64::try_from(self.records.len()).unwrap(),
         }
     }
@@ -190,6 +196,10 @@ impl Source {
 
     pub fn rotate_usage(&self) {
         self.usage.lock().unwrap().history.generation = Uuid::new_v4().into();
+    }
+
+    pub fn hide_until(&self, floor: u64) {
+        self.usage.lock().unwrap().floor = floor;
     }
 
     pub fn down(&self, down: bool) {

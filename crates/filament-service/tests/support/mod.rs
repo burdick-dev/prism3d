@@ -5,6 +5,7 @@ use filament_service::Settings;
 use serde_json::Value;
 use sqlx::PgPool;
 
+mod material_report;
 mod workshop;
 
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
@@ -293,37 +294,30 @@ impl Service {
 
     /// The printer `printer` ("H2D") reading `tag` now in `position` of `holder` (`ams:0`, its
     /// AMS unit 0, or an external holder such as `external:255`), loaded with Bambu Lab PLA Basic
-    /// in Basic Red's color, as the printer service writes it. `None` is loaded without a tag.
+    /// in Basic Red's color. This seeds the current snapshot, not historical evidence.
     #[allow(dead_code)]
     pub async fn reads(&self, printer: uuid::Uuid, holder: &str, position: i32, tag: Option<&str>) {
-        sqlx::query(
-            "insert into printers (id, name, model) values ($1, 'H2D', 'H2D') \
-             on conflict (id) do nothing",
-        )
-        .bind(printer)
-        .execute(&self.machines_pool)
-        .await
-        .expect("printer");
-        let unit = holder
-            .strip_prefix("ams:")
-            .map(|id| id.parse::<i32>().expect("unit"));
-        sqlx::query(
-            "insert into printer_positions (printer_id, holder, unit_id, unit_model, label, \
-             position, loaded, material, color, brand, product, tag_kind, tag) \
-             values ($1, $2, $3, case when $3 is null then null else 'AMS 2 Pro' end, \
-             case when $3 is null then 'External right' end, $4, true, 'PLA', '#C42F22', \
-             'Bambu Lab', 'PLA Basic', case when $5::text is null then null else 'bambu_rfid' end, \
-             $5) on conflict (printer_id, holder, position) do update set attached = true, \
-             loaded = true, tag_kind = excluded.tag_kind, tag = excluded.tag, seen_at = now()",
-        )
-        .bind(printer)
-        .bind(holder)
-        .bind(unit)
-        .bind(position)
-        .bind(tag)
-        .execute(&self.machines_pool)
-        .await
-        .expect("position");
+        let mut tx = self
+            .machines_pool
+            .begin()
+            .await
+            .expect("workshop transaction");
+        material_report::write(&mut tx, printer, holder, position, tag).await;
+        tx.commit().await.expect("commit slot report");
+    }
+
+    /// Commits a changed current tag and its retained occupancy fact together.
+    #[allow(dead_code)]
+    pub async fn report_tag(&self, printer: uuid::Uuid, holder: &str, position: i32, tag: &str) {
+        let mut tx = self
+            .machines_pool
+            .begin()
+            .await
+            .expect("workshop transaction");
+        let observed_at =
+            material_report::write(&mut tx, printer, holder, position, Some(tag)).await;
+        material_report::record_tag(&mut tx, printer, holder, position, tag, observed_at).await;
+        tx.commit().await.expect("commit occupancy fact");
     }
 
     /// Reads the requested position the same way a browser prepares a placement.

@@ -49,28 +49,61 @@ fn names(places: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_failed_workshop_read_does_not_switch_to_standalone_inventory() {
+async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement() {
     let service = service().await;
     let path = "/api/filament/places";
-    // Guests see the same places without single-use placement reviews.
+    // Guests see the same inventory without placement reviews.
     let guest = support::workshop_client("guest");
     let places = || guest.get(service.url(path)).send();
-    service.reads(Uuid::new_v4(), "ams:0", 1, None).await;
-    service.get(path).await;
-    let original: Value = places().await.unwrap().json().await.unwrap();
-    assert_eq!(named(&original, "H2D A")["attached"], true);
+    let printer = Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    let review = service
+        .slot_review(printer, "ams:0", 1)
+        .await
+        .expect("review while Machines is healthy");
+    let original = places().await.unwrap();
+    assert_eq!(original.status(), 200);
+    let original: Value = original.json().await.unwrap();
+    let ams = named(&original, "H2D A");
+    assert_eq!(ams["attached"], true);
+    let code = spool_at(&service, None).await;
+    let move_spool = |review: String| {
+        let destination = json!({ "place": ams["code"], "position": 1 });
+        let path = format!("/api/filament/spools/{code}/place");
+        let service = &service;
+        async move {
+            service
+                .send_reviewed(Method::PUT, &path, Some(destination), Some(&review))
+                .await
+        }
+    };
 
     sqlx::query("alter table printer_positions rename to unavailable_positions")
         .execute(&service.machines_pool)
         .await
         .expect("interrupt workshop reads");
-    assert_eq!(places().await.unwrap().status(), 503);
+    let cached = places().await.unwrap();
+    assert_eq!(cached.status(), 200);
+    assert_eq!(named(&cached.json().await.unwrap(), "H2D A"), ams);
+    let (status, outage) = service.send(Method::GET, path, None).await;
+    assert_eq!(status, 200, "{outage}");
+    assert!(named(&outage, "H2D A")["placement_reviews"].is_null());
+    let (status, answer) = move_spool(review).await;
+    assert_eq!(status, 503, "{answer}");
+    let cached: Value = places().await.unwrap().json().await.unwrap();
+    assert_eq!(cached["not_placed"][0]["code"], code);
+
     sqlx::query("alter table unavailable_positions rename to printer_positions")
         .execute(&service.machines_pool)
         .await
         .expect("restore workshop reads");
-    let restored: Value = places().await.unwrap().json().await.unwrap();
-    assert_eq!(restored, original);
+    let review = service
+        .slot_review(printer, "ams:0", 1)
+        .await
+        .expect("review after recovery");
+    let (status, answer) = move_spool(review).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["place"]["path"], "H2D A, position 1");
 }
 
 #[tokio::test]

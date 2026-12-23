@@ -79,7 +79,9 @@ impl Details {
         let mut datasheet = self.filament.datasheet.clone();
         for (key, edit) in edits {
             match key.strip_prefix(DATASHEET) {
-                Some(result) => edit_result(&mut datasheet, result, edit)?,
+                Some(result) => {
+                    edit_result(&mut datasheet, result, edit).map_err(|unfit| unfit.to_string())?
+                }
                 None if FIELDS.contains(&key.as_str()) => {
                     let pointer = format!("/{}", key.replace('.', "/"));
                     let field = value.pointer_mut(&pointer).ok_or_else(|| unknown(key))?;
@@ -106,7 +108,30 @@ impl Details {
 }
 
 fn unknown(key: &str) -> String {
-    format!("A spool has no value called {key}.")
+    Unfit::Unknown(key.to_string()).to_string()
+}
+
+/// Why an edit of a data sheet result was refused.
+#[derive(Debug, PartialEq, Eq)]
+enum Unfit {
+    /// A spool has no value with this key.
+    Unknown(String),
+    /// The edit of the result with `key` does not read as a result, and why.
+    Shape { key: String, why: String },
+    /// The edit of the result with `key` reads, but its amount is at `fault`.
+    Amount { key: String, fault: String },
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unknown(key) => write!(f, "A spool has no value called {key}."),
+            Self::Shape { key, why } => {
+                write!(f, "The data sheet value {key} does not fit: {why}")
+            }
+            Self::Amount { key, fault } => write!(f, "The data sheet value {key} {fault}."),
+        }
+    }
 }
 
 /// Puts the result `key` names (`tensile_strength.XY`) in `datasheet`, or takes it out.
@@ -114,7 +139,7 @@ fn edit_result(
     datasheet: &mut Vec<MeasurementDetails>,
     key: &str,
     edit: &Value,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Unfit> {
     let (property, direction) = result_key(key)?;
     let at = datasheet
         .iter()
@@ -134,13 +159,13 @@ fn edit_result(
 }
 
 /// The property and direction a result's key (`tensile_strength.XY`, or `.-` for none) names.
-fn result_key(key: &str) -> std::result::Result<(&str, Option<String>), String> {
+fn result_key(key: &str) -> std::result::Result<(&str, Option<String>), Unfit> {
     let (property, direction) = key
         .rsplit_once('.')
         .filter(|(property, direction)| {
             !property.is_empty() && matches!(*direction, "XY" | "Z" | "-")
         })
-        .ok_or_else(|| unknown(&format!("{DATASHEET}{key}")))?;
+        .ok_or_else(|| Unfit::Unknown(format!("{DATASHEET}{key}")))?;
     Ok((property, (direction != "-").then(|| direction.to_string())))
 }
 
@@ -151,11 +176,16 @@ fn typed_result(
     direction: Option<String>,
     key: &str,
     edit: &Value,
-) -> std::result::Result<MeasurementDetails, String> {
-    let result: Result = serde_json::from_value(edit.clone())
-        .map_err(|error| format!("The data sheet value {key} does not fit: {error}"))?;
+) -> std::result::Result<MeasurementDetails, Unfit> {
+    let result: Result = serde_json::from_value(edit.clone()).map_err(|error| Unfit::Shape {
+        key: key.to_string(),
+        why: error.to_string(),
+    })?;
     if let Some(fault) = result.amount.fault() {
-        return Err(format!("The data sheet value {key} {fault}."));
+        return Err(Unfit::Amount {
+            key: key.to_string(),
+            fault: fault.to_string(),
+        });
     }
     Ok(MeasurementDetails {
         property: property.to_string(),
@@ -230,6 +260,7 @@ mod tests {
     use serde_json::json;
 
     use super::MeasurementDetails;
+    use super::Unfit;
     use super::edit_result;
 
     fn tensile(value: f64) -> MeasurementDetails {
@@ -274,7 +305,8 @@ mod tests {
                 &mut datasheet,
                 "tensile_strength.XY",
                 json!({ "low": 55, "high": 48, "unit": "MPa" })
-            ),
+            )
+            .to_string(),
             "The data sheet value tensile_strength.XY has its lowest, 55, above its highest, 48."
         );
         assert_eq!(
@@ -282,19 +314,22 @@ mod tests {
                 &mut datasheet,
                 "tensile_strength.XY",
                 json!({ "unit": "MPa" })
-            ),
+            )
+            .to_string(),
             "The data sheet value tensile_strength.XY needs a value, a range or a bound."
         );
+        let unitless = refused(&mut datasheet, "tensile_strength.XY", json!({ "value": 1 }));
         assert!(
-            refused(&mut datasheet, "tensile_strength.XY", json!({ "value": 1 }))
-                .contains("does not fit")
+            matches!(&unitless, Unfit::Shape { key, .. } if key == "tensile_strength.XY"),
+            "{unitless}"
         );
         assert_eq!(
             refused(
                 &mut datasheet,
                 "tensile_strength.sideways",
                 json!({ "value": 1, "unit": "MPa" })
-            ),
+            )
+            .to_string(),
             "A spool has no value called datasheet.tensile_strength.sideways."
         );
         assert_eq!(datasheet, vec![tensile(50.0)]);

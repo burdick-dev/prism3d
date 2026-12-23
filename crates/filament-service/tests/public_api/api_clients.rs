@@ -181,6 +181,17 @@ async fn a_client_gets_a_token_with_the_scopes_it_asks_for_or_all_it_has() {
 }
 
 #[tokio::test]
+async fn a_token_asking_for_no_scope_or_for_what_is_not_a_scope_is_refused_as_an_invalid_scope() {
+    let service = service().await;
+    let (_, client) = register(&service, "Scale", &["spools:read"]).await;
+    for scope in ["spools:admin", " "] {
+        let (status, error) =
+            refusal(token_for(&service, &client, &[("scope", scope)]).await).await;
+        assert_eq!((status, error.as_str()), (400, "invalid_scope"), "{scope}");
+    }
+}
+
+#[tokio::test]
 async fn a_token_request_that_is_not_a_good_grant_is_refused_the_oauth_way() {
     let service = service().await;
     let (_, client) = register(&service, "Scale", &["spools:read"]).await;
@@ -307,6 +318,16 @@ async fn standalone_client_management_requires_both_an_admin_and_required_sign_i
     assert_eq!(token_for(&service, &registered, &[]).await.status(), 200);
 }
 
+/// The status code of an HTTP/1.1 status line.
+fn status_of(line: &str) -> u16 {
+    let mut parts = line.split(' ');
+    assert_eq!(parts.next(), Some("HTTP/1.1"), "{line}");
+    parts
+        .next()
+        .and_then(|code| code.parse().ok())
+        .expect("a status code")
+}
+
 /// Hyper sends 100 Continue when the handler starts reading JSON, after admission.
 async fn delayed_registration(service: &Service, cookie: String, change: impl Future<Output = ()>) {
     let url = reqwest::Url::parse(&service.url(CLIENTS)).unwrap();
@@ -321,7 +342,7 @@ async fn delayed_registration(service: &Service, cookie: String, change: impl Fu
     stream.write_all(headers.as_bytes()).await.unwrap();
     let mut line = String::new();
     stream.read_line(&mut line).await.unwrap();
-    assert!(line.starts_with("HTTP/1.1 100 "), "{line}");
+    assert_eq!(status_of(&line), 100, "{line}");
     line.clear();
     stream.read_line(&mut line).await.unwrap();
     assert_eq!(line, "\r\n");
@@ -332,7 +353,7 @@ async fn delayed_registration(service: &Service, cookie: String, change: impl Fu
     stream.write_all(body.as_bytes()).await.unwrap();
     line.clear();
     stream.read_line(&mut line).await.unwrap();
-    assert!(line.starts_with("HTTP/1.1 403 "), "{line}");
+    assert_eq!(status_of(&line), 403, "{line}");
     let count: i64 = sqlx::query_scalar("select count(*) from api_clients")
         .fetch_one(&service.pool)
         .await

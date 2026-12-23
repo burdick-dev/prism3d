@@ -17,6 +17,7 @@ use filament::label::Label;
 use filament::label::PlaceLabel;
 use filament::label::Rgb;
 use filament::label::Slot;
+use filament::label::Undrawn;
 use filament::label::render;
 use filament::label::render_place;
 use filament::spool_code::SpoolCode;
@@ -214,7 +215,7 @@ pub(crate) async fn draw_place(
 /// The label `draw` makes, named after `name` when it is saved. Drawing runs on a blocking
 /// thread, so it never holds up the requests that read and write spools.
 pub(crate) async fn answer(
-    draw: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+    draw: impl FnOnce() -> Result<Vec<u8>, Undrawn> + Send + 'static,
     format: Format,
     name: &str,
     download: bool,

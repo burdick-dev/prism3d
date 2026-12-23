@@ -3,6 +3,7 @@
 use std::fmt::Display;
 
 use axum::Json;
+use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -70,6 +71,13 @@ impl IntoResponse for ApiError {
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
+}
+
+/// For `map_err`: a body that is not the JSON a handler asked for is a 400. The rejection's text
+/// can quote what was sent, so only the kind of refusal is logged.
+pub fn unread_body(rejection: JsonRejection) -> ApiError {
+    tracing::debug!(status = %rejection.status(), "a request body was not read");
+    ApiError::Status(StatusCode::BAD_REQUEST)
 }
 
 pub type ApiResult<T = Response> = Result<T, ApiError>;

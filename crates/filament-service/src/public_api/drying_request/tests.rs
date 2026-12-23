@@ -1,10 +1,13 @@
 use chrono::DateTime;
 use chrono::Utc;
+use filament::spool_code::SpoolCode;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::correction;
 use super::new_run;
+use crate::drying::NewRun;
+use crate::drying::Timing;
 use crate::public_api::drying_runs::Row;
 use crate::public_api::problem::Problem;
 
@@ -51,23 +54,28 @@ fn a_new_run_is_read_in_the_units_it_is_sent_in() {
         "notes": " lid open "
     });
     let run = new_run(&form).map_err(|_| "refused").unwrap();
-    let shown = format!("{run:?}");
-    for part in [
-        "temperature_celsius: 50",
-        "hours: 4.0",
-        "\"K7Q2M\"",
-        "Some(\"d4x\")",
-        "Some(\"lid open\")",
-    ] {
-        assert!(shown.contains(part), "{part} in {shown}");
-    }
+    let timing = |temperature_celsius, hours| Timing {
+        temperature_celsius,
+        hours,
+        started_at: started(),
+    };
+    let code = |code: &str| SpoolCode::from(code.to_string());
+    assert_eq!(
+        run,
+        NewRun::new(
+            Some("d4x".to_string()),
+            vec![code("K7Q2M"), code("R4T9X")],
+            timing(50, 4.0),
+            Some("lid open".to_string()),
+        )
+    );
     let somewhere = json!({
         "spools": ["K7Q2M"], "place": null, "started_at": "2026-12-10T20:00:00Z",
         "temperature": { "value": 45, "unit": "C" }, "duration": { "value": 90, "unit": "min" }
     });
-    assert!(
-        format!("{:?}", new_run(&somewhere).map_err(|_| "refused").unwrap())
-            .contains("place: None")
+    assert_eq!(
+        new_run(&somewhere).map_err(|_| "refused").unwrap(),
+        NewRun::new(None, vec![code("K7Q2M")], timing(45, 1.5), None)
     );
 }
 

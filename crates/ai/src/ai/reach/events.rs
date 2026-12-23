@@ -24,7 +24,7 @@ pub fn answer(status: StatusCode, body: &[u8]) -> Result<Answer, Failure> {
         let body = serde_json::from_slice(body).unwrap_or(Value::Null);
         return Ok(Answer { status, body });
     }
-    let text = std::str::from_utf8(body).map_err(|_| Failure::Reply)?;
+    let text = std::str::from_utf8(body).map_err(|_not_utf8| Failure::Reply)?;
     let last = events(text)
         .into_iter()
         .rev()

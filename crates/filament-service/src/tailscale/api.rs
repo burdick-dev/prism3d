@@ -105,7 +105,7 @@ impl Api {
             .bearer_auth(token)
             .send()
             .await
-            .map_err(|_| unreachable_api())?;
+            .map_err(unreachable_api)?;
         let devices: Devices = answered(response).await?;
         Ok(tailnet(devices.devices))
     }
@@ -118,13 +118,15 @@ impl Api {
             .form(&[("client_id", client_id), ("client_secret", secret)])
             .send()
             .await
-            .map_err(|_| unreachable_api())?;
+            .map_err(unreachable_api)?;
         let token: Token = answered(response).await?;
         Ok(token.access_token)
     }
 }
 
-fn unreachable_api() -> String {
+/// Why goes to the log, without the address; Settings shows only that the API was not reached.
+fn unreachable_api(error: reqwest::Error) -> String {
+    tracing::warn!(error = %error.without_url(), "Tailscale's API was not reached");
     "Tailscale's API could not be reached.".into()
 }
 
@@ -134,7 +136,7 @@ async fn answered<T: for<'de> Deserialize<'de>>(response: reqwest::Response) -> 
         200..=299 => response
             .json()
             .await
-            .map_err(|_| "Tailscale's API answered something Prism3D could not read.".into()),
+            .map_err(|_unread| "Tailscale's API answered something Prism3D could not read.".into()),
         401 | 403 => Err(
             "Tailscale refused the credential. It may have expired, been revoked, or not be \
              allowed to read devices."

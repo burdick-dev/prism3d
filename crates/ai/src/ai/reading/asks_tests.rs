@@ -93,6 +93,16 @@ fn each_provider_is_asked_at_its_own_address() {
 }
 
 #[test]
+fn an_address_with_no_path_to_add_a_model_to_is_unreachable() {
+    let mut pathless = Reach::default().endpoints;
+    pathless.gemini = "mailto:models@gemini.example".to_string();
+    assert_eq!(
+        url(&pathless, Kind::Gemini, None, "m").err(),
+        Some(Failure::Unreachable)
+    );
+}
+
+#[test]
 fn an_answer_gives_its_text_only_when_it_finished() {
     let anthropic = |stop: &str| {
         json!({ "stop_reason": stop, "content": [

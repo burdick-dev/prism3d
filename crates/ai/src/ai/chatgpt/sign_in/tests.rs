@@ -29,7 +29,9 @@ fn a_first_sign_in_registers_prism3d_by_name() {
     let host = host(None);
     let pending = Pending::new(&host, None);
     let address = authorize_url("https://auth.example", &host, &pending).expect("an address");
-    assert!(address.starts_with("https://auth.example/api/accounts/authorize?"));
+    let url = Url::parse(&address).expect("a URL");
+    assert_eq!(url.origin().ascii_serialization(), "https://auth.example");
+    assert_eq!(url.path(), "/api/accounts/authorize");
     let pairs = query(&address);
     assert_eq!(named(&pairs, "client_id"), Some("dynamic_agent_client"));
     assert_eq!(named(&pairs, "agent_name_hint"), Some("Prism3D"));

@@ -2,6 +2,7 @@
 //! in the shape Spoolman's `GET /api/v1/export/spools` writes: flat keys in sorted order, `None`
 //! as a blank cell, and each extra field's value as JSON.
 
+use filament::import::Fault;
 use filament::import::ImportedSpool;
 use filament::import::MAX_FILE;
 use filament::import::MAX_SPOOLS;
@@ -25,6 +26,12 @@ fn refusal(file: &str) -> String {
     read(Source::Spoolman, file.as_bytes())
         .expect_err("refused")
         .to_string()
+}
+
+fn fault(file: &str) -> Fault {
+    read(Source::Spoolman, file.as_bytes())
+        .expect_err("refused")
+        .fault()
 }
 
 fn grams(value: i64) -> Option<Decimal> {
@@ -165,9 +172,9 @@ fn a_number_or_hex_that_does_not_read_is_refused_naming_the_row() {
 #[test]
 fn a_file_that_is_not_a_spoolman_export_is_refused() {
     let profiles = "short_code,brand,color\ns1,Overture,White\n";
-    assert!(refusal(profiles).contains("not a spool export from Spoolman"));
-    assert!(refusal(r#"[{"short_code": "s1"}]"#).contains("not a spool export from Spoolman"));
-    assert!(refusal("[").contains("not a list of spools exported from Spoolman"));
+    assert_eq!(fault(profiles), Fault::NotThisExport);
+    assert_eq!(fault(r#"[{"short_code": "s1"}]"#), Fault::NotThisExport);
+    assert_eq!(fault("["), Fault::NotAList);
     assert!(spools("[]").is_empty());
     assert_eq!(
         refusal(r#"[{"id": " ", "used_weight": 1, "filament.id": 2}]"#),
@@ -188,17 +195,17 @@ fn a_used_weight_too_large_to_take_away_is_refused_naming_the_row() {
 #[test]
 fn a_file_too_large_or_with_too_many_spools_is_refused_before_it_is_read() {
     let large = format!("[{}]", " ".repeat(MAX_FILE));
-    assert!(refusal(&large).contains("too large to be a spool export"));
+    assert_eq!(fault(&large), Fault::TooLarge);
 
     let spool = r#"{"id": 1, "used_weight": 1}"#;
     let list = format!("[{}]", vec![spool; MAX_SPOOLS + 1].join(","));
-    assert!(refusal(&list).contains(&format!("more than {MAX_SPOOLS} spools")));
+    assert_eq!(fault(&list), Fault::TooManySpools);
 
     let row = "1,1";
     let rows = vec![row; MAX_SPOOLS + 1].join("\n");
-    assert!(
-        refusal(&format!("id,used_weight\n{rows}\n"))
-            .contains(&format!("more than {MAX_SPOOLS} spools"))
+    assert_eq!(
+        fault(&format!("id,used_weight\n{rows}\n")),
+        Fault::TooManySpools
     );
 }
 

@@ -29,20 +29,25 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::AppState;
 use crate::Failure;
+use crate::StartError;
 
 mod document;
 
 /// Both documents share the same Vite assets. Older builds only have the index;
 /// in both cases the marker is required before enabling standalone identity.
-pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, String> {
+///
+/// # Errors
+///
+/// An unreadable build or one with no host marker cannot be served in standalone mode.
+pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, StartError> {
     let index = match document::standalone(root).await {
         Ok(index) => index,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read Filament index: {error}")),
+        Err(error) => return Err(StartError::Index(error)),
     };
     let marker = r#"data-filament-host="bundled""#;
     if !index.contains(marker) {
-        return Err("FILAMENT_WEB_ROOT needs a Filament build with a host marker".into());
+        return Err(StartError::Unmarked);
     }
     let standalone = index
         .replacen(marker, r#"data-filament-host="standalone""#, 1)

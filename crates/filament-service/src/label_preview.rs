@@ -71,8 +71,9 @@ pub async fn preview(
 /// The values the new spool would show, or none when there is nothing to draw them from.
 async fn values(state: &AppState, of: &Of, grams: f64) -> Result<Option<Details>, Failure> {
     if let Some(text) = &of.custom {
-        let custom: Custom = serde_json::from_str(text)
-            .map_err(|_| Failure::Refused("The custom spool could not be read.".into()))?;
+        let custom: Custom = serde_json::from_str(text).map_err(|_not_a_custom_spool| {
+            Failure::Refused("The custom spool could not be read.".into())
+        })?;
         let base = custom::start(state, custom.from.as_ref()).await?;
         return Ok(Some(typed(base, &custom.values)));
     }

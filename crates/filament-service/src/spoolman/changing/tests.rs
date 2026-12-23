@@ -79,7 +79,10 @@ async fn a_change_prism3d_does_not_make_is_refused_unless_it_repeats_the_spool()
     let (status, body) =
         said(changes(&fields(json!({ "filament_id": 13 })), &spool()).unwrap_err()).await;
     assert_eq!(status, 400);
-    assert!(body["message"].as_str().unwrap().contains("filament_id"));
+    assert_eq!(
+        body["message"], FILAMENT,
+        "the refusal for a spool's filament"
+    );
     let (status, _) = said(
         changes(
             &fields(json!({ "first_used": "2026-01-01T00:00:00Z" })),

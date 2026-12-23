@@ -1,11 +1,28 @@
 use std::path::Path;
 
+use super::FileError;
+use super::ListError;
+use super::Problem;
 use super::Secrets;
+use super::providers;
+use super::providers_file;
 use super::read_providers;
 use super::read_providers_file;
 
 /// A deployment whose environment holds `KANIDM_SECRET` and whose disk holds `/run/secrets/github`.
 fn read(text: &str) -> Result<Vec<super::Provider>, String> {
+    listed(text).map_err(|error| error.to_string())
+}
+
+/// What is wrong with the one provider `text` lists, and that provider's key.
+fn problem(text: &str) -> (String, Problem) {
+    match listed(text) {
+        Err(ListError::Provider { key, problem }) => (key, problem),
+        other => panic!("a refused provider, not {other:?}"),
+    }
+}
+
+fn listed(text: &str) -> Result<Vec<super::Provider>, ListError> {
     let env = |name: &str| (name == "KANIDM_SECRET").then(|| "kanidm-secret".to_string());
     let file = |path: &Path| {
         if path == Path::new("/run/secrets/github") {
@@ -14,7 +31,7 @@ fn read(text: &str) -> Result<Vec<super::Provider>, String> {
             Err(std::io::Error::from(std::io::ErrorKind::NotFound))
         }
     };
-    read_providers(
+    providers(
         text,
         &Secrets {
             env: &env,
@@ -109,11 +126,13 @@ fn a_secret_that_cannot_be_read_stops_the_start_and_says_where_it_looked() {
         "provider kanidm: client_secret_env MISSING is not set"
     );
     let missing = GITHUB.replace("/run/secrets/github", "/run/secrets/gone");
-    assert!(
-        read(&missing)
-            .unwrap_err()
-            .starts_with("provider github: client_secret_file /run/secrets/gone: ")
-    );
+    let (key, problem) = problem(&missing);
+    assert_eq!(key, "github");
+    let Problem::SecretFile { path, source } = problem else {
+        panic!("an unreadable secret file, not {problem:?}");
+    };
+    assert_eq!(path, Path::new("/run/secrets/gone"));
+    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
 }
 
 #[test]
@@ -150,22 +169,20 @@ fn a_provider_without_a_preset_is_checked_like_any_other() {
 #[test]
 fn a_field_the_file_does_not_know_is_refused() {
     let typo = KANIDM.replace("issuer =", "isuer =");
-    assert!(read(&typo).unwrap_err().starts_with("provider kanidm: "));
-    assert!(read(&typo).unwrap_err().contains("isuer"));
+    let (key, problem) = problem(&typo);
+    assert_eq!(key, "kanidm");
+    assert!(matches!(problem, Problem::Shape(_)), "{problem:?}");
 }
 
 #[test]
 fn a_provider_missing_a_field_or_giving_the_wrong_type_is_named() {
     let idless = KANIDM.replace("client_id = \"prism3d\"\n", "");
-    let error = read(&idless).unwrap_err();
-    assert!(error.starts_with("provider kanidm: "), "{error}");
-    assert!(error.contains("client_id"), "{error}");
     let numbered = KANIDM.replace("\"prism3d\"", "5");
-    assert!(
-        read(&numbered)
-            .unwrap_err()
-            .starts_with("provider kanidm: ")
-    );
+    for wrong in [idless, numbered] {
+        let (key, problem) = problem(&wrong);
+        assert_eq!(key, "kanidm");
+        assert!(matches!(problem, Problem::Shape(_)), "{problem:?}");
+    }
 }
 
 #[test]
@@ -188,11 +205,12 @@ fn the_providers_file_is_optional_and_an_unreadable_one_is_named() {
     assert!(read_providers_file(Some(" "), &secrets).unwrap().is_empty());
     let listed = read_providers_file(Some("/etc/prism3d/providers.toml"), &secrets).unwrap();
     assert_eq!(listed[0].name, "GitHub");
-    let error = read_providers_file(Some("/etc/prism3d/gone.toml"), &secrets).unwrap_err();
-    assert!(
-        error.starts_with("PRISM3D_PROVIDERS_FILE /etc/prism3d/gone.toml: "),
-        "{error}"
-    );
+    let error = providers_file(Some("/etc/prism3d/gone.toml"), &secrets).unwrap_err();
+    let FileError::Unreadable { path, source } = error else {
+        panic!("an unreadable file, not {error:?}");
+    };
+    assert_eq!(path, Path::new("/etc/prism3d/gone.toml"));
+    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
 }
 
 #[test]

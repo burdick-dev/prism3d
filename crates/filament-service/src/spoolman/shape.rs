@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::numbers::Numbered;
 use crate::client_usage::measures;
+use crate::number::whole;
 use crate::public_api::hex_list;
 use crate::public_api::spool_reads::Read;
 
@@ -41,7 +42,7 @@ pub fn filament_key(read: &Read) -> Option<Value> {
     let low = |range: Option<filament::catalog::Range>| {
         range
             .and_then(|range| range.min.or(range.max))
-            .map(|celsius| celsius.round() as i64)
+            .and_then(whole::<i64>)
     };
     Some(json!({
         "color_id": read.row.color_id,

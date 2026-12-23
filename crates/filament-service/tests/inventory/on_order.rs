@@ -191,11 +191,8 @@ async fn a_spool_on_order_takes_no_change_that_needs_it_in_hand() {
     });
     let (status, body) = service.post("/api/filament/drying", run).await;
     assert_eq!(status, 409, "{body}");
-    let refused = body["error"].as_str().expect("detail");
-    assert!(
-        refused.ends_with("is on order, so it can't be dried."),
-        "{refused}"
-    );
+    let spool = service.get(&format!("/api/filament/spools/{code}")).await;
+    assert_eq!(spool["drying"], json!([]), "no run was recorded: {spool}");
 
     let owned = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))

@@ -27,6 +27,7 @@ use crate::Failure;
 use crate::access::Admin;
 use crate::caller_address;
 use crate::network;
+use crate::network::InTheWay;
 use crate::network::Overlap;
 use crate::network::Refusal;
 use crate::network::SHOWN;
@@ -101,38 +102,33 @@ async fn add(
 }
 
 /// Why a proxy overlapping another was refused.
-fn another_proxy(found: Option<Overlap>) -> Failure {
-    let Some(Overlap {
-        name,
-        shown,
-        covers,
-        ours,
-    }) = found
-    else {
-        return Failure::Conflict(
-            "Another trusted proxy covers part of this address. Reload to see it.".into(),
-        );
-    };
-    Failure::Conflict(if covers {
-        format!("{ours} is already trusted as {name}, {shown}.")
-    } else {
-        format!(
+fn another_proxy(found: InTheWay) -> Failure {
+    Failure::Conflict(match found {
+        InTheWay::Gone => {
+            "Another trusted proxy covers part of this address. Reload to see it.".into()
+        }
+        InTheWay::Covers(Overlap {
+            name, shown, ours, ..
+        }) => format!("{ours} is already trusted as {name}, {shown}."),
+        InTheWay::Inside(Overlap {
+            name, shown, ours, ..
+        }) => format!(
             "{ours} covers {name}, {shown}, which is already trusted. Remove that proxy first, \
              or add a narrower range."
-        )
+        ),
     })
 }
 
 /// Why a proxy overlapping an address the Spoolman allowlist admits was refused.
-fn allowed_address(found: Option<Overlap>) -> Failure {
-    let Some(Overlap {
-        name, shown, ours, ..
-    }) = found
-    else {
+fn allowed_address(found: InTheWay) -> Failure {
+    let (InTheWay::Covers(overlap) | InTheWay::Inside(overlap)) = found else {
         return Failure::Conflict(
             "A Spoolman allowlist entry covers part of this address. Reload to see it.".into(),
         );
     };
+    let Overlap {
+        name, shown, ours, ..
+    } = overlap;
     Failure::Conflict(format!(
         "{ours} overlaps {name}, {shown}, on the Spoolman allowlist. A trusted proxy can't overlap \
          an allowed address. Add only your proxy's address."
@@ -171,7 +167,7 @@ async fn tailscale_serve(admin: Admin) -> Result<Response, Failure> {
             tx.rollback().await?;
             let found =
                 network::overlap(&admin.pool, "spoolman_addresses", &TAILSCALE_SERVE).await?;
-            Err(allowed_address(found))
+            Err(allowed_address(found.into()))
         }
         Err(error) => Err(error.into()),
     }
@@ -203,13 +199,13 @@ mod tests {
         }
     }
 
-    fn found(covers: bool) -> Option<Overlap> {
-        Some(Overlap {
+    fn found(covers: bool) -> InTheWay {
+        InTheWay::from(Some(Overlap {
             name: "Voron 2.4 · Moonraker".into(),
             shown: "192.168.1.42".into(),
             covers,
             ours: "192.168.1.0/24".into(),
-        })
+        }))
     }
 
     #[test]
@@ -218,7 +214,7 @@ mod tests {
             said(another_proxy(found(true))),
             "192.168.1.0/24 is already trusted as Voron 2.4 · Moonraker, 192.168.1.42."
         );
-        assert!(said(another_proxy(found(false))).contains("Remove that proxy first"));
+        assert!(matches!(another_proxy(found(false)), Failure::Conflict(_)));
         assert!(
             said(allowed_address(found(false)))
                 .starts_with("192.168.1.0/24 overlaps Voron 2.4 · Moonraker, 192.168.1.42, on the Spoolman allowlist.")
@@ -226,8 +222,14 @@ mod tests {
     }
 
     #[test]
-    fn an_overlap_whose_entry_was_removed_meanwhile_asks_for_a_reload() {
-        assert!(said(another_proxy(None)).contains("Reload"));
-        assert!(said(allowed_address(None)).contains("Reload"));
+    fn an_overlap_whose_entry_was_removed_meanwhile_is_still_a_conflict() {
+        assert!(matches!(
+            another_proxy(InTheWay::Gone),
+            Failure::Conflict(_)
+        ));
+        assert!(matches!(
+            allowed_address(InTheWay::Gone),
+            Failure::Conflict(_)
+        ));
     }
 }

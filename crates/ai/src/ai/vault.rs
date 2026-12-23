@@ -144,10 +144,18 @@ mod tests {
     }
 
     #[test]
+    fn a_sealed_key_does_not_hold_the_secret_in_the_clear() {
+        let sealed = key()
+            .seal(bound(1, Some(10), Kind::Anthropic), "sk-ant-1")
+            .expect("sealed");
+        let stored = String::from_utf8_lossy(&sealed);
+        assert!(!stored.contains("sk-ant-1")); // allow-text-assert: the secret is absent from what is stored
+    }
+
+    #[test]
     fn a_sealed_key_opens_only_where_it_was_sealed() {
         let ada = bound(1, Some(10), Kind::Anthropic);
         let sealed = key().seal(ada, "sk-ant-1").expect("sealed");
-        assert!(!String::from_utf8_lossy(&sealed).contains("sk-ant-1"));
         assert_eq!(key().open(ada, &sealed).as_deref(), Some("sk-ant-1"));
         let others = [
             bound(2, Some(10), Kind::Anthropic),

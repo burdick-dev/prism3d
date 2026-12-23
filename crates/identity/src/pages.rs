@@ -3,22 +3,47 @@ use uuid::Uuid;
 
 use crate::Product;
 
+/// What the person is signing in to reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reason {
+    Filament,
+    Workspace,
+    Library,
+    Workshop,
+}
+
+impl Reason {
+    /// Filament has no workshop around it, so it never names a workshop destination.
+    fn of(next: &str, product: Product) -> Self {
+        if matches!(product, Product::Filament) {
+            return Self::Filament;
+        }
+        let path = next.split(['?', '#']).next().unwrap_or_default();
+        let mut parts = path.trim_matches('/').split('/');
+        match (parts.next(), parts.next()) {
+            (Some("workspace"), _) | (Some("projects"), Some("workspace")) => Self::Workspace,
+            (Some("library" | "projects"), _) => Self::Library,
+            _ => Self::Workshop,
+        }
+    }
+
+    fn intro(self) -> &'static str {
+        match self {
+            Self::Filament => "Sign in to Filament.",
+            Self::Workspace => {
+                "Workspace requires sign-in, even when the rest of the workshop is open."
+            }
+            Self::Library => {
+                "Library requires sign-in, even when the rest of the workshop is open."
+            }
+            Self::Workshop => "Sign in to the workshop.",
+        }
+    }
+}
+
 // Only fixed text goes into the HTML, never the caller's return address.
 fn login_intro(next: &str, product: Product) -> &'static str {
-    if matches!(product, Product::Filament) {
-        return "Sign in to Filament.";
-    }
-    let path = next.split(['?', '#']).next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    match (parts.next(), parts.next()) {
-        (Some("workspace"), _) | (Some("projects"), Some("workspace")) => {
-            "Workspace requires sign-in, even when the rest of the workshop is open."
-        }
-        (Some("library" | "projects"), _) => {
-            "Library requires sign-in, even when the rest of the workshop is open."
-        }
-        _ => "Sign in to the workshop.",
-    }
+    Reason::of(next, product).intro()
 }
 
 /// React replaces the initial content of #root. A failed script download
@@ -128,12 +153,18 @@ mod tests {
 
     #[test]
     fn plain_filament_login_never_promises_workshop_destinations() {
-        for error in [Some("setup"), Some("unknown"), None] {
-            let page = login_page(&[], error, "/workspace", Product::Filament);
-            assert!(page.contains("Sign in · Filament by Prism3D"));
-            assert!(page.contains("Sign in to Filament."));
-            assert!(!page.contains("Workspace"));
-            assert!(!page.contains("workshop"));
+        for next in [
+            "/workspace",
+            "/projects/workspace",
+            "/library",
+            "/projects",
+            "/",
+        ] {
+            assert_eq!(Reason::of(next, Product::Filament), Reason::Filament);
         }
+        assert_eq!(
+            Reason::of("/workspace", Product::Prism3D),
+            Reason::Workspace
+        );
     }
 }

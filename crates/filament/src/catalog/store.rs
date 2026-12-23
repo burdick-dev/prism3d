@@ -36,26 +36,43 @@ pub const SCHEMA: &str = include_str!("schema.sql");
 const LARGEST: u64 = 1 << 30;
 
 /// A catalog that could not be opened, and why.
-#[derive(Debug)]
-pub struct Unreadable(String);
-
-impl Unreadable {
-    pub(super) fn new(why: String) -> Self {
-        Self(why)
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum Unreadable {
+    /// A file could not be read, unpacked or opened as a database. The words say which and why.
+    #[error("{0}")]
+    File(String),
+    /// The manifest gives no sha256 for the catalog's file.
+    #[error("{MANIFEST} lists no sha256 for {CATALOG}")]
+    Unlisted,
+    /// The catalog's file is not the one the manifest names.
+    #[error("{CATALOG} is not the file {MANIFEST} names: its sha256 is {actual}, not {listed}")]
+    NotListedFile {
+        /// The file's own sha256.
+        actual: String,
+        /// The sha256 the manifest gives.
+        listed: String,
+    },
+    /// Tables or indexes differ from the published schema. These are their names.
+    #[error("the catalog's schema is not the one this Prism3D reads: {} differ", .0.join(", "))]
+    Schema(Vec<String>),
+    /// The `sources` table names sources this Prism3D does not know.
+    #[error("the catalog names sources this Prism3D does not know: {}", .0.join(", "))]
+    UnknownSources(Vec<String>),
+    /// Rows this Prism3D cannot read.
+    #[error("{place} {fault}: {}", .found.join(", "))]
+    Rows {
+        /// The table, or the table and column, at fault.
+        place: String,
+        /// What is wrong there.
+        fault: String,
+        /// The first few rows or values at fault.
+        found: Vec<String>,
+    },
 }
-
-impl fmt::Display for Unreadable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Unreadable {}
 
 impl From<rusqlite::Error> for Unreadable {
     fn from(error: rusqlite::Error) -> Self {
-        Self(error.to_string())
+        Self::File(error.to_string())
     }
 }
 
@@ -74,30 +91,30 @@ impl Catalog {
         let packed = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Unreadable(format!("{}: {error}", path.display()))),
+            Err(error) => return Err(Unreadable::File(format!("{}: {error}", path.display()))),
         };
         let manifest = manifest(folder)?;
-        let listed = manifest
-            .files
-            .get(CATALOG)
-            .ok_or_else(|| Unreadable(format!("{MANIFEST} lists no sha256 for {CATALOG}")))?;
+        let listed = manifest.files.get(CATALOG).ok_or(Unreadable::Unlisted)?;
         let actual = hex(&Sha256::digest(&packed));
         if !listed.eq_ignore_ascii_case(&actual) {
-            return Err(Unreadable(format!(
-                "{CATALOG} is not the file {MANIFEST} names: its sha256 is {actual}, not {listed}"
-            )));
+            return Err(Unreadable::NotListedFile {
+                actual,
+                listed: listed.clone(),
+            });
         }
         let mut plain = Vec::new();
         GzDecoder::new(packed.as_slice())
             .take(LARGEST + 1)
             .read_to_end(&mut plain)
-            .map_err(|error| Unreadable(format!("{CATALOG}: {error}")))?;
+            .map_err(|error| Unreadable::File(format!("{CATALOG}: {error}")))?;
         if plain.len() as u64 > LARGEST {
-            return Err(Unreadable(format!("{CATALOG} unpacks to more than 1 GiB")));
+            return Err(Unreadable::File(format!(
+                "{CATALOG} unpacks to more than 1 GiB"
+            )));
         }
         let mut db = Connection::open_in_memory()?;
         db.deserialize_read_exact(MAIN_DB, plain.as_slice(), plain.len(), true)
-            .map_err(|error| Unreadable(format!("{CATALOG}: {error}")))?;
+            .map_err(|error| Unreadable::File(format!("{CATALOG}: {error}")))?;
         Self::ready(db, Some(manifest.version)).map(Some)
     }
 
@@ -147,7 +164,7 @@ impl Catalog {
 /// The manifest beside the catalog. A catalog without one is refused: nothing else ties it to a
 /// version.
 fn manifest(folder: &Path) -> Result<Manifest, Unreadable> {
-    let unreadable = |error: &dyn fmt::Display| Unreadable(format!("{MANIFEST}: {error}"));
+    let unreadable = |error: &dyn fmt::Display| Unreadable::File(format!("{MANIFEST}: {error}"));
     let bytes = std::fs::read(folder.join(MANIFEST)).map_err(|error| unreadable(&error))?;
     serde_json::from_slice(&bytes).map_err(|error| unreadable(&error))
 }

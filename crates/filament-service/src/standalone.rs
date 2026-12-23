@@ -19,7 +19,8 @@ use prism3d_identity::sign_in::{self, Target};
 use prism3d_identity::{Host, Provider, Secrets, bootstrap, read_providers_file};
 use sqlx::PgPool;
 
-use crate::{AppState, Mode, Settings};
+use crate::start_error::unread;
+use crate::{AppState, Mode, Settings, StartError};
 
 /// Local credentials never enter the bundled service or its inventory state.
 pub struct LocalConfig {
@@ -29,19 +30,21 @@ pub struct LocalConfig {
     pub replace_settings_key: bool,
 }
 
-pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalConfig, String> {
+pub fn configuration(lookup: impl Fn(&str) -> Option<String>) -> Result<LocalConfig, StartError> {
     let key = lookup("PRISM3D_SESSION_KEY")
         .as_deref()
         .and_then(decode_key)
-        .ok_or("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")?;
+        .ok_or(StartError::SessionKey)?;
     let providers = read_providers_file(
         lookup("PRISM3D_PROVIDERS_FILE").as_deref(),
         &Secrets {
             env: &lookup,
             ..Secrets::deployment()
         },
-    )?;
-    let (settings_key, replace_settings_key) = settings_key(lookup)?;
+    )
+    .map_err(StartError::Providers)?;
+    let (settings_key, replace_settings_key) =
+        settings_key(lookup).map_err(StartError::SettingsKey)?;
     Ok(LocalConfig {
         session_key: key,
         providers,
@@ -73,7 +76,7 @@ pub async fn host(
     settings: &Settings,
     pool: PgPool,
     config: LocalConfig,
-) -> Result<LocalHost, String> {
+) -> Result<LocalHost, StartError> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
     let settings_key =
         prism3d_ai::key_check::checked(&pool, config.settings_key, config.replace_settings_key)
@@ -91,7 +94,7 @@ pub async fn host(
     }
     let home_assistant = prism3d_home_assistant::HomeAssistantMonitor::start(&pool)
         .await
-        .map_err(|_| "Cannot load Home Assistant settings")?;
+        .map_err(unread("Cannot load Home Assistant settings"))?;
     let identity = Host {
         product: prism3d_identity::Product::Filament,
         pool,
@@ -208,13 +211,13 @@ pub async fn permissions_command(
     }
     let pool = PgPool::connect(&lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?)
         .await
-        .map_err(|_| "Cannot open Filament database")?;
+        .map_err(unread("Cannot open Filament database"))?;
     let local: bool = sqlx::query_scalar(
         "select count(*)=2 from _filament_migrations where version in (0,33) and success",
     )
     .fetch_one(&pool)
     .await
-    .map_err(|_| "Cannot verify standalone migrations")?;
+    .map_err(unread("Cannot verify standalone migrations"))?;
     if !local {
         return Err("Start standalone Filament on its own database first".into());
     }

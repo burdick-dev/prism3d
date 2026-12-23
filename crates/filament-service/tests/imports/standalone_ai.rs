@@ -58,11 +58,11 @@ fn connection(host: &str, key: Option<&str>) -> Value {
 async fn answer(request: RequestBuilder, status: u16) -> Value {
     let response = request.send().await.unwrap();
     assert_eq!(response.status(), status, "{}", response.url());
+    let cache = response.headers()[header::CACHE_CONTROL].to_str().unwrap();
+    let mut directives = cache.split(',').map(str::trim);
     assert!(
-        response.headers()[header::CACHE_CONTROL]
-            .to_str()
-            .unwrap()
-            .contains("no-store")
+        directives.any(|directive| directive == "no-store"),
+        "{cache}"
     );
     response.json().await.unwrap_or(Value::Null)
 }
@@ -117,7 +117,8 @@ async fn keyless_install_shares_only_admin_confirmed_services_and_not_model_choi
 }
 
 #[tokio::test]
-async fn personal_invoice_backup_can_be_reviewed_and_committed_but_not_used_by_an_admin() {
+async fn personal_invoice_backup_never_returns_its_key_and_is_reviewed_and_committed_but_not_used_by_an_admin()
+ {
     let key = SettingsKey::from_hex(&"ab".repeat(32)).unwrap();
     let (service, person) =
         local::with_settings(filament_service::DEFAULT_TAILSCALE_API, Some(key)).await;
@@ -125,7 +126,7 @@ async fn personal_invoice_backup_can_be_reviewed_and_committed_but_not_used_by_a
     let form = connection(&provider().await, Some("private-fixture"));
     let saved = answer(member.post(service.url(PROVIDERS)).json(&form), 201).await;
     assert_eq!(saved["has_key"], true);
-    assert!(!saved.to_string().contains("private-fixture"));
+    assert!(!saved.to_string().contains("private-fixture")); // allow-text-assert: proves the saved key is absent from the answer
     assert_eq!(service.get(PROVIDERS).await["providers"], json!([]));
     let id = saved["id"].as_str().unwrap();
     let models = format!("{PROVIDERS}/{id}/models");

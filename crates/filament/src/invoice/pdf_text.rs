@@ -28,14 +28,14 @@ type InUse = (MaybeRef<Font>, Option<ToUnicodeMap>);
 pub fn lines(file: &[u8]) -> Result<Vec<String>, Refusal> {
     let file = FileOptions::uncached()
         .load(file.to_vec())
-        .map_err(|_| Refusal::Unreadable)?;
+        .map_err(|_not_a_pdf| Refusal::Unreadable)?;
     if file.num_pages() > MAX_PAGES {
         return Err(Refusal::Unreadable);
     }
     let resolver = file.resolver();
     let mut text = String::new();
     for page in file.pages() {
-        let page = page.map_err(|_| Refusal::Unreadable)?;
+        let page = page.map_err(|_broken_page| Refusal::Unreadable)?;
         page_text(&page, &resolver, &mut text)?;
     }
     Ok(trimmed(&text))
@@ -46,10 +46,8 @@ fn page_text(page: &Page, resolver: &impl Resolve, text: &mut String) -> Result<
     let Some(contents) = &page.contents else {
         return Ok(());
     };
-    let resources = page.resources().map_err(|_| Refusal::Unreadable)?;
-    let operations = contents
-        .operations(resolver)
-        .map_err(|_| Refusal::Unreadable)?;
+    let resources = page.resources().or(Err(Refusal::Unreadable))?;
+    let operations = contents.operations(resolver).or(Err(Refusal::Unreadable))?;
     let mut font: Option<InUse> = None;
     for operation in operations {
         match operation {

@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 
 // Release HTML contains the bootstrap and asset references, not the app bundles.
-pub(super) const DOCUMENT_LIMIT: u64 = 256 * 1024;
+pub(super) const DOCUMENT_LIMIT: usize = 256 * 1024;
 
 enum Entry {
     Standalone,
@@ -69,8 +69,9 @@ fn reader(root: &Path) -> io::Result<impl Fn(Entry) -> io::Result<File>> {
 
 fn read_bounded(file: io::Result<File>) -> io::Result<String> {
     let mut html = String::new();
-    file?.take(DOCUMENT_LIMIT + 1).read_to_string(&mut html)?;
-    if html.len() as u64 > DOCUMENT_LIMIT {
+    let limit = u64::try_from(DOCUMENT_LIMIT).map_err(io::Error::other)?;
+    file?.take(limit + 1).read_to_string(&mut html)?;
+    if html.len() > DOCUMENT_LIMIT {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "Filament document exceeds its byte limit",

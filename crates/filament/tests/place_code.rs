@@ -3,6 +3,7 @@
 
 use filament::label::Format;
 use filament::label::PlaceLabel;
+use filament::label::Undrawn;
 use filament::label::render_place;
 use resvg::tiny_skia::Pixmap;
 
@@ -11,6 +12,49 @@ const RACK_PAGE: &str =
 
 fn rack() -> PlaceLabel {
     PlaceLabel::new("shelf", "Rack C", RACK_PAGE.into())
+}
+
+/// Parsing options that know Figtree, so text left in a file is read as text, not dropped.
+fn with_figtree() -> svg2pdf::usvg::Options<'static> {
+    let mut fonts = svg2pdf::usvg::fontdb::Database::new();
+    for font in [
+        include_bytes!("../fonts/Figtree-Regular.ttf").as_slice(),
+        include_bytes!("../fonts/Figtree-SemiBold.ttf").as_slice(),
+        include_bytes!("../fonts/Figtree-Bold.ttf").as_slice(),
+    ] {
+        fonts.load_font_data(font.to_vec());
+    }
+    svg2pdf::usvg::Options {
+        font_family: "Figtree".into(),
+        fontdb: std::sync::Arc::new(fonts),
+        ..svg2pdf::usvg::Options::default()
+    }
+}
+
+/// Every text a template draws, in the order it draws them.
+fn texts(group: &svg2pdf::usvg::Group) -> Vec<String> {
+    group
+        .children()
+        .iter()
+        .flat_map(|node| match node {
+            svg2pdf::usvg::Node::Text(text) => text
+                .chunks()
+                .iter()
+                .map(|chunk| chunk.text().to_string())
+                .collect(),
+            svg2pdf::usvg::Node::Group(inner) => texts(inner),
+            svg2pdf::usvg::Node::Path(_) | svg2pdf::usvg::Node::Image(_) => Vec::new(),
+        })
+        .collect()
+}
+
+/// Whether a drawn file still holds text a reader would need the font for, rather than outlines.
+fn holds_text(group: &svg2pdf::usvg::Group) -> bool {
+    group.children().iter().any(|node| match node {
+        svg2pdf::usvg::Node::Text(_) => true,
+        svg2pdf::usvg::Node::Group(inner) => holds_text(inner),
+        svg2pdf::usvg::Node::Path(_) | svg2pdf::usvg::Node::Image(_) => false,
+    })
 }
 
 /// The text of the QR code in a PNG, read the way a phone would.
@@ -76,14 +120,24 @@ fn the_png_is_a_printer_dot_per_pixel_and_its_qr_code_opens_the_place() {
 
 #[test]
 fn a_long_name_ends_in_an_ellipsis_before_the_edge() {
-    let long = PlaceLabel::new(
-        "shelf",
-        "Garage storage rack beside the door › Top dry box",
-        RACK_PAGE.into(),
-    );
+    let name = "Garage storage rack beside the door › Top dry box";
+    let long = PlaceLabel::new("shelf", name, RACK_PAGE.into());
     let svg = long.svg().expect("svg");
-    assert!(svg.contains("Garage storage"), "{svg}");
-    assert!(svg.contains('…'), "{svg}");
+    let tree = svg2pdf::usvg::Tree::from_str(&svg, &with_figtree()).expect("parses");
+    let drawn = texts(tree.root());
+    let cut_short: Vec<&str> = drawn
+        .iter()
+        .filter_map(|text| text.strip_suffix('…'))
+        .collect();
+    let [kept] = cut_short.as_slice() else {
+        panic!("one text cut short, not {drawn:?}");
+    };
+    // The start of the name is kept, at least its first two words, and the rest is left off.
+    let left_off = name
+        .strip_prefix(kept.trim_end())
+        .expect("the name's start");
+    assert!(kept.chars().count() >= 14, "{kept}");
+    assert!(!left_off.is_empty(), "{kept}");
     let png = render_place(&long, Format::Png).expect("png");
     assert_eq!(
         dark(&png, (305, 0, 320, 240)),
@@ -95,9 +149,12 @@ fn a_long_name_ends_in_an_ellipsis_before_the_edge() {
 #[test]
 fn every_file_type_holds_the_same_40_by_30_mm_code() {
     let svg = String::from_utf8(render_place(&rack(), Format::Svg).expect("svg")).expect("utf-8");
+    let read = |text: &str| svg2pdf::usvg::Tree::from_str(text, &with_figtree()).expect("parses");
+    assert!(!holds_text(read(&svg).root()), "text as outlines");
+    let template = rack().svg().expect("svg");
     assert!(
-        svg.contains("<svg") && !svg.contains("<text"),
-        "text as outlines"
+        holds_text(read(&template).root()),
+        "the template's text is text"
     );
     let pdf = render_place(&rack(), Format::Pdf).expect("pdf");
     let text = String::from_utf8_lossy(&pdf);
@@ -119,9 +176,9 @@ fn every_file_type_holds_the_same_40_by_30_mm_code() {
 fn a_link_too_long_for_a_sharp_qr_code_is_refused() {
     // Over 400 characters: a QR code of more than 72 squares across, too many for 144 dots.
     let long = format!("https://{}.example/filament", "prism3d".repeat(60));
-    let label = PlaceLabel::new("shelf", "Rack C", long);
+    let label = PlaceLabel::new("shelf", "Rack C", long.clone());
     for format in [Format::Png, Format::Svg, Format::Pdf] {
         let refused = render_place(&label, format).expect_err("refused");
-        assert!(refused.contains("too long for its QR code"), "{refused}");
+        assert_eq!(refused, Undrawn::LinkTooLong(long.clone()));
     }
 }

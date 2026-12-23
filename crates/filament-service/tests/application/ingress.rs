@@ -33,6 +33,10 @@ const MODELS: &str = "/api/ai/models/invoice";
 const INDEX: &str =
     r#"<html data-filament-host="bundled"><script src="/filament/assets/main.js"></script></html>"#;
 
+/// The build's page as a browser behind ingress gets it: marked for the App, with the ingress
+/// path it and its assets are under.
+const DOCUMENT: &str = r#"<html data-filament-host="home-assistant" data-ingress-path="/api/hassio_ingress/Test-491"><script src="/api/hassio_ingress/Test-491/filament/assets/main.js"></script></html>"#;
+
 async fn listen(router: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -205,20 +209,11 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
     assert_eq!(root.headers()[header::LOCATION], format!("{BASE}/filament"));
     let page = expect(member.get(format!("{url}/settings?category=filament")), 200).await;
     assert_eq!(page.headers()[header::REFERRER_POLICY], "no-referrer");
-    let html = page.text().await.unwrap();
-    assert!(html.contains("data-filament-host=\"home-assistant\""));
-    assert!(html.contains(&format!("{BASE}/filament/assets/main.js")));
+    assert_eq!(page.text().await.unwrap(), DOCUMENT);
     let missing = Client::new()
         .get(format!("{url}/settings"))
         .header("x-ingress-path", BASE);
-    assert!(
-        expect(missing, 401)
-            .await
-            .text()
-            .await
-            .unwrap()
-            .contains("data-ingress-path")
-    );
+    assert_eq!(expect(missing, 401).await.text().await.unwrap(), DOCUMENT);
     let access = body(member.get(format!("{url}{PERMISSIONS}")), 200).await;
     assert_eq!(access["role"], "member");
     assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");

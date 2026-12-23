@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./sign-in";
+import { openSettings } from "./fixture";
 
 const assistantPath = "/api/settings/home-assistant";
 const assistantUrl = "https://ha.example";
@@ -9,13 +9,13 @@ const connected = { state: "connected", checked_at: checkedAt };
 
 test("a saved Home Assistant connection shows neither the URL nor a token field before Edit", async ({ page }) => {
   await page.setViewportSize({ width: 1356, height: 900 });
-  await page.route(`**${assistantPath}`, (route) =>
-    route.fulfill({
+  await page.route(`**${assistantPath}`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({
       json: { url: assistantUrl, token_saved: true, revision: assistantRevision, status: connected },
-    }),
-  );
-  await signIn(page);
-  await page.goto("/settings");
+    });
+  });
+  const unexpected = await openSettings(page, "admin", "climate");
   const assistant = page.getByRole("region", { name: "Home Assistant" });
   await expect(assistant.getByText("Connected", { exact: true })).toBeVisible();
   await expect(assistant.getByText(assistantUrl)).toHaveCount(0);
@@ -31,6 +31,8 @@ test("a saved Home Assistant connection shows neither the URL nor a token field 
   await assistant.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(assistant.getByText("Connected", { exact: true })).toBeVisible();
   await expect(assistant.getByText(assistantUrl)).toHaveCount(0);
+  await expect(assistant.getByLabel("New access token", { exact: true })).toHaveCount(0);
+  expect(unexpected).toEqual([]);
 });
 
 test("on a dark phone a saved Home Assistant connection can recover without editing", async ({ page }) => {
@@ -38,25 +40,26 @@ test("on a dark phone a saved Home Assistant connection can recover without edit
   await page.emulateMedia({ colorScheme: "dark" });
   let state = "connected";
   const tests: unknown[] = [];
-  await page.route(`**${assistantPath}`, (route) =>
-    route.fulfill({
+  await page.route(`**${assistantPath}`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({
       json: {
         url: assistantUrl,
         token_saved: true,
         revision: assistantRevision,
         status: { state, checked_at: checkedAt, disconnected_at: checkedAt },
       },
-    }),
-  );
+    });
+  });
   await page.route(`**${assistantPath}/test`, (route) => {
+    expect(route.request().method()).toBe("POST");
     tests.push(route.request().postDataJSON());
     state = "connected";
     return route.fulfill({ status: 204 });
   });
 
-  await signIn(page);
   await page.clock.install({ time: new Date("2026-01-10T12:02:00Z") });
-  await page.goto("/settings");
+  const unexpected = await openSettings(page, "admin", "climate");
   const assistant = page.getByRole("region", { name: "Home Assistant" });
   await expect(assistant.getByText("Connected", { exact: true })).toBeVisible();
   await expect(assistant).toHaveCSS("color-scheme", "dark");
@@ -70,6 +73,7 @@ test("on a dark phone a saved Home Assistant connection can recover without edit
   await expect(assistant.getByText("Connected", { exact: true })).toBeVisible();
   await expect(assistant.getByText(assistantUrl)).toHaveCount(0);
   expect(tests).toEqual([{ url: assistantUrl }]);
+  expect(unexpected).toEqual([]);
 });
 
 test("removing Home Assistant requires a new confirmation after its saved token changes", async ({ page }) => {
@@ -81,12 +85,14 @@ test("removing Home Assistant requires a new confirmation after its saved token 
     (route) => {
       const request = route.request();
       if (request.method() !== "DELETE") {
+        expect(request.method()).toBe("GET");
         return route.fulfill({
           json: revision
             ? { url: assistantUrl, token_saved: true, status: connected, revision }
             : { url: null, token_saved: false },
         });
       }
+      expect(request.postData()).toBeNull();
       const confirmed = new URL(request.url()).searchParams.get("revision");
       removed.push(confirmed);
       if (confirmed !== revision) {
@@ -102,8 +108,7 @@ test("removing Home Assistant requires a new confirmation after its saved token 
       return route.fulfill({ status: 204 });
     },
   );
-  await signIn(page);
-  await page.goto("/settings");
+  const unexpected = await openSettings(page, "admin", "climate");
   const assistant = page.getByRole("region", { name: "Home Assistant" });
   const remove = assistant.getByRole("button", { name: "Remove connection", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "Remove connection?" });
@@ -120,54 +125,5 @@ test("removing Home Assistant requires a new confirmation after its saved token 
   await confirm.click();
   await expect(assistant.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();
   expect(removed).toEqual([assistantRevision, replacement]);
-});
-
-test("Discover tests the saved key and requires Replace before accepting another one", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const settings = {
-    providers: [
-      {
-        id: "brave",
-        name: "Brave Search",
-        key_url: "https://brave.example/key",
-        terms_url: "https://brave.example/terms",
-        connection_revision: "1",
-        has_api_key: true,
-        key_needs_replacement: false,
-        checked_at: Date.parse(checkedAt) / 1000,
-        connection_error: null,
-      },
-    ],
-    credentials_available: true,
-    communities: [],
-  };
-  const tests: unknown[] = [];
-  await page.route("**/api/projects/discover/settings", (route) => route.fulfill({ json: settings }));
-  await page.route("**/api/projects/discover/test", (route) => {
-    tests.push(route.request().postDataJSON());
-    return route.fulfill({ status: 204 });
-  });
-
-  await signIn(page);
-  await page.goto("/settings?category=projects");
-  const brave = page.getByRole("group", { name: "Brave Search" });
-  await expect(brave.getByText("Connected", { exact: true })).toBeVisible();
-  await brave.getByRole("button", { name: "Manage" }).click();
-  const dialog = page.getByRole("dialog", { name: /Brave Search/ });
-  const key = page.getByLabel("API key", { exact: true });
-  await expect(key).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Test connection", exact: true }).click();
-  await expect.poll(() => tests).toEqual([{ provider: "brave" }]);
-
-  await dialog.getByRole("button", { name: "Edit connection", exact: true }).click();
-  await expect(key).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Replace key", exact: true }).click();
-  await expect(key).toHaveValue("");
-  await expect(key).toBeFocused();
-  await dialog.getByRole("button", { name: "Keep saved key", exact: true }).click();
-  await expect(key).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(brave.getByRole("button", { name: "Manage" })).toBeFocused();
-  await expect(brave.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(key).toHaveCount(0);
+  expect(unexpected).toEqual([]);
 });

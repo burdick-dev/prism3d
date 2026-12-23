@@ -1,23 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
-
-async function openSettings(page: Page, role: "member" | "admin" = "member") {
-  const unexpected: string[] = [];
-  await page.context().route("**/api/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (route.request().method() === "GET" && path === "/api/session/permissions") {
-      return route.fulfill({ json: { role, profile: "fixture", version: 1, printer_ids: null } });
-    }
-    if (route.request().method() === "GET" && path === "/api/people") {
-      return route.fulfill({ json: { you: "fixture", people: [], invites: [] } });
-    }
-    unexpected.push(path);
-    await route.abort();
-  });
-  await page.goto("/settings");
-  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  return unexpected;
-}
+import { openSettings } from "./fixture";
 
 test("the published Settings app lists only General without installed contributors", async ({ page }) => {
   const unexpected = await openSettings(page);
@@ -70,8 +53,6 @@ test("the theme controls follow system, support keyboard selection and keep the 
 test("a refused sign-in policy write keeps the current switch state and retry survives reload", async ({ page }) => {
   let required = false;
   let acceptWrite = false;
-  await page.route("**/api/identity-providers", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/sign-in", (route) => route.fulfill({ json: { passkeys: true } }));
   await page.route("**/api/sign-in-policy", async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { required } });
     expect(route.request().method()).toBe("POST");
@@ -93,5 +74,51 @@ test("a refused sign-in policy write keeps the current switch state and retry su
   await expect(toggle).toBeChecked();
   await page.reload();
   await expect(toggle).toBeChecked();
+  expect(unexpected).toEqual([]);
+});
+
+test("a provider removal in progress stays open through Escape and a click outside", async ({ page }) => {
+  const anthropic = {
+    id: "8f0c7c56-0f47-4c3a-9f61-3a3f7f4fd001",
+    kind: "anthropic",
+    address: null,
+    confirmed_host: null,
+    has_key: true,
+    shared: false,
+    updated_at: "2026-12-19T10:00:00Z",
+  };
+  // No provider is contacted: the list and the removal are answered here.
+  let providers = [anthropic];
+  await page.route("**/api/ai/providers", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: { providers, keeps_keys: true } });
+  });
+  let finish = () => {};
+  const removing = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const removals: string[] = [];
+  await page.route(`**/api/ai/providers/${anthropic.id}`, async (route) => {
+    removals.push(route.request().method());
+    await removing;
+    providers = [];
+    await route.fulfill({ status: 204 });
+  });
+  const unexpected = await openSettings(page, "admin", "invoice-ai");
+  await page.getByRole("button", { name: /^Anthropic/ }).click();
+  await page.getByRole("button", { name: "Remove provider" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove Anthropic?" });
+  await dialog.getByRole("button", { name: "Remove provider" }).click();
+  await expect(dialog.getByRole("button", { name: "Removing…" })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeVisible();
+
+  finish();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/No AI provider is connected/)).toBeVisible();
+  expect(removals).toEqual(["DELETE"]);
   expect(unexpected).toEqual([]);
 });

@@ -44,7 +44,7 @@ afterEach(() => {
   document.getElementById(releaseManifestId)?.remove();
   delete document.documentElement.dataset["filamentHost"];
   delete document.documentElement.dataset["ingressPath"];
-  localStorage.removeItem("prism3d.sidebar");
+  document.defaultView?.localStorage.removeItem("prism3d.sidebar");
 });
 
 test("native frame keeps the route's light-DOM screen and hides destinations until a verified grant arrives", async () => {
@@ -129,11 +129,15 @@ test("an absent document manifest never falls back to a list of protected destin
 });
 
 test("the current rail can still be collapsed when storage denies reads and writes", async () => {
-  const refuse = () => {
-    throw new DOMException("Storage denied", "SecurityError");
-  };
-  const read = spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
-  const write = spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+  const view = document.defaultView;
+  if (!view) throw new Error("No browser window");
+  const original = Object.getOwnPropertyDescriptor(view, "localStorage");
+  Object.defineProperty(view, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("Storage denied", "SecurityError");
+    },
+  });
   try {
     const frame = document.createElement("prism3d-frame");
     document.body.append(frame);
@@ -148,8 +152,8 @@ test("the current rail can still be collapsed when storage denies reads and writ
     await reloaded.updateComplete;
     expect(button(reloaded, "Collapse sidebar")).toBeTruthy();
   } finally {
-    read.mockRestore();
-    write.mockRestore();
+    if (original) Object.defineProperty(view, "localStorage", original);
+    else Reflect.deleteProperty(view, "localStorage");
   }
 });
 
@@ -164,7 +168,7 @@ test("a rail tooltip follows its scrolling link, does not open on touch, and dis
   await frame.updateComplete;
 
   const scroller = frame.querySelector<HTMLElement>(".sidebar-middle");
-  const link = frame.querySelector("nav a[aria-label=Filament]");
+  const link = frame.querySelector<HTMLAnchorElement>("nav a[aria-label=Filament]");
   if (!scroller || !link) throw new Error("The rail did not render");
   const tooltip = () => frame.querySelector("[role=tooltip]");
 
@@ -181,4 +185,58 @@ test("a rail tooltip follows its scrolling link, does not open on touch, and dis
   link.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
   await frame.updateComplete;
   expect(tooltip()).toBeNull();
+});
+
+test("keyboard focus opens a rail tooltip that Escape and pointer down can dismiss without moving focus", async () => {
+  install(filamentSettings);
+  document.defaultView?.localStorage.setItem("prism3d.sidebar", "collapsed");
+  const frame = document.createElement("prism3d-frame");
+  frame.current = "Filament";
+  frame.accessRole = "member";
+  document.body.append(frame);
+  await frame.updateComplete;
+  expect(button(frame, "Expand sidebar")).toBeTruthy();
+  const link = frame.querySelector<HTMLAnchorElement>("nav a[aria-label=Filament]");
+  if (!link) throw new Error("Missing Filament link");
+  // Happy DOM doesn't infer focus-visible from input modality; Chromium exercises that in navigation.spec.
+  const matches = link.matches.bind(link);
+  spyOn(link, "matches").mockImplementation((selector) => selector === ":focus-visible" || matches(selector));
+  const tooltip = () => frame.querySelector("[role=tooltip]");
+  link.focus();
+  await frame.updateComplete;
+  expect(tooltip()?.textContent).toBe("Filament");
+  link.blur();
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
+  link.focus();
+  await frame.updateComplete;
+  link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
+  expect(document.activeElement).toBe(link);
+  link.blur();
+  link.focus();
+  await frame.updateComplete;
+  link.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
+  expect(document.activeElement).toBe(link);
+});
+
+test("the phone menu leaves focus on a control that already had it when the menu opened", async () => {
+  const frame = document.createElement("prism3d-frame");
+  frame.current = "Filament";
+  frame.accessRole = "member";
+  const action = document.createElement("button");
+  document.body.append(frame, action);
+  await frame.updateComplete;
+  action.focus();
+  const menu = button(frame, "Menu");
+  menu.click();
+  await frame.updateComplete;
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  action.click();
+  await frame.updateComplete;
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(action);
 });

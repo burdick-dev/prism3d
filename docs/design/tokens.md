@@ -1,6 +1,6 @@
 # Design tokens
 
-The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. `web/src/tokens.css` defines them as custom properties, except for the page background in `web/src/appearance-canvas.css`. That stylesheet is inlined in each app's HTML so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
+The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. `web/src/tokens.css` defines them as custom properties, except for the page background in `shared/web/appearance-canvas.css`. That stylesheet is inlined in each app's HTML so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
 
 ## Color
 

@@ -22,7 +22,7 @@ function Visit({ children }: { children: ReactNode }) {
 
 export function ProjectsApp({
   standalone = false,
-  frame = (_destination, content) => content,
+  frame = (_destination, content) => <main>{content}</main>,
 }: {
   standalone?: boolean;
   frame?: (destination: "Library" | "Workspace", content: ReactNode) => ReactNode;

@@ -53,12 +53,13 @@ export class Prism3dFrame extends LitElement {
     this.current = null;
     this.accessRole = null;
     this.build = installedBuild;
-    this.collapsed = readCollapsed(this.ownerDocument);
+    this.collapsed = false;
     this.aboutOpen = false;
   }
 
   override connectedCallback() {
     super.connectedCallback();
+    if (!this.hasUpdated) this.collapsed = readCollapsed(this.ownerDocument);
     this.#manifest = readReleaseManifest(this.ownerDocument);
     this.ownerDocument.addEventListener("keydown", this.#escape);
     this.requestUpdate();

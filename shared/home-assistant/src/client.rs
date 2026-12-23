@@ -16,6 +16,7 @@ use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use url::Url;
 
+pub use super::Error;
 use super::devices::{Device, DeviceReadings, Entities, Registry, State};
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -28,35 +29,6 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub trait Connect: Sync {
     /// Return a new authenticated socket, or the provider failure.
     fn socket(&self) -> impl Future<Output = Result<Socket, Error>> + Send;
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum Error {
-    Rejected,
-    RefusedUpgrade,
-    Unreachable,
-    HeartbeatTimedOut,
-    UnexpectedReply,
-}
-
-impl Error {
-    /// A public-safe description; no address, credential or provider payload.
-    #[must_use]
-    pub fn reason(self) -> &'static str {
-        match self {
-            Self::Rejected => "Home Assistant rejected the access token.",
-            Self::RefusedUpgrade => "Home Assistant refused the WebSocket connection.",
-            Self::Unreachable => "Home Assistant could not be reached.",
-            Self::HeartbeatTimedOut => "Home Assistant did not answer the heartbeat.",
-            Self::UnexpectedReply => "Home Assistant could not provide the requested data.",
-        }
-    }
-
-    /// Whether an automatic check should try again without configuration changes.
-    #[must_use]
-    pub fn can_retry(self) -> bool {
-        matches!(self, Self::Unreachable | Self::HeartbeatTimedOut)
-    }
 }
 
 /// Canonicalize an address eligible for manual Home Assistant settings.

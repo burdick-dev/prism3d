@@ -227,7 +227,7 @@ async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewa
 }
 
 /// The module the FTPS warning is logged from.
-const FTPS_TARGET: &str = "prism3d::printers::bambu::ftps";
+const FTPS_TARGET: &str = concat!(env!("CARGO_CRATE_NAME"), "::printers::bambu::ftps");
 
 struct FtpsWarning(Arc<AtomicBool>);
 

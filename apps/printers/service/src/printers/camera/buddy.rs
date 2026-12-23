@@ -22,6 +22,8 @@ const RECHECK: Duration = Duration::from_secs(5);
 /// The release selects the personal account integration. Machines serves the
 /// camera media, but does not know how the integration authorizes its target.
 pub trait BuddyTargets: Send + Sync {
+    /// Recheck the original credential and the current profile-owned target
+    /// on each call. A URL from a previous successful check is not authority.
     fn current<'a>(
         &'a self,
         headers: &'a HeaderMap,

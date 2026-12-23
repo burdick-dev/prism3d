@@ -141,7 +141,7 @@ mod tests {
         fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
             let metadata = event.metadata();
             if *metadata.level() != tracing::Level::WARN
-                || metadata.target() != "prism3d::printers::camera::failure"
+                || module_path!().strip_suffix("::tests") != Some(metadata.target())
             {
                 return;
             }

@@ -71,6 +71,7 @@ describe("the sign-in page", () => {
     render(<SignIn />);
     expect(await screen.findByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toBe(signInError("denied") ?? "");
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe("denied");
     expect(api.navigations()).toEqual([]);
   });
 
@@ -132,6 +133,7 @@ describe("the sign-in page", () => {
     const join = await screen.findByRole("button", { name: "Join with Workshop" });
     expect(join.closest("details")?.open).toBe(true);
     expect(screen.getByRole("alert").textContent).toBe(signInError("unknown") ?? "");
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unknown");
     expect(screen.getByRole("textbox", { name: "Invite code" })).toBeTruthy();
     expect(api.navigations()).toEqual([]);
   });

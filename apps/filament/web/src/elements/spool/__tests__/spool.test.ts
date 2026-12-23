@@ -209,6 +209,17 @@ test("a late answer from the previous code cannot replace the current spool", as
   expect(remaining()).toBe("167");
 });
 
+test("reattaching a spool refreshes the same code with its current weight", async () => {
+  let grams = 430;
+  const { runtime } = fixture(async () => answer(grams));
+  const shown = mount(runtime);
+  await waitFor(() => expect(remaining()).toBe("430"));
+  shown.remove();
+  grams = 72;
+  document.body.append(shown);
+  await waitFor(() => expect(remaining()).toBe("72"));
+});
+
 test.each([
   ["non-object", null],
   ["wrong spool", { code: other }],

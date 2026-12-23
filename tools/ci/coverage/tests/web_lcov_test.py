@@ -68,7 +68,7 @@ class WebLcov(unittest.TestCase):
                 self.assertFalse(web_source(path))
 
     def test_both_layouts_are_assembled_and_an_unmeasured_element_is_counted_at_zero(self) -> None:
-        app = "apps/sample/web/src/elements"
+        app = "apps/filament/web/src/elements"
         with TemporaryDirectory() as directory, chdir(directory):
             for path, text in {
                 "web/src/old.ts": "export const ready = 1;\n",

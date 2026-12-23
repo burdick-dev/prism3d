@@ -1,10 +1,11 @@
-# Storage local registry and write preparation
+# Managed Storage locations and objects
 
-`registry::LocalRegistry` is an in-process slice of [#616][issue]. Its SQLx
+`registry::LocalRegistry` is the in-process Storage owner from [#616][issue].
+Its SQLx
 migrations under `migrations/sqlite/` and `migrations/postgres/` keep the same
 Storage-owned history on fresh databases. Use a dedicated PostgreSQL database or
 a private SQLite file on local persistent storage, not inside a managed root.
-Neither the release nor Projects starts the registry or prepares writes with it.
+Neither the release nor Projects starts or uses the registry.
 
 The `registry` feature is enabled by default. A caller that only opens
 descriptor-relative files, such as the standalone Filament document reader,
@@ -31,12 +32,13 @@ The database and filesystem cannot commit together. A crash or cancellation
 after marker publication can leave an unregistered marker. Registration refuses
 that directory rather than adopting, overwriting or deleting its marker.
 
-## Private write preparation
+## Local object lifecycle
 
-`LocalRegistry::writes` binds a preparation handle to a trusted, release-supplied
-v1 `OwnerAccess`. Each call checks that exact grant before looking up the
-owner's `WriteId`. The reservation saves the expected size, SHA-256, destination
-and a Storage-assigned candidate ID in one transaction with the capacity charge.
+`LocalRegistry::objects` binds an internal handle to a trusted, release-supplied
+v1 `OwnerAccess`. Each call checks that exact grant before looking up an
+owner's write, object or release ID. The reservation saves the expected size,
+SHA-256, destination and a Storage-assigned candidate ID in one transaction
+with the capacity charge.
 An identical retry returns saved progress, not a fresh allocation. A changed
 request conflicts.
 
@@ -46,7 +48,7 @@ share a volume. The admission rule subtracts a headroom allowance and counts
 the full charge even if those bytes are already on disk or on another volume.
 This conservative bound is not a quota policy or a guarantee against external
 writes. Keep managed roots private to Storage and deploy a single database for
-them. Reservations in this slice are not refunded.
+them. Publication and release do not refund charges in this slice.
 
 Staging claims the reservation before opening an exclusive private file relative
 to the pinned root. Only a complete, synced file gets a `Staged` receipt. If a
@@ -59,15 +61,82 @@ that candidate, even with equal bytes. If a remount changes the stamp, or the
 original candidate cannot be established, verification fails closed. The stamp
 is not evidence against privileged editors or cloned filesystems.
 
-`Verified` records preparation, not current readability or a live owner
-reference. This slice does not implement `ManagedObjects`, publish an `ObjectRef`,
-or provide range reads, abandon, release, restore reconciliation or physical
-reclaim. It does not change Projects, enroll an S3 bucket or decide S3 identity.
+`Verified` alone is not a live reference. First publication reopens the saved
+root and the exact verified candidate, checks its identity and length, then
+commits the live reference and the receipt in one metadata update. There is no
+rename or second copy. An exact publish retry returns the historical `ObjectRef`
+even during an outage or after release; it does not make the reference live again.
+
+Range reads validate the exact live reference and bounds, including an empty
+range at EOF. One registry-owned reader lease stays with the opened descriptor
+until both the stream and any blocking read finish. Admission rechecks liveness
+with the lease held. An idempotent logical release tombstones the live reference:
+it denies new readers but does not stop already admitted readers or remove bytes.
+This protection is process-local; it does not fence other processes or authorize
+physical reclaim. The same private-root requirement applies after publication.
+
+Abandon records the owner's decision not to publish. It can win while staging is
+still running, so an abandoned write keeps its charge and possible candidate.
+It does not authorize cleanup or substitute for reconciling an ambiguous attempt.
+
+## Administration and fresh S3 enrollment
+
+Trusted composition binds `Admin` to the current Host Identity interface.
+Checking `Administer` precedes destination validation, lookup and probing, and
+paths, bytes and stored credentials are not returned. Host supplies a
+point-in-time decision, not a permission lease through I/O or commit. An Admin
+request is never an owner grant.
+
+Local persistent storage needs only a deployment-configured private directory and
+a Storage database outside the managed roots. An installation can additionally
+configure an explicit S3 endpoint, region, fresh dedicated bucket, byte budget,
+custody provider and external deployment key. Admin selects the approved slot;
+arbitrary endpoint URLs and ambient credentials are not part of the Admin API.
+Enrollment claims the name and address in the registry before conditionally
+creating a marker in an empty bucket. An existing marker is never adopted, and
+an unconfirmed enrollment stays unavailable for objects once marker PUT may
+have started. A proven pre-PUT refusal drops only that attempt's pending claim.
+A rename changes only
+the display name and edit revision. Rotation must verify the same marker with
+the proposed pair and compare the edit revision. Probe and rotation prove
+read access to that marker, not permission for future PUTs. Each real upload
+uses a conditional PUT and fails closed without publishing if the provider
+denies it. Rejected rotation leaves the original binding and credentials intact.
+The deployment key encrypts
+saved credential pairs and binds them to their location and marker.
+
+**The deployment must exclude bucket deletion, replacement, endpoint retargeting,
+and outside writes during Storage operation, including unacknowledged backend
+I/O.** An address fingerprint witnesses configuration, and the remote marker
+witnesses enrollment. Neither is a request-scoped pin or proof against a cloned
+marker. Do not enable a provider or deployment that cannot establish that
+exclusion through `BucketCustody`; absence of custody and known ambiguous
+restore fail closed. The deployment must select HTTPS unless it explicitly
+opts into HTTP on an isolated trusted private network. Storage only
+uses `ListBucket`, `GetObject` and `PutObject`; deployment manages the bucket
+lifecycle separately.
+
+S3 stages one private candidate per write with conditional no-overwrite uploads.
+It does not serve `Range` responses directly. It retrieves and hashes a bounded
+private whole-object copy before publication or opening a reader, then serves
+only the requested logical bytes from that descriptor. The current adapter
+allows at most 64 MiB per remote object, four concurrent scratch copies per
+registry, and two per owner. Permits remain charged through late I/O. A stage
+can return to its exact reservation only when no candidate PUT began; uncertain
+attempts remain fenced. A provider or bucket failure never falls back to local
+storage.
+The S3 budget comes from trusted deployment configuration because the S3 API
+does not report free space. Charges are not refunded by logical release or
+abandon.
+
+`LocalRegistry::objects` implements the v1 `ManagedObjects` port. This adapter
+is not wired to a release. Existing Projects root and bucket adoption, physical
+reclaim, cross-process reader fencing, and restore/snapshot coordination are
+separate. Projects still uses its existing storage.
 
 From the repository root, run `cargo test --locked -p prism3d-storage` with
-Docker available. The registry and write tests run the same scenarios against
-fresh file-backed SQLite databases and fresh PostgreSQL databases in the
-disposable Testcontainers harness.
+Docker available. The same owner scenarios exercise fresh file-backed SQLite
+and PostgreSQL, using disposable directories and RustFS buckets.
 
 [issue]: https://github.com/burdick-dev/prism3d/issues/616
 [v1]: ../../docs/development/storage-objects-v1.md

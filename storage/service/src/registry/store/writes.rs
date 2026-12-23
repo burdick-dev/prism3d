@@ -1,5 +1,5 @@
 use prism3d_contracts::storage::objects_v1::{
-    LocationId, ObjectId, OwnerId, StorageError, WriteId, WriteRequest,
+    Content, LocationId, ObjectId, ObjectRef, OwnerId, StorageError, WriteId, WriteRequest,
 };
 use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::FromRow;
@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store};
 use crate::registry::writes::uncertain;
+
+mod publication;
 
 const WRITES: &str = "storage_writes";
 const BUDGET: &str = "storage_write_budget";
@@ -30,6 +32,19 @@ pub(in crate::registry) enum State {
     Verified = 3,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[repr(i16)]
+pub(in crate::registry) enum Disposition {
+    Pending = 0,
+    Published = 1,
+    Abandoned = 2,
+}
+
+pub(in crate::registry) enum Budget {
+    Local { available: i64 },
+    Bucket { maximum: i64 },
+}
+
 #[derive(FromRow)]
 pub(in crate::registry) struct Write {
     owner_id: Uuid,
@@ -40,6 +55,8 @@ pub(in crate::registry) struct Write {
     pub sha256: Vec<u8>,
     pub state: State,
     pub stamp: Option<Vec<u8>>,
+    pub disposition: Disposition,
+    release_id: Option<Uuid>,
 }
 
 impl Write {
@@ -49,6 +66,20 @@ impl Write {
 
     pub fn location(&self) -> LocationId {
         self.location_id.into()
+    }
+
+    pub fn reference(&self) -> Result<ObjectRef, StorageError> {
+        Ok(ObjectRef {
+            object: self.object(),
+            content: Content {
+                bytes: u64::try_from(self.bytes).map_err(uncertain)?,
+                sha256: self.sha256.as_slice().try_into().map_err(uncertain)?,
+            },
+        })
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.disposition == Disposition::Published && self.release_id.is_none()
     }
 
     pub fn matches(&self, request: WriteRequest) -> bool {
@@ -64,12 +95,25 @@ impl Store {
         owner: OwnerId,
         id: WriteId,
     ) -> Result<Option<Write>, StorageError> {
+        self.find_write(owner, Expr::col("write_id").eq(Uuid::from(id)))
+            .await
+    }
+
+    async fn find_write(
+        &self,
+        owner: OwnerId,
+        predicate: Expr,
+    ) -> Result<Option<Write>, StorageError> {
         let mut select = Query::select();
         select
-            .columns(WRITE_COLUMNS)
+            .columns(
+                WRITE_COLUMNS
+                    .into_iter()
+                    .chain(["disposition", "release_id"]),
+            )
             .from(WRITES)
             .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
-            .and_where(Expr::col("write_id").eq(Uuid::from(id)));
+            .and_where(predicate);
         with_pool!(self, select, |pool, sql, args| {
             sqlx::query_as_with(sql, args)
                 .fetch_optional(pool)
@@ -86,7 +130,7 @@ impl Store {
         request: WriteRequest,
         bytes: i64,
         charge: i64,
-        available: i64,
+        budget: Budget,
     ) -> Result<bool, StorageError> {
         let mut insert = Query::insert();
         insert
@@ -107,11 +151,7 @@ impl Store {
                     .do_nothing()
                     .to_owned(),
             );
-        let mut debit = Query::update();
-        debit
-            .table(BUDGET)
-            .value("reserved_bytes", Expr::col("reserved_bytes").add(charge))
-            .and_where(Expr::col("reserved_bytes").lte(available - charge));
+        let debit = debit(budget, request.location, charge);
 
         with_pool!(self, insert, |pool, sql, args, builder| {
             let mut tx = pool.begin().await.map_err(uncertain)?;
@@ -150,6 +190,7 @@ impl Store {
             .and_where(Expr::col("owner_id").eq(write.owner_id))
             .and_where(Expr::col("write_id").eq(write.write_id))
             .and_where(Expr::col("object_id").eq(write.object_id))
+            .and_where(Disposition::Pending.predicate())
             .and_where(Expr::col("state").is_in(from.iter().map(|state| *state as i16)));
         with_pool!(self, update, |pool, sql, args| {
             sqlx::query_with(sql, args)
@@ -159,4 +200,28 @@ impl Store {
                 .map_err(uncertain)
         })
     }
+}
+
+impl Disposition {
+    fn predicate(self) -> Expr {
+        Expr::col("disposition").eq(self as i16)
+    }
+}
+
+fn debit(budget: Budget, location: LocationId, charge: i64) -> sea_query::UpdateStatement {
+    let mut update = Query::update();
+    let (table, column, limit) = match budget {
+        Budget::Local { available } => (BUDGET, "reserved_bytes", available),
+        Budget::Bucket { maximum } => {
+            update
+                .and_where(Expr::col("id").eq(Uuid::from(location)))
+                .and_where(Expr::col("bucket_ready").eq(true));
+            (super::LOCATIONS, "bucket_charged_bytes", maximum)
+        }
+    };
+    update
+        .table(table)
+        .value(column, Expr::col(column).add(charge))
+        .and_where(Expr::col(column).lte(limit - charge));
+    update
 }

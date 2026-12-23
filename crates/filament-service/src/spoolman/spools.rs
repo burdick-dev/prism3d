@@ -102,7 +102,7 @@ pub fn number(id: &str) -> Result<i64, Response> {
 
 /// The number the path parameter `name` holds, or Spoolman's answer to one that is not a number.
 pub fn number_in(id: &str, name: &str) -> Result<i64, Response> {
-    id.parse::<i64>().map_err(|_| {
+    id.parse::<i64>().map_err(|_not_a_number| {
         let said = "Input should be a valid integer, unable to parse string as an integer";
         invalid(json!(["path", name]), "int_parsing", said, json!(id))
     })

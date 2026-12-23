@@ -133,13 +133,23 @@ fn a_copys_credit_names_only_the_catalogs_its_values_came_from() {
         .credit(&gold.sources())
         .expect("query")
         .expect("credit");
-    assert!(credit.contains("Open Filament Database"), "{credit}");
-    assert!(!credit.contains("OpenPrintTag"), "{credit}");
+    assert_eq!(
+        credit,
+        "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+         https://openfilamentdatabase.org). Each value names the catalog it came from. Wrong \
+         color or setting? Correct it at that catalog."
+    );
     let red = catalog
         .credit(&copy(RED).sources())
         .expect("query")
         .expect("credit");
-    assert!(red.contains("OpenPrintTag"), "{red}");
+    assert_eq!(
+        red,
+        "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+         https://openfilamentdatabase.org) and OpenPrintTag (Prusa Research, MIT, \
+         https://openprinttag.org). Each value names the catalog it came from. Wrong color or \
+         setting? Correct it at that catalog."
+    );
 }
 
 #[test]

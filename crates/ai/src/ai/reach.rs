@@ -16,6 +16,7 @@ use url::Url;
 use super::provider::private_ip;
 
 mod events;
+mod unreached;
 
 const MOST_REDIRECTS: usize = 3;
 
@@ -214,7 +215,7 @@ impl Reach {
     ) -> Result<Answer, Failure> {
         tokio::time::timeout(within, self.fetch(to, headers, sending))
             .await
-            .map_err(|_| Failure::Timeout)?
+            .map_err(|_elapsed| Failure::Timeout)?
     }
 
     async fn fetch(
@@ -223,13 +224,13 @@ impl Reach {
         headers: HeaderMap,
         sending: Sending<'_>,
     ) -> Result<Answer, Failure> {
-        let mut url = Url::parse(to.url).map_err(|_| Failure::Unreachable)?;
+        let mut url = Url::parse(to.url).map_err(|_not_an_address| Failure::Unreachable)?;
         let client = pinned_client(&url, to.network).await?;
         for _ in 0..=MOST_REDIRECTS {
             let response = request(&client, &url, headers.clone(), sending)
                 .send()
                 .await
-                .map_err(|_| Failure::Unreachable)?;
+                .map_err(unreached::request)?;
             match (redirect(&url, &response)?, sending) {
                 (Some(next), Sending::Get) => url = next,
                 (Some(_), Sending::Form(_) | Sending::Json(_)) => return Err(Failure::Redirect),
@@ -265,7 +266,7 @@ async fn pinned_client(url: &Url, network: Network) -> Result<reqwest::Client, F
         Some(name) => builder.resolve_to_addrs(name, &found),
         None => builder,
     };
-    builder.build().map_err(|_| Failure::Unreachable)
+    builder.build().map_err(unreached::request)
 }
 
 /// The host's name, if it is one, and the addresses it is at.
@@ -283,7 +284,7 @@ async fn resolve(name: &str, port: u16) -> Result<Vec<SocketAddr>, Failure> {
     // No address at all leaves the client nothing to connect to: unreachable, as a failed lookup.
     let found = tokio::net::lookup_host((name, port))
         .await
-        .map_err(|_| Failure::Unreachable)?;
+        .map_err(unreached::lookup)?;
     Ok(found.collect())
 }
 
@@ -326,7 +327,9 @@ fn redirect(from: &Url, response: &reqwest::Response) -> Result<Option<Url>, Fai
         .get(LOCATION)
         .and_then(|value| value.to_str().ok())
         .ok_or(Failure::Redirect)?;
-    let next = from.join(location).map_err(|_| Failure::Redirect)?;
+    let next = from
+        .join(location)
+        .map_err(|_not_an_address| Failure::Redirect)?;
     same_origin(from, &next)
         .then_some(Some(next))
         .ok_or(Failure::Redirect)
@@ -348,7 +351,7 @@ pub(super) async fn read(
     let status = response.status();
     let streamed = events::streamed(response.headers());
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
+    while let Some(chunk) = response.chunk().await.map_err(unreached::request)? {
         body.extend_from_slice(&chunk);
         if body.len() > most_bytes {
             return unread(status);

@@ -52,9 +52,9 @@ fn completions_url(
 
 /// `{base}/models/{model}:generateContent`, the model's id kept to one path segment.
 fn gemini_url(base: &str, model: &str) -> Result<String, Failure> {
-    let mut url = Url::parse(base).map_err(|_| Failure::Unreachable)?;
+    let mut url = Url::parse(base).map_err(|_not_an_address| Failure::Unreachable)?;
     url.path_segments_mut()
-        .map_err(|_| Failure::Unreachable)?
+        .map_err(|()| Failure::Unreachable)?
         .push("models")
         .push(&format!("{model}:generateContent"));
     Ok(url.into())

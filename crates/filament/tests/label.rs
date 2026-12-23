@@ -9,6 +9,7 @@ use filament::label::Format;
 use filament::label::Label;
 use filament::label::Rgb;
 use filament::label::Slot;
+use filament::label::Undrawn;
 use filament::label::render;
 use filament::label::svg;
 use resvg::tiny_skia::Pixmap;
@@ -33,6 +34,32 @@ fn red_label(choices: Choices) -> Label {
 
 fn slot(name: &str, value: &str) -> (String, String) {
     (name.into(), value.into())
+}
+
+/// Parsing options that know Figtree, so text left in a file is read as text, not dropped.
+fn with_figtree() -> svg2pdf::usvg::Options<'static> {
+    let mut fonts = svg2pdf::usvg::fontdb::Database::new();
+    for font in [
+        include_bytes!("../fonts/Figtree-Regular.ttf").as_slice(),
+        include_bytes!("../fonts/Figtree-SemiBold.ttf").as_slice(),
+        include_bytes!("../fonts/Figtree-Bold.ttf").as_slice(),
+    ] {
+        fonts.load_font_data(font.to_vec());
+    }
+    svg2pdf::usvg::Options {
+        font_family: "Figtree".into(),
+        fontdb: std::sync::Arc::new(fonts),
+        ..svg2pdf::usvg::Options::default()
+    }
+}
+
+/// Whether a drawn file still holds text a reader would need the font for, rather than outlines.
+fn holds_text(group: &svg2pdf::usvg::Group) -> bool {
+    group.children().iter().any(|node| match node {
+        svg2pdf::usvg::Node::Text(_) => true,
+        svg2pdf::usvg::Node::Group(inner) => holds_text(inner),
+        svg2pdf::usvg::Node::Path(_) | svg2pdf::usvg::Node::Image(_) => false,
+    })
 }
 
 /// The text of the QR code in a PNG label, read the way a phone would.
@@ -214,8 +241,18 @@ fn a_link_too_long_for_a_sharp_qr_code_is_refused_rather_than_printed_without_on
     let label = Label::for_color(&filament, &color, Choices::COLOR, long);
     for format in [Format::Png, Format::Svg, Format::Pdf] {
         let refused = render(&label, format).expect_err("refused");
-        assert!(refused.contains("too long for its QR code"), "{refused}");
+        assert_eq!(refused, Undrawn::LinkTooLong(label.link.clone()));
     }
+}
+
+#[test]
+fn a_link_holding_more_than_any_qr_code_can_is_refused_as_too_long() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
+    let endless = format!("https://prism3d.example/filament/{}", "spool".repeat(800));
+    let label = Label::for_color(&filament, &color, Choices::COLOR, endless);
+    let refused = render(&label, Format::Svg).expect_err("refused");
+    assert_eq!(refused, Undrawn::LinkTooLong(label.link.clone()));
 }
 
 #[test]
@@ -243,13 +280,21 @@ fn the_qr_codes_squares_start_and_end_on_whole_dots() {
 fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
     let label = red_label(Choices::COLOR);
     let file = String::from_utf8(render(&label, Format::Svg).expect("svg")).expect("utf-8");
-    assert!(file.contains("<svg"));
-    assert!(!file.contains("<text"), "no text left to need Figtree");
 
     // Drawn with no fonts at all, the brand and the color name are still there, where Figma
     // puts them: the brand along the top and the name under the black bar.
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options).expect("parses");
+    let read = |text: &str| svg2pdf::usvg::Tree::from_str(text, &with_figtree()).expect("parses");
+    assert!(
+        !holds_text(read(&file).root()),
+        "no text left to need Figtree"
+    );
+    let template = svg(&label).expect("svg");
+    assert!(
+        holds_text(read(&template).root()),
+        "the template's text is text"
+    );
     let mut pixmap = Pixmap::new(320, 240).expect("pixmap");
     let size = tree.size();
     let scale = Transform::from_scale(320.0 / size.width(), 240.0 / size.height());
@@ -331,11 +376,12 @@ fn every_slot_name_prints_whole_and_its_value_follows_the_widest() {
         drawn.iter().any(|(_, content)| content == "Chamber"),
         "{drawn:?}"
     );
-    assert!(
-        !drawn
-            .iter()
-            .any(|(_, content)| content.starts_with("Chamb") && content.ends_with('…'))
-    );
+    // No name is cut short: nothing drawn ends in an ellipsis.
+    let cut_short: Vec<&str> = drawn
+        .iter()
+        .filter_map(|(_, content)| content.strip_suffix('…'))
+        .collect();
+    assert_eq!(cut_short, Vec::<&str>::new());
 
     // Values start right after the widest name, not in a fixed column.
     let short = with([Slot::Td, Slot::Bed, Slot::Dry, Slot::Empty]);

@@ -14,8 +14,10 @@ use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::start_error::unread;
 use crate::{
-    AppState, Settings, access, api_clients, api_token, caller_address, public_api, spoolman, web,
+    AppState, Settings, StartError, access, api_clients, api_token, caller_address, public_api,
+    spoolman, web,
 };
 
 #[derive(Clone)]
@@ -31,7 +33,7 @@ pub struct HomeAssistant {
 pub async fn run(
     settings: &Settings,
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<(), String> {
+) -> Result<(), StartError> {
     let verifier = Ingress::new(lookup("SUPERVISOR_TOKEN").unwrap_or_default())?;
     let app = start_home_assistant(settings, verifier, lookup).await?;
     let (listener, router) = app.ingress;
@@ -48,7 +50,7 @@ pub async fn start_home_assistant(
     settings: &Settings,
     verifier: Ingress,
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<HomeAssistant, String> {
+) -> Result<HomeAssistant, StartError> {
     if settings.mode != crate::Mode::HomeAssistant {
         return Err("Supervisor ingress requires the Home Assistant App database".into());
     }
@@ -56,15 +58,15 @@ pub async fn start_home_assistant(
     let integrations = lookup("FILAMENT_INTEGRATION_BIND")
         .map(|address| address.parse::<SocketAddr>())
         .transpose()
-        .map_err(|_| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
+        .map_err(|_not_an_address| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
     let (listener, state) = crate::prepare(settings).await?;
     let index = web::standalone_index(&settings.web_root).await?;
     let key = prism3d_ai::key_check::checked(&state.pool, key, replace)
         .await
-        .map_err(|_| "Cannot check the App settings key")?;
+        .map_err(unread("Cannot check the App settings key"))?;
     let sensors = prism3d_home_assistant::supervisor_routes(state.pool.clone(), verifier.clone())
         .await
-        .map_err(|_| "Cannot load Home Assistant App sensor source")?;
+        .map_err(unread("Cannot load Home Assistant App sensor source"))?;
     let router = human(
         state.clone(),
         verifier,
@@ -263,7 +265,7 @@ async fn integration(
     strip_identity(request.headers_mut());
     request.headers_mut().insert(
         caller_address::CLIENT_ADDRESS,
-        HeaderValue::from_str(&ip.to_string()).map_err(|_| StatusCode::FORBIDDEN)?,
+        HeaderValue::from_str(&ip.to_string()).or(Err(StatusCode::FORBIDDEN))?,
     );
     Ok(next.run(request).await)
 }

@@ -48,6 +48,10 @@ use crate::spools;
 pub const SET_BY_PRISM3D: &str =
     "Prism3D sets first_used and last_used from usage, and keeps no extra fields.";
 
+/// Why a price is not taken for a filament whose spool has no currency to keep it in.
+const NO_CURRENCY: &str = "Prism3D keeps a price with its currency, and the spool this filament \
+                           is shown from has none. Add the price in Prism3D.";
+
 /// What a client asks a new spool to be.
 #[derive(Debug, Default, PartialEq)]
 struct Asked {
@@ -131,11 +135,7 @@ fn new_spool(asked: &Asked, key: &Value, like: &Read) -> Result<NewSpools, Respo
         (None, _) => None,
         (Some(_), Some(currency)) => Some(currency.clone()),
         (Some(_), None) => {
-            return Err(message(
-                StatusCode::BAD_REQUEST,
-                "Prism3D keeps a price with its currency, and the spool this filament is shown \
-                 from has none. Add the price in Prism3D.",
-            ));
+            return Err(message(StatusCode::BAD_REQUEST, NO_CURRENCY));
         }
     };
     let bought_as: BoughtAs =

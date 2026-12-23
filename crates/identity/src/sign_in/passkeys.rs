@@ -214,7 +214,10 @@ pub(super) async fn made<T>(
     };
     let passkey = party
         .finish_passkey_registration(&body.credential, registration)
-        .map_err(|_| denied())?;
+        .map_err(|error| {
+            tracing::debug!(%error, "a passkey registration was refused");
+            denied()
+        })?;
     let label = body
         .label
         .as_deref()

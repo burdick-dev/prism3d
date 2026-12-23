@@ -3,12 +3,23 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use filament::catalog::Unreadable;
+use filament_service::CatalogRefused;
 use filament_service::Settings;
 use serde_json::Value;
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)
 }
+
+/// The credit the test catalog's licences ask for: the Open Filament Database, which the catalog
+/// starts from, then every other source it holds, and no source it does not hold.
+const CREDIT: &str = "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
+    https://openfilamentdatabase.org), makers' own technical data sheets, each linked from its \
+    filament (gathered by burdick-dev, MIT, \
+    https://github.com/burdick-dev/prism3d-filament-catalog) and OpenPrintTag (Prusa Research, \
+    MIT, https://openprinttag.org). Each value names the catalog it came from. Wrong color or \
+    setting? Correct it at that catalog.";
 
 fn test_catalog() -> PathBuf {
     test_support::catalog().to_path_buf()
@@ -56,10 +67,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     assert_eq!(overview["materials"][0]["name"], "PLA");
     assert_eq!(overview["brands"][0]["id"], "brand-bambu");
     assert_eq!(overview["colors"][0], "red");
-    let credit = overview["attribution"].as_str().expect("credit");
-    assert!(credit.contains("Open Filament Database"), "{credit}");
-    assert!(credit.contains("OpenPrintTag"), "{credit}");
-    assert!(!credit.contains("FilamentColors"), "{credit}");
+    assert_eq!(overview["attribution"], CREDIT);
 
     let (status, page) = get(
         &address,
@@ -68,7 +76,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     .await;
     assert_eq!(status, 200);
     assert_eq!(page["total"], 1);
-    assert_eq!(page["attribution"], credit);
+    assert_eq!(page["attribution"], CREDIT);
     let card = &page["filaments"][0];
     assert_eq!(card["id"], "bambu-pla-silk");
     assert_eq!(card["brand"], "Bambu Lab");
@@ -77,7 +85,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 
     let (status, detail) = get(&address, "/api/filament/catalog/filaments/bambu-pla-basic").await;
     assert_eq!(status, 200);
-    assert_eq!(detail["attribution"], credit);
+    assert_eq!(detail["attribution"], CREDIT);
     let filament = &detail["filament"];
     assert_eq!(filament["name"], "PLA Basic");
     assert_eq!(filament["drying"]["hours"], 8.0);
@@ -104,7 +112,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
     )
     .await;
     assert_eq!(status, 200);
-    assert_eq!(page["attribution"], credit);
+    assert_eq!(page["attribution"], CREDIT);
     assert_eq!(page["filament"]["id"], "bambu-pla-basic");
     assert_eq!(page["color"]["name"], "Red");
     assert_eq!(page["color"]["sources"]["pantone"], "openprinttag");
@@ -143,8 +151,7 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
     assert_eq!(doubted["kind"], "doubted");
     assert_eq!(doubted["source"], "maker");
     assert_eq!(petg["errata"][2]["value"], serde_json::Value::Null);
-    let credit = detail["attribution"].as_str().expect("credit");
-    assert!(credit.contains("technical data sheets"), "{credit}");
+    assert_eq!(detail["attribution"], CREDIT);
 }
 
 #[tokio::test]
@@ -227,7 +234,7 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     ];
     for (catalog, expected) in unreadable {
         let refused = filament_service::start(&settings("not a database url", catalog)).await;
-        let message = refused.expect_err("refused");
+        let message = refused.expect_err("refused").to_string();
         assert!(message.starts_with(expected), "{message}");
     }
 }
@@ -289,21 +296,20 @@ fn the_image_build_checks_the_catalog_it_bundles() {
         "{log}"
     );
     let missing = filament_service::check_catalog(&fixture("no-catalog-here"));
-    assert!(
-        missing
-            .expect_err("refused")
-            .starts_with("no filament catalog in ")
-    );
+    assert!(matches!(missing, Err(CatalogRefused::Missing(_))));
     // An erratum the page could not read, which a running service would skip, fails the build.
     let errata = Folder(
         std::env::temp_dir().join(format!("filament-catalog-errata-{}", std::process::id())),
     );
     let rows = test_support::CATALOG_ROWS.replacen("'bed', NULL, 160.0,", "'bed', NULL, 'hot',", 1);
     test_support::write_catalog(&errata.0, test_support::CATALOG_SCHEMA, &rows);
-    let refused = filament_service::check_catalog(&errata.0).expect_err("refused");
+    let refused = filament_service::check_catalog(&errata.0);
     assert!(
-        refused.starts_with("filament catalog unreadable: errata.value"),
-        "{refused}"
+        matches!(
+            &refused,
+            Err(CatalogRefused::Unreadable(Unreadable::Rows { place, .. })) if place == "errata.value"
+        ),
+        "{refused:?}"
     );
 }
 
@@ -334,7 +340,9 @@ fn a_catalog_with_a_result_it_cannot_show_is_refused() {
         assert!(test_support::CATALOG_ROWS.contains(row), "{row}");
         let rows = test_support::CATALOG_ROWS.replacen(row, changed, 1);
         test_support::write_catalog(&folder.0, test_support::CATALOG_SCHEMA, &rows);
-        let refused = filament_service::check_catalog(&folder.0).expect_err("refused");
+        let refused = filament_service::check_catalog(&folder.0)
+            .expect_err("refused")
+            .to_string();
         assert!(refused.starts_with(expected), "{refused}");
     }
 }

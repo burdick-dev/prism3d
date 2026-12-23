@@ -46,19 +46,16 @@ fn schema(db: &Connection) -> Result<(), Unreadable> {
     if want == have {
         return Ok(());
     }
-    let mut differs: Vec<&str> = want
+    let mut differs: Vec<String> = want
         .iter()
         .filter(|entry| !have.contains(entry))
         .chain(have.iter().filter(|entry| !want.contains(entry)))
-        .map(|(_, name, _)| name.as_str())
+        .map(|(_, name, _)| name.clone())
         .collect();
     // A table in both, with a different definition, is named once.
     differs.sort_unstable();
     differs.dedup();
-    Err(Unreadable::new(format!(
-        "the catalog's schema is not the one this Prism3D reads: {} differ",
-        differs.join(", ")
-    )))
+    Err(Unreadable::Schema(differs))
 }
 
 /// The first few values `sql` answers, one text column each.
@@ -67,13 +64,18 @@ fn found(db: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
     statement.query_map([], |row| row.get(0))?.collect()
 }
 
-/// Refuses a catalog when `sql` finds anything, naming what it found.
-fn none(db: &Connection, sql: &str, what: &str) -> Result<(), Unreadable> {
+/// Refuses a catalog when `sql` finds anything, naming what it found: `place` is the table, or
+/// the table and column, at fault, and `fault` says what is wrong there.
+fn none(db: &Connection, sql: &str, place: &str, fault: &str) -> Result<(), Unreadable> {
     let found = found(db, sql)?;
     if found.is_empty() {
         return Ok(());
     }
-    Err(Unreadable::new(format!("{what}: {}", found.join(", "))))
+    Err(Unreadable::Rows {
+        place: place.to_owned(),
+        fault: fault.to_owned(),
+        found,
+    })
 }
 
 /// Refuses a catalog whose `sources` table names a source Prism3D cannot show.
@@ -82,18 +84,14 @@ fn sources(db: &Connection) -> Result<(), Unreadable> {
     let ids: Vec<String> = statement
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let unknown: Vec<&str> = ids
-        .iter()
-        .map(String::as_str)
+    let unknown: Vec<String> = ids
+        .into_iter()
         .filter(|id| Source::from_id(id).is_none())
         .collect();
     if unknown.is_empty() {
         return Ok(());
     }
-    Err(Unreadable::new(format!(
-        "the catalog names sources this Prism3D does not know: {}",
-        unknown.join(", ")
-    )))
+    Err(Unreadable::UnknownSources(unknown))
 }
 
 /// The JSON columns readers parse, and what each must hold when it is not null.
@@ -122,7 +120,8 @@ fn json(db: &Connection) -> Result<(), Unreadable> {
                     "'text'"
                 }
             ),
-            &format!("{table}.{column} is not a JSON array of {kind}s in rows"),
+            &format!("{table}.{column}"),
+            "is not a JSON array of {kind}s in rows",
         )?;
     }
     for (table, key) in OBJECTS {
@@ -133,7 +132,8 @@ fn json(db: &Connection) -> Result<(), Unreadable> {
                  (not json_valid(sources) or json_type(sources) <> 'object' or exists \
                  (select 1 from json_each({table}.sources) j where j.type <> 'text'))"
             ),
-            &format!("{table}.sources is not a JSON object of source ids in rows"),
+            &format!("{table}.sources"),
+            "is not a JSON object of source ids in rows",
         )?;
     }
     let families: Vec<String> = Family::ALL
@@ -147,7 +147,8 @@ fn json(db: &Connection) -> Result<(), Unreadable> {
              where j.value not in ({})",
             families.join(", ")
         ),
-        "colors.families names families the color filter does not know",
+        "colors.families",
+        "names families the color filter does not know",
     )
 }
 
@@ -178,7 +179,8 @@ fn origins(db: &Connection) -> Result<(), Unreadable> {
                 "select distinct coalesce({column}, 'null') from {table} \
                  where {missing}{column} {unknown}"
             ),
-            &format!("{table}.{column} names sources the catalog's sources table lacks"),
+            &format!("{table}.{column}"),
+            "names sources the catalog's sources table lacks",
         )?;
     }
     for (table, _) in OBJECTS {
@@ -188,7 +190,8 @@ fn origins(db: &Connection) -> Result<(), Unreadable> {
                 "select distinct j.value from {table}, json_each({table}.sources) j \
                  where j.value {unknown}"
             ),
-            &format!("{table}.sources names sources the catalog's sources table lacks"),
+            &format!("{table}.sources"),
+            "names sources the catalog's sources table lacks",
         )?;
     }
     Ok(())
@@ -201,13 +204,15 @@ fn aliases(db: &Connection) -> Result<(), Unreadable> {
         db,
         "select a.alias from color_aliases a join colors c on c.id = a.alias \
          where a.color_id <> c.id",
-        "color_aliases gives other colors' own ids to a color",
+        "color_aliases",
+        "gives other colors' own ids to a color",
     )?;
     none(
         db,
         "select a.alias from color_aliases a \
          where not exists (select 1 from colors c where c.id = a.color_id)",
-        "color_aliases names colors the catalog lacks",
+        "color_aliases",
+        "names colors the catalog lacks",
     )
 }
 
@@ -244,7 +249,8 @@ fn errata(db: &Connection) -> Result<(), Unreadable> {
             "select distinct kind from errata where kind not in ({})",
             quoted(ERRATA_KINDS)
         ),
-        "errata.kind names kinds this Prism3D does not know",
+        "errata.kind",
+        "names kinds this Prism3D does not know",
     )
 }
 
@@ -260,18 +266,21 @@ fn measurements(db: &Connection) -> Result<(), Unreadable> {
             "select distinct made from measurements where made not in ({})",
             quoted(MADE)
         ),
-        "measurements.made names ways this Prism3D does not know",
+        "measurements.made",
+        "names ways this Prism3D does not know",
     )?;
     none(
         db,
         "select distinct filament_id || ' ' || position from measurements \
          where value is null and low is null and high is null",
-        "measurements has results with neither a value nor a range",
+        "measurements",
+        "has results with neither a value nor a range",
     )?;
     none(
         db,
         "select distinct filament_id || ' ' || position from measurements where low > high",
-        "measurements has ranges whose lowest is above their highest",
+        "measurements",
+        "has ranges whose lowest is above their highest",
     )
 }
 
@@ -286,7 +295,8 @@ pub(super) fn errata_columns(db: &Connection) -> Result<(), Unreadable> {
                 "select distinct filament_id || ' ' || position from errata \
                  where typeof({column}) not in ({classes})"
             ),
-            &format!("errata.{column} holds a value of the wrong type"),
+            &format!("errata.{column}"),
+            "holds a value of the wrong type",
         )?;
     }
     Ok(())
@@ -312,7 +322,8 @@ fn types(db: &Connection) -> Result<(), Unreadable> {
         none(
             db,
             &format!("select distinct {column} from {table} where {column} {unknown}"),
-            &format!("{table}.{column} names types the catalog's types table lacks"),
+            &format!("{table}.{column}"),
+            "names types the catalog's types table lacks",
         )?;
     }
     none(
@@ -321,7 +332,8 @@ fn types(db: &Connection) -> Result<(), Unreadable> {
             "select distinct property from type_values where property not in ({})",
             quoted(TYPE_PROPERTIES)
         ),
-        "type_values.property names properties this Prism3D does not know",
+        "type_values.property",
+        "names properties this Prism3D does not know",
     )?;
     none(
         db,
@@ -329,7 +341,8 @@ fn types(db: &Connection) -> Result<(), Unreadable> {
             "select distinct source from type_values where source not in ({})",
             quoted(TypeSource::ALL.map(|(name, _)| name))
         ),
-        "type_values.source names sources this Prism3D does not know",
+        "type_values.source",
+        "names sources this Prism3D does not know",
     )?;
     none(
         db,
@@ -337,6 +350,7 @@ fn types(db: &Connection) -> Result<(), Unreadable> {
             "select distinct level from type_values where level not in ({})",
             quoted(ENCLOSURE_LEVELS)
         ),
-        "type_values.level names levels this Prism3D does not know",
+        "type_values.level",
+        "names levels this Prism3D does not know",
     )
 }

@@ -1,4 +1,11 @@
+use std::io::Write;
 use std::process::ExitCode;
+
+/// Writes a command's answer for the person or script that ran it.
+fn answer(output: &str) -> Result<(), String> {
+    writeln!(std::io::stdout().lock(), "{output}")
+        .map_err(|error| format!("Cannot write the answer: {error}"))
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -33,11 +40,13 @@ async fn main() -> ExitCode {
     }
     let lookup = |name: &str| std::env::var(name).ok();
     let result = if args.is_empty() {
-        filament_service::run(lookup).await
+        filament_service::run(lookup)
+            .await
+            .map_err(|error| error.to_string())
     } else {
         filament_service::permissions_command(&args, lookup)
             .await
-            .map(|output| println!("{output}"))
+            .and_then(|output| answer(&output))
     };
     if let Err(message) = result {
         tracing::error!("{message}");

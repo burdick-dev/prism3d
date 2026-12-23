@@ -161,7 +161,7 @@ async fn places_read_in_the_workshops_order_with_what_each_holds() {
         .filter(|code| [&dryer, &shelf, &cabinet].contains(code))
         .collect();
     assert_eq!(yours, [&dryer, &shelf, &cabinet], "in your order: {page}");
-    assert!(!listed.contains(&"UZD".to_string()), "{page}");
+    assert!(listed.iter().all(|code| code != "UZD"), "{page}");
     let items = page["items"].as_array().cloned().unwrap_or_default();
     let named = |code: &str| {
         items

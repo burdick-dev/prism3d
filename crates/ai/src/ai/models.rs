@@ -103,7 +103,8 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
 pub(super) fn headers(kind: Kind, key: Option<&str>) -> Result<HeaderMap, Failure> {
     let mut headers = HeaderMap::new();
     for (name, value) in key.map(|key| key_headers(kind, key)).unwrap_or_default() {
-        let mut value = HeaderValue::from_str(&value).map_err(|_| Failure::Key)?;
+        let mut value =
+            HeaderValue::from_str(&value).map_err(|_invalid_header_value| Failure::Key)?;
         value.set_sensitive(name != "anthropic-version");
         headers.insert(HeaderName::from_static(name), value);
     }

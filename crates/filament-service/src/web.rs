@@ -29,18 +29,19 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::AppState;
 use crate::Failure;
+use crate::StartError;
 
 /// Use the same Vite build on both hosts. An old build without the marker
 /// must not silently open workshop navigation on a standalone installation.
-pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, String> {
+pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, StartError> {
     let index = match tokio::fs::read_to_string(root.join("index.html")).await {
         Ok(index) => index,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read Filament index: {error}")),
+        Err(error) => return Err(StartError::Index(error)),
     };
     let marker = r#"data-filament-host="bundled""#;
     if !index.contains(marker) {
-        return Err("FILAMENT_WEB_ROOT needs a Filament build with a host marker".into());
+        return Err(StartError::Unmarked);
     }
     let standalone = index
         .replacen(marker, r#"data-filament-host="standalone""#, 1)

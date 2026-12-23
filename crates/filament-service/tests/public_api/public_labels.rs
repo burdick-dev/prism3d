@@ -4,6 +4,8 @@
 use crate::support;
 
 use reqwest::Method;
+use resvg::usvg::Options;
+use resvg::usvg::Tree;
 use serde_json::json;
 use support::BASIC_RED;
 use support::Service;
@@ -49,7 +51,15 @@ async fn a_spool_color_and_place_label_is_drawn_as_the_file_asked_for() {
     )
     .await;
     assert_eq!(svg.header("content-type"), "image/svg+xml");
-    assert!(svg.body.as_str().expect("svg").contains("<svg"));
+    let drawn = Tree::from_str(svg.body.as_str().expect("svg"), &Options::default())
+        .expect("an SVG document");
+    let millimetres = |pixels: f32| (pixels * 25.4 / 96.0).round();
+    let size = drawn.size();
+    assert_eq!(
+        (millimetres(size.width()), millimetres(size.height())),
+        (40.0, 30.0),
+        "the label's size"
+    );
     let pdf = label(
         &service,
         token,

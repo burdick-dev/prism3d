@@ -33,10 +33,8 @@ async fn only_a_live_token_with_catalog_read_reads_the_catalog() {
         .headers()
         .get("www-authenticate")
         .expect("a challenge");
-    assert!(
-        challenge.to_str().expect("text").starts_with("Bearer"),
-        "{challenge:?}"
-    );
+    let scheme = challenge.to_str().expect("text").split(' ').next();
+    assert_eq!(scheme, Some("Bearer"), "{challenge:?}");
 
     let in_address = format!("{SEARCH}?access_token={}", reader.token);
     let (status, problem) = public::get(&service, None, SEARCH, &in_address).await;
@@ -113,8 +111,7 @@ async fn a_search_pages_through_every_filament_with_a_cursor() {
         .iter()
         .map(|i| i["id"].as_str().expect("id"))
         .collect();
-    assert!(ids.contains(&"bambu-pla-silk"), "{ids:?}");
-    assert!(!ids.contains(&"prusa-petg"), "{ids:?}");
+    assert_eq!(ids, ["bambu-pla-silk"]);
 
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))

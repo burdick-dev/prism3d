@@ -28,6 +28,7 @@ use super::spool_reads::Read;
 use super::tagged;
 use super::units::Units;
 use crate::AppState;
+use crate::number::seconds;
 
 const SCOPE: &str = "spools:read";
 
@@ -118,7 +119,7 @@ fn answer(read: &Read, units: Units) -> Value {
         json!({
             "id": run.id,
             "started_at": run.started_at,
-            "duration": run.duration_seconds.map(|seconds| units.duration(seconds as f64 / 60.0)),
+            "duration": run.duration_seconds.map(|count| units.duration(seconds(count).as_secs_f64() / 60.0)),
             "temperature": run.temperature_celsius.map(|celsius| units.temperature(f64::from(celsius))),
             "place": place_ref(&run.place_code, &run.place_name, spot(None, None, None)),
         })

@@ -32,6 +32,7 @@ use super::tagged;
 use super::units::Units;
 use crate::AppState;
 use crate::drying;
+use crate::number::seconds;
 
 const READ: &str = "condition:read";
 const WRITE: &str = "condition:write";
@@ -111,7 +112,7 @@ fn answer(row: &Row, units: Units) -> Value {
         }),
         _ => Value::Null,
     };
-    let duration = |seconds: i64| units.duration(seconds as f64 / 60.0);
+    let duration = |count: i64| units.duration(seconds(count).as_secs_f64() / 60.0);
     let temperature = |celsius: i32| units.temperature(f64::from(celsius));
     json!({
         "id": row.id,
@@ -149,7 +150,7 @@ async fn answered(state: &AppState, id: Uuid, units: Units) -> Result<Response, 
 
 /// A run's id from its address; anything else is no run.
 fn run_id(id: &str) -> Result<Uuid, Problem> {
-    Uuid::parse_str(id).map_err(|_| Problem::not_found("No drying run has that id."))
+    Uuid::parse_str(id).map_err(|_not_an_id| Problem::not_found("No drying run has that id."))
 }
 
 /// The filter and page a list asks for, or each thing wrong with them.

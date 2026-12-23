@@ -101,11 +101,7 @@ async fn a_new_spool_carries_a_copy_of_its_color_in_the_size_bought() {
     assert_eq!(copy["color"]["id"], BASIC_RED);
     assert_eq!(copy["size"]["empty_spool_weight"], 250.0);
     assert_eq!(copy["size"]["refill"], false);
-    assert!(
-        copy["credit"]
-            .as_str()
-            .is_some_and(|c| c.contains("Open Filament Database"))
-    );
+    assert_eq!(copy["credit"], support::BAMBU_BASIC_CREDIT);
     assert_eq!(edited, json!({}));
     let text = copy.to_string();
     for link in ["example.test", "/media/", "/swatch/"] {

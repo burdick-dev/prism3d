@@ -1,5 +1,6 @@
 use crate::support::{BASIC_RED, Service, service, standalone, workshop_client};
 use reqwest::{Client, Method};
+use serde_json::Value;
 use serde_json::json;
 
 #[tokio::test]
@@ -172,17 +173,20 @@ async fn check_monitoring(service: Service, guest: Client) {
     }
 }
 
+/// The one spool an answer shows: in a group of stock, in a list, or as the answer itself.
+fn listed(answer: &Value) -> &Value {
+    ["/groups/0/spools/0", "/spools/0"]
+        .iter()
+        .find_map(|at| answer.pointer(at))
+        .unwrap_or(answer)
+}
+
 async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
     let detail_path = format!("/{code}");
     for suffix in ["", "/on-order", "/used-up", &detail_path] {
         let path = format!("/api/filament/spools{suffix}");
-        assert!(
-            service
-                .get(&path)
-                .await
-                .to_string()
-                .contains("Private order")
-        );
+        let full = service.get(&path).await;
+        assert_eq!(listed(&full)["order_number"], "Private order", "{path}");
         let answer = guest
             .get(service.url(&path))
             .send()
@@ -191,9 +195,11 @@ async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
             .error_for_status()
             .unwrap();
         let stock = answer.text().await.unwrap();
-        assert!(stock.contains("1000"));
+        let shown: Value = serde_json::from_str(&stock).unwrap();
+        assert_eq!(listed(&shown)["starting_grams"], 1000.0, "{path}");
+        assert!(listed(&shown)["order_number"].is_null(), "{path}");
         if suffix == detail_path {
-            let detail: serde_json::Value = serde_json::from_str(&stock).unwrap();
+            let detail = &shown;
             assert!(detail["bought_as"].is_null());
             assert!(detail["lot"].is_null());
             assert_eq!(
@@ -201,9 +207,7 @@ async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
                 json!({"grams":1000.0,"remaining_grams":1000.0})
             );
         }
-        assert!(
-            !stock.contains("Private") && !stock.contains("23.47"),
-            "{path}"
-        );
+        assert!(!stock.contains("Private"), "{path}"); // allow-text-assert: proves private purchase and edit text is absent from a Guest's answer
+        assert!(!stock.contains("23.47"), "{path}"); // allow-text-assert: proves the private price is absent from a Guest's answer
     }
 }

@@ -144,9 +144,8 @@ fn money(value: Option<Decimal>) -> Option<Decimal> {
 /// A whole number from 1 to `most`.
 fn count(value: Option<f64>, most: u32) -> Option<u32> {
     let value = value.filter(|value| value.fract() == 0.0)?;
-    (1.0..=f64::from(most))
-        .contains(&value)
-        .then_some(value as u32)
+    let whole = u32::try_from(Decimal::try_from(value).ok()?).ok()?;
+    (1..=most).contains(&whole).then_some(whole)
 }
 
 fn date(value: Option<&str>) -> Option<NaiveDate> {

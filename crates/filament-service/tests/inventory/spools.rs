@@ -253,12 +253,10 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
     // A form the service cannot read gets the same envelope, so the app always has words.
     let (status, body) = service.add(spool(json!({ "bought_as": "box" }))).await;
     assert_eq!(status, 422);
-    assert!(
-        body["error"]
-            .as_str()
-            .is_some_and(|error| error.contains("bought_as")),
-        "{body}"
-    );
+    let envelope = body.as_object().expect("an envelope");
+    assert_eq!(envelope.keys().collect::<Vec<_>>(), ["error"], "{body}");
+    assert_ne!(body["error"].as_str(), Some(""), "{body}");
+    assert!(body["error"].is_string(), "{body}");
     let response = service
         .client
         .post(format!("http://{}/api/filament/spools", service.address))

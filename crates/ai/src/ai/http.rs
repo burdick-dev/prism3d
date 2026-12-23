@@ -140,7 +140,7 @@ async fn add(
     caller: SignedIn,
     form: Result<Json<Form>, JsonRejection>,
 ) -> ApiResult {
-    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let Json(form) = form.map_err(error::unread_body)?;
     if form.kind.signs_in() {
         return Err(SIGNS_IN);
     }
@@ -180,7 +180,7 @@ async fn change(
     Path(id): Path<Uuid>,
     form: Result<Json<Edit>, JsonRejection>,
 ) -> ApiResult {
-    let Json(form) = form.map_err(|_| ApiError::Status(StatusCode::BAD_REQUEST))?;
+    let Json(form) = form.map_err(error::unread_body)?;
     let profile = caller.profile();
     let current = editable(&state, profile, id, form.revision).await?;
     let action = provider_write(current.owner);

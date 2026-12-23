@@ -171,5 +171,8 @@ async fn a_price_needs_a_currency_to_keep_it_in() {
     let refused = new_spool(&asked, &key, &like).expect_err("refused");
     let (status, body) = said(refused).await;
     assert_eq!(status, 400);
-    assert!(body["message"].as_str().unwrap().contains("currency"));
+    assert_eq!(
+        body["message"], NO_CURRENCY,
+        "the refusal for a price alone"
+    );
 }

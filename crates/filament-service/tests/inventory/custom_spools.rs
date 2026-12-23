@@ -63,11 +63,7 @@ async fn a_custom_spool_from_a_catalog_filament_copies_it_and_takes_the_color_ty
     assert_eq!(copy["color"]["hex"], "#4A4A4A");
     assert_eq!(copy["color"]["id"], Value::Null);
     assert_eq!(copy["size"]["empty_spool_weight"], 250.0);
-    assert!(
-        copy["credit"]
-            .as_str()
-            .is_some_and(|c| c.contains("Open Filament Database"))
-    );
+    assert_eq!(copy["credit"], support::BAMBU_BASIC_CREDIT);
 
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["custom"], true);
@@ -117,11 +113,8 @@ async fn a_blank_custom_spool_needs_a_brand_product_material_and_colour() {
         )
         .await;
     assert_eq!(status, 422);
-    assert!(
-        body["error"]
-            .as_str()
-            .is_some_and(|e| e.contains("not a hex color"))
-    );
+    let refusal = filament::details::hex_color("green").expect_err("green is not a hex color");
+    assert_eq!(body["error"], refusal);
 
     let values = json!({
         "brand": "Acme", "filament.name": "Matte", "filament.material": "PLA",

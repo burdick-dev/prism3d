@@ -385,6 +385,16 @@ fn every_filament_migration_has_a_unique_version_across_all_folders() {
     }
 }
 
+/// The version of the migration whose own check refused to run it: Postgres reports an exception
+/// a migration raises as `P0001`.
+fn raised_by_migration(error: &MigrateError) -> Option<i64> {
+    let MigrateError::ExecuteMigration(error, version) = error else {
+        return None;
+    };
+    let code = error.as_database_error()?.code()?;
+    (code == "P0001").then_some(*version)
+}
+
 #[tokio::test]
 async fn local_and_bundled_databases_cannot_switch_hosts() {
     let standalone = test_support::postgres().await;
@@ -409,9 +419,9 @@ async fn local_and_bundled_databases_cannot_switch_hosts() {
     old.run_to(11, pool).await.expect("older workshop");
     let before = history(pool).await;
     let error = migrate_standalone(pool).await.expect_err("not empty");
-    assert!(error.to_string().contains("requires an empty schema"));
+    assert_eq!(raised_by_migration(&error), Some(0));
     let error = migrate_home_assistant(pool).await.expect_err("not empty");
-    assert!(error.to_string().contains("requires an empty schema"));
+    assert_eq!(raised_by_migration(&error), Some(0));
     assert_eq!(history(pool).await, before);
     migrate(pool).await.expect("upgrade bundled through 0012");
     assert!(history(pool).await.starts_with(&before));

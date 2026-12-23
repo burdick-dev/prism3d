@@ -65,7 +65,6 @@ runs:
       if: github.event_name == 'pull_request'
       shell: bash
       env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         SINCE: ${{ steps.merged.outputs.since }}
         GH_TOKEN: ${{ github.token }}

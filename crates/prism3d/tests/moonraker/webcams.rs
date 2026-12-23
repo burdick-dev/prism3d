@@ -57,8 +57,12 @@ async fn listed_without_secrets(app: &App) {
     let data = response.text().await.unwrap();
     let listed: Vec<Value> = serde_json::from_str(&data).unwrap();
     assert_eq!(listed.len(), 1);
-    for secret in ["private", "printer-secret", "stream_url"] {
-        assert!(!data.contains(secret), "{secret}"); // allow-text-assert: proves the secret is absent from the listing
+    for (what, text) in [
+        ("a camera secret", "private"),
+        ("the printer key", "printer-secret"),
+        ("a webcam address", "stream_url"),
+    ] {
+        assert!(!data.contains(text), "the listing holds {what}"); // allow-text-assert: proves the secret is absent from the listing
     }
 }
 

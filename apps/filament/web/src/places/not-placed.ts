@@ -1,6 +1,7 @@
 import { html, LitElement, nothing } from "lit";
 import { counted } from "../data/format";
-import { type Chip, notPlacedDetail, returnSpool } from "../data/places";
+import { type Chip, notPlacedDetail } from "../data/places";
+import { returnSpool } from "../data/spool-changes";
 import { HOLDING } from "../data/spools";
 import { stockChange } from "../frame";
 import { banner } from "../ui";

@@ -29,7 +29,7 @@ from tools.packaging.checks import (
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 OTLP_HOST = "sink:4318"
-PROBED = ("prism3d:8080/health", "filament:8080/api/filament/health", "proxy:8080/health")
+PROBED = ("prism3d:8080/health", "prism3d:8080/api/filament/health", "proxy:8080/health")
 ATTEMPTS = 40
 SINK = """--config=yaml:
 receivers:
@@ -51,7 +51,7 @@ class Rule(Enum):
     MISSING_DESTINATION_ACCEPTED = "telemetry accepted a missing OTLP destination"
     PUBLISHED_PORT = "the collector must publish no port"
     COLLECTOR_NETWORK = "the collector must be on the health network only"
-    HEALTH_NETWORK = "only the printer service, Filament, the proxy and the collector may be on the health network"
+    HEALTH_NETWORK = "only Prism3D, the proxy and the collector may be on the health network"
     NOT_PROBED = "the collector did not report this health address"
     NO_STATUS = "the collector did not report httpcheck.status"
     NO_DURATION = "the collector did not report httpcheck.duration"
@@ -71,7 +71,7 @@ def check_overlay(config: object) -> list[Problem]:
     probed = sorted(name for name, service in services.items() if "health" in mapping(at(service, "networks")))
     found.expect(Rule.PUBLISHED_PORT, at(services, "telemetry", "ports") is None)
     found.expect(Rule.COLLECTOR_NETWORK, keys(at(services, "telemetry", "networks")) == ["health"])
-    found.expect(Rule.HEALTH_NETWORK, probed == ["filament", "prism3d", "proxy", "telemetry"])
+    found.expect(Rule.HEALTH_NETWORK, probed == ["prism3d", "proxy", "telemetry"])
     return found.problems
 
 
@@ -90,7 +90,7 @@ def images(config: object) -> Images:
 
 
 def fixtures(found: Images, cert: Path, key: Path, user: str) -> dict[str, object]:
-    """A stand-in for the three probed services that always fails, and a TLS receiver that prints what arrives."""
+    """A stand-in that fails every health probe, and a TLS receiver that prints what arrives."""
     respond = ["caddy", "respond", "--listen", ":8080", "--status", "503"]
     respond += ["--header", "X-Private: private-header", "private-body"]
     return {
@@ -99,7 +99,7 @@ def fixtures(found: Images, cert: Path, key: Path, user: str) -> dict[str, objec
             "telemetry": {"environment": {"SSL_CERT_FILE": "/cert"}, "volumes": [f"{cert}:/cert:ro"]},
             "probes": {
                 "image": found.proxy,
-                "networks": {"health": {"aliases": ["prism3d", "filament", "proxy"]}},
+                "networks": {"health": {"aliases": ["prism3d", "proxy"]}},
                 "command": respond,
             },
             "sink": {

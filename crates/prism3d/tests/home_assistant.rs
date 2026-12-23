@@ -532,47 +532,6 @@ async fn discovers_compatible_entities_grouped_by_device_with_area_and_current_v
 }
 
 #[tokio::test]
-async fn monitoring_only_reads_bound_climate_and_hides_the_connection() {
-    let (db, admin) = common::serve_with_database().await;
-    let guest = anonymous::serve(&db.pool).await;
-    let ha = home_assistant().await;
-    let http = common::client();
-    save_connection(&http, &format!("{}{SETTINGS}", admin.url), &ha, TOKEN).await;
-    sqlx::raw_sql(include_str!(
-        "../../filament-service/migrations/0008_place_climate.sql"
-    ))
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(
-        "insert into places (id, name, kind) values ('6b923e9d-1e89-463c-bcea-45ce6bda376a', 'Shelf', 'shelf');
-         insert into place_climate_bindings (place_id, revision, device_id, device_name, source, source_id, humidity)
-         select '6b923e9d-1e89-463c-bcea-45ce6bda376a', gen_random_uuid(), 'weather', 'Weather', url, source_id, 'sensor.shelf_rh'
-         from home_assistant_source",
-    ).execute(&db.pool).await.unwrap();
-    let read = |entities: Value| {
-        http.post(format!("{}/api/home-assistant/climate/readings", guest.url))
-            .json(&json!({"entities":entities}))
-            .send()
-    };
-    assert_eq!(
-        read(json!(["sensor.shelf_rh", "sensor.other"]))
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    let snapshot = read(json!(["sensor.shelf_rh"]))
-        .await
-        .unwrap()
-        .json::<Value>()
-        .await
-        .unwrap();
-    assert_eq!(snapshot["source"], "");
-    assert_eq!(snapshot["readings"]["sensor.shelf_rh"]["state"], "41");
-}
-
-#[tokio::test]
 async fn climate_readings_answer_only_for_requested_temperature_and_humidity() {
     let db = common::database().await;
     let app = common::serve(&db.pool).await;

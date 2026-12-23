@@ -14,6 +14,11 @@ pub(super) enum WorkshopProfile {
     WithoutProjects,
 }
 
+/// Select the app's release document using the same deployment profile as the Host shell.
+pub fn workshop_document() -> &'static str {
+    WorkshopProfile::configured().document()
+}
+
 impl WorkshopProfile {
     pub(super) fn configured() -> Self {
         Self::from_projects_profile(std::env::var("PROJECTS_PROFILE").ok().as_deref())
@@ -37,14 +42,12 @@ impl WorkshopProfile {
     where
         S: Clone + Send + Sync + 'static,
     {
-        let filament = ServeFile::new(root.join("filament").join(self.document()));
-        let router = Router::new().route_service("/_prism3d/release/filament", filament);
         let routes = match self {
-            Self::Full => router.route_service(
+            Self::Full => Router::new().route_service(
                 "/_prism3d/release/projects",
                 ServeFile::new(root.join("projects/index.html")),
             ),
-            Self::WithoutProjects => router,
+            Self::WithoutProjects => Router::new(),
         };
         routes.layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("x-prism3d-document"),

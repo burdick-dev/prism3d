@@ -1,3 +1,4 @@
+mod bundled;
 mod catalog;
 mod enrollment;
 mod identity;

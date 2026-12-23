@@ -51,7 +51,7 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
 
 #[tokio::test]
 async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let catalog = test_catalog();
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
@@ -130,7 +130,7 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 
 #[tokio::test]
 async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_catalog() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let catalog = test_catalog();
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
@@ -156,7 +156,7 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
 
 #[tokio::test]
 async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_taken_for() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let catalog = test_catalog();
     let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
         .await
@@ -194,7 +194,7 @@ async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_
 
 #[tokio::test]
 async fn a_search_too_long_to_answer_cheaply_is_refused_with_words_to_show() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let (listener, router) = filament_service::start(&settings(&postgres.url, test_catalog()))
         .await
         .expect("start");
@@ -274,7 +274,7 @@ async fn a_catalog_query_failure_refuses_the_image_build_but_is_private_over_htt
         String::from_utf8_lossy(&check.stdout)
     );
 
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let (listener, router) = filament_service::start(&settings(&postgres.url, folder.0.clone()))
         .await
         .expect("start");

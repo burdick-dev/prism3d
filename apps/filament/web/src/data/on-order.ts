@@ -3,8 +3,7 @@
 
 import type { RequestContext } from "@prism3d/shared/runtime";
 import { read } from "./catalog";
-import type { SpotChoice } from "./places";
-import { type Changed, send } from "./spool-changes";
+import { type Changed, type SpotChoice, send } from "./spool-changes";
 import type { FilamentName, SpoolColor } from "./spools";
 
 export type OnOrderSpool = {

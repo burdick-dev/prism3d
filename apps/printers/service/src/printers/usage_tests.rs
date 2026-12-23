@@ -1,323 +1,435 @@
-//! What a job's reports write to `job_usage`, against a disposable Postgres, through the session's
-//! jobs as a poll records them.
+//! Run real job reconciliation and read its committed facts through v1. No
+//! Filament tables, listener or printer commands participate in replay.
 
-use serde_json::Value;
+#[path = "usage_replay_tests.rs"]
+mod replay;
+
+use prism3d_contracts::machines::JobId;
+use prism3d_contracts::machines::materials_v1::JobState;
+use prism3d_contracts::machines::usage_v1::{
+    ChangePage, Cursor, FilamentUsageGrant, UsageOutcome, UsageReader, UsageRevision,
+    bind_filament_usage,
+};
 use serde_json::json;
 
 use super::*;
-use crate::printers::jobs::Jobs;
-use crate::printers::status::Feed;
+use crate::printers::{job_records, jobs::Jobs, status::Feed};
 
 const TAG_A: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
 
-/// A Bambu report of a job in `state`, with a tagged spool at `remain` percent in AMS 0 position
-/// 1, a tagged spool at 50% in position 2 the job does not use, and an untagged one in position 3.
-fn report(state: &str, percent: f64, remain: i32, tag: &str) -> Value {
-    json!({"print": {
-        "gcode_state": state, "subtask_name": "Bracket", "mc_percent": percent,
+fn status(state: &str, percent: i32, tag: &str) -> PrinterStatus {
+    crate::printers::bambu::parse_report(&json!({"print": {
+        "gcode_state": state, "subtask_name": "Bracket", "subtask_id": "142",
+        "mc_percent": if state == "FINISH" { 100 } else { 40 },
         "ams": {"ams": [{"id": "0", "sn": "19C06A510600123", "tray": [
-            {"id": "0", "tray_type": "PLA", "remain": remain, "tray_uuid": tag},
-            {"id": "1", "tray_type": "PETG", "remain": 50, "tray_uuid": TAG_B},
-            {"id": "2", "tray_type": "PLA", "remain": -1, "tray_uuid": "00000000000000000000000000000000"}
+            {"id": "0", "tray_type": "PLA", "remain": percent, "tray_uuid": tag},
+            {"id": "1", "tray_type": "PETG", "remain": 50, "tray_uuid": TAG_B}
         ]}]}
-    }})
+    }}))
 }
 
-fn poll(report: &Value, feeds: &[(&str, i32, f64)]) -> PrinterStatus {
-    let mut status = crate::printers::bambu::parse_report(report);
-    if let Some(readings) = status.readings.as_mut() {
-        readings.feeds = feeds
-            .iter()
-            .map(|(holder, position, grams)| Feed {
-                holder: (*holder).to_string(),
-                position: *position,
-                grams: *grams,
-            })
-            .collect();
-    }
-    status
+fn planned(status: &mut PrinterStatus, grams: f64) {
+    status.readings.as_mut().unwrap().feeds = vec![Feed {
+        holder: "ams:0".into(),
+        position: 1,
+        grams,
+    }];
 }
 
-#[derive(Debug, PartialEq, sqlx::FromRow)]
-struct Used {
-    position: i32,
-    unit_serial: Option<String>,
-    tag: Option<String>,
-    percent_at_start: Option<f64>,
-    percent_now: Option<f64>,
-    fed: bool,
-    slicer_grams: Option<f64>,
-    progress: Option<f64>,
+fn at(seconds: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp(seconds, 0).unwrap()
 }
 
-fn used(position: i32, percents: Option<(f64, f64)>, fed: bool) -> Used {
-    Used {
-        position,
-        unit_serial: Some("19C06A510600123".to_string()),
-        tag: match position {
-            1 if percents.is_some() => Some(TAG_A.to_string()),
-            2 => Some(TAG_B.to_string()),
-            _ => None,
-        },
-        percent_at_start: percents.map(|p| p.0),
-        percent_now: percents.map(|p| p.1),
-        fed,
-        slicer_grams: None,
-        progress: None,
-    }
+struct Workshop {
+    db: test_support::Postgres,
+    printer: Uuid,
+    reader: UsageFeed,
+    grant: FilamentUsageGrant,
 }
 
-async fn usage(pool: &PgPool) -> Vec<Used> {
-    sqlx::query_as(
-        "select position, unit_serial, tag, percent_at_start, percent_now, fed, slicer_grams, \
-         progress from job_usage order by position",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("usage")
-}
-
-async fn database() -> (test_support::Postgres, Uuid) {
-    let postgres = test_support::postgres().await;
-    crate::migrate(&postgres.pool).await.expect("migrate");
-    let printer = Uuid::new_v4();
-    sqlx::query("insert into printers (id, name, model) values ($1, 'H2D Workshop', 'H2D')")
+impl Workshop {
+    async fn new() -> Self {
+        let db = test_support::postgres().await;
+        crate::migrate(&db.pool).await.expect("migrate");
+        let (grant, access) = bind_filament_usage();
+        let reader = UsageFeed::new(db.pool.clone(), access);
+        let printer = Uuid::new_v4();
+        sqlx::query(
+            "insert into printers (id, name, model, address) values ($1, 'Workshop H2D', 'H2D', 'fixture')",
+        )
         .bind(printer)
-        .execute(&postgres.pool)
+        .execute(&db.pool)
         .await
         .expect("printer");
-    (postgres, printer)
+        Self {
+            db,
+            printer,
+            reader,
+            grant,
+        }
+    }
+
+    async fn observe(&self, jobs: &mut Jobs, update: &PrinterStatus, time: i64) {
+        jobs.observe_with_occupancy(&self.db.pool, update, &stamps(update, time))
+            .await
+            .expect("observe");
+    }
+
+    async fn page(&self, after: Option<Cursor>) -> ChangePage {
+        self.reader
+            .read_changes(&self.grant, after)
+            .await
+            .expect("read")
+    }
+
+    async fn ended(&self) -> Vec<bool> {
+        sqlx::query_scalar("select ended_at is not null from jobs order by started_at")
+            .fetch_all(&self.db.pool)
+            .await
+            .expect("jobs")
+    }
 }
 
-async fn observe(jobs: &mut Jobs, pool: &PgPool, report: Value) {
-    jobs.observe(pool, &poll(&report, &[]))
-        .await
-        .expect("observe");
-}
-
-#[tokio::test]
-async fn a_tagged_spool_records_its_percent_at_the_start_and_at_the_end_of_the_job() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    let start = |position, percent| Used {
-        progress: Some(0.01),
-        ..used(position, Some((percent, percent)), false)
-    };
-    assert_eq!(
-        usage(pool).await,
-        [start(1, 80.0), start(2, 50.0)],
-        "each tagged spool's percent at the start; no use yet, and the untagged spool has none"
-    );
-    observe(&mut jobs, pool, report("RUNNING", 30.0, 76, TAG_A)).await;
-    // A restarted session carries on with the percent the job started with.
-    let mut restarted = Jobs::new(printer);
-    observe(&mut restarted, pool, report("RUNNING", 35.0, 75, TAG_A)).await;
-    observe(&mut restarted, pool, report("FAILED", 40.0, 74, TAG_A)).await;
-    let rows = usage(pool).await;
-    assert_eq!(
-        (rows[0].fed, rows[0].percent_at_start, rows[0].percent_now),
-        (true, Some(80.0), Some(74.0)),
-        "its percent dropped: the job used it"
-    );
-    assert_eq!(rows[0].progress, Some(0.4), "how far the job got");
-    assert!(
-        !rows[1].fed,
-        "a spool whose percent did not drop was not used"
-    );
-}
-
-#[tokio::test]
-async fn another_spool_put_in_the_position_mid_job_is_not_counted() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    let other = "11112222333344445555666677778888";
-    observe(&mut jobs, pool, report("RUNNING", 10.0, 20, other)).await;
-    let rows = usage(pool).await;
-    assert_eq!(
-        (rows[0].fed, rows[0].percent_now),
-        (false, Some(80.0)),
-        "the new spool's percent is not the started one's"
-    );
-}
-
-#[tokio::test]
-async fn the_spots_feeding_the_job_record_the_slicers_grams_even_once_it_ended() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    jobs.observe(pool, &poll(&report("RUNNING", 1.0, 80, TAG_A), &[]))
-        .await
-        .expect("start");
-    // The 3MF was read only after the job finished; the printer still reports that job.
-    let finished = poll(&report("FINISH", 100.0, 80, TAG_A), &[("ams:0", 3, 41.5)]);
-    jobs.observe(pool, &finished).await.expect("finish");
-    let untagged = usage(pool).await.into_iter().find(|row| row.position == 3);
-    assert_eq!(
-        untagged,
-        Some(Used {
-            slicer_grams: Some(41.5),
-            progress: Some(1.0),
-            ..used(3, None, true)
+fn stamps(update: &PrinterStatus, time: i64) -> OccupancyStamps {
+    update
+        .readings
+        .as_ref()
+        .and_then(|readings| readings.positions.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .map(|p| {
+            (
+                (p.holder.clone(), p.unit_serial.clone(), p.position),
+                at(time),
+            )
         })
-    );
-    // A later job is a new record; the printer going idle records nothing.
-    jobs.observe(
-        pool,
-        &poll(&report("IDLE", 0.0, 80, TAG_A), &[("ams:0", 2, 9.0)]),
-    )
-    .await
-    .expect("idle");
-    let fed: Vec<i32> = usage(pool)
-        .await
-        .into_iter()
-        .filter(|row| row.fed)
-        .map(|row| row.position)
-        .collect();
-    assert_eq!(fed, [3]);
+        .collect()
 }
 
-/// Makes every write to `job_usage` fail until `restore` is called, as a database refusing writes.
-async fn refuse_usage(pool: &PgPool) {
+fn only(page: &ChangePage) -> &UsageRevision {
+    let [change] = page.changes() else {
+        panic!("expected one usage revision: {page:?}")
+    };
+    &change.usage
+}
+
+#[tokio::test]
+async fn an_invalid_progress_sample_does_not_erase_valid_usage_evidence() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let start = w.page(None).await.next();
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    let mut later = status("RUNNING", 76, TAG_A);
+    later.job_progress = Some(2.0);
+    w.observe(&mut jobs, &later, 110).await;
+    let running = w.page(Some(start)).await;
+    let usage = only(&running);
+    let measured = usage.percentages.unwrap();
+    assert_eq!(
+        (f64::from(measured.at_start), f64::from(measured.latest)),
+        (80.0, 76.0)
+    );
+    let summary = job_records::material_job_summary(&w.db.pool, usage.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.reported_progress.map(f64::from), Some(0.4));
+}
+
+#[tokio::test]
+async fn a_tagged_drop_and_terminal_correction_replay_after_restart() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let start = w.page(None).await.next();
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    assert!(
+        w.page(Some(start)).await.changes().is_empty(),
+        "only a baseline"
+    );
+    w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
+        .await;
+    let running = w.page(Some(start)).await;
+    let first = only(&running);
+    assert_eq!(first.revision.get(), 1);
+    assert_eq!(first.outcome, UsageOutcome::InProgress);
+    assert_eq!(first.machine_id, w.printer.into());
+    assert_eq!(first.occupancy_observed_at, Some(at(100)));
+    assert_eq!(first.position.holder.as_ref(), "ams:0");
+    assert_eq!(first.position.slot.get(), 1);
+    assert_eq!(
+        first.position.unit_serial.as_ref().unwrap().as_ref(),
+        "19C06A510600123"
+    );
+    assert_eq!(first.tag.as_ref().unwrap().value, TAG_A);
+
+    let mut restarted = Jobs::new(w.printer);
+    w.observe(&mut restarted, &status("FAILED", 74, TAG_A), 120)
+        .await;
+    let failed = w.page(Some(running.next())).await;
+    let latest = only(&failed);
+    let measured = latest.percentages.unwrap();
+    assert_eq!(
+        (f64::from(measured.at_start), f64::from(measured.latest)),
+        (80.0, 74.0)
+    );
+    assert_eq!(latest.outcome, UsageOutcome::EndedWithoutSuccess);
+    assert_eq!(latest.fact_id, first.fact_id);
+    assert_eq!(latest.revision.get(), 2);
+    let summary = job_records::material_job_summary(&w.db.pool, latest.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.state, JobState::Failed);
+    assert_eq!(summary.reported_progress.map(f64::from), Some(0.4));
+    w.observe(&mut restarted, &status("FAILED", 74, TAG_A), 130)
+        .await;
+    assert!(w.page(Some(failed.next())).await.changes().is_empty());
+    assert_eq!(
+        w.page(Some(running.next())).await,
+        failed,
+        "redo a read, not the print"
+    );
+}
+
+#[tokio::test]
+async fn replacement_withdraws_the_plan_without_retargeting_the_original_fact() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let mut start = status("RUNNING", -1, TAG_A);
+    planned(&mut start, 40.0);
+    w.observe(&mut jobs, &start, 100).await;
+    let running = w.page(None).await;
+    let original = only(&running);
+    assert_eq!(original.tag.as_ref().unwrap().value, TAG_A);
+    assert_eq!(original.planned_grams.map(f64::from), Some(40.0));
+
+    let replacement = "11112222333344445555666677778888";
+    let mut next = status("RUNNING", 30, replacement);
+    planned(&mut next, 40.0);
+    w.observe(&mut jobs, &next, 110).await;
+    let broken = w.page(Some(running.next())).await;
+    let [withdrawn, unresolved] = broken.changes() else {
+        panic!("expected split: {broken:?}")
+    };
+    assert_eq!(withdrawn.usage.fact_id, original.fact_id);
+    assert_eq!(withdrawn.usage.planned_grams, None);
+    assert_eq!(withdrawn.usage.tag, original.tag);
+    assert_ne!(unresolved.usage.fact_id, original.fact_id);
+    assert_eq!(unresolved.usage.occupancy_observed_at, None);
+    assert_eq!(unresolved.usage.tag, None);
+    assert_eq!(unresolved.usage.planned_grams.map(f64::from), Some(40.0));
+
+    let mut finished = status("FINISH", 20, replacement);
+    planned(&mut finished, 60.0);
+    w.observe(&mut jobs, &finished, 120).await;
+    let terminal = w.page(Some(broken.next())).await;
+    let revised = terminal
+        .changes()
+        .iter()
+        .find(|c| c.usage.fact_id == unresolved.usage.fact_id)
+        .expect("plan revision");
+    assert_eq!(revised.usage.outcome, UsageOutcome::Finished);
+    assert_eq!(revised.usage.planned_grams.map(f64::from), Some(60.0));
+    assert_eq!(revised.usage.revision.get(), 2);
+    assert_eq!(revised.usage.occupancy_observed_at, None);
+    assert!(
+        terminal
+            .changes()
+            .iter()
+            .all(|c| c.usage.percentages.is_none())
+    );
+}
+
+#[tokio::test]
+async fn a_late_plan_does_not_use_current_occupancy_or_another_jobs_report() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let mut start = status("RUNNING", 80, TAG_A);
+    start.readings.as_mut().unwrap().positions = None;
+    w.observe(&mut jobs, &start, 100).await;
+    w.observe(&mut jobs, &status("FINISH", 80, TAG_A), 110)
+        .await;
+    assert!(w.page(None).await.changes().is_empty());
+
+    let mut restarted = Jobs::new(w.printer);
+    let mut finished = status("FINISH", 80, TAG_A);
+    planned(&mut finished, 41.5);
+    finished.job_id = Some("143".into());
+    w.observe(&mut restarted, &finished, 120).await;
+    assert!(w.page(None).await.changes().is_empty());
+
+    finished.job_id = Some("142".into());
+    w.observe(&mut restarted, &finished, 130).await;
+    let page = w.page(None).await;
+    let late = only(&page);
+    assert_eq!(late.planned_grams.map(f64::from), Some(41.5));
+    assert_eq!(late.occupancy_observed_at, None);
+    assert_eq!(late.tag, None);
+    assert_eq!(late.percentages, None);
+    assert_eq!(late.outcome, UsageOutcome::Finished);
+}
+
+#[tokio::test]
+async fn a_failed_terminal_commit_is_retryable_without_a_later_report_of_the_ended_job() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
+        .await;
+    let running = w.page(None).await;
     sqlx::raw_sql(
-        "create function refuse_usage() returns trigger language plpgsql as \
-         $$ begin raise exception 'usage refused'; end $$; \
-         create trigger refuse_usage before insert or update on job_usage \
+        "create function refuse_usage() returns trigger language plpgsql as
+         $$ begin raise exception 'usage refused'; end $$;
+         create trigger refuse_usage before insert on machines_usage_changes
          for each row execute function refuse_usage();",
     )
-    .execute(pool)
+    .execute(&w.db.pool)
     .await
-    .expect("refuse");
-}
+    .unwrap();
 
-async fn restore(pool: &PgPool) {
-    sqlx::raw_sql("drop trigger refuse_usage on job_usage")
-        .execute(pool)
+    let finished = status("FINISH", 70, TAG_A);
+    assert!(
+        jobs.observe_with_occupancy(&w.db.pool, &finished, &stamps(&finished, 120))
+            .await
+            .is_err()
+    );
+    assert_eq!(w.ended().await, [false]);
+    assert!(w.page(Some(running.next())).await.changes().is_empty());
+    let count: i64 = sqlx::query_scalar("select count(*) from job_events where kind = 'finished'")
+        .fetch_one(&w.db.pool)
         .await
-        .expect("restore");
-}
+        .unwrap();
+    assert_eq!(
+        count, 0,
+        "job outcome, latest evidence and feed rolled back together"
+    );
 
-async fn ended(pool: &PgPool) -> Vec<bool> {
-    sqlx::query_scalar("select ended_at is not null from jobs order by started_at")
-        .fetch_all(pool)
+    sqlx::query("drop trigger refuse_usage on machines_usage_changes")
+        .execute(&w.db.pool)
         .await
-        .expect("jobs")
+        .unwrap();
+    let mut another = status("RUNNING", 60, TAG_A);
+    another.job_id = Some("144".into());
+    w.observe(&mut jobs, &another, 130).await;
+    assert_eq!(w.ended().await, [true, false]);
+    let terminal = w.page(Some(running.next())).await;
+    let usage = only(&terminal);
+    assert_eq!(terminal.next().position, running.next().position + 1);
+    assert_eq!(usage.outcome, UsageOutcome::Finished);
+    assert_eq!(usage.fact_id, only(&running).fact_id);
+    assert_eq!(usage.percentages.map(|p| f64::from(p.latest)), Some(70.0));
 }
 
 #[tokio::test]
-async fn a_job_ends_only_once_its_final_usage_is_written() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    refuse_usage(pool).await;
-    let finished = poll(&report("FINISH", 100.0, 70, TAG_A), &[]);
-    assert!(jobs.observe(pool, &finished).await.is_err());
-    assert_eq!(ended(pool).await, [false], "not ended on the older percent");
-    restore(pool).await;
-    observe(&mut jobs, pool, report("FINISH", 100.0, 70, TAG_A)).await;
-    assert_eq!(ended(pool).await, [true]);
-    assert_eq!(usage(pool).await[0].percent_now, Some(70.0));
+async fn a_late_plan_correction_keeps_the_occupant_from_the_finished_job() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    w.observe(&mut jobs, &status("RUNNING", -1, TAG_A), 100)
+        .await;
+    let mut finished = status("FINISH", -1, TAG_A);
+    planned(&mut finished, 40.0);
+    w.observe(&mut jobs, &finished, 110).await;
+    let original = w.page(None).await;
+
+    let mut restarted = Jobs::new(w.printer);
+    let mut late = status("FINISH", -1, "11112222333344445555666677778888");
+    planned(&mut late, 60.0);
+    w.observe(&mut restarted, &late, 120).await;
+    let revised = w.page(Some(original.next())).await;
+    let fact = only(&revised);
+    assert_eq!(fact.fact_id, only(&original).fact_id);
+    assert_eq!(fact.revision.get(), 2);
+    assert_eq!(fact.occupancy_observed_at, Some(at(100)));
+    assert_eq!(fact.tag.as_ref().unwrap().value, TAG_A);
+    assert_eq!(fact.planned_grams.map(f64::from), Some(60.0));
+    assert_eq!(fact.outcome, UsageOutcome::Finished);
 }
 
 #[tokio::test]
-async fn usage_not_written_is_kept_with_its_job_until_it_is() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    refuse_usage(pool).await;
-    observe(&mut jobs, pool, report("RUNNING", 20.0, 76, TAG_A)).await;
-    // The printer goes idle while writes fail, then the next job starts once they work again.
-    let idle = poll(&report("IDLE", 0.0, 76, TAG_A), &[]);
-    let _ = jobs.observe(pool, &idle).await;
-    restore(pool).await;
-    let mut next = report("RUNNING", 1.0, 76, TAG_A);
-    next["print"]["subtask_name"] = json!("Benchy");
-    observe(&mut jobs, pool, next).await;
-    let first: Vec<(Option<f64>, bool)> = sqlx::query_as(
-        "select u.percent_now, u.fed from job_usage u join jobs j on j.id = u.job_id \
-         where j.name = 'Bracket' and u.position = 1",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("first job");
-    assert_eq!(
-        first,
-        [(Some(76.0), true)],
-        "the first job's drop is not lost"
-    );
-}
-
-#[tokio::test]
-async fn another_jobs_end_is_not_recorded_against_the_job_it_closes() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    // Back from a dropped connection, the printer reports another job finished on the same spool.
-    let mut other = report("FINISH", 100.0, 60, TAG_A);
-    other["print"]["subtask_name"] = json!("Benchy");
-    observe(&mut jobs, pool, other.clone()).await;
-    observe(&mut jobs, pool, other).await;
-    let rows = usage(pool).await;
-    assert_eq!(
-        (rows[0].percent_now, rows[0].fed),
-        (Some(80.0), false),
-        "Benchy's use is not Bracket's"
-    );
-}
-
-#[tokio::test]
-async fn a_spot_feeding_the_job_keeps_its_rfid_tag_without_a_percent() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    let running = poll(&report("RUNNING", 1.0, -1, TAG_A), &[("ams:0", 1, 12.0)]);
-    jobs.observe(pool, &running).await.expect("observe");
-    let row = usage(pool).await.into_iter().find(|row| row.position == 1);
-    assert_eq!(
-        row,
-        Some(Used {
-            slicer_grams: Some(12.0),
-            progress: Some(0.01),
-            tag: Some(TAG_A.to_string()),
-            ..used(1, None, true)
-        })
-    );
-}
-
-#[tokio::test]
-async fn a_restarted_session_records_late_slicer_grams_for_the_job_the_printer_reports_ended() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    let mut jobs = Jobs::new(printer);
-    observe(&mut jobs, pool, report("RUNNING", 1.0, 80, TAG_A)).await;
-    observe(&mut jobs, pool, report("FINISH", 100.0, 80, TAG_A)).await;
-    let mut restarted = Jobs::new(printer);
-    let mut other = report("FINISH", 100.0, 80, TAG_A);
-    other["print"]["subtask_name"] = json!("Benchy");
-    let late = |report: &Value| poll(report, &[("ams:0", 3, 41.5)]);
-    restarted.observe(pool, &late(&other)).await.expect("other");
-    let grams = async || {
-        let rows = usage(pool).await;
-        rows.into_iter()
-            .find(|row| row.position == 3)
-            .and_then(|row| row.slicer_grams)
-    };
-    assert_eq!(
-        grams().await,
-        None,
-        "another job's report is not this job's"
-    );
-    let finished = report("FINISH", 100.0, 80, TAG_A);
-    restarted
-        .observe(pool, &late(&finished))
+async fn a_rebound_machine_cannot_settle_the_previous_bindings_job() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
+        .await;
+    let running = w.page(None).await;
+    sqlx::query("update printers set connection_revision = gen_random_uuid() where id = $1")
+        .bind(w.printer)
+        .execute(&w.db.pool)
         .await
-        .expect("same");
-    assert_eq!(grams().await, Some(41.5));
+        .unwrap();
+
+    let mut rebound = Jobs::new(w.printer);
+    w.observe(&mut rebound, &status("FINISH", 40, TAG_A), 120)
+        .await;
+    let ended = w.page(Some(running.next())).await;
+    assert_eq!(only(&ended).fact_id, only(&running).fact_id);
+    assert_eq!(only(&ended).outcome, UsageOutcome::EndedWithoutSuccess);
+    assert_eq!(
+        only(&ended).percentages.map(|p| f64::from(p.latest)),
+        Some(76.0)
+    );
+}
+
+#[tokio::test]
+async fn removed_machines_keep_readable_job_details_and_publish_unknown_end() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    w.observe(&mut jobs, &status("RUNNING", 80, TAG_A), 100)
+        .await;
+    w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
+        .await;
+    let running = w.page(None).await;
+    let job = only(&running).job_id;
+    let tx = w.db.pool.begin().await.unwrap();
+    crate::printers::store::remove(tx, w.printer).await.unwrap();
+    let page = w.page(Some(running.next())).await;
+    assert_eq!(only(&page).outcome, UsageOutcome::EndedWithoutSuccess);
+    let summary = job_records::material_job_summary(&w.db.pool, job)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        summary.machine_name_at_start.as_deref(),
+        Some("Workshop H2D")
+    );
+    assert_eq!(summary.state, JobState::EndedWithoutOutcome);
+    assert!(
+        job_records::material_job_summary(&w.db.pool, JobId::from(Uuid::new_v4()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn an_initially_paused_job_and_its_resumed_state_are_resolved_from_saved_events() {
+    let w = Workshop::new().await;
+    let mut jobs = Jobs::new(w.printer);
+    let mut opening = status("PAUSE", -1, TAG_A);
+    planned(&mut opening, 40.0);
+    w.observe(&mut jobs, &opening, 100).await;
+    let job = only(&w.page(None).await).job_id;
+    let (grant, access) = prism3d_contracts::machines::materials_v1::bind_filament_materials();
+    let owner = crate::MaterialsPort::new(w.db.pool.clone(), access);
+    use prism3d_contracts::machines::materials_v1::MaterialsReader;
+    assert_eq!(
+        owner.job_summary(&grant, job).await.unwrap().unwrap().state,
+        JobState::Paused
+    );
+
+    sqlx::query("update job_events set occurred_at = to_timestamp(100) where job_id = $1 and kind = 'paused'")
+        .bind(Uuid::from(job)).execute(&w.db.pool).await.unwrap();
+    let mut restarted = Jobs::new(w.printer);
+    w.observe(&mut restarted, &status("RUNNING", -1, TAG_A), 110)
+        .await;
+    assert_eq!(
+        owner.job_summary(&grant, job).await.unwrap().unwrap().state,
+        JobState::Printing
+    );
 }

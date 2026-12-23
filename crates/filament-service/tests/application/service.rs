@@ -44,16 +44,19 @@ fn settings(database_url: &str) -> Settings {
 
 #[tokio::test]
 async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_path() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let workshop = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let prism3d_history = || {
         sqlx::query_scalar::<_, i64>("select count(*) from _sqlx_migrations")
-            .fetch_one(&postgres.pool)
+            .fetch_one(&workshop.pool)
     };
     let before = prism3d_history().await.expect("prism3d history");
     let (listener, router) = filament_service::start(&settings(&postgres.url))
         .await
         .expect("start");
     assert!(table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+    assert!(!table_exists(&postgres.pool, "printers").await);
+    assert!(!table_exists(&workshop.pool, "spools").await);
     assert_eq!(prism3d_history().await.expect("prism3d history"), before);
 
     let address = listener.local_addr().expect("address");
@@ -92,6 +95,7 @@ async fn the_program_requires_a_database_url_before_connecting() {
         command.env("LLVM_PROFILE_FILE", profile);
     }
     let missing = command
+        .env("FILAMENT_MODE", "standalone")
         .env("PRISM3D_PUBLIC_URL", PUBLIC_URL)
         .env("FILAMENT_CATALOG", "/nonexistent/catalog")
         .env("RUST_LOG", "error")
@@ -107,6 +111,8 @@ async fn the_program_requires_a_database_url_before_connecting() {
     let run = |database_url: Option<&'static str>| {
         filament_service::run(move |name| match name {
             "DATABASE_URL" => database_url.map(str::to_owned),
+            "FILAMENT_MODE" => Some("standalone".into()),
+            "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
             "PRISM3D_PUBLIC_URL" => Some(PUBLIC_URL.into()),
             "FILAMENT_CATALOG" => Some("/nonexistent/catalog".into()),
             _ => None,
@@ -134,6 +140,7 @@ async fn the_program_refuses_to_start_on_an_invalid_public_origin_or_bind_addres
     ] {
         let refused = filament_service::run(|name| match name {
             "DATABASE_URL" => Some("postgres://unused".to_string()),
+            "FILAMENT_MODE" => Some("standalone".into()),
             "PRISM3D_PUBLIC_URL" => url.map(str::to_string),
             _ => None,
         })
@@ -144,11 +151,22 @@ async fn the_program_refuses_to_start_on_an_invalid_public_origin_or_bind_addres
     let bad_bind = filament_service::run(|name| match name {
         "DATABASE_URL" => Some("postgres://unused".to_string()),
         "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
+        "FILAMENT_MODE" => Some("standalone".into()),
         "FILAMENT_BIND" => Some("port 8080".to_string()),
         _ => None,
     })
     .await;
     assert_eq!(logged(bad_bind), "FILAMENT_BIND must be an ip:port address");
+}
+
+#[tokio::test]
+async fn the_program_refuses_bundled_mode_before_opening_a_database() {
+    let bundled =
+        filament_service::run(|name| (name == "FILAMENT_MODE").then(|| "bundled".into())).await;
+    assert_eq!(
+        logged(bundled),
+        "bundled Filament is served by prism3d; configure PRISM3D_FILAMENT_DATABASE_URL"
+    );
 }
 
 #[test]
@@ -302,13 +320,15 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     assert!(listens("filament_changes"), "{channels:?}");
     assert!(!listens("printer_positions"), "{channels:?}");
 
-    let workshop = test_support::migrated_by_prism3d().await;
+    let workshop = test_support::postgres().await;
     filament_service::migrate(&workshop.pool).await.unwrap();
     config.database_url.clone_from(&workshop.url);
     let refused = filament_service::start_with_identity(&config, key, vec![]).await;
     assert!(matches!(
         refused,
-        Err(StartError::Migration(MigrateError::VersionMissing(_)))
+        Err(StartError::Migration(
+            MigrateError::VersionMissing(_) | MigrateError::VersionMismatch(0)
+        ))
     ));
 }
 
@@ -320,7 +340,7 @@ async fn it_refuses_to_start_when_the_database_url_is_unusable() {
 
 #[tokio::test]
 async fn it_refuses_to_start_when_its_port_is_taken() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     let taken = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -334,11 +354,14 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
 }
 
 #[tokio::test]
-async fn bundled_startup_refuses_to_migrate_until_the_workshop_schema_exists() {
-    let postgres = test_support::postgres().await;
-    let refused = filament_service::start(&settings(&postgres.url)).await;
-    assert!(matches!(refused, Err(StartError::MissingWorkshopSchema)));
-    assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+async fn bundled_startup_refuses_to_adopt_the_workshop_database() {
+    let workshop = test_support::migrated_by_prism3d().await;
+    let refused = filament_service::start(&settings(&workshop.url)).await;
+    assert!(matches!(
+        refused,
+        Err(StartError::Migration(MigrateError::ExecuteMigration(_, 0)))
+    ));
+    assert!(!table_exists(&workshop.pool, "spools").await);
 }
 
 #[tokio::test]
@@ -351,7 +374,7 @@ async fn bundled_startup_refuses_a_standalone_database() {
     assert!(
         matches!(
             refused,
-            Err(StartError::Migration(MigrateError::VersionMissing(0)))
+            Err(StartError::Migration(MigrateError::VersionMissing(_)))
         ),
         "must not serve standalone"
     );
@@ -359,7 +382,7 @@ async fn bundled_startup_refuses_a_standalone_database() {
 
 #[tokio::test]
 async fn it_refuses_to_start_when_a_migration_fails() {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
     // A history table that is not one: the migrator cannot read it, so nothing may start.
     assert_eq!(filament_service::MIGRATION_HISTORY, "_filament_migrations");
     sqlx::query("create table _filament_migrations (unexpected int)")

@@ -1,0 +1,283 @@
+//! Standalone and bundled products initialize one inventory owner.
+
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+
+use axum::Router;
+use prism3d_host::{Host, LocalIdentity};
+use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
+use sqlx::PgPool;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+
+use crate::{
+    Admission, AppState, LocalConfig, Mode, Sources, StartError, app, automatic, catalog, changes,
+    details, ingress, machines::Machines, migrate, migrate_home_assistant, migrate_standalone,
+    standalone, tailscale,
+};
+
+/// Catalog from the selected release image, with its manifest and licenses.
+pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
+
+/// Where the image puts the Filament web app build.
+pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
+
+/// Where Tailscale's API is unless `TAILSCALE_API_URL` says otherwise (ADR 0025).
+pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub mode: Mode,
+    pub database_url: String,
+    pub public_url: String,
+    pub bind: SocketAddr,
+    pub catalog: PathBuf,
+    pub web_root: PathBuf,
+    pub tailscale_api: String,
+}
+
+impl Settings {
+    /// Read deployment settings. `lookup` is typically `std::env::var`.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let public_url = lookup("PRISM3D_PUBLIC_URL")
+            .and_then(|url| public_origin(&url))
+            .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
+        let mode = Mode::parse(lookup("FILAMENT_MODE").as_deref())?;
+        let bind = match lookup("FILAMENT_BIND") {
+            Some(value) => value
+                .parse()
+                .map_err(|_not_an_address| "FILAMENT_BIND must be an ip:port address")?,
+            None if mode == Mode::Standalone => SocketAddr::from(([127, 0, 0, 1], 8080)),
+            None if mode == Mode::HomeAssistant => SocketAddr::from(([0, 0, 0, 0], 8099)),
+            None => SocketAddr::from(([0, 0, 0, 0], 8080)),
+        };
+        Ok(Self {
+            mode,
+            database_url,
+            public_url,
+            bind,
+            catalog: lookup("FILAMENT_CATALOG").map_or_else(|| DEFAULT_CATALOG.into(), Into::into),
+            web_root: lookup("FILAMENT_WEB_ROOT")
+                .map_or_else(|| DEFAULT_WEB_ROOT.into(), Into::into),
+            tailscale_api: lookup("TAILSCALE_API_URL")
+                .unwrap_or_else(|| DEFAULT_TAILSCALE_API.into()),
+        })
+    }
+}
+
+pub struct BundlePorts {
+    pub host: Host,
+    pub identity: Arc<LocalIdentity>,
+    pub sources: Sources,
+    pub machines: Option<Arc<Machines>>,
+    pub material_wakes: watch::Receiver<()>,
+    /// The document selected by the release profile, within Filament's web root.
+    pub document: &'static str,
+}
+
+/// Mount Filament in the workshop release. No listener or Host is created here.
+pub async fn mount(
+    settings: &Settings,
+    pool: PgPool,
+    ports: BundlePorts,
+) -> Result<(Router, crate::Changes), StartError> {
+    let catalog = catalog::load(&settings.catalog)?;
+    let mut state = start_workers(settings, pool, catalog, Some(ports.identity.clone())).await?;
+    state.machines = ports.machines.clone();
+    tokio::spawn(automatic::watch_with_sources(
+        state.pool.clone(),
+        ports.sources.clone(),
+    ));
+    if let Some(machines) = ports.machines {
+        tokio::spawn(catch_up(state.pool.clone(), machines, ports.material_wakes));
+    }
+    let changes = state.changes.clone();
+    let router = app(
+        state,
+        &settings.web_root,
+        Admission::Bundled(ports.host, ports.identity, ports.document),
+        ports.sources,
+    );
+    Ok((router, changes))
+}
+
+async fn catch_up(pool: PgPool, machines: Arc<Machines>, mut wakes: watch::Receiver<()>) {
+    let mut poll = tokio::time::interval(Duration::from_secs(2));
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = poll.tick() => {},
+            wake = wakes.changed() => {
+                if wake.is_err() {
+                    // The release's producer stopped; keep checking the authoritative store.
+                    poll.tick().await;
+                }
+            }
+        }
+        if let Err(error) = machines.catch_up(&pool).await {
+            tracing::warn!(%error, "Filament could not catch up to the Machines material history");
+        }
+    }
+}
+
+/// Exercise the private app routes with test-issued identity headers. The
+/// deployed binary never chooses this entry point.
+#[doc(hidden)]
+pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), StartError> {
+    match settings.mode {
+        Mode::Standalone => {
+            return Err("standalone Filament requires local sign-in configuration".into());
+        }
+        Mode::HomeAssistant => {
+            return Err("the Home Assistant App requires Supervisor ingress".into());
+        }
+        Mode::Bundled => {}
+    }
+    let (listener, state) = prepare(settings).await?;
+    let sources = Sources::from_host_database(state.pool.clone());
+    Ok((
+        listener,
+        app(state, &settings.web_root, Admission::Fixture, sources),
+    ))
+}
+
+/// A private route fixture with the same owner contracts as the release.
+#[doc(hidden)]
+pub async fn start_fixture_with_machines(
+    settings: &Settings,
+    machines: Option<Arc<Machines>>,
+    sources: Sources,
+    material_wakes: watch::Receiver<()>,
+) -> Result<(TcpListener, Router), StartError> {
+    let (listener, mut state) = prepare(settings).await?;
+    state.machines = machines.clone();
+    tokio::spawn(automatic::watch_with_sources(
+        state.pool.clone(),
+        sources.clone(),
+    ));
+    if let Some(machines) = machines {
+        tokio::spawn(catch_up(state.pool.clone(), machines, material_wakes));
+    }
+    Ok((
+        listener,
+        app(state, &settings.web_root, Admission::Fixture, sources),
+    ))
+}
+
+/// Start a local host without a settings key.
+pub async fn start_with_identity(
+    settings: &Settings,
+    key: SessionKey,
+    providers: Vec<Provider>,
+) -> Result<(TcpListener, Router), StartError> {
+    start_standalone(
+        settings,
+        LocalConfig {
+            session_key: key,
+            providers,
+            settings_key: None,
+            replace_settings_key: false,
+        },
+    )
+    .await
+}
+
+pub async fn start_standalone(
+    settings: &Settings,
+    config: LocalConfig,
+) -> Result<(TcpListener, Router), StartError> {
+    if settings.mode != Mode::Standalone {
+        return Err("bundled Filament uses Prism3D sign-in".into());
+    }
+    let (listener, state) = prepare(settings).await?;
+    let host = standalone::host(settings, state.pool.clone(), config).await?;
+    let sources = Sources::from_host_database(state.pool.clone());
+    Ok((
+        listener,
+        app(
+            state,
+            &settings.web_root,
+            Admission::Standalone(host),
+            sources,
+        ),
+    ))
+}
+
+pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
+    let catalog = catalog::load(&settings.catalog)?;
+    let pool = PgPool::connect(&settings.database_url)
+        .await
+        .map_err(StartError::Database)?;
+    match settings.mode {
+        Mode::Bundled => migrate(&pool).await,
+        Mode::Standalone => migrate_standalone(&pool).await,
+        Mode::HomeAssistant => migrate_home_assistant(&pool).await,
+    }
+    .map_err(StartError::Migration)?;
+    let listener = TcpListener::bind(settings.bind)
+        .await
+        .map_err(StartError::Bind)?;
+    let state = start_workers(settings, pool, catalog, None).await?;
+    Ok((listener, state))
+}
+
+async fn start_workers(
+    settings: &Settings,
+    pool: PgPool,
+    catalog: filament::catalog::Catalog,
+    identity: Option<Arc<LocalIdentity>>,
+) -> Result<AppState, StartError> {
+    let refreshed = details::refresh(&pool, &catalog).await?;
+    tracing::info!(refreshed, "spool details refreshed from the catalog");
+    let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
+    let changes = changes::Changes::default();
+    // Neither worker nor request pool is held by the SSE listener.
+    let listener_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_lazy_with((*pool.connect_options()).clone());
+    let listening = changes::listen(&listener_pool)
+        .await
+        .map_err(StartError::Listening)?;
+    tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
+    if settings.mode != Mode::HomeAssistant {
+        tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
+    }
+    if settings.mode != Mode::Bundled {
+        tokio::spawn(automatic::watch(pool.clone()));
+    }
+    Ok(AppState {
+        mode: settings.mode,
+        pool,
+        catalog: Arc::new(catalog),
+        public_url: settings.public_url.as_str().into(),
+        changes,
+        tailscale,
+        machines: None,
+        identity,
+    })
+}
+
+/// Only workbench releases without Machines run the Filament executable.
+pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartError> {
+    if Mode::parse(lookup("FILAMENT_MODE").as_deref())? == Mode::Bundled {
+        return Err(
+            "bundled Filament is served by prism3d; configure PRISM3D_FILAMENT_DATABASE_URL".into(),
+        );
+    }
+    let settings = Settings::from_lookup(&lookup)?;
+    let (listener, router) = match settings.mode {
+        Mode::Standalone => start_standalone(&settings, LocalConfig::read(lookup)?).await?,
+        Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
+        Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),
+    };
+    serve(listener, router).await
+}
+
+pub async fn serve(listener: TcpListener, router: Router) -> Result<(), StartError> {
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(StartError::Serving)
+}

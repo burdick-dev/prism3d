@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::detector::{Finished, Run};
 use super::{Span, Time, history, store, worker};
+use crate::place_climate::MeterScope;
 use crate::{Failure, drying};
 
 #[derive(Deserialize)]
@@ -45,12 +46,17 @@ pub(super) async fn active(db: &mut PgConnection, place: Uuid) -> sqlx::Result<O
         .await
 }
 
-pub(super) async fn start(pool: &PgPool, code: &str, plan: Plan) -> Result<Uuid, Failure> {
+pub(super) async fn start(
+    pool: &PgPool,
+    code: &str,
+    plan: Plan,
+    meter: MeterScope,
+) -> Result<Uuid, Failure> {
     let duration = drying::duration_seconds(plan.target_temperature_celsius, plan.target_hours)?;
     let codes = plan.codes()?;
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;
-    let detector = worker::advance(&mut tx, place).await?;
+    let detector = worker::advance(&mut tx, place, meter).await?;
     let observed = detector.active();
     if active(&mut tx, place).await?.is_some() || observed.map(|r| r.id) != plan.detected_id {
         return Err(changed());
@@ -123,12 +129,13 @@ pub(super) async fn finish(
     code: &str,
     id: Uuid,
     finish: Finish,
+    meter: MeterScope,
 ) -> Result<(), Failure> {
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;
     // Drain pending edges first. If standby already finished the run, the
     // worker owns its boundary; don't overwrite it with the button time.
-    let mut detector = worker::advance(&mut tx, place).await?;
+    let mut detector = worker::advance(&mut tx, place, meter).await?;
     let times: Option<(Time, Time)> = sqlx::query_as(
         "select started_at, clock_timestamp() from dryer_sessions
          where place_id = $1 and id = $2 and revision = $3 and active for update",

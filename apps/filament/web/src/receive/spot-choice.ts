@@ -1,6 +1,7 @@
 import type { Destination } from "../data/on-order";
-import type { PlaceCard, SpotChoice } from "../data/places";
+import type { PlaceCard } from "../data/places";
 import { inPrinter } from "../data/printer-places";
+import type { SpotChoice } from "../data/spool-changes";
 import { HOLDING } from "../data/spools";
 import { gridOf, placeText } from "../data/spots";
 

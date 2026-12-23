@@ -18,7 +18,6 @@ use uuid::Uuid;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::stored;
-use crate::printer_moves::report_place;
 
 #[derive(Debug, Default, Serialize)]
 pub struct PrinterSlots {
@@ -99,12 +98,11 @@ pub async fn by_place(
              and (s.catalog_id is not null or s.details is not null) \
              and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
              order by s.number) as spools \
-         from printer_positions pp ",
-        report_place!(),
-        " left join spool_tags t on pp.loaded and t.kind = pp.tag_kind \
+         from filament_slot_display pp join places p on p.id = pp.place_id \
+         left join spool_tags t on pp.loaded and t.kind = pp.tag_kind \
              and t.value = upper(btrim(pp.tag)) and t.released_at is null \
          left join spools owner on owner.id = t.spool_id and owner.archived_at is null \
-         where pp.attached and not pp.unreported \
+         where pp.seen_at is not null \
          order by p.id, pp.position, pp.seen_at desc, pp.printer_id",
     ))
     .fetch_all(pool)

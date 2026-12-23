@@ -183,28 +183,19 @@ From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernet
 
 - `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. The workshop check also verifies that the migration gates are independent of app readiness and preserve the proxy's health check. Neither command contacts a cluster.
 - `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
-- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay the shipped workshop `0001` and standalone `0000` baselines, check inventory backfills and label codes through Caddy, recreate containers, restore a dump into an empty database and verify wrong-mode and forged-header denial. This checks schema upgrades, not a previously published image.
+- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE`. Both runs use new, isolated Compose projects, replay current migration baselines, check inventory backfills and label codes through Caddy, recreate containers, restore dumps into empty databases and verify incompatible migration history and forged-header denial. This checks schema upgrades within the current database layout, not migration from a previously published image or the legacy shared workshop database.
 
-For a disposable workshop startup smoke check on local Docker, keep port 8080
-free and use a fresh project name. First start just bundled Filament and its
-dependencies. `workshop-schema` should show `Exited (0)` and Filament should
-be healthy without a Prism3D server container. The second `up` verifies
-Prism3D and Caddy can start with that database. The cleanup removes only
-this temporary project's containers, volumes and images.
+The recovery check first runs the workshop's `workshop-schema` job with
+only its two PostgreSQL dependencies and checks that it exits successfully
+without starting the applications. Then it starts Prism3D and Caddy against
+those databases. It never binds the workshop's default port.
 
-```sh
-project="workshop-schema-smoke-$(openssl rand -hex 6)"
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml up --build -d --wait filament
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml ps --all
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml up --build -d --wait proxy
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml ps --all
-docker compose --env-file /dev/null -p "$project" -f compose.yaml -f compose.no-projects.yaml down -v --rmi local
-```
-
-Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It checks database readiness with and without application ownership and exercises workshop ingress while Filament and Projects are unavailable and as they recover. It does not install a TLS controller or contact phones, printers or Home Assistant.
+Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces, tests an upgrade and restores into new Postgres instances with fresh claims. It checks database readiness with and without application ownership and exercises Host and Filament ingress while Projects is unavailable and after it recovers. It does not install a TLS controller or contact phones, printers or Home Assistant.
 
 ```sh
-docker compose --env-file /dev/null -p alpha -f compose.yaml build prism3d filament projects
+docker compose --env-file /dev/null -p alpha -f compose.yaml build prism3d projects
+FILAMENT_STANDALONE_SESSION_KEY=unused-for-build \
+  docker compose --env-file /dev/null -p alpha -f compose.filament.yaml build filament
 docker tag alpha-prism3d prism3d:alpha
 docker tag alpha-filament filament:alpha
 docker tag alpha-projects projects:alpha
@@ -279,8 +270,8 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | --- | --- |
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations; `apps/printers/service` source | Printer only |
-| `filament-service` source, build script or migrations | Filament service only |
-| `storage/service` source | Filament and Projects services only |
+| `filament-service` source, build script or migrations | Workshop and standalone Filament |
+| `storage/service` source | Workshop, standalone Filament and Projects |
 | `host/service`, `shared/http`, `shared/home-assistant`, `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and Filament services only |
 | `crates/contracts` source | All three |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |

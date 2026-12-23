@@ -1,7 +1,23 @@
+import json
 import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from tools.packaging.checks import Problem
-from tools.packaging.helm_sandbox import Images, Rule, check_images, check_schema, images, platform, values
+from tools.packaging.helm_sandbox import (
+    Cluster,
+    Images,
+    Rule,
+    check_http,
+    check_images,
+    check_inventory,
+    check_schema,
+    databases,
+    images,
+    platform,
+    values,
+)
 from tools.process import ToolError
 
 LOCAL = Images("prism3d:alpha", "filament:alpha", "projects:alpha")
@@ -46,11 +62,11 @@ class Arguments(unittest.TestCase):
 
 
 class Install(unittest.TestCase):
-    def test_the_workshop_is_installed_with_all_three_images_and_its_own_storage_key(self) -> None:
+    def test_the_workshop_installs_mounted_filament_without_a_third_image(self) -> None:
         self.assertEqual(
             values("prism3d", LOCAL),
             "existingSecret=original,settingsKeySecret=settings,publicUrl=https://prism3d.example.org,"
-            "image=prism3d:alpha,filamentImage=filament:alpha,projects.image=projects:alpha,"
+            "image=prism3d:alpha,projects.image=projects:alpha,"
             "projects.settingsKeySecret=storage",
         )
 
@@ -60,11 +76,95 @@ class Install(unittest.TestCase):
             "existingSecret=original,settingsKeySecret=settings,publicUrl=https://filament.example.org,image=filament:alpha",
         )
 
-    def test_each_product_has_only_its_own_tables_after_install(self) -> None:
-        self.assertEqual(check_schema("prism3d", "t|t\n"), [])
-        self.assertEqual(check_schema("filament", "f|f\n"), [])
-        self.assertEqual(check_schema("filament", "t|t\n"), [Problem(Rule.SCHEMA, "filament")])
-        self.assertEqual(check_schema("prism3d", "t|f\n"), [Problem(Rule.SCHEMA, "prism3d")])
+    def test_workshop_secrets_target_two_distinct_database_releases(self) -> None:
+        cluster = Cluster("test", Path(), {})
+        with (
+            patch("tools.packaging.helm_sandbox.secrets.token_hex", side_effect=["1", "2", "3", "4", "5"]),
+            patch("tools.packaging.helm_sandbox.secrets.token_bytes", return_value=b"0" * 32),
+            patch.object(cluster, "secret") as write,
+        ):
+            cluster.credentials("prism3d")
+        secrets = {name: content for (_, name, _, content), _ in write.call_args_list}
+        for phase in ("original", "restored"):
+            with self.subTest(phase=phase):
+                env = dict(line.split("=", 1) for line in secrets[phase].splitlines())
+                host = urlsplit(env["DATABASE_URL"])
+                filament = urlsplit(env["PRISM3D_FILAMENT_DATABASE_URL"])
+                self.assertEqual((host.hostname, host.username, host.path), (f"db-{phase}", "prism3d", "/prism3d"))
+                self.assertEqual(
+                    (filament.hostname, filament.username, filament.path),
+                    (f"db-filament-{phase}", "filament", "/filament"),
+                )
+                self.assertNotEqual(host.password, filament.password)
+                self.assertEqual(host.password, secrets["db"].splitlines()[0].split("=", 1)[1])
+                self.assertEqual(filament.password, secrets["filament-db"].splitlines()[0].split("=", 1)[1])
+
+    def test_standalone_uses_its_own_namespace_and_a_single_database(self) -> None:
+        cluster = Cluster("test", Path(), {})
+        with patch.object(cluster, "secret") as write:
+            cluster.credentials("filament")
+        self.assertEqual({args[0] for args, _ in write.call_args_list}, {"filament"})
+        secrets = {name: content for (_, name, _, content), _ in write.call_args_list}
+        self.assertEqual(secrets.keys(), {"original", "restored", "db", "settings"})
+        env = dict(line.split("=", 1) for line in secrets["restored"].splitlines())
+        self.assertEqual(env.keys(), {"DATABASE_URL", "PRISM3D_SESSION_KEY"})
+        database = urlsplit(env["DATABASE_URL"])
+        self.assertEqual(
+            (database.hostname, database.username, database.path), ("db-restored", "filament", "/filament")
+        )
+
+    def test_each_database_has_only_its_own_tables(self) -> None:
+        host, mounted = databases("prism3d")
+        (standalone,) = databases("filament")
+        self.assertEqual(check_schema(host, "t|t|t|t|f|f|f|f|f\n"), [])
+        self.assertEqual(check_schema(mounted, "f|f|f|f|t|t|t|t|t\n"), [])
+        self.assertEqual(check_schema(standalone, "f|f|f|f|t|t|t|t|t\n"), [])
+
+    def test_a_peer_table_without_peer_history_still_breaks_isolation(self) -> None:
+        host, mounted = databases("prism3d")
+        self.assertEqual(check_schema(host, "t|t|t|t|f|t|f|f|f\n"), [Problem(Rule.SCHEMA, "prism3d")])
+        self.assertEqual(check_schema(mounted, "f|f|t|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "filament")])
+
+
+class Ingress(unittest.TestCase):
+    def test_inventory_probe_requires_the_dryer_in_structured_stock(self) -> None:
+        self.assertEqual(check_inventory({"places": [{"kind": "dryer", "name": "Recovery dryer"}]}), [])
+        self.assertEqual(
+            check_inventory({"places": [{"kind": "shelf", "name": "Recovery dryer"}]}), [Problem(Rule.INVENTORY)]
+        )
+        self.assertEqual(check_inventory({"notice": "Recovery dryer"}), [Problem(Rule.INVENTORY)])
+
+    def test_forged_writes_are_denied_not_unavailable(self) -> None:
+        path = "/api/filament/places"
+        self.assertEqual(check_http(path, "403", 403), [])
+        self.assertEqual(check_http(path, "502", 403), [Problem(Rule.HTTP, f"{path}: HTTP 502, expected 403")])
+
+    def test_projects_is_held_while_filament_is_probed_then_released(self) -> None:
+        cluster = Cluster("test", Path(), {})
+        held: set[str] = set()
+        probes = []
+
+        def kubectl(namespace: str, *args: str) -> None:
+            self.assertEqual(namespace, "prism3d")
+            if args[0] == "patch":
+                patch_spec = json.loads(args[-1])
+                held.update(container["name"] for container in patch_spec["spec"]["template"]["spec"]["containers"])
+            if args[0] == "exec" and args[-2:] == ("touch", "/tmp/start"):
+                held.remove(args[args.index("-c") + 1])
+
+        def probe(product: str, workload: str, phase: str) -> None:
+            probes.append((product, workload, phase, set(held)))
+
+        with (
+            patch.object(cluster, "kubectl", side_effect=kubectl),
+            patch.object(cluster, "status"),
+            patch.object(cluster, "probe", side_effect=probe),
+        ):
+            cluster.check_ingress("prism3d-test-0")
+        self.assertEqual(
+            probes,
+            [("prism3d", "prism3d-test-0", "restored", {"projects"}), ("prism3d", "prism3d-test-0", "restored", set())],
+        )
 
 
 if __name__ == "__main__":

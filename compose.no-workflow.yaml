@@ -6,6 +6,7 @@ services:
   prism3d:
     volumes: !override
       - prism3d_settings:/var/lib/prism3d/settings
+      - workshop_ingress:/run/prism3d/ingress
   projects:
     environment:
       PROJECT_STAGING_DIR: !reset null

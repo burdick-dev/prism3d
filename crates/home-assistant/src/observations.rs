@@ -3,7 +3,7 @@
 
 pub(crate) mod storage;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::{collections::HashSet, time::Duration};
 
@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use self::storage::{Bindings, Source, entities};
 use crate::client::{self, subscription::Subscription};
+use crate::place_sensors::Places;
 use crate::store::Connection;
 
 const IDLE_CHECK: Duration = Duration::from_secs(5);
@@ -56,23 +57,23 @@ pub async fn current_readings(pool: &PgPool, place_id: Uuid) -> sqlx::Result<Vec
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
-    #[error("Home Assistant subscription failed: {0}")]
-    Provider(&'static str),
+    #[error("Home Assistant subscription failed: {}", .0.reason())]
+    Provider(client::Error),
     #[error("Home Assistant observations database error: {0}")]
     Database(#[from] sqlx::Error),
 }
 
 impl From<client::Error> for Error {
     fn from(error: client::Error) -> Self {
-        Self::Provider(error.reason())
+        Self::Provider(error)
     }
 }
 
-pub(crate) async fn run(pool: PgPool, connection: Connection, revision: Uuid) {
+pub(crate) async fn run(pool: PgPool, places: Places, connection: Connection, revision: Uuid) {
     let mut retry = FIRST_RETRY;
     loop {
         let started = Instant::now();
-        match session(&pool, &connection, revision).await {
+        match session(&pool, &places, &connection, revision).await {
             Ok(()) => {
                 retry = FIRST_RETRY;
                 sleep(IDLE_CHECK).await;
@@ -89,14 +90,22 @@ pub(crate) async fn run(pool: PgPool, connection: Connection, revision: Uuid) {
     }
 }
 
-pub(crate) async fn invalidate(pool: &PgPool, revision: Uuid) {
-    if let Err(error) = Source::reset(pool, revision).await {
+pub(crate) async fn invalidate(pool: &PgPool, places: &Places, revision: Uuid) {
+    if matches!(places, Places::Absent) {
+        return;
+    }
+    if let Err(error) = Source::reset(pool, places, revision).await {
         tracing::warn!(%error, "could not mark Home Assistant observations unavailable");
     }
 }
 
-async fn session(pool: &PgPool, connection: &Connection, revision: Uuid) -> Result<(), Error> {
-    let Some((source, bindings)) = Source::reset(pool, revision).await? else {
+async fn session(
+    pool: &PgPool,
+    places: &Places,
+    connection: &Connection,
+    revision: Uuid,
+) -> Result<(), Error> {
+    let Some((source, bindings)) = Source::reset(pool, places, revision).await? else {
         return Ok(());
     };
     let subscription = Subscription::connect(connection).await?;
@@ -109,7 +118,7 @@ async fn session(pool: &PgPool, connection: &Connection, revision: Uuid) -> Resu
         result = snapshots(connection, &source, bindings, filter, &changed) => result,
     };
     if result.is_err() {
-        Source::reset(pool, revision).await?;
+        Source::reset(pool, places, revision).await?;
     }
     result
 }

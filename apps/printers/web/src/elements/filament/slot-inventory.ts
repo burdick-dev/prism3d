@@ -2,7 +2,7 @@ import type { DataOwner, RequestContext, Resource, ResourceKey } from "@prism3d/
 import type { Slot } from "../../fleet-data/printers";
 
 export type SlotUnit = { name?: string; id?: number | undefined };
-export type SlotPlace = { code: string; name: string; position: number | null };
+export type SlotPlace = { code: string; name: string; position: number | null; placementReview: string | null };
 export type HeldSpool = {
   code: string;
   color: string | null;
@@ -25,6 +25,7 @@ const watchedFilamentApi: DataOwner = {
     path: "events",
     events: {
       places: (notice) => (noticeRecord(notice) ? [holderKey] : []),
+      "printer-slots": (notice) => (noticeRecord(notice) ? [slotInventoryKey] : []),
       spools: spoolChanges,
     },
   },
@@ -63,13 +64,18 @@ export function filamentHeaders({ session }: RequestContext) {
   return headers;
 }
 
-function placeOf(value: unknown): SlotPlace | null {
+function placeOf(value: unknown, review: unknown): SlotPlace | null {
   if (value == null) return null;
   const { code, name, position } = record(value) ?? {};
   if (typeof code !== "string" || typeof name !== "string" || !(position === null || typeof position === "number")) {
     throw new TypeError("Invalid printer slot place");
   }
-  return { code, name, position };
+  return { code, name, position, placementReview: placementReviewOf(review) };
+}
+
+// This is an opaque proof for just this read, not a source of slot identity.
+function placementReviewOf(value: unknown): string | null {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null;
 }
 
 function nullableText(value: unknown) {
@@ -108,7 +114,10 @@ export function inventoryFor(slot: Slot, printerId: string, unit: SlotUnit): Res
       if (!response.ok) throw new Error(`Printer slot read failed (${response.status})`);
       const body = record(await response.json());
       if (!body || !Object.hasOwn(body, "place")) throw new TypeError("Invalid printer slot answer");
-      return { place: placeOf(body["place"]), spool: spoolOf(body[slot.tag ? "spool" : "placed"]) };
+      return {
+        place: placeOf(body["place"], body["placement_review"]),
+        spool: spoolOf(body[slot.tag ? "spool" : "placed"]),
+      };
     },
   };
 }

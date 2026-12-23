@@ -17,8 +17,8 @@ async function addSpoolOfFirstColor(page: Page): Promise<{ color: string; colorP
   return { color, colorPage };
 }
 
-// The proxy forwards /api/filament/ only when prism3d lets the caller in (ADR 0015).
-test("the filament service answers a signed-in person and refuses anyone else", async ({
+// The proxy preserves the cookie on /api/filament/ so the Host can admit the session locally.
+test("the bundled Filament API answers a signed-in person and refuses anyone else", async ({
   page,
   playwright,
   baseURL,
@@ -416,18 +416,12 @@ test("a person records drying for a spool in a dryer, corrects it, and sees it o
   await expect(page.getByRole("region", { name: dryer }).getByText(/· last dried \w{3} \d+$/)).toBeVisible();
 });
 
-// A spool the AMS reads but no spool has opens Add a spool filled in from its slot (#12). A tag is
-// linked only while the printer reads it in that slot (#123 step 7). The sandbox has no Bambu
-// printer, so no slot reads this tag: the real filament service refuses it, and the spool page's
-// Link from slot finds no tag to link.
-test("a person is refused a slot's RFID tag that no printer reads now", async ({ page }) => {
+// The saved review models a tab opened before the printer went away. Its write
+// reaches the real Filament owner, which must not treat that review as current.
+test("a saved RFID review cannot add a spool after the printer is gone", async ({ page }) => {
   await signIn(page);
   const tag = Date.now().toString(16).toUpperCase().padStart(32, "0");
-  const slot = new URLSearchParams({
-    printer: "00000000-0000-4000-8000-0000000000e2",
-    slot: "3",
-    unit_id: "0",
-    unit: "AMS 1",
+  const reported = {
     tag_kind: "bambu_rfid",
     tag,
     brand: "Bambu Lab",
@@ -435,25 +429,46 @@ test("a person is refused a slot's RFID tag that no printer reads now", async ({
     material: "PLA",
     color: "#00AE42",
     remaining: "80",
+  };
+  const slot = new URLSearchParams({
+    printer: "00000000-0000-4000-8000-0000000000e2",
+    slot: "3",
+    unit_id: "0",
+    unit: "AMS 1",
+    ...reported,
   });
+  const current = await page.request.get("/api/filament/printer-slot", { params: Object.fromEntries(slot) });
+  expect(await current.json()).toMatchObject({ color: null, place: null, placement_review: null });
+  const lookup = await page.request.get("/api/filament/printer-slot", { params: reported });
+  const preview = await lookup.json();
+  const proof = "195b4898-fb2b-48d9-8f9c-ad98dbbec2a7";
+  await page.route("**/api/filament/printer-slot?*", (route) =>
+    route.fulfill({ json: { ...preview, placement_review: proof } }),
+  );
   const untagged = page.waitForResponse("**/api/filament/spools/untagged");
   await page.goto(`/filament/spools/new?${slot}`);
 
   await expect(page.getByText(/^Bambu Lab PLA Basic in .+, read from AMS 1 › Slot 3\./)).toBeVisible();
   // Other scenarios may have added a spool of the slot's color without a tag, which it asks about.
   const spools = (await (await untagged).json()).spools as { color_id: string }[];
-  const matched = await page.request.get("/api/filament/printer-slot", { params: Object.fromEntries(slot) });
-  const color = (await matched.json()).color?.color_id;
+  const color = preview.color?.color_id;
   if (spools.some((spool) => spool.color_id === color)) {
     const which = page.getByRole("dialog", { name: "Which of your spools is this?" });
     await which.getByRole("button", { name: "Add as a new spool" }).click();
   }
   await expect(page.getByRole("textbox", { name: "RFID tag" })).toHaveValue(tag);
   await expect(page.getByRole("textbox", { name: "Remaining now" })).toHaveValue("800 g");
+  const writing = page.waitForResponse(
+    (response) => response.url().endsWith("/api/filament/spools") && response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/^The printer does not read that RFID tag in that slot now\./)).toBeVisible();
+  const refused = await writing;
+  expect(refused.request().headers()["x-filament-placement-review"]).toBe(proof);
+  expect(refused.status()).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "stale_placement_review" });
   const found = await page.request.get("/api/filament/printer-slot", { params: { tag_kind: "bambu_rfid", tag } });
   expect((await found.json()).spool).toBeNull();
+  await page.unroute("**/api/filament/printer-slot?*");
 
   await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -476,6 +491,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await addSpoolOfFirstColor(page);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/filament\/spools\/[A-HJKMNP-Z2-9]{5}$/);
+  const proof = "64dbae62-8cbd-48d9-84fb-4dc40b45cb41";
   await page.route("**/api/filament/rfid-tags/unlinked", (route) =>
     route.fulfill({
       json: {
@@ -491,6 +507,7 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
             position: 3,
             filament: "Orange PLA Basic",
             brand: "Bambu Lab",
+            placement_review: proof,
           },
         ],
       },
@@ -512,8 +529,15 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
 
+  const refused = page.waitForResponse(
+    (response) => response.url().endsWith("/rfid-tag") && response.request().method() === "POST",
+  );
   release();
-  await expect(dialog.getByText(/^The printer does not read that RFID tag in that slot now\./)).toBeVisible();
+  const response = await refused;
+  expect(response.request().headers()["x-filament-placement-review"]).toBe(proof);
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "stale_placement_review" });
+  await expect(dialog.getByRole("alert")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -691,9 +715,15 @@ test("on order, a row opens its spool and the rest of the page still works", asy
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Without labels" }).click();
   await expect(page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding")).toBeVisible();
+  const showingPlaces = page.waitForResponse(
+    (response) => response.url().endsWith("/api/filament/places") && response.request().method() === "GET",
+  );
   await page.goto("/filament/places");
+  const places = await showingPlaces;
+  expect(places.status()).toBe(200);
+  expect((await places.json()).not_placed).toContainEqual(expect.objectContaining({ code: first }));
   const holding = page.getByRole("region", { name: "Holding" });
-  await expect(holding.getByRole("link", { name: `· ${first}` })).toBeVisible();
+  await expect(holding.locator(`a[href="/filament/spools/${first}"]`)).toBeVisible();
 
   await page.goto(`/filament/spools?ordered=true&q=${tag}`);
   await expect(page.getByRole("region", { name: "On order" }).getByRole("listitem")).toHaveCount(1);

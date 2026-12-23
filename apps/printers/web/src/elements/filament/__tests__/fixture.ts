@@ -85,6 +85,7 @@ export class Stream extends EventTarget {
 }
 
 export const lookup = "GET /api/filament/printer-slot";
+export const placementReview = "6f5aec64-3187-47b5-8efe-c9702547c37e";
 export const matched = (
   placed: {
     code: string;
@@ -94,7 +95,8 @@ export const matched = (
     remaining_weight_grams: number;
   } | null,
   position: typeof place | typeof externalPlace | null = externalPlace,
-) => Response.json({ spool: null, placed, place: position });
+  review: unknown = placementReview,
+) => Response.json({ spool: null, placed, place: position, placement_review: review });
 
 type Reply = () => Response | Promise<Response>;
 

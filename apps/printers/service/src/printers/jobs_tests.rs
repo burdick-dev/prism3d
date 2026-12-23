@@ -21,6 +21,7 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
     Open {
         id: Uuid::nil(),
         printer_job_id: id.map(str::to_string),
+        retired_binding: None,
         awaiting_flow: false,
         capture_layers: false,
         preparation: None,
@@ -106,6 +107,83 @@ async fn only_an_uninterrupted_matching_native_end_can_confirm_a_bambu_import() 
             .bind(id).fetch_one(&db.pool).await.unwrap();
         assert_eq!(confirmed, !gap);
     }
+}
+
+#[tokio::test]
+async fn recording_waits_for_flow_of_the_current_print_and_does_not_retimestamp_it() {
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    sqlx::query("update print_recording_policy set threshold = 'first_flow'")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let printer: Uuid = sqlx::query_scalar(
+        "insert into printers (id,name) values (gen_random_uuid(),'Fixture') returning id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let mut jobs = Jobs::new(printer);
+    let mut report = poll(Some("printing"), "fixture.gcode", Some("42"));
+    jobs.observe(&db.pool, &report).await.unwrap();
+    let recorded = "select recorded_at from jobs where printer_id = $1 and printer_job_id = '42'";
+    let before: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(recorded)
+        .bind(printer)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(before, None);
+
+    report.filament_flowed = true;
+    jobs.observe(&db.pool, &report).await.unwrap();
+    let recorded_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(recorded)
+        .bind(printer)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let at_or_after_start: bool = sqlx::query_scalar(
+        "select recorded_at >= started_at from jobs where printer_id = $1 and printer_job_id = '42'",
+    ).bind(printer).fetch_one(&db.pool).await.unwrap();
+    assert!(at_or_after_start);
+    jobs.observe(&db.pool, &report).await.unwrap();
+    let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(recorded)
+        .bind(printer)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(after, recorded_at);
+}
+
+#[tokio::test]
+async fn replaying_an_error_after_a_session_restart_keeps_one_job_error() {
+    use crate::printers::{errors, job_records};
+
+    let db = test_support::postgres().await;
+    crate::migrate(&db.pool).await.unwrap();
+    let printer: Uuid = sqlx::query_scalar(
+        "insert into printers (id,name) values (gen_random_uuid(),'Fixture') returning id",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let mut report = poll(Some("printing"), "fixture.gcode", Some("42"));
+    let mut door = errors::Raised::new(errors::DOOR_OPEN);
+    door.code = Some("fixture-code".into());
+    report.errors.push(door);
+    Jobs::new(printer).observe(&db.pool, &report).await.unwrap();
+    Jobs::new(printer).observe(&db.pool, &report).await.unwrap();
+    let job = job_records::open_job(&db.pool, printer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        job_records::noted(&db.pool, job.id).await.unwrap(),
+        vec![(
+            "enclosure.door_open".to_owned(),
+            Some("fixture-code".to_owned()),
+            None
+        )],
+    );
 }
 
 #[test]

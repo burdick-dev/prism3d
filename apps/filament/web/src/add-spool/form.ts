@@ -1,6 +1,7 @@
 import type { NewSpools } from "../data/add-spools";
 import type { Color, Size } from "../data/catalog";
-import type { RfidTag } from "../data/rfid-tags";
+import { type PlacementReview, placementReviewOf } from "../data/placement-review";
+import { type RfidTag, slotName, tagOfSlot, type UnlinkedSlot } from "../data/rfid-tags";
 import type { BoughtAs } from "../data/spools";
 
 export type Form = {
@@ -16,6 +17,7 @@ export type Form = {
   nfc: string;
   remaining: string;
   rfid: RfidTag | null;
+  placementReview?: PlacementReview | null;
   pickedSlot?: string;
   place: string | null;
   position: number | null;
@@ -61,6 +63,14 @@ export function blank(color: Sized): Form {
     place: null,
     position: null,
   };
+}
+
+/** Keep the reported tag and its proof together when the person picks it for a catalog add. */
+export function pickedTag(slot: UnlinkedSlot): Partial<Form> | null {
+  const placementReview = placementReviewOf(slot.placement_review);
+  return placementReview === null
+    ? null
+    : { rfid: tagOfSlot(slot), placementReview, pickedSlot: slotName(slot.place, slot.position), count: "1" };
 }
 
 /** A slot's spool starts at 1000 g when the catalog gives the color no size. */

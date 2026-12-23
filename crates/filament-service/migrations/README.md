@@ -2,11 +2,21 @@
 
 The filament service applies these files and records them in `_filament_migrations`, not in `prism3d`'s `_sqlx_migrations` (ADR 0015). Name each file `NNNN_description.sql`, as `prism3d` does. A shipped file is never edited (ADR 0007).
 
-The places, spools, drying-entry and drying-entry-spool tables that `crates/prism3d/migrations/0001_workshop.sql` created belong to this service. Change them here. The foreign keys from `printers` and `job_events` to them stay. A new link to a `prism3d` table is an id column without a foreign key.
+This service owns places, spools, drying entries and their links. The mounted
+workshop runs `migrate` against `PRISM3D_FILAMENT_DATABASE_URL`, never against
+the workshop database. Filament and Machines refer to each other's records by
+opaque UUID, not foreign key.
 
-Bundled startup calls `migrate` after `prism3d` creates those tables. Both standalone hosts start with `standalone/0000_filament_tables.sql`: just those four original tables and their indexes, not a snapshot of today's schema. All hosts apply new files from this directory. Only the bundle runs `0012_ams_place_serial.sql`, a one-time repair of old AMS records that updates `printers`.
-
-SQLx checks the same `_filament_migrations` table against the selected path. Version `0000` is unknown to the bundle and `0012` is unknown to standalone, so switching paths fails rather than rewriting history. Migration `0032` uses that baseline marker to define the `filament_places` view: standalone reads stored place names; bundled reads current printer names for external holders. A missing workshop table is not a signal to change mode.
+All products start with the owner-local SQL from
+`standalone/0000_filament_tables.sql`; the bundle and Supervisor append their own
+bootstrap statements in that transaction. The bundle's extra statement is an
+empty compatibility view for legacy detector migrations, not a source of Host
+state. `bundled/0043` drops it. The SQLx checksums are product-specific. Former
+shared-workshop SQL `0012` and `0032` is retained in
+[`migration-history/`](../migration-history/) and is not executed by the bundle.
+Standalone databases that already applied `0032` keep its checksum. All paths
+use an owner-local `filament_places` view. #539 owns the generalized baseline
+and single migration path.
 
 Each standalone host requires its own initially empty database. Do not switch between them:
 
@@ -17,7 +27,12 @@ Both standalone hosts run `standalone/0034_local_ai.sql` after their respective 
 
 All hosts run `0035_place_sensors.sql`. Existing bindings keep their revisions. Each device at a place has one row, and each role at that place has one device. Updating or removing a binding discards only that revision's observations. Publishers must check the current source and lock the matching binding revision through publication.
 
-The `home_assistant_source` view publishes only `url` and `source_id`. In the bundle Prism3D owns it. Local sign-in runs `standalone/0036_home_assistant.sql`, matching workshop migrations `0021` and `0023` with no connection configured. The App runs `home-assistant/0037_app_source.sql` instead: its `home_assistant_connection` table seeds the installation ID and revision once, fixes `url` to `supervisor` and has no credential column.
+The bundle holds the exact Host source through an in-process port and retains
+only Filament's binding and scoped observations locally. For the local sign-in
+release, `standalone/0036_home_assistant.sql` initializes the configuration
+with no connection. The App runs `home-assistant/0037_app_source.sql` instead:
+its `home_assistant_connection` table seeds the installation ID and revision
+once, fixes `url` to `supervisor`, and has no credential column.
 
 `0038_automatic_drying.sql` applies to all three hosts. It leaves detection off and existing manual and AMS entries unchanged. Only configured dryers capture power observations and spool visits. Keep the detector, pending samples and history together when backing up and restoring.
 
@@ -25,6 +40,18 @@ The `home_assistant_source` view publishes only `url` and `source_id`. In the bu
 
 `0040_tailnet_read_failure_code.sql` adds a stable reason to failed tailnet reads. It leaves existing explanations intact; the code is null until the next failed read and both fields clear on success.
 
-SQLx sorts each set by version. Keep numbers unique across all folders: the next migration is `0041`. The `.sql.inc` file is part of `0000`, not a separately numbered migration. Never edit either part of the App baseline or the separator between them after shipping. The App explicitly selects `0034` from the local migrations; include future shared AI changes in both sets. Run `python3 -m tools.ci.migration_numbers` from the repository root and test all hosts with `cargo test -p filament-service --test application migrations::`.
+`0041` installs the owner-local material projections, attribution ledger and
+checkpoints. `0042` installs the owner-local view. `0043` splits the detector's
+source dependency in the bundle. SQLx sorts each set by version. Keep numbers
+unique across all folders. The `.sql.inc` files are part of `0000`, not
+separately numbered migrations. Never edit any baseline bytes or the separator
+after shipping. The App explicitly selects `0034` from the local migrations.
+Run `python3 -m tools.ci.migration_numbers` and test all three paths with
+`cargo test --locked -p filament-service --test application migrations::`.
 
-Back up Postgres before upgrading. Once `0040` commits, an older Filament binary that does not recognize it will refuse to start, even if Tailscale is not configured. To keep subsequent inventory changes, recover forward with a compatible build. If you must return to the old binary, restore its matching pre-upgrade backup; that snapshot excludes later writes. Never delete migration history to force a downgrade.
+Back up Postgres before upgrading. An older Filament binary that does not
+recognize the current migration history will refuse to start. To keep
+subsequent inventory changes, recover forward with a compatible build. If you
+must return to the old binary, restore its matching pre-upgrade backup; that
+snapshot excludes later writes. Never delete migration history to force a
+downgrade or restore a shared-workshop dump as either owner.

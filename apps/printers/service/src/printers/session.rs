@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod materials;
 mod observation;
 mod pictures;
 mod recovery;
@@ -13,15 +14,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::camera::Cameras;
 use super::drying::Drying;
 use super::errors;
-use super::finish_photo::{self, Candidate, Finish};
+use super::finish_photo::{self, Finish};
 use super::history::{self, History, unix_now};
 use super::jobs::Jobs;
 use super::pictures::Pictures;
@@ -33,6 +36,7 @@ use super::store;
 use crate::BambuTrust;
 use commands::Command;
 pub use commands::SendError;
+use materials::MaterialStatus;
 
 #[derive(Clone)]
 pub struct Sessions {
@@ -49,6 +53,7 @@ pub struct Sessions {
     recovery: recovery::Memory,
     /// Where a printer whose plate image or finish photo changed is announced.
     nudges: broadcast::Sender<Uuid>,
+    material_wakes: watch::Sender<()>,
 }
 
 impl Default for Sessions {
@@ -73,6 +78,7 @@ impl Sessions {
             bambu_files: None,
             recovery: recovery::Memory::default(),
             nudges,
+            material_wakes: watch::channel(()).0,
         }
     }
 
@@ -229,6 +235,8 @@ impl Sessions {
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
             drying: Drying::default(),
+            material_wakes: self.material_wakes.clone(),
+            material_status: None,
             recovery: self.recovery.clone(),
         };
         tasks.insert(id, session.spawn());
@@ -262,6 +270,8 @@ struct Session {
     finish: Finish,
     positions: Positions,
     drying: Drying,
+    material_wakes: watch::Sender<()>,
+    material_status: Option<MaterialStatus>,
     recovery: recovery::Memory,
 }
 
@@ -278,6 +288,8 @@ impl Session {
         let mut webcams = webcams::Refresh::default();
         loop {
             let polled = self.poll(&mut webcams).await;
+            let observed_at = DateTime::from_timestamp_micros(Utc::now().timestamp_micros())
+                .unwrap_or_else(Utc::now);
             let failure = polled.as_ref().err().copied();
             self.note_reachability(previous_failure, failure);
             previous_failure = failure;
@@ -289,9 +301,14 @@ impl Session {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
-                Ok(true) => self.saved(&mut jobs, &update, finished, &mut inbox).await,
+                Ok(true) => {
+                    self.saved(&mut jobs, &update, observed_at, finished, &mut inbox)
+                        .await
+                }
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                    self.positions.forget_report();
+                    self.drying.interrupt();
                     self.finish.unsaved(finished.map(|(_, image)| image));
                     None
                 }
@@ -303,28 +320,6 @@ impl Session {
             }
             self.wait_for_work(&mut inbox, &mut transfers).await;
         }
-    }
-
-    /// After a poll is saved: the job moves along, what the printer holds and dries is recorded, a
-    /// finished job's photo is kept, and the plate image is fetched. Gives back a control that
-    /// arrived mid-fetch.
-    async fn saved(
-        &mut self,
-        jobs: &mut Jobs,
-        update: &PrinterStatus,
-        finished: Option<(String, Candidate)>,
-        inbox: &mut mpsc::Receiver<Command>,
-    ) -> Option<Command> {
-        self.track(jobs, update).await;
-        self.positions.after_poll(&self.pool, self.id, update).await;
-        self.drying.after_poll(&self.pool, self.id, update).await;
-        if let Some((job, candidate)) = finished {
-            let _gate = self.configuration.lock().await;
-            if store::still_current(&self.pool, self.id, candidate.revision).await {
-                self.keep_picture(&self.finish_photos, job, candidate.image);
-            }
-        }
-        self.fetch_plate_image(update, inbox).await
     }
 
     async fn poll(&mut self, webcams: &mut webcams::Refresh) -> Result<PrinterStatus, StatusError> {

@@ -60,12 +60,16 @@ pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, StartErro
 }
 
 pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
-    let page = get_service(ServeFile::new(root.join("index.html"))).layer(
+    bundle_document(root, state, "index.html")
+}
+
+pub fn bundle_document(root: &Path, state: AppState, document: &'static str) -> Router<AppState> {
+    let page = get_service(ServeFile::new(root.join(document))).layer(
         SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")),
     );
     pages(page, state).layer(SetResponseHeaderLayer::overriding(
         HeaderName::from_static("x-prism3d-document"),
-        HeaderValue::from_static("filament"),
+        HeaderValue::from_static("host"),
     ))
 }
 

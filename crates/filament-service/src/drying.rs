@@ -319,10 +319,7 @@ pub async fn runs(
 ) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
     let query = match mode {
         crate::Mode::Standalone | crate::Mode::HomeAssistant => runs_with_unit!("null::text"),
-        crate::Mode::Bundled => runs_with_unit!(
-            "(select r.unit_name from ams_drying_spots ads \
-             join ams_drying_runs r on r.id = ads.run_id where ads.id = e.ams_spot_id)"
-        ),
+        crate::Mode::Bundled => runs_with_unit!("e.ams_unit_name"),
     };
     let rows: Vec<RunRow> = sqlx::query_as(query)
         .bind(spools)

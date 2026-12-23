@@ -5,7 +5,6 @@
 
 use crate::support;
 
-use filament_service::MIGRATION_HISTORY;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -229,10 +228,10 @@ async fn a_drying_run_names_its_spools_by_their_own_values() {
 
 #[tokio::test]
 async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts() {
-    let postgres = test_support::migrated_by_prism3d().await;
-    let mut migrator = sqlx::migrate!("./migrations");
-    migrator.dangerous_set_table_name(MIGRATION_HISTORY);
-    migrator.run(&postgres.pool).await.expect("migrations");
+    let postgres = test_support::postgres().await;
+    filament_service::migrate(&postgres.pool)
+        .await
+        .expect("migrations");
     for (color, grams, bought_as) in [
         (Some(BASIC_RED), 1000, "spool"),
         (Some(RED_ALIAS), 1000, "refill"),
@@ -393,10 +392,8 @@ async fn an_edit_that_no_longer_fits_its_copy_is_left_out_and_the_copy_shown() {
 
 #[tokio::test]
 async fn a_copy_taken_before_keeps_no_swatch_and_neither_does_a_change_made_to_it() {
-    let postgres = test_support::migrated_by_prism3d().await;
-    let mut before = sqlx::migrate!("./migrations");
-    before.dangerous_set_table_name(MIGRATION_HISTORY);
-    before
+    let postgres = test_support::postgres().await;
+    filament_service::bundled_migrator()
         .run_to(18, &postgres.pool)
         .await
         .expect("migrations to 0018");

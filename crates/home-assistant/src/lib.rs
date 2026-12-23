@@ -5,6 +5,8 @@ mod climate_readings;
 mod http;
 mod monitor;
 mod observations;
+/// In-process release wiring for Filament's current place sensor projection.
+pub mod place_sensors;
 mod store;
 
 use axum::extract::{Request, State};
@@ -42,6 +44,7 @@ impl std::ops::Deref for Manual {
 #[derive(Clone)]
 struct Sensors {
     pool: PgPool,
+    places: place_sensors::Places,
     managed: Option<store::SavedConnection>,
     printers: bool,
 }
@@ -62,6 +65,7 @@ impl Sensors {
 pub fn manual_routes(host: Host, home_assistant: HomeAssistantMonitor) -> Router {
     let sensors = Sensors {
         pool: host.pool.clone(),
+        places: home_assistant.places.clone(),
         managed: None,
         printers: matches!(host.product, prism3d_identity::Product::Prism3D),
     };
@@ -121,6 +125,7 @@ pub async fn supervisor_routes(pool: PgPool, ingress: Ingress) -> sqlx::Result<R
     });
     Ok(sensor_routes(Sensors {
         pool,
+        places: place_sensors::Places::Shared,
         managed: Some(connection),
         printers: false,
     })

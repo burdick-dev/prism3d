@@ -122,6 +122,13 @@ impl Changes {
         self.sender.subscribe()
     }
 
+    /// The release observed a committed inventory revision or an owner recovery.
+    pub fn invalidate_printer_slot_reads(&self) {
+        let mut changed = Changed::default();
+        changed.add("printer-slots:");
+        self.send(Message::Changed(changed));
+    }
+
     fn send(&self, message: Message) {
         // No stream open is not a failure.
         let _ = self.sender.send(message);

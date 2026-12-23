@@ -2,10 +2,12 @@ import { html, LitElement, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { live } from "lit/directives/live.js";
 import { type Choice, changed, choices, destination, type Target } from "../data/assignment";
+import { stalePlacement } from "../data/placement-review";
 import { type Chip, chipText, type PlaceCard, type Places } from "../data/places";
 import { manualHolder } from "../data/printer-places";
 import { listedText } from "../data/spool-names";
 import { spoolDialog } from "../spool-page/dialog";
+import { Task } from "../spool-page/task";
 import { banner } from "../ui";
 import { AssignmentConfirmation } from "./assign-confirm";
 import { dialogScope } from "./dialog-scope";
@@ -25,6 +27,7 @@ class AssignSpool extends LitElement {
   declare former: Former | undefined;
   declare onClose: (() => void) | undefined;
   private readonly places = new PlacesResource(this);
+  private readonly task = new Task(this);
   private query = "";
   private confirmation: AssignmentConfirmation | null = null;
 
@@ -36,6 +39,7 @@ class AssignSpool extends LitElement {
     if (changes.has("target") || changes.has("former")) {
       this.query = "";
       this.confirmation = null;
+      this.task.reset();
     }
   }
 
@@ -44,7 +48,8 @@ class AssignSpool extends LitElement {
   };
 
   private choose(target: Target, choice: Choice) {
-    this.confirmation = new AssignmentConfirmation(target, choice, () => this.requestUpdate(), this.close);
+    if (this.task.error?.code !== stalePlacement) this.task.reset();
+    this.confirmation = new AssignmentConfirmation(target, choice, () => this.requestUpdate(), this.close, this.task);
     this.requestUpdate();
   }
 

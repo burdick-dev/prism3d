@@ -4,6 +4,7 @@ Explicit opt-in only. Never selects an existing Kubernetes context.
 """
 
 import base64
+import json
 import os
 import secrets
 import subprocess
@@ -14,50 +15,58 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from tools.packaging.checks import CHARTS, Findings, Problem, exit_on_signals, read_into, require, write_from
+from tools.packaging.checks import (
+    CHARTS,
+    Findings,
+    Problem,
+    at,
+    exit_on_signals,
+    read_into,
+    require,
+    sequence,
+    write_from,
+)
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 USAGE = "Usage: python3 -m tools.packaging.helm_sandbox --create-kind PRISM3D_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE"
-HELD = "until test -f /tmp/start; do sleep 1; done; exec"
-PROBE = """
-case "$DATABASE_URL" in *@db-"$2"/*) ;; *) exit 1 ;; esac
-url="http://$1/api/filament/places"
-curl --retry 6 --retry-connrefused --max-time 5 -fsS "$url" | grep -q "Recovery dryer"
-status=$(curl -sS --max-time 5 -o /dev/null -w "%{http_code}" \\
-  -H "X-Prism3D-Role: admin" -H "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" \\
-  -H "Content-Type: application/json" -d "{}" "$url")
-test "$status" = 403
-"""
-INGRESS = """
-status() {
-  actual=$(curl -sS --max-time 5 -o /dev/null -w "%{http_code}" \\
-    -H "X-Prism3D-Role: admin" -H "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" \\
-    "http://prism3d-test$1")
-  test "$actual" = "$2" || { echo "$1: HTTP $actual, expected $2"; exit 1; }
+HOLD = {
+    "spec": {
+        "replicas": 1,
+        "template": {
+            "spec": {
+                "containers": [
+                    {
+                        "name": "projects",
+                        "command": ["sh", "-ec", "until test -f /tmp/start; do sleep 1; done; exec project-service"],
+                    }
+                ]
+            }
+        },
+    }
 }
-status /login 200
-status /api/printers 200
-status /api/projects/library 401
-status /api/filament/places 502
-touch /tmp/start
-"""
-HOLD = f"""
-spec:
-  replicas: 1
-  template:
-    spec:
-      containers:
-        - name: filament
-          command: [sh, -ec, "{HELD} filament-service"]
-        - name: projects
-          command: [sh, -ec, "{HELD} project-service"]
-"""
+ADMIN = ("-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+PLACES = "/api/filament/places"
+DRYER = "Recovery dryer"
+TABLES = (
+    "printers",
+    "_sqlx_migrations",
+    "projects",
+    "_project_migrations",
+    "places",
+    "spools",
+    "drying_entries",
+    "drying_entry_spools",
+    "_filament_migrations",
+)
+SCHEMA_QUERY = "SELECT " + ", ".join(f"to_regclass('public.{table}') IS NOT NULL" for table in TABLES)
 
 
 class Rule(Enum):
     NOT_EXPLICIT = "use local, explicit non-latest tags"
     MISSING_TAG = "missing local image tag"
-    SCHEMA = "wrong database schema after install"
+    SCHEMA = "wrong database schema"
+    INVENTORY = "the inventory does not contain just the recovery dryer"
+    HTTP = "unexpected ingress status"
 
 
 @dataclass(frozen=True)
@@ -94,10 +103,47 @@ def platform(architecture: str) -> str:
     raise ToolError("Expected arm64 or amd64")
 
 
-def check_schema(product: str, answer: str) -> list[Problem]:
-    """The workshop's database has printer and Projects tables. Standalone Filament's has neither."""
+@dataclass(frozen=True)
+class Database:
+    name: str
+    secret: str = "db"
+    prefix: str = ""
+    key: str = "DATABASE_URL"
+
+    def release(self, phase: str) -> str:
+        return self.prefix + phase
+
+    def address(self, phase: str) -> str:
+        return f"db-{self.release(phase)}/{self.name}"
+
+    def pod(self, phase: str) -> str:
+        return f"db-{self.release(phase)}-0"
+
+
+def databases(product: str) -> tuple[Database, ...]:
+    if product == "prism3d":
+        return (Database("prism3d"), Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"))
+    return (Database("filament"),)
+
+
+def check_schema(database: Database, answer: str) -> list[Problem]:
+    """The workshop database has Machines and Projects. Both Filament databases have only Filament inventory."""
+    expected = "t|t|t|t|f|f|f|f|f" if database.name == "prism3d" else "f|f|f|f|t|t|t|t|t"
     found = Findings()
-    found.expect(Rule.SCHEMA, answer.strip() == ("t|t" if product == "prism3d" else "f|f"), product)
+    found.expect(Rule.SCHEMA, answer.strip() == expected, database.name)
+    return found.problems
+
+
+def check_inventory(stock: object) -> list[Problem]:
+    places = sequence(at(stock, "places"))
+    found = Findings()
+    found.expect(Rule.INVENTORY, [(at(place, "kind"), at(place, "name")) for place in places] == [("dryer", DRYER)])
+    return found.problems
+
+
+def check_http(path: str, actual: str, expected: int) -> list[Problem]:
+    found = Findings()
+    found.expect(Rule.HTTP, actual == str(expected), f"{path}: HTTP {actual}, expected {expected}")
     return found.problems
 
 
@@ -105,7 +151,7 @@ def values(product: str, named: Images) -> str:
     """What the chart is installed with. No dump, key or session value goes into Helm values."""
     common = f"existingSecret=original,settingsKeySecret=settings,publicUrl=https://{product}.example.org"
     if product == "prism3d":
-        apps = f"image={named.prism3d},filamentImage={named.filament},projects.image={named.projects}"
+        apps = f"image={named.prism3d},projects.image={named.projects}"
         return f"{common},{apps},projects.settingsKeySecret=storage"
     return f"{common},image={named.filament}"
 
@@ -142,79 +188,123 @@ class Cluster:
         if saving.returncode != 0 or imported.returncode != 0:
             raise ToolError("could not import the local images into the test cluster")
 
-    def database(self, product: str, release: str) -> None:
-        settings = f"database={product},existingSecret=db,size=1Gi"
-        self.helm("install", release, CHARTS / "postgres", product, "--set", settings, timeout="2m")
+    def database(self, product: str, database: Database, phase: str) -> None:
+        settings = f"database={database.name},existingSecret={database.secret},size=1Gi"
+        self.helm("install", database.release(phase), CHARTS / "postgres", product, "--set", settings, timeout="2m")
 
-    def check_owner(self, product: str) -> None:
+    def check_owner(self, product: str, database: Database) -> None:
         """Reproduce the gap between CREATE ROLE and ALTER DATABASE on a fresh claim."""
-        for owner in ("postgres", product):
-            alter = f"ALTER DATABASE {product} OWNER TO {owner}"
+        pod = database.pod("original")
+        for owner in ("postgres", database.name):
+            alter = f"ALTER DATABASE {database.name} OWNER TO {owner}"
             psql = ("psql", "-X", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", alter)
-            self.kubectl(product, "exec", "db-original-0", "--", *psql)
-            ready = "True" if owner == product else "False"
-            self.kubectl(product, "wait", "pod/db-original-0", f"--for=condition=Ready={ready}", "--timeout=45s")
+            self.kubectl(product, "exec", pod, "--", *psql)
+            ready = "True" if owner == database.name else "False"
+            self.kubectl(product, "wait", f"pod/{pod}", f"--for=condition=Ready={ready}", "--timeout=45s")
 
     def credentials(self, product: str) -> None:
-        password = secrets.token_hex(32)
         session = base64.b64encode(secrets.token_bytes(32)).decode()
         env_file = "--from-env-file=/dev/stdin"
-        self.secret(product, "db", env_file, f"APP_PASSWORD={password}\nPOSTGRES_PASSWORD={secrets.token_hex(32)}\n")
-        for release in ("original", "restored"):
-            url = f"postgres://{product}:{password}@db-{release}/{product}"
-            self.secret(product, release, env_file, f"DATABASE_URL={url}\nPRISM3D_SESSION_KEY={session}\n")
+        passwords: dict[Database, str] = {}
+        for database in databases(product):
+            password = secrets.token_hex(32)
+            passwords[database] = password
+            self.secret(
+                product,
+                database.secret,
+                env_file,
+                f"APP_PASSWORD={password}\nPOSTGRES_PASSWORD={secrets.token_hex(32)}\n",
+            )
+        for phase in ("original", "restored"):
+            content = f"PRISM3D_SESSION_KEY={session}\n"
+            for database, password in passwords.items():
+                content += f"{database.key}=postgres://{database.name}:{password}@{database.address(phase)}\n"
+            self.secret(product, phase, env_file, content)
         self.secret(product, "settings", "--from-file=key=/dev/stdin", secrets.token_hex(32) + "\n")
 
-    def probe(self, product: str, workload: str, release: str) -> None:
-        shell = ("sh", "-es", "--", f"{product}-test", release)
-        self.kubectl(product, "exec", "-i", workload, "-c", "filament", "--", *shell, stdin=PROBE)
+    def curl(self, product: str, workload: str, path: str, *options: str) -> str:
+        curl = ("curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", *options, f"http://{product}-test{path}")
+        return self.kubectl(product, "exec", workload, "-c", product, "--", *curl)
+
+    def status(self, product: str, workload: str, path: str, expected: int, *options: str) -> None:
+        actual = self.curl(product, workload, path, "-o", "/dev/null", "-w", "%{http_code}", *ADMIN, *options)
+        require(product, check_http(path, actual, expected))
+
+    def probe(self, product: str, workload: str, phase: str) -> None:
+        for database in databases(product):
+            # Verify rollover without printing the credentials.
+            script = f'case "${database.key}" in *@"$1") ;; *) exit 1 ;; esac'
+            command = ("sh", "-ec", script, "--", database.address(phase))
+            self.kubectl(product, "exec", workload, "-c", product, "--", *command)
+        stock = self.curl(product, workload, PLACES, "--retry", "6", "--retry-connrefused", "-f")
+        try:
+            parsed: object = json.loads(stock)
+        except json.JSONDecodeError as error:
+            raise ToolError(f"{product}: {PLACES} did not return JSON") from error
+        require(product, check_inventory(parsed))
+        self.status(product, workload, PLACES, 403, "-H", "Content-Type: application/json", "-d", "{}")
 
     def check_ingress(self, workload: str) -> None:
-        """Hold both apps before their listeners start. Keep their real probes, the host, proxy and
-        Service, then let each app recover in the same pod.
-        """
+        """Projects stays held and unready; Host and mounted Filament still answer through Caddy."""
         pod = f"pod/{workload}"
-        ready = '--for=jsonpath={.status.containerStatuses[?(@.name=="%s")].ready}=true'
+        ready = '--for=jsonpath={.status.containerStatuses[?(@.name=="%s")].ready}=%s'
         self.kubectl("prism3d", "scale", "statefulset/prism3d-test", "--replicas=0")
         self.kubectl("prism3d", "wait", "--for=delete", pod, "--timeout=90s")
-        self.kubectl("prism3d", "patch", "statefulset/prism3d-test", "--type=strategic", "-p", HOLD)
+        self.kubectl("prism3d", "patch", "statefulset/prism3d-test", "--type=strategic", "-p", json.dumps(HOLD))
         self.kubectl("prism3d", "wait", "--for=create", pod, "--timeout=60s")
-        self.kubectl("prism3d", "wait", pod, "--timeout=90s", ready % "proxy")
+        self.kubectl("prism3d", "wait", pod, "--timeout=90s", ready % ("proxy", "true"))
+        self.kubectl("prism3d", "wait", pod, "--timeout=90s", ready % ("prism3d", "true"))
+        self.kubectl("prism3d", "wait", pod, "--timeout=45s", ready % ("projects", "false"))
         self.kubectl("prism3d", "wait", pod, "--for=condition=Ready=False", "--timeout=5s")
-        self.kubectl("prism3d", "exec", "-i", workload, "-c", "filament", "--", "sh", "-es", stdin=INGRESS)
-        self.kubectl("prism3d", "wait", pod, "--timeout=90s", ready % "filament")
+        self.status("prism3d", workload, "/login", 200)
+        self.status("prism3d", workload, "/api/printers", 200)
+        self.status("prism3d", workload, "/api/projects/library", 401)
         self.probe("prism3d", workload, "restored")
         self.kubectl("prism3d", "exec", workload, "-c", "projects", "--", "touch", "/tmp/start")
         self.kubectl("prism3d", "wait", pod, "--for=condition=Ready", "--timeout=90s")
         self.probe("prism3d", workload, "restored")
 
+    def psql(self, product: str, database: Database, phase: str, *options: str) -> str:
+        command = ("psql", "-X", "-U", database.name, "-d", database.name, "-v", "ON_ERROR_STOP=1")
+        return self.kubectl(product, "exec", database.pod(phase), "--", *command, *options)
+
+    def verify_databases(self, product: str, phase: str) -> None:
+        for database in databases(product):
+            result = self.psql(product, database, phase, "-Atc", SCHEMA_QUERY)
+            require(f"{product} with {phase} database", check_schema(database, result))
+
+    def restore_database(self, product: str, database: Database) -> None:
+        self.database(product, database, "restored")
+        stock = self.tmp / f"{product}-{database.name}.dump"
+        args = ["-U", database.name, "-d", database.name]
+        original = ["kubectl", "-n", product, "exec", database.pod("original"), "--", "pg_dump"]
+        write_from([*original, *args, "-Fc"], stock, self.env)
+        restored = ["kubectl", "-n", product, "exec", "-i", database.pod("restored"), "--", "pg_restore"]
+        read_into([*restored, *args, "--no-owner", "--no-acl", "--exit-on-error"], stock, self.env)
+
     def check(self, product: str, named: Images) -> None:
         chart = CHARTS / product
         self.do(["kubectl", "create", "namespace", product])
         self.credentials(product)
-        self.database(product, "original")
-        self.check_owner(product)
+        for database in databases(product):
+            self.database(product, database, "original")
+            self.check_owner(product, database)
         if product == "prism3d":
             self.secret(product, "storage", "--from-file=key=/dev/stdin", secrets.token_hex(32) + "\n")
         workload = "prism3d-test-0" if product == "prism3d" else "deployment/filament-test"
         self.helm("install", "test", chart, product, "--set", values(product, named))
-        database = ("exec", "db-original-0", "--", "psql", "-X", "-U", product, "-d", product)
-        tables = "select to_regclass('printers') is not null, to_regclass('_project_migrations') is not null"
-        require("helm sandbox", check_schema(product, self.kubectl(product, *database, "-Atc", tables)))
-        dryer = "insert into places(id,kind,name) values(gen_random_uuid(),'dryer','Recovery dryer')"
-        self.kubectl(product, *database, "-v", "ON_ERROR_STOP=1", "-c", dryer)
+        self.verify_databases(product, "original")
+        dryer = f"insert into places(id,kind,name) values(gen_random_uuid(),'dryer','{DRYER}')"
+        self.psql(product, databases(product)[-1], "original", "-c", dryer)
         self.probe(product, workload, "original")
         moved = f"publicUrl=https://new-{product}.example.org"
         self.helm("upgrade", "test", chart, product, "--reuse-values", "--set", moved)
         self.probe(product, workload, "original")
-        self.database(product, "restored")
         # Only synthetic records. No dump, key or session value goes into Helm values.
-        stock = self.tmp / "stock"
-        dump = ["kubectl", "-n", product, "exec", "db-original-0", "--", "pg_dump", "-U", product, "-d", product, "-Fc"]
-        write_from(dump, stock, self.env)
-        restore = ["kubectl", "-n", product, "exec", "-i", "db-restored-0", "--", "pg_restore", "-U", product]
-        read_into([*restore, "-d", product, "--no-owner", "--no-acl", "--exit-on-error"], stock, self.env)
+        for database in databases(product):
+            self.restore_database(product, database)
         self.helm("upgrade", "test", chart, product, "--reuse-values", "--set", "existingSecret=restored")
+        self.verify_databases(product, "restored")
         self.probe(product, workload, "restored")
         if product == "prism3d":
             self.check_ingress(workload)

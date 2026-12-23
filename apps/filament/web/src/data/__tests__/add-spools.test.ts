@@ -29,4 +29,11 @@ describe("adding spools", () => {
     fakeApi({ "POST /api/filament/spools": { status: 500, body: { error: "database" } } });
     expect(await addSpools(form)).toEqual({ ok: false, error: "The spool could not be saved. Try again." });
   });
+
+  test("a slot add without proof is not sent as an ordinary add", async () => {
+    const api = fakeApi({ "POST /api/filament/spools": { status: 201 } });
+    const result = await addSpools({ ...form, place: "AM6", position: 3 }, null);
+    expect(result.ok).toBe(false);
+    expect(api.sent("POST", "/api/filament/spools")).toEqual([]);
+  });
 });

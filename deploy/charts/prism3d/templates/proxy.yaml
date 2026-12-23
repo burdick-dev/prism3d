@@ -17,7 +17,7 @@ metadata:
 spec:
   type: ClusterIP
   # This single ordinal has no failover target. Keep Caddy reachable when
-  # a sibling fails readiness; app ports stay on loopback behind forward_auth.
+  # Projects fails readiness; application listeners stay private.
   publishNotReadyAddresses: true
   selector:
     {{- include "prism3d.labels" . | nindent 4 }}

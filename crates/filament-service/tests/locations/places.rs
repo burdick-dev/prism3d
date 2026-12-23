@@ -156,6 +156,7 @@ async fn a_saved_placement_cannot_use_the_location_of_a_removed_printer() {
         .execute(&service.machines_pool)
         .await
         .unwrap();
+    service.catch_up_materials().await;
     let (status, body) = service
         .send_reviewed(
             Method::PUT,
@@ -167,6 +168,22 @@ async fn a_saved_placement_cannot_use_the_location_of_a_removed_printer() {
     assert_eq!(status, 409);
     assert_eq!(body["code"], "stale_placement_review");
     assert!(service.get(&format!("/api/filament/spools/{spool}")).await["place"].is_null());
+}
+
+#[tokio::test]
+async fn a_storage_move_can_confirm_its_occupants_without_a_machine_review() {
+    let service = service().await;
+    let shelf = place(&service, json!({"name":"Shelf","kind":"shelf"})).await;
+    let spool = spool_at(&service, None).await;
+    let url = format!("/api/filament/spools/{spool}/place");
+    let mismatched = json!({"place": shelf, "expected": {"place": "ZZZ", "occupants": []}});
+    let (status, answer) = service.send(Method::PUT, &url, Some(mismatched)).await;
+    assert_eq!(status, 409);
+    assert_eq!(answer["code"], "stale_placement_review");
+    let right = json!({"place": shelf, "expected": {"place": shelf, "occupants": []}});
+    let (status, answer) = service.send(Method::PUT, &url, Some(right)).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["place"]["path"], "Shelf");
 }
 
 #[tokio::test]

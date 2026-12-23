@@ -101,3 +101,29 @@ fn invalid_target(error: impl std::fmt::Debug) -> PlacementError {
     tracing::debug!(?error, "invalid position in the Filament projection");
     PlacementError::Unavailable
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_projection_cannot_become_a_machine_target() {
+        let mut selected = SelectedSlot {
+            place_id: Uuid::new_v4(),
+            code: "ABC".into(),
+            printer_id: Uuid::new_v4(),
+            holder: "ams:0".into(),
+            unit_serial: Some(" ".into()),
+            position: 1,
+            unit_id: Some(0),
+            seen_at: None,
+        };
+        assert_eq!(selected.target(), Err(PlacementError::Unavailable));
+        selected.unit_serial = None;
+        selected.holder.clear();
+        assert_eq!(selected.target(), Err(PlacementError::Unavailable));
+        selected.holder = "ams:0".into();
+        selected.position = 0;
+        assert_eq!(selected.target(), Err(PlacementError::Unavailable));
+    }
+}

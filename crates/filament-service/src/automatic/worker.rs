@@ -191,3 +191,71 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
     .await?;
     history::replace(db, finished.run.id, place, &spans).await
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use prism3d_contracts::host::configuration_v1::bind_source_configuration;
+    use prism3d_host::PostgresSourceConfiguration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_unavailable_source_does_not_consume_pending_measurements() {
+        let (host, inventory) = tokio::join!(
+            test_support::migrated_by_prism3d(),
+            test_support::postgres()
+        );
+        crate::migrate(&inventory.pool).await.unwrap();
+        let (grant, access) = bind_source_configuration();
+        let sources = Sources::from_release(
+            Arc::new(PostgresSourceConfiguration::new(host.pool.clone(), access)),
+            grant,
+        );
+        let place = pending_sample(&inventory.pool).await;
+        sqlx::query("alter table home_assistant_connection rename to source_unavailable")
+            .execute(&host.pool)
+            .await
+            .unwrap();
+        scan(&inventory.pool, Some(&sources)).await.unwrap();
+        assert_eq!(sample_count(&inventory.pool, place).await, 1);
+        sqlx::query("alter table source_unavailable rename to home_assistant_connection")
+            .execute(&host.pool)
+            .await
+            .unwrap();
+        scan(&inventory.pool, Some(&sources)).await.unwrap();
+        assert_eq!(sample_count(&inventory.pool, place).await, 0);
+    }
+
+    async fn pending_sample(pool: &PgPool) -> Uuid {
+        let place: Uuid = sqlx::query_scalar(
+            "insert into places (id, kind, name) values (gen_random_uuid(), 'dryer', 'Fixture')
+             returning id",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into dryer_settings (place_id, start_watts, standby_watts, start_seconds, stop_seconds, detector)
+             values ($1, 20, 2, 10, 40, $2)",
+        ).bind(place).bind(Json(Detector::default())).execute(pool).await.unwrap();
+        sqlx::query(
+            "insert into dryer_samples (place_id, at, meter, watts)
+             values ($1, now(), gen_random_uuid(), 50)",
+        )
+        .bind(place)
+        .execute(pool)
+        .await
+        .unwrap();
+        place
+    }
+
+    async fn sample_count(pool: &PgPool, place: Uuid) -> i64 {
+        sqlx::query_scalar("select count(*) from dryer_samples where place_id = $1")
+            .bind(place)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+}

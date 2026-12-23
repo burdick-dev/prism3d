@@ -79,6 +79,10 @@ async fn corrections_follow_replacement_and_stale_and_duplicate_delivery_do_not_
     fixture.receiver().catch_up(database).await.unwrap();
     assert_eq!(weight(database, replacement).await, Some(490_000));
     fence_divergent_restore(database).await.unwrap();
+    assert!(matches!(
+        fixture.receiver().catch_up(database).await,
+        Err(CatchUpError::HistoryUnverifiable)
+    ));
     assert_eq!(
         restarted.apply(&caller, command).await,
         Err(LedgerError::HistoryUnverifiable)

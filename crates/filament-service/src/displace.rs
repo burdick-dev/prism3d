@@ -92,14 +92,7 @@ impl Expected {
         }
         let selected = local_target(&state.pool, &self.place, to.position).await?;
         let Some(selected) = selected else {
-            let machine: bool = sqlx::query_scalar(
-                "select exists(select from places where code = $1
-                 and (kind = 'external' or (kind = 'ams' and $2::int is not null)))",
-            )
-            .bind(places::normal(&self.place))
-            .bind(to.position)
-            .fetch_one(&state.pool)
-            .await?;
+            let machine = self.is_machine_target(state, to.position).await?;
             return if machine || self.requires_machines(token) {
                 Err(rejected(PlacementError::TargetMissing))
             } else {
@@ -116,6 +109,21 @@ impl Expected {
             .screen_hold(caller, selected, requirement, token, Some(self.seen_at))
             .await
             .map(Some)
+    }
+
+    async fn is_machine_target(
+        &self,
+        state: &AppState,
+        position: Option<i32>,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "select exists(select from places where code = $1
+             and (kind = 'external' or (kind = 'ams' and $2::int is not null)))",
+        )
+        .bind(places::normal(&self.place))
+        .bind(position)
+        .fetch_one(&state.pool)
+        .await
     }
 
     fn requires_machines(&self, token: Option<Uuid>) -> bool {

@@ -455,6 +455,39 @@ async fn wait_for<T>(sample: &mut impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test]
+async fn a_dryer_history_write_failure_does_not_hide_committed_ams_positions() -> TestResult {
+    use prism3d_contracts::machines::materials_v1::{MaterialsReader, bind_filament_materials};
+
+    let printer = Printer::printing(true);
+    let address = broker(&printer);
+    let db = database().await;
+    let (grant, access) = bind_filament_materials();
+    let reader = printer_service::MaterialsPort::new(db.pool.clone(), access);
+    sqlx::query("alter table ams_drying_runs rename to unavailable_runs")
+        .execute(&db.pool)
+        .await?;
+    let app = common::serve(&db.pool).await;
+    assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
+    let slot = eventually(std::time::Duration::from_secs(10), async || {
+        reader
+            .current(&grant)
+            .await
+            .unwrap()
+            .into_iter()
+            .flat_map(|machine| machine.holders)
+            .find(|holder| holder.key.as_ref() == "ams:0" && !holder.slots.is_empty())
+    })
+    .await
+    .expect("the committed AMS positions remain available");
+    assert_eq!(slot.slots.len(), 2);
+    assert!(
+        printer.sent().await.is_empty(),
+        "accounting failure does not send a physical command"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn pause_resume_stop_and_the_light_are_sent_and_followed() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);

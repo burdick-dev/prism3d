@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { DiscoverSettings, SearchResult } from "../../../web/src/projects/data/api";
-import type { Design } from "../../../web/src/projects/data/designs";
-import { answerRead, designsApi, test } from "./fixtures";
+import type { Design } from "../../../apps/projects/web/src/designs/model";
+import type { SearchResult } from "../../../apps/projects/web/src/discover/data";
+import type { DiscoverSettings } from "../../../apps/projects/web/src/settings/discover/api";
+import { answerDestinations, answerRead, designsApi, test } from "./fixtures";
 
 const domain = "printables.com";
 const thumbnail = "https://imgs.search.brave.com/projects-browser-preview";
@@ -22,6 +23,7 @@ const searxng = {
 const brave = { ...searxng, id: "brave", name: "Brave Search", has_api_key: true, connection_revision: "brave-one" };
 const settings: DiscoverSettings = {
   providers: [searxng, brave],
+  default_provider: "searxng",
   credentials_available: true,
   communities: [{ domain, name: "Printables", custom: false }],
 };
@@ -58,25 +60,37 @@ test("Discover keeps the original listing when its thumbnail fails and copies th
 }) => {
   await serveSearch(page, [result("Globe", 123, thumbnail), result("Globe stand", 456, missingThumbnail)]);
   const thumbnailFailure = page.waitForResponse(missingThumbnail);
-  const cards = await search(page, "/projects/");
-  const globe = cards.filter({ has: page.getByRole("heading", { name: "Globe", exact: true }) });
+  await search(page, "/projects/");
+  const globe = page.getByRole("article", { name: "Globe", exact: true });
+  await expect(globe.getByAltText("")).toBeVisible();
   await expect(globe.getByAltText("")).toHaveJSProperty("naturalWidth", 64);
   await expect(globe.getByRole("link", { name: "Open on site" })).toHaveAttribute(
     "href",
     "https://www.printables.com/model/123",
   );
   await thumbnailFailure;
-  const stand = cards.filter({ has: page.getByRole("heading", { name: "Globe stand", exact: true }) });
+  const stand = page.getByRole("article", { name: "Globe stand", exact: true });
   await expect(stand.getByAltText("")).toHaveCount(0);
+  await expect(stand.getByRole("link", { name: "Open on site" })).toBeVisible();
   await expect(stand.getByRole("link", { name: "Open on site" })).toHaveAttribute(
     "href",
     "https://www.printables.com/model/456",
   );
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await globe.getByRole("button", { name: "Copy source link" }).click();
+  await expect(globe.getByRole("status", { name: "Copy source link status" })).toHaveAttribute("data-state", "copied");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("https://www.printables.com/model/123");
+
+  await page.getByRole("combobox", { name: "Search with" }).selectOption("brave");
+  const trigger = globe.getByRole("button", { name: "Globe", exact: true });
+  await trigger.click();
+  const details = page.getByRole("dialog", { name: "Model details", exact: true });
+  await expect(details.locator("footer")).toHaveText("Preview from SearXNG · Open on Printables for the full listing");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
 
 const firstPage = [
@@ -105,12 +119,12 @@ function at(all: readonly Position[], index: number) {
 }
 
 function expectBelow(card: Position, above: Position) {
-  expect(card.x).toBe(above.x);
-  expect(Math.abs(card.top - above.bottom - 16)).toBeLessThan(1);
+  expect(card.x, "cards share a column").toBe(above.x);
+  expect(Math.abs(card.top - above.bottom - 16), "one 16px gap, allowing for fractional pixels").toBeLessThan(1);
 }
 
 test("Discover fills shorter columns first, appends in place, and reflows down to one column", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await serveSearch(page, firstPage, secondPage);
   const cards = await search(page);
   await expect(cards.first().getByAltText("")).toHaveJSProperty("naturalWidth", 64);
@@ -128,7 +142,7 @@ test("Discover fills shorter columns first, appends in place, and reflows down t
   }).toPass({ timeout: 5000 });
 
   const before = await positions(cards);
-  await page.getByRole("button", { name: "Load more" }).click();
+  await page.getByRole("region", { name: "Search results" }).getByRole("button", { name: "Load more" }).click();
   await expect(headings).toHaveText(["Wall bracket", "Short hook", "Cable guide", "Spool stand", "Clip", "Tool tray"]);
   await expect(async () => {
     const all = await positions(cards);
@@ -137,7 +151,7 @@ test("Discover fills shorter columns first, appends in place, and reflows down t
     expectBelow(at(all, 5), at(all, 2));
   }).toPass({ timeout: 5000 });
 
-  await page.setViewportSize({ width: 740, height: 900 });
+  await page.setViewportSize({ width: 960, height: 900 });
   await expect(async () => {
     const all = await positions(cards);
     expect(at(all, 1).x).toBeGreaterThan(at(all, 0).right);
@@ -179,6 +193,7 @@ test("Escape returns to the Discover import trigger and cancelling the file choo
   const listing = "https://www.printables.com/model/123";
   await context.route(listing, (route) => route.fulfill({ body: "Fixture listing" }));
   await serveSearch(page, [result("Globe", 123)]);
+  await answerDestinations(page);
   const cards = await search(page);
   const trigger = cards.getByRole("button", { name: "Import this model" });
   const dialog = page.getByRole("dialog", { name: "Import from Printables" });
@@ -189,6 +204,8 @@ test("Escape returns to the Discover import trigger and cancelling the file choo
   await expect(firstTab).toHaveURL(listing);
   await firstTab.close();
   await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
+  await expect(dialog.getByRole("link", { name: "Open Printables" })).toHaveAttribute("href", listing);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -199,6 +216,7 @@ test("Escape returns to the Discover import trigger and cancelling the file choo
   const secondTab = await reopened;
   await expect(secondTab).toHaveURL(listing);
   await secondTab.close();
+  await expect(dialog.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await dialog.getByLabel("Choose files", { exact: true }).dispatchEvent("cancel", { bubbles: true });
   await expect(dialog).toBeVisible();
   const file = page.waitForEvent("filechooser");
@@ -209,6 +227,7 @@ test("Escape returns to the Discover import trigger and cancelling the file choo
     buffer: Buffer.from("sphere(10);\n"),
   });
   await expect(dialog.getByRole("group", { name: "globe.scad", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save to Library" })).toBeEnabled();
 });
 
 test("saving a private Discover link sends only the text to My Designs and never visits the listing", async ({

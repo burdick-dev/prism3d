@@ -14,11 +14,24 @@ const step = {
 };
 const pin = { name: "pin.scad", mimeType: "text/plain", buffer: Buffer.from("cylinder(h=8, r=1);\n") };
 
+async function reviewCredit(page: Page, file: string, credit: Record<string, string>) {
+  const row = page.getByRole("group", { name: file, exact: true });
+  await row.getByText("Edit details", { exact: true }).click();
+  for (const [label, value] of Object.entries(credit)) {
+    const field = row.getByRole("textbox", { name: label, exact: true });
+    await field.fill(value);
+    await expect(field).toHaveValue(value);
+  }
+}
+
 async function openIntake(page: Page) {
   await answerDestinations(page);
   await page.goto("/library");
-  await page.getByRole("link", { name: "Add to Library", exact: true }).click();
+  const add = page.getByRole("link", { name: "Add to Library", exact: true });
+  await expect(add).toHaveAttribute("href", "/library/import");
+  await add.click();
   await expect(page).toHaveURL("/library/import");
+  await expect(page.getByRole("heading", { name: "Add to Library", exact: true })).toBeVisible();
   return page.getByLabel("Choose files", { exact: true });
 }
 
@@ -34,6 +47,16 @@ test("a phone reviews several local files with a separate initial-file choice be
   for (const file of [mesh, step, pin]) {
     await expect(page.getByRole("group", { name: file.name, exact: true })).toBeVisible();
   }
+  await reviewCredit(page, step.name, {
+    Creator: "Bracket designer",
+    "Original listing URL": "https://models.example.test/bracket",
+    License: "CC BY 4.0",
+  });
+  await reviewCredit(page, mesh.name, {
+    Creator: "Mesh artist",
+    "Original listing URL": "https://models.example.test/remix",
+    License: "Personal use",
+  });
   await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   // The fixture treats any write before explicit confirmation as an unexpected request.
@@ -62,6 +85,7 @@ test("dropping a ZIP gives same-name members independent review and attribution 
 test("a single local design is ready to save without an initial-file choice or listing", async ({ page }) => {
   const input = await openIntake(page);
   await input.setInputFiles(pin);
+  await expect(page.getByRole("heading", { name: "Save to Library", exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: "pin.scad", exact: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Initial file" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();

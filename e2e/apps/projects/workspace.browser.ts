@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import type { Design } from "../../../web/src/projects/data/designs";
-import type { FileRevision, ProjectHistory } from "../../../web/src/projects/data/file-api";
-import type { Project } from "../../../web/src/projects/data/library-api";
+import type { Design } from "../../../apps/projects/web/src/designs/model";
+import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
+import type { Project } from "../../../apps/projects/web/src/screen/library";
 import { answerRead, designsApi, libraryApi, test } from "./fixtures";
 
 const project: Project = {

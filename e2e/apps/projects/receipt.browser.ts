@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import type { Project } from "../../../web/src/projects/data/library-api";
+import type { Project } from "../../../apps/projects/web/src/screen/library";
 import { answerDestinations, answerRead, importScope, libraryApi, test, uploadForm } from "./fixtures";
 
 const file = {

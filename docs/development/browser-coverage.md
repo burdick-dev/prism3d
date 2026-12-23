@@ -1,0 +1,83 @@
+# Browser coverage by owner
+
+This is the migration ledger for [#560](https://github.com/burdick-dev/prism3d/issues/560).
+It identifies **which outcome** an isolated test can replace, and which outcomes still need their original scenario.
+A matching title, an HTTP fixture, or a successful build is not evidence for a write to a real service.
+The four deployed browser apps have owner suites; the Lit sample is a build and loader fixture, not a deployed app.
+
+| #560 criterion | Evidence | Limits |
+| --- | --- | --- |
+| Every app runs alone | Chromium runs the shipped `filament-inventory`, `printers-workshop`, `projects-page`, and `settings-page` through the built manifest and native loader. The other app builds are not served. Printers explicitly opts into a separately built Filament element for its two peer cases. | The fast lanes supply private HTTP fixtures. They don't test owner database writes or deployment admission. |
+| Owner and stand-in run the same checks | `contracts.config.ts` runs the same stock/link/native-event, printer identity/disclosure, and Settings contribution assertions on the real and stand-in publications. The opt-in packaged mode binds the stock and printer contracts to the actual owner HTTP and SSE. | Settings contribution cases verify availability and composition with HTTP fixtures. They don't prove provider callbacks, real writes, or stored changes. |
+| Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | Prove the matrix on the published head and record hosted timings. The packaged E2E job and cache stay paused under [#573](https://github.com/burdick-dev/prism3d/issues/573). |
+| Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
+| Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
+
+## Owner migration ledger
+
+Paths in the first column are existing bundled specs under `e2e/`. Paths in the second column are under `e2e/apps/`.
+
+| Bundle | Isolated coverage | Retain until verified at the right boundary |
+| --- | --- | --- |
+| `bambu-setup.spec.ts` (both cases removed) | `printers/bambu-setup.browser.ts`: phone monitoring mode, no manual action when off, explicit keyboard confirmation when unverified, saved control mode, numeric progress, Pause state and no equipment command. | Both versions use the same private HTTP boundary. |
+| `discover-masonry.spec.ts` (removed) | `projects/discover.browser.ts`: 1440/960/390 px mixed heights, 64px thumbnail, exact 16px gap, shortest-column placement, append without moving cards, keyboard order, details and Escape focus. | None. |
+| `workshop.spec.ts` | `printers/fleet-layout.browser.ts` replaces one-line clipped printer/file labels and full titles, desktop toolbar and count/sort geometry and phone wrap. The standalone `printers-*.owner.browser.ts` suites preserve persistence for create/edit/remove, actual device commands against the protocol fixture, heater actions and real Observations history, card packing, and producer delivery from a second authenticated tab. | Phone and desktop framing and scroll, one release sign-in, saving appearance in Settings and carrying it across apps, and live Filament placement. |
+| `fleet-display.spec.ts` (four disclosure cases and pageshow moved) | `printers/fleet-display.browser.ts`: independent disclosures on phone/desktop, saved default on visit, visit-local toggle, focus, filter persistence and pageshow reset after an externally changed default. | Settings-to-Printers preference save through two real screens and navigation; the HTTP persistence is fixtured. |
+| `camera-fleet.spec.ts`; `plate-check.spec.ts`; `snapmaker-u1.spec.ts` (removed) | `printers/camera-fleet.browser.ts`: limit, rotation, deterministic age, float/replace/dock, geometry, focus, repacking and phone full screen. `printers/printer-readings.browser.ts`: advisory before layer one, warning only and no overflow, firmware, reported nozzle diameters/missing size, configured mode, focus and no write. `printers-plate-check.owner.browser.ts` preserves actual synthetic USB capture, persisted calibration and reference creation, enable/reload, comparison and reference deletion. | None. |
+| `buddy-camera.spec.ts`; `external-camera.spec.ts`; `prusa-fleet.spec.ts`; `prusa-links.spec.ts`; `prusa-snapshot.spec.ts` (all 15 cases moved) | Matching `printers/*.browser.ts`: on-demand/closed Buddy3D socket while offline and no device access, JPEG/MJPEG choice and same-origin relay, private fleet read-only telemetry and edit/remove, priority/retry/opt-out for stills, Prusa source provenance/staleness, explicit sharing, and fallback/recovery. | These already used private HTTP and WebSocket fixtures. |
+| `moonraker-camera.spec.ts`; `usb-camera.spec.ts`; `timelapses.spec.ts` | Matching `printers/*.browser.ts`: sparse MJPEG frame/recovery on one socket, Moonraker relay fallback/rotation/preview/selection at both widths, explicit USB choice and missing-device restore, opt-in capture preference and explicit Bambu file review. `printers-timelapses.owner.browser.ts` checks actual layers, inspection, rotation, FFmpeg render, player/media and range bytes. | Retain actual synthetic USB capture and frame rate, Settings-issued overlay grant and revocation in a signed-out browser. |
+| `streaming-overlays.spec.ts` | Not moved. | The Settings-to-overlay builder exercises two owners. The signed-out overlay checks the release canvas and lack of a workshop-session request. |
+| `prusa-accounts.spec.ts`; `saved-connections.spec.ts` | Not moved. | Settings UI, scope and consent, equipment lookup/retry and navigation/return boundaries. Some owner-only portions still need separation. |
+| `filament.spec.ts` (owner scenarios moved) | `filament/catalog.browser.ts` checks search/PLA, detail Colors, and Back filters, selection and focus; `filament/layout.browser.ts` checks five unequal groups, 11 results, four viewport column counts, no overlap and ≤21px gap. Spool and Places check pending/refused RFID and moves. Real-owner assertions are mapped below. | Installed shell entry, admission and sign-in return, stale Machines slot writes using shared `printer_positions`, and the invoice-to-Settings provider handoff. |
+| `filament-api.spec.ts` (client-token case moved) | `filament-clients.owner.browser.ts` preserves anonymous and forged-profile refusal, real registered credentials and scopes, token grant without a Host session, and refusal after revocation. | The Settings client lifecycle remains: the registered client id/secret/address are shown once and the owner's row can be revoked through the Settings contribution. |
+| `spoolman.spec.ts` | Not moved. | Proxy/owner peer address and Settings network allowlists. |
+| `recent-prints.spec.ts` (moved) | `filament/recent-prints.browser.ts`: the same projected jobs, latest-three cap, date/state, precise grams, no machine name on a phone, and long-name text geometry. | The original browser spec injected every job at the Filament HTTP boundary. Actual Machines history and its reader still have database integration tests; this is a rendering check, not a real cross-app event. |
+| `projects.spec.ts` (thumbnail case moved) | `projects/discover.browser.ts`: 64px thumbnail, original link retained on failure, copy status and exact clipboard URL, SearXNG attribution after staging a different provider. `projects/navigation.browser.ts` separately covers bookmark/Back/focus and the no-provider Settings destination. | Real Host redirects and no-JS fallback, forged header rejection, sign-in and Settings navigation. |
+| `projects-grouped-import.spec.ts`; `projects-local.spec.ts` (moved to standalone Projects) | Projects intake, receipt and library suites check browser review; `projects-grouped-import.owner.browser.ts` and `projects-local.owner.browser.ts` also check real saved credits, exact originals, independent copies, Inbox and stored privacy/legacy snapshot behavior. | None; the standalone fixture includes the real Projects service, Postgres and the same private RustFS provisioner. |
+| `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks private link text and native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
+| `my-designs.spec.ts`; `projects-print-uploads.spec.ts` (moved to standalone Projects) | Workspace/Uploads isolated tests check exact revision, Back focus, access refusal and phone recovery. `projects-my-designs.owner.browser.ts` and `projects-print-uploads.owner.browser.ts` also keep the stored item/revision/snapshot lifecycle and actual retained uploaded bytes, discard, recovery and pin. | The separate profile-switch case in `passkeys.spec.ts` still crosses Host identity and My Designs. |
+| `default-search-provider.spec.ts`; `searxng-engines.spec.ts`; `community-accounts.spec.ts` | Not moved. | Settings writes visible to Discover, saved engines affecting provider results, and same-tab account authorization and disconnect. |
+| `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, role-scoped sign-in controls, rejected write/retry/reload, keyboard theme selection, scheme/foreground/background, reload retention and phone system fallback. | Owner contributions, Settings links/return and failure isolation, and the saved canvas surviving real app navigation and loading before modules. |
+
+### Real Filament owner
+
+The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owner.browser.ts`. Run them with
+`sh e2e/run-standalone.sh --config owner.config.ts`. The default bundled config does not discover the owner file.
+
+| Workflow | Evidence in standalone Filament |
+| --- | --- |
+| Published catalog and catalog purchase | Real counts and attribution, search/detail identity and colors, unknown record refusal, saved lot and the spool visible in Holding, stock search and the color's inventory. The release sidebar link still runs in the bundle. |
+| Printed spool, color and place labels | Actual PNG previews and PDF responses; the browser saves both spool formats under the exact names. The saved PNG matches the served bytes; both the served and saved PDFs are checked for binary framing and the 40 × 30 mm page. Independent PDF renders can number internal resources differently. The short link opens the spool, and the shelf's code link focuses its print action. QR raster decoding remains in the Filament service integration suite. |
+| Stock lifecycle and moves | Weight writes, Used up list, removal, restore and the weight after a fresh read; shelf → dryer → Holding → saved home and stock at the destination. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
+| NFC and manual drying | A real duplicate-tag conflict leaves the second spool untagged; the tag can be removed. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
+| Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
+| Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order; the real Places response includes the received spool and Holding links to it. Exact upload bytes are also checked in the isolated invoice suite. |
+
+## Crossings that need a release
+
+| Behavior | Existing release evidence to preserve |
+| --- | --- |
+| A deployment lists exactly the installed apps; omitted apps are not contacted. | `navigation.spec.ts` in the full bundle and `reduced-release.ts` and `workshop-without-filament.ts` in the reduced builds. |
+| Navigation across apps preserves access and framing on desktop and phone. | `navigation.spec.ts` and the navigation part of `workshop.spec.ts`: destinations, selected location, focus, collapse/expand, keyboard and scroll. |
+| One Host session opens all admitted apps; one grant change takes effect everywhere. | `passkeys.spec.ts`, `people.spec.ts`, real admission cases in `projects.spec.ts` and `filament.spec.ts`, and the single-runtime and admission assertions in `release-routing.spec.ts`. |
+| Printers displays and follows a real Filament spool. | The spool cases in `workshop.spec.ts`: native update after a real Filament write, link to the corresponding spool, local failed publication, reload recovery. `printers/filament-placement.browser.ts` proves the consumer with a stand-in but cannot replace this crossing. |
+| An owner contributes its settings and does not break other installed owners when down. | `settings.spec.ts`, `reduced-release.ts`, and `release-routing.spec.ts`; retain the user-facing distinctions between service unavailable and not installed. |
+
+The remaining bundled specs use these boundaries:
+
+| Spec | Boundary that needs the release |
+| --- | --- |
+| `community-accounts.spec.ts`, `default-search-provider.spec.ts`, `searxng-engines.spec.ts` | Settings credential consent/revocation or saved provider/engine preferences applied by Projects and Discover. |
+| `filament-api.spec.ts`, `spoolman.spec.ts` | Settings-to-Filament client lifecycle, Workshop gateway issuance and refusal after revocation without a Workshop session, trusted caller address provenance, and Host network policy. Detailed client-token semantics are tested in standalone Filament. |
+| `filament.spec.ts` | Host admission and bookmarks, real Machines/Filament refusal of stale and missing slot reviews without saving a spool or tag, and the missing AI provider link into Settings. The linking case keeps the dialog open while the real write is pending. |
+| `fleet-display.spec.ts`, `prusa-accounts.spec.ts` | Settings-to-fleet preferences and scoped Prusa consent/discovery across Host return, Settings, and the fleet. |
+| `navigation.spec.ts`, `workshop.spec.ts` | Release shell, installed links, app navigation, preference propagation and the actual Filament spool publication on a printer. |
+| `passkeys.spec.ts`, `people.spec.ts`, `projects.spec.ts`, `release-routing.spec.ts` | Host identity and session revocation, admission and exact return destinations, invite/setup/device transitions, and shared Lit release assets. |
+| `saved-connections.spec.ts`, `settings.spec.ts` | Host provider/source configuration and owner Settings contributions, including owner outage and recovery. |
+| `streaming-overlays.spec.ts`, `usb-camera.spec.ts` | Settings configures the Printers overlay; a signed-out browser sees only the token-scoped projection and loses the actual relay on revocation. The release also provides the transparent canvas before modules are loaded. |
+
+In-process Machines material/placement and Host AI contracts are not private browser HTTP projections. Filament's
+slot cases that read real `printer_positions` still need the Machines/Filament bundle; the isolated route's API
+fixture does not verify that owner crossing. The local owner suites use the same official random-port runner as
+packaged E2E, but install only a single owner plus platform dependencies. In standalone Projects, this includes
+the disposable trusted Host and the private RustFS storage fixture, not Printers or Filament.

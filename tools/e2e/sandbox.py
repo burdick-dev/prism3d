@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from tools.packaging.checks import exit_on_signals
 from tools.process import ROOT, ToolError, exit_status, run
@@ -54,6 +55,18 @@ SUITES = {
         files=(*BUNDLED.files, "compose.camera-test.yaml"),
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
+    ),
+    "printers": Suite(
+        files=(
+            *BUNDLED.files,
+            "compose.no-projects.yaml",
+            "compose.camera-test.yaml",
+            "e2e/workshop-without-filament.compose.yaml",
+        ),
+        ports=BUNDLED.ports,
+        environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
+        setup_code=("PRINTERS_SETUP_CODE", "prism3d"),
+        config="owner.config.ts",
     ),
     "standalone": Suite(
         files=("compose.filament.yaml", "e2e/standalone.yaml"),
@@ -192,6 +205,10 @@ class Sandbox:
 
 
 def check(name: str, arguments: Sequence[str]) -> None:
+    if name == "printers":
+        distribution = os.environ.get("PRISM3D_E2E_PRINTERS_DIST")
+        if not distribution or not (Path(distribution) / "index.html").is_file():
+            raise ToolError("Set PRISM3D_E2E_PRINTERS_DIST to the built Printers-only web output")
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
     run(["bunx", "playwright", "install", "chromium"], cwd=E2E)

@@ -14,7 +14,10 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | --- | --- |
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
 | Web screens and elements | `bun run test:elements` from the repository root for Lit; `bun test src` from `web/` for the remaining legacy screens |
-| Behavior that needs a real browser, or that crosses apps | A Playwright scenario in `e2e/` |
+| Browser behavior owned by one app | The app's Playwright suite in `e2e/apps/` |
+| One app's browser behavior that needs real persisted state, device simulations or generated files | The app's local standalone `*.owner.browser.ts` suite against its actual API |
+| A publication used by another app | The shared owner/stand-in Playwright conformance suite |
+| Installed apps, shell navigation, shared admission, and real cross-app handoffs | Bundled Playwright in `e2e/` |
 | Build, CI and release tooling | Its own tests under `tools/` ([tooling languages](ci.md#tooling-languages)) |
 
 - Do not write a Python, shell, `curl` or Node script to check product behavior, whether it is committed or thrown away. If a behavior is worth checking, add or run a test in the table above.
@@ -66,7 +69,33 @@ Replace assertions that search or pin prose when you next change the test. Do no
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
 - Integration tests run migrations and queries against a disposable Postgres started by Testcontainers. Object storage gets the same treatment when file records exist. `cargo test` starts those containers. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
-- End-to-end tests stay few. Once the HTTP service exists, a test may perform one operation against the disposable Postgres. The user experience of the workshop screen is the Playwright suite in `e2e/`, driven against the Compose sandbox. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
+- Browser scenarios run in the smallest setup that can reject the failure. The isolated app suite opens the real routes in Chromium; the bundled suite opens the Compose sandbox only when the assertion depends on release composition or more than one owner. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
+
+### Isolated app and bundled browser tests
+
+Start one real app in a bare document with its own routes, production components and runtime. Supply its private
+HTTP boundary with deterministic fixtures. If the app consumes another owner's publication, mount a stand-in from
+the published contract, not that owner's app. Check the same outcomes against the stand-in and the real published
+implementation. When an assertion depends on the real owner's response or event, exercise that boundary against a
+disposable owner as well; a fixture cannot attest to the server's behavior.
+
+Use the local standalone owner sandbox for browser scenarios whose assertions require production storage or media.
+It starts the owner and its platform dependencies, with a verified test profile and no peer app service. Use these
+runs to preserve assertions on stored state, exact bytes, actual media or a real owner event. The lightweight hosted
+app jobs intentionally do not start these packages.
+
+Reject an isolated browser test that replaces the app under test, calls through the release proxy, mounts the
+shell or a peer app, uses a live external service, or treats a private API fixture as conformance. Settings can
+mount `settings-page` at `/settings` when Settings itself is under test, not as a peer for other apps. Reject a new
+bundled scenario that could check the same outcome with one app. The bundled scenario must name the release or
+cross-owner behavior that requires it. Verify an installed-app list and navigation in the release, exercise one
+shared sign-in, and check each actual cross-app handoff at its two real endpoints. Keep owner errors and recovery
+in the owner suite unless they depend on the composition itself.
+
+When moving coverage, map old assertions to their destinations, not just old file names to new files. Keep the
+original scenario when an owner suite can't yet enforce its outcome. This includes wrong-owner admission,
+server-produced data and restart or replay evidence that a fixture cannot establish. See the
+[app browser coverage map](browser-coverage.md) and [local commands](ci.md#temporary-local-only-e2e).
 
 ### Running Rust integration tests
 

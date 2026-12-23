@@ -162,9 +162,12 @@ describe("the Spoolman-compatible API section, removing", () => {
     render(<SpoolmanAccess />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Voron 2.4 · Moonraker" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remove Voron 2.4 · Moonraker?" });
-    expect(dialog.textContent).toContain("Requests from 192.168.1.42 are refused from now on.");
+    expect(api.sent("DELETE", `${path}/${voron.id}`)).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitForElementToBeRemoved(() => screen.queryByRole("button", { name: "Remove Voron 2.4 · Moonraker" }));
+    expect(api.sent("DELETE", `${path}/${voron.id}`)).toHaveLength(1);
+    expect(api.sent("DELETE", `${path}/${assistant.id}`)).toEqual([]);
+    expect(screen.getByRole("button", { name: "Remove Home Assistant" })).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -265,17 +268,19 @@ describe("the Spoolman-compatible API section, tailnet devices", () => {
   });
 
   test("removes all of a device's entries together", async () => {
-    const api = workshop([voronV4, voronV6]);
+    let addresses = [voronV4, voronV6];
+    const api = workshop(addresses);
+    api.route(`GET ${path}`, () => ({ body: { addresses } }));
     for (const id of ["t1", "t2"]) {
       api.route(`DELETE ${path}/${id}`, () => {
-        api.route(`GET ${path}`, { body: { addresses: [] } });
+        addresses = addresses.filter((entry) => entry.id !== id);
         return { status: 204 };
       });
     }
     render(<SpoolmanAccess />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove voron" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remove voron?" });
-    expect(dialog.textContent).toContain("The entry stops following voron");
+    for (const id of ["t1", "t2"]) expect(api.sent("DELETE", `${path}/${id}`)).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(empty)).toBeTruthy();
     expect(api.sent("DELETE", `${path}/t1`)).toHaveLength(1);

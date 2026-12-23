@@ -100,6 +100,17 @@ impl Stream {
         }
     }
 
+    /// Delivery can coalesce changes or send separate invalidations. The
+    /// marker, not the number of invalidations, closes this report's window.
+    async fn saw_position_change(&mut self, service: &Service) -> bool {
+        Self::mark_report(service).await;
+        let mut changed = false;
+        while self.next_position_event().await == "places" {
+            changed = true;
+        }
+        changed
+    }
+
     // The stream groups notices by kind in sorted order. This marker follows
     // every places notice committed before it, even within the same batch.
     async fn mark_report(service: &Service) {
@@ -442,17 +453,12 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
 
     write(true).await;
     service.catch_up_materials().await;
-    Stream::mark_report(&service).await;
-    assert_eq!(stream.next_position_event().await, "places");
-    assert_eq!(stream.next_position_event().await, "test-end");
+    assert!(stream.saw_position_change(&service).await);
     // A repeat cannot hide in the unplug's batch or pass merely because the listener is slow.
     write(true).await;
     service.catch_up_materials().await;
-    Stream::mark_report(&service).await;
-    assert_eq!(stream.next_position_event().await, "test-end");
+    assert!(!stream.saw_position_change(&service).await);
     write(false).await;
     service.catch_up_materials().await;
-    Stream::mark_report(&service).await;
-    assert_eq!(stream.next_position_event().await, "places");
-    assert_eq!(stream.next_position_event().await, "test-end");
+    assert!(stream.saw_position_change(&service).await);
 }

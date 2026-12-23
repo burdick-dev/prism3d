@@ -8,10 +8,18 @@ use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
 use tokio::process::{Child, Command};
 
-fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
+fn release_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command.env_clear().stdin(Stdio::null()).kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
     command
-        .env_clear()
+}
+
+fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
+    let mut command = release_command();
+    command
         .env("DATABASE_URL", workshop)
         .env("PRISM3D_FILAMENT_DATABASE_URL", filament)
         .env("PRISM3D_FILAMENT_PROXY_SOCKET", socket)
@@ -21,13 +29,22 @@ fn workshop_command(workshop: &str, filament: &str, socket: &Path) -> Command {
             "PRISM3D_SESSION_KEY",
             base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [81_u8; 32]),
         )
-        .env("FILAMENT_CATALOG", test_support::catalog())
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
-        command.env("LLVM_PROFILE_FILE", profile);
-    }
+        .env("FILAMENT_CATALOG", test_support::catalog());
     command
+}
+
+#[tokio::test]
+async fn the_workshop_can_validate_its_packaged_filament_catalog_without_a_database() {
+    let empty = tempfile::tempdir().unwrap();
+    for (folder, valid) in [(test_support::catalog(), true), (empty.path(), false)] {
+        let output = release_command()
+            .arg("check-filament-catalog")
+            .arg(folder)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(output.status.success(), valid);
+    }
 }
 
 async fn wait_ready(client: &Client, child: &mut Child, health: &str) {

@@ -159,7 +159,7 @@ class FileFloors(unittest.TestCase):
 
     def test_app_host_and_shared_sources_are_production(self) -> None:
         paths = [
-            "apps/sample/web/src/elements/record/record.ts",
+            "apps/filament/web/src/elements/spool/spool.ts",
             "host/web/src/session.ts",
             "shared/web/src/config.ts",
         ]
@@ -174,7 +174,7 @@ class FileFloors(unittest.TestCase):
         def kept(path: str) -> bool:
             return any(pattern.fullmatch(path) for pattern in flagged)
 
-        self.assertTrue(kept("apps/sample/web/src/elements/record/record.ts"))
+        self.assertTrue(kept("apps/filament/web/src/elements/spool/spool.ts"))
         self.assertTrue(kept("web/src/workshop/card.tsx"))
         self.assertFalse(kept("apps/filament/service/src/lib.rs"))
 
@@ -197,8 +197,8 @@ class FileFloors(unittest.TestCase):
             "web/src/projects/main.tsx",
             "web/src/vite-env.d.ts",
             "web/src/layout.css",
-            "apps/sample/web/src/elements/record/__tests__/record.test.ts",
-            "apps/sample/web/vite.config.ts",
+            "apps/filament/web/src/elements/spool/__tests__/spool.test.ts",
+            "apps/filament/web/vite.config.ts",
             "host/web/src/main.ts",
             "shared/web/src/sample-api.d.ts",
             "e2e/workshop.spec.ts",

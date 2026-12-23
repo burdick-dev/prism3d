@@ -1,8 +1,0 @@
-{
-  "id": "sample",
-  "routes": [{ "path": "/", "element": "sample-record" }],
-  "sidebar": [{ "label": "Sample", "path": "/" }],
-  "settingsSections": [],
-  "elements": [{ "tag": "sample-record" }],
-  "uses": []
-}

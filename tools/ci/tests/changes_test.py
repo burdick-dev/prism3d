@@ -25,13 +25,13 @@ class Changes(unittest.TestCase):
 
     def test_each_web_layout_its_build_settings_and_its_tooling_select_web_and_not_rust(self) -> None:
         for path in (
-            "apps/sample/web/src/record.ts",
+            "apps/filament/web/src/elements/spool/spool.ts",
             "host/web/src/main.ts",
             "shared/web/src/config.ts",
             "bun.lock",
             "package.json",
             "biome.json",
-            "e2e/bare-host.browser.ts",
+            "e2e/bare-host.filament.browser.ts",
             "tools/ci/coverage/web_lcov.py",
             "tools/ci/lit_build.py",
             "tools/ci/lit_publications.py",

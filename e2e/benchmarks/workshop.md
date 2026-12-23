@@ -1,6 +1,6 @@
 # #552: built workshop benchmark
 
-Use the **same harness and machine** for the React baseline (`76c23fdfc32e3dd9f6c66d935945d1f5eb6c9a00`) and the candidate. Run against the production images of each revision, not Vite, the bare host or the sample app. Use different disposable Compose projects; run the measurements serially and avoid builds or other browser tests while sampling. Keep both runs on the same browser version.
+Use the **same harness and machine** for the React baseline (`76c23fdfc32e3dd9f6c66d935945d1f5eb6c9a00`) and the candidate. Run against the production images of each revision, not Vite or the bare host. Use different disposable Compose projects; run the measurements serially and avoid builds or other browser tests while sampling. Keep both runs on the same browser version.
 
 ## Workload and metrics
 

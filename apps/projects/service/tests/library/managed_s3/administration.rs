@@ -144,6 +144,37 @@ async fn removing_an_empty_location_is_retryable_after_the_storage_commit() {
 }
 
 #[tokio::test]
+async fn a_catalog_outage_during_removal_preserves_the_projects_location_and_revision() {
+    let f = FreshLibrary::fresh().await;
+    let (initial, remote) = f.enroll().await;
+    f.storage_db.pool.close().await;
+
+    f.save(edit("remove", remote, &initial), 503).await;
+    let projected: Uuid =
+        sqlx::query_scalar("select id from project_storage_locations where id=$1")
+            .bind(remote)
+            .fetch_one(f.api.pool())
+            .await
+            .unwrap();
+    assert_eq!(projected, remote);
+    let revision: Uuid = sqlx::query_scalar("select revision from project_storage_settings")
+        .fetch_one(f.api.pool())
+        .await
+        .unwrap();
+    assert_eq!(revision, revisions::uuid(&initial["revision"]));
+
+    let response = f
+        .api
+        .client
+        .get(f.api.endpoint.replace("/library", "/storage/destinations"))
+        .header("X-Prism3D-Profile", f.admin.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+}
+
+#[tokio::test]
 async fn the_release_bootstrap_location_cannot_be_removed_even_after_changing_the_default() {
     let f = FreshLibrary::fresh().await;
     let (initial, remote) = f.enroll().await;

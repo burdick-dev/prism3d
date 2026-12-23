@@ -265,3 +265,36 @@ fn admin_error(error: AdminError) -> ApiError {
         other => ApiError::storage_cause("manage Storage destination")(other),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Profile;
+
+    #[tokio::test]
+    async fn a_projects_settings_grant_is_admin_only_for_its_own_storage_audience() {
+        let (issuer, audience) = bind_caller_audience();
+        let profile = Uuid::new_v4();
+        let caller = issuer.issue(StorageSettingsAdmin(Profile(profile)));
+        let identity = ProxyIdentity(audience);
+        assert_eq!(
+            identity.authorize(&caller, Action::Administer).await,
+            Ok(Admission::Profile(profile.into()))
+        );
+        // This evidence says an Admin entered the Projects Settings route.
+        // It is not authentication for opening another module or submitting work.
+        for action in [Action::Submit, Action::ViewWorkshop] {
+            assert_eq!(
+                identity.authorize(&caller, action).await,
+                Err(IdentityError::Forbidden)
+            );
+        }
+        let (_, other) = bind_caller_audience();
+        assert!(
+            ProxyIdentity(other)
+                .authorize(&caller, Action::Administer)
+                .await
+                .is_err()
+        );
+    }
+}

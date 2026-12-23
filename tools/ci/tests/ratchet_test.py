@@ -16,7 +16,8 @@ def diagnostic(rule: str, path: str, line: int, column: int = 5, primary: bool =
 
 class Lines(unittest.TestCase):
     def test_each_kind_of_source_has_its_own_limit(self) -> None:
-        self.assertEqual(limit("lines", "crates/prism3d/src/printers/store.rs"), 400)
+        self.assertEqual(limit("lines", "apps/printers/service/src/printers/store.rs"), 400)
+        self.assertEqual(limit("lines", "shared/home-assistant/src/client.rs"), 400)
         self.assertEqual(limit("lines", "web/src/workshop/card.tsx"), 250)
         self.assertEqual(limit("lines", "web/src/tokens.css"), 300)
 

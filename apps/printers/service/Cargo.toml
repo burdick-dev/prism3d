@@ -7,16 +7,54 @@ publish.workspace = true
 description = "Prism3D printer service library."
 
 [dependencies]
-axum = "0.8"
-prism3d-identity = { path = "../../../crates/identity" }
+axum = { version = "0.8", features = ["multipart", "ws"] }
+base64 = "0.23"
+bytes = "1"
+digest_auth = "=0.4.0"
+futures = "0.3"
+getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+jpeg-encoder = "0.7.1"
+miniz_oxide = "0.9.1"
+openh264 = "0.9.10"
+prism3d-contracts = { path = "../../../crates/contracts" }
+prism3d-home-assistant-protocol = { path = "../../../shared/home-assistant" }
+prism3d-http = { path = "../../../shared/http" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
+retina = "0.4.22"
+# The relay owns and constrains the WebRTC ICE datagrams.
+rtc = "0.21.4"
+roxmltree = "0.21"
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
+rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sdp-types = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "derive"] }
-tracing = "0.1"
-uuid = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "chrono", "rust_decimal", "json"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1.44"
+url = "2"
+urlencoding = "2"
+uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
+x509-parser = "0.18"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
-tempfile = "3"
+rcgen = "0.14"
+rumqttd = "=0.20.0"
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs"] }
+sqlx = { version = "0.9.1", features = ["migrate"] }
+test-support = { path = "../../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["test-util"] }
+tracing-subscriber = "0.3.23"
 
 [lints]
 workspace = true

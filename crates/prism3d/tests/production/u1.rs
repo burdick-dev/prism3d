@@ -125,9 +125,7 @@ async fn machine_with_firmware(w: &Workshop, version: &'static str) -> (Uuid, Ar
         .execute(&w.db.pool)
         .await
         .unwrap();
-    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
-        .await
-        .unwrap();
+    w.app.state.printer.resume().await.unwrap();
     (printer, device)
 }
 

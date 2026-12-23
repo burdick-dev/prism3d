@@ -9,20 +9,23 @@ use axum::routing::{MethodRouter, get};
 use prism3d_identity::{Host, error::ApiError, sign_in};
 use sign_in::see_other;
 
-pub(crate) fn routes<S>(host: Host, workshop_fallback: MethodRouter<S>) -> Router<S>
+pub(crate) fn routes<S>(host: Host, printer_fallback: Option<MethodRouter<S>>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    Router::new()
-        .route("/settings", get(settings))
-        .route("/timelapses", get(timelapses))
-        .route("/plate-check/{id}", get(plate_check))
-        .route("/overlay", get(overlay))
-        .with_state(host.clone())
-        .route(
-            "/",
-            workshop_fallback.route_layer(middleware::from_fn_with_state(host, home)),
-        )
+    let mut documents = Router::new().route("/settings", get(settings));
+    if printer_fallback.is_some() {
+        documents = documents
+            .route("/timelapses", get(timelapses))
+            .route("/plate-check/{id}", get(plate_check))
+            .route("/overlay", get(overlay));
+    }
+    documents.with_state(host.clone()).route(
+        "/",
+        printer_fallback
+            .unwrap_or_else(|| get(|| async { axum::http::StatusCode::NOT_FOUND }))
+            .route_layer(middleware::from_fn_with_state(host, home)),
+    )
 }
 
 async fn timelapses(State(state): State<Host>, headers: HeaderMap) -> Response {

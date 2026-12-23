@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{Accounts, Action, AppState, Profile, STALE, accounts};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::{NewPrinter, Protocol};
-use crate::sign_in::permissions;
+use printer_service::permissions::Action as Permission;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +35,8 @@ async fn authorize<'a>(
     body: &Body,
 ) -> ApiResult<(Transaction<'a, Postgres>, [u8; 32])> {
     let mut tx = access.write().await?;
-    if !permissions::recheck(state, headers, &mut tx, permissions::Action::Administer)
+    if !state
+        .recheck(headers, &mut tx, Permission::Administer)
         .await
         .map_err(internal("authorize workshop PrusaLink setup"))?
     {
@@ -77,7 +78,7 @@ pub(super) async fn add(
     // sign-in method, grant or binding may change while it answers.
     let (_, expected) = authorize(&state, &headers, &access, &body).await?;
     let hardware = local.verify_prusalink().await?;
-    let _gate = state.sessions.configuration().lock().await;
+    let _gate = state.printer.sessions().configuration().lock().await;
     let (tx, current) = authorize(&state, &headers, &access, &body).await?;
     if current != expected {
         return Err(STALE);
@@ -88,5 +89,5 @@ pub(super) async fn add(
             reason: "PrusaLink reported a different printer. Check the address and try again.",
         });
     }
-    local.save_prusalink(&state, tx, Some(hardware), None).await
+    local.save_shared(&state.printer, tx, hardware).await
 }

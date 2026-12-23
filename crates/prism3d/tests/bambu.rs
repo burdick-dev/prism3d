@@ -314,12 +314,15 @@ async fn a_saved_binding_that_fails_certificate_verification_cannot_send_control
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let (db, app, id) = start_saved(&address, None).await?;
-    app.state.sessions.stop(uuid::Uuid::parse_str(&id)?);
+    app.state
+        .printer
+        .sessions()
+        .stop(uuid::Uuid::parse_str(&id)?);
     // Simulate startup with an older saved serial that was never checked against the certificate.
     sqlx::query("update printers set serial = '01P00A000000000'")
         .execute(&db.pool)
         .await?;
-    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions).await?;
+    app.state.printer.resume().await?;
 
     let refused = control(&app, &id, "light_off").await?;
     assert_eq!(refused.status(), 503);
@@ -473,7 +476,7 @@ async fn restart_saved(
     app: &common::App,
     id: uuid::Uuid,
 ) -> prism3d::Sessions {
-    app.state.sessions.stop(id);
+    app.state.printer.sessions().stop(id);
     let sessions = prism3d::Sessions::new(std::time::Duration::from_millis(50))
         .trusting_bambu(common::bambu_trust());
     prism3d::resume(&db.pool, &reqwest::Client::new(), &sessions)

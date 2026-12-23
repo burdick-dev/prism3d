@@ -117,14 +117,14 @@ async fn editing_a_location_sets_preserves_and_clears_it_without_reconnecting() 
     let id = create(&app, &snapmaker(&moonraker.address)).await;
 
     // Edit the saved printer with no session running. A metadata write must not start one.
-    app.state.sessions.stop(id);
+    app.state.printer.sessions().stop(id);
     let probes = moonraker.probes.load(Ordering::Relaxed);
     let mut body = edit_body("Snapmaker", &moonraker.address);
     body["location"] = json!(" \tUpstairs  ");
     assert_eq!(edit(&app, id, &body).await.status(), 204);
     assert_eq!(listed(&app).await[0]["location"], "Upstairs");
     assert_eq!(moonraker.probes.load(Ordering::Relaxed), probes);
-    assert!(!app.state.sessions.is_watching(id));
+    assert!(!app.state.printer.sessions().is_watching(id));
 
     assert_eq!(
         edit(&app, id, &edit_body("Renamed", &moonraker.address))

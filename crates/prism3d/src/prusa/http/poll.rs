@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     Accounts, Action, ApiError, ApiResult, AppState, DetailTarget, Failure, Profile, accounts,
-    current_profile, fleet::Request, run_check,
+    fleet::Request, run_check,
 };
 use crate::prusa::store::fleet::poll::Batch;
 
@@ -28,7 +28,7 @@ pub(super) struct Poll<'a> {
 
 impl Poll<'_> {
     async fn authorize(&self, owner: Uuid) -> ApiResult<()> {
-        if current_profile(self.state, &self.cookies).await != Some(owner) {
+        if self.state.current_profile(&self.cookies).await != Some(owner) {
             return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
         }
         Ok(())

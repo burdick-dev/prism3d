@@ -34,10 +34,7 @@ async fn power_off_dispatches_for_legacy_bambu_without_waiting_for_motion_to_fin
     .execute(&workshop.db.pool)
     .await
     .unwrap();
-    let app = &workshop.app.state;
-    prism3d::resume(&app.pool, &app.http, &app.sessions)
-        .await
-        .unwrap();
+    workshop.app.state.printer.resume().await.unwrap();
     let revision = bind(&workshop).await;
     let control = format!(
         "{}/api/printers/{}/controls",

@@ -11,51 +11,40 @@ name = "prism3d"
 path = "src/main.rs"
 
 [dependencies]
-axum = { version = "0.8", features = ["multipart", "ws"] }
+axum = "0.8"
 base64 = "0.23"
 bytes = "1"
-digest_auth = "=0.4.0"
-futures = "0.3"
 getrandom = "0.4"
 httpdate = "1"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
-jpeg-encoder = "0.7.1"
-miniz_oxide = "0.9.1"
-openh264 = "0.9.10"
 printer-service = { path = "../../apps/printers/service" }
 prism3d-ai = { path = "../ai" }
+prism3d-contracts = { path = "../contracts" }
 prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-host = { path = "../../host/service" }
 prism3d-identity = { path = "../identity" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
-retina = "0.4.22"
-# webrtc-rs's sans-I/O core: the relay owns and constrains every ICE datagram.
-rtc = "0.21.4"
-roxmltree = "0.21"
-rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
-rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
-rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-sdp-types = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate", "uuid", "chrono", "rust_decimal", "json"] }
-tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-rustls = { version = "=0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2"
 urlencoding = "2"
 uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
-x509-parser = "0.18"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+digest_auth = "=0.4.0"
+futures = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+jpeg-encoder = "0.7.1"
+rtc = "0.21.4"
+rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
+tempfile = "3"
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # Reads served pages into elements, so page tests assert on parsed HTML. Already built for
 # project-service, which these tests depend on.
 html5ever = "0.40"

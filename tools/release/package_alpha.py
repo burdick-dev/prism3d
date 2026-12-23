@@ -125,9 +125,10 @@ BUNDLES = (
         ),
         {
             "compose.yaml": (
-                "del(.services.prism3d.build, .services.filament.build, .services.projects.build) |"
-                " .services.prism3d.image = strenv(PRINTER) | .services.filament.image = strenv(FILAMENT) |"
-                " .services.projects.image = strenv(PROJECTS)"
+                "del(.services.prism3d.build, .services.workshop-schema.build,"
+                " .services.filament.build, .services.projects.build) |"
+                " .services.prism3d.image = strenv(PRINTER) | .services.workshop-schema.image = strenv(PRINTER) |"
+                " .services.filament.image = strenv(FILAMENT) | .services.projects.image = strenv(PROJECTS)"
             ),
             "compose.usb-camera.yaml": "del(.services.prism3d.build) | .services.prism3d.image = strenv(USB)",
         },

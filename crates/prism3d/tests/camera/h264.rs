@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-const CLIP: &[u8] = include_bytes!("../fixtures/camera.h264");
+const CLIP: &[u8] = include_bytes!("../../../../apps/printers/service/tests/fixtures/camera.h264");
 
 /// The clip's NAL units, grouped into frames: each frame ends at its slice.
 pub fn frames() -> Vec<Vec<Vec<u8>>> {

@@ -12,6 +12,8 @@ on:
       - crates/**
       - host/service/**
       - apps/printers/service/**
+      - shared/http/**
+      - shared/home-assistant/**
 
 permissions:
   contents: read

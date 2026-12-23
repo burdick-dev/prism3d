@@ -3,9 +3,12 @@ use crate::plate_camera::Camera;
 use prism3d::production::PlateAdvisory;
 
 async fn configured() -> (Fixture, Arc<Camera>) {
-    let mut f = Fixture::new().await;
     let (camera, cameras, url) = Camera::serve().await;
-    f.w.app.state.cameras = cameras;
+    let f = Fixture::with_options(common::Options {
+        cameras,
+        ..Default::default()
+    })
+    .await;
     Camera::configure(&f.w.db.pool, f.job.printer_id, &url).await;
     (f, camera)
 }

@@ -7,16 +7,16 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
-use prism3d_identity::Host;
-use prism3d_identity::error::{ApiError, ApiResult, internal};
 use serde::Deserialize;
 use serde::Serialize;
 
 use super::profile_preferences::ScopedPreference;
 use super::profile_preferences::SignedInProfile;
 use super::profile_preferences::save_response;
+use crate::app::AppState;
+use crate::error::{ApiError, ApiResult, internal};
 
-pub(super) fn routes() -> Router<Host> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/printers/camera-preferences", get(read).put(save))
 }
 
@@ -53,7 +53,7 @@ pub fn valid_camera_frame_rate(fps: u8) -> bool {
     matches!(fps, 1 | 2 | 5 | 10 | 15)
 }
 
-async fn read(State(state): State<Host>, profile: SignedInProfile) -> ApiResult {
+async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
     let preferences = store::read(&state.pool, profile.0)
         .await
         .map_err(internal("read camera preferences"))?;
@@ -61,7 +61,7 @@ async fn read(State(state): State<Host>, profile: SignedInProfile) -> ApiResult 
 }
 
 async fn save(
-    State(state): State<Host>,
+    State(state): State<AppState>,
     profile: SignedInProfile,
     Json(input): Json<ScopedPreference<Preferences>>,
 ) -> ApiResult<StatusCode> {

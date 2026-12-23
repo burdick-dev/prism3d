@@ -4,9 +4,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use printer_service::Catalog;
+use printer_service::{Equipment, Runtime};
 use prism3d::{AppState, HomeAssistantMonitor};
-use prism3d_host::{BundleConfig, StartupError};
+use prism3d_host::{BundleConfig, LocalIdentity, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -23,10 +23,10 @@ async fn main() -> ExitCode {
         .with(tracing_subscriber::fmt::layer())
         .init();
     let args: Vec<_> = env::args().skip(1).collect();
-    let result = if args.is_empty() {
-        run().await
-    } else {
-        permissions_command(&args).await
+    let result = match args.as_slice() {
+        [] => run().await,
+        [command] if command == "migrate" => migration_command().await,
+        _ => permissions_command(&args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -44,12 +44,7 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), String> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
-    let pool = sqlx::PgPool::connect(&config.database_url)
-        .await
-        .map_err(|error| format!("database connection failed: {error}"))?;
-    prism3d::migrate(&pool)
-        .await
-        .map_err(|error| format!("database migration failed: {error}"))?;
+    let pool = migrate_workshop(&config.database_url).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
     let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
@@ -66,48 +61,76 @@ async fn run() -> Result<(), String> {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
     let web_root = prism3d::web_root();
-    let bambu = prism3d::BambuTrust::default();
-    let cameras = prism3d::Cameras::new(std::time::Duration::from_secs(10))
-        .trusting_bambu(bambu.clone())
-        .with_usb_mode(&env::var("PRISM3D_USB_CAMERAS").unwrap_or_default())?;
-    let sessions = prism3d::Sessions::default()
-        .trusting_bambu(bambu)
-        .seeing(cameras.clone());
-    let filaments = Arc::new(Catalog::load(std::path::Path::new(
-        &env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string()),
-    )));
-    let changes = prism3d::Changes::start(pool.clone(), filaments.clone(), sessions.clone())
-        .await
-        .map_err(|error| format!("listening for printer changes failed: {error}"))?;
+    let host = config
+        .identity
+        .into_host(pool.clone(), &web_root)
+        .map_err(host_diagnostic)?;
+    let identity = Arc::new(LocalIdentity::new(host.clone()));
+    let printer = initialize_printers(&pool, &identity).await?;
     let home_assistant = HomeAssistantMonitor::start(&pool)
         .await
         .map_err(|_load_error| "Home Assistant settings could not be loaded")?;
-    let state = AppState {
-        host: config
-            .identity
-            .into_host(pool, &web_root)
-            .map_err(host_diagnostic)?,
-        sessions,
-        cameras,
-        web_root,
-        filaments,
-        changes,
+    let settings_key = settings_key.map(Arc::new);
+    let settings = prism3d_host::settings_routes(
+        &host,
+        settings_key.clone(),
+        prism3d::AiReach::default(),
         home_assistant,
-        settings_key: settings_key.map(Arc::new),
+    );
+    let state = AppState {
+        pool,
+        printer,
+        identity,
+        public_url: host.public_url.clone(),
+        settings_key,
         prusa: prism3d::prusa::Connector::default(),
-        ai_reach: prism3d::AiReach::default(),
     };
-    prism3d::resume(&state.pool, &state.http, &state.sessions)
+    state
+        .printer
+        .resume()
         .await
         .map_err(|error| format!("printer sessions failed to resume: {error}"))?;
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    tokio::spawn(prism3d::run_timelapses(
-        state.pool.clone(),
-        state.sessions.clone(),
-    ));
-    serve(listener, prism3d::router(state)).await
+    let worker = state.printer.clone();
+    tokio::spawn(async move { worker.run_timelapses().await });
+    serve(listener, prism3d::router(host, &web_root, settings, state)).await
+}
+
+async fn initialize_printers(
+    pool: &sqlx::PgPool,
+    identity: &Arc<LocalIdentity>,
+) -> Result<Runtime, String> {
+    let catalog = env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string());
+    let usb = env::var("PRISM3D_USB_CAMERAS").unwrap_or_default();
+    let equipment = Equipment::configured(std::path::Path::new(&catalog), &usb)?;
+    // Same timeout as before, without borrowing the Host client's state.
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|error| format!("http client failed: {error}"))?;
+    let ports = prism3d::printer_ports(pool.clone(), http, identity.clone());
+    Runtime::initialize(ports, equipment)
+        .await
+        .map_err(|error| format!("listening for printer changes failed: {error}"))
+}
+
+/// One-shot shared-schema bootstrap. No sign-in, equipment or HTTP listener.
+async fn migration_command() -> Result<(), String> {
+    let database_url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
+    migrate_workshop(&database_url).await?.close().await;
+    Ok(())
+}
+
+async fn migrate_workshop(database_url: &str) -> Result<sqlx::PgPool, String> {
+    let pool = sqlx::PgPool::connect(database_url)
+        .await
+        .map_err(|error| format!("database connection failed: {error}"))?;
+    prism3d::migrate(&pool)
+        .await
+        .map_err(|error| format!("database migration failed: {error}"))?;
+    Ok(pool)
 }
 
 fn host_diagnostic(error: StartupError) -> String {

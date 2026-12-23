@@ -1,5 +1,5 @@
-//! Host wiring for the existing bundle. The release still supplies its app
-//! routes and the database it has migrated; the Host does not own equipment.
+//! Sign-in, shared settings and shell routing for a release. The release
+//! supplies its app routes and already-migrated database.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -7,18 +7,31 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::header;
 use axum::routing::{MethodRouter, get};
-use prism3d_ai::{Reach, SettingsKey};
-use prism3d_home_assistant::HomeAssistantMonitor;
-use prism3d_identity::{Host, sign_in};
+use prism3d_identity::ingress::Ingress;
+use sqlx::PgPool;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+pub mod admission;
 mod config;
+mod identity;
 mod pages;
+/// Postgres implementation of the Host's configured source contract.
+pub mod source_configuration;
 
-pub use config::{BundleConfig, StartupError, web_root};
+pub use config::{
+    BundleConfig, LocalConfig, PreparedLocal, StartupError, prepare_local, read_settings_key,
+    web_root,
+};
+pub use identity::LocalIdentity;
+pub use prism3d_ai::key_check::checked as checked_settings_key;
+pub use prism3d_ai::{Reach, SettingsKey};
+pub use prism3d_home_assistant::HomeAssistantMonitor;
+pub use prism3d_identity::sign_in::routes as sign_in_routes;
+pub use prism3d_identity::{Host, Product};
+pub use source_configuration::PostgresSourceConfiguration;
 
-/// Mount the bundle's shared AI and Home Assistant settings routes.
+/// Mount the local Host's shared AI and Home Assistant settings routes.
 pub fn settings_routes(
     host: &Host,
     settings_key: Option<Arc<SettingsKey>>,
@@ -30,19 +43,38 @@ pub fn settings_routes(
     )
 }
 
-/// Mount the shell and existing sign-in routes, including the proxy's checks.
-/// The root fallback belongs to the app and runs only after workshop admission
-/// and only if there is no built shell.
+/// Mount settings for the Supervisor listener, behind its verified ingress gate.
+///
+/// # Errors
+/// Returns the database error if the Supervisor sensor source cannot be prepared.
+pub async fn supervisor_settings_routes(
+    pool: PgPool,
+    ingress: Ingress,
+    settings_key: Option<Arc<SettingsKey>>,
+    ai_reach: Reach,
+) -> Result<Router, sqlx::Error> {
+    let sensors = prism3d_home_assistant::supervisor_routes(pool.clone(), ingress).await?;
+    Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(sensors))
+}
+
+/// Mount the Host's shell, health and sign-in routes without any app installed.
+pub fn host_routes(host: Host, web_root: &Path) -> Router {
+    bundle_routes(host, web_root, None, Router::new())
+}
+
+/// Mount the shell, the proxy's sign-in checks and the release's installed apps.
+/// A printer fallback also registers the printer document routes. The fallback
+/// runs only after workshop admission and only if there is no built shell.
 pub fn bundle_routes<S>(
     host: Host,
     web_root: &Path,
-    workshop_fallback: MethodRouter<S>,
+    printer_fallback: Option<MethodRouter<S>>,
     app_routes: Router<S>,
 ) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    pages::routes(host.clone(), workshop_fallback)
+    pages::routes(host.clone(), printer_fallback)
         .merge(app_routes)
         // The same URL can return different data after a grant or session change.
         .route_layer(SetResponseHeaderLayer::if_not_present(
@@ -51,5 +83,5 @@ where
         ))
         .route("/health", get(|| async { "ok" }))
         .nest_service("/assets", ServeDir::new(web_root.join("assets")))
-        .merge(sign_in::routes(host).with_state(()))
+        .merge(sign_in_routes(host).with_state(()))
 }

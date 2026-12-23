@@ -1,5 +1,5 @@
 //! Printer cameras, watched through Prism3D. The RTSP camera here is a fake that asks for Basic
-//! sign-in and sends a real H.264 clip as interleaved RTP; `fixtures/camera.h264` is ten frames of
+//! sign-in and sends a real H.264 clip as interleaved RTP. The shared clip is ten frames of
 //! ffmpeg's test pattern, 64 by 48, baseline profile, a key frame every five, with SPS and PPS.
 
 #[path = "common/mod.rs"]

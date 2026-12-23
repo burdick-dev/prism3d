@@ -8,8 +8,9 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::transfer::{MAX_GCODE, Selection, Transfer};
+use super::transfer::{Selection, Transfer};
 use super::{Action, AppState, Claim, Error, Format, Plate, Requirements, Source, Staged, begin};
+use crate::printers::transfer::MAX_GCODE;
 
 #[derive(Clone)]
 pub struct ArtifactStaging(reqwest::Client);
@@ -114,7 +115,10 @@ impl ArtifactStaging {
         job: Uuid,
     ) -> Result<Staged, Error> {
         let selection = Selection::load(state, headers, job).await?;
-        self.original(selection).await?.send(state).await
+        self.original(selection)
+            .await?
+            .send(state.printer.sessions(), &state.pool)
+            .await
     }
 
     pub(super) async fn original(&self, mut selection: Selection) -> Result<Transfer, Error> {

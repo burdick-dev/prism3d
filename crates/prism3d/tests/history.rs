@@ -182,11 +182,9 @@ async fn samples_outlast_a_restart_of_the_service_and_old_ones_are_deleted() {
     .unwrap();
 
     // A restarted service on the same database starts a new session, whose first sample prunes.
-    first.state.sessions.stop(printer);
+    first.state.printer.sessions().stop(printer);
     let second = common::serve(&db.pool).await;
-    prism3d::resume(&db.pool, &reqwest::Client::new(), &second.state.sessions)
-        .await
-        .unwrap();
+    second.state.printer.resume().await.unwrap();
     until(async || {
         let old: i64 = sqlx::query_scalar(
             "select count(*) from readings where printer_id = $1 and value = 40.0",
@@ -306,10 +304,8 @@ async fn old_samples_are_deleted_while_a_printer_does_not_answer() {
     off.store(true, Ordering::SeqCst);
     sample_from(&db, &id, "8 days", 40.0).await;
     let printer = uuid::Uuid::parse_str(&id).unwrap();
-    app.state.sessions.stop(printer);
-    prism3d::resume(&db.pool, &reqwest::Client::new(), &app.state.sessions)
-        .await
-        .unwrap();
+    app.state.printer.sessions().stop(printer);
+    app.state.printer.resume().await.unwrap();
     until(async || !has(&db, &id, 40.0).await).await;
 }
 

@@ -10,6 +10,7 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
+use prism3d_host::{checked_settings_key, read_settings_key, supervisor_settings_routes};
 use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -54,27 +55,25 @@ pub async fn start_home_assistant(
     if settings.mode != crate::Mode::HomeAssistant {
         return Err("Supervisor ingress requires the Home Assistant App database".into());
     }
-    let (key, replace) = crate::standalone::settings_key(&lookup)?;
+    let (key, replace) = read_settings_key(&lookup)?;
     let integrations = lookup("FILAMENT_INTEGRATION_BIND")
         .map(|address| address.parse::<SocketAddr>())
         .transpose()
         .map_err(|_not_an_address| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
     let (listener, state) = crate::prepare(settings).await?;
     let index = web::standalone_index(&settings.web_root).await?;
-    let key = prism3d_ai::key_check::checked(&state.pool, key, replace)
+    let key = checked_settings_key(&state.pool, key, replace)
         .await
         .map_err(unread("Cannot check the App settings key"))?;
-    let sensors = prism3d_home_assistant::supervisor_routes(state.pool.clone(), verifier.clone())
-        .await
-        .map_err(unread("Cannot load Home Assistant App sensor source"))?;
-    let router = human(
-        state.clone(),
-        verifier,
-        sensors,
-        index,
+    let shared = supervisor_settings_routes(
+        state.pool.clone(),
+        verifier.clone(),
         key.map(Arc::new),
-        &settings.web_root,
-    );
+        Default::default(),
+    )
+    .await
+    .map_err(unread("Cannot load Home Assistant App sensor source"))?;
+    let router = human(state.clone(), verifier, shared, index, &settings.web_root);
     let integrations = if let Some(address) = integrations {
         let private = TcpListener::bind(address)
             .await
@@ -92,12 +91,10 @@ pub async fn start_home_assistant(
 fn human(
     state: AppState,
     verifier: Ingress,
-    sensors: Router,
+    shared: Router,
     index: Option<Arc<str>>,
-    key: Option<Arc<prism3d_ai::SettingsKey>>,
     root: &std::path::Path,
 ) -> Router {
-    let ai = prism3d_ai::ingress_routes(state.pool.clone(), key, prism3d_ai::Reach::default());
     let clients = api_clients::routes().route_layer(middleware::from_fn(access::administration));
     let entry = get({
         let index = index.clone();
@@ -115,10 +112,10 @@ fn human(
                 Redirect::to(&format!("{}/filament", base.0))
             }),
         );
-    crate::private_routes(&state)
+    let sources = crate::place_climate::Sources::from_host_database(state.pool.clone());
+    crate::private_routes(&state, sources)
         .merge(clients)
-        .merge(ai.with_state(()))
-        .merge(sensors.with_state(()))
+        .merge(shared.with_state(()))
         .route("/api/session/permissions", get(permissions))
         .merge(pages)
         .route_layer(middleware::from_fn_with_state(

@@ -8,6 +8,7 @@ from tools.packaging.recovery import (
     Rule,
     check_denied,
     check_empty,
+    check_filament_dependencies,
     check_inventory,
     check_isolation,
     check_refusal,
@@ -30,7 +31,13 @@ def isolated() -> dict[str, object]:
         "name": PROJECT,
         "networks": {"default": {"name": f"{PROJECT}_default", "internal": True}},
         "volumes": {"postgres_data": {"name": f"{PROJECT}_postgres_data"}},
-        "services": {"filament": built(), "postgres": {"volumes": [data]}, "prism3d": built(), "proxy": {"ports": []}},
+        "services": {
+            "filament": built(),
+            "postgres": {"volumes": [data]},
+            "prism3d": built(),
+            "proxy": {"ports": []},
+            "workshop-schema": built(),
+        },
     }
 
 
@@ -60,13 +67,24 @@ class Isolation(unittest.TestCase):
                 Problem(Rule.APP_SOURCE, "filament"),
                 changed(valid, "services", "filament", "environment", "DATABASE_URL", to="postgres://db.example.org/x"),
             ),
+            (
+                Problem(Rule.APP_SOURCE, "workshop-schema"),
+                changed(
+                    valid,
+                    "services",
+                    "workshop-schema",
+                    "environment",
+                    "DATABASE_URL",
+                    to="postgres://db.example.org/x",
+                ),
+            ),
         ]
         for problem, config in cases:
             with self.subTest(problem=problem):
                 self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [problem])
 
     def test_standalone_filament_has_no_printer_service(self) -> None:
-        standalone = without(isolated(), "services", "prism3d")
+        standalone = without(without(isolated(), "services", "prism3d"), "services", "workshop-schema")
         standalone = changed(
             standalone,
             "services",
@@ -103,6 +121,13 @@ def stock(place: str = "A1B", spool: str = "S1234", grams: int = 417) -> dict[st
 
 
 class Verification(unittest.TestCase):
+    def test_bundled_filament_does_not_start_the_workshop_server(self) -> None:
+        services = "filament\npostgres\nworkshop-schema\n"
+        self.assertEqual(check_filament_dependencies(services), [])
+        problem = [Problem(Rule.FILAMENT_DEPENDENCIES)]
+        self.assertEqual(check_filament_dependencies(services + "prism3d\n"), problem)
+        self.assertEqual(check_filament_dependencies("filament\npostgres\n"), problem)
+
     def test_each_package_has_only_its_own_tables(self) -> None:
         self.assertEqual(check_schema(WORKSHOP, "t|t|f\n"), [])
         self.assertEqual(check_schema(STANDALONE, "f|f|t\n"), [])

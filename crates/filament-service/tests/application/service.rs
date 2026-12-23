@@ -313,13 +313,10 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
 }
 
 #[tokio::test]
-async fn it_refuses_to_start_until_prism3d_has_created_the_spool_tables() {
+async fn bundled_startup_refuses_to_migrate_until_the_workshop_schema_exists() {
     let postgres = test_support::postgres().await;
     let refused = filament_service::start(&settings(&postgres.url)).await;
-    assert_eq!(
-        logged(refused),
-        "the spool tables do not exist yet: prism3d creates them, so start it first"
-    );
+    assert!(matches!(refused, Err(StartError::MissingWorkshopSchema)));
     assert!(!table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
 }
 

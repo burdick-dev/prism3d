@@ -66,7 +66,7 @@ class Package:
 WORKSHOP = Package(
     name="workshop",
     files=("compose.yaml", "compose.no-projects.yaml"),
-    services=("filament", "postgres", "prism3d", "proxy"),
+    services=("filament", "postgres", "prism3d", "proxy", "workshop-schema"),
     database="prism3d",
     port=8080,
     other_mode="standalone",
@@ -98,6 +98,7 @@ class Rule(Enum):
     POSTGRES_VOLUME = "Postgres must keep its data in the postgres_data volume"
     APP_SOURCE = "the app must be built from this checkout and use the package's database URL"
     REUSED = "refusing to reuse an existing project"
+    FILAMENT_DEPENDENCIES = "starting bundled Filament alone must prepare only its database and workshop schema"
     SCHEMA = "wrong database schema"
     WRITE_ALLOWED = "expected a forbidden write"
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
@@ -132,7 +133,7 @@ def _check_resources(found: Findings, config: object, project: str) -> None:
 
 def _check_apps(found: Findings, services: dict[str, object], url: str) -> None:
     """Each app is built from this checkout and uses the package's own database."""
-    for app in ("filament", "prism3d"):
+    for app in ("filament", "prism3d", "workshop-schema"):
         if app in services:
             source = at(services, app, "image") is None and at(services, app, "environment", "DATABASE_URL") == url
             found.expect(Rule.APP_SOURCE, source, app)
@@ -218,6 +219,12 @@ def check_refusal(status: int, said: str, mode: str, reason: str) -> list[Proble
     return found.problems
 
 
+def check_filament_dependencies(services: str) -> list[Problem]:
+    found = Findings()
+    found.expect(Rule.FILAMENT_DEPENDENCIES, set(services.splitlines()) == {"postgres", "workshop-schema", "filament"})
+    return found.problems
+
+
 class Run:
     """One package in its own disposable Compose project."""
 
@@ -269,6 +276,14 @@ class Run:
 
     def up(self, *options: str) -> None:
         self.do("up", *options, "-d", "--wait", "--wait-timeout", "120")
+
+    def clean_install(self, build: str) -> None:
+        if self.package is WORKSHOP:
+            # Wait for Filament's real health check against an empty database, without a server.
+            self.up(build, "filament")
+            services = self.do("ps", "--all", "--services")
+            require(self.package.name, check_filament_dependencies(services))
+        self.up(build)
 
     def stop_apps(self) -> None:
         self.do("stop", "-t", "5", *(name for name in self.package.services if name != "postgres"))
@@ -342,9 +357,10 @@ class Run:
             if local:
                 self.engine("tag", "--", local.filament, f"{self.project}-filament")
                 if package is WORKSHOP:
-                    self.engine("tag", "--", local.workshop, f"{self.project}-prism3d")
+                    for service in ("prism3d", "workshop-schema"):
+                        self.engine("tag", "--", local.workshop, f"{self.project}-{service}")
             print(f"{package.name}: clean install")
-            self.up("--no-build" if local else "--build")
+            self.clean_install("--no-build" if local else "--build")
             self.verify("fresh")
 
             print(f"{package.name}: migrating inventory from {package.baseline}")

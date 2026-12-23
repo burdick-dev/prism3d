@@ -91,11 +91,11 @@ async fn neither_an_early_login_nor_a_stale_nomination_can_choose_an_admin() {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert("cookie", admin.parse().unwrap());
     use prism3d::permissions::{Error, Grant, change};
-    change(&app.state, &headers, other, 0, Grant::Admin)
+    change(&app.host, &headers, other, 0, Grant::Admin)
         .await
         .unwrap();
     assert!(matches!(
-        change(&app.state, &headers, first, 1, Grant::Suspended).await,
+        change(&app.host, &headers, first, 1, Grant::Suspended).await,
         Err(Error::LastAdmin)
     ));
 }

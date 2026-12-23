@@ -8,8 +8,11 @@ pub mod sse;
 use std::sync::Arc;
 use std::time::Duration;
 
+use printer_service::{Equipment, Runtime};
 use prism3d::AppState;
 use prism3d::Sessions;
+use prism3d_host::LocalIdentity;
+use prism3d_identity::{Host, Product};
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -39,9 +42,32 @@ pub async fn database() -> Database {
 }
 
 /// The app, served on a free local port.
+#[derive(Clone)]
 pub struct App {
     pub url: String,
+    pub host: Host,
     pub state: AppState,
+    web_root: std::path::PathBuf,
+    ai_reach: prism3d::AiReach,
+    home_assistant: prism3d::HomeAssistantMonitor,
+}
+
+impl App {
+    /// Composes a fresh router without the default cookie used by equipment fixtures.
+    pub fn router(&self) -> axum::Router {
+        let settings = prism3d_host::settings_routes(
+            &self.host,
+            self.state.settings_key.clone(),
+            self.ai_reach.clone(),
+            self.home_assistant.clone(),
+        );
+        prism3d::router(
+            self.host.clone(),
+            &self.web_root,
+            settings,
+            self.state.clone(),
+        )
+    }
 }
 
 pub struct Options {
@@ -117,44 +143,55 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
         "http://127.0.0.1:{}",
         listener.local_addr().expect("addr").port()
     );
+    let host = Host {
+        product: Product::Prism3D,
+        pool: pool.clone(),
+        session_key: Arc::new(*session_key()),
+        // Browsers offer passkeys at localhost, never at a bare IP address.
+        public_url: if options.bare_address {
+            url.clone()
+        } else {
+            url.replace("127.0.0.1", "localhost")
+        },
+        providers: Arc::new(options.providers),
+        http: reqwest::Client::new(),
+        web_index: options.workshop_index.map(Into::into),
+    };
+    let identity = Arc::new(LocalIdentity::new(host.clone()));
+    let ports = prism3d::printer_ports(pool.clone(), reqwest::Client::new(), identity.clone());
     let bambu = bambu_trust();
     let cameras = options.cameras.trusting_bambu(bambu.clone());
-    let sessions = options
-        .sessions
-        .trusting_bambu(bambu)
-        .seeing(cameras.clone());
-    let changes =
-        prism3d::Changes::start(pool.clone(), options.filaments.clone(), sessions.clone())
-            .await
-            .expect("listen for printer changes");
-    let state = AppState {
-        host: prism3d_identity::Host {
-            product: prism3d_identity::Product::Prism3D,
-            pool: pool.clone(),
-            session_key: Arc::new(*session_key()),
-            // Browsers offer passkeys at localhost, never at a bare IP address.
-            public_url: if options.bare_address {
-                url.clone()
-            } else {
-                url.replace("127.0.0.1", "localhost")
-            },
-            providers: Arc::new(options.providers),
-            http: reqwest::Client::new(),
-            web_index: options.workshop_index.map(Into::into),
-        },
-        sessions,
-        web_root: options.web_root,
-        filaments: options.filaments,
+    let equipment = Equipment {
+        sessions: options
+            .sessions
+            .trusting_bambu(bambu)
+            .seeing(cameras.clone()),
         cameras,
-        changes,
+        filaments: options.filaments,
+    };
+    // Fixtures that need saved sessions running resume them explicitly.
+    let printer = Runtime::initialize(ports, equipment)
+        .await
+        .expect("listen for printer changes");
+    let state = AppState {
+        pool: pool.clone(),
+        printer,
+        identity,
+        public_url: host.public_url.clone(),
+        settings_key: options.settings_key.map(Arc::new),
+        prusa: options.prusa,
+    };
+    let app = App {
+        url,
+        host,
+        state,
+        web_root: options.web_root,
         home_assistant: prism3d::HomeAssistantMonitor::start(pool)
             .await
             .expect("start Home Assistant monitor"),
-        settings_key: options.settings_key.map(Arc::new),
-        prusa: options.prusa,
         ai_reach: options.ai_reach,
     };
-    let mut router = prism3d::router(state.clone());
+    let mut router = app.router();
     if let Some(cookie) = cookie {
         let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
         router = router.layer(axum::middleware::map_request(
@@ -168,7 +205,7 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
         ));
     }
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
-    App { url, state }
+    app
 }
 
 /// Waits for the single test printer as the workshop sees it, from the list or a live update.

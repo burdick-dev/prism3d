@@ -59,8 +59,8 @@ SUITES = {
     "printers": Suite(
         files=(
             *BUNDLED.files,
-            "compose.no-projects.yaml",
-            "compose.camera-test.yaml",
+            "deploy/compose/no-projects.yaml",
+            "e2e/camera-test.compose.yaml",
             "e2e/workshop-without-filament.compose.yaml",
         ),
         ports=BUNDLED.ports,

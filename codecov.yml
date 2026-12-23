@@ -33,6 +33,8 @@ flags:
       - crates/
       - host/service/
       - storage/service/
+      # Codecov flag globs need an explicit match for files directly under src/.
+      - "shared/*/src/*.rs"
       - "shared/*/src/**/*.rs"
       - "apps/*/service/src/**"
     carryforward: true

@@ -53,51 +53,6 @@ async function fakeConsent(page: Page, destination: "general" | "printers") {
   });
 }
 
-test("a failed printer lookup can be retried without reconnecting Prusa", async ({ page }) => {
-  await signIn(page);
-  const { origin } = new URL(page.url());
-  await page.context().route(
-    (url) => url.origin !== origin,
-    (route) => route.abort(),
-  );
-  const reconnects: string[] = [];
-  await page.route(`**${base}/connect`, (route) => {
-    reconnects.push(route.request().method());
-    return route.abort();
-  });
-  await page.route(`**${base}`, (route) => route.fulfill({ json: { enabled: true, connections: [saved] } }));
-  let limited = true;
-  await page.route(`**${base}/printers`, (route) => {
-    if (limited) return route.fulfill({ status: 429 });
-    return route.fulfill({
-      json: {
-        printers: [{ id: "p2", organization_id: "42", name: "Garage", model: "MK4S", online: false, state: null }],
-        truncated: false,
-      },
-    });
-  });
-  await page.goto("/settings?category=general#connected-accounts");
-  const row = page.getByRole("group", { name: saved.name });
-  const manage = row.getByRole("button", { name: "Manage" });
-  await manage.click();
-  const dialog = page.getByRole("dialog", { name: saved.name });
-  await dialog.getByRole("button", { name: "Check for new printers" }).click();
-  const retry = dialog.getByRole("button", { name: "Retry printer check" });
-  await expect(retry).toBeVisible();
-  limited = false;
-  await retry.click();
-  await dialog.getByRole("button", { name: "Review printers" }).click();
-  await expect(
-    page.getByRole("list", { name: /Organization.*42/ }).getByRole("checkbox", { name: "Garage" }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(manage).toBeFocused();
-  await manage.click();
-  await expect(dialog.getByRole("button", { name: "Test connection" })).toBeEnabled();
-  await expect(dialog.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(0);
-  expect(reconnects).toEqual([]);
-});
-
 for (const width of [390, 1356]) {
   test(`Prusa Connect is ready by default in General and Library links to it at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

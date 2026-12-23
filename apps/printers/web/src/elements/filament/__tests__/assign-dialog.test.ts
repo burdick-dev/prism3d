@@ -153,7 +153,7 @@ test.each([null, "malformed"])(
     fireEvent.click(await picker.findByRole("radio"));
     await waitFor(() => expect(submit).toHaveProperty("disabled", false));
     fireEvent.click(submit);
-    expect((await picker.findByRole("alert")).textContent).toContain("Close and open the editor again.");
+    expect((await picker.findByText(/Close and open the editor again/)).getAttribute("role")).toBe("alert");
     expect(submit).toHaveProperty("disabled", true);
     expect(api.sent(put)).toEqual([]);
   },

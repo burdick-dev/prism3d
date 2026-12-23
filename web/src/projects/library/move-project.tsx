@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button } from "../../ui";
-import type { Project } from "../data/library-api";
+import { MoveUnconfirmed, type Project } from "../data/library-api";
 import { projectSource } from "../data/project-presentation";
 import { useDestination } from "../data/use-destination";
 import { useMoveProject } from "../data/use-library";
@@ -92,7 +92,7 @@ function MoveActions({
 }) {
   return (
     <>
-      {move.isError ? <Banner>{move.error.message}</Banner> : null}
+      {move.isError ? <MoveProblem error={move.error} /> : null}
       <div className="project-chips">
         <Button type="button" disabled={disabled} onClick={confirm}>
           {move.isPending ? "Moving…" : move.isError ? "Retry move" : "Move project"}
@@ -103,4 +103,9 @@ function MoveActions({
       </div>
     </>
   );
+}
+
+function MoveProblem({ error }: { error: Error }) {
+  const code = error instanceof MoveUnconfirmed ? "move_unconfirmed" : "move_request_failed";
+  return <Banner code={code}>{error.message}</Banner>;
 }

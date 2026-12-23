@@ -32,7 +32,7 @@ text-assert e2e/snapmaker-u1.spec.ts 2
 text-assert e2e/workshop.spec.ts 1
 text-assert web/src/filament/__tests__/automatic-sessions.test.tsx 1
 text-assert web/src/filament/__tests__/drying.test.tsx 1
-text-assert web/src/projects/__tests__/library.test.tsx 3
+text-assert web/src/projects/__tests__/library.test.tsx 2
 text-assert web/src/projects/__tests__/print-uploads.test.tsx 1
 text-assert web/src/projects/__tests__/project-files.test.tsx 1
 text-assert web/src/projects/__tests__/review-import.test.tsx 1

@@ -56,8 +56,11 @@ export default {
     bareLegacyFrame(),
     ...(publication ? [releaseElements(publication.surface, [publication])] : []),
   ],
-  optimizeDeps: { noDiscovery: true },
+  optimizeDeps: {
+    noDiscovery: true,
+    include: ["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/client"],
+  },
   oxc: { jsx: { runtime: "automatic" } },
-  resolve: { dedupe: ["react", "react-dom"] },
+  resolve: { dedupe: ["@fontsource-variable/figtree", "react", "react-dom"] },
   server: { host: "127.0.0.1", port: appPorts[selected], strictPort: true, fs: { allow: [repository] } },
 } satisfies UserConfig;

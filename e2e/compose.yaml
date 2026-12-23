@@ -14,10 +14,14 @@ services:
       - ./e2e/fixtures/inbox:/mnt/inbox:ro
     tmpfs:
       - /mnt/archive:uid=10001,mode=0700
+  proxy:
+    ports: !override
+      - "127.0.0.1:${PRISM3D_E2E_PORT:-8080}:8080"
   prism3d:
-    # The mocks share this service's network, so the browser reaches the sandbox issuer here.
+    # The mocks share this service's network, so the browser reaches the sandbox issuer here. The
+    # server and the browser must use the same issuer address, so the port is the same on both sides.
     ports:
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:${PRISM3D_E2E_MOCKS_PORT:-9090}:${PRISM3D_E2E_MOCKS_PORT:-9090}"
     networks:
       default:
         aliases: [home-assistant]
@@ -32,6 +36,8 @@ services:
     command: ["bun", "--preload", "/fixtures/home-assistant/manual.mjs", "server.ts"]
     volumes:
       - ./e2e/home-assistant:/fixtures/home-assistant:ro
+    environment:
+      ISSUER_PORT: ${PRISM3D_E2E_MOCKS_PORT:-9090}
     network_mode: service:prism3d
     depends_on:
       - prism3d
@@ -52,7 +58,7 @@ configs:
     content: |
       [providers.sandbox]
       name = "Sandbox"
-      issuer = "http://127.0.0.1:9090"
+      issuer = "http://127.0.0.1:${PRISM3D_E2E_MOCKS_PORT:-9090}"
       scope = "openid"
       client_id = "sandbox"
       client_secret_env = "SANDBOX_CLIENT_SECRET"

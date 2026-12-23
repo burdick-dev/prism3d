@@ -2,7 +2,11 @@ import { createServer } from "@msw/serve";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { HttpResponse, http } from "msw/http";
 
-const issuer = "http://127.0.0.1:9090";
+// Printers are added at 9090, inside the sandbox. The browser reaches the issuer from outside, where
+// each sandbox needs a port of its own.
+const printerPort = 9090;
+const issuerPort = Number(process.env["ISSUER_PORT"] ?? printerPort);
+const issuer = `http://127.0.0.1:${issuerPort}`;
 const clientSecret = "sandbox-secret";
 const printerToken = "sandbox-token";
 const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -41,7 +45,7 @@ function printerFor(request: Request) {
   return printers[request.headers.get("x-api-key") ?? ""];
 }
 
-const server = createServer(
+const handlers = [
   http.get("/health", () => HttpResponse.text("ok")),
   http.post("/fixtures/layer/:number", ({ params }) => {
     layer = Number(params.number);
@@ -169,6 +173,6 @@ const server = createServer(
       },
     });
   }),
-);
+];
 
-server.listen(9090, "0.0.0.0");
+for (const port of new Set([printerPort, issuerPort])) createServer(...handlers).listen(port, "0.0.0.0");

@@ -106,6 +106,52 @@ fn descriptor(bytes: &[u8]) -> Content {
 }
 
 #[tokio::test]
+async fn a_fresh_storage_port_cannot_adopt_pre_milestone_library_metadata() {
+    let f = Library::fresh().await;
+    let legacy = test_support::postgres().await;
+    let projects = crate::database::open(&legacy.url).await.unwrap();
+    let old = Uuid::new_v4();
+    sqlx::query("insert into project_storage_locations (id,name,kind) values ($1,'Prior Library','deployment')")
+        .bind(old).execute(&projects).await.unwrap();
+    assert!(matches!(
+        ManagedStorage::bind(&projects, Some(&f.storage)).await,
+        Err(BindError::LegacyLibrary)
+    ));
+    let ids = sqlx::query_scalar::<_, Uuid>("select id from project_storage_locations")
+        .fetch_all(&projects)
+        .await
+        .unwrap();
+    assert_eq!(ids, vec![old]);
+}
+
+#[tokio::test]
+async fn a_domain_link_with_the_wrong_logical_size_cannot_open_a_published_object() {
+    let f = Library::fresh().await;
+    let bytes = b"original document";
+    let expected = descriptor(bytes);
+    f.storage
+        .put(&f.projects, f.location, expected, &mut Source(bytes))
+        .await
+        .unwrap();
+    let changed = Content {
+        bytes: expected.bytes - 1,
+        ..expected
+    };
+    assert!(matches!(
+        f.storage.reference(&f.projects, f.location, changed).await,
+        Err(Error::Evidence)
+    ));
+    assert_eq!(
+        f.storage
+            .reference(&f.projects, f.location, expected)
+            .await
+            .unwrap()
+            .content,
+        expected
+    );
+}
+
+#[tokio::test]
 async fn projects_can_reconcile_an_interrupted_verified_write_and_a_lost_publication_reply() {
     let f = Library::fresh().await;
     let staged = b"complete stage";

@@ -89,6 +89,33 @@ async fn a_working_put_losing_to_another_writer_checks_the_bytes_not_the_etag() 
     conflict(publish(&backend, path, b"longer").await);
 }
 
+#[tokio::test]
+async fn an_enrolled_manifest_receipt_is_verified_without_republishing_it() {
+    let id = Uuid::new_v4();
+    let receipt = manifest(id, 1);
+    let backend = managed::bucket(listed(listing(&[], false), receipt.clone())).await;
+    success(backend.verify_manifest(super::DIR, &receipt).await);
+    conflict(backend.verify_manifest(super::DIR, &manifest(id, 2)).await);
+}
+
+#[tokio::test]
+async fn a_remote_manifest_outage_is_not_a_working_directory_edit() {
+    let backend = managed::bucket(Router::new().route(
+        "/projects/Projects/{project}/project.json",
+        get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+    ))
+    .await;
+    let receipt = manifest(Uuid::new_v4(), 1);
+    assert_eq!(
+        backend
+            .verify_manifest(super::DIR, &receipt)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
 fn listing(entries: &[(&str, usize)], truncated: bool) -> String {
     let prefix = format!("{}/", super::DIR);
     let mut body = format!(

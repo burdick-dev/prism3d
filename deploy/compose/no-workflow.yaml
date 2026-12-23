@@ -1,9 +1,25 @@
 # Keep Projects but omit the private staging socket and the public queue route.
 services:
+  production-postgres: !reset null
+  workshop-schema:
+    networks:
+      production_database: !reset null
+    depends_on:
+      production-postgres: !reset null
+    environment:
+      WORKFLOW_PROFILE: without_workflow
+      PRISM3D_PRODUCTION_DATABASE_URL: ""
+      PRISM3D_HOST_GRANT_HISTORY: ""
   proxy:
     environment:
       WORKFLOW_PROFILE: without_workflow
   prism3d:
+    networks:
+      production_database: !reset null
+    environment:
+      WORKFLOW_PROFILE: without_workflow
+      PRISM3D_PRODUCTION_DATABASE_URL: ""
+      PRISM3D_HOST_GRANT_HISTORY: ""
     volumes: !override
       - prism3d_settings:/var/lib/prism3d/settings
       - workshop_ingress:/run/prism3d/ingress
@@ -16,3 +32,6 @@ services:
       - project_search_socket:/run/project-search:ro
 volumes:
   project_staging: !reset null
+  production_data: !reset null
+networks:
+  production_database: !reset null

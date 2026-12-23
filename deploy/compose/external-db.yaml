@@ -2,18 +2,23 @@
 services:
   postgres: !reset null
   filament-postgres: !reset null
+  production-postgres: !reset null
   projects-postgres: !reset null
   workshop-schema:
     networks: !override [default]
     environment:
       DATABASE_URL: &database ${PRISM3D_DATABASE_URL:?Set the workshop Postgres URL}
       PRISM3D_FILAMENT_DATABASE_URL: &filament_database ${PRISM3D_FILAMENT_DATABASE_URL:?Set a dedicated Filament Postgres URL}
+      PRISM3D_PRODUCTION_DATABASE_URL: &production_database ${PRISM3D_PRODUCTION_DATABASE_URL:-}
+      PRISM3D_HOST_GRANT_HISTORY: &grant_history ${PRISM3D_HOST_GRANT_HISTORY:-}
     depends_on: !reset {}
   prism3d:
     networks: !override [default]
     environment:
       DATABASE_URL: *database
       PRISM3D_FILAMENT_DATABASE_URL: *filament_database
+      PRISM3D_PRODUCTION_DATABASE_URL: *production_database
+      PRISM3D_HOST_GRANT_HISTORY: *grant_history
       PRISM3D_SESSION_KEY: ${PRISM3D_SESSION_KEY:?Set the workshop session key}
   projects:
     networks: !override [default, project_storage]
@@ -26,7 +31,9 @@ services:
 volumes:
   postgres_data: !reset null
   filament_data: !reset null
+  production_data: !reset null
   projects_data: !reset null
 networks:
   filament_database: !reset null
+  production_database: !reset null
   projects_database: !reset null

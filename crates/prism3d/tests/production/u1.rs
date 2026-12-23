@@ -1,6 +1,6 @@
 //! The reviewed single-tool job uses logical T2 (the third physical head).
 use super::*;
-use prism3d::production::u1::Blocker;
+use crate::production::u1::Blocker;
 
 #[derive(Default, Clone, Copy)]
 pub(super) enum StartReply {

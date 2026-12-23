@@ -56,6 +56,8 @@ def compose_proxy(healthy: str, *, projects: bool, workflow: bool) -> dict[str, 
 
 def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external: bool) -> dict[str, object]:
     depends_on = {"postgres": {"condition": "service_healthy"}, "filament-postgres": {"condition": "service_healthy"}}
+    if "production_database" in networks:
+        depends_on["production-postgres"] = {"condition": "service_healthy"}
     return {
         "build": {"target": "prism3d"},
         "entrypoint": ["prism3d", "migrate"],
@@ -64,6 +66,36 @@ def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external:
         "depends_on": {} if external else depends_on,
         "restart": "no",
     }
+
+
+def production_settings(*, external: bool, workflow: bool) -> dict[str, str]:
+    if not workflow:
+        return {
+            "WORKFLOW_PROFILE": "without_workflow",
+            "PRISM3D_PRODUCTION_DATABASE_URL": "",
+            "PRISM3D_HOST_GRANT_HISTORY": "",
+        }
+    return {
+        "WORKFLOW_PROFILE": "with_workflow",
+        "PRISM3D_PRODUCTION_DATABASE_URL": (
+            "postgres://production-db.example.org/production"
+            if external
+            else "postgres://production@production-postgres/production"
+        ),
+        "PRISM3D_HOST_GRANT_HISTORY": (
+            "50538d0c-6696-4b3a-865d-85e5d93a5208" if external else "805d3506-d941-42e7-9d10-472bf1fd9f44"
+        ),
+    }
+
+
+def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
+    topology = {
+        "postgres": ("database", "postgres_data", "prism3d"),
+        "filament-postgres": ("filament_database", "filament_data", "filament"),
+    }
+    if workflow:
+        topology["production-postgres"] = ("production_database", "production_data", "production")
+    return topology
 
 
 def project_service(*, external: bool) -> dict[str, object]:
@@ -87,10 +119,10 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
     db_env = {
         "DATABASE_URL": DATABASE if external else LOCAL_DATABASE,
         "PRISM3D_FILAMENT_DATABASE_URL": FILAMENT_DATABASE if external else LOCAL_FILAMENT_DATABASE,
+        **production_settings(external=external, workflow=workflow),
     }
-    networks: dict[str, object] = (
-        {} if external else {"database": {"internal": True}, "filament_database": {"internal": True}}
-    )
+    stores = {} if external else local_database_fixtures(workflow)
+    networks: dict[str, object] = {network: {"internal": True} for network, _, _ in stores.values()}
     volumes: dict[str, object] = {
         "prism3d_settings": {},
         "workshop_ingress": {
@@ -134,10 +166,9 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
             searxng={},
         )
         services["project-storage-init"] = {}
-    if not external:
-        volumes.update(postgres_data={}, filament_data={})
-        services["postgres"] = postgres("database", "postgres_data", "prism3d")
-        services["filament-postgres"] = postgres("filament_database", "filament_data", "filament")
+    for name, (network, volume, database) in stores.items():
+        volumes[volume] = {}
+        services[name] = postgres(network, volume, database)
     return {"networks": networks, "volumes": volumes, "services": services}
 
 
@@ -385,7 +416,9 @@ class WorkshopOverlays(unittest.TestCase):
         valid = default(external=True)
 
         def check(config: object) -> list[Problem]:
-            return check_external_database(config, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=PROJECTS_DATABASE)
+            return check_external_database(
+                config, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=PROJECTS_DATABASE, workflow=True
+            )
 
         self.assertEqual(check(valid), [])
         local = "postgres://prism3d@postgres/prism3d"
@@ -419,6 +452,12 @@ class WorkshopOverlays(unittest.TestCase):
             ),
             (
                 Problem(Rule.COMPOSE_APP_ENV),
+                changed(
+                    valid, "services", "prism3d", "environment", "PRISM3D_PRODUCTION_DATABASE_URL", to=PROJECTS_DATABASE
+                ),
+            ),
+            (
+                Problem(Rule.COMPOSE_APP_ENV),
                 without(valid, "services", "prism3d", "environment", "PRISM3D_SESSION_KEY"),
             ),
         ]
@@ -428,12 +467,29 @@ class WorkshopOverlays(unittest.TestCase):
 
     def test_an_external_database_without_projects_keeps_the_schema_service(self) -> None:
         valid = default(external=True, projects=False, workflow=False)
-        self.assertEqual(check_external_database(valid, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None), [])
+        self.assertEqual(
+            check_external_database(valid, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None, workflow=False),
+            [],
+        )
         kept = changed(valid, "services", "filament-postgres", to={})
         self.assertEqual(
-            check_external_database(kept, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None),
+            check_external_database(kept, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=None, workflow=False),
             [Problem(Rule.POSTGRES_REMOVED, "filament-postgres"), Problem(Rule.SERVICES)],
         )
+
+    def test_external_projects_is_independent_of_workflow_configuration(self) -> None:
+        valid = default(external=True, workflow=False)
+
+        def check(config: object) -> list[Problem]:
+            return check_external_database(
+                config, DATABASE, FILAMENT_DATABASE, SESSION, projects_url=PROJECTS_DATABASE, workflow=False
+            )
+
+        self.assertEqual(check(valid), [])
+        overridden = changed(
+            valid, "services", "workshop-schema", "environment", "PRISM3D_PRODUCTION_DATABASE_URL", to=DATABASE
+        )
+        self.assertEqual(check(overridden), [Problem(Rule.SCHEMA_DATABASE)])
 
     def test_the_collector_image_comes_from_the_telemetry_overlay(self) -> None:
         self.assertEqual(telemetry_image({"services": {"telemetry": {"image": COLLECTOR}}}), COLLECTOR)
@@ -476,7 +532,15 @@ def probe(url: str) -> dict[str, object]:
     return {"exec": {"command": ["curl", "-fsS", "--max-time", "3", url]}}
 
 
-def schema_init() -> dict[str, object]:
+def workflow_env(workflow: bool) -> dict[str, object]:
+    values: dict[str, object] = {"WORKFLOW_PROFILE": "with_workflow" if workflow else "without_workflow"}
+    if workflow:
+        values["PRISM3D_PRODUCTION_DATABASE_URL"] = secret("auth", "PRISM3D_PRODUCTION_DATABASE_URL")
+        values["PRISM3D_HOST_GRANT_HISTORY"] = secret("auth", "PRISM3D_HOST_GRANT_HISTORY")
+    return values
+
+
+def schema_init(*, workflow: bool = True) -> dict[str, object]:
     return {
         "name": "workshop-schema",
         "image": "printer:alpha",
@@ -485,6 +549,7 @@ def schema_init() -> dict[str, object]:
         "env": env(
             DATABASE_URL=secret("auth", "DATABASE_URL"),
             PRISM3D_FILAMENT_DATABASE_URL=secret("auth", "PRISM3D_FILAMENT_DATABASE_URL"),
+            **workflow_env(workflow),
         ),
     }
 
@@ -514,7 +579,7 @@ def helm_volumes() -> list[dict[str, object]]:
     ]
 
 
-def server() -> dict[str, object]:
+def server(*, workflow: bool = True) -> dict[str, object]:
     return {
         "name": "prism3d",
         "image": "printer:alpha",
@@ -543,6 +608,7 @@ def server() -> dict[str, object]:
             PRISM3D_FILAMENT_DATABASE_URL=secret("auth", "PRISM3D_FILAMENT_DATABASE_URL"),
             PRISM3D_FILAMENT_PROXY_SOCKET="/run/prism3d/ingress/workshop.sock",
             PRISM3D_SETTINGS_KEY_FILE="/run/prism3d/settings/key",
+            **workflow_env(workflow),
         ),
         "volumeMounts": [
             {"name": "providers", "readOnly": True},
@@ -739,13 +805,13 @@ class WorkshopChart(unittest.TestCase):
 def pod(containers: list[str], *, project_env: list[dict[str, object]] | None = None) -> list[object]:
     def container(name: str) -> dict[str, object]:
         if name == "prism3d":
-            return server()
+            return server(workflow=False)
         if name == "proxy":
             return proxy_container(PROJECTS_PROFILE="without_projects", WORKFLOW_PROFILE="without_workflow")
         return {"name": name, "env": project_env or []}
 
     spec = {
-        "initContainers": [ingress_init(), schema_init()],
+        "initContainers": [ingress_init(), schema_init(workflow=False)],
         "containers": [container(name) for name in containers],
         "volumes": helm_volumes(),
     }

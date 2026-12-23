@@ -57,6 +57,7 @@ spec:
           env:
             {{- include "prism3d.database" . | trim | nindent 12 }}
             {{- include "prism3d.filamentDatabase" . | nindent 12 }}
+            {{- include "prism3d.production" . | nindent 12 }}
       containers:
         - name: prism3d
           image: {{ required "Set image to the prism3d target" .Values.image | quote }}
@@ -68,6 +69,7 @@ spec:
           env:
             {{- include "prism3d.sharedEnv" . | nindent 12 }}
             {{- include "prism3d.filamentDatabase" . | nindent 12 }}
+            {{- include "prism3d.production" . | nindent 12 }}
             - name: PRISM3D_BIND
               value: "127.0.0.1:8082"
             - name: PRISM3D_FILAMENT_PROXY_SOCKET

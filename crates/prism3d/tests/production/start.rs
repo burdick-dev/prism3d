@@ -1,5 +1,5 @@
 //! Exercise the entire authorized path, including the loopback-only start.
-use prism3d::production::{
+use crate::production::{
     StartAuthorization, StartResult, StartState, reconcile_start, start_state,
 };
 

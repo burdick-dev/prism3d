@@ -12,6 +12,7 @@ on:
       - crates/**
       - host/service/**
       - apps/printers/service/**
+      - apps/production/service/**
       - apps/projects/service/**
       - storage/service/**
       - shared/http/**

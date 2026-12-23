@@ -4,12 +4,17 @@ mod common;
 #[cfg(unix)]
 #[path = "common/plate_camera.rs"]
 mod plate_camera;
+#[path = "production/legacy/mod.rs"]
+mod production;
 #[path = "production/transfer.rs"]
 mod transfer;
 
 use axum::http::{HeaderMap, header};
 use common::{App, Database};
-use prism3d::production::{
+use printer_service as printers;
+use prism3d::permissions;
+use prism3d_identity::sign_in;
+use production::{
     Claim, Error, Format, Outcome, Plate, Requirements, Source, claim, decide, submit,
 };
 use serde_json::{Value, json};
@@ -39,6 +44,9 @@ async fn serve_with(db: &Database, options: common::Options) -> App {
         &db.pool,
         common::Options {
             providers: vec![common::test_provider()],
+            app_routes: std::sync::Arc::new(|state, _| {
+                production::routes().with_state(state.clone())
+            }),
             ..options
         },
     )

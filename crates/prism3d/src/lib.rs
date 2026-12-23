@@ -6,7 +6,7 @@ mod app;
 #[cfg(test)]
 mod permission_tests;
 mod printer_ports;
-pub mod production;
+mod production_queue;
 pub mod prusa;
 
 pub use ai::Endpoints as AiEndpoints;
@@ -26,6 +26,7 @@ pub use printers::resume;
 pub use printers::run_timelapses;
 pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_host::web_root;
+pub use production_queue::production_queue;
 pub use sign_in::Provider;
 pub use sign_in::Secrets;
 pub use sign_in::permissions;

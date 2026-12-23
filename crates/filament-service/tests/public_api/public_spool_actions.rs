@@ -129,6 +129,10 @@ async fn a_spool_is_marked_used_up_and_brought_back_with_what_is_left() {
     let (status, problem) = post_wrong(&service, token, (IN_STOCK, &code), wrong).await;
     assert_eq!(status, 422, "{problem}");
     assert_eq!(pointers(&problem), ["#/remaining"]);
+    let heavy = json!({ "remaining": { "value": 1e30, "unit": "g" } });
+    let (status, problem) = post_wrong(&service, token, (IN_STOCK, &code), heavy).await;
+    assert_eq!(status, 422, "{problem}");
+    assert_eq!(pointers(&problem), ["#/remaining"]);
     let path = IN_STOCK.replace("{code}", &code) + "?units=weight:kg";
     let left = json!({ "remaining": { "value": 0.25, "unit": "kg" } });
     let (status, back) = public::send(

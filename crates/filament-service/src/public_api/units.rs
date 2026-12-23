@@ -235,12 +235,11 @@ fn significant(value: f64) -> f64 {
     if value == 0.0 || !value.is_finite() {
         return value;
     }
-    // A float's exponent always fits an i32.
-    let Some(magnitude) = whole::<i32>(value.abs().log10().ceil()) else {
-        return value;
-    };
-    let scale = 10f64.powi(6 - magnitude);
-    (value * scale).round() / scale
+    // A float's exponent always fits an i32, so the value is never answered as it came.
+    whole::<i32>(value.abs().log10().ceil()).map_or(value, |magnitude| {
+        let scale = 10f64.powi(6 - magnitude);
+        (value * scale).round() / scale
+    })
 }
 
 #[cfg(test)]

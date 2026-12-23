@@ -30,7 +30,7 @@ impl Subscription {
             Ok(Self(socket))
         })
         .await
-        .map_err(|_elapsed| Error::Unreachable)?
+        .or(Err(Error::Unreachable))?
     }
 
     pub(crate) async fn listen(mut self, mut changed: impl FnMut(&str)) -> Result<(), Error> {

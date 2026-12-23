@@ -20,6 +20,8 @@ pub enum StartError {
     Migration(#[source] MigrateError),
     #[error("bind failed: {0}")]
     Bind(#[source] std::io::Error),
+    #[error("server failed: {0}")]
+    Serving(#[source] std::io::Error),
     #[error("listening for changes failed: {0}")]
     Listening(#[source] sqlx::Error),
     #[error("cannot read Filament index: {0}")]

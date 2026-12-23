@@ -44,6 +44,22 @@ async fn subscribe(listener: &TcpListener, success: bool) -> (Result<Subscriptio
     tokio::join!(Subscription::connect(&connection), serve)
 }
 
+#[tokio::test]
+async fn a_message_that_is_not_json_is_an_unexpected_reply() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connection = Connection::manual(url, "fixture".to_owned());
+    let serve = async {
+        let mut peer = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        peer.send(Message::Text("not json".into())).await.unwrap();
+        peer
+    };
+    let (refused, _peer) = tokio::join!(Subscription::connect(&connection), serve);
+    assert!(matches!(refused, Err(Error::UnexpectedReply)));
+}
+
 fn event(id: u64, entity: &str) -> Value {
     json!({"id":id,"type":"event","event":{
         "event_type":"state_changed","data":{"entity_id":entity,"new_state":null}

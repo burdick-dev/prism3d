@@ -17,6 +17,7 @@ use super::Label;
 use super::PlaceLabel;
 use super::Undrawn;
 use super::svg::svg;
+use super::undrawn::words;
 
 /// Figtree Regular, SemiBold and Bold (SIL Open Font License; `fonts/OFL.txt`).
 pub(super) const FONTS: [&[u8]; 3] = [
@@ -76,8 +77,9 @@ pub fn render_place(label: &PlaceLabel, format: Format) -> Result<Vec<u8>, Undra
 
 /// A drawn 40 × 30 mm template as `format`.
 fn file(svg: &str, format: Format) -> Result<Vec<u8>, Undrawn> {
-    let tree =
-        Tree::from_str(svg, &options()).map_err(|error| Undrawn::Template(error.to_string()))?;
+    let tree = Tree::from_str(svg, &options())
+        .map_err(words)
+        .map_err(Undrawn::Template)?;
     match format {
         Format::Svg | Format::Png => {
             let outlines = tree.to_string(&WriteOptions::default());
@@ -93,7 +95,8 @@ fn file(svg: &str, format: Format) -> Result<Vec<u8>, Undrawn> {
             svg2pdf::ConversionOptions::default(),
             svg2pdf::PageOptions { dpi: 96.0 },
         )
-        .map_err(|error| Undrawn::Pdf(error.to_string())),
+        .map_err(words)
+        .map_err(Undrawn::Pdf),
     }
 }
 
@@ -102,7 +105,8 @@ fn png(outlines: &str) -> Result<Vec<u8>, Undrawn> {
     // resvg uses its own usvg version. Only the geometry crosses this boundary, not a Tree
     // or a second set of font options.
     let tree = resvg::usvg::Tree::from_str(outlines, &resvg::usvg::Options::default())
-        .map_err(|error| Undrawn::Outlines(error.to_string()))?;
+        .map_err(words)
+        .map_err(Undrawn::Outlines)?;
     let mut pixmap = Pixmap::new(DOTS.0, DOTS.1).ok_or(Undrawn::NoSize)?;
     let size = tree.size();
     let dots = IntSize::from_wh(DOTS.0, DOTS.1)
@@ -110,9 +114,7 @@ fn png(outlines: &str) -> Result<Vec<u8>, Undrawn> {
         .to_size();
     let scale = Transform::from_scale(dots.width() / size.width(), dots.height() / size.height());
     resvg::render(&tree, scale, &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|error| Undrawn::Png(error.to_string()))
+    pixmap.encode_png().map_err(words).map_err(Undrawn::Png)
 }
 
 /// Parsing options that know Figtree and nothing else, loaded once.

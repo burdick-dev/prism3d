@@ -9,6 +9,7 @@ use super::Reach;
 use super::allowed;
 use super::plain_http_allowed;
 use super::read;
+use super::redirect;
 use super::same_origin;
 
 fn at(text: &str) -> SocketAddr {
@@ -151,4 +152,15 @@ async fn an_empty_answer_reads_as_null_and_a_large_failure_keeps_its_status() {
         read(response(200, vec![b'1'; 64]), 16).await.err(),
         Some(Failure::Answer)
     );
+}
+
+#[test]
+fn a_redirect_to_what_is_not_an_address_is_refused() {
+    let from = Url::parse("https://api.example/v1/models").expect("url");
+    let answer = axum::http::Response::builder()
+        .status(302)
+        .header("location", "https://[")
+        .body("")
+        .expect("an answer");
+    assert_eq!(redirect(&from, &answer.into()), Err(Failure::Redirect));
 }

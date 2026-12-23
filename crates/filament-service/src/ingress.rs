@@ -40,10 +40,10 @@ pub async fn run(
     let human = crate::serve(listener, router);
     if let Some((listener, router)) = app.integrations {
         tokio::try_join!(human, crate::serve(listener, router))?;
+        Ok(())
     } else {
-        human.await?;
+        human.await
     }
-    Ok(())
 }
 
 pub async fn start_home_assistant(
@@ -265,8 +265,7 @@ async fn integration(
     strip_identity(request.headers_mut());
     request.headers_mut().insert(
         caller_address::CLIENT_ADDRESS,
-        HeaderValue::from_str(&ip.to_string())
-            .map_err(|_invalid_header_value| StatusCode::FORBIDDEN)?,
+        HeaderValue::from_str(&ip.to_string()).or(Err(StatusCode::FORBIDDEN))?,
     );
     Ok(next.run(request).await)
 }

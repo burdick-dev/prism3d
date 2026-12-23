@@ -251,8 +251,9 @@ pub async fn order(
     form: Result<Json<Order>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
-    let count = i32::try_from(form.codes.len())
-        .map_err(|_too_many| Failure::Refused("Too many places to order at once.".to_string()))?;
+    let count = i32::try_from(form.codes.len()).or(Err(Failure::Refused(
+        "Too many places to order at once.".to_string(),
+    )))?;
     let mut change = state.pool.begin().await?;
     sqlx::query("update places set position = position + $1")
         .bind(count)

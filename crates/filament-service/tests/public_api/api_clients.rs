@@ -181,6 +181,17 @@ async fn a_client_gets_a_token_with_the_scopes_it_asks_for_or_all_it_has() {
 }
 
 #[tokio::test]
+async fn a_token_asking_for_no_scope_or_for_what_is_not_a_scope_is_refused_as_an_invalid_scope() {
+    let service = service().await;
+    let (_, client) = register(&service, "Scale", &["spools:read"]).await;
+    for scope in ["spools:admin", " "] {
+        let (status, error) =
+            refusal(token_for(&service, &client, &[("scope", scope)]).await).await;
+        assert_eq!((status, error.as_str()), (400, "invalid_scope"), "{scope}");
+    }
+}
+
+#[tokio::test]
 async fn a_token_request_that_is_not_a_good_grant_is_refused_the_oauth_way() {
     let service = service().await;
     let (_, client) = register(&service, "Scale", &["spools:read"]).await;

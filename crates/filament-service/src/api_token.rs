@@ -203,11 +203,12 @@ mod tests {
     use super::WrongScope;
     use super::granted;
 
-    fn refused(asked: &str, allowed: &[String]) -> WrongScope {
-        match granted(Some(asked), allowed.to_vec()) {
-            Err(Refusal::InvalidScope(wrong)) => wrong,
-            other => panic!("not an invalid scope: {other:?}"),
-        }
+    /// What is wrong with the scopes asked for, when that is why the grant is refused.
+    fn refused(asked: &str, allowed: &[String]) -> Option<WrongScope> {
+        let Err(Refusal::InvalidScope(wrong)) = granted(Some(asked), allowed.to_vec()) else {
+            return None;
+        };
+        Some(wrong)
     }
 
     fn owned(scopes: &[&str]) -> Vec<String> {
@@ -224,12 +225,12 @@ mod tests {
         );
         assert_eq!(
             refused("places:write", &allowed),
-            WrongScope::NotAllowed("places:write".to_string())
+            Some(WrongScope::NotAllowed("places:write".to_string()))
         );
         assert_eq!(
             refused("spools:admin", &allowed),
-            WrongScope::Unknown("spools:admin".to_string())
+            Some(WrongScope::Unknown("spools:admin".to_string()))
         );
-        assert_eq!(refused(" ", &allowed), WrongScope::Empty);
+        assert_eq!(refused(" ", &allowed), Some(WrongScope::Empty));
     }
 }

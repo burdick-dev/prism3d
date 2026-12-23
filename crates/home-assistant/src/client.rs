@@ -116,7 +116,7 @@ pub async fn discover(connection: &Connection) -> Result<Vec<Device>, Error> {
         Ok(registry.into_devices())
     })
     .await
-    .map_err(|_elapsed| Error::Unreachable)?
+    .or(Err(Error::Unreachable))?
 }
 
 pub async fn device_readings(connection: &Connection) -> Result<DeviceReadings, Error> {
@@ -127,7 +127,7 @@ pub async fn device_readings(connection: &Connection) -> Result<DeviceReadings, 
         Ok(entities.into_device_readings(states))
     })
     .await
-    .map_err(|_elapsed| Error::Unreachable)?
+    .or(Err(Error::Unreachable))?
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -176,7 +176,7 @@ impl VerifiedSwitch {
                 }))
         })
         .await
-        .map_err(|_elapsed| Error::Unreachable)?
+        .or(Err(Error::Unreachable))?
     }
 
     pub fn entity_id(&self) -> &str {
@@ -211,7 +211,7 @@ impl SwitchCommand {
             successful_reply::<Value>(&mut self.0, SWITCH_COMMAND_ID),
         )
         .await
-        .map_err(|_elapsed| Error::Unreachable)?
+        .or(Err(Error::Unreachable))?
         .map(drop)
     }
 }
@@ -228,10 +228,7 @@ async fn authenticate(connection: &Connection) -> Result<Socket, Error> {
     let token = match &connection.auth {
         super::store::Auth::Manual(token) => token,
         super::store::Auth::Supervisor(ingress) => {
-            return ingress
-                .core_socket()
-                .await
-                .map_err(|_status| Error::Unreachable);
+            return ingress.core_socket().await.or(Err(Error::Unreachable));
         }
     };
     let mut url = Url::parse(&format!("{}/api/websocket", connection.url))

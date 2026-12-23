@@ -73,7 +73,7 @@ impl Core {
             Ok(())
         })
         .await
-        .map_err(|_elapsed| UNAVAILABLE)?
+        .or(Err(UNAVAILABLE))?
     }
 
     async fn check_version(&self) -> Result<(), StatusCode> {

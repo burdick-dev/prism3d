@@ -235,6 +235,14 @@ mod tests {
         assert_eq!(decimal(1.23456).ok(), Decimal::try_from(1.235).ok());
     }
 
+    #[test]
+    fn a_weight_too_large_to_keep_is_a_bad_request() {
+        assert_eq!(
+            decimal(1e30).map_err(|refused| refused.status()),
+            Err(StatusCode::BAD_REQUEST)
+        );
+    }
+
     #[tokio::test]
     async fn a_refused_key_may_only_repeat_what_the_spool_has() {
         let same = json!({ "code": "\"K7Q2M\"" });

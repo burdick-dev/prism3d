@@ -286,17 +286,17 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
         Mode::Standalone => start_standalone(&settings, standalone::configuration(lookup)?).await?,
         Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
     };
-    Ok(serve(listener, router).await?)
+    serve(listener, router).await
 }
 
 /// Answers requests until the server stops.
-pub async fn serve(listener: TcpListener, router: Router) -> Result<(), String> {
+pub async fn serve(listener: TcpListener, router: Router) -> Result<(), StartError> {
     axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .await
-    .map_err(|error| format!("server failed: {error}"))
+    .map_err(StartError::Serving)
 }
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.

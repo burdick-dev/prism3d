@@ -874,6 +874,33 @@ fn a_catalog_is_opened_only_with_the_manifest_that_names_its_sha256() {
     assert!(Catalog::open(&folder).is_err());
 }
 
+#[test]
+fn a_folder_where_the_catalogs_file_should_be_is_refused_as_an_unread_file() {
+    let folder =
+        std::env::temp_dir().join(format!("prism3d-catalog-folder-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("catalog.sqlite.gz")).expect("folder");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(matches!(refused, Unreadable::File(_)), "{refused}");
+}
+
+#[test]
+fn a_catalog_file_that_is_not_gzip_is_refused_as_a_file_that_does_not_unpack() {
+    use sha2::Digest;
+
+    let folder = std::env::temp_dir().join(format!("prism3d-catalog-plain-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let plain = b"a catalog nobody packed";
+    let sha256: String = sha2::Sha256::digest(plain)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    std::fs::write(folder.join("catalog.sqlite.gz"), plain).expect("catalog");
+    let manifest = serde_json::json!({ "version": "x", "files": { "catalog.sqlite.gz": sha256 } });
+    std::fs::write(folder.join("manifest.json"), manifest.to_string()).expect("manifest");
+    let refused = Catalog::open(&folder).expect_err("refused");
+    assert!(matches!(refused, Unreadable::File(_)), "{refused}");
+}
+
 /// The test catalog's rows with `from` replaced by `to`, which must be there.
 fn rows_with(from: &str, to: &str) -> String {
     let rows = test_support::CATALOG_ROWS.replacen(from, to, 1);

@@ -246,6 +246,16 @@ fn a_link_too_long_for_a_sharp_qr_code_is_refused_rather_than_printed_without_on
 }
 
 #[test]
+fn a_link_holding_more_than_any_qr_code_can_is_refused_as_too_long() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED).expect("query").expect("red");
+    let endless = format!("https://prism3d.example/filament/{}", "spool".repeat(800));
+    let label = Label::for_color(&filament, &color, Choices::COLOR, endless);
+    let refused = render(&label, Format::Svg).expect_err("refused");
+    assert_eq!(refused, Undrawn::LinkTooLong(label.link.clone()));
+}
+
+#[test]
 fn the_qr_codes_squares_start_and_end_on_whole_dots() {
     let template = svg(&red_label(Choices::COLOR)).expect("svg");
     let path = template

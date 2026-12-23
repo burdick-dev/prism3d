@@ -231,3 +231,6 @@ async fn keys(reach: &Reach, issuer: &str) -> Result<Jwks, Failure> {
     let answer = reach.get_json(&to, HeaderMap::new()).await?;
     serde_json::from_value(answer).map_err(unreadable)
 }
+
+#[cfg(test)]
+mod tests;

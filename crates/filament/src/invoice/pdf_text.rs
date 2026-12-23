@@ -46,12 +46,8 @@ fn page_text(page: &Page, resolver: &impl Resolve, text: &mut String) -> Result<
     let Some(contents) = &page.contents else {
         return Ok(());
     };
-    let resources = page
-        .resources()
-        .map_err(|_broken_page| Refusal::Unreadable)?;
-    let operations = contents
-        .operations(resolver)
-        .map_err(|_broken_page| Refusal::Unreadable)?;
+    let resources = page.resources().or(Err(Refusal::Unreadable))?;
+    let operations = contents.operations(resolver).or(Err(Refusal::Unreadable))?;
     let mut font: Option<InUse> = None;
     for operation in operations {
         match operation {

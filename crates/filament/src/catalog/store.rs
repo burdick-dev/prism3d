@@ -36,13 +36,16 @@ pub const SCHEMA: &str = include_str!("schema.sql");
 const LARGEST: u64 = 1 << 30;
 
 /// A catalog that could not be opened, and why.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Unreadable {
     /// A file could not be read, unpacked or opened as a database. The words say which and why.
+    #[error("{0}")]
     File(String),
     /// The manifest gives no sha256 for the catalog's file.
+    #[error("{MANIFEST} lists no sha256 for {CATALOG}")]
     Unlisted,
     /// The catalog's file is not the one the manifest names.
+    #[error("{CATALOG} is not the file {MANIFEST} names: its sha256 is {actual}, not {listed}")]
     NotListedFile {
         /// The file's own sha256.
         actual: String,
@@ -50,10 +53,13 @@ pub enum Unreadable {
         listed: String,
     },
     /// Tables or indexes differ from the published schema. These are their names.
+    #[error("the catalog's schema is not the one this Prism3D reads: {} differ", .0.join(", "))]
     Schema(Vec<String>),
     /// The `sources` table names sources this Prism3D does not know.
+    #[error("the catalog names sources this Prism3D does not know: {}", .0.join(", "))]
     UnknownSources(Vec<String>),
     /// Rows this Prism3D cannot read.
+    #[error("{place} {fault}: {}", .found.join(", "))]
     Rows {
         /// The table, or the table and column, at fault.
         place: String,
@@ -63,36 +69,6 @@ pub enum Unreadable {
         found: Vec<String>,
     },
 }
-
-impl fmt::Display for Unreadable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::File(why) => f.write_str(why),
-            Self::Unlisted => write!(f, "{MANIFEST} lists no sha256 for {CATALOG}"),
-            Self::NotListedFile { actual, listed } => write!(
-                f,
-                "{CATALOG} is not the file {MANIFEST} names: its sha256 is {actual}, not {listed}"
-            ),
-            Self::Schema(differ) => write!(
-                f,
-                "the catalog's schema is not the one this Prism3D reads: {} differ",
-                differ.join(", ")
-            ),
-            Self::UnknownSources(unknown) => write!(
-                f,
-                "the catalog names sources this Prism3D does not know: {}",
-                unknown.join(", ")
-            ),
-            Self::Rows {
-                place,
-                fault,
-                found,
-            } => write!(f, "{place} {fault}: {}", found.join(", ")),
-        }
-    }
-}
-
-impl std::error::Error for Unreadable {}
 
 impl From<rusqlite::Error> for Unreadable {
     fn from(error: rusqlite::Error) -> Self {

@@ -40,21 +40,29 @@ const BINDING_COLUMNS: [&str; 5] = ["id", "name", "revision", "root_key", "marke
 // only the builder and executor; the statement and its execution stay shared.
 macro_rules! with_pool {
     ($store:expr, $query:expr, |$pool:ident, $sql:ident, $args:ident| $body:block) => {
+        with_pool!($store, $query, |$pool, $sql, $args, _builder| $body)
+    };
+    ($store:expr, $query:expr, |$pool:ident, $sql:ident, $args:ident, $builder:ident| $body:block) => {
         match $store {
             Store::Sqlite($pool) => {
-                let ($sql, $args) = $query.build_sqlx(SqliteQueryBuilder);
+                let $builder = || SqliteQueryBuilder;
+                let ($sql, $args) = $query.build_sqlx($builder());
                 // The statements use only static identifiers and bound values.
                 let $sql = sqlx::AssertSqlSafe($sql);
                 $body
             }
             Store::Postgres($pool) => {
-                let ($sql, $args) = $query.build_sqlx(PostgresQueryBuilder);
+                let $builder = || PostgresQueryBuilder;
+                let ($sql, $args) = $query.build_sqlx($builder());
                 let $sql = sqlx::AssertSqlSafe($sql);
                 $body
             }
         }
     };
 }
+
+mod writes;
+pub(super) use writes::{State, Write};
 
 impl Store {
     pub(super) async fn register(

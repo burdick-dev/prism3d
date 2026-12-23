@@ -80,7 +80,7 @@ pub async fn mount(
     settings: &Settings,
     pool: PgPool,
     ports: BundlePorts,
-) -> Result<Router, StartError> {
+) -> Result<(Router, crate::Changes), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
     let mut state = start_workers(settings, pool, catalog, Some(ports.identity.clone())).await?;
     state.machines = ports.machines.clone();
@@ -91,12 +91,14 @@ pub async fn mount(
     if let Some(machines) = ports.machines {
         tokio::spawn(catch_up(state.pool.clone(), machines, ports.material_wakes));
     }
-    Ok(app(
+    let changes = state.changes.clone();
+    let router = app(
         state,
         &settings.web_root,
         Admission::Bundled(ports.host, ports.identity, ports.document),
         ports.sources,
-    ))
+    );
+    Ok((router, changes))
 }
 
 async fn catch_up(pool: PgPool, machines: Arc<Machines>, mut wakes: watch::Receiver<()>) {

@@ -25,6 +25,7 @@ const watchedFilamentApi: DataOwner = {
     path: "events",
     events: {
       places: (notice) => (noticeRecord(notice) ? [holderKey] : []),
+      "printer-slots": (notice) => (noticeRecord(notice) ? [slotInventoryKey] : []),
       spools: spoolChanges,
     },
   },

@@ -27,7 +27,9 @@ the owner resumes from its committed checkpoint.
   attribution. Missing or ambiguous evidence is not a charge.
 - The reverse read is a recoverable Filament inventory watermark, not a stream
   of equipment instructions or a second stock database. Machines invalidates its
-  browser view on an advance, reset, or recovery after an unavailable owner.
+  inventory-backed browser views on an advance, reset, or recovery after an
+  unavailable owner. The notification carries no stock data. The owning Filament
+  stream refreshes slot lookups without invalidating the Printers fleet list.
 - Unrecognized, expired or divergent history is not an empty page; preserve the
   checkpoint and investigate the gap. The installed release protects at least
   30 days and the latest 100,000 positions **per feed** from pruning. Projection

@@ -65,7 +65,7 @@ impl Bundle {
             web_root: web.path().into(),
             tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
         };
-        let router = filament_service::mount(
+        let (router, _changes) = filament_service::mount(
             &settings,
             inventory.pool.clone(),
             BundlePorts {

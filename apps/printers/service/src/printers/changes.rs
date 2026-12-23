@@ -37,6 +37,8 @@ pub(super) enum Message {
         printers: Vec<(Uuid, Option<Arc<Views>>)>,
         sampled: Vec<Uuid>,
     },
+    /// The installed inventory owner's facts changed, not the printer list.
+    Filament,
     /// Something may have been missed: read everything again.
     Reset,
 }
@@ -104,7 +106,7 @@ impl Changes {
     }
 
     pub(crate) fn invalidate_filament_view(&self) {
-        self.send(Message::Reset);
+        self.send(Message::Filament);
     }
 }
 
@@ -293,7 +295,7 @@ mod tests {
         let changes = super::Changes::default();
         let mut browser = changes.sender.subscribe();
         changes.invalidate_filament_view();
-        assert!(matches!(browser.try_recv(), Ok(super::Message::Reset)));
+        assert!(matches!(browser.try_recv(), Ok(super::Message::Filament)));
     }
 
     #[tokio::test]

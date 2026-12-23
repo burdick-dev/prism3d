@@ -91,7 +91,7 @@ async fn wait_for_unavailable(pool: &PgPool, before: i64) {
     .expect("wait for the process to observe the failed reverse read");
 }
 
-async fn next_reset(stream: &mut Response) {
+async fn next_invalidation(stream: &mut Response, event: &str) {
     tokio::time::timeout(Duration::from_secs(12), async {
         let mut chunks = Vec::new();
         loop {
@@ -102,17 +102,24 @@ async fn next_reset(stream: &mut Response) {
                 .expect("Machines stream closed");
             chunks.extend_from_slice(&chunk);
             let text = String::from_utf8_lossy(&chunks);
-            if text.split("\n\n").any(|frame| {
+            let mut names = text.split("\n\n").flat_map(|frame| {
                 frame
                     .lines()
-                    .any(|field| field.strip_prefix("event: ") == Some("reset"))
+                    .filter_map(|field| field.strip_prefix("event: "))
+            });
+            if names.any(|name| {
+                assert_ne!(
+                    name, "reset",
+                    "an inventory change must not reset the whole app"
+                );
+                name == event
             }) {
                 return;
             }
         }
     })
     .await
-    .expect("Filament's committed revision did not reach Machines");
+    .expect("Filament's committed revision did not reach its scoped view");
 }
 
 async fn create_place(pool: &PgPool, name: &str) {
@@ -170,12 +177,21 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // The first reset may be startup; the second one requires a new revision
+    let mut inventory_events = client
+        .get("http://localhost/api/filament/events")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    // The first invalidation may be startup; the second one requires a new revision
     // even though nothing in the workshop database is written.
     create_place(&filament.pool, "Fixture shelf").await;
-    next_reset(&mut events).await;
+    next_invalidation(&mut events, "filament").await;
+    next_invalidation(&mut inventory_events, "printer-slots").await;
     create_place(&filament.pool, "Other shelf").await;
-    next_reset(&mut events).await;
+    next_invalidation(&mut events, "filament").await;
+    next_invalidation(&mut inventory_events, "printer-slots").await;
     // Observe an unavailable owner, then restore the *same* revision.
     let before = rollback_count(&filament.pool).await;
     sqlx::query("alter table filament_inventory_history rename to unavailable_history")
@@ -187,7 +203,8 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .execute(&filament.pool)
         .await
         .unwrap();
-    next_reset(&mut events).await;
+    next_invalidation(&mut events, "filament").await;
+    next_invalidation(&mut inventory_events, "printer-slots").await;
     assert!(
         sqlx::query("select id from places")
             .execute(&workshop.pool)
@@ -196,6 +213,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         "the live workshop process must not provision the peer table"
     );
     drop(events);
+    drop(inventory_events);
     stop(&mut child).await;
     // Restart without deleting the socket or either database.
     let mut restarted = workshop_command(&workshop.url, &filament.url, &socket)

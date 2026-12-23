@@ -4,7 +4,7 @@ use std::{env, num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::Router;
 use filament_service::{
-    BundlePorts, Settings,
+    BundlePorts, Changes, Settings,
     inventory::{ChangesReader, InventoryChange},
     machines::Machines,
 };
@@ -124,7 +124,7 @@ async fn mount(
     )
     .await
     .map_err(|_error| RunError::HomeAssistantSettings)?;
-    let router = filament_service::mount(
+    let (router, filament_changes) = filament_service::mount(
         &settings,
         pool.clone(),
         BundlePorts {
@@ -147,6 +147,7 @@ async fn mount(
     tokio::spawn(recover_inventory_changes(
         ChangesReader::new(pool),
         printer.clone(),
+        filament_changes,
     ));
     Ok((router, monitor))
 }
@@ -170,9 +171,13 @@ async fn maintain_history(
     }
 }
 
-/// No commands, replicated inventory, or new durable effects. On startup or
-/// restoration a reset tells Machines views to read current state at its owner.
-async fn recover_inventory_changes(reader: ChangesReader, printer: Runtime) {
+/// No commands, replicated inventory, or new durable effects. Invalidate only
+/// inventory-backed views, without rereading the printer fleet.
+async fn recover_inventory_changes(
+    reader: ChangesReader,
+    printer: Runtime,
+    filament_changes: Changes,
+) {
     let mut remembered = None;
     let mut poll = tokio::time::interval(Duration::from_secs(2));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -183,6 +188,7 @@ async fn recover_inventory_changes(reader: ChangesReader, printer: Runtime) {
             Ok(InventoryChange::Changed(revision) | InventoryChange::Reset(revision)) => {
                 remembered = Some(revision);
                 printer.invalidate_filament_view();
+                filament_changes.invalidate_printer_slot_reads();
             }
             Err(error) => {
                 if remembered.take().is_some() {

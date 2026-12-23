@@ -90,7 +90,7 @@ impl Split {
         .await
         .unwrap();
         let (_wakes, material_wakes) = tokio::sync::watch::channel(());
-        let routes = filament_service::mount(
+        let (routes, _changes) = filament_service::mount(
             &settings,
             filament.pool.clone(),
             BundlePorts {
@@ -103,8 +103,8 @@ impl Split {
             },
         )
         .await
-        .unwrap()
-        .merge(manual_routes(host, monitor));
+        .unwrap();
+        let routes = routes.merge(manual_routes(host, monitor));
         Self {
             _host_db: host_db,
             filament,

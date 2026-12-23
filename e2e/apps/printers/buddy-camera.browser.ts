@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { signIn } from "./sign-in";
+import { openWorkshop } from "./workshop-fixture";
 
 const base = "/api/printers/prusa-connect";
 const target = {
@@ -64,7 +64,7 @@ async function privateFleet(page: Page) {
       socket.onClose(() => closed.push(socket.url()));
     },
   );
-  await signIn(page);
+  await openWorkshop(page);
   return { streams, closed, unexpected };
 }
 

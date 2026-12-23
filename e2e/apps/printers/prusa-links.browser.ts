@@ -1,8 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { printerFixture, prusaCoreOneL } from "./printer-fixture";
-import { signIn } from "./sign-in";
+import { printerFixture, prusaCoreOneL } from "../../printer-fixture";
+import { openWorkshop } from "./workshop-fixture";
 
 const base = "/api/printers/prusa-connect";
+const now = Date.parse("2026-12-20T12:00:00Z");
 const target = {
   id: "2c42175d-9859-40bf-8db1-a82893fad617",
   account_id: "7855e38b-aca9-4274-9dde-48fc3b2f477a",
@@ -52,7 +53,8 @@ async function setup(page: Page) {
   let online = true;
   let polls = 0;
   let saves = 0;
-  const key = crypto.randomUUID();
+  const key = "fixture-prusalink-key";
+  await page.clock.setFixedTime(now);
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers", (route) =>
     route.fulfill({ json: linked ? [{ ...local, status: online ? "connected" : "unavailable" }] : [] }),
@@ -69,7 +71,7 @@ async function setup(page: Page) {
             connection: "Private account",
             state: "PRINTING",
             online: true,
-            checked_at: new Date().toISOString(),
+            checked_at: new Date(now).toISOString(),
             telemetry: { progress_percent: polls ? 64 : 35 },
             can_add_local: !linked,
             can_manage_camera: true,
@@ -102,7 +104,7 @@ async function setup(page: Page) {
     }
     return route.fulfill({ status: 204 });
   });
-  await signIn(page);
+  await openWorkshop(page);
   return {
     key,
     saves: () => saves,
@@ -118,7 +120,6 @@ for (const width of [390, 1356]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    const now = Date.now();
     await page.clock.install({ time: new Date(now) });
     const shared = printerFixture({
       ...local,
@@ -170,7 +171,7 @@ for (const width of [390, 1356]) {
       polls++;
       return route.fulfill({ status: 204 });
     });
-    await signIn(page);
+    await openWorkshop(page);
     const card = page.getByRole("article", { name: local.name });
     const estimate = card.getByRole("region", { name: "Job" }).locator(".prusa-estimate");
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
-import { printerFixture, snapmakerU1 } from "./printer-fixture";
-import { required } from "./required";
-import { signIn } from "./sign-in";
+import { printerFixture, snapmakerU1 } from "../../printer-fixture";
+import { required } from "../../required";
+import { openWorkshop } from "./workshop-fixture";
 
 async function workshop(page: Page) {
   const cameraChoices = { cameras: [], automatic: null };
@@ -43,7 +43,7 @@ async function workshop(page: Page) {
     opens++;
     return route.fulfill({ contentType: "image/jpeg", body: Buffer.from(required(jpeg, "an encoded JPEG"), "base64") });
   });
-  await signIn(page);
+  await openWorkshop(page);
   return { saves, external, opens: () => opens };
 }
 

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { printerFixture, snapmakerU1 } from "./printer-fixture";
-import { signIn } from "./sign-in";
+import { printerFixture, snapmakerU1 } from "../../printer-fixture";
+import { openWorkshop } from "./workshop-fixture";
 
 const base = "/api/printers/prusa-connect";
 const target = {
@@ -65,7 +65,7 @@ async function mixedFleet(page: Page) {
     }
     return route.fulfill({ status: 204 });
   });
-  await signIn(page);
+  await openWorkshop(page);
   return { removed: () => removed };
 }
 

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
-import { printerFixture, prusaCoreOneL } from "./printer-fixture";
-import { required } from "./required";
-import { signIn } from "./sign-in";
+import { printerFixture, prusaCoreOneL } from "../../printer-fixture";
+import { required } from "../../required";
+import { openWorkshop } from "./workshop-fixture";
 
 const base = "/api/printers/prusa-connect";
 const target = {
@@ -10,6 +10,7 @@ const target = {
   revision: "31255b1d-385f-4989-b7da-8c399f2dcef2",
 };
 const labels = { name: "Personal Core", location: null };
+const now = Date.parse("2026-12-20T12:00:00Z");
 const local = printerFixture({
   id: "2d39d32b-8467-4ce7-a226-28c3fdd033b1",
   connection_revision: "f944c13e-8cda-4a05-8f37-462de50d6bd8",
@@ -20,6 +21,7 @@ const local = printerFixture({
 });
 
 async function setup(page: Page, camera?: "buddy" | "prusalink") {
+  await page.clock.setFixedTime(now);
   const linked = camera !== undefined;
   const printer = {
     ...target,
@@ -28,7 +30,7 @@ async function setup(page: Page, camera?: "buddy" | "prusalink") {
     model: "COREONEL",
     online: true,
     state: "IDLE",
-    checked_at: new Date().toISOString(),
+    checked_at: new Date(now).toISOString(),
     can_manage_camera: linked,
     cloud_snapshots: true,
     ...(linked && { local_id: local.id, local_revision: local.connection_revision }),
@@ -72,11 +74,11 @@ async function setup(page: Page, camera?: "buddy" | "prusalink") {
       headers: {
         "Cache-Control": "no-store",
         "X-Prusa-Age-Seconds": String(age),
-        "X-Prusa-Captured-At": new Date(Date.now() - age * 1000).toISOString(),
+        "X-Prusa-Captured-At": new Date(now - age * 1000).toISOString(),
       },
     });
   });
-  await signIn(page);
+  await openWorkshop(page);
   return () => requests;
 }
 

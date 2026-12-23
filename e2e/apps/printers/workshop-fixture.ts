@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import type { Printer, PrinterModel } from "../../../apps/printers/web/src/fleet-data/printers";
 import type { CameraPreferences, FleetLayout } from "../../../apps/printers/web/src/settings/preferences";
 import type { Access } from "../../../shared/web/src/runtime";
@@ -9,6 +9,8 @@ export const listPath = "**/api/printers";
 export const displayPath = "**/api/printers/display-preference";
 export const controlsPath = "**/api/printers/*/controls";
 export { snapmakerU1 as snapmaker };
+
+const admin: Access = { role: "admin", profile: scope, version: 1 };
 
 type PrinterOverrides = Omit<Parameters<typeof printerFixture>[0], "id" | "name" | "model"> & {
   model?: PrinterModel;
@@ -37,15 +39,10 @@ type Options = {
 export async function workshopApi(
   page: Page,
   printers: () => readonly Printer[],
-  {
-    models = [snapmakerU1],
-    access = { role: "admin", profile: scope, version: 1 },
-    layout = "cards",
-    liveFeeds = "all",
-  }: Options = {},
+  { models = [snapmakerU1], access = admin, layout = "cards", liveFeeds = "all" }: Options = {},
 ) {
   await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: access }));
+  await workshopSession(page, access);
   await page.route(listPath, (route) => get(route, printers()));
   await page.route("**/api/printer-models", (route) => get(route, models));
   await page.route(displayPath, (route) => get(route, { default_view: layout, profile_scope: scope }));
@@ -65,6 +62,17 @@ export async function workshopApi(
 
 function get(route: Route, json: unknown) {
   return route.request().method() === "GET" ? route.fulfill({ json }) : route.fallback();
+}
+
+function workshopSession(page: Page, access: Access) {
+  return page.route("**/api/session/permissions", (route) => get(route, access));
+}
+
+/** Open the built route with a verified permissions answer, without mounting the release sign-in. */
+export async function openWorkshop(page: Page) {
+  await workshopSession(page, admin);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 }
 
 export function card(page: Page, name: string) {

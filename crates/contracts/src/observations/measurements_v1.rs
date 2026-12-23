@@ -27,19 +27,24 @@ pub use replay::{
 /// Version of this in-process interface and its recovery records.
 pub const VERSION: u16 = 1;
 
-uuid_id!(/// Stable identity of the configured measurement source.
+uuid_id!(
+    /// Stable identity of the configured measurement source.
     SourceId
 );
-uuid_id!(/// Incarnation of a source's device namespace.
+uuid_id!(
+    /// Incarnation of a source's device namespace.
     SourceGeneration
 );
-uuid_id!(/// Stable device identity within the source generation.
+uuid_id!(
+    /// Stable device identity within the source generation.
     DeviceId
 );
-uuid_id!(/// Disambiguates channels with the same capability on one device.
+uuid_id!(
+    /// Disambiguates channels with the same capability on one device.
     ChannelId
 );
-uuid_id!(/// Producer-assigned immutable input identity within one series.
+uuid_id!(
+    /// Producer-assigned immutable input identity within one series.
     ObservationId
 );
 

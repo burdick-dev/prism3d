@@ -4,10 +4,12 @@ use crate::{binding::Binding, ids::uuid_id, machines::MachineId};
 
 use super::{ReadError, Series, TimeRange, WriteError};
 
-uuid_id!(/// Filament's durable local place identity.
+uuid_id!(
+    /// Filament's durable local place identity.
     PlaceId
 );
-uuid_id!(/// Resource owner's equality token for one saved binding.
+uuid_id!(
+    /// Resource owner's equality token for one saved binding.
     BindingRevision
 );
 

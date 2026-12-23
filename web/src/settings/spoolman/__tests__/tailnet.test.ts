@@ -13,8 +13,11 @@ const device: Device = {
 
 describe("tailnet devices in the allowlist", () => {
   test("say their system and whether they are online, or when last seen", () => {
+    const lastSeen = new Date(2026, 11, 17, 9, 41);
+    const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
     expect(deviceLine({ ...device, online: true })).toBe("Linux · online now");
-    expect(deviceLine(device)).toMatch(/^Linux · last seen Dec 17/);
+    const seen = deviceLine({ ...device, last_seen: lastSeen.toISOString() });
+    expect(seen).toBe(`Linux · last seen ${date.format(lastSeen)}`);
     expect(deviceLine({ ...device, os: "macOS", last_seen: null })).toBe("macOS");
     expect(deviceLine({ ...device, os: "", last_seen: null })).toBe("Unknown system");
   });

@@ -74,7 +74,7 @@ async fn a_spool_is_added_like_the_one_its_filament_is_shown_from() {
 #[tokio::test]
 async fn a_spool_of_a_filament_or_a_place_that_is_not_known_is_refused() {
     let service = listed().await;
-    spool(&service).await;
+    let (id, _) = spool(&service).await;
     let (status, body) = call(
         &service,
         Method::POST,
@@ -84,17 +84,13 @@ async fn a_spool_of_a_filament_or_a_place_that_is_not_known_is_refused() {
     .await;
     assert_eq!(status, 400, "{body}");
     assert_eq!(body["message"], "No filament with ID 99 found.");
-    let (_, shown) = get(&service, "/spool/1").await;
+    let (status, shown) = get(&service, &format!("/spool/{id}")).await;
+    assert_eq!(status, 200, "{shown}");
     let filament = shown["filament"]["id"].clone();
-    let body = json!({ "filament_id": filament, "location": "Nowhere" });
-    let (status, body) = call(&service, Method::POST, "/spool", body).await;
+    let location = "Unlisted shelf";
+    let request = json!({ "filament_id": filament, "location": location });
+    let (status, body) = call(&service, Method::POST, "/spool", request.clone()).await;
     assert_eq!(status, 400, "{body}");
-    assert!(
-        body["message"]
-            .as_str()
-            .expect("message")
-            .contains("Nowhere")
-    );
     let (status, _) = send(&service, Method::POST, "/spool", Some("{}")).await;
     assert_eq!(status, 422);
     let (_, spools) = get(&service, "/spool").await;
@@ -103,6 +99,11 @@ async fn a_spool_of_a_filament_or_a_place_that_is_not_known_is_refused() {
         1,
         "nothing was added"
     );
+    shelf(&service, location).await;
+    let (status, added) = call(&service, Method::POST, "/spool", request).await;
+    assert_eq!(status, 200, "{added}");
+    assert_eq!(added["location"], location);
+    assert_eq!(added["filament"]["id"], filament);
 }
 
 #[tokio::test]

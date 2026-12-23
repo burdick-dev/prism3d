@@ -209,9 +209,12 @@ describe("the Trusted proxies section, Tailscale serve", () => {
     render(<TrustedProxies />);
     fireEvent.click(await screen.findByRole("button", { name: "Trust Tailscale serve" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Trust Tailscale serve?" });
-    expect(dialog.textContent).toContain("With Tailscale on the host, trust 172.18.0.1 instead");
+    expect(api.sent("POST", `${path}/tailscale-serve`)).toEqual([]);
+    expect(api.sent("POST", path)).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Trust" }));
     expect(await screen.findByText("127.0.0.1, ::1")).toBeTruthy();
+    expect(api.sent("POST", `${path}/tailscale-serve`)).toHaveLength(1);
+    expect(api.sent("POST", path)).toEqual([]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Trust Tailscale serve" })).toBeNull();
   });

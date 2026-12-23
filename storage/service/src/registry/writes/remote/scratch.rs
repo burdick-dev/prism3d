@@ -30,13 +30,18 @@ fn allocate(bytes: u64) -> Result<File, StorageError> {
     if bytes > available {
         return Err(StorageError::Capacity);
     }
+    reserve_blocks(&spool, bytes)?;
+    Ok(spool)
+}
+
+fn reserve_blocks(spool: &File, bytes: u64) -> Result<(), StorageError> {
     // set_len alone would create a sparse file and allow concurrent copies to
     // admit against the same free bytes. Don't fall back on an unknown filesystem.
     if bytes != 0 {
-        fallocate(&spool, FallocateFlags::empty(), 0, bytes)
+        fallocate(spool, FallocateFlags::empty(), 0, bytes)
             .map_err(|error| spool_io(error.into()))?;
     }
-    Ok(spool)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -52,6 +57,31 @@ mod tests {
         let metadata = spool.metadata().unwrap();
         assert_eq!(metadata.len(), BYTES);
         assert!(metadata.blocks() * 512 >= BYTES);
+    }
+
+    #[test]
+    fn a_refused_block_reservation_is_not_a_successful_spool() {
+        use rustix::fs::{Mode, OFlags, openat};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().canonicalize().unwrap();
+        let dir = crate::directory(&path).unwrap();
+        drop(
+            openat(
+                &dir,
+                "spool",
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .unwrap(),
+        );
+        let read_only = crate::regular_file(&dir, std::ffi::OsStr::new("spool")).unwrap();
+
+        assert_eq!(
+            reserve_blocks(&read_only, 1024 * 1024),
+            Err(StorageError::Unavailable)
+        );
+        assert_eq!(read_only.metadata().unwrap().len(), 0);
     }
 
     #[tokio::test]

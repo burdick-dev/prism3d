@@ -47,11 +47,14 @@ async fn a_reviewed_inbox_and_device_group_replays_without_reopening_or_exposing
     let path = format!("/{}/files", project_id(project));
     let history = response_json(inbox.api.get(&path, Some(inbox.profile)).await, 200).await;
     assert_eq!(history["generation"], 1);
-    for (i, method) in ["device", "inbox"].into_iter().enumerate() {
+    for (i, (method, origin)) in [("device", "local_upload"), ("inbox", "attributed_import")]
+        .into_iter()
+        .enumerate()
+    {
         let entry = &saved["entries"][i];
         let file = revisions::file(&history, &entry["file_id"]);
         let rev = &file["revisions"][0];
-        assert_eq!(rev["origin"], "local_upload");
+        assert_eq!(rev["origin"], origin);
         assert_eq!(rev["attribution"]["method"], method);
         assert_eq!(
             rev["attribution"]["user"],

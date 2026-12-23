@@ -66,7 +66,7 @@ Follow edit parents and exact inputs for credit. Capture attribution with snapsh
 | --- | --- |
 | Listing import (browser or Inbox), first local design, first attributed import | `manual_import`, `own_design`, or `attributed_import`, respectively; listing and acquisition method are separate facts. |
 | Standalone print upload; explicit attachment to Library | The private artifact records `device`. The attached `local_upload` revision records its exact `source_artifact_id`, not a hash-based guess. |
-| Direct save or reviewed group (local file or Inbox) | A new file records `local_upload`; an edit of a saved revision records `parent` with the selected parent, not the latest revision. Explicit derivation inputs are separate from that parent. |
+| Direct save or reviewed group (local file or Inbox) | A group's chosen initial project file records `own_design` or `attributed_import` according to its reviewed basis. Other new files record `local_upload`; an edit of a saved revision records `parent` with the selected parent, not the latest revision. Explicit derivation inputs are separate from that parent. |
 | Reviewed or policy-captured working-directory edit | `external`, with its saved parent where applicable and the reviewer or capture profile. |
 | Start from a saved revision; restore a Library snapshot | A new history records `revision` with the authorized source revision. A restored history keeps the recorded origins, with local parent and input links remapped into the copy. |
 

@@ -1,6 +1,3 @@
-create view home_assistant_source as
-    select url, source_id from home_assistant_connection;
-
 create table places (
     id uuid primary key,
     kind text not null,

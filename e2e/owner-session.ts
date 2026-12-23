@@ -25,6 +25,15 @@ function sandbox(owner: "filament" | "projects" | "printers", port: string | und
 }
 
 export const test = playwright.extend({
+  async context({ context, baseURL }, use) {
+    // A saved external thumbnail or listing must not escape the sandbox.
+    // A scenario can supply a newer route for its explicit provider fixture.
+    await context.route(
+      (url) => (url.protocol === "http:" || url.protocol === "https:") && url.origin !== baseURL,
+      (route) => route.abort(),
+    );
+    await use(context);
+  },
   // The disposable Admin's cookie lives only in the test processes, never on disk.
   async storageState({ baseURL }, use) {
     const state = process.env[ownerState];

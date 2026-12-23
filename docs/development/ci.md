@@ -68,6 +68,8 @@ Two files predate this layout and stay where they are until the catalog build re
 - A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.
 - `text-assert` matches by pattern. A line that is one of the two cases the testing guide allows carries a comment with `allow-text-assert:` and the reason.
 
+The Projects print-upload slice also has two blocking Biome plugins: compare alert or status feedback by reason and outcome, and name literal production timer delays in milliseconds. They are scoped in `biome.json`. Lint fixtures check what the rules reject, what they allow, and where they apply. Widen a plugin's scope only after fixing its findings in the new scope.
+
 ## Writing workflows
 
 - **No logic in YAML.** A `run:` step calls a script that has tests. Keep an inline step to a few commands. The `Repository` gate is inline because that job has no checkout; its test runs the step itself against each combination of job results. Any other inline logic needs the same kind of test.

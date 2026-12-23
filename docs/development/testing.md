@@ -50,6 +50,8 @@ If the warning or recovery advice is itself important, check which consequence o
 
 A literal is the right expected value when it is the independently known answer. `assert_eq!(remaining_grams, 750)` is correct. Membership of a typed value in a collection is also a value assertion. Fixture values such as a file name or spool code are data, not copy. Finding a control by its accessible name is appropriate when the name identifies the control you use, rather than serving as proof of the outcome.
 
+Production policy numbers have names, units and reasons. Tests can assert an independently known number directly; don't import the production timeout, limit or retry count to calculate the expected result of the policy it controls.
+
 Beyond value assertions, two cases may compare text:
 
 - The exact text is the contract with something outside this code, such as a label payload, a QR payload or a file name a printer requires. Compare the whole string for equality.

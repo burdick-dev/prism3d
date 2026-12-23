@@ -6,10 +6,12 @@ import { type ReturnPoint, restoreReturnFocus, UPLOADS, uploadId } from "../../s
 import {
   type Attempt,
   type Change,
+  type ChangeFailure,
   changeUpload,
   newAttempt,
   type PrintUploads,
   sendUpload,
+  unconfirmedChange,
   uploadsResource,
 } from "./api";
 import { failure, missing, type Send, uploadRows } from "./list";
@@ -39,7 +41,7 @@ class ProjectsPrintUploads extends LitElement {
   #send: Send | undefined;
   #asking = false;
   #working = false;
-  #error: string | undefined;
+  #error: ChangeFailure | undefined;
   #recovered = false;
   #focus = false;
   #restore = false;
@@ -163,7 +165,9 @@ class ProjectsPrintUploads extends LitElement {
     this.#error = undefined;
     const scope = this.#scope;
     this.requestUpdate();
-    const result = await runtime.mutate(changeUpload, { id, change }).catch((error: Error) => ({ error }));
+    const result = await runtime
+      .mutate(changeUpload, { id, change })
+      .catch((error: Error) => ({ error: unconfirmedChange(error.message) }));
     this.#working = false;
     if (this.#session === runtime.session && this.#scope === scope) {
       this.#finishChange(id, change, result.error);
@@ -171,10 +175,10 @@ class ProjectsPrintUploads extends LitElement {
     this.#recheck();
   }
 
-  #finishChange(id: string, change: Change, error?: Error) {
+  #finishChange(id: string, change: Change, error?: ChangeFailure) {
     if (id !== uploadId(this.path ?? "")) return;
     if (this.#asking) this.#ask(false);
-    this.#error = error?.message;
+    this.#error = error;
     this.#recovered = !error && "discarded" in change && !change.discarded;
   }
 

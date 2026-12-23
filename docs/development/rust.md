@@ -66,6 +66,7 @@ Google's guide has no general async rules. These follow Microsoft's where linked
 - **Log with `tracing` fields, not formatted strings**, so a value can be searched and redacted ([M-LOG-STRUCTURED](https://microsoft.github.io/rust-guidelines/guidelines/universal/#M-LOG-STRUCTURED)). No `println!`, `eprintln!` or `dbg!` in a service ([M-LOG-NOT-PRINT](https://microsoft.github.io/rust-guidelines/guidelines/libs/resilience/#M-LOG-NOT-PRINT)).
 - **Never log or return a credential**, an access code, a token, a session cookie or the contents of a person's file.
 - **A number with a meaning has a name.** A timeout, a size limit or a retry count is a named constant with a comment that says why that value ([M-DOCUMENTED-MAGIC](https://microsoft.github.io/rust-guidelines/guidelines/universal/#M-DOCUMENTED-MAGIC)).
+- **Use typed values for decisions.** Model states, actions and error reasons with enums or other domain types, not rendered messages. Use unit-bearing types such as `Duration` for policy values when available. Keep independently known [test values](testing.md#assert-on-values-not-text) separate from production policy constants.
 
 ## Lints and suppressions
 

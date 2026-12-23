@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { element } from "../print-uploads";
 
@@ -109,16 +109,20 @@ test("a print starting during confirmation prevents discard and limits available
     return { status: 409, body: { error: "This upload is needed for a print." } };
   });
   await click("Discard");
-  expect((await screen.findByRole("alert")).textContent).toBe("This upload is needed for a print.");
-  await screen.findByText("Can't discard while a print needs it");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("change_refused");
+  expect((await screen.findByRole("status")).getAttribute("data-kept-reason")).toBe("print");
   expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 });
 
-test("a failed recovery leaves the upload recoverable", async () => {
+test.each([
+  ["a lost reply", null],
+  ["a timeout reply", 408],
+  ["a server failure", 503],
+] as const)("an upload can still be recovered after %s", async (_failure, status) => {
   const api = open(list(discarded));
-  api.route(`PUT ${retention}`, () => Promise.reject(new TypeError("offline")));
+  api.route(`PUT ${retention}`, () => (status === null ? Promise.reject(new TypeError("offline")) : { status }));
   await click("Recover");
-  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't confirm the change. Try again.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("change_unconfirmed");
   expect(screen.getByRole("button", { name: "Recover" }).hasAttribute("disabled")).toBe(false);
 });
 
@@ -131,15 +135,17 @@ test("pin is kept by the authority and unpin uses the same record", async () => 
   expect(api.sent("PUT", pin).map(({ body }) => body)).toEqual([{ pinned: true }, { pinned: false }]);
 });
 
-test.each([
-  ["unconfirmed_print", "Can't discard yet"],
-  ["recorded_print", "An upload used by a recorded print can't be discarded here."],
-  ["library", "It now follows that project's rules, so Discard isn't offered here."],
-])("a file kept for %s explains why it can't be discarded", async (reason, copy) => {
-  open(list(kept(reason)));
-  await screen.findByText(copy);
-  expect(screen.queryByRole("button", { name: /Discard|Unpin/ })).toBeNull();
-});
+test.each(["unconfirmed_print", "recorded_print", "library"] as const)(
+  "a file kept for %s explains why it can't be discarded",
+  async (reason) => {
+    open(list(kept(reason)));
+    const row = await screen.findByRole("region", { name: bracket.original.file_name });
+    const status = within(row).getByRole("status");
+    expect(status.getAttribute("data-kept-reason")).toBe(reason);
+    expect((status.textContent ?? "").trim().length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Discard|Unpin/ })).toBeNull();
+  },
+);
 
 test("missing or another profile's upload does not reveal the filename", async () => {
   open(list());
@@ -150,10 +156,10 @@ test("missing or another profile's upload does not reveal the filename", async (
 
 test("a retry can distinguish signed-out access from an unavailable list", async () => {
   const api = open({ status: 503 });
-  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load your print uploads.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   api.route(read, { status: 401 });
   await click("Try again");
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Sign in to see your print uploads."));
+  await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("sign_in_required"));
 });
 
 test("a lost reply retries the same upload and destination with a profile precondition", async () => {
@@ -183,7 +189,7 @@ test("a lost connection retains the file for the same scope, never for a differe
   api.route(read, offline);
   api.route(`POST ${path}`, offline);
   await choose();
-  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load your print uploads.");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   api.route(read, list());
   await click("Try again");
   await screen.findByRole("button", { name: "Upload again" });

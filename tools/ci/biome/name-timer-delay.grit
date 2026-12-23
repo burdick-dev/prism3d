@@ -1,0 +1,14 @@
+language js
+
+or {
+  `setTimeout($callback, $delay, $...)`,
+  `setInterval($callback, $delay, $...)`,
+  `window.setTimeout($callback, $delay, $...)`,
+  `window.setInterval($callback, $delay, $...)`,
+  `globalThis.setTimeout($callback, $delay, $...)`,
+  `globalThis.setInterval($callback, $delay, $...)`,
+  `AbortSignal.timeout($delay)`
+} where {
+  $delay <: JsNumberLiteralExpression(),
+  register_diagnostic(span = $delay, message = "Name this timer delay in milliseconds and explain the policy.")
+}

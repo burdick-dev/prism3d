@@ -203,15 +203,13 @@ async fn resuming_keeps_automatic_stable_and_removing_a_pinned_camera_never_swit
     assert_eq!(saved.status(), 201);
     wait_for_job(&app, "").await;
     let id = printer(&app).await["id"].as_str().unwrap().parse().unwrap();
-    app.state.sessions.stop(id);
+    app.state.printer.sessions().stop(id);
     // Reorder the stored prior selection to simulate a changed Moonraker order on resume.
     sqlx::query("update printers set automatic_camera = 'top'")
         .execute(&db.pool)
         .await
         .unwrap();
-    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions)
-        .await
-        .unwrap();
+    app.state.printer.resume().await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         while printer(&app).await["camera"].is_null() {
             tokio::task::yield_now().await;

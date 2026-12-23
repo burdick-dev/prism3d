@@ -178,8 +178,8 @@ impl<'a> Source<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::devices::Entities;
-    use serde_json::{from_value, json};
+    use crate::observations::tests::sample;
+    use serde_json::json;
 
     fn binding(revision: Uuid) -> Binding {
         Binding {
@@ -193,24 +193,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn preserves_zero_and_rejects_changed_owners_unbound_entities_and_in_flight_edits() {
-        let registry: Entities = from_value(json!({"entities":[
+    #[tokio::test]
+    async fn preserves_zero_and_rejects_changed_owners_unbound_entities_and_in_flight_edits() {
+        let registry = json!({"entities":[
             {"ei":"sensor.watts","di":"meter"},
             {"ei":"sensor.total","di":"other"},
             {"ei":"sensor.spare","di":"meter"}
-        ]}))
-        .unwrap();
-        let states = from_value(json!([
+        ]});
+        let states = json!([
             {"entity_id":"sensor.watts","state":"0","attributes":{
                 "device_class":"power","unit_of_measurement":"W"}},
             {"entity_id":"sensor.total","state":"2","attributes":{
                 "device_class":"energy","state_class":"total","unit_of_measurement":"kWh"}},
             {"entity_id":"sensor.spare","state":"5","attributes":{
                 "device_class":"power","unit_of_measurement":"W"}}
-        ]))
-        .unwrap();
-        let readings = registry.into_device_readings(states);
+        ]);
+        let readings = sample(registry, states).await;
         let original = Bindings::from([binding(Uuid::new_v4())]);
         assert_eq!(
             entities(&original),

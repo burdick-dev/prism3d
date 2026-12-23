@@ -388,7 +388,7 @@ async fn streamed_playback_fails_if_a_later_chunk_is_deleted_or_replaced() {
     let db = common::database().await;
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let cookie = common::admin_cookie(&db.pool, common::test_provider().id).await;
-    let router = prism3d::router(app.state.clone());
+    let router = app.router();
     let bytes = vec![7; 1024 * 1024 + 10];
     for delete in [false, true] {
         let id = clip(&db, printer, "ready").await;

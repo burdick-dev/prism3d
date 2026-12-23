@@ -141,7 +141,7 @@ async fn a_lost_attempt_receipt_survives_restart_and_requires_explicit_reconcili
     ));
     assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
     assert_eq!(f.hold().await, project_service::retention::State::Uncertain);
-    f.w.app.state.sessions.stop(f.job.printer_id);
+    f.w.app.state.printer.sessions().stop(f.job.printer_id);
     f.w.app = serve(&f.w.db).await;
     let Some(StartState::Uncertain { attempt }) = f.state().await else {
         panic!("a restart cannot make a possible start retryable");

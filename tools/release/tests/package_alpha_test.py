@@ -296,7 +296,7 @@ class Downloads(unittest.TestCase):
                 expected, actual = yaml(ROOT / path.name), yaml(path)
                 for each in expected["services"].values():
                     each.pop("build", None)
-                for name in ("prism3d", "filament", "projects"):
+                for name in ("prism3d", "filament", "projects", "workshop-schema"):
                     actual["services"].get(name, {}).pop("image", None)
                 self.assertEqual(actual, expected)
 
@@ -308,6 +308,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(yaml(self.tmp / "filament" / "values.yaml")["image"], f"{IMAGE}-filament:{VERSION}")
         workshop = yaml(self.tmp / "compose.yaml")["services"]
         self.assertEqual(workshop["prism3d"]["image"], f"{IMAGE}:{VERSION}")
+        self.assertEqual(workshop["workshop-schema"]["image"], f"{IMAGE}:{VERSION}")
         self.assertEqual(workshop["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
         self.assertEqual(workshop["filament"]["image"], f"{IMAGE}-filament:{VERSION}")
         standalone = yaml(self.tmp / "compose.filament.yaml")["services"]

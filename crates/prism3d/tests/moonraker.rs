@@ -762,7 +762,7 @@ async fn a_printer_with_job_history_is_removed_and_its_jobs_are_kept() {
         .unwrap();
     let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
-    assert!(!app.state.sessions.is_watching(id));
+    assert!(!app.state.printer.sessions().is_watching(id));
     let kept: (Option<Uuid>, bool) =
         sqlx::query_as("select printer_id, ended_at is not null from jobs")
             .fetch_one(&db.pool)
@@ -781,22 +781,22 @@ async fn a_delete_that_fails_for_another_reason_keeps_the_session() {
         .unwrap();
     let failed = remove(&app, id).await;
     assert_eq!(failed.status(), 500);
-    assert!(app.state.sessions.is_watching(id));
+    assert!(app.state.printer.sessions().is_watching(id));
     sqlx::query("alter table printers_moved rename to printers")
         .execute(&db.pool)
         .await
         .unwrap();
-    assert!(app.state.sessions.is_watching(id));
+    assert!(app.state.printer.sessions().is_watching(id));
 }
 
 #[tokio::test]
 async fn removal_stops_the_session_before_it_answers() {
     let db = common::database().await;
     let Saved { app, id, .. } = saved_printer(&db).await;
-    assert!(app.state.sessions.is_watching(id));
+    assert!(app.state.printer.sessions().is_watching(id));
     let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
-    assert!(!app.state.sessions.is_watching(id));
+    assert!(!app.state.printer.sessions().is_watching(id));
     let count: i64 = sqlx::query_scalar("select count(*) from printers")
         .fetch_one(&db.pool)
         .await
@@ -813,7 +813,7 @@ async fn an_edit_of_a_removed_printer_is_not_saved_and_starts_no_session() {
     assert_eq!(remove(&app, id).await.status(), 204);
     let gone = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(gone.status(), 404);
-    assert!(!app.state.sessions.is_watching(id));
+    assert!(!app.state.printer.sessions().is_watching(id));
 }
 
 #[tokio::test]

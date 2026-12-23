@@ -7,9 +7,9 @@ use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{
-    AppState, AuthenticatedSession, Error, Input, Receipt, Reservation, Selection, Staged, Transfer,
+    AppState, AuthenticatedSession, Error, Input, Receipt, Reservation, Selection, Staged, Workflow,
 };
-use crate::printers::{PlateAdvisory, PlateProbe};
+use crate::printers::{PlateAdvisory, PlateProbe, transfer::Verification as ProbeOrder};
 use crate::production::ArtifactStaging;
 use crate::production::u1::{Blocker, Surface};
 
@@ -101,13 +101,13 @@ impl ArtifactStaging {
         }
         let transfer = self.original(selection).await?;
         let slice = transfer.inspect_u1().await?;
-        let (mut tx, row) = transfer.lock(&state.pool).await?;
+        let (mut tx, row) = transfer.selection.lock(&state.pool).await?;
         let mut review = BedReview {
             id: Uuid::new_v4(),
             job,
             transfer: destination,
             bed_revision: row.bed_revision,
-            bed_changes: state.sessions.bed_changes(row.input.printer_id)?,
+            bed_changes: state.printer.sessions().bed_changes(row.input.printer_id)?,
             input: transfer.selection.input,
             caller: transfer.selection.caller,
             surface: slice.surface,
@@ -158,7 +158,7 @@ impl ArtifactStaging {
             bed: review.clone(),
             step,
         });
-        match transfer.send(state).await? {
+        match transfer.send(state.printer.sessions(), &state.pool).await? {
             Staged::Present => Ok(()),
             Staged::Uploaded => Err(Error::Conflict),
         }
@@ -173,7 +173,7 @@ impl BedReview {
     ) -> Result<PlateAdvisory, Error> {
         let revision = probe.revision();
         let advisory = probe
-            .run(&state.pool, &state.cameras, self.bed_revision)
+            .run(&state.pool, state.printer.cameras(), self.bed_revision)
             .await;
         // A newer review wins even if this camera was the last to respond.
         // Never refresh the review's lifetime, spend its answer or hold locks over I/O.
@@ -270,36 +270,24 @@ impl BedReview {
     }
 }
 
-impl Transfer {
-    pub(crate) fn checks_start(&self) -> bool {
-        self.review
-            .as_ref()
-            .is_some_and(|check| matches!(check.step, Step::Confirm | Step::Dispatch))
-    }
-
-    /// Each verification may only read the previously verified destination.
-    /// Recheck the reservation after waiting in the printer's inbox.
-    pub(crate) async fn verified_destination(
-        &self,
-        pool: &sqlx::PgPool,
-    ) -> Result<Option<Uuid>, Error> {
-        let Some(review) = &self.review else {
-            return Ok(None);
-        };
-        let (_guard, row) = self.lock(pool).await?;
-        review.bed.check(&row)?;
-        Ok(Some(review.bed.transfer))
+impl Verification {
+    pub(super) fn probe(&self) -> ProbeOrder {
+        match self.step {
+            Step::Clear => ProbeOrder::ReadinessLast(self.bed.transfer),
+            Step::Confirm | Step::Dispatch => ProbeOrder::ReadbackLast(self.bed.transfer),
+        }
     }
 
     /// The final reservation check already holds the current job, grant and
-    /// printer locks. Enforce expiry here, not just before printer I/O.
-    pub(crate) async fn record_verification(
-        &self,
+    /// printer locks. Enforce expiry here, not just before printer I/O. Only a
+    /// committed dispatch marker allows the caller to continue to a start.
+    pub(super) async fn record<'a>(
+        &'a self,
+        workflow: &'a Workflow,
         mut guard: PgTransaction<'_>,
-    ) -> Result<Option<start::Dispatch<'_>>, Error> {
-        let review = self.review.as_ref().ok_or(Error::ReviewRequired)?;
-        let id = review.bed.id;
-        let changed = match review.step {
+    ) -> Result<Option<start::Dispatch<'a>>, Error> {
+        let id = self.bed.id;
+        let changed = match self.step {
             Step::Clear => sqlx::query(
                 "update production_bed_reviews set cleared_at=clock_timestamp()
                  where id=$1 and answered_at is not null and cleared_at is null and superseded_at is null
@@ -316,6 +304,12 @@ impl Transfer {
             return Err(Error::ReviewRequired);
         }
         guard.commit().await?;
-        Ok(matches!(review.step, Step::Dispatch).then(|| start::Dispatch(self)))
+        if let Step::Dispatch = self.step {
+            return Ok(Some(start::Dispatch {
+                review: &self.bed,
+                workflow,
+            }));
+        }
+        Ok(None)
     }
 }

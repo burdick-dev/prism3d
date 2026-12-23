@@ -77,6 +77,13 @@ async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admi
     let form = sensors::binding(&discovery);
     expect(member.put(&url).json(&form), 403).await;
     expect(admin.put(&url).json(&form), 200).await;
+    let links = body(
+        member.get(format!("{}/api/filament/place-climate", app.url)),
+        200,
+    )
+    .await;
+    assert_eq!(links["bindings"][0]["source_id"], discovery["source_id"]);
+    assert_eq!(links["bindings"][0]["source"], "");
     sensors::check(&body(member.post(&snapshot).json(&sensors::request()), 200).await);
     expect(
         member

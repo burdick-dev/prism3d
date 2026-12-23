@@ -101,7 +101,7 @@ async fn a_single_connection_serves_both_dispatch_and_bambu_consent() -> TestRes
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let (db, app, id) = start_saved(&address, Some("verified")).await?;
-    app.state.sessions.stop(id.parse()?);
+    app.state.printer.sessions().stop(id.parse()?);
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(std::time::Duration::from_secs(2))
@@ -109,7 +109,7 @@ async fn a_single_connection_serves_both_dispatch_and_bambu_consent() -> TestRes
         .await?;
     let app = common::serve(&pool).await;
     printer.set_print([("bed_temper", json!(56.0))]).await;
-    prism3d::resume(&pool, &app.state.http, &app.state.sessions).await?;
+    prism3d::resume(&pool, &reqwest::Client::new(), app.state.printer.sessions()).await?;
     listed_when(&app, |printer| printer["bed_temp"] == 56.0).await;
     assert_eq!(control(&app, &id, "light_on").await?.status(), 204);
     assert_eq!(received(&printer, 1).await.len(), 1);
@@ -124,9 +124,14 @@ async fn commands_fail_closed_when_the_binding_cannot_be_read() -> TestResult {
 
     // Keep the HTTP sign-in check working while the printer session loses database access.
     let session_pool = sqlx::PgPool::connect_with((*db.pool.connect_options()).clone()).await?;
-    app.state.sessions.stop(id.parse()?);
+    app.state.printer.sessions().stop(id.parse()?);
     printer.set_print([("bed_temper", json!(56.0))]).await;
-    prism3d::resume(&session_pool, &app.state.http, &app.state.sessions).await?;
+    prism3d::resume(
+        &session_pool,
+        &reqwest::Client::new(),
+        app.state.printer.sessions(),
+    )
+    .await?;
     let listed = listed_when(&app, |printer| printer["bed_temp"] == 56.0).await;
     assert_eq!(listed["bambu_controls"], "verified");
 
@@ -265,7 +270,7 @@ async fn an_existing_printer_fails_closed_then_a_report_restores_verified_contro
     assert_eq!(listed["developer_mode"], "unverified");
     assert_eq!(listed["bambu_controls"], "monitoring_only");
     mode(&printer, Some(json!("41C18FFF"))).await;
-    prism3d::resume(&db.pool, &app.state.http, &app.state.sessions).await?;
+    app.state.printer.resume().await?;
     let listed = listed_when(&app, |printer| printer["developer_mode"] == "on").await;
     assert_eq!(listed["bambu_controls"], "verified");
     assert!(printer.sent().await.is_empty());
@@ -355,7 +360,7 @@ async fn a_poll_from_an_old_revision_cannot_replace_the_current_mode_even_at_the
     .await?;
     let uuid = id.parse()?;
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while app.state.sessions.is_watching(uuid) {
+        while app.state.printer.sessions().is_watching(uuid) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
@@ -497,6 +502,6 @@ async fn an_edit_whose_printer_is_deleted_during_its_probe_returns_not_found() -
     assert_eq!(refused.status(), 404);
     assert!(refused.bytes().await?.is_empty());
     assert_eq!(saved(&db).await, 0);
-    assert!(!app.state.sessions.is_watching(id.parse()?));
+    assert!(!app.state.printer.sessions().is_watching(id.parse()?));
     Ok(())
 }

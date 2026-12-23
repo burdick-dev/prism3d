@@ -9,23 +9,23 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 # Compile dependencies before copying application code. Cargo needs a target for each
 # manifest. Remove both the stand-ins and their build products so even a source tree
 # older than this layer (a restored CI cache) always builds the real services.
-COPY --parents crates/*/Cargo.toml host/service/Cargo.toml apps/printers/service/Cargo.toml storage/service/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/printers/service/Cargo.toml storage/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/* host/service apps/printers/service storage/service; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
+    for crate in crates/* shared/* host/service apps/printers/service storage/service; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
     for service in prism3d filament-service project-service; do \
         echo 'fn main() {}' > "crates/$service/src/main.rs"; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
-    rm -r crates host apps storage
+    cargo clean --release -p prism3d -p printer-service -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
+    rm -r crates host apps shared storage
 
 # Cargo parses every workspace member even when building only one service.
 # Keep the unused manifests valid, but fail if a new dependency is missing its
 # real source instead of silently linking a stand-in.
-COPY --parents crates/*/Cargo.toml host/service/Cargo.toml apps/printers/service/Cargo.toml storage/service/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/printers/service/Cargo.toml storage/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/* host/service apps/printers/service storage/service; do \
+    for crate in crates/* shared/* host/service apps/printers/service storage/service; do \
         mkdir "$crate/src"; \
         echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"; \
     done
@@ -34,12 +34,14 @@ RUN set -eu; \
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
 COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=apps/printers/service/tests \
-    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament host/service apps/printers/service ./
+    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
+    host/service apps/printers/service shared/http shared/home-assistant ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
 COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
-    crates/filament-service crates/identity crates/ai crates/home-assistant crates/filament ./
+    crates/filament-service crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
+    host/service shared/http shared/home-assistant ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 
 # Projects enables another rustls provider. Keep its feature set separate.

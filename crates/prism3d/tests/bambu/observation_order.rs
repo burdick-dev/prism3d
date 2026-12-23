@@ -109,10 +109,10 @@ async fn an_off_push_revokes_manual_across_a_service_restart_without_another_pol
     let off = listed_when(&app, |printer| printer["developer_mode"] == "off").await;
     assert_eq!(off["bambu_controls"], "monitoring_only");
 
-    app.state.sessions.stop(id.parse()?);
+    app.state.printer.sessions().stop(id.parse()?);
     printer.set_print([("bed_temper", json!(70.0))]).await;
     let restarted = common::serve(&db.pool).await;
-    prism3d::resume(&db.pool, &restarted.state.http, &restarted.state.sessions).await?;
+    restarted.state.printer.resume().await?;
     let successor = listed_when(&restarted, |printer| printer["bed_temp"] == 70.0).await;
     assert_eq!(successor["developer_mode"], "unverified");
     assert_eq!(successor["bambu_controls"], "monitoring_only");

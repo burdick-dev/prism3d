@@ -48,7 +48,7 @@ private connection and the appropriate overlay:
 
 These omit the bundled database. Supply a `postgres://` URL from a secret
 manager, percent-encoding the credentials. In the workshop all application
-processes use this URL. Keep the same `-p` and ordered `-f` arguments for
+processes and `workshop-schema` use this URL. Keep the same `-p` and ordered `-f` arguments for
 every operation, including logs and backups. Add profile overlays **after**
 the database choice and local custom mounts last. For an existing project,
 follow [Upgrade and restore](#upgrade-and-restore) before changing overlays.
@@ -88,8 +88,10 @@ Use only an authorized cluster. Build the `prism3d`, `filament` and
 `projects` Dockerfile targets from the same revision, or only `filament`
 for standalone. Make them available to the nodes under immutable tags or
 digests. Replace the example image names below. The workshop requires
-Kubernetes 1.33+ for native sidecar startup ordering. `prism3d` migrates and
-passes its startup probe before Filament starts. There is one StatefulSet
+Kubernetes 1.33+. The `workshop-schema` init container runs `prism3d migrate`
+using the same Prism3D image as the server. It must exit successfully before
+the regular containers start; Filament does not wait for server readiness.
+There is one StatefulSet
 ordinal and one printer connection owner. Never scale it, force-delete a
 pod on a partitioned node, or point two releases at the same workshop.
 Standalone uses one Recreate Deployment. Only the proxy listens outside
@@ -159,8 +161,20 @@ is different. The queue is still compiled into `prism3d`. There are no
 independent slicer or CAD processes to enable today; see
 [ADR 0010](../adr/0010-running-services.md#the-services).
 
+In workshop Compose, `workshop-schema` waits for the bundled Postgres health
+check when present, applies the existing workshop migrations, and exits.
+Prism3D and bundled Filament both wait for that successful exit, not for
+each other's health. Projects and standalone Filament still run their own
+migrations. The migration command needs only `DATABASE_URL` and does not
+start any listeners or connect to printers. If it fails, inspect
+`docker compose ... logs workshop-schema` or
+`kubectl -n workshop logs prism3d-workshop-0 -c workshop-schema` privately.
+If you override `DATABASE_URL` in custom Compose files, make sure the
+migration and application containers receive the same URL.
+
 Probe `/health` on the workshop proxy and `/api/filament/health` on
 standalone. Private checks run against each application's own listener.
+Compose still waits for healthy Prism3D before starting Caddy.
 The workshop Service publishes its sole Caddy endpoint even when the pod
 is unready. This keeps sign-in and Printers available during a Filament or
 Projects outage. Use `/health`, not endpoint presence, to check the proxy
@@ -207,8 +221,9 @@ telemetry. Neither the collector nor its destination is a sign-in service.
    uninstall; do not reuse it for another product.
 4. For ordinary upgrades keep the volumes, update the images together and
    run `docker compose ... up --build -d --wait` or `helm upgrade` with
-   the complete saved configuration and `--wait`. Services migrate before
-   listening. If initialization fails, keep traffic off, inspect private
+   the complete saved configuration and `--wait`. The workshop schema is
+   migrated before Prism3D and bundled Filament start. If initialization
+   fails, keep traffic off, inspect private
    logs, and correct configuration or recover forward. Do not edit SQLx
    history or assume rolling back an image rolls back the database.
 5. **When changing Compose profiles or database overlays**, keep the same

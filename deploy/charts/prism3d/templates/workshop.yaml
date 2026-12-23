@@ -36,11 +36,23 @@ spec:
             - name: staging
               mountPath: /staging
         {{- end }}
+        - name: workshop-schema
+          image: {{ required "Set image to the prism3d target" .Values.image | quote }}
+          command: ["prism3d", "migrate"]
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
+                  key: DATABASE_URL
+      containers:
         - name: prism3d
           image: {{ required "Set image to the prism3d target" .Values.image | quote }}
           # Never generate a sandbox key if an operator supplied an empty Secret.
           command: ["prism3d"]
-          restartPolicy: Always
           securityContext:
             runAsUser: 10001
             allowPrivilegeEscalation: false
@@ -83,7 +95,6 @@ spec:
               subPath: private
               readOnly: true
             {{- end }}
-      containers:
         - name: filament
           image: {{ required "Set filamentImage to the filament target" .Values.filamentImage | quote }}
           env:

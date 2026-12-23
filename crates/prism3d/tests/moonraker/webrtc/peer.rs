@@ -18,7 +18,8 @@ use rtc::shared::{TaggedBytesMut, TransportContext, TransportProtocol};
 use tokio::net::UdpSocket;
 
 const SSRC: u32 = 0x5052_4933;
-const CLIP: &[u8] = include_bytes!("../../fixtures/camera.h264");
+const CLIP: &[u8] =
+    include_bytes!("../../../../../apps/printers/service/tests/fixtures/camera.h264");
 
 /// A loopback origin is allowed to serve UDP only on its own HTTP port.
 pub(super) async fn serve(router: axum::Router) -> (std::net::SocketAddr, UdpSocket) {

@@ -147,6 +147,25 @@ impl BucketFixture {
         };
         only.key().unwrap().to_owned()
     }
+
+    async fn deny_candidate_uploads(&self) {
+        let policy = serde_json::json!({
+            "Version": "2012-10-17",
+            "Statement": [{
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:PutObject",
+                "Resource": format!("arn:aws:s3:::{}/objects/*", self.name),
+            }]
+        });
+        self.control
+            .put_bucket_policy()
+            .bucket(&self.name)
+            .policy(policy.to_string())
+            .send()
+            .await
+            .unwrap();
+    }
 }
 
 #[tokio::test]
@@ -403,6 +422,109 @@ async fn bucket_reservations_are_bounded_and_short_uploads_do_not_publish_or_con
             objects.publish(&grant, exact.id).await.unwrap().content,
             exact.content
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rotation_can_read_the_marker_without_making_a_denied_upload_complete() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let admin = registry.admin(&host);
+        let location = admin
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Dedicated", s3.credentials())
+            .await
+            .unwrap();
+        s3.deny_candidate_uploads().await;
+        let rotated = admin
+            .rotate_bucket(&caller, location.id, location.revision, s3.credentials())
+            .await
+            .unwrap();
+        assert_eq!(rotated.id, location.id);
+        admin.probe_bucket(&caller, rotated.id).await.unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let exact = request(location.id, BYTES);
+        objects.reserve(&grant, exact).await.unwrap();
+        assert_eq!(
+            objects.stage(&grant, exact.id, &mut Slice(BYTES)).await,
+            Err(StorageError::Uncertain)
+        );
+        assert_eq!(
+            objects.write_status(&grant, exact.id).await,
+            Err(StorageError::Uncertain)
+        );
+        assert_eq!(
+            objects.publish(&grant, exact.id).await,
+            Err(StorageError::Uncertain)
+        );
+        let listing = s3
+            .control
+            .list_objects_v2()
+            .bucket(&s3.name)
+            .prefix("objects/")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(listing.key_count(), Some(0));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn scratch_copies_remain_bounded_until_the_readers_are_dropped() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let location = registry
+            .admin(&host)
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Bounded", s3.credentials())
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let exact = request(location.id, BYTES);
+        objects.reserve(&grant, exact).await.unwrap();
+        objects
+            .stage(&grant, exact.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        objects.verify(&grant, exact.id).await.unwrap();
+        let reference = objects.publish(&grant, exact.id).await.unwrap();
+        let range = ByteRange {
+            offset: 0,
+            length: 1,
+        };
+        let mut readers = Vec::new();
+        for _ in 0..4 {
+            readers.push(objects.open_range(&grant, reference, range).await.unwrap());
+        }
+        assert_eq!(
+            objects.open_range(&grant, reference, range).await.err(),
+            Some(StorageError::Unavailable)
+        );
+        drop(readers.pop().unwrap());
+        let mut next = objects.open_range(&grant, reference, range).await.unwrap();
+        let mut first = [0];
+        assert_eq!(next.read(&mut first).await.unwrap(), 1);
+        assert_eq!(first, [BYTES[0]]);
     })
     .await;
 }

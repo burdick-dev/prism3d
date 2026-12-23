@@ -105,3 +105,68 @@ fn context(binding: &Binding) -> Result<Vec<u8>, StorageError> {
     ]
     .concat())
 }
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn binding() -> Binding {
+        Binding {
+            id: Uuid::new_v4(),
+            name: "Dedicated".into(),
+            revision: Uuid::new_v4(),
+            root_key: "approved".into(),
+            marker: Uuid::new_v4(),
+            bucket_binding: Some(vec![0; 32]),
+            bucket_credentials: None,
+            bucket_ready: true,
+        }
+    }
+
+    #[test]
+    fn credential_envelopes_follow_the_exact_binding_and_external_key_not_the_label() {
+        let vault = Vault::new([7; 32]);
+        let mut binding = binding();
+        let credentials =
+            BucketCredentials::new("fixture-key".into(), "fixture-secret".into()).unwrap();
+        let encoded = vault.seal(&binding, &credentials).unwrap();
+        for value in [credentials.pair().0, credentials.pair().1] {
+            assert!(
+                !encoded
+                    .windows(value.len())
+                    .any(|chunk| chunk == value.as_bytes())
+            );
+        }
+        assert_ne!(encoded, vault.seal(&binding, &credentials).unwrap());
+        binding.bucket_credentials = Some(encoded);
+        binding.name = "Renamed".into();
+        binding.revision = Uuid::new_v4();
+        assert_eq!(vault.open(&binding).unwrap().pair(), credentials.pair());
+        assert_eq!(
+            Vault::new([12; 32]).open(&binding).err(),
+            Some(StorageError::Unavailable)
+        );
+        binding.marker = Uuid::new_v4();
+        assert_eq!(vault.open(&binding).err(), Some(StorageError::Unavailable));
+    }
+
+    #[test]
+    fn malformed_credentials_and_an_incomplete_envelope_are_never_accepted() {
+        let vault = Vault::new([7; 32]);
+        let mut binding = binding();
+        assert_eq!(
+            BucketCredentials::new("".into(), "nonempty".into()).err(),
+            Some(StorageError::Conflict)
+        );
+        assert_eq!(
+            BucketCredentials::new("nonempty".into(), "line\nbreak".into()).err(),
+            Some(StorageError::Conflict)
+        );
+        binding.bucket_credentials = Some(vec![0; NONCE_LEN - 1]);
+        assert_eq!(vault.open(&binding).err(), Some(StorageError::Uncertain));
+        binding.bucket_credentials = Some(vec![0; NONCE_LEN + 16]);
+        assert_eq!(vault.open(&binding).err(), Some(StorageError::Unavailable));
+    }
+}

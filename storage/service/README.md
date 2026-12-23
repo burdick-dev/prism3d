@@ -96,7 +96,11 @@ Enrollment claims the name and address in the registry before conditionally
 creating a marker in an empty bucket. An existing marker is never adopted, and
 an unconfirmed enrollment stays unavailable for objects. A rename changes only
 the display name and edit revision. Rotation must verify the same marker with
-the proposed pair and compare the edit revision. The deployment key encrypts
+the proposed pair and compare the edit revision. Probe and rotation prove
+read access to that marker, not permission for future PUTs. Each real upload
+uses a conditional PUT and fails closed without publishing if the provider
+denies it. Rejected rotation leaves the original binding and credentials intact.
+The deployment key encrypts
 saved credential pairs and binds them to their location and marker.
 
 **The deployment must exclude bucket deletion, replacement, endpoint retargeting,

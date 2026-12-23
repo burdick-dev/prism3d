@@ -85,6 +85,48 @@ async fn read_spool(file: &mut File) -> Vec<u8> {
     bytes
 }
 
+#[tokio::test]
+async fn a_disagreeing_response_body_never_fills_beyond_the_requested_spool() {
+    for payload in [b"ab".as_slice(), b"abcX".as_slice()] {
+        let answer = GetObjectOutput::builder()
+            .content_length(3)
+            .body(ByteStream::from_static(payload))
+            .build();
+        let mut output = File::from_std(tempfile::tempfile().unwrap());
+        assert_eq!(
+            copy_exact(answer, 3, &mut output).await,
+            Err(StorageError::Unverified)
+        );
+        assert_eq!(
+            read_spool(&mut output).await,
+            &payload[..payload.len().min(3)]
+        );
+    }
+}
+
+#[tokio::test]
+async fn lost_post_put_identity_is_not_evidence_of_success_or_safe_retry() {
+    let fixture = Fixture::enrolled().await;
+    let wrong = fixture
+        .server
+        .transport(&fixture.destination, Uuid::new_v4());
+    assert_eq!(wrong.verify().await, Err(StorageError::WrongRoot));
+    assert_eq!(wrong.confirm_put().await, Err(StorageError::Uncertain));
+}
+
+#[tokio::test]
+async fn enrollment_fails_closed_if_the_empty_listing_cannot_be_checked() {
+    let fixture = Fixture::fresh().await;
+    let denied = Bucket::new(
+        &fixture.destination,
+        "not-registered",
+        "different-credential",
+        Uuid::new_v4(),
+    );
+    assert_eq!(denied.enroll().await, Err(StorageError::Unavailable));
+    assert_eq!(fixture.bucket.verify().await, Err(StorageError::WrongRoot));
+}
+
 #[test]
 fn destination_rejects_non_origins_and_unsafe_path_components() {
     for endpoint in [
@@ -136,14 +178,11 @@ fn fingerprint_binds_the_normalized_origin_bucket_and_region() {
 #[test]
 fn debug_does_not_expose_either_credential() {
     let destination = Destination::new("http://127.0.0.1", "us-east-1", "storage").unwrap();
-    let bucket = Bucket::new(
-        &destination,
-        "fixture-access",
-        "fixture-secret",
-        Uuid::nil(),
-    );
+    let access = Uuid::new_v4().simple().to_string();
+    let secret = Uuid::new_v4().simple().to_string();
+    let bucket = Bucket::new(&destination, &access, &secret, Uuid::nil());
     let rendered = format!("{bucket:?}");
-    assert!(!rendered.contains("fixture-access") && !rendered.contains("fixture-secret"));
+    assert!(!rendered.contains(&access) && !rendered.contains(&secret));
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ use std::time::Duration;
 use test_support::Postgres;
 use tokio::process::Command;
 
-async fn migrate(workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Output {
+async fn migrate(phase: &str, workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command
         .env_clear()
@@ -31,21 +31,29 @@ async fn migrate(workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Ou
     // The invalid bind and session settings still prove that no app started.
     tokio::time::timeout(Duration::from_secs(60), command.output())
         .await
-        .expect("one-shot bootstrap exits without listening")
+        .unwrap_or_else(|_| panic!("{phase}: migration command did not exit within 60 seconds"))
         .expect("start workshop schema command")
 }
 
 #[tokio::test]
 async fn the_migration_command_provisions_each_configured_store_without_starting_apps() {
-    assert_eq!(migrate(None, None).await.status.code(), Some(1));
+    assert_eq!(
+        migrate("no database", None, None).await.status.code(),
+        Some(1)
+    );
     let (workshop, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
-    assert!(migrate(Some(&workshop), None).await.status.success());
-    for _ in 0..2 {
-        let completed = migrate(Some(&workshop), Some(&filament)).await;
+    for (phase, inventory) in [
+        ("workshop only", None),
+        ("workshop with new inventory", Some(&filament)),
+        ("both stores on restart", Some(&filament)),
+    ] {
+        let completed = migrate(phase, Some(&workshop), inventory).await;
         assert!(
             completed.status.success(),
-            "bootstrap failed: {}",
-            String::from_utf8_lossy(&completed.stderr)
+            "{phase}: bootstrap exited {}: {} {}",
+            completed.status,
+            String::from_utf8_lossy(&completed.stderr),
+            String::from_utf8_lossy(&completed.stdout)
         );
     }
     for (pool, expected) in [

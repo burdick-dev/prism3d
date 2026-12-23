@@ -1,12 +1,9 @@
 # Counts allowed over each rule's limit: rule, file, count.
 # An entry may only go down, and is removed once the file is within the limit.
 # `python3 -m tools.ci.ratchet <group> --update` lowers and removes entries. Nothing raises or adds one.
-text-assert crates/ai/src/ai/chatgpt/sign_in/tests.rs 1
 text-assert crates/filament-service/tests/application/migrations.rs 1
 text-assert crates/filament-service/tests/public_api/public_catalog.rs 1
 text-assert crates/filament-service/tests/public_api/public_spool_actions.rs 1
-text-assert crates/prism3d/tests/ai_chatgpt/connect.rs 1
-text-assert crates/prism3d/tests/ai_providers/fake_reading.rs 1
 text-assert crates/prism3d/tests/bambu.rs 1
 text-assert crates/prism3d/tests/home_assistant/startup.rs 1
 text-assert web/src/projects/__tests__/working-directory.test.tsx 4

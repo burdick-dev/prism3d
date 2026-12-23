@@ -2,9 +2,9 @@
 //! release mounts the common Host locally. Select the gate with each route
 //! group, never from a client-supplied URL prefix or a query parameter.
 
-use axum::Router;
 use axum::response::Redirect;
 use axum::routing::get;
+use axum::{Extension, Router};
 use prism3d_host::{
     HomeAssistantMonitor, LocalConfig, admission, prepare_local, settings_routes, sign_in_routes,
 };
@@ -12,8 +12,8 @@ use prism3d_identity::sign_in::Target;
 use prism3d_identity::{Host, Product, bootstrap};
 use sqlx::PgPool;
 
-use crate::start_error::unread;
 use crate::{AppState, Mode, Settings, StartError};
+use crate::{access::LocalAuthority, start_error::unread};
 
 pub struct LocalHost {
     identity: Host,
@@ -24,11 +24,12 @@ pub async fn host(
     settings: &Settings,
     pool: PgPool,
     config: LocalConfig,
+    home_assistant: HomeAssistantMonitor,
 ) -> Result<LocalHost, StartError> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
     let host = prepare_local(
         config,
-        pool.clone(),
+        pool,
         Product::Filament,
         settings.public_url.clone(),
         web_index,
@@ -37,9 +38,6 @@ pub async fn host(
     if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
-    let home_assistant = HomeAssistantMonitor::start(&pool)
-        .await
-        .map_err(unread("Cannot load Home Assistant settings"))?;
     let settings = settings_routes(
         &host.identity,
         host.settings_key,
@@ -60,31 +58,36 @@ pub fn routes(
     state: AppState,
 ) -> Router<AppState> {
     let host = local.identity;
+    let authority = Extension(LocalAuthority(host.pool.clone()));
     let entry = crate::web::standalone_document(host.web_index.clone());
     let pages = crate::web::pages(entry.clone(), state);
-    admission::admit_routes(host.clone(), Target::Inventory, private)
-        .merge(admission::admit_routes(
-            host.clone(),
-            Target::Clients,
-            clients,
-        ))
-        .merge(admission::public_api_routes(host.clone(), public))
-        .merge(admission::admit_documents(host.clone(), pages))
-        .route(
-            "/settings",
-            admission::settings_document(host.clone(), entry),
-        )
-        .route("/", get(|| async { Redirect::to("/filament") }))
-        // Host settings authenticate even in open mode. The inventory gate
-        // would strip the cookie or admit a read-only Guest.
-        .merge(local.settings.with_state(()))
-        .merge(sign_in_routes(host).with_state(()))
+    admission::admit_routes(
+        host.clone(),
+        Target::Inventory,
+        private.layer(authority.clone()),
+    )
+    .merge(admission::admit_routes(
+        host.clone(),
+        Target::Clients,
+        clients.layer(authority),
+    ))
+    .merge(admission::public_api_routes(host.clone(), public))
+    .merge(admission::admit_documents(host.clone(), pages))
+    .route(
+        "/settings",
+        admission::settings_document(host.clone(), entry),
+    )
+    .route("/", get(|| async { Redirect::to("/filament") }))
+    // Host settings authenticate even in open mode. The inventory gate
+    // would strip the cookie or admit a read-only Guest.
+    .merge(local.settings.with_state(()))
+    .merge(sign_in_routes(host).with_state(()))
 }
 
 /// Why a deployment-shell permissions command was refused.
 #[derive(Debug, thiserror::Error)]
 pub enum PermissionsError {
-    #[error("Start standalone Filament on its own database first")]
+    #[error("Start standalone Filament with a local Host database first")]
     NotStandaloneDatabase,
     #[error("{0}")]
     Refused(String),
@@ -102,7 +105,7 @@ impl From<&str> for PermissionsError {
     }
 }
 
-/// Deployment shell only. Check the existing standalone history before
+/// Deployment shell only. Check the existing Host history and local mode before
 /// accessing profiles; never migrate or rotate a setup code from this command.
 pub async fn permissions_command(
     args: &[String],
@@ -117,13 +120,10 @@ pub async fn permissions_command(
     }
     let pool = PgPool::connect(&lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?)
         .await
-        .map_err(unread("Cannot open Filament database"))?;
-    let local: bool = sqlx::query_scalar(
-        "select count(*)=2 from _filament_migrations where version in (0,33) and success",
-    )
-    .fetch_one(&pool)
-    .await
-    .map_err(unread("Cannot verify standalone migrations"))?;
+        .map_err(unread("Cannot open Host database"))?;
+    let local = prism3d_host::validate_local_database(&pool)
+        .await
+        .map_err(unread("Cannot verify the local Host database"))?;
     if !local {
         return Err(PermissionsError::NotStandaloneDatabase);
     }

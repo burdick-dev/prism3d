@@ -47,10 +47,11 @@ pub async fn advance(duration: std::time::Duration) {
 
 pub struct Service {
     _postgres: test_support::Postgres,
+    _host: test_support::Postgres,
     pub pool: PgPool,
-    /// The Host owns this database; standalone keeps Host and Filament together.
+    /// Sign-in and shared configuration are never stored with inventory.
     pub host_pool: PgPool,
-    /// Machines shares the workshop database with Host, not the Filament owner.
+    /// Only the bundled fixture registers Machines.
     pub machines_pool: PgPool,
     workshop: Option<workshop::Workshop>,
     #[allow(dead_code)]
@@ -81,45 +82,55 @@ pub async fn service_with(
     catalog: std::path::PathBuf,
 ) -> Service {
     let settings = settings(&postgres.url, catalog);
-    let workshop = test_support::migrated_by_prism3d().await;
-    started(postgres, workshop, settings).await
+    started(postgres, settings).await
 }
 
 /// The service asking the Tailscale API at `api`, such as a test's fake, instead of Tailscale's.
 #[allow(dead_code)]
 pub async fn service_asking_tailscale_at(api: &str) -> Service {
     let postgres = test_support::postgres().await;
-    let workshop = test_support::migrated_by_prism3d().await;
     let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
     settings.tailscale_api = api.to_string();
-    started(postgres, workshop, settings).await
+    started(postgres, settings).await
 }
 
-async fn started(
-    postgres: test_support::Postgres,
-    workshop: test_support::Postgres,
-    settings: Settings,
-) -> Service {
-    let workshop = workshop::Workshop::new(workshop);
+async fn started(postgres: test_support::Postgres, settings: Settings) -> Service {
+    let (host, machines) = tokio::join!(
+        test_support::host_database(),
+        test_support::machines_database()
+    );
+    let workshop = workshop::Workshop::new(&host.pool, machines);
     let server = workshop.start(&settings).await;
-    serving(postgres, Some(workshop), server, workshop_client("admin"))
+    serving(
+        postgres,
+        host,
+        Some(workshop),
+        server,
+        workshop_client("admin"),
+    )
 }
 
 fn serving(
     postgres: test_support::Postgres,
+    host: test_support::Postgres,
     workshop: Option<workshop::Workshop>,
     (listener, router): (tokio::net::TcpListener, axum::Router),
     client: reqwest::Client,
 ) -> Service {
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
-    let peer_pool = workshop.as_ref().map_or(&postgres.pool, |peer| peer.pool());
+    // Standalone does not register Machines; its schema has no machine tables.
+    let machines_pool = workshop
+        .as_ref()
+        .map_or(&postgres.pool, |peer| peer.pool())
+        .clone();
     Service {
         pool: postgres.pool.clone(),
-        host_pool: peer_pool.clone(),
-        machines_pool: peer_pool.clone(),
+        host_pool: host.pool.clone(),
+        machines_pool,
         url: postgres.url.clone(),
         _postgres: postgres,
+        _host: host,
         workshop,
         address,
         client,

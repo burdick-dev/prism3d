@@ -1,6 +1,5 @@
 //! Spool codes (the five characters on a label and in a spool's address, in place of its
-//! number): every spool already here gets one when the service upgrades, each new spool gets
-//! its own, and the addresses printed with a number still open the spool.
+//! number): each spool gets its own code, and addresses printed with a number still open it.
 
 use crate::support;
 
@@ -26,12 +25,11 @@ async fn codes(pool: &PgPool) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn every_spool_already_here_gets_its_own_code_and_so_does_each_new_one() {
+async fn stock_keeps_its_own_codes_and_new_spools_get_new_ones() {
     let postgres = test_support::postgres().await;
-    filament_service::bundled_migrator()
-        .run_to(16, &postgres.pool)
+    filament_service::migrate(&postgres.pool)
         .await
-        .expect("migrations to 0016");
+        .expect("inventory baseline");
     sqlx::query(
         "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
          bought_as) select gen_random_uuid(), $1::uuid, 1000, 1000, 'spool' \
@@ -41,9 +39,11 @@ async fn every_spool_already_here_gets_its_own_code_and_so_does_each_new_one() {
     .execute(&postgres.pool)
     .await
     .expect("spools");
+    let original = codes(&postgres.pool).await;
     let service = service_on(postgres).await;
 
     let before = codes(&service.pool).await;
+    assert_eq!(before, original);
     assert_eq!(before.len(), 200);
     assert!(before.iter().all(|code| is_code(code)), "{before:?}");
     let mut distinct = before.clone();

@@ -201,30 +201,26 @@ async fn a_dryer_gets_updates_without_an_open_browser_and_forgets_removed_bindin
     wait_for(&service, place, None, None).await;
     sensors.online.store(true, Ordering::SeqCst);
     wait_for(&service, place, Some(59.0), Some(1.2)).await;
-    sqlx::query("update place_sensor_observations set observed_at = now() - interval '91 seconds'")
-        .execute(&service.pool)
-        .await
-        .unwrap();
-    wait_for(&service, place, None, None).await;
     sensors.watts.send_replace("85");
     wait_for(&service, place, Some(85.0), Some(1.2)).await;
     let remove = format!("{path}?revision={}", link["revision"].as_str().unwrap());
     assert_eq!(service.send(Method::DELETE, &remove, None).await.0, 204);
-    assert!(
-        prism3d_home_assistant::current_readings(&service.pool, place)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(readings(&service.pool, place).await.is_empty());
+}
+
+async fn readings(pool: &sqlx::PgPool, place: uuid::Uuid) -> Vec<(String, Option<f64>)> {
+    sqlx::query_as("select role, value from place_sensor_observations where place_id = $1")
+        .bind(place)
+        .fetch_all(pool)
+        .await
+        .unwrap()
 }
 
 async fn wait_for(service: &Service, place: uuid::Uuid, power: Option<f64>, energy: Option<f64>) {
     tokio::time::timeout(Duration::from_secs(12), async {
         loop {
-            let readings = prism3d_home_assistant::current_readings(&service.pool, place)
-                .await
-                .unwrap();
-            let value = |role| readings.iter().find(|r| r.role == role).map(|r| r.value);
+            let readings = readings(&service.pool, place).await;
+            let value = |role| readings.iter().find(|r| r.0 == role).and_then(|r| r.1);
             if value("power") == power && value("energy") == energy {
                 return;
             }

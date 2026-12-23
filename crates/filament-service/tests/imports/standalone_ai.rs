@@ -205,7 +205,7 @@ async fn standalone_key_recovery_preserves_shared_services_without_workshop_tabl
     answer(member.post(&url).json(&form), 201).await;
     let replace = |force| {
         key_check::checked(
-            &service.pool,
+            &service.host_pool,
             SettingsKey::from_hex(&"cd".repeat(32)),
             force,
         )
@@ -244,7 +244,7 @@ async fn a_model_change_waiting_for_another_tab_cannot_outlive_its_passkey() -> 
         .post(PROVIDERS, connection(&provider().await, None))
         .await;
     let pick = json!({"preferred":{"provider":shared["id"],"model":"first"}});
-    let mut other_tab = service.pool.begin().await?;
+    let mut other_tab = service.host_pool.begin().await?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text || ':invoice', 0))")
         .bind(person.id)
         .execute(&mut *other_tab)
@@ -274,7 +274,7 @@ async fn a_model_change_waiting_for_another_tab_cannot_outlive_its_passkey() -> 
     let response = saving.await.unwrap().unwrap();
     assert_eq!(response.status(), 401);
     let saved: i64 = sqlx::query_scalar("select count(*) from ai_model_choices")
-        .fetch_one(&service.pool)
+        .fetch_one(&service.host_pool)
         .await?;
     assert_eq!(saved, 0);
     Ok(())

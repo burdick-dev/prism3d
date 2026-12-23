@@ -92,14 +92,11 @@ pub use catalog::{CatalogRefused, check as check_catalog};
 pub use changes::Changes;
 pub use failure::Failure;
 pub use ingress::{HomeAssistant, start_home_assistant};
-pub use migrations::{
-    MIGRATION_HISTORY, bundled_migrator, migrate, migrate_home_assistant, migrate_standalone,
-};
+pub use migrations::migrate;
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
 pub use standalone::{PermissionsError, permissions_command};
 pub use start_error::StartError;
-use startup::prepare;
 pub use startup::{
     BundlePorts, DEFAULT_CATALOG, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT, Settings, mount, run,
     serve, start, start_fixture_with_machines, start_standalone, start_with_identity,
@@ -124,7 +121,6 @@ pub struct AppState {
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
 pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
-    let sources = Sources::from_host_database(pool.clone());
     let state = AppState {
         mode: Mode::Bundled,
         pool,
@@ -135,17 +131,12 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
         machines: None,
         identity: None,
     };
-    app(state, web_root, Admission::Fixture, sources)
+    app(state, web_root, Admission::Fixture, Sources::disconnected())
 }
 
 fn private_routes(state: &AppState, sources: Sources) -> Router<AppState> {
-    let dryer_routes = if state.mode == Mode::Bundled {
-        automatic::routes_with_sources(sources.clone())
-    } else {
-        automatic::routes()
-    };
     let inventory = Router::new()
-        .merge(dryer_routes)
+        .merge(automatic::routes(sources.clone()))
         .merge(catalog::routes())
         .merge(changes::routes())
         .merge(import_commit::routes())

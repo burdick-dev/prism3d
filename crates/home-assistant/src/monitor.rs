@@ -102,8 +102,7 @@ impl HomeAssistantMonitor {
         })
     }
 
-    pub(crate) fn managed(pool: &PgPool, saved: store::SavedConnection) -> Self {
-        let places = Places::Shared;
+    pub(crate) fn managed(pool: &PgPool, saved: store::SavedConnection, places: Places) -> Self {
         let mut current = Current::new(pool, places.clone());
         current.replace(saved.revision, saved.credentials, false);
         Self {

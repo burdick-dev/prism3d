@@ -244,6 +244,7 @@ fn check_catalog(folder: &Path) -> std::process::Output {
         .arg("check-catalog")
         .arg(folder)
         .env_remove("DATABASE_URL")
+        .env_remove("PRISM3D_FILAMENT_DATABASE_URL")
         .env("RUST_LOG", "info")
         .output()
         .expect("run the image build check")

@@ -89,7 +89,7 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
     assert_eq!(put(&service, &shelf, sensor.clone()).await.0, 422);
     sensor["source"] = json!(LOCAL_SOURCE);
     assert_stale_source(put(&service, &shelf, sensor.clone()).await);
-    set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+    set_source(&service.host_pool, LOCAL_SOURCE, SOURCE_ID).await;
     let (status, saved) = put(&service, &shelf, sensor.clone()).await;
     assert_eq!(status, 200, "{saved}");
     let revision = saved["revision"].as_str().unwrap();
@@ -114,16 +114,14 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
 async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_current_source() {
     let (service, member) = support::local::with_member().await;
     let shelf = place(&service, "shelf").await;
-    set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+    set_source(&service.host_pool, LOCAL_SOURCE, SOURCE_ID).await;
     let mut sensor = device();
     sensor["source"] = json!(LOCAL_SOURCE);
     let (status, saved) = put(&service, &shelf, sensor).await;
     assert_eq!(status, 200);
 
-    // Postgres views still address the same table after a rename. This breaks
-    // the Host's lookup without breaking the old compatibility view.
     sqlx::query("alter table home_assistant_connection rename to offline_source")
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .expect("make Host lookup unavailable");
     let client = member.client(0);
@@ -137,7 +135,7 @@ async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_curre
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
 
     sqlx::query("alter table offline_source rename to home_assistant_connection")
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .expect("restore the Host lookup");
     let response = read().await.expect("request after recovery");
@@ -153,13 +151,13 @@ async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Resu
         let shelf = place(&service, "shelf").await;
         let mut sensor = device();
         sensor["source"] = json!(LOCAL_SOURCE);
-        set_source(&service.pool, LOCAL_SOURCE, SOURCE_ID).await;
+        set_source(&service.host_pool, LOCAL_SOURCE, SOURCE_ID).await;
         let (status, saved) = put(&service, &shelf, sensor.clone()).await;
         assert_eq!(status, 200, "{saved}");
         let revision = saved["revision"].as_str().unwrap();
         let url = format!("{CLIMATE}/{shelf}?revision={revision}");
         // Admission still sees the passkey, but a verified write must wait for this delete.
-        let mut revoke = service.pool.begin().await?;
+        let mut revoke = service.host_pool.begin().await?;
         let blocker: i32 = sqlx::query_scalar(
             "delete from passkeys where profile_id in
              (select id from profiles where workshop_role = 'admin') returning pg_backend_pid()",
@@ -171,7 +169,7 @@ async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Resu
         tokio::pin!(request);
         tokio::select! {
             response = &mut request => panic!("did not wait for revocation: {response:?}"),
-            _ = wait_until_blocked_by(&service.pool, blocker) => (),
+            _ = wait_until_blocked_by(&service.host_pool, blocker) => (),
         }
         revoke.commit().await?;
         assert_eq!(request.await.0, 403);

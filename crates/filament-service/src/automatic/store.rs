@@ -3,7 +3,7 @@ use sqlx::{PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use super::{Config, Time, Visit, assisted, worker};
-use crate::place_climate::{MeterScope, MeterSource};
+use crate::place_climate::{MeterScope, Sources};
 use crate::{Failure, access::Admin, places};
 
 pub(super) async fn clock_and_meter(
@@ -11,14 +11,12 @@ pub(super) async fn clock_and_meter(
     place: Uuid,
     meter: MeterScope,
 ) -> sqlx::Result<(Time, Option<Uuid>)> {
-    let (legacy, source) = meter.filter();
     sqlx::query_as(
         "select clock_timestamp(), (select revision from dryer_meters
-         where place_id = $1 and ($2 or source_id = $3))",
+         where place_id = $1 and source_id = $2)",
     )
     .bind(place)
-    .bind(legacy)
-    .bind(source)
+    .bind(meter.map(Uuid::from))
     .fetch_one(db)
     .await
 }
@@ -40,9 +38,11 @@ pub(super) async fn configure(
     admin: Admin,
     code: &str,
     config: Option<Config>,
-    source: impl Future<Output = Result<MeterSource, Failure>>,
+    sources: &Sources,
 ) -> Result<(), Failure> {
-    let (mut tx, source) = admin.begin_after(source).await?;
+    let (mut tx, source) = admin
+        .begin_after(async { Ok(sources.meter_source().await?) })
+        .await?;
     let meter = source.scope();
     let place = lock_dryer(&mut tx, code).await?;
     let mut detector = worker::advance(&mut tx, place, meter).await?;
@@ -159,13 +159,11 @@ pub(super) async fn load(
         .execute(&mut *tx)
         .await?;
     let place = places::known(&mut *tx, code).await?;
-    let (legacy, source) = meter.filter();
     let meter: Option<String> = sqlx::query_scalar(
-        "select device_name from dryer_meters where place_id = $1 and ($2 or source_id = $3)",
+        "select device_name from dryer_meters where place_id = $1 and source_id = $2",
     )
     .bind(place)
-    .bind(legacy)
-    .bind(source)
+    .bind(meter.map(Uuid::from))
     .fetch_optional(&mut *tx)
     .await?;
     let settings: Option<worker::Settings> =

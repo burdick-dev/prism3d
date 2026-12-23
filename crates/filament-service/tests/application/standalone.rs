@@ -25,6 +25,7 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
             filament_service::run(move |name| match name {
                 "FILAMENT_MODE" => Some("standalone".into()),
                 "DATABASE_URL" => Some("not a database url".into()),
+                "PRISM3D_FILAMENT_DATABASE_URL" => Some("another invalid URL".into()),
                 "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
                 "PRISM3D_SESSION_KEY" => key.clone(),
                 "PRISM3D_PROVIDERS_FILE" => file.clone(),
@@ -63,7 +64,7 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
     }
     assert!(matches!(
         run(key, None, None, false).await,
-        Err(StartError::Database(_))
+        Err(StartError::HostDatabase(_))
     ));
 }
 
@@ -159,9 +160,7 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
     let db = test_support::postgres().await;
     let run = |action| command(&db.url, "standalone", action);
     assert!(!run("list").status.success());
-    filament_service::migrate_standalone(&db.pool)
-        .await
-        .unwrap();
+    prism3d_host::migrate(&db.pool).await.unwrap();
     assert!(!run("unknown").status.success());
     assert!(!run("recover-admin").status.success());
     sqlx::query("insert into profiles(id,name) values(gen_random_uuid(),'Ada')")
@@ -298,7 +297,7 @@ async fn the_sign_in_choices_never_carry_the_provider_secret() {
 
 fn settings(db: &test_support::Postgres) -> Settings {
     Settings::from_lookup(|name| match name {
-        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
         "FILAMENT_CATALOG" | "FILAMENT_WEB_ROOT" => Some("/nonexistent".into()),
@@ -312,10 +311,15 @@ async fn host(
     key: cookie::SessionKey,
     providers: Vec<prism3d_identity::Provider>,
 ) -> String {
-    let mut settings = settings(db);
-    assert!(start_with_identity(&settings, key, vec![]).await.is_err());
+    let inventory = test_support::postgres().await;
+    let mut settings = settings(&inventory);
+    assert!(
+        start_with_identity(&settings, &db.url, key, vec![])
+            .await
+            .is_err()
+    );
     settings.mode = Mode::Standalone;
-    let (listener, router) = start_with_identity(&settings, key, providers)
+    let (listener, router) = start_with_identity(&settings, &db.url, key, providers)
         .await
         .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -331,13 +335,14 @@ fn session_key() -> cookie::SessionKey {
 
 #[tokio::test]
 async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
-    let db = test_support::postgres().await;
-    let mut settings = settings(&db);
+    let (db, inventory) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let mut settings = settings(&inventory);
     settings.mode = Mode::Standalone;
     settings.web_root = super::web::build();
-    let (listener, router) = start_with_identity(&settings, session_key(), vec![provider().await])
-        .await
-        .unwrap();
+    let (listener, router) =
+        start_with_identity(&settings, &db.url, session_key(), vec![provider().await])
+            .await
+            .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(filament_service::serve(listener, router));
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
@@ -394,10 +399,10 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
 
     let index = settings.web_root.join("index.html");
     std::fs::write(&index, "<title>Old build</title>").unwrap();
-    let error = start_with_identity(&settings, session_key(), vec![]).await;
+    let error = start_with_identity(&settings, &db.url, session_key(), vec![]).await;
     assert!(matches!(error, Err(StartError::Unmarked)));
     std::fs::write(index, [0xff]).unwrap();
-    let error = start_with_identity(&settings, session_key(), vec![]).await;
+    let error = start_with_identity(&settings, &db.url, session_key(), vec![]).await;
     assert!(matches!(error, Err(StartError::Index(_))));
     std::fs::remove_dir_all(settings.web_root).unwrap();
 }

@@ -193,6 +193,11 @@ test("keyboard focus opens a rail tooltip that Escape and pointer down can dismi
   link.focus();
   await frame.updateComplete;
   expect(tooltip()?.textContent).toBe("Filament");
+  link.blur();
+  await frame.updateComplete;
+  expect(tooltip()).toBeNull();
+  link.focus();
+  await frame.updateComplete;
   link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await frame.updateComplete;
   expect(tooltip()).toBeNull();

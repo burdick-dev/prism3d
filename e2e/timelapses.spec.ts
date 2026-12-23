@@ -57,8 +57,10 @@ for (const width of [390, 1356]) {
   });
 }
 
+const mocksPort = process.env["PRISM3D_E2E_MOCKS_PORT"] ?? "9090";
+
 async function sample(page: Page, layer: number) {
-  const response = await page.request.post(`http://127.0.0.1:9090/fixtures/layer/${layer}`);
+  const response = await page.request.post(`http://127.0.0.1:${mocksPort}/fixtures/layer/${layer}`);
   expect(response.ok()).toBe(true);
 }
 

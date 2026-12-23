@@ -7,8 +7,6 @@ services:
     command: ["bun", "/fixtures/invoice-reader.ts"]
 
   filament:
-    image: ${FILAMENT_E2E_IMAGE:-${COMPOSE_PROJECT_NAME}-filament}
-    pull_policy: never
     environment:
       FILAMENT_MODE: home-assistant
       FILAMENT_BIND: 0.0.0.0:8099

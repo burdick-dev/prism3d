@@ -573,6 +573,7 @@ async fn admins(pool: &PgPool) -> Vec<Uuid> {
 async fn command(host_pool: &PgPool, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     cmd.env_clear()
+        .env("RUST_LOG", "off")
         .env(
             "DATABASE_URL",
             host_pool.connect_options().to_url_lossy().as_str(),

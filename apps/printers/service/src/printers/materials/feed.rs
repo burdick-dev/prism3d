@@ -4,7 +4,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use prism3d_contracts::machines::materials_v1::{
     AmsDryingInterval, ChangePage, CommittedChange, Cursor, DryingState, History, MaterialFact,
-    Occupancy, OccupancyRevision, PAGE_LIMIT, ReadError, ReplayWindow, VERSION,
+    Occupancy, OccupancyRevision, ReadError, ReplayWindow, VERSION,
 };
 use prism3d_contracts::machines::{Position, ReportedTag};
 use prism3d_contracts::recovery_v1::{RecoveryWindow, Retention};
@@ -13,6 +13,8 @@ use sqlx::types::Json;
 use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
+
+use crate::printers::replay;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::printers) struct Location {
@@ -29,13 +31,13 @@ impl Location {
                 .holder
                 .as_str()
                 .try_into()
-                .map_err(|_| ReadError::InvalidHistory)?,
+                .map_err(replay::invalid("material holder"))?,
             unit_serial: self
                 .serial
                 .as_deref()
                 .map(TryInto::try_into)
                 .transpose()
-                .map_err(|_| ReadError::InvalidHistory)?,
+                .map_err(replay::invalid("material AMS serial"))?,
             slot: u32::try_from(self.slot)
                 .ok()
                 .and_then(NonZeroU32::new)
@@ -193,25 +195,26 @@ async fn rows(
     after: Option<Cursor>,
 ) -> Result<Vec<CommittedChange>, ReadError> {
     let start = window.resume_after(after)?;
-    let start = i64::try_from(start).map_err(|_| ReadError::InvalidHistory)?;
+    let start = i64::try_from(start).map_err(replay::invalid("material resume position"))?;
     let rows: Vec<(i64, i16, serde_json::Value)> = sqlx::query_as(
         "select position, record_version, fact from machine_material_changes
          where position > $1 order by position limit $2",
     )
     .bind(start)
-    .bind(PAGE_LIMIT as i64)
+    .bind(replay::sql_page_limit())
     .fetch_all(db)
     .await
     .map_err(super::unavailable)?;
     rows.into_iter()
         .map(|(position, version, fact)| {
-            let record_version = u16::try_from(version).map_err(|_| ReadError::InvalidHistory)?;
+            let record_version =
+                u16::try_from(version).map_err(replay::invalid("material record version"))?;
             if record_version != VERSION {
                 return Err(ReadError::UnsupportedRecordVersion(record_version));
             }
-            let fact: Fact = serde_json::from_value(fact).map_err(|_| ReadError::InvalidHistory)?;
+            let fact: Fact = replay::decode("material fact", fact)?;
             Ok(CommittedChange {
-                position: u64::try_from(position).map_err(|_| ReadError::InvalidHistory)?,
+                position: u64::try_from(position).map_err(replay::invalid("material position"))?,
                 record_version,
                 fact: fact.try_into()?,
             })
@@ -235,8 +238,8 @@ pub(super) async fn read(pool: &PgPool, after: Option<Cursor>) -> Result<ChangeP
             source: source.into(),
             generation: generation.into(),
         },
-        floor: u64::try_from(floor).map_err(|_| ReadError::InvalidHistory)?,
-        tail: u64::try_from(tail).map_err(|_| ReadError::InvalidHistory)?,
+        floor: u64::try_from(floor).map_err(replay::invalid("material floor"))?,
+        tail: u64::try_from(tail).map_err(replay::invalid("material tail"))?,
     };
     let changes = rows(&mut tx, window, after).await?;
     let page = ChangePage::from_committed(window, after, changes)?;

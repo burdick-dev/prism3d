@@ -5,12 +5,14 @@ use std::pin::Pin;
 
 use prism3d_contracts::machines::usage_v1::{
     ChangePage, CommittedChange, Cursor, FilamentUsageGrant, History, MachinesUsageAccess,
-    PAGE_LIMIT, ReadError, ReplayWindow, UsageReader, VERSION,
+    ReadError, ReplayWindow, UsageReader, VERSION,
 };
 use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
+
+use crate::printers::replay;
 
 use super::Subject;
 use super::evidence::{Outcome, Revision, State};
@@ -127,17 +129,17 @@ impl UsageFeed {
                 source: source.into(),
                 generation: generation.into(),
             },
-            floor: floor.try_into().map_err(|_| ReadError::InvalidHistory)?,
-            tail: tail.try_into().map_err(|_| ReadError::InvalidHistory)?,
+            floor: floor.try_into().map_err(replay::invalid("usage floor"))?,
+            tail: tail.try_into().map_err(replay::invalid("usage tail"))?,
         };
         let start = window.resume_after(after)?;
         let rows: Vec<StoredChange> = sqlx::query_as(
             "select position, record_version, payload from machines_usage_changes
              where position > $1 and position <= $2 order by position limit $3",
         )
-        .bind(i64::try_from(start).map_err(|_| ReadError::InvalidHistory)?)
+        .bind(i64::try_from(start).map_err(replay::invalid("usage resume position"))?)
         .bind(tail)
-        .bind(i64::try_from(PAGE_LIMIT).map_err(|_| ReadError::InvalidHistory)?)
+        .bind(replay::sql_page_limit())
         .fetch_all(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -178,19 +180,16 @@ impl StoredChange {
         let record_version = self
             .record_version
             .try_into()
-            .map_err(|_| ReadError::InvalidHistory)?;
+            .map_err(replay::invalid("usage record version"))?;
         if record_version != VERSION {
             return Err(ReadError::UnsupportedRecordVersion(record_version));
         }
-        let revision: Revision = serde_json::from_value(self.payload.0).map_err(|error| {
-            tracing::warn!(%error, "could not decode retained usage revision");
-            ReadError::InvalidHistory
-        })?;
+        let revision: Revision = replay::decode("usage revision", self.payload.0)?;
         Ok(CommittedChange {
             position: self
                 .position
                 .try_into()
-                .map_err(|_| ReadError::InvalidHistory)?,
+                .map_err(replay::invalid("usage position"))?,
             record_version,
             usage: revision.try_into()?,
         })

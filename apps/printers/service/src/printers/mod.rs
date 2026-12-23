@@ -31,6 +31,7 @@ mod protocol;
 mod prusalink;
 mod recording;
 mod recovery;
+mod replay;
 mod session;
 mod status;
 mod store;

@@ -11,6 +11,9 @@ mod observation;
 mod poll;
 mod webcams;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) use connection::manual_for;
 pub(super) use connection::session_is_current;
 pub use connection::{Connection, connection, connections};

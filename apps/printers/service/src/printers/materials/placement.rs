@@ -195,8 +195,10 @@ impl<'a> TargetSlot<'a> {
         Ok(Self {
             key: position.holder.as_ref(),
             serial: position.unit_serial.as_ref().map(AsRef::as_ref),
-            number: i32::try_from(position.slot.get())
-                .map_err(|_| PlacementError::TargetMissing)?,
+            number: i32::try_from(position.slot.get()).map_err(|error| {
+                tracing::debug!(slot = %position.slot, %error, "placement slot is outside the stored range");
+                PlacementError::TargetMissing
+            })?,
         })
     }
 

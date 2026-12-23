@@ -56,7 +56,7 @@ test("Workspace links to saved projects without treating them as personal design
   });
   const user = open(`${workspace}?from=bookmark`);
   expect(screen.getByRole("heading", { name: "Workspace", level: 1 })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Workspace", current: "page" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "My Designs", current: "page" })).toBeTruthy();
   expect(screen.queryByText("Production Queue")).toBeNull();
   const saved = within(await screen.findByRole("region", { name: "In your Library" }));
@@ -65,7 +65,7 @@ test("Workspace links to saved projects without treating them as personal design
   expect(screen.getByRole("heading", { name: "What would you like to make?" })).toBeTruthy();
   await user.click(saved.getByRole("link", { name: project.title }));
   expect(await screen.findByRole("heading", { name: project.title })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Library", current: "page" })).toBeTruthy();
   act(() => window.history.back());
   await waitFor(() => expect(window.location.pathname).toBe(workspace));
   expect(window.location.search).toBe("?from=bookmark");
@@ -75,13 +75,13 @@ test("Workspace links to saved projects without treating them as personal design
 test("standalone Projects offers Library, Workspace and Settings without workshop destinations", async () => {
   fakeApi({ ...noDesigns, [library]: { body: { projects: [] } } });
   const user = open(workspace, true);
-  const menu = within(screen.getByRole("navigation", { name: "Main" }));
+  const menu = within(await screen.findByRole("navigation", { name: "Main" }));
   expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library", "Workspace"]);
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   expect(await screen.findByText("0 projects")).toBeTruthy();
   await user.click(screen.getByRole("link", { name: "Browse Library" }));
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
-  expect(menu.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+  expect(await menu.findByRole("link", { name: "Library", current: "page" })).toBeTruthy();
   act(() => window.history.back());
   const browse = await screen.findByRole("link", { name: "Browse Library" });
   expect(document.activeElement).toBe(browse);

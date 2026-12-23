@@ -22,9 +22,13 @@ test("the Projects gate controls the Host's document, not the public fallback ro
   expect(pageResponse?.status()).toBe(200);
   expect(pageResponse?.headers()["x-prism3d-document"]).toBe("host");
   await expect(page.getByRole("link", { name: "Library", exact: true }).first()).toBeVisible();
-  for (const path of ["/library/not-a-project-id", "/projects/assets/missing.js", "/_prism3d/release/projects"]) {
+  for (const [path, owner] of [
+    ["/library/not-a-project-id", "projects"],
+    ["/projects/assets/missing.js", undefined],
+    ["/_prism3d/release/projects", undefined],
+  ] as const) {
     const response = await page.request.get(path);
     expect(response.status()).toBe(404);
-    expect(response.headers()["x-prism3d-document"]).toBeUndefined();
+    expect(response.headers()["x-prism3d-document"]).toBe(owner);
   }
 });

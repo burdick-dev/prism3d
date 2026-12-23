@@ -45,6 +45,7 @@
 }
 
 .sidebar-about-panel :is(a, button) {
+  box-sizing: border-box;
   display: flex;
   width: 100%;
   min-height: 2.125rem;
@@ -62,6 +63,7 @@
 
 .sidebar-about-panel button {
   color: var(--muted);
+  cursor: pointer;
 }
 
 .sidebar-about-panel :is(a, button):hover {

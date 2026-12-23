@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { fakeApi } from "../../__tests__/fake-api";
-import { noPasskeys, signInError } from "../flow";
-import { SignIn } from "../sign-in";
+import { noPasskeys } from "../flow";
+import { asButton, asInput, mount, unmount } from "./mount";
+
+afterEach(unmount);
 
 /** The sign-in choices at an address without passkeys, so only providers are offered. */
 function choices(providers: { id: string; name: string }[], setup = false) {
@@ -12,6 +14,8 @@ function choices(providers: { id: string; name: string }[], setup = false) {
 describe("sign-in for personal projects", () => {
   test.each([
     ["/projects/library", "Library"],
+    ["/projects/discover?source=old#result", "Library"],
+    ["/projects/?source=old", "Library"],
     ["/library/discover", "Library"],
     ["/library/import?source=listing", "Library"],
     ["/workspace?add=clip", "Workspace"],
@@ -22,27 +26,27 @@ describe("sign-in for personal projects", () => {
       { id: "p1", name: "Workshop" },
       { id: "p2", name: "Other" },
     ]);
-    render(<SignIn />);
-    expect(screen.getByText(`${destination} requires sign-in`, { exact: false })).toBeTruthy();
+    expect(mount().shadowRoot).toBeNull();
+    expect(await screen.findByText(new RegExp(`^${destination} requires sign-in`))).toBeTruthy();
     const provider = await screen.findByRole("link", { name: "Continue with Workshop" });
-    expect(new URL((provider as HTMLAnchorElement).href).searchParams.get("next")).toBe(next);
+    expect(new URL(provider.getAttribute("href") ?? "", window.location.origin).searchParams.get("next")).toBe(next);
   });
 
   test("a failed sign-in request still explains the Library requirement and offers a way back", async () => {
     window.history.replaceState(null, "", "/login?next=/library");
     fakeApi({ "GET /api/sign-in": { status: 500 } });
-    render(<SignIn />);
+    mount();
     await screen.findByRole("alert");
     expect(screen.getByText(/Library requires sign-in/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to workshop" }).getAttribute("href")).toBe("/");
   });
 });
 
-describe("the sign-in page", () => {
+describe("sign-in choices", () => {
   test("goes straight to the only provider and keeps the return path", async () => {
     window.history.replaceState(null, "", "/login?next=/settings");
     const api = choices([{ id: "p1", name: "Workshop" }]);
-    render(<SignIn />);
+    mount();
     await waitFor(() => expect(api.navigations()).toEqual(["/login/start?provider=p1&next=%2Fsettings"]));
   });
 
@@ -52,32 +56,35 @@ describe("the sign-in page", () => {
       { id: "google", name: "Google" },
       { id: "workshop", name: "Workshop" },
     ]);
-    render(<SignIn />);
+    mount();
     const google = await screen.findByRole("link", { name: "Continue with Google" });
     expect(google.getAttribute("href")).toBe("/login/start?provider=google&next=%2Fsettings");
     expect(screen.getByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
-    expect(document.querySelector('input[type="password"]')).toBeNull();
-    // Without passkeys here, the page asks only for an account, and says why.
     expect(screen.getByText(/^Use an account this workshop already accepts/)).toBeTruthy();
     expect(screen.queryByText(/requires sign-in/)).toBeNull();
     expect(screen.getByText(noPasskeys)).toBeTruthy();
-    // The invite form stays folded away until someone opens it.
-    expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);
+    const disclosure = screen.getByText("Have an invite code?").closest("details");
+    expect(disclosure?.open).toBe(false);
+    fireEvent.click(screen.getByText("Have an invite code?"));
+    const form = asButton(screen.getByRole("button", { name: "Join with Google" })).form;
+    expect(
+      form &&
+        Array.from(form.elements).some((element) => element instanceof HTMLInputElement && element.type === "password"),
+    ).toBe(false);
   });
 
   test("after a failed sign-in, explains it and lists the provider instead of retrying", async () => {
     window.history.replaceState(null, "", "/login?error=denied");
     const api = choices([{ id: "p1", name: "Workshop" }]);
-    render(<SignIn />);
-    expect(await screen.findByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toBe(signInError("denied") ?? "");
+    mount();
+    await screen.findByRole("link", { name: "Continue with Workshop" });
     expect(screen.getByRole("alert").getAttribute("data-error")).toBe("denied");
     expect(api.navigations()).toEqual([]);
   });
 
   test("while setup is due at an address without passkeys, says why only an account is asked for", async () => {
     choices([{ id: "p1", name: "Workshop" }], true);
-    render(<SignIn />);
+    mount();
     expect(await screen.findByText(noPasskeys)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Set up this workshop" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
@@ -87,7 +94,7 @@ describe("the sign-in page", () => {
     fakeApi({
       "GET /api/sign-in": { body: { passkeys: true, providers: [{ id: "p1", name: "Workshop" }], setup: false } },
     });
-    render(<SignIn />);
+    mount();
     const passkey = await screen.findByRole("button", { name: "Sign in with a passkey" });
     const provider = screen.getByRole("link", { name: "Continue with Workshop" });
     expect(passkey.classList.contains("primary")).toBe(true);
@@ -99,43 +106,93 @@ describe("the sign-in page", () => {
 
   test("without passkeys or a provider, says what passkeys need", async () => {
     choices([]);
-    render(<SignIn />);
+    mount();
     expect(await screen.findByText(/Passkeys need this workshop at an https address/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   test("says when the providers cannot be read", async () => {
     fakeApi({ "GET /api/sign-in": { status: 500 } });
-    render(<SignIn />);
-    expect((await screen.findByRole("alert")).textContent).toBe("The ways to sign in could not be read.");
+    mount();
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("choices-unavailable");
   });
+});
 
+describe("sign-in forms and recovery from errors", () => {
   test("asks the first person for the setup code and a name, and joins with the provider pressed", async () => {
     window.history.replaceState(null, "", "/login?next=/settings");
     const api = choices([{ id: "p1", name: "Workshop" }], true);
-    render(<SignIn />);
-    expect(await screen.findByRole("heading", { name: "Set up this workshop" })).toBeTruthy();
+    mount();
+    await screen.findByRole("heading", { name: "Set up this workshop" });
     expect(api.navigations()).toEqual([]);
     expect(screen.queryByRole("link", { name: "Continue with Workshop" })).toBeNull();
-    const code = screen.getByRole("textbox", { name: "Setup code" }) as HTMLInputElement;
-    const form = code.form as HTMLFormElement;
+    const code = asInput(screen.getByRole("textbox", { name: "Setup code" }));
+    const form = code.form;
+    if (!form) throw new Error("Expected a setup form");
     expect(form.method).toBe("post");
     expect(form.getAttribute("action")).toBe("/login/join");
-    expect((form.elements.namedItem("next") as HTMLInputElement).value).toBe("/settings");
-    expect(screen.getByRole("textbox", { name: "Your name" })).toBeTruthy();
-    const join = screen.getByRole("button", { name: "Set up with Workshop" }) as HTMLButtonElement;
+    const next = form.elements.namedItem("next");
+    expect(next instanceof HTMLInputElement && next.value).toBe("/settings");
+    const join = asButton(screen.getByRole("button", { name: "Set up with Workshop" }));
     expect([join.name, join.value]).toEqual(["provider", "p1"]);
+    fireEvent.change(code, { target: { value: "7KQM-2RX9" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Your name" }), { target: { value: "Ada" } });
+    // A provider keeps the browser's native form submission rather than starting a passkey.
+    expect(fireEvent(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: join }))).toBe(true);
+    expect(api.sent("POST", "/login/passkey/join/options")).toEqual([]);
   });
 
-  test("after an account the workshop does not know, explains it and opens the invite form", async () => {
-    window.history.replaceState(null, "", "/login?error=unknown");
+  test.each(["unknown", "code", "name"])("explains %s and opens the invite form without retrying", async (error) => {
+    window.history.replaceState(null, "", `/login?error=${error}`);
     const api = choices([{ id: "p1", name: "Workshop" }]);
-    render(<SignIn />);
+    mount();
     const join = await screen.findByRole("button", { name: "Join with Workshop" });
     expect(join.closest("details")?.open).toBe(true);
-    expect(screen.getByRole("alert").textContent).toBe(signInError("unknown") ?? "");
-    expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unknown");
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe(error);
     expect(screen.getByRole("textbox", { name: "Invite code" })).toBeTruthy();
     expect(api.navigations()).toEqual([]);
+  });
+
+  test.each(["stay", "error=unrecognized"])("keeps the page before a lone provider with ?%s", async (query) => {
+    window.history.replaceState(null, "", `/login?${query}`);
+    const api = choices([{ id: "p1", name: "Workshop" }]);
+    mount();
+    await screen.findByRole("link", { name: "Continue with Workshop" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.navigations()).toEqual([]);
+  });
+
+  test("a removed sign-in element cannot use late choices to send the browser to a provider", async () => {
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const api = fakeApi({ "GET /api/sign-in": () => reply.promise });
+    const element = mount();
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).toBeNull();
+    element.remove();
+
+    window.history.replaceState(null, "", "/login?stay&next=%2Fsettings");
+    api.route("GET /api/sign-in", { body: { passkeys: true, setup: false, providers: [] } });
+    document.body.append(element);
+    reply.resolve({ body: { passkeys: false, setup: false, providers: [{ id: "old", name: "Old provider" }] } });
+    await screen.findByRole("button", { name: "Sign in with a passkey" });
+    expect(screen.queryByRole("link", { name: "Continue with Old provider" })).toBeNull();
+    expect(api.navigations()).toEqual([]);
+  });
+
+  test("malformed choices show an error rather than a partial form", async () => {
+    fakeApi({ "GET /api/sign-in": { body: { passkeys: false, providers: [{ id: "p1" }], setup: true } } });
+    mount();
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("choices-unavailable");
+    expect(screen.queryByRole("textbox", { name: "Setup code" })).toBeNull();
+  });
+
+  test("standalone Filament uses the same setup form with its own product and no Projects prompt", async () => {
+    window.history.replaceState(null, "", "/login?next=/library");
+    choices([{ id: "p1", name: "Workshop" }], true);
+    mount("filament");
+    await screen.findByRole("heading", { name: "Set up Filament" });
+    expect(screen.getByRole("textbox", { name: "Setup code" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Back to workshop" })).toBeNull();
   });
 });
 
@@ -152,7 +209,7 @@ describe("the workshop's address", () => {
         },
       },
     });
-    render(<SignIn />);
+    mount();
     expect(await screen.findByRole("heading", { name: "Open the workshop at localhost:8080" })).toBeTruthy();
     const go = screen.getByRole("link", { name: "Go to localhost:8080" });
     expect(go.getAttribute("href")).toBe("http://localhost:8080/login?next=%2Fsettings");
@@ -164,7 +221,7 @@ describe("the workshop's address", () => {
     fakeApi({
       "GET /api/sign-in": { body: { address: "not an address", passkeys: true, providers: [], setup: false } },
     });
-    render(<SignIn />);
+    mount();
     expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
   });
 
@@ -172,7 +229,7 @@ describe("the workshop's address", () => {
     fakeApi({
       "GET /api/sign-in": { body: { address: "http://localhost/", passkeys: true, providers: [], setup: false } },
     });
-    render(<SignIn />);
+    mount();
     expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
   });
 });

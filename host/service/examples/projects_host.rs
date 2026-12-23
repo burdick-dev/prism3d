@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::services::ServeFile;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     let config = BundleConfig::from_env().expect("disposable host configuration");
     let pool = PgPool::connect(&config.database_url)

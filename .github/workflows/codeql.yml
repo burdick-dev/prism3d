@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# The Rust scan outlasts the gap between merges, so a running scan finishes. GitHub keeps
+# only the newest waiting run, which is the one that scans the latest main.
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   analyze:

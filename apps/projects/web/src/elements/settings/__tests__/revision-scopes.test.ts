@@ -93,6 +93,7 @@ test("workshop save and reset affect only the selected file kind and use the lat
   const { host, requests, route } = mount();
   const { form, choose, enter, select, button } = await open();
   await form.findByRole("combobox", { name: "Capture" });
+  expect(form.getByRole("status", { name: "Policy source" }).getAttribute("data-source")).toBe("default");
   expect(button(reset).disabled).toBe(true);
   expect(
     within(select("File kind"))
@@ -123,6 +124,7 @@ test("workshop save and reset affect only the selected file kind and use the lat
   });
   fireEvent.click(button(reset));
   await form.findByRole("status", { name: "Policy reset." });
+  expect(form.getByRole("status", { name: "Policy source" }).getAttribute("data-source")).toBe("default");
   expect(select("Capture").value).toBe("manual");
   expect(select("File kind").value).toBe("mesh");
   expect(button(reset).disabled).toBe(true);

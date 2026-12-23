@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { settle, status } from "../../../settings/__tests__/fixture";
-import { connection, discovery, mount, path, returned, saved, target } from "./fixture";
+import { accounts, click, connection, discovery, mount, path, printer, returned, saved, target } from "./fixture";
 
 test("a captured return waits for visible General, verifies the account and checks for printers once", async () => {
   const view = mount(
@@ -27,6 +27,65 @@ test("a captured return waits for visible General, verifies the account and chec
   view.element.settings = { ...view.settings, visible: true };
   await view.element.updateComplete;
   expect(view.sent(`POST ${path}/printers`)).toEqual([target]);
+});
+
+test("a captured return can survive initial read failure, but not replay after its verified discovery", async () => {
+  const other = { ...connection, id: connection.revision, name: "Other Prusa" };
+  const view = mount(
+    {
+      [`GET ${path}`]: () => status(503),
+      [`POST ${path}/printers`]: () => discovery([printer]),
+      [`POST ${path}/test`]: () => status(204),
+    },
+    { returnUrl: returned(connection.id) },
+  );
+  await view.screen.findByRole("button", { name: "Retry" });
+  expect(view.sent(`POST ${path}/printers`)).toEqual([]);
+  view.route(`GET ${path}`, () => accounts([other, connection]));
+  await click(view, "Retry");
+  await view.screen.findByRole("button", { name: "Review printers" });
+  expect(view.sent(`POST ${path}/printers`)).toEqual([target]);
+  view.route(`GET ${path}`, () => status(503));
+  await click(view, "Test connection");
+  await view.screen.findByRole("button", { name: "Retry" });
+  view.route(`GET ${path}`, saved);
+  await click(view, "Retry");
+  await view.screen.findByRole("group", { name: connection.name });
+  expect(view.screen.queryByRole("dialog")).toBeNull();
+  expect(view.sent(`POST ${path}/printers`)).toEqual([target]);
+});
+
+test("manual discovery recovers from a throttle and an empty result without auto-checking", async () => {
+  const view = mount({ [`GET ${path}`]: saved, [`POST ${path}/printers`]: () => status(429) });
+  await click(view, "Manage");
+  expect(view.sent(`POST ${path}/printers`)).toEqual([]);
+  await click(view, "Check for new printers");
+  expect((await view.screen.findByRole("alert")).dataset["error"]).toBe("limited");
+  view.route(`POST ${path}/printers`, () => discovery([]));
+  await click(view, "Retry printer check");
+  await view.screen.findByRole("button", { name: "Not now" });
+  expect(view.screen.queryByRole("button", { name: "Review printers" })).toBeNull();
+  view.route(`POST ${path}/printers`, () => discovery([printer]));
+  await click(view, "Retry printer check");
+  await view.screen.findByRole("button", { name: "Review printers" });
+  expect(view.screen.queryByRole("alert")).toBeNull();
+  expect(view.sent(`POST ${path}/printers`).at(-1)).toEqual(target);
+});
+
+test("an unauthorized connection test drops earlier private discovery and saved accounts", async () => {
+  const view = mount(
+    {
+      [`GET ${path}`]: saved,
+      [`POST ${path}/printers`]: () => discovery([printer]),
+      [`POST ${path}/test`]: () => status(401),
+    },
+    { returnUrl: returned(connection.id) },
+  );
+  await view.screen.findByRole("button", { name: "Review printers" });
+  await click(view, "Test connection");
+  await view.screen.findByRole("button", { name: "Sign in to Prism3D" });
+  expect(view.screen.queryByRole("group", { name: connection.name })).toBeNull();
+  expect(view.screen.queryByRole("dialog")).toBeNull();
 });
 
 test("discovery tests selected printers and sends only passing proofs after explicit enrollment confirmation", async () => {

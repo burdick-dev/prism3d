@@ -69,25 +69,21 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 - `designs` in `apps/projects/service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)). Artifact inspection and the protected-input adapter are also Projects responsibilities: they identify and retain existing inputs, not prepare plates.
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 
-### Where today's web folders go
+### Web ownership
 
-| Today | Goes to | Web member |
+| Surface | Owner | Web member |
 | --- | --- | --- |
 | Workshop fleet, printer editing, cameras, overlays, timelapses and printer history | `apps/printers/web` | `@prism3d/printers` |
-| Filament pages, elements and tests (moved from `web/src/filament/`) | `apps/filament/web` | `@prism3d/filament` |
-| Projects pages, elements and tests (moved from `web/src/projects/`) | `apps/projects/web` | `@prism3d/projects` |
-| Production's screens, which [#572](https://github.com/burdick-dev/prism3d/issues/572) builds | `apps/production/web` | `@prism3d/production` |
-| [Automations](../adr/0010-running-services.md#user-defined-automations) editor, preview and run history | `apps/automations/web` | `@prism3d/automations` |
-| `web/src/settings/`: the page and the common sections | `apps/settings/web` | `@prism3d/settings` |
-| `web/src/settings/`: a section one app contributes, such as `projects/` or `spoolman/` | that app's `web` folder | that app's member |
-| `web/src/sign-in/`, `brand/`, `App.tsx`, `main.tsx`, `access.tsx`, the `shell*` and `sidebar-*` files | `host/web` | `@prism3d/host` |
-| `tokens.css`, `styles.css`, `ui.tsx`, the dialog, picker, drop-zone and appearance files, and `web/src/__tests__/` helpers | `shared/web` | `@prism3d/shared` |
+| Filament pages, elements and Settings contributions | `apps/filament/web` | `@prism3d/filament` |
+| Projects pages, elements and Settings contributions | `apps/projects/web` | `@prism3d/projects` |
+| Production's published route | `apps/production/web` | `@prism3d/production` |
+| Settings layout, categories and common sections | `apps/settings/web` | `@prism3d/settings` |
+| Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |
+| Runtime, element loader, contracts and reusable controls and styles | `shared/web` | `@prism3d/shared` |
 
-My Designs remains in `apps/projects/web` under its existing access rules until its ownership is decided. `web/projects/` is the release entry for bundled and trusted-host fixture packaging, not a second Projects app: it verifies access and places the Projects or Settings publication inside the existing frame.
+My Designs remains in `apps/projects/web` under its existing access rules until its ownership is decided. `web/` contains Workshop and Projects release entry points and their packaging configuration, not another app. The entries verify access and place the selected publication inside the Host frame. The root `package.json` is the web workspace root.
 
-Moving code into this layout changes no screen, so it needs no Figma work. A change to the navigation or to what a screen shows goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
-
-A top-level file in `web/src` that this table does not name goes with the one app that uses it, or to `shared/web` when more than one does. The root `package.json` becomes the web workspace root. [#550](https://github.com/burdick-dev/prism3d/issues/550) sets the toolchain for these members.
+A change to the navigation or to what a screen shows goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 
 ## Server modules
 
@@ -118,7 +114,7 @@ Inside `printers`:
 
 ## Web screens
 
-Apply the [element model](../adr/0008-frontend-composition.md#element-app-and-release) as each app moves from [today's web folders](#where-todays-web-folders-go). Each app's `web/` owns its build, manifest, pages, elements and tests. It must build and run in a bare host without the shell or another app.
+Apply the [element model](../adr/0008-frontend-composition.md#element-app-and-release). Each app's `web/` owns its build, manifest, pages, elements and tests. It must build and run in a bare host without the shell or another app.
 
 A page is a thin layout. It chooses and places elements, passes route values and responds to navigation events. It does not fetch a list, distribute records to children or manage their writes. A list that needs data is itself an element.
 
@@ -127,13 +123,13 @@ Give each Lit element a folder named for its job. Keep together:
 - Its unique app-prefixed tag, attributes for IDs and simple values, properties for richer inputs and DOM events for outcomes. Do not expose another element's internals.
 - Its data needs, rendering and behavior. Read and write through the [shared runtime](../adr/0020-server-data-and-change-stream.md#reading-and-writing). Share resource definitions within the owning app. Use a Lit reactive controller to release subscriptions when the element disconnects or changes records.
 - Its light DOM stylesheet, [loaded before the module](../adr/0008-frontend-composition.md#loading-a-published-element) from the URL in the app manifest, not Lit `static styles`. Use shared tokens and keep IDs unique across instances. Qualify selectors with the tag and target only owned classes or direct children. A broad descendant selector can restyle a nested element. Only shared rules belong in `styles.css`.
-- Its [component tests](testing.md#web-component-tests) and fixtures in `__tests__/` beside the code. The new workspace shares a Lit DOM setup under `shared/web/__tests__/`; the React suites still use `web/src/__tests__/`.
+- Its [component tests](testing.md#web-component-tests) and fixtures in `__tests__/` beside the code. Use the Lit DOM setup under `shared/web/__tests__/`.
 
 For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
 
 ### Publishing elements
 
-An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. During the migration, a `legacy: true` route supplies a sidebar destination without claiming that the old screen is a published element. It does not register or authorize the HTTP route. A sidebar entry uses one of the app's routes. Dependencies name apps, not modules; they need not be installed in the bare host.
+An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Dependencies name apps, not modules; they need not be installed in the bare host.
 
 Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
 
@@ -167,7 +163,7 @@ Printers requests the spool from Filament's `/filament/assets/` publication only
 
 The release document in `host/web` supplies one installed-app manifest to the Lit frame and element loader. Its native import map uses the same publications; JS and CSS remain on the app asset surfaces. Settings is a publication in each release and reads section declarations from installed owner manifests. An installed owner can report an unavailable section without changing release membership. Compose and Helm use the same Projects profile for routing and for the Host document: omitting Projects removes its destinations and contributions; a Projects outage does not uninstall it.
 
-The existing proxy still admits requests and the app servers still recognize their own routes. In the bundle, the proxy hands off a successful, marked HTML entry to the Host; redirects, denials, missing files and API responses remain with their owners. Standalone Filament and Home Assistant read one bounded HTML entry at startup; only older builds that predate the release manifest fall back to `index.html`. Home Assistant applies its server-validated ingress prefix to the entry and publications. The Lit frame and sign-in have no app screens. Adapters still place the existing React owner screens until those migrate; [#558](https://github.com/burdick-dev/prism3d/issues/558) removes the remaining React bridges and temporary test composition.
+The existing proxy still admits requests and the app servers still recognize their own routes. In the bundle, the proxy hands off a successful, marked HTML entry to the Host; redirects, denials, missing files and API responses remain with their owners. Standalone Filament and Home Assistant read one bounded HTML entry at startup; only older builds that predate the release manifest fall back to `index.html`. Home Assistant applies its server-validated ingress prefix to the entry and publications. The Lit frame and sign-in have no app screens. A release places the app-owned routes through the same manifest and loader as the bare host.
 
 Filament publishes its inventory layout and screens from one build. The same publications run in the bare host, the workshop, standalone Filament and ingress; the host adapters supply the appropriate frame and session without owning inventory reads. Workshop's `printer`/`removed` events still carry list updates, not generic invalidation notices; the Workshop applies and replays those payloads as described in [ADR 0020](../adr/0020-server-data-and-change-stream.md#the-workshops-stream).
 

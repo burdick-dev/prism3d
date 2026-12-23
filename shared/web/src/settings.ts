@@ -39,6 +39,9 @@ export interface SettingsContribution extends HTMLElement {
   settings: SectionContext | undefined;
 }
 
+/** A completed Tailscale status read may have moved Spoolman allowlist entries. */
+export const tailnetChanged = "prism3d:tailscale";
+
 export function settingsHref(ingressPath: string, href: string) {
   if (!ingressPath || !href.startsWith("/") || href.startsWith("//") || href.startsWith(`${ingressPath}/`)) return href;
   return `${ingressPath}${href}`;

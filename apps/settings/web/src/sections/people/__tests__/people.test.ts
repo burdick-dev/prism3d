@@ -113,7 +113,9 @@ test("Members see only their own devices and can dismiss a recovery code", async
     ),
   );
   await click("Recovery code");
-  expect((await screen.findByRole("status")).dataset["code"]).toBe("recovery");
+  const recovery = await screen.findByRole("status");
+  expect(recovery.dataset["code"]).toBe("recovery");
+  expect(within(recovery).getByRole("code").textContent).toBe("pretend-code");
   expect(screen.queryByRole("article", { name: "Ada" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Create invite code" })).toBeNull();
   await click("Done");
@@ -300,6 +302,70 @@ test("a device code requires fresh sign-in when the API refuses it", async () =>
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("a device code from the caller's profile is shown once and is not returned by the roster", async () => {
+  const code = "DEVICE-FIXTURE";
+  const people = mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list();
+      if (url === "/api/people/device-code" && init.method === "POST")
+        return Response.json({ code, expires_at: created }, { status: 201 });
+      return status(404);
+    }),
+  );
+  await click("Add a device");
+  const shown = await screen.findByRole("status");
+  expect(shown.dataset["code"]).toBe("device");
+  expect(within(shown).getByRole("code").textContent).toBe(code);
+  people.remove();
+  document.body.append(people);
+  await screen.findByRole("article", { name: "Ada" });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test.each([
+  { button: "Create invite code", path: "/api/people/invites", expected: "unread_invite" },
+  { button: "Add a device", path: "/api/people/device-code", expected: "unread_code" },
+])("a malformed creation reply from $path does not reveal any code", async ({ button, path, expected }) => {
+  const open: Invite[] = [];
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list([ada, grace], open);
+      if (url !== path || init.method !== "POST") return status(404);
+      if (expected === "unread_invite") open.push({ id: "made", created_at: created, expires_at: created });
+      return Response.json({ expires_at: created }, { status: 201 });
+    }),
+  );
+  await click(button);
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe(expected);
+  expect(screen.queryByRole("status")).toBeNull();
+  if (expected === "unread_invite") await screen.findByRole("button", { name: "Withdraw" });
+});
+
+test("an invite that disappeared after an unconfirmed withdrawal no longer exposes its one-time code", async () => {
+  const invite = { id: "invite-a", expires_at: created, created_at: created };
+  let open = false;
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list([ada, grace], open ? [invite] : []);
+      if (url === "/api/people/invites" && init.method === "POST") {
+        open = true;
+        return Response.json({ ...invite, code: "JOIN-FIXTURE" }, { status: 201 });
+      }
+      if (url === "/api/people/invites/invite-a" && init.method === "DELETE") {
+        open = false;
+        throw new TypeError("Disconnected");
+      }
+      return status(404);
+    }),
+  );
+  await click("Create invite code");
+  expect((await screen.findByRole("status")).dataset["code"]).toBe("invite");
+  await click("Withdraw");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unconfirmed");
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(screen.queryByRole("article", { name: "Invite code" })).toBeNull();
+});
+
 test("a lost invite response refreshes the roster without inventing a code", async () => {
   let invites: Invite[] = [];
   mount(
@@ -372,4 +438,49 @@ test("a profile owner can cancel removal, then remove a spare passkey, but canno
   await waitFor(() => expect(keys().queryByRole("listitem", { name: "Phone" }) === null).toBe(true));
   expect(keys().queryByRole("button", { name: "Remove" })).toBeNull();
   expect(removed).toBe(true);
+});
+
+test.each([
+  { target: "Grace", path: "/api/people/grace", expected: "last_profile", role: "article" },
+  { target: "Phone", path: "/api/people/passkeys/key2", expected: "last_passkey", role: "listitem" },
+])(
+  "a conflict removing $target preserves the record and specific refusal",
+  async ({ target, path, expected, role }) => {
+    mount(
+      settings(async (url, init) => {
+        if (url === "/api/people") return list();
+        if (url === path && init.method === "DELETE") return status(409);
+        return status(404);
+      }),
+    );
+    const row = await screen.findByRole(role, { name: target });
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    const dialog = within(await screen.findByRole("alertdialog", { name: `Remove ${target}?` }));
+    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+    expect((await dialog.findByRole("alert")).dataset["code"]).toBe(expected);
+    await click("Cancel");
+    expect(await screen.findByRole(role, { name: target })).toBe(row);
+  },
+);
+
+test("a passkey confirmed gone does not come back when refreshing the list fails", async () => {
+  let removed = false;
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return removed ? status(503) : list();
+      if (url === "/api/people/passkeys/key2" && init.method === "DELETE") {
+        removed = true;
+        return status(204);
+      }
+      return status(404);
+    }),
+  );
+  const spare = await screen.findByRole("listitem", { name: "Phone" });
+  fireEvent.click(within(spare).getByRole("button", { name: "Remove" }));
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog", { name: "Remove Phone?" })).getByRole("button", { name: "Remove" }),
+  );
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unread");
+  const keys = within(screen.getByRole("list", { name: "Ada's passkeys" }));
+  expect(keys.getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Laptop"]);
 });

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { printerFixture } from "../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
-import { placePublished, setLitSession } from "../lit-slice/document";
+import { placePublished, setReleaseSession } from "../release/document";
 import { fakeApi } from "./fake-api";
 
 const a = printerFixture({ id: "atlas", name: "Atlas", location: "Bench", bed_temp: 62 });
@@ -105,7 +105,7 @@ test("camera preference failure can recover and hide rows without cameras withou
 });
 
 test("a guest gets Cards and no personal requests or Add action", async () => {
-  setLitSession({ epoch: 5, access: { role: "guest" } });
+  setReleaseSession({ epoch: 5, access: { role: "guest" } });
   const { api, page } = await mount({ [display]: { status: 401 } });
   await page.findByRole("article", { name: "Atlas" });
   expect(page.getByRole("button", { name: "Cards" }).getAttribute("aria-pressed")).toBe("true");

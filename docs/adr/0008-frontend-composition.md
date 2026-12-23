@@ -81,7 +81,7 @@ Publish the viewer once and place that tag through the manifest loader from Prod
 
 Use the publisher-owned printer picker from Printers, spool picker from Filament and file browser from Projects when each is available. Load their published tags through the same runtime placement path, pass identifiers or selection constraints through public inputs, and handle their DOM selection events. Production turns selected identifiers into its own commands; the pickers own their reads, permissions and selection state, and never receive the engine handle. These are placements to make when those apps publish the elements, not new picker contracts in this decision. Omit optional controls for apps that are not installed; report an installed publisher failing only at its placement. Do not import picker internals or duplicate pickers in Production.
 
-Bun installs dependencies, runs scripts and runs tests. Vite builds the bundles. The [current builds](../development/code-structure.md#where-todays-web-folders-go) do not yet load elements across apps. This is a replacement, not a second UI framework to keep alongside the first.
+Bun installs dependencies, runs scripts and runs tests. Vite builds the bundles. The [release builds](../development/code-structure.md#web-ownership) load publications across installed apps through the manifest and import map.
 
 ### Consequences
 

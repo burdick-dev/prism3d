@@ -25,7 +25,7 @@ export const printer: Printer = {
 
 export const accounts = (connections: Connection[], enabled = true) => Response.json({ enabled, connections });
 export const saved = () => accounts([connection]);
-export const discovery = (printers: unknown[], truncated = false) => Response.json({ printers, truncated });
+export const discovery = (printers: readonly unknown[], truncated = false) => Response.json({ printers, truncated });
 export const returned = (id: string) =>
   new URL(`https://fixture.invalid/settings?category=general&prusa=connected&prusa_id=${id}#connected-accounts`);
 export const mount = (routes: Parameters<typeof fixture>[2], input?: Parameters<typeof fixture>[3]) =>

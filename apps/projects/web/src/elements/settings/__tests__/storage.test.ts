@@ -64,6 +64,7 @@ test.each([
   const storage = await storageRegion();
   expect((await storage.findByRole("alert")).dataset["error"]).toBe("storage_load_failed");
   expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
+  await screen.findByRole("heading", { name: "Discover communities" });
   read = () => Response.json(settings);
   storage.getByRole("button", { name: "Retry storage settings" }).click();
   expect((await storage.findByRole("group", { name: bundled.name })).getAttribute("aria-label")).toBe(bundled.name);
@@ -141,14 +142,20 @@ test("a filesystem-only workshop sends the chosen named root and uses the return
   const storage = await storageRegion();
   const dialog = await add(storage);
   expect(dialog.queryByRole("button", { name: "S3-compatible" })).toBeNull();
+  expect(dialog.queryByLabelText("Access key ID")).toBeNull();
   const roots = dialog.getByRole("combobox", { name: "Server folder" });
   expect(within(roots).getByRole("option", { name: "Server disk", selected: true }).getAttribute("value")).toBe(
     "Server disk",
   );
+  expect(within(roots).getByRole("option", { name: "NAS mount" }).getAttribute("value")).toBe("NAS mount");
+  expect(dialog.getByRole("button", { name: "Test and save" })).toHaveProperty("disabled", true);
   fireEvent.change(roots, { target: { value: "NAS mount" } });
   fill(dialog, "Name", " Design Archive ");
   await submit(dialog);
   await storage.findByRole("group", { name: folder.name });
+  expect(
+    within(storage.getByRole("group", { name: bundled.name })).queryByRole("button", { name: "Make default" }),
+  ).toBeNull();
   const reopened = await add(storage);
   expect(reopened.queryByRole("option", { name: "NAS mount" })).toBeNull();
   reopened.getByRole("button", { name: "Cancel" }).click();
@@ -184,6 +191,7 @@ test("a refused filesystem probe keeps the name but never displays the private p
 });
 
 test("saving an S3 bucket sends credentials only in the write, then reopens with blank keys", async () => {
+  const storageLengths = [localStorage.length, sessionStorage.length];
   const { calls } = mountStorage(
     () => Response.json(settings),
     () => Response.json({ ...settings, locations: [bundled, external] }),
@@ -207,6 +215,7 @@ test("saving an S3 bucket sends credentials only in the write, then reopens with
   expect(calls).toEqual([
     { action: "add_s3", revision: "initial", name: "Offsite Storage", ...destination, ...credentials },
   ]);
+  expect([localStorage.length, sessionStorage.length]).toEqual(storageLengths);
   const rotation = await manage(storage, external.name);
   expect(rotation.getByLabelText("Access key ID")).toHaveProperty("value", "");
   expect(rotation.getByLabelText("Secret access key")).toHaveProperty("value", "");

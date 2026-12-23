@@ -1,9 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { releaseFetch } from "../lit-slice/transport";
+import { releaseFetch } from "../release/transport";
 import { mountWorkshopRelease } from "../workshop-release";
 import { fakeApi } from "./fake-api";
-import { inComposition } from "./lit-document";
+import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
 
 const permissions = "GET /api/session/permissions";
@@ -30,6 +30,11 @@ async function open(path = "/") {
   const root = document.createElement("div");
   document.body.append(root);
   close = await mountWorkshopRelease(root, location.pathname);
+}
+
+async function accessRetry() {
+  const notice = await screen.findByRole("main", { name: "Workshop access" });
+  return within(notice).getByRole("button", { name: "Retry" });
 }
 
 test("Workshop opens the owner fleet with the correct navigation selected", async () => {
@@ -148,24 +153,21 @@ test.each(["/settings", "/production"])("a guest never mounts a profile-required
   expect(document.querySelector("settings-page,production-page")).toBeNull();
 });
 
-test("a temporary verification outage hides a Settings draft and restores the same editor on retry", async () => {
-  const api = fakeApi({
-    ...settings,
-    [permissions]: { body: admin },
-    "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
-  });
+test("a temporary verification outage hides Settings until access is confirmed again", async () => {
+  const api = fakeApi({ ...settings, [permissions]: { body: admin } });
   await open("/settings");
-  const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "Home Assistant URL" });
-  fireEvent.input(input, { target: { value: "https://fixture.invalid" } });
+  const input = await screen.findByRole("textbox", { name: "Home Assistant URL" });
   api.route(permissions, { status: 503 });
   fireEvent(window, new Event("focus"));
-  await screen.findByRole("alert");
-  expect(screen.queryByRole("textbox", { name: "Home Assistant URL" })).toBeNull();
+  const retry = await accessRetry();
+  expect(screen.queryByRole("textbox", { name: "Home Assistant URL" }) === null).toBe(true);
   expect(input.isConnected).toBe(false);
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   api.route(permissions, { body: admin });
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect((await screen.findByRole("textbox", { name: "Home Assistant URL" })) === input).toBe(true);
-  expect(input.value).toBe("https://fixture.invalid");
+  fireEvent.click(retry);
+  await screen.findByRole("textbox", { name: "Home Assistant URL" });
+  expect(screen.queryByRole("main", { name: "Workshop access" })).toBeNull();
+  expect(api.navigations()).toEqual([]);
 });
 
 test("a temporary verification outage stops the fleet stream until the same visit is verified", async () => {
@@ -173,18 +175,21 @@ test("a temporary verification outage stops the fleet stream until the same visi
   const stream = api.stream("/api/printers/events");
   await open();
   const heading = await screen.findByRole("heading", { name: "Printers" });
+  const visit = heading.closest("printers-workshop");
+  expect(visit !== null).toBe(true);
   await waitFor(() => expect(stream.opened()).toBe(1));
 
   api.route(permissions, { status: 503 });
   fireEvent(window, new Event("focus"));
-  await screen.findByRole("alert");
+  const retry = await accessRetry();
   expect(heading.isConnected).toBe(false);
   expect(screen.queryByRole("heading", { name: "Printers" })).toBeNull();
   expect(stream.opened()).toBe(0);
 
   api.route(permissions, { body: member });
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect((await screen.findByRole("heading", { name: "Printers" })) === heading).toBe(true);
+  fireEvent.click(retry);
+  const restored = await screen.findByRole("heading", { name: "Printers" });
+  expect(restored.closest("printers-workshop") === visit).toBe(true);
   await waitFor(() => expect(stream.opened()).toBe(1));
 });
 

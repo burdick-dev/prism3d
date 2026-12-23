@@ -45,7 +45,6 @@ export const hint =
 export const noDevices = "No devices on the tailnet yet, or none with an address.";
 export const pickIntro =
   "Choose a device. Its entry follows the device's tailnet addresses, read again every five minutes and whenever Settings opens.";
-export const tailnetChanged = "prism3d:tailscale";
 
 /** Group the entries by device, in first-address order, with each device's latest activity. */
 export function addressRows(addresses: Address[]): AddressRow[] {

@@ -4,8 +4,8 @@ import { type FailureStatus, trackAccess } from "../../host/web/src/release-acce
 import { readReleaseManifest } from "../../host/web/src/release-manifest";
 import type { Access, BrowserRuntime } from "../../shared/web/src/runtime";
 import type { SettingsContext, SettingsRoute } from "../../shared/web/src/settings";
-import { displayProfile } from "./app-path";
-import { placePublished, releaseRuntime } from "./lit-slice/document";
+import { appHref, displayProfile } from "./app-path";
+import { placePublished, releaseRuntime } from "./release/document";
 import { configurePrinterRoute, workshopRoute } from "./workshop-route";
 
 /** The Host admits the document; the selected release manifest admits its publications. */
@@ -34,6 +34,7 @@ class WorkshopRelease {
     this.frame = new Prism3dFrame();
     this.outlet = page.createElement("main");
     this.notice = page.createElement("main");
+    this.notice.setAttribute("aria-label", "Workshop access");
     this.frame.append(this.outlet);
     this.notice.setAttribute("role", "status");
     this.notice.dataset["state"] = "checking";
@@ -103,7 +104,7 @@ class WorkshopRelease {
     const context: SettingsContext = {
       session: this.runtime.session,
       installed: readReleaseManifest(node.ownerDocument).apps,
-      ingressPath: "",
+      ingressPath: appHref("/").slice(0, -1),
       standaloneFilament: false,
       climate: true,
       invoiceAi: true,

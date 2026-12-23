@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { screen, within } from "@testing-library/dom";
 import type { Build } from "../frame/sidebar-about";
 import "../frame/frame";
 
@@ -12,13 +13,10 @@ async function openAbout(build: Build) {
   frame = mounted;
   document.body.append(mounted);
   await mounted.updateComplete;
-  const button = [...mounted.querySelectorAll("button")].find((node) => node.textContent?.trim() === "About Prism3D");
-  if (!button) throw new Error("Missing About Prism3D button");
-  button.click();
+  screen.getByRole("button", { name: "About Prism3D" }).click();
   await mounted.updateComplete;
-  const panel = mounted.querySelector("section[aria-label='About Prism3D']:not([hidden])");
-  if (!panel) throw new Error("Missing open About Prism3D panel");
-  return { text: panel.textContent, links: [...panel.querySelectorAll("a")] };
+  const panel = screen.getByRole("region", { name: "About Prism3D" });
+  return { text: panel.textContent, links: within(panel).getAllByRole("link") };
 }
 
 test("a build without metadata shows only the issue chooser and license", async () => {

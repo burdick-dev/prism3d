@@ -1,18 +1,82 @@
+import type { Session } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
-import type { Result } from "../../project-files/snapshots-api";
+import type { Capture, Restore, Result, Summary } from "../../project-files/snapshots-api";
 import { banner } from "./ui";
 
 type Failure = Extract<Result<never>, { kind: "rejected" | "unconfirmed" }>;
+type Attempt<Body> = { body: Body; failure?: Failure };
+type Receipt<Body, Outcome> = { body: Body; result: Outcome };
 
-/** An uncertain write retains its submitted body for replay, even if the panel collapses. */
+class AttemptState<Body, Outcome> {
+  attempt: Attempt<Body> | undefined;
+  receipt: Receipt<Body, Outcome> | undefined;
+  readonly listeners = new Set<() => void>();
+
+  notify() {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+// Preserve only submitted requests and restore receipts, not an unsubmitted editor
+// or a server record. The verified session bounds the lifetime; nothing is persisted.
+const captures = new WeakMap<Session, Map<string, AttemptState<Capture, Summary>>>();
+const restores = new WeakMap<Session, Map<string, AttemptState<Restore, string>>>();
+
+function stateFor<Body, Outcome>(
+  index: WeakMap<Session, Map<string, AttemptState<Body, Outcome>>>,
+  session: Session | null,
+  key: string,
+) {
+  if (!session) return undefined;
+  let records = index.get(session);
+  if (!records) {
+    records = new Map();
+    index.set(session, records);
+  }
+  let state = records.get(key);
+  if (!state) {
+    state = new AttemptState();
+    records.set(key, state);
+  }
+  return state;
+}
+
+export const captureState = (session: Session | null, project: string) => stateFor(captures, session, project);
+export const restoreState = (session: Session | null, project: string, snapshot: string) =>
+  stateFor(restores, session, JSON.stringify([project, snapshot]));
+
+/** An uncertain write retains the submitted body for replay, even if the detail remounts. */
 export class SnapshotAttempt<Body, Outcome> {
-  private attempt: { body: Body; failure?: Failure } | undefined;
+  private state: AttemptState<Body, Outcome> | undefined;
   private reloading = false;
 
   constructor(private readonly changed: () => void) {}
 
+  use(state?: AttemptState<Body, Outcome>) {
+    if (this.state === state) return;
+    this.state?.listeners.delete(this.changed);
+    this.state = state;
+    state?.listeners.add(this.changed);
+  }
+
+  private get attempt() {
+    return this.state?.attempt;
+  }
+
+  get receipt() {
+    return this.state?.receipt;
+  }
+
+  clearReceipt() {
+    if (this.state) this.state.receipt = undefined;
+  }
+
   get pinned() {
     return !!this.attempt && this.attempt.failure?.kind !== "rejected";
+  }
+
+  get submitted() {
+    return this.pinned ? this.attempt?.body : undefined;
   }
 
   get stale() {
@@ -27,17 +91,31 @@ export class SnapshotAttempt<Body, Outcome> {
     return this.attempt?.failure?.kind === "unconfirmed";
   }
 
-  async submit(body: Body, write: (body: Body) => Promise<Result<Outcome>>) {
-    if (this.blocked) return;
-    const attempt = { body: this.pinned && this.attempt ? this.attempt.body : body };
-    this.attempt = attempt;
-    this.changed();
+  async submit(body: Body, write: (body: Body) => Promise<Result<Outcome>>, keepReceipt = false) {
+    const state = this.state;
+    if (this.blocked || !state) return;
+    const attempt = { body: this.submitted ?? body };
+    state.attempt = attempt;
+    state.notify();
     const result = await write(attempt.body).catch((): Failure => ({ kind: "unconfirmed" }));
-    if (this.attempt !== attempt) return;
-    if (result.kind === "saved") this.attempt = undefined;
-    else this.attempt = { ...attempt, failure: result };
-    this.changed();
+    if (state.attempt !== attempt) return;
+    this.finish(state, attempt, result, keepReceipt);
     return result.kind === "saved" ? result.result : undefined;
+  }
+
+  private finish(
+    state: AttemptState<Body, Outcome>,
+    attempt: Attempt<Body>,
+    result: Result<Outcome>,
+    keepReceipt: boolean,
+  ) {
+    if (result.kind === "saved") {
+      state.attempt = undefined;
+      if (keepReceipt) state.receipt = { body: attempt.body, result: result.result };
+    } else {
+      state.attempt = { ...attempt, failure: result };
+    }
+    state.notify();
   }
 
   feedback(label: string, reload: () => Promise<boolean>) {
@@ -56,12 +134,13 @@ export class SnapshotAttempt<Body, Outcome> {
   }
 
   private async reload(reload: () => Promise<boolean>) {
-    if (this.reloading) return;
+    const state = this.state;
+    if (!state || this.reloading) return;
     this.reloading = true;
     this.changed();
-    if (await reload().catch(() => false)) this.attempt = undefined;
+    if (await reload().catch(() => false)) state.attempt = undefined;
     this.reloading = false;
-    this.changed();
+    state.notify();
   }
 }
 

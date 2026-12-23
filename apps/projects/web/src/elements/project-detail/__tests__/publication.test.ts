@@ -42,7 +42,7 @@ test("a blocked publish retains the previous manifest without exposing a server 
   fireEvent.click(view.getByRole("button", { name: "Retry update" }));
   const alert = await view.findByRole("alert");
   expect(alert.getAttribute("data-error")).toBe("file_blocks");
-  expect(alert.textContent).not.toContain("/private/volume");
+  expect(alert.textContent).toBe("An existing file blocks publication. Move it aside and try again.");
   expect(view.getByRole("link", { name: "Download project.json" }).getAttribute("href")).toBe(`${detail}/project.json`);
   expect(sent("POST", directoryPath)[0]?.body).toEqual({});
 });

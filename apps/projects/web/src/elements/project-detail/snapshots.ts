@@ -45,13 +45,18 @@ export class Snapshots {
     ++this.visit;
     this.manual = null;
     this.selected = null;
-    this.capture = new SnapshotCapture(this.changed);
-    this.forms.clear();
+    this.clearForms();
     this.closeReaders();
   }
 
   restrictWrites() {
     ++this.visit;
+    this.clearForms();
+  }
+
+  private clearForms() {
+    this.capture.disconnect();
+    for (const form of this.forms.values()) form.disconnect();
     this.capture = new SnapshotCapture(this.changed);
     this.forms.clear();
   }

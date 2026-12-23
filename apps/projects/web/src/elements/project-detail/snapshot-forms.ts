@@ -12,7 +12,7 @@ import {
 import { newId } from "../../screen/id";
 import type { Project } from "../../screen/library";
 import { projectAddress, projectLink } from "../../screen/navigation";
-import { SnapshotAttempt } from "./snapshot-attempt";
+import { captureState, restoreState, SnapshotAttempt } from "./snapshot-attempt";
 import { banner, fieldValue, isChecked } from "./ui";
 
 const releaseNote = "A release is a permanent label. It does not publish anything.";
@@ -34,9 +34,15 @@ export class SnapshotCapture {
     this.attempt = new SnapshotAttempt(changed);
   }
 
+  disconnect() {
+    this.attempt.use();
+  }
+
   render(project: Project, generation: number, context: Context, select: (id: string) => void) {
-    const name = this.name.trim();
-    const notes = this.notes.trim();
+    this.attempt.use(captureState(context.runtime.session, project.id));
+    const submitted = this.attempt.submitted;
+    const name = submitted?.name ?? this.name.trim();
+    const notes = submitted?.description ?? this.notes.trim();
     const hint = snapshotNameHint(name, this.attempt.pinned ? [] : context.current());
     const longNotes = [...notes].length > 2000;
     const disabled = !name || !!hint || longNotes || this.attempt.blocked;
@@ -53,19 +59,19 @@ export class SnapshotCapture {
     }}>
       <p>Capture the latest saved revision of every file. Unsaved changes are not included or scanned.</p>
       <div class="library-optional">
-        <label class="projects-project-detail-field">Snapshot name<input class="projects-project-detail-input" required .value=${this.name} ?disabled=${this.attempt.pinned}
+        <label class="projects-project-detail-field">Snapshot name<input class="projects-project-detail-input" required .value=${submitted?.name ?? this.name} ?disabled=${this.attempt.pinned}
           aria-invalid=${!!hint} @input=${(event: Event) => {
             this.name = fieldValue(event);
             this.changed();
           }}></label><span class="hint">${hint ?? "Up to 100 characters."}</span>
-        <label class="projects-project-detail-field">Snapshot notes<textarea class="projects-project-detail-input" .value=${this.notes} placeholder="Optional, up to 2,000 characters"
+        <label class="projects-project-detail-field">Snapshot notes<textarea class="projects-project-detail-input" .value=${submitted?.description ?? this.notes} placeholder="Optional, up to 2,000 characters"
           aria-invalid=${longNotes} ?disabled=${this.attempt.pinned}
           @input=${(event: Event) => {
             this.notes = fieldValue(event);
             this.changed();
           }}></textarea></label>
       </div>
-      <label class="projects-project-detail-chips"><input type="checkbox" .checked=${this.release} ?disabled=${this.attempt.pinned}
+      <label class="projects-project-detail-chips"><input type="checkbox" .checked=${submitted?.release ?? this.release} ?disabled=${this.attempt.pinned}
         @change=${(event: Event) => {
           this.release = isChecked(event);
           this.changed();
@@ -98,7 +104,6 @@ function snapshotNameHint(name: string, snapshots: readonly Summary[]) {
 export class SnapshotActions {
   private title = "";
   private open = false;
-  private receipt: string | undefined;
   private publishing = false;
   private releaseError = false;
   private readonly attempt: SnapshotAttempt<Restore, string>;
@@ -110,7 +115,12 @@ export class SnapshotActions {
     this.attempt = new SnapshotAttempt(changed);
   }
 
+  disconnect() {
+    this.attempt.use();
+  }
+
   render(project: Project, snapshot: Detail, context: Context) {
+    this.attempt.use(restoreState(context.runtime.session, project.id, snapshot.id));
     return html`${
       snapshot.release
         ? nothing
@@ -124,18 +134,20 @@ export class SnapshotActions {
   }
 
   private restoreForm(project: Project, snapshot: Detail, context: Context) {
-    if (this.receipt)
+    const receipt = this.attempt.receipt;
+    if (receipt)
       return html`<div class="project-chips">
-      <p role="status">Created ${this.title.trim()}. ${projectLink(
-        projectAddress(this.receipt),
+      <p role="status">Created ${receipt.body.title}. ${projectLink(
+        projectAddress(receipt.result),
         "Open restored project",
         { className: "library-text-link", page: this.page },
       )}</p>
       <button type="button" class="project-chip" @click=${() => this.start()}>Restore another copy</button>
     </div>`;
-    if (!this.open)
+    if (!this.open && !this.attempt.pinned && !this.attempt.stale)
       return html`<button type="button" class="project-chip" @click=${() => this.start()}>Restore as new project</button>`;
-    const title = this.title.trim();
+    const submitted = this.attempt.submitted;
+    const title = submitted?.title ?? this.title.trim();
     const long = [...title].length > 160;
     const disabled = !title || long || this.attempt.blocked;
     return html`<form class="projects-project-detail-form" @submit=${(event: SubmitEvent) => {
@@ -144,7 +156,7 @@ export class SnapshotActions {
     }}>
       <p>Restore ${snapshot.name} and its dependencies into a new private project at <strong>${project.location_name}</strong>.
         This keeps edit history and never overwrites the source.</p>
-      <label class="projects-project-detail-field">New project title<input class="projects-project-detail-input" required .value=${this.title} aria-invalid=${long} ?disabled=${this.attempt.pinned}
+      <label class="projects-project-detail-field">New project title<input class="projects-project-detail-input" required .value=${submitted?.title ?? this.title} aria-invalid=${long} ?disabled=${this.attempt.pinned}
         @input=${(event: Event) => {
           this.title = fieldValue(event);
           this.changed();
@@ -165,7 +177,7 @@ export class SnapshotActions {
 
   private start() {
     this.title = "";
-    this.receipt = undefined;
+    this.attempt.clearReceipt();
     this.open = true;
     this.changed();
   }
@@ -185,10 +197,11 @@ export class SnapshotActions {
 
   private async restore(project: Project, snapshot: Detail, context: Context, title: string) {
     const body = { title, location_revision: project.location_revision, request_id: newId() };
-    const receipt = await this.attempt.submit(body, (request) =>
-      context.runtime.mutate(restoreSnapshot(project.id, snapshot.id), request),
+    await this.attempt.submit(
+      body,
+      (request) => context.runtime.mutate(restoreSnapshot(project.id, snapshot.id), request),
+      true,
     );
-    if (receipt) this.receipt = receipt;
     this.changed();
   }
 }

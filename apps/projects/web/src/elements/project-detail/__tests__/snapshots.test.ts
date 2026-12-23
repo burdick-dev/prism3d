@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { cleanupProjectsFixture } from "../../../screen/__tests__/fixture";
+import { element } from "../project-detail";
 import { detail, fixture, project, setText, snapshot, summary, warehouse } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
@@ -42,8 +43,8 @@ test("opening a snapshot for the wrong project withdraws all captured download l
   expect(view.queryByRole("button", { name: "Restore as new project" })).toBeNull();
 });
 
-test("a lost capture receipt pins the exact generation and draft for replay", async () => {
-  const { ui, root, route, sent } = fixture({ routes: { [`GET ${warehouse}`]: { body: { snapshots: [] } } } });
+test("a lost capture receipt pins the exact generation and draft across a detail remount", async () => {
+  const { ui, root, route, sent, mount } = fixture({ routes: { [`GET ${warehouse}`]: { body: { snapshots: [] } } } });
   fireEvent.click(await ui.findByRole("button", { name: "Snapshots" }));
   const view = within(await ui.findByRole("region", { name: "Snapshots" }));
   const name = await view.findByRole<HTMLInputElement>("textbox", { name: "Snapshot name" });
@@ -53,18 +54,25 @@ test("a lost capture receipt pins the exact generation and draft for replay", as
   fireEvent.click(view.getByRole("button", { name: "Create snapshot" }));
   expect((await view.findByRole("alert")).getAttribute("data-error")).toBe("unconfirmed");
   expect(name.disabled).toBe(true);
+  root.remove();
+  const returned = within(mount("projects-project-detail", element, { projectId: project.id }));
+  fireEvent.click(await returned.findByRole("button", { name: "Snapshots" }));
+  const reopened = within(await returned.findByRole("region", { name: "Snapshots" }));
+  const pinned = await reopened.findByRole<HTMLInputElement>("textbox", { name: "Snapshot name" });
+  expect(pinned.value).toBe("Baseline");
+  expect(pinned.disabled).toBe(true);
   route(`POST ${warehouse}`, { status: 201, body: summary });
   route(`GET ${warehouse}`, { body: { snapshots: [summary] } });
   route(`GET ${warehouse}/baseline`, { body: snapshot });
-  fireEvent.click(view.getByRole("button", { name: "Retry snapshot" }));
-  await view.findByRole("heading", { name: "Baseline" });
+  fireEvent.click(reopened.getByRole("button", { name: "Retry snapshot" }));
+  await reopened.findByRole("heading", { name: "Baseline" });
   const requests = sent("POST", warehouse);
   expect(requests[0]?.body).toMatchObject({ generation: 7, name: "Baseline", release: false, description: null });
   expect(requests[1]?.body).toEqual(requests[0]?.body);
 });
 
 test("restoring a snapshot leaves the source open and offers only the confirmed new project", async () => {
-  const { ui, root, sent } = fixture({
+  const { ui, root, sent, mount } = fixture({
     path: "/library/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
@@ -86,4 +94,10 @@ test("restoring a snapshot leaves the source open and offers only the confirmed 
     title: "Independent bracket",
     location_revision: "1",
   });
+  root.remove();
+  const returned = within(mount("projects-project-detail", element, { projectId: project.id }));
+  expect((await returned.findByRole("link", { name: "Open restored project" })).getAttribute("href")).toBe(
+    "/library/restored",
+  );
+  expect(sent("POST", `${warehouse}/baseline/restore`)).toHaveLength(1);
 });

@@ -8,7 +8,7 @@ import { element } from "../page";
 afterEach(cleanupProjectsFixture);
 
 function fakeModule(tag: string) {
-  const view = document.createElement(tag);
+  const view = document.createElement("div");
   render(
     html`<h2>${tag}</h2>
     ${projectLink("/library/a-file", "Open saved project")}

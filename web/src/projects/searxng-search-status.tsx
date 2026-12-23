@@ -1,4 +1,4 @@
-import { settingsPath } from "../settings/paths";
+import { settingsPath } from "../settings-link";
 import { Button } from "../ui";
 import type { SearxngSetupIssue } from "./data/searxng";
 import type { DiscoverMatches } from "./data/use-discover";

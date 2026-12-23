@@ -4,18 +4,14 @@ import type { SettingsContext, SettingsRoute } from "../../../shared/web/src/set
 import { useAccess } from "../access";
 import { appHref } from "../app-path";
 import { useFilamentCapabilities } from "../filament/host";
-import { placePublished } from "../lit-slice/document";
+import { placePublished } from "./document";
 
 function isSettingsRoute(node: HTMLElement): node is SettingsRoute {
   return node.localName === "settings-page" && "settingsContext" in node;
 }
 
-/** Legacy document adapter, not a second Settings implementation. */
-export function LitSettings({ projectsOnly = false }: { readonly projectsOnly?: boolean }) {
-  const access = useAccess();
-  const { product, climate, invoiceAi } = useFilamentCapabilities();
+function useSettingsPublication() {
   const [route, setRoute] = useState<SettingsRoute | null | undefined>();
-  const outlet = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
     void placePublished("settings", "settings-page").then(
@@ -30,12 +26,12 @@ export function LitSettings({ projectsOnly = false }: { readonly projectsOnly?: 
       active = false;
     };
   }, []);
-  useEffect(() => {
-    const mount = outlet.current;
-    if (!route || !mount) return;
-    mount.append(route);
-    return () => route.remove();
-  }, [route]);
+  return route;
+}
+
+function useSectionContext(route: SettingsRoute | null | undefined, projectsOnly: boolean) {
+  const access = useAccess();
+  const { product, climate, invoiceAi } = useFilamentCapabilities();
   useEffect(() => {
     if (!route) return;
     const context: SettingsContext = {
@@ -48,6 +44,19 @@ export function LitSettings({ projectsOnly = false }: { readonly projectsOnly?: 
     };
     route.settingsContext = context;
   }, [route, access, product, climate, invoiceAi, projectsOnly]);
+}
+
+/** Place the published Settings app in an existing release entry. */
+export function LitSettings({ projectsOnly = false }: { readonly projectsOnly?: boolean }) {
+  const route = useSettingsPublication();
+  const outlet = useRef<HTMLDivElement>(null);
+  useSectionContext(route, projectsOnly);
+  useEffect(() => {
+    const mount = outlet.current;
+    if (!route || !mount) return;
+    mount.append(route);
+    return () => route.remove();
+  }, [route]);
   return (
     <div ref={outlet}>
       {route === undefined && <p role="status">Loading settings…</p>}

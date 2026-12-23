@@ -1,7 +1,7 @@
 import { appPath } from "../app-path";
 import { ProjectsApp } from "../projects/app";
-import { LitSettings } from "../settings/lit-route";
 import { Shell } from "../shell";
+import { LitSettings } from "./settings-route";
 
 /** The legacy Projects screen does not need a Host frame to run. */
 export function ProjectsRoute({ standalone = false }: { standalone?: boolean }) {

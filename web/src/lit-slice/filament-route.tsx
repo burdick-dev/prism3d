@@ -4,9 +4,9 @@ import { appPath } from "../app-path";
 import { FilamentApp } from "../filament/app";
 import { queryClient } from "../filament/data/query";
 import { useFilamentCapabilities, useHomeAssistantApp, useStandaloneFilament } from "../filament/host";
-import { LitSettings } from "../settings/lit-route";
 import { Shell } from "../shell";
 import { SignIn } from "../sign-in/sign-in";
+import { LitSettings } from "./settings-route";
 
 /** The release owns access and placement; the legacy inventory screens own their routes. */
 export function FilamentRoot() {

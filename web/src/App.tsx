@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useAccess } from "./access";
 import { placePublished } from "./lit-slice/document";
-import { LitSettings } from "./settings/lit-route";
+import { LitSettings } from "./lit-slice/settings-route";
 import { Shell } from "./shell";
 import { SignIn } from "./sign-in/sign-in";
 import { WorkshopScreen } from "./workshop/screen";

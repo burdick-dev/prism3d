@@ -28,6 +28,12 @@ test("requests beneath ingress preserve the verified profile at the owning API",
   expect((await releaseFetch(address, {})).status).toBe(204);
 });
 
+test("the Printers owner reads the existing fleet root without a trailing slash", async () => {
+  const api = fakeApi({ "GET /api/printers": { body: { printers: [] } } });
+  expect(await (await releaseFetch("/api/printers/", {})).json()).toEqual({ printers: [] });
+  expect(api.sent("GET", "/api/printers")).toHaveLength(1);
+});
+
 test.each([
   { status: 401, refused: false, denied: 401 },
   { status: 403, refused: true, denied: 403 },

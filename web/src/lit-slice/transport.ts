@@ -5,7 +5,8 @@ import { appHref, appPath, appRequest, isIngress, reportIngressDenial } from "..
 export const releaseFetch: FetchApi = async (address, init) => {
   const prefix = appHref("/").slice(0, -1);
   const path = prefix && address.startsWith(`${prefix}/`) ? address.slice(prefix.length) : address;
-  const response = await appRequest(path, init);
+  // Runtime owners use a directory base. The existing fleet snapshot is its slashless root.
+  const response = await appRequest(path === "/api/printers/" ? "/api/printers" : path, init);
   if (init.signal?.aborted || reportIngressDenial(response)) return response;
   if (!isIngress() && response.status === 401 && appPath() === "/settings") {
     // A section can refuse an operation even when the workshop session is current.

@@ -131,7 +131,9 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
         };
         primary = bootstrap(releaseDocument(apps, shared));
-        if (selection === "workshop" && surface !== "/projects/assets/") {
+        if (selection === "printersOnly") {
+          variants.set("without-projects.html", primary);
+        } else if (selection === "workshop" && surface !== "/projects/assets/") {
           const reduced = apps.filter(({ manifest }) => releases.withoutProjects.some((id) => id === manifest.id));
           variants.set("without-projects.html", bootstrap(releaseDocument(reduced, shared)));
         }

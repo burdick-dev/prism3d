@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { settingsPath } from "../../settings/paths";
+import { settingsPath } from "../../settings-link";
 import type { AiFailure } from "../data/ai-reading";
 import type { FileKind } from "../data/invoice";
 import { catalogAddress, mySpoolsAddress } from "../data/remembered-search";

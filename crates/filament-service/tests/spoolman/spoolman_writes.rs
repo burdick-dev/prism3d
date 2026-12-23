@@ -95,7 +95,7 @@ async fn a_spool_of_a_filament_or_a_place_that_is_not_known_is_refused() {
             .expect("message")
             .contains("Nowhere")
     );
-    let (status, _) = call(&service, Method::POST, "/spool", json!({})).await;
+    let (status, _) = send(&service, Method::POST, "/spool", Some("{}")).await;
     assert_eq!(status, 422);
     let (_, spools) = get(&service, "/spool").await;
     assert_eq!(
@@ -190,7 +190,13 @@ async fn a_change_prism3d_does_not_make_is_refused_and_changes_nothing() {
         assert!(body["message"].is_string());
     }
     assert_eq!(public_spool(&service, &code).await["notes"], "Kept");
-    let (status, _) = patch(&service, id, json!({ "price": -1 })).await;
+    let (status, _) = send(
+        &service,
+        Method::PATCH,
+        &format!("/spool/{id}"),
+        Some(r#"{"price": -1}"#),
+    )
+    .await;
     assert_eq!(status, 422);
     let (status, _) = patch(&service, 99, json!({ "comment": "Gone" })).await;
     assert_eq!(status, 404);
@@ -205,7 +211,7 @@ async fn measure_weighs_the_spool_less_its_empty_spool() {
     assert_eq!(status, 200, "{spool}");
     assert_eq!(spool["remaining_weight"], 600.0);
     assert_eq!(remaining(&service, &code).await, 600.0);
-    let (status, _) = call(&service, Method::PUT, &path, json!({})).await;
+    let (status, _) = send(&service, Method::PUT, &path, Some("{}")).await;
     assert_eq!(status, 422);
 }
 
@@ -309,11 +315,11 @@ async fn what_a_spool_can_not_take_is_refused_with_a_message() {
     )
     .await;
     assert_eq!(status, 404);
-    let (status, _) = call(
+    let (status, _) = send(
         &service,
         Method::POST,
         &format!("/spool/{id}/tag"),
-        json!({}),
+        Some("{}"),
     )
     .await;
     assert_eq!(status, 422);

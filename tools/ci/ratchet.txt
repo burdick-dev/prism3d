@@ -23,7 +23,6 @@ text-assert crates/project-service/tests/service.rs 2
 text-assert e2e/filament.spec.ts 1
 text-assert e2e/my-designs.spec.ts 2
 text-assert e2e/people.spec.ts 2
-text-assert e2e/plate-check.spec.ts 1
 text-assert e2e/projects-grouped-import.spec.ts 1
 text-assert e2e/projects-print-uploads.spec.ts 2
 text-assert e2e/prusa-accounts.spec.ts 1

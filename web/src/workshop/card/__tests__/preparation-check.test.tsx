@@ -27,6 +27,7 @@ test.each([
     <PrinterCard printer={{ ...preparing, preparation_result }} disclosure={{ expanded: false, onToggle() {} }} />,
   );
   const status = within(screen.getByRole("status", statusName));
+  expect(status.getByRole("paragraph").getAttribute("data-result")).toBe(preparation_result);
   status.getByText(label);
   status.getByText(/Keep clear while the printer is running.*Inspect in person when safe/);
   expect(status.queryByRole("button")).toBeNull();

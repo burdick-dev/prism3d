@@ -148,33 +148,7 @@ async fn slot(
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
     caller: Option<Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
-    if access.can_edit && slot.printer.is_some() {
-        state.reconcile_moves().await?;
-    }
-    let selected = match slot.printer {
-        Some(printer) => {
-            SelectedSlot::by_slot(
-                &state.pool,
-                printer,
-                slot.unit_id,
-                slot.slot,
-                slot.holder.as_deref(),
-            )
-            .await?
-        }
-        None => None,
-    };
-    let report = match &selected {
-        Some(selected) => report(&state.pool, selected).await?,
-        None if slot.printer.is_none() => Report {
-            tag_kind: slot.tag_kind,
-            tag: slot.tag,
-            brand: slot.brand,
-            product: slot.product,
-            color: slot.color,
-        },
-        None => Report::default(),
-    };
+    let (selected, report) = select(&state, slot, access.can_edit).await?;
     let review = match (access.can_edit, &state.machines, &caller, &selected) {
         (true, Some(machines), Some(caller), Some(selected)) => machines
             .screen_reviews(&state.pool, &caller.0, std::slice::from_ref(selected))
@@ -206,6 +180,41 @@ async fn slot(
         "placement_review": review,
     }))
     .into_response())
+}
+
+async fn select(
+    state: &AppState,
+    slot: Slot,
+    editor: bool,
+) -> Result<(Option<SelectedSlot>, Report), Failure> {
+    let Some(printer) = slot.printer else {
+        return Ok((
+            None,
+            Report {
+                tag_kind: slot.tag_kind,
+                tag: slot.tag,
+                brand: slot.brand,
+                product: slot.product,
+                color: slot.color,
+            },
+        ));
+    };
+    if editor {
+        state.reconcile_moves().await?;
+    }
+    let selected = SelectedSlot::by_slot(
+        &state.pool,
+        printer,
+        slot.unit_id,
+        slot.slot,
+        slot.holder.as_deref(),
+    )
+    .await?;
+    let facts = match &selected {
+        Some(selected) => report(&state.pool, selected).await?,
+        None => Report::default(),
+    };
+    Ok((selected, facts))
 }
 
 async fn tagged(pool: &sqlx::PgPool, report: &Report) -> Result<Option<Tagged>, sqlx::Error> {

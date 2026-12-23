@@ -82,9 +82,7 @@ impl Expected {
         to: &Destination,
         token: Option<Uuid>,
     ) -> Result<Option<HeldPlacement>, Failure> {
-        if state.machines.is_none()
-            && (self.seen_at.is_some() || self.from_place.is_some() || token.is_some())
-        {
+        if state.machines.is_none() && self.requires_machines(token) {
             return Err(Failure::Refused(
                 "This move requires a workshop printer.".into(),
             ));
@@ -102,7 +100,7 @@ impl Expected {
             .bind(to.position)
             .fetch_one(&state.pool)
             .await?;
-            return if machine || self.seen_at.is_some() || self.from_place.is_some() {
+            return if machine || self.requires_machines(token) {
                 Err(rejected(PlacementError::TargetMissing))
             } else {
                 Ok(None)
@@ -118,6 +116,10 @@ impl Expected {
             .screen_hold(caller, selected, requirement, token, Some(self.seen_at))
             .await
             .map(Some)
+    }
+
+    fn requires_machines(&self, token: Option<Uuid>) -> bool {
+        self.seen_at.is_some() || self.from_place.is_some() || token.is_some()
     }
 }
 

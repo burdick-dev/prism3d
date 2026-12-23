@@ -31,6 +31,43 @@ impl Workshop {
             Err(IdentityError::Forbidden)
         }
     }
+
+    async fn hold_grants(
+        &self,
+        caller: &Caller,
+        actions: &[Action],
+    ) -> sqlx::Result<Option<(Access, GrantHold)>> {
+        let Ok(&profile) = self.audience.evidence::<Uuid>(caller) else {
+            return Ok(None);
+        };
+        let mut guard = self.pool.begin().await?;
+        for &action in actions {
+            if self.check(caller, action).is_err() {
+                return Ok(None);
+            }
+            let key = match action {
+                Action::MaintainInventory => "inventory",
+                Action::Assign { .. } => "assign",
+                _ => return Ok(None),
+            };
+            let enabled: bool = sqlx::query_scalar(
+                "select enabled from fixture_grants where action = $1 for share",
+            )
+            .bind(key)
+            .fetch_one(&mut *guard)
+            .await?;
+            if !enabled {
+                return Ok(None);
+            }
+        }
+        Ok(Some((
+            Access::Admin {
+                profile,
+                version: 1,
+            },
+            GrantHold::new(guard),
+        )))
+    }
 }
 
 type Answer<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
@@ -62,38 +99,7 @@ impl Authority for Workshop {
         caller: &'a Caller,
         actions: &'a [Action],
     ) -> Decision<'a, Option<(Access, GrantHold)>> {
-        Box::pin(async move {
-            let Ok(&profile) = self.audience.evidence::<Uuid>(caller) else {
-                return Ok(None);
-            };
-            let mut guard = self.pool.begin().await?;
-            for &action in actions {
-                if self.check(caller, action).is_err() {
-                    return Ok(None);
-                }
-                let key = match action {
-                    Action::MaintainInventory => "inventory",
-                    Action::Assign { .. } => "assign",
-                    _ => return Ok(None),
-                };
-                let enabled: bool = sqlx::query_scalar(
-                    "select enabled from fixture_grants where action = $1 for share",
-                )
-                .bind(key)
-                .fetch_one(&mut *guard)
-                .await?;
-                if !enabled {
-                    return Ok(None);
-                }
-            }
-            Ok(Some((
-                Access::Admin {
-                    profile,
-                    version: 1,
-                },
-                GrantHold::new(guard),
-            )))
-        })
+        Box::pin(self.hold_grants(caller, actions))
     }
 
     fn recheck<'a>(&'a self, _: &'a HeaderMap, _: Action) -> Decision<'a, Option<GrantHold>> {

@@ -129,7 +129,7 @@ test("a departed tailnet device retains both addresses and removes its group onl
   expect(screen.getByText(`${a.network}, ${b.network}`)).not.toBeNull();
   expect(requests("DELETE", `${addresses}/${a.id}`)).toHaveLength(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Print bench" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Print bench" }) === null).toBe(true));
   expect(requests("DELETE", `${addresses}/${a.id}`)).toHaveLength(1);
   expect(requests("DELETE", `${addresses}/${b.id}`)).toHaveLength(1);
 });

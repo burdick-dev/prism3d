@@ -59,7 +59,8 @@ test("save a default from Settings, switch for one visit, and clear an unavailab
   await expect(page.getByRole("heading", { name: "Choose a default search provider" })).toBeVisible();
   await page.getByRole("radio", { name: "Brave Search", exact: true }).check();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/Your next Discover visit opens with Brave Search/)).toBeVisible();
+  const summary = page.getByRole("region", { name: "Default search provider" });
+  await expect(summary.getByRole("status")).toHaveAttribute("data-state", "default-saved");
   expect(searches).toHaveLength(0);
 
   await page.goto("/library/discover");

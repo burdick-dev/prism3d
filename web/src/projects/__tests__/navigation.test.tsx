@@ -87,6 +87,16 @@ test("standalone Projects offers Library, Workspace and Settings without worksho
   expect(document.activeElement).toBe(browse);
 });
 
+test("a standalone Settings bookmark mounts the common Settings app inside the Projects frame", async () => {
+  open("/settings", true);
+  const categories = within(await screen.findByRole("navigation", { name: "Settings categories" }));
+  expect(categories.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+  expect(categories.queryByRole("link", { name: "Printers" })).toBeNull();
+  expect(categories.queryByRole("link", { name: "Filament" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Settings", current: "page" })).toBeTruthy();
+  expect(await screen.findByRole("radiogroup", { name: "Theme" })).toBeTruthy();
+});
+
 test("a Library failure leaves My Designs accessible and doesn't imply an empty Library", async () => {
   const api = fakeApi({ ...noDesigns, [library]: { status: 503 } });
   const user = open(workspace);

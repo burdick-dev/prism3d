@@ -25,7 +25,7 @@ test("the proxy reports the caller's own address, not one the caller claims", as
 test("an address added in Settings is listed with the server address, and removed there", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings?category=filament");
-  const section = page.locator("section.spoolman-access");
+  const section = page.getByRole("region", { name: "Spoolman-compatible API" });
   await section.getByRole("button", { name: "Add an address" }).click();
   const name = `Bench printer ${Date.now()}`;
   await section.getByRole("textbox", { name: "Address" }).fill("203.0.113.7");
@@ -49,7 +49,7 @@ test("a trusted proxy is added in Settings beside the address this request came 
 }) => {
   await signIn(page);
   await page.goto("/settings");
-  const section = page.locator("section.trusted-proxies");
+  const section = page.getByRole("region", { name: "Trusted proxies" });
   await expect(section.getByText(/^This request came from /)).toBeVisible();
   await section.getByRole("button", { name: "Add a proxy" }).click();
   const name = `NAS proxy ${Date.now()}`;
@@ -73,14 +73,13 @@ test("without a Tailscale token, Settings offers to add one and the allowlist ha
 }) => {
   await signIn(page);
   await page.goto("/settings");
-  const tailscale = page.locator("section.tailscale");
+  const tailscale = page.getByRole("region", { name: "Tailscale" });
   await expect(tailscale.getByRole("button", { name: "Add a token" })).toBeVisible();
   await tailscale.getByRole("button", { name: "Add a token" }).click();
   await tailscale.getByRole("button", { name: "Save" }).click();
   await expect(tailscale.getByRole("alert")).toHaveAttribute("data-error", "no_credential");
   await page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Filament" }).click();
-  await expect(page.locator("section.spoolman-access")).toBeVisible();
-  await expect(page.locator("section.spoolman-access").getByRole("button", { name: "Add from tailnet" })).toHaveCount(
-    0,
-  );
+  const spoolman = page.getByRole("region", { name: "Spoolman-compatible API" });
+  await expect(spoolman).toBeVisible();
+  await expect(spoolman.getByRole("button", { name: "Add from tailnet" })).toHaveCount(0);
 });

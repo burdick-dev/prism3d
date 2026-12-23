@@ -59,5 +59,22 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(sections.getByRole("link")).toHaveCount(2);
   await expect(sections.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
+
+  const policy = page.getByRole("button", { name: "Revision policies", exact: true });
+  await policy.click();
+  const editor = page.getByRole("form", { name: "Revision policies" });
+  await expect(editor.getByRole("combobox", { name: "Policy scope" })).toHaveValue("");
+  const capture = editor.getByRole("combobox", { name: "Capture" });
+  await expect(capture).toHaveValue("manual");
+  await capture.selectOption("every");
+  const saved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/projects/revision-policies" && response.request().method() === "PUT",
+  );
+  await editor.getByRole("button", { name: "Save policy" }).click();
+  expect((await saved).status()).toBe(200);
+  await page.reload();
+  await policy.click();
+  await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
 });

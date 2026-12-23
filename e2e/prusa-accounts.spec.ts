@@ -60,6 +60,11 @@ test("a failed printer lookup can be retried without reconnecting Prusa", async 
     (url) => url.origin !== origin,
     (route) => route.abort(),
   );
+  const reconnects: string[] = [];
+  await page.route(`**${base}/connect`, (route) => {
+    reconnects.push(route.request().method());
+    return route.abort();
+  });
   await page.route(`**${base}`, (route) => route.fulfill({ json: { enabled: true, connections: [saved] } }));
   let limited = true;
   await page.route(`**${base}/printers`, (route) => {
@@ -73,7 +78,8 @@ test("a failed printer lookup can be retried without reconnecting Prusa", async 
   });
   await page.goto("/settings?category=general#connected-accounts");
   const row = page.getByRole("group", { name: saved.name });
-  await row.getByRole("button", { name: "Manage" }).click();
+  const manage = row.getByRole("button", { name: "Manage" });
+  await manage.click();
   const dialog = page.getByRole("dialog", { name: saved.name });
   await dialog.getByRole("button", { name: "Check for new printers" }).click();
   const retry = dialog.getByRole("button", { name: "Retry printer check" });
@@ -85,7 +91,11 @@ test("a failed printer lookup can be retried without reconnecting Prusa", async 
     page.getByRole("list", { name: /Organization.*42/ }).getByRole("checkbox", { name: "Garage" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(row).toContainText("Connected");
+  await expect(manage).toBeFocused();
+  await manage.click();
+  await expect(dialog.getByRole("button", { name: "Test connection" })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(0);
+  expect(reconnects).toEqual([]);
 });
 
 for (const width of [390, 1356]) {

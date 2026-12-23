@@ -41,6 +41,13 @@ function progress(card: Locator) {
   return card.getByRole("progressbar", { name: "Job progress" });
 }
 
+async function expectEstimate(estimate: Locator, endsAt: number) {
+  await expect(estimate.getByRole("strong")).toBeVisible();
+  const finish = estimate.locator("time");
+  await expect(finish).toHaveAttribute("datetime", new Date(endsAt).toISOString());
+  await expect(finish).toBeVisible();
+}
+
 async function setup(page: Page) {
   let linked = false;
   let online = true;
@@ -166,7 +173,7 @@ for (const width of [390, 1356]) {
     });
     await signIn(page);
     const card = page.getByRole("article", { name: local.name });
-    const finish = card.locator(`time[datetime="${new Date(now + 1_800_000).toISOString()}"]`);
+    const estimate = card.getByRole("region", { name: "Job" }).locator(".prusa-estimate");
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     const sync = card.getByRole("button", { name: /PrusaLink \+ Prusa Connect · synced/ });
     await expect(sync.locator("svg")).toHaveCount(1);
@@ -179,8 +186,7 @@ for (const width of [390, 1356]) {
     await sources.getByRole("button", { name: "Close" }).click();
     await expect(sync).toBeFocused();
     await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
-    await expect(card).toContainText("30 m left");
-    await expect(finish).toBeVisible();
+    await expectEstimate(estimate, now + 1_800_000);
     await expect(card.getByRole("button", { name: /250°|260°|85°/ })).toHaveCount(0);
     await expect(card).not.toContainText("Private account"); // allow-text-assert: the private account's name is absent
     await expect(card.getByRole("button", { name: "Pause" })).toBeEnabled();
@@ -193,9 +199,8 @@ for (const width of [390, 1356]) {
     await expect(route(card)).toHaveAttribute("data-state", "stale");
     await expect.poll(facts(card)).toContainEqual("Firmware 6.4.1");
     await expect(progress(card)).toHaveAttribute("aria-valuenow", "39");
-    await expect(finish).toHaveCount(0);
+    await expect(estimate).toHaveCount(0);
     await expect(card.getByRole("button", { name: /60°/ })).toHaveCount(0);
-    await expect(card).not.toContainText("30 m left");
     expect(polls).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

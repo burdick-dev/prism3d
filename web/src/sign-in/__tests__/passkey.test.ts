@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { Ceremony } from "../../../../host/web/src/sign-in/ceremony";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
 import { ask, assertionJson, attestationJson, bytes, text } from "../passkey";
@@ -12,6 +13,27 @@ afterEach(unmount);
 // conversions either side of it.
 
 const buffer = (...values: number[]) => new Uint8Array(values).buffer;
+
+test("a completed ceremony keeps the origin and the requested query and fragment", async () => {
+  const api = fakeApi();
+  const lifecycle = new EventTarget();
+  const ceremony = new Ceremony({
+    addController: (controller) => lifecycle.addEventListener("disconnect", () => controller.hostDisconnected?.()),
+    removeController() {},
+    requestUpdate() {},
+    updateComplete: Promise.resolve(true),
+  });
+  const next = "/filament/spools/K7Q2M?from=label#history";
+  const complete = () => Promise.resolve({ kind: "signed-in" as const });
+  await ceremony.run(next, complete);
+  expect(api.navigations()).toEqual([`${window.location.origin}${next}`]);
+
+  lifecycle.dispatchEvent(new Event("disconnect"));
+  const attempt = ceremony.run(next, complete);
+  lifecycle.dispatchEvent(new Event("disconnect"));
+  await attempt;
+  expect(api.navigations()).toHaveLength(1);
+});
 
 /** A credential as the browser hands it over: plain data, read by the conversions under test. */
 function credential(response: object) {

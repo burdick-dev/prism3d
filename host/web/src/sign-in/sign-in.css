@@ -1,4 +1,6 @@
-prism3d-sign-in {
+/* The identity document keeps a readable card when JavaScript fails to load. */
+prism3d-sign-in,
+#root > .gate {
   min-height: 100vh;
   display: grid;
   place-items: center;
@@ -8,11 +10,14 @@ prism3d-sign-in {
 }
 
 prism3d-sign-in,
-prism3d-sign-in :is(.gate-card, .join-form, input, .continue) {
+prism3d-sign-in :is(.gate-card, .join-form, input, .continue),
+#root > .gate,
+#root > .gate > .gate-card {
   box-sizing: border-box;
 }
 
-prism3d-sign-in > .gate-card {
+prism3d-sign-in > .gate-card,
+#root > .gate > .gate-card {
   width: min(27.5rem, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -22,11 +27,13 @@ prism3d-sign-in > .gate-card {
   gap: 0.9rem;
 }
 
-prism3d-sign-in .gate-card :is(h1, p) {
+prism3d-sign-in .gate-card :is(h1, p),
+#root > .gate > .gate-card > :is(h1, p) {
   margin: 0;
 }
 
-prism3d-sign-in .gate-card h1 {
+prism3d-sign-in .gate-card h1,
+#root > .gate > .gate-card > h1 {
   font-size: 2rem;
   font-weight: 620;
 }
@@ -37,7 +44,8 @@ prism3d-sign-in .brand-name {
   font-size: 0.85rem;
 }
 
-prism3d-sign-in .gate-card > p:not(.banner, .brand-name) {
+prism3d-sign-in .gate-card > p:not(.banner, .brand-name),
+#root > .gate > .gate-card > p {
   color: var(--muted);
 }
 
@@ -58,7 +66,8 @@ prism3d-sign-in .continue {
   font-weight: 600;
 }
 
-prism3d-sign-in .gate-card a:not(.continue) {
+prism3d-sign-in .gate-card a:not(.continue),
+#root > .gate > .gate-card > a {
   color: var(--accent);
   text-underline-offset: 0.2em;
 }

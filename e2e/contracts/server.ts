@@ -41,14 +41,14 @@ async function documentResponse(
     publication(owner, kind),
     ...(withFilament ? [publication("filament", "stand-in")] : []),
   ]);
-  const { importMap, placements } = releaseDocument(apps, { lit: "/assets/lit.js", runtime: "/assets/runtime.js" });
+  const { importMap, manifest } = releaseDocument(apps, { lit: "/assets/lit.js", runtime: "/assets/runtime.js" });
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Publication conformance</title>
     <script type="importmap">${JSON.stringify(importMap)}</script></head><body>
     <script type="module">
       import * as runtime from "@prism3d/shared/runtime";
       import { prepareDocument } from "/assets/document.js";
-      await prepareDocument(runtime, ${JSON.stringify(placements)}, ${JSON.stringify(prefix)}, ${upstream});
+      await prepareDocument(runtime, ${JSON.stringify(manifest)}, ${JSON.stringify(prefix)}, ${upstream});
     </script></body></html>`,
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
   );

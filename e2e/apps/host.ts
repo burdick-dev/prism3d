@@ -38,25 +38,11 @@ function appDocument(): Plugin {
   };
 }
 
-function bareLegacyFrame(): Plugin {
-  const owner = resolve(repository, "web/src", selected, "app.tsx");
-  return {
-    name: "prism3d-test-legacy-route-frame",
-    enforce: "pre",
-    resolveId(source, importer) {
-      // #554–#556 will replace legacy React framing with independent published
-      // routes. Until then replace only the selected route owner's Shell slot.
-      if (source === "../shell" && importer === owner) return resolve(import.meta.dirname, "bare-frame.tsx");
-      return null;
-    },
-  };
-}
-
 const server = await createServer({
   root: resolve(repository, "web"),
   configFile: false,
   appType: "custom",
-  plugins: [appDocument(), bareLegacyFrame(), ...(selected === "projects" ? [] : [isolatedPublications(selected)])],
+  plugins: [appDocument(), ...(selected === "projects" ? [] : [isolatedPublications(selected)])],
   optimizeDeps: {
     noDiscovery: true,
     include: ["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/client"],

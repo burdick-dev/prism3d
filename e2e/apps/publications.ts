@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 import { readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
+import { releaseManifestId } from "../../host/web/src/release-manifest";
 import { type AppOwner, publishStandIn } from "../contracts/publications";
 
 export function isolatedPublications(owner: AppOwner): Plugin {
@@ -63,7 +64,7 @@ export function isolatedPublications(owner: AppOwner): Plugin {
       handler(_, { originalUrl }) {
         const url = new URL(originalUrl ?? "/", "http://localhost");
         const apps = standIn && url.searchParams.get("filament") === "stand-in" ? [owned, standIn] : [owned];
-        const { importMap, placements } = releaseDocument(apps, shared);
+        const { importMap, manifest } = releaseDocument(apps, shared);
         return [
           {
             tag: "script",
@@ -73,8 +74,8 @@ export function isolatedPublications(owner: AppOwner): Plugin {
           },
           {
             tag: "script",
-            attrs: { type: "application/json", id: "prism3d-placements" },
-            children: JSON.stringify(placements),
+            attrs: { type: "application/json", id: releaseManifestId },
+            children: JSON.stringify(manifest),
             injectTo: "head-prepend",
           },
         ];

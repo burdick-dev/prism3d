@@ -19,7 +19,9 @@ createRoot(root).render(
   <StrictMode>
     <FilamentHost value={filamentHost()}>
       <WorkshopAccess>
-        <FilamentApp />
+        <main>
+          <FilamentApp />
+        </main>
       </WorkshopAccess>
     </FilamentHost>
   </StrictMode>,

@@ -1,4 +1,4 @@
-import type { releaseDocument } from "../../host/web/release-document";
+import { publishedElement, type ReleaseManifest } from "../../host/web/src/release-manifest";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 
@@ -61,7 +61,7 @@ function cardParts() {
 
 export async function prepareDocument(
   { installRuntime, readAccess, RuntimeError }: typeof Runtime,
-  { installed, elements }: ReturnType<typeof releaseDocument>["placements"],
+  manifest: ReleaseManifest,
   apiPrefix: string,
   upstream: boolean,
 ) {
@@ -69,10 +69,10 @@ export async function prepareDocument(
   document.body.append(main);
   const load = elementLoader();
   const runtime = installRuntime(document, {
-    installed,
+    installed: manifest.apps,
     ingressPath: apiPrefix,
     placeElement(owner, tag) {
-      const publication = elements.find((candidate) => candidate.owner === owner && candidate.tag === tag);
+      const publication = publishedElement(manifest, owner, tag);
       if (!publication) throw new Error(`Missing publication for ${owner}/${tag}`);
       return load(publication);
     },

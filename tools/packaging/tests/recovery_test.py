@@ -4,13 +4,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools.packaging.checks import Problem
+from tools.packaging.owner_schema import OWNER_TABLES
 from tools.packaging.recovery import (
     HOST,
-    LOCAL,
-    MOUNTED,
-    PRODUCTION,
-    PROJECTS,
+    MACHINES,
     STANDALONE,
+    WITHOUT_PROJECTS,
+    WITHOUT_WORKFLOW,
     WORKSHOP,
     Images,
     Rule,
@@ -21,7 +21,6 @@ from tools.packaging.recovery import (
     check_isolation,
     check_migration_dependencies,
     check_refusal,
-    check_schema,
     check_unused,
     images,
     labels,
@@ -38,24 +37,33 @@ def isolated() -> dict[str, object]:
             "build": {"target": "prism3d"},
             "environment": {
                 "DATABASE_URL": "postgres://prism3d@postgres/prism3d",
+                "PRISM3D_MACHINES_DATABASE_URL": "postgres://machines@machines-postgres/machines",
                 "PRISM3D_FILAMENT_DATABASE_URL": "postgres://filament@filament-postgres/filament",
                 "PRISM3D_PRODUCTION_DATABASE_URL": "postgres://production@production-postgres/production",
             },
-            "networks": {"database": None, "filament_database": None, "production_database": None},
+            "networks": dict.fromkeys(("database", "machines_database", "filament_database", "production_database")),
         }
 
     return {
         "name": PROJECT,
         "networks": {
             name: {"name": f"{PROJECT}_{name}", "internal": True}
-            for name in ("default", "database", "filament_database", "projects_database", "production_database")
+            for name in (
+                "default",
+                "database",
+                "machines_database",
+                "filament_database",
+                "projects_database",
+                "production_database",
+            )
         },
         "volumes": {
             name: {"name": f"{PROJECT}_{name}"}
-            for name in ("postgres_data", "filament_data", "projects_data", "production_data")
+            for name in ("postgres_data", "machines_data", "filament_data", "projects_data", "production_data")
         },
         "services": {
             "filament-postgres": postgres("filament", "filament_data", "filament_database"),
+            "machines-postgres": postgres("machines", "machines_data", "machines_database"),
             "postgres": postgres("prism3d", "postgres_data", "database"),
             "prism3d": built(),
             "production-postgres": postgres("production", "production_data", "production_database"),
@@ -156,7 +164,9 @@ class Isolation(unittest.TestCase):
             changed(valid, "services", "filament-postgres", "networks", "default", to=None),
         ):
             with self.subTest(config=config):
-                self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [Problem(Rule.FILAMENT_NETWORK)])
+                self.assertEqual(
+                    check_isolation(config, PROJECT, WORKSHOP), [Problem(Rule.OWNER_NETWORK, "filament-postgres")]
+                )
 
     def test_both_workshop_consumers_must_use_filaments_database(self) -> None:
         for app in ("prism3d", "workshop-schema"):
@@ -173,19 +183,29 @@ class Isolation(unittest.TestCase):
 
     def test_production_database_is_not_reachable_from_projects(self) -> None:
         leaked = changed(isolated(), "services", "projects", "networks", "production_database", to=None)
-        self.assertEqual(check_isolation(leaked, PROJECT, WORKSHOP), [Problem(Rule.PRODUCTION_NETWORK)])
+        self.assertEqual(
+            check_isolation(leaked, PROJECT, WORKSHOP), [Problem(Rule.OWNER_NETWORK, "production-postgres")]
+        )
 
-    def test_standalone_keeps_one_database_and_its_own_app(self) -> None:
+    def test_standalone_keeps_only_host_and_filament_databases(self) -> None:
         standalone = {
             "name": PROJECT,
-            "networks": {name: {"name": f"{PROJECT}_{name}", "internal": True} for name in ("default", "database")},
-            "volumes": {"postgres_data": {"name": f"{PROJECT}_postgres_data"}},
+            "networks": {
+                name: {"name": f"{PROJECT}_{name}", "internal": True}
+                for name in ("default", "database", "host_database")
+            },
+            "volumes": {name: {"name": f"{PROJECT}_{name}"} for name in ("postgres_data", "host_data")},
             "services": {
                 "filament": {
                     "build": {"target": "filament"},
-                    "environment": {"DATABASE_URL": "postgres://filament@postgres/filament"},
+                    "environment": {
+                        "DATABASE_URL": "postgres://prism3d@host-postgres/prism3d",
+                        "PRISM3D_FILAMENT_DATABASE_URL": "postgres://filament@postgres/filament",
+                    },
+                    "networks": {"database": None, "host_database": None},
                 },
                 "postgres": postgres("filament", "postgres_data", "database"),
+                "host-postgres": postgres("prism3d", "host_data", "host_database"),
                 "proxy": {},
             },
         }
@@ -219,28 +239,16 @@ def stock(place: str = "A1B", spool: str = "S1234", grams: int = 417) -> dict[st
 
 class Verification(unittest.TestCase):
     def test_migration_only_startup_prepares_the_workshop_databases_without_a_server(self) -> None:
-        services = "filament-postgres\npostgres\nproduction-postgres\nworkshop-schema\n"
-        self.assertEqual(check_migration_dependencies(services), [])
+        reduced = "filament-postgres\npostgres\nmachines-postgres\nworkshop-schema\n"
+        full = reduced + "production-postgres\n"
+        self.assertEqual(check_migration_dependencies(WORKSHOP, full), [])
+        self.assertEqual(check_migration_dependencies(WITHOUT_PROJECTS, reduced), [])
+        self.assertEqual(check_migration_dependencies(WITHOUT_WORKFLOW, reduced), [])
         problem = [Problem(Rule.MIGRATION_DEPENDENCIES)]
-        self.assertEqual(check_migration_dependencies(services + "prism3d\n"), problem)
-        self.assertEqual(check_migration_dependencies("postgres\nworkshop-schema\n"), problem)
-        self.assertEqual(check_migration_dependencies(services + "projects-postgres\n"), problem)
-
-    def test_each_database_has_only_its_own_tables(self) -> None:
-        self.assertEqual(check_schema(HOST, "t|t|f|f|f|f|f|f|f|f\n"), [])
-        self.assertEqual(check_schema(MOUNTED, "f|f|f|f|t|t|t|t|t|f\n"), [])
-        self.assertEqual(check_schema(PROJECTS, "f|f|t|t|f|f|f|f|f|f\n"), [])
-        self.assertEqual(check_schema(PRODUCTION, "f|t|f|f|f|f|f|f|f|t\n"), [])
-        self.assertEqual(check_schema(LOCAL, "f|f|f|f|t|t|t|t|t|f\n"), [])
-
-    def test_peer_tables_without_a_peer_history_are_still_reported(self) -> None:
-        self.assertEqual(check_schema(HOST, "t|t|f|f|f|t|f|f|f|f\n"), [Problem(Rule.SCHEMA, "postgres")])
-        self.assertEqual(check_schema(MOUNTED, "t|f|f|f|t|t|t|t|t|f\n"), [Problem(Rule.SCHEMA, "filament-postgres")])
-        self.assertEqual(check_schema(LOCAL, "f|f|t|f|t|t|t|t|t|f\n"), [Problem(Rule.SCHEMA, "postgres")])
-        self.assertEqual(check_schema(PROJECTS, "t|f|t|t|f|f|f|f|f|f\n"), [Problem(Rule.SCHEMA, "projects-postgres")])
-        self.assertEqual(
-            check_schema(PRODUCTION, "f|t|t|f|f|f|f|f|f|t\n"), [Problem(Rule.SCHEMA, "production-postgres")]
-        )
+        self.assertEqual(check_migration_dependencies(WORKSHOP, full + "prism3d\n"), problem)
+        self.assertEqual(check_migration_dependencies(WORKSHOP, reduced), problem)
+        self.assertEqual(check_migration_dependencies(WORKSHOP, full + "projects-postgres\n"), problem)
+        self.assertEqual(check_migration_dependencies(WITHOUT_PROJECTS, full), problem)
 
     def test_only_a_forbidden_answer_shows_the_write_was_denied(self) -> None:
         self.assertEqual(check_denied("403"), [])
@@ -251,10 +259,10 @@ class Verification(unittest.TestCase):
         self.assertEqual(check_empty({"places": [], "not_placed": []}), [])
         self.assertEqual(check_empty(stock()), [Problem(Rule.INVENTORY_NOT_EMPTY)])
 
-    def test_the_migrated_shelf_and_spool_carry_their_label_codes(self) -> None:
+    def test_the_seeded_shelf_and_spool_carry_their_label_codes(self) -> None:
         self.assertEqual(labels(stock()), ("A1B", "S1234"))
 
-    def test_a_missing_backfill_or_label_is_not_the_migrated_inventory(self) -> None:
+    def test_a_missing_weight_or_label_is_not_the_seeded_inventory(self) -> None:
         self.assertIsNone(labels(stock(grams=0)))
         self.assertIsNone(labels(stock(place="")))
         self.assertIsNone(labels(stock(spool="S12")))
@@ -290,34 +298,34 @@ class WorkshopRecovery(unittest.TestCase):
 
     def test_an_unmigrated_filament_database_stops_the_app_from_starting(self) -> None:
         with self.assertRaises(ToolError):
-            self.start_workshop(mounted_answer="f|f|f|f|f|f|f|f|f|f\n")
+            self.start_workshop(unmigrated="filament-postgres")
+
+    def test_an_unmigrated_machines_database_stops_the_app_from_starting(self) -> None:
+        with self.assertRaises(ToolError):
+            self.start_workshop(unmigrated=MACHINES.service)
 
     def test_an_unmigrated_production_database_stops_the_app_from_starting(self) -> None:
         with self.assertRaises(ToolError):
-            self.start_workshop(production_answer="f|t|f|f|f|f|f|f|f|f\n")
+            self.start_workshop(unmigrated="production-postgres")
 
-    def start_workshop(
-        self, *, mounted_answer: str = "f|f|f|f|t|t|t|t|t|f\n", production_answer: str = "f|t|f|f|f|f|f|f|f|t\n"
-    ) -> bool:
+    def start_workshop(self, *, unmigrated: str = "") -> bool:
         apps_started = False
         checked: set[str] = set()
+        stores = {db.service: db.name for db in WORKSHOP.schema_databases}
 
         def compose(*args: str, stdin: str | None = None) -> str:
             nonlocal apps_started
             self.assertIsNone(stdin)
             if args == ("ps", "--all", "--services"):
-                return "filament-postgres\npostgres\nproduction-postgres\nworkshop-schema\n"
-            if args[:3] == ("exec", "-T", "postgres"):
-                checked.add("postgres")
-                return "t|t|f|f|f|f|f|f|f|f\n"
-            if args[:3] == ("exec", "-T", "filament-postgres"):
-                checked.add("filament-postgres")
-                return mounted_answer
-            if args[:3] == ("exec", "-T", "production-postgres"):
-                checked.add("production-postgres")
-                return production_answer
+                return "\n".join(WORKSHOP.services if apps_started else {*stores, "workshop-schema"})
+            if args[:2] == ("exec", "-T"):
+                service = args[2]
+                if args[-1].startswith("SELECT version,"):
+                    return f"1|t|{'a' * 96}\n"
+                checked.add(service)
+                return "" if service == unmigrated else "\n".join(OWNER_TABLES[stores[service]] | {"_sqlx_migrations"})
             if args[0] == "up" and "workshop-schema" not in args:
-                self.assertEqual(checked, {"postgres", "filament-postgres", "production-postgres"})
+                self.assertEqual(checked, {HOST.service, MACHINES.service, "filament-postgres", "production-postgres"})
                 apps_started = True
             return ""
 

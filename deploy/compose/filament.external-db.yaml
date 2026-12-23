@@ -1,10 +1,18 @@
 # Standalone only. This must not inherit the workshop's URL.
 services:
   postgres: !reset null
+  host-postgres: !reset null
   filament:
+    networks: !override [default]
     environment:
-      DATABASE_URL: ${FILAMENT_STANDALONE_DATABASE_URL:?Set a dedicated Filament Postgres URL}
+      DATABASE_URL: ${FILAMENT_STANDALONE_HOST_DATABASE_URL:?Set a dedicated standalone Host Postgres URL}
+      PRISM3D_FILAMENT_DATABASE_URL: ${PRISM3D_FILAMENT_DATABASE_URL:?Set a dedicated Filament Postgres URL}
     depends_on: !reset {}
 
 volumes:
   postgres_data: !reset null
+  host_data: !reset null
+
+networks:
+  database: !reset null
+  host_database: !reset null

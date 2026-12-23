@@ -8,21 +8,7 @@ docker compose up --build -d
 
 Compose creates a private RustFS bucket for the Library and manages its local credentials. There are no keys to copy or profile flags to add. Neither the RustFS API nor its console is published.
 
-**Upgrading an existing Library:** Projects now requires its own PostgreSQL database. A Library in the old shared workshop database cannot be upgraded in place. Keep the data, Library storage and compatible release intact; follow [Upgrade and restore](deployment.md#upgrade-and-restore) before changing any URLs. If Projects already has its own database, keep that database, settings, keys and mounts. Don't change `PROJECT_S3_*` to switch buckets. A mismatched destination is unavailable, not a replacement for the original.
-
-## Upgrading to local designs
-
-Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and legacy reviews) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect a listing URL, miss a grouped retry, require a declaration or reject large originals. Existing private reviews stay in the database but are no longer collected or enforced.
-
-**Do not roll back just the binary.** After a save above 64 MiB, a version with the former file limit cannot download or move that original, even with the same database and storage. The revision, receipt and bytes are still there. Restart a compatible version to regain access without losing later saves.
-
-An instance older than migration 17 cannot restore a snapshot containing a revision copied from another history. It omits the required source reference. If this happens, the snapshot is intact. Stop the old instances and retry the restore on the upgraded service. Disabling new copies does not fix restores of existing snapshots.
-
-1. Pause imports and edits, including edits to working files. Drain requests and stop all old Projects instances. Capture a consistent, restorable backup of Postgres, every managed bucket and folder, working directories, storage keys and the configuration that binds them. Coordinate other writers to the shared database when taking or restoring a backup.
-2. Start the upgraded service with the same database, keys and storage bindings. Upgrade the other Projects instances and web assets together. Before reopening writes, check the configured locations, open an existing project and verify a known download.
-3. If the upgrade fails, keep writes paused and preserve the upgraded database and matching storage. **Prefer a forward fix** that understands the applied migrations. An older binary will reject the newer migration history even before the first local save. Do not edit `_project_migrations`, restore the old constraints or invent URLs to make old readers work.
-
-If reverting is unavoidable, first back up the current state separately. Restore the coordinated pre-upgrade backup with its matching services, storage bindings and keys. This loses later writes in the restored system, including other workshop changes if Postgres is shared. Blobs alone cannot recover project membership, revision history, receipts or snapshots. Keep the upgraded backup for recovery with a compatible release.
+**Installing a new Library:** Projects requires its own PostgreSQL database. Earlier alpha schemas do not upgrade in place. Keep the old database, Library storage and compatible release intact; see [recovery](deployment.md#upgrade-and-restore). Don't change `PROJECT_S3_*` to switch buckets. A mismatched destination is unavailable, not a replacement for the original.
 
 ## Find your projects
 

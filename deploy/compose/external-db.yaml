@@ -1,13 +1,15 @@
 # Workshop with private operator-managed databases instead of the sandbox databases.
 services:
   postgres: !reset null
+  machines-postgres: !reset null
   filament-postgres: !reset null
   production-postgres: !reset null
   projects-postgres: !reset null
   workshop-schema:
     networks: !override [default]
     environment:
-      DATABASE_URL: &database ${PRISM3D_DATABASE_URL:?Set the workshop Postgres URL}
+      DATABASE_URL: &database ${PRISM3D_DATABASE_URL:?Set a dedicated Host Postgres URL}
+      PRISM3D_MACHINES_DATABASE_URL: &machines_database ${PRISM3D_MACHINES_DATABASE_URL:?Set a dedicated Machines Postgres URL}
       PRISM3D_FILAMENT_DATABASE_URL: &filament_database ${PRISM3D_FILAMENT_DATABASE_URL:?Set a dedicated Filament Postgres URL}
       PRISM3D_PRODUCTION_DATABASE_URL: &production_database ${PRISM3D_PRODUCTION_DATABASE_URL:-}
       PRISM3D_HOST_GRANT_HISTORY: &grant_history ${PRISM3D_HOST_GRANT_HISTORY:-}
@@ -16,6 +18,7 @@ services:
     networks: !override [default]
     environment:
       DATABASE_URL: *database
+      PRISM3D_MACHINES_DATABASE_URL: *machines_database
       PRISM3D_FILAMENT_DATABASE_URL: *filament_database
       PRISM3D_PRODUCTION_DATABASE_URL: *production_database
       PRISM3D_HOST_GRANT_HISTORY: *grant_history
@@ -30,10 +33,13 @@ services:
 
 volumes:
   postgres_data: !reset null
+  machines_data: !reset null
   filament_data: !reset null
   production_data: !reset null
   projects_data: !reset null
 networks:
+  database: !reset null
+  machines_database: !reset null
   filament_database: !reset null
   production_database: !reset null
   projects_database: !reset null

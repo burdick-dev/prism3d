@@ -38,7 +38,16 @@ GUIDE = ROOT / "docs" / "guides" / "filament-standalone.md"
 PUBLIC_URL = "https://filament.example.org"
 VALUES = f"image=prism3d-filament:local,publicUrl={PUBLIC_URL},existingSecret=filament-auth"
 INVALID = ("mode=bundled", "publicUrl=http://insecure.test", "replicas=2")
-DATABASE_URL = "postgres://db.example.org/filament"
+FILAMENT_DATABASE = "PRISM3D_FILAMENT_DATABASE_URL"
+HOST_DATABASE = "FILAMENT_STANDALONE_HOST_DATABASE_URL"
+EXTERNAL_DATABASES = {
+    HOST_DATABASE: "postgres://host-db.example.org/prism3d",
+    FILAMENT_DATABASE: "postgres://db.example.org/filament",
+}
+LOCAL_DATABASES = {
+    "postgres": ("database", "postgres_data", "filament", FILAMENT_DATABASE),
+    "host-postgres": ("host_database", "host_data", "prism3d", "DATABASE_URL"),
+}
 SESSION_PATHS = ("/login", "/filament", "/api/filament/clients", "/api/filament/spoolman/addresses")
 MACHINE_PATHS = ("/api/filament/v1", "/api/filament/v1/spools", "/spoolman", "/spoolman/api/v1/spool")
 CHART_OPTIONS: tuple[dict[str, object], ...] = (
@@ -56,7 +65,7 @@ class Rule(Enum):
     PROJECT_NAME = "the project must be named prism3d-filament"
     DATABASE_NETWORK_INTERNAL = "the database network must be internal"
     SERVICES = "unexpected set of services"
-    POSTGRES_VOLUME = "Postgres must keep its data in the postgres_data volume"
+    POSTGRES_VOLUME = "Postgres must keep data in its own volume"
     PRIVATE_PORTS = "Postgres and Filament must publish no port"
     POSTGRES_NETWORK = "Postgres must be on the database network only"
     PROXY_NETWORK = "the proxy must be on the default network only"
@@ -68,7 +77,7 @@ class Rule(Enum):
     WORKSHOP_SETTINGS_KEY = "a workshop settings key must not reach standalone Filament"
     SESSION_KEY = "Filament must receive the standalone session key, not the workshop's"
     POSTGRES_VOLUME_REMOVED = "an external database must remove the Postgres volume"
-    DATABASE_URL = "Filament must use the dedicated database URL"
+    DATABASE_URL = "standalone Filament must use separate Host and Filament database URLs"
     KEY_IN_CONFIGURATION = "the settings key itself must not appear in the rendered project"
     KEY_SECRET_FILE = "the settings key secret must read the standalone file path"
     KEY_ONLY_FOR_FILAMENT = "only Filament may receive the settings key"
@@ -81,7 +90,7 @@ class Rule(Enum):
     PROXY_IMAGE = "the chart's proxy must use the Compose package's proxy image"
     PROXY_UPSTREAM = "the proxy must be given only Filament's loopback address"
     LOOPBACK_BIND = "Filament must bind to loopback in standalone mode"
-    AUTH_SECRET = "Filament must read its database URL and session key from the existing Secret"
+    AUTH_SECRET = "Filament must read both database URLs and the session key from the existing Secret"
     PROVIDERS = "the providers Secret must be mounted read-only only when it is named"
     SETTINGS_KEY = "the settings key Secret must be mounted read-only only when it is named"
     ACCEPTED_INVALID = "the chart accepted a setting it must refuse"
@@ -96,13 +105,13 @@ def check_default(config: object, session_key: str) -> list[Problem]:
     env = at(services, "filament", "environment")
     ports = sequence(at(services, "proxy", "ports"))
     found.expect(Rule.PROJECT_NAME, at(config, "name") == "prism3d-filament")
-    found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", "database", "internal"))
-    found.expect(Rule.SERVICES, keys(services) == ["filament", "postgres", "proxy"])
-    found.expect(Rule.POSTGRES_VOLUME, at(services, "postgres", "volumes", 0, "source") == "postgres_data")
-    found.expect(
-        Rule.PRIVATE_PORTS, at(services, "postgres", "ports") is None and at(services, "filament", "ports") is None
-    )
-    found.expect(Rule.POSTGRES_NETWORK, keys(at(services, "postgres", "networks")) == ["database"])
+    found.expect(Rule.SERVICES, set(keys(services)) == {"filament", "proxy", *LOCAL_DATABASES})
+    for store, (network, volume, name, key) in LOCAL_DATABASES.items():
+        found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", network, "internal"), store)
+        found.expect(Rule.POSTGRES_VOLUME, at(services, store, "volumes", 0, "source") == volume, store)
+        found.expect(Rule.POSTGRES_NETWORK, keys(at(services, store, "networks")) == [network], store)
+        found.expect(Rule.DATABASE_URL, at(env, key) == f"postgres://{name}@{store}/{name}", store)
+    found.expect(Rule.PRIVATE_PORTS, all(not at(services, name, "ports") for name in (*LOCAL_DATABASES, "filament")))
     found.expect(Rule.PROXY_NETWORK, keys(at(services, "proxy", "networks")) == ["default"])
     found.expect(
         Rule.PROXY_PORT,
@@ -129,11 +138,18 @@ def proxy_image(config: object) -> str:
     return image
 
 
-def check_external_database(config: object, database_url: str) -> list[Problem]:
+def check_external_database(config: object) -> list[Problem]:
     found = Findings()
     found.expect(Rule.SERVICES, keys(at(config, "services")) == ["filament", "proxy"])
-    found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", "postgres_data") is None)
-    found.expect(Rule.DATABASE_URL, at(config, "services", "filament", "environment", "DATABASE_URL") == database_url)
+    for store, (network, volume, _, _) in LOCAL_DATABASES.items():
+        found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", volume) is None, store)
+        found.expect(Rule.POSTGRES_NETWORK, at(config, "networks", network) is None, store)
+    app = at(config, "services", "filament", "environment")
+    found.expect(
+        Rule.DATABASE_URL,
+        at(app, "DATABASE_URL") == EXTERNAL_DATABASES[HOST_DATABASE]
+        and at(app, FILAMENT_DATABASE) == EXTERNAL_DATABASES[FILAMENT_DATABASE],
+    )
     return found.problems
 
 
@@ -200,9 +216,10 @@ def _check_app(found: Findings, env: Mapping[str, object]) -> None:
     found.expect(Rule.PUBLIC_URL, at(env, "PRISM3D_PUBLIC_URL", "value") == PUBLIC_URL)
     found.expect(
         Rule.AUTH_SECRET,
-        at(env, "DATABASE_URL", "valueFrom", "secretKeyRef") == {"name": "filament-auth", "key": "DATABASE_URL"}
-        and at(env, "PRISM3D_SESSION_KEY", "valueFrom", "secretKeyRef")
-        == {"name": "filament-auth", "key": "PRISM3D_SESSION_KEY"},
+        all(
+            at(env, key, "valueFrom", "secretKeyRef") == {"name": "filament-auth", "key": key}
+            for key in ("DATABASE_URL", FILAMENT_DATABASE, "PRISM3D_SESSION_KEY")
+        ),
     )
 
 
@@ -369,12 +386,12 @@ def check() -> None:
 
     env["PRISM3D_DATABASE_URL"] = "postgres://workshop.example.org/prism3d"
     external = "deploy/compose/filament.external-db.yaml"
-    missing = {**env, "FILAMENT_STANDALONE_DATABASE_URL": ""}
-    require(label, [] if refused(missing, external) else [Problem(Rule.MISSING_DATABASE_URL_ACCEPTED)])
-    env["FILAMENT_STANDALONE_DATABASE_URL"] = DATABASE_URL
+    for key in EXTERNAL_DATABASES:
+        missing = {**env, **EXTERNAL_DATABASES, key: ""}
+        require(label, [] if refused(missing, external) else [Problem(Rule.MISSING_DATABASE_URL_ACCEPTED, key)])
     require(
-        f"{label} with an external database",
-        check_external_database(compose_config(arguments(external), env), DATABASE_URL),
+        f"{label} with external databases",
+        check_external_database(compose_config(arguments(external), {**env, **EXTERNAL_DATABASES})),
     )
 
     with tempfile.TemporaryDirectory() as fixture:

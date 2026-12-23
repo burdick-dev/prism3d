@@ -1,6 +1,8 @@
 use std::io::Write;
 use std::process::ExitCode;
 
+use filament_service::PermissionsError;
+
 /// Writes a command's answer for the person or script that ran it.
 fn answer(output: &str) -> Result<(), String> {
     writeln!(std::io::stdout().lock(), "{output}")
@@ -39,15 +41,29 @@ async fn main() -> ExitCode {
         };
     }
     let lookup = |name: &str| std::env::var(name).ok();
-    let result = if args.is_empty() {
+    if !args.is_empty() {
+        return permissions(&args, lookup).await;
+    }
+    finish(
         filament_service::run(lookup)
             .await
-            .map_err(|error| error.to_string())
-    } else {
-        filament_service::permissions_command(&args, lookup)
-            .await
-            .and_then(|output| answer(&output))
+            .map_err(|error| error.to_string()),
+    )
+}
+
+async fn permissions(args: &[String], lookup: impl Fn(&str) -> Option<String>) -> ExitCode {
+    let result = match filament_service::permissions_command(args, lookup).await {
+        Ok(output) => answer(&output),
+        Err(error @ PermissionsError::NotStandaloneDatabase) => {
+            tracing::error!(code = %"not_standalone_database", "{error}");
+            return ExitCode::from(1);
+        }
+        Err(error) => Err(error.to_string()),
     };
+    finish(result)
+}
+
+fn finish(result: Result<(), String>) -> ExitCode {
     if let Err(message) = result {
         tracing::error!("{message}");
         return ExitCode::from(1);

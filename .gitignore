@@ -1,6 +1,7 @@
 /target
 **/*.rs.bk
 .DS_Store
+.claude/
 .delta/
 web/node_modules/
 web/dist/

@@ -54,7 +54,7 @@ fn moonraker(printer: Printer) -> axum::Router {
 
 async fn workshop(db: &common::Database, printer: &Printer) -> (App, String) {
     let address = common::serve_fake(moonraker(printer.clone())).await;
-    let app = common::serve(&db).await;
+    let app = common::serve(db).await;
     let created: Value = reqwest::Client::new()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({"name": "Voron", "address": address}))

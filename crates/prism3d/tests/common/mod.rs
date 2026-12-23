@@ -219,21 +219,25 @@ pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<S
         ai_reach: options.ai_reach,
         app_routes: options.app_routes,
     };
-    let mut router = app.router();
-    if let Some(cookie) = cookie {
-        let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
-        router = router.layer(axum::middleware::map_request(
-            move |mut request: axum::extract::Request| {
-                request
-                    .headers_mut()
-                    .entry(axum::http::header::COOKIE)
-                    .or_insert(value.clone());
-                async move { request }
-            },
-        ));
-    }
+    let router = with_default_cookie(app.router(), cookie);
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     app
+}
+
+fn with_default_cookie(router: axum::Router, cookie: Option<String>) -> axum::Router {
+    let Some(cookie) = cookie else {
+        return router;
+    };
+    let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
+    router.layer(axum::middleware::map_request(
+        move |mut request: axum::extract::Request| {
+            request
+                .headers_mut()
+                .entry(axum::http::header::COOKIE)
+                .or_insert(value.clone());
+            async move { request }
+        },
+    ))
 }
 
 /// Waits for the single test printer as the workshop sees it, from the list or a live update.

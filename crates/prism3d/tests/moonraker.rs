@@ -563,7 +563,7 @@ struct Saved {
 
 async fn saved_printer(db: &Database) -> Saved {
     let moonraker = fake_moonraker(false).await.address;
-    let app = common::serve(&db).await;
+    let app = common::serve(db).await;
     let mut body = snapmaker(&moonraker);
     body["name"] = "U1".into();
     let created: Value = common::client()

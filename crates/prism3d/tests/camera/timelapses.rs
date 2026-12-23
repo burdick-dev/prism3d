@@ -1,14 +1,31 @@
 //! A loopback Moonraker job with a separate still endpoint. Recording is
 //! opt-in; the gallery and worker share the migrated workshop database.
 use super::*;
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, extract::RawQuery, routing::get};
 use std::sync::Mutex;
 
 const BASE: &str = "/api/printers/timelapses";
 const WAIT: Duration = Duration::from_secs(15);
-type Print = Arc<Mutex<(&'static str, u32)>>;
 
-async fn printer(status: Print) -> String {
+struct Print {
+    report: (&'static str, u32),
+    pause_after_job_query: bool,
+}
+
+impl Print {
+    fn query(&mut self, query: Option<&str>) -> (&'static str, u32) {
+        let snapshot = self.report;
+        if query == Some("print_stats&virtual_sdcard") && self.pause_after_job_query {
+            // Return printing/layer 1 to the job query, but pause on layer 2
+            // before this poll can request readings.
+            self.report = ("paused", 2);
+            self.pause_after_job_query = false;
+        }
+        snapshot
+    }
+}
+
+async fn printer(status: Arc<Mutex<Print>>) -> String {
     let router = Router::new()
         .route(
             "/server/info",
@@ -20,8 +37,8 @@ async fn printer(status: Print) -> String {
         )
         .route(
             "/printer/objects/query",
-            get(move || async move {
-                let (state, layer) = *status.lock().unwrap();
+            get(move |RawQuery(query): RawQuery| async move {
+                let (state, layer) = status.lock().unwrap().query(query.as_deref());
                 Json(json!({"result":{"status":{
                     "print_stats":{"state":state,"filename":"jobs/gear.gcode","filament_used":1.0,
                         "info":{"current_layer":layer,"total_layer":400}},
@@ -32,8 +49,11 @@ async fn printer(status: Print) -> String {
     common::serve_fake(router).await
 }
 
-async fn setup(db: &common::Database) -> (App, Uuid, Print) {
-    let print = Arc::new(Mutex::new(("standby", 0)));
+async fn setup(db: &common::Database) -> (App, Uuid, Arc<Mutex<Print>>) {
+    let print = Arc::new(Mutex::new(Print {
+        report: ("standby", 0),
+        pause_after_job_query: false,
+    }));
     let address = printer(print.clone()).await;
     let mut jpeg = Vec::new();
     jpeg_encoder::Encoder::new(&mut jpeg, 90)
@@ -98,12 +118,12 @@ async fn until(db: &common::Database, predicate: &'static str) {
 async fn settings_apply_only_to_new_jobs_and_layer_numbers_are_not_replayed() {
     let db = common::database().await;
     let (app, id, print) = setup(&db).await;
-    *print.lock().unwrap() = ("printing", 1);
+    print.lock().unwrap().report = ("printing", 1);
     until(&db, "jobs where ended_at is null").await;
     set(&app, id, "layers").await;
-    *print.lock().unwrap() = ("printing", 2);
+    print.lock().unwrap().report = ("printing", 2);
     until(&db, "printers where details->>'layer'='2'").await;
-    *print.lock().unwrap() = ("complete", 2);
+    print.lock().unwrap().report = ("complete", 2);
     until(&db, "jobs where ended_at is not null").await;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("select count(*) from timelapses")
@@ -112,18 +132,18 @@ async fn settings_apply_only_to_new_jobs_and_layer_numbers_are_not_replayed() {
             .unwrap(),
         0
     );
-    *print.lock().unwrap() = ("standby", 0);
+    print.lock().unwrap().report = ("standby", 0);
     until(&db, "printers where job_state='standby'").await;
-    *print.lock().unwrap() = ("printing", 1);
+    print.lock().unwrap().report = ("printing", 1);
     until(&db, "timelapse_frames where layer=1").await;
     set(&app, id, "off").await;
-    *print.lock().unwrap() = ("paused", 2);
+    print.lock().unwrap().pause_after_job_query = true;
     until(&db, "printers where job_state='paused'").await;
-    *print.lock().unwrap() = ("printing", 3);
+    print.lock().unwrap().report = ("printing", 3);
     until(&db, "timelapse_frames where layer=3").await;
-    *print.lock().unwrap() = ("printing", 2);
+    print.lock().unwrap().report = ("printing", 2);
     until(&db, "printers where details->>'layer'='2'").await;
-    *print.lock().unwrap() = ("complete", 4);
+    print.lock().unwrap().report = ("complete", 4);
     until(
         &db,
         "timelapses t join jobs j on t.job_id=j.id where j.ended_at is not null",
@@ -162,11 +182,11 @@ async fn a_missing_camera_is_reported_and_never_makes_an_empty_movie() {
     let change = json!({"name":"Bench","model":"snapmaker-u1","address":saved["address"].take(),"camera_source":"disabled"});
     assert_eq!(edit(&app, id, change).await.status(), 204);
     set(&app, id, "layers").await;
-    *print.lock().unwrap() = ("printing", 0);
+    print.lock().unwrap().report = ("printing", 0);
     until(&db, "timelapses where state='capturing'").await;
-    *print.lock().unwrap() = ("printing", 1);
+    print.lock().unwrap().report = ("printing", 1);
     until(&db, "timelapses where incomplete").await;
-    *print.lock().unwrap() = ("complete", 2);
+    print.lock().unwrap().report = ("complete", 2);
     until(&db, "jobs where ended_at is not null").await;
     let task = tokio::spawn(prism3d::run_timelapses(
         db.pool.clone(),
@@ -186,13 +206,13 @@ async fn a_capture_limit_is_visible_instead_of_silently_truncating_the_recording
     let db = common::database().await;
     let (app, id, print) = setup(&db).await;
     set(&app, id, "layers").await;
-    *print.lock().unwrap() = ("printing", 1);
+    print.lock().unwrap().report = ("printing", 1);
     within(WAIT, captured(&db, 1)).await;
     sqlx::query("update timelapses set frame_bytes=536870912")
         .execute(&db.pool)
         .await
         .unwrap();
-    *print.lock().unwrap() = ("printing", 2);
+    print.lock().unwrap().report = ("printing", 2);
     until(&db, "timelapses where incomplete and layers=1").await;
     let library: Value = reqwest::get(format!("{}{BASE}", app.url))
         .await
@@ -296,10 +316,10 @@ async fn background_worker_renders_the_saved_frames_and_preserves_the_original_o
     let (app, id, print) = setup(&db).await;
     set(&app, id, "layers").await;
     for layer in 1..=6 {
-        *print.lock().unwrap() = ("printing", layer);
+        print.lock().unwrap().report = ("printing", layer);
         within(WAIT, captured(&db, layer)).await;
     }
-    *print.lock().unwrap() = ("complete", 6);
+    print.lock().unwrap().report = ("complete", 6);
     until(&db, "jobs where ended_at is not null").await;
     // Start after the last poll, as on a server restart.
     let task = tokio::spawn(prism3d::run_timelapses(

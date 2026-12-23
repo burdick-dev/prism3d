@@ -820,7 +820,8 @@ async function saveCapturePolicy(page: Page, projectId: string) {
   );
   await editor.getByRole("button", { name: "Save policy" }).click();
   expect((await saved).status()).toBe(200);
-  await expect(editor.getByRole("status")).toBeVisible();
+  await expect(editor.getByRole("status", { name: "Policy saved.", exact: true })).toBeVisible();
+  await expect(editor.getByRole("status", { name: "Policy source" })).toHaveAttribute("data-source", "project");
   expect(await editor.evaluate((form) => form.scrollWidth - form.clientWidth)).toBeLessThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }

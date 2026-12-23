@@ -62,7 +62,7 @@ pub(super) async fn encode(
     };
     timeout(Duration::from_secs(600), job.render(source, edit))
         .await
-        .map_err(|_elapsed| "Processing the timelapse took too long.")?
+        .or(Err("Processing the timelapse took too long."))?
 }
 
 /// Logs why a tool or the workspace failed, for whoever runs the service. The person who asked

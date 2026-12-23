@@ -97,7 +97,7 @@ pub async fn probe(
     )
     .send()
     .await
-    .map_err(|_transport| ProbeError::Unreachable)?;
+    .or(Err(ProbeError::Unreachable))?;
     if protected.status().is_success() {
         return Ok(());
     }

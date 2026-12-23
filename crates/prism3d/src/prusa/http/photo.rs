@@ -86,7 +86,7 @@ async fn active(
     let current = account
         .photo_target(account.pool, target.action(), target.id)
         .await
-        .map_err(|_api_error| Failure::Unavailable)?;
+        .or(Err(Failure::Unavailable))?;
     if current != *binding || current_profile(state, headers).await != Some(account.profile) {
         return Err(Failure::Unavailable);
     }

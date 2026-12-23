@@ -60,9 +60,7 @@ impl RemoteSdp {
             ));
         }
         let mut bytes = Vec::new();
-        session
-            .write(&mut bytes)
-            .map_err(|_write_error| Error::Invalid)?;
+        session.write(&mut bytes).or(Err(Error::Invalid))?;
         Ok(Negotiated {
             text: String::from_utf8(bytes).map_err(|_not_utf8| Error::Invalid)?,
             address: selected.map(|(_, port)| SocketAddr::new(peer, port)),

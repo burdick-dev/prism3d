@@ -275,11 +275,7 @@ async fn send<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, Failure
 
 async fn bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_transport| Failure::Unavailable)?
-    {
+    while let Some(chunk) = response.chunk().await.or(Err(Failure::Unavailable))? {
         if bytes.len() + chunk.len() > limit {
             return Err(Failure::Unavailable);
         }

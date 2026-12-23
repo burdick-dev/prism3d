@@ -44,7 +44,7 @@ impl<'a> FileTransfer<'a> {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(15))
             .build()
-            .map_err(|_build_error| Error::Unavailable)?;
+            .or(Err(Error::Unavailable))?;
         Ok(Self { http, target })
     }
 
@@ -71,7 +71,7 @@ impl<'a> FileTransfer<'a> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_transport| Error::Unavailable)?;
+            .or(Err(Error::Unavailable))?;
         // Klipper settings include the entire configuration, not just heaters.
         // They never leave this probe or change the upload receipt budget.
         let limit = if slice.is_some() {
@@ -104,7 +104,7 @@ impl<'a> FileTransfer<'a> {
         let file = multipart::Part::stream_with_length(bytes, size)
             .file_name(filename.clone())
             .mime_str("application/octet-stream")
-            .map_err(|_invalid_mime| Error::Invalid)?;
+            .or(Err(Error::Invalid))?;
         let form = multipart::Form::new()
             .text("root", "gcodes")
             .text("print", "false")
@@ -115,7 +115,7 @@ impl<'a> FileTransfer<'a> {
             .multipart(form)
             .send()
             .await
-            .map_err(|_transport| Error::Unverified)?;
+            .or(Err(Error::Unverified))?;
         let receipt = json(response, StatusCode::CREATED, SMALL_RESPONSE).await?;
         check_receipt(&receipt, &filename, size)
     }
@@ -136,15 +136,11 @@ impl<'a> FileTransfer<'a> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_transport| Error::Unverified)?;
+            .or(Err(Error::Unverified))?;
         if response.status() != StatusCode::OK {
             return Err(Error::Unverified);
         }
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_transport| Error::Unverified)?
-        {
+        while let Some(chunk) = response.chunk().await.or(Err(Error::Unverified))? {
             expected = expected.strip_prefix(&chunk[..]).ok_or(Error::Unverified)?;
         }
         if !expected.is_empty() {
@@ -251,11 +247,7 @@ async fn json(mut response: Response, status: StatusCode, limit: usize) -> Resul
         return Err(Error::Unverified);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_transport| Error::Unverified)?
-    {
+    while let Some(chunk) = response.chunk().await.or(Err(Error::Unverified))? {
         if body.len() + chunk.len() > limit {
             return Err(Error::Unverified);
         }

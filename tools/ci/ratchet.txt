@@ -12,6 +12,7 @@ clippy::cast_possible_truncation crates/filament/src/invoice/ai/found.rs 1
 clippy::cast_possible_truncation crates/filament/src/label/place.rs 2
 clippy::cast_possible_truncation crates/filament/src/label/render.rs 2
 clippy::cast_possible_truncation crates/filament/src/label/svg.rs 5
+clippy::cast_possible_truncation crates/prism3d/src/printers/timelapses/worker.rs 1
 clippy::cast_possible_truncation crates/project-service/src/library/grouped.rs 1
 clippy::cast_possible_truncation crates/project-service/src/library/mesh.rs 1
 clippy::cast_possible_truncation crates/project-service/src/library/mesh/geometry.rs 1
@@ -32,6 +33,7 @@ clippy::cast_precision_loss crates/filament/src/label/svg.rs 1
 clippy::cast_sign_loss crates/filament/src/invoice/ai/found.rs 1
 clippy::cast_sign_loss crates/filament/src/label/place.rs 2
 clippy::cast_sign_loss crates/filament/src/label/svg.rs 2
+clippy::cast_sign_loss crates/prism3d/src/printers/timelapses/worker.rs 1
 clippy::cast_sign_loss crates/project-service/src/library/snapshots/export.rs 2
 clippy::cast_sign_loss crates/project-service/src/library/storage/filesystem/inventory.rs 3
 clippy::cast_sign_loss crates/project-service/src/library/working/external/compare.rs 2
@@ -70,6 +72,7 @@ clippy::map_err_ignore crates/identity/src/sign_in/flow.rs 14
 clippy::map_err_ignore crates/identity/src/sign_in/passkeys.rs 1
 clippy::map_err_ignore crates/identity/src/sign_in/session.rs 2
 clippy::map_err_ignore crates/observations-bench/src/graph.rs 2
+clippy::map_err_ignore crates/prism3d/src/printers/timelapses/native.rs 2
 clippy::map_err_ignore crates/project-service/src/community.rs 2
 clippy::map_err_ignore crates/project-service/src/community/myminifactory.rs 6
 clippy::map_err_ignore crates/project-service/src/config.rs 1

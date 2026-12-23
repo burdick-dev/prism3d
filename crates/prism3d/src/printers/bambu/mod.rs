@@ -237,7 +237,7 @@ impl Live {
             link.refresh_if_stale(Duration::ZERO, FIRST_REPORT),
         )
         .await
-        .map_err(|_elapsed| actions::Error::Unreachable)?
+        .or(Err(actions::Error::Unreachable))?
         .map_err(|()| actions::Error::Unreachable)
     }
 

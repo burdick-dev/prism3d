@@ -177,7 +177,7 @@ impl Target {
             .body(bytes)
             .send()
             .await
-            .map_err(|_transport| Error::Unavailable)?;
+            .or(Err(Error::Unavailable))?;
         if response.status() != status {
             return Err(Error::Unavailable);
         }

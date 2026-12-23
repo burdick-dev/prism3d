@@ -19,6 +19,9 @@ def arg(key):
     return args[args.index(key) + 1]
 if tool == "ffprobe":
     video = pathlib.Path(arg("-i")).read_bytes()
+    if video.endswith(b"binary"):
+        sys.stdout.buffer.write(b"\xff\n")
+        sys.exit()
     print("audio" if video.endswith(b"audio") else "video")
     print("86401" if video.endswith(b"long") else "2.125")
 else:
@@ -132,6 +135,7 @@ async fn invalid_frames_rotation_and_unsupported_containers_are_not_movies() {
         Source::Native(b"#EXTM3U\nfile:///etc/passwd".to_vec()),
         Source::Native([AVI, b"audio"].concat()),
         Source::Native([MP4, b"long"].concat()),
+        Source::Native([AVI, b"binary"].concat()),
     ] {
         assert!(matches!(job().render(source, None).await, Err(INVALID)));
     }
@@ -144,6 +148,17 @@ async fn invalid_frames_rotation_and_unsupported_containers_are_not_movies() {
         .await,
         Err(INVALID_EDIT)
     ));
+}
+
+#[tokio::test]
+async fn a_tool_that_cannot_be_started_fails_the_job_without_a_movie() {
+    let job = Job {
+        tool: |name| Command::new(format!("/nonexistent/{name}")),
+        ..job()
+    };
+    let source = Source::Native(AVI.to_vec());
+    assert!(matches!(job.render(source, None).await, Err(error) if error == FAILED));
+    assert!(*job.progress.borrow() < 100);
 }
 
 #[tokio::test]

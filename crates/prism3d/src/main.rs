@@ -129,7 +129,7 @@ async fn permissions_command(args: &[String]) -> Result<(), String> {
     let url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
     let pool = sqlx::PgPool::connect(&url)
         .await
-        .map_err(|_connect_error| "Cannot open workshop database")?;
+        .or(Err("Cannot open workshop database"))?;
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["permissions", "list"] => {

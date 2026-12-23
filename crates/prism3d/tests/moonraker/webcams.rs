@@ -138,6 +138,23 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
 }
 
 #[tokio::test]
+async fn a_webcam_mounted_upside_down_is_shown_turned_half_way_round() {
+    let (_db, app) = common::serve_with_database().await;
+    let mut upside_down = front();
+    upside_down["rotation"] = json!(180);
+    let address = serve(json!([upside_down]), Arc::default()).await;
+    assert_eq!(
+        add_printer(&app, "", &snapmaker(&address)).await.status(),
+        201
+    );
+    wait_for_job(&app, "").await;
+    assert_eq!(
+        printer(&app).await["camera"]["orientation"]["rotation"],
+        180
+    );
+}
+
+#[tokio::test]
 async fn a_zero_override_is_distinct_from_the_discovered_rotation_and_can_be_reset() {
     let (_db, app) = common::serve_with_database().await;
     let address = serve(json!([front()]), Arc::default()).await;

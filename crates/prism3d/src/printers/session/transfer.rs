@@ -23,7 +23,7 @@ impl Sessions {
     pub(crate) fn bed_changes(&self, id: Uuid) -> Result<tokio::sync::watch::Receiver<()>, Error> {
         self.tasks
             .lock()
-            .map_err(|_poisoned| Error::Unavailable)?
+            .or(Err(Error::Unavailable))?
             .get(&id)
             .map(|h| h.bed_changes.subscribe())
             .ok_or(Error::Unavailable)
@@ -33,12 +33,12 @@ impl Sessions {
         let (reply, answer) = oneshot::channel();
         self.tasks
             .lock()
-            .map_err(|_poisoned| Error::Unavailable)?
+            .or(Err(Error::Unavailable))?
             .get(&id)
             .ok_or(Error::Unavailable)?
             .transfers
             .try_send(Command { transfer, reply })
-            .map_err(|_closed| Error::Unavailable)?;
+            .or(Err(Error::Unavailable))?;
         answer.await.map_err(|_closed| Error::Unverified)?
     }
 }
@@ -152,7 +152,7 @@ impl Command {
             let upload = device.upload(id, transfer.bytes.clone(), &transfer.checksum);
             let result = timeout_at(deadline, upload)
                 .await
-                .map_err(|_elapsed| Error::Unverified)?;
+                .or(Err(Error::Unverified))?;
             if matches!(result, Err(Error::UnexpectedPrint)) {
                 transfer
                     .record_receipt(guard, Receipt::UnexpectedPrint)

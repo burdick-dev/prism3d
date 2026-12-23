@@ -81,7 +81,7 @@ async fn post(http: &reqwest::Client, url: &str, token: Option<&str>) -> Result<
     let response = with_key(http.post(url), token)
         .send()
         .await
-        .map_err(|_transport| ControlError::Unreachable)?;
+        .or(Err(ControlError::Unreachable))?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         400..=499 => Err(ControlError::Refused),
@@ -121,7 +121,7 @@ async fn print_stats(
     request(http, &url, token)
         .send()
         .await
-        .map_err(|_transport| ControlError::Unreachable)?
+        .or(Err(ControlError::Unreachable))?
         .json()
         .await
         .map_err(|_unreadable| ControlError::Unreachable)
@@ -151,7 +151,7 @@ async fn find_light(
     let listed: Value = request(http, &format!("{address}/printer/objects/list"), token)
         .send()
         .await
-        .map_err(|_transport| ControlError::Unreachable)?
+        .or(Err(ControlError::Unreachable))?
         .json()
         .await
         .map_err(|_unreadable| ControlError::Unreachable)?;

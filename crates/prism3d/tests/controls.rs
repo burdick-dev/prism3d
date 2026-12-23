@@ -13,6 +13,7 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
 use common::App;
@@ -29,6 +30,8 @@ struct Printer {
     light_on: Arc<AtomicBool>,
     refuses: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
+    /// The object list comes back as something other than JSON.
+    garbled: Arc<AtomicBool>,
     idle: Arc<AtomicBool>,
     live_print: Arc<AtomicBool>,
     preparing: Arc<AtomicBool>,
@@ -75,7 +78,10 @@ fn moonraker(printer: Printer) -> axum::Router {
         .with_state(printer)
 }
 
-async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
+async fn objects(State(printer): State<Printer>) -> axum::response::Response {
+    if printer.garbled.load(Ordering::Relaxed) {
+        return "<html></html>".into_response();
+    }
     let mut objects = vec![
         "print_stats",
         "virtual_sdcard",
@@ -88,7 +94,7 @@ async fn objects(State(printer): State<Printer>) -> axum::Json<Value> {
     if printer.has_light.load(Ordering::Relaxed) {
         objects.push("led cavity_led");
     }
-    axum::Json(json!({"result": {"objects": objects}}))
+    axum::Json(json!({"result": {"objects": objects}})).into_response()
 }
 
 async fn query(State(printer): State<Printer>, uri: axum::http::Uri) -> axum::Json<Value> {
@@ -309,6 +315,22 @@ async fn the_light_switches_the_chamber_led_and_the_card_shows_it() {
     listed_when(&app, |printer| printer["light_on"] == true).await;
     assert_eq!(control(&app, id, "light_off").await.status(), 204);
     listed_when(&app, |printer| printer["light_on"] == false).await;
+}
+
+#[tokio::test]
+async fn the_light_is_unreachable_when_the_printer_lists_its_objects_unreadably() {
+    let db = database().await;
+    let printer = Printer::default();
+    printer.has_light.store(true, Ordering::Relaxed);
+    let (app, id) = workshop(&db, &printer).await;
+    printer.garbled.store(true, Ordering::Relaxed);
+    let failed = control(&app, id, "light_on").await;
+    assert_eq!(failed.status(), 503);
+    assert_eq!(
+        failed.json::<Value>().await.unwrap()["error"],
+        "unreachable"
+    );
+    assert!(printer.sent().is_empty());
 }
 
 #[tokio::test]

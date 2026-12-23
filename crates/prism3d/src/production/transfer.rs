@@ -157,7 +157,7 @@ async fn checked_digest(bytes: Bytes, expected: Option<&[u8]>) -> Result<String,
     }
     let actual = tokio::task::spawn_blocking(move || Sha256::digest(&bytes))
         .await
-        .map_err(|_join_error| Error::Unavailable)?;
+        .or(Err(Error::Unavailable))?;
     if Some(&actual[..]) != expected {
         return Err(Error::Invalid);
     }
@@ -230,7 +230,7 @@ impl Transfer {
         let bytes = self.bytes.clone();
         let slice = tokio::task::spawn_blocking(move || super::u1::Slice::inspect(&bytes))
             .await
-            .map_err(|_join_error| Error::Unavailable)??;
+            .or(Err(Error::Unavailable))??;
         slice.compare(&self.selection.input.requirements)?;
         Ok(slice)
     }

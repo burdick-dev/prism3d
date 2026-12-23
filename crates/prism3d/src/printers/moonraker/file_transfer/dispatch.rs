@@ -17,7 +17,7 @@ impl FileTransfer<'_> {
             .header("Cache-Control", "no-cache")
             .send()
             .await
-            .map_err(|_transport| Error::Unavailable)?;
+            .or(Err(Error::Unavailable))?;
         let body = json(response, StatusCode::OK, SMALL_RESPONSE).await?;
         next_id(&body["result"])
     }
@@ -28,7 +28,7 @@ impl FileTransfer<'_> {
             .json(&serde_json::json!({"filename":filename(transfer)}))
             .send()
             .await
-            .map_err(|_transport| Error::StartUncertain)?;
+            .or(Err(Error::StartUncertain))?;
         // The U1 can return a structured refusal even with HTTP 200.
         let body = json(response, StatusCode::OK, SMALL_RESPONSE).await?;
         if body != serde_json::json!({"result":"ok"}) {

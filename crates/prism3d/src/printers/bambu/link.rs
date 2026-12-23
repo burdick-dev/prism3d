@@ -87,7 +87,7 @@ impl Link {
         link.client
             .subscribe(topic, QoS::AtMostOnce)
             .await
-            .map_err(|_client_error| LinkError::Unreachable)?;
+            .or(Err(LinkError::Unreachable))?;
         link.pushall().await.map_err(|()| LinkError::Unreachable)?;
         Ok(link)
     }

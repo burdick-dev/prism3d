@@ -91,8 +91,8 @@ pub(super) async fn resolve(url: &Url, fixture: Option<SocketAddr>) -> Result<Ip
     }
     let addresses = tokio::time::timeout(WAIT, tokio::net::lookup_host((name.as_str(), 0)))
         .await
-        .map_err(|_elapsed| Failure::Unreachable)?
-        .map_err(|_lookup_error| Failure::Unreachable)?;
+        .or(Err(Failure::Unreachable))?
+        .or(Err(Failure::Unreachable))?;
     checked_peer(addresses.map(|address| address.ip()))
 }
 

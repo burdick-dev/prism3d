@@ -261,6 +261,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_tray_is_numbered_from_one_and_only_within_the_trays_a_unit_can_report() {
+        assert_eq!(tray_number(&json!({"id": "3"})), Some(4));
+        assert_eq!(tray_number(&json!({"id": "63"})), Some(64));
+        assert_eq!(tray_number(&json!({"id": "64"})), None);
+        assert_eq!(tray_number(&json!({"id": "-1"})), None);
+    }
+
+    #[test]
     fn units_carry_their_kind_humidity_and_temperature_and_slots_name_their_unit() {
         let print = json!({"ams": {"ams": [
             {"id": "0", "info": "1003", "humidity_raw": "34", "temp": "21.9", "tray": [

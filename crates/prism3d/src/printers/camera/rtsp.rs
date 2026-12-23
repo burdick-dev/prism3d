@@ -1,6 +1,7 @@
 //! Reads an RTSP camera's H.264 video over TCP with retina, and passes it on as fragmented MP4. A
 //! frame is sent when the next one arrives, since the next one's timestamp gives its duration.
 
+use std::convert::Infallible;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -34,18 +35,14 @@ pub(super) struct BambuLogin<'a> {
 
 /// Reads the camera at `url` into `feed` until it fails, and says why.
 pub(super) async fn read(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Failure {
-    match stream(url, feed, bambu).await {
-        Ok(()) => Failure::Unreachable,
-        Err(problem) => problem.logged(url),
-    }
+    let Err(problem) = stream(url, feed, bambu).await;
+    problem.logged(url)
 }
 
 /// Private and printer-reported addresses and replies don't belong in workshop logs.
 pub(super) async fn private(url: &Url, feed: &Feed) -> Failure {
-    match stream(url, feed, None).await {
-        Ok(()) => Failure::Unreachable,
-        Err(problem) => problem.failure,
-    }
+    let Err(problem) = stream(url, feed, None).await;
+    problem.failure
 }
 
 /// The request `step`, which must answer within `WAIT`.
@@ -133,7 +130,12 @@ async fn play(url: &Url, bambu: Option<BambuLogin<'_>>, feed: &Feed) -> Result<P
     })
 }
 
-async fn stream(url: &Url, feed: &Feed, bambu: Option<BambuLogin<'_>>) -> Result<(), Problem> {
+/// Plays the camera into `feed` until a problem stops it, which is the only way it ends.
+async fn stream(
+    url: &Url,
+    feed: &Feed,
+    bambu: Option<BambuLogin<'_>>,
+) -> Result<Infallible, Problem> {
     let Playing {
         mut frames,
         index,

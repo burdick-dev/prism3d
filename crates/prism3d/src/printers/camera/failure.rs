@@ -113,12 +113,9 @@ impl Problem {
 
     /// Logs the problem with the camera at `url`, and gives the failure the viewer is told.
     pub fn logged(self, url: &Url) -> Failure {
-        tracing::warn!(
-            camera = %shown(url),
-            failure = self.failure.code(),
-            detail = %self.detail(),
-            "camera could not be watched"
-        );
+        let detail = self.detail();
+        let failure = self.failure.code();
+        tracing::warn!(camera = %shown(url), failure, %detail, "camera could not be watched");
         self.failure
     }
 }
@@ -179,7 +176,12 @@ mod tests {
         let warnings = Warnings::default();
         let subscriber = tracing_subscriber::registry().with(warnings.clone());
         let reader = tokio::spawn(
-            async move { rtsp::read(&url, &Feed::new(), None).await }.with_subscriber(subscriber),
+            async move {
+                // Not a warning of this module, so it must not be kept.
+                tracing::info!("watching the camera");
+                rtsp::read(&url, &Feed::new(), None).await
+            }
+            .with_subscriber(subscriber),
         );
 
         // Do not advance the clock until the camera has received the request.

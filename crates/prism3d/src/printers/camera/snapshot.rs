@@ -63,11 +63,7 @@ async fn frame(request: RequestBuilder) -> Result<Bytes, Failure> {
         return Err(Failure::Unsupported);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_transport| Failure::Unreachable)?
-    {
+    while let Some(chunk) = response.chunk().await.or(Err(Failure::Unreachable))? {
         if chunk.len() > MAX_BYTES - body.len() {
             return Err(Failure::Unsupported);
         }

@@ -156,8 +156,7 @@ async fn edit(pool: &PgPool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
         start: row.start_seconds,
         end: row.end_seconds,
         speed: row.speed,
-        // A stored volume a byte cannot hold is over 100, which the encoder refuses.
-        volume: u8::try_from(row.volume).unwrap_or(u8::MAX),
+        volume: row.volume as u8,
         music: row.music,
     };
     let (progress, latest) = watch::channel(0);

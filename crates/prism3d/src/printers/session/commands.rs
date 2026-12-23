@@ -103,7 +103,7 @@ impl Sessions {
                 reply,
             }))
             .await
-            .map_err(|_closed| SendError::NotWatched)?;
+            .or(Err(SendError::NotWatched))?;
         answer.await.map_err(|_closed| SendError::NotWatched)?
     }
 }

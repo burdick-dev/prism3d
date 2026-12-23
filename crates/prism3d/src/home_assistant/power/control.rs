@@ -67,11 +67,7 @@ pub(super) async fn switch(
         {
             return Err(BINDING_CHANGED);
         }
-        if !target
-            .verify_owner()
-            .await
-            .map_err(|_home_assistant_error| VERIFY_FAILED)?
-        {
+        if !target.verify_owner().await.or(Err(VERIFY_FAILED))? {
             return Err(SWITCH_UNAVAILABLE);
         }
         // An outlet has no atomic "only if idle" command. The route requires
@@ -127,7 +123,7 @@ async fn preflight(
     ))?;
     let target = VerifiedSwitch::find(&saved.credentials, &binding.device_id, entity)
         .await
-        .map_err(|_home_assistant_error| VERIFY_FAILED)?
+        .or(Err(VERIFY_FAILED))?
         .ok_or(SWITCH_UNAVAILABLE)?;
     Ok((saved, target))
 }

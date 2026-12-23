@@ -324,6 +324,31 @@ async fn an_unreachable_printer_is_reported_and_not_saved() {
 }
 
 #[tokio::test]
+async fn an_address_that_is_not_a_printer_host_is_refused_and_not_saved() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let refused = add_printer(&app, &cookie, &snapmaker("ftp://printer.local")).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(refused.json::<Value>().await.unwrap()["error"], "address");
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
+async fn a_printer_that_answers_with_something_other_than_json_is_unreachable() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let page = axum::Router::new().route("/server/info", get(|| async { "<html></html>" }));
+    let address = common::serve_fake(page).await;
+    let refused = add_printer(&app, &cookie, &snapmaker(&address)).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap()["error"],
+        "unreachable"
+    );
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
 async fn a_printer_that_requires_a_key_is_not_saved_without_one() {
     let db = common::database().await;
     let moonraker = fake_moonraker(true).await;
@@ -659,6 +684,21 @@ async fn a_new_address_is_tested_and_a_refusal_changes_nothing() {
     let moved = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(moved.status(), 422);
     assert_eq!(moved.text().await.unwrap(), "{\"error\":\"unreachable\"}");
+    let address: String = sqlx::query_scalar("select address from printers where id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(address, format!("http://{moonraker}"));
+}
+
+#[tokio::test]
+async fn an_edit_to_an_address_that_is_not_a_printer_host_is_refused_and_changes_nothing() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let moved = edit(&app, id, &edit_body("Bench", "ftp://printer.local")).await;
+    assert_eq!(moved.status(), 422);
+    assert_eq!(moved.json::<Value>().await.unwrap()["error"], "address");
     let address: String = sqlx::query_scalar("select address from printers where id = $1")
         .bind(id)
         .fetch_one(&db.pool)

@@ -53,7 +53,7 @@ pub fn normalize_address(input: &str) -> Result<String, &'static str> {
 pub async fn probe(http: &reqwest::Client, target: Target<'_>) -> Result<(), ProbeError> {
     let response = digest::send(http, Method::GET, target, "/api/version")
         .await
-        .map_err(|_transport| ProbeError::Unreachable)?;
+        .or(Err(ProbeError::Unreachable))?;
     match response.status() {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED if target.secret.is_none() => Err(ProbeError::NeedsToken),
@@ -222,7 +222,7 @@ pub async fn control(
         .ok_or(ControlError::Refused)?;
     let response = digest::send(http, method, target, &format!("/api/v1/job/{id}{action}"))
         .await
-        .map_err(|_transport| ControlError::Unreachable)?;
+        .or(Err(ControlError::Unreachable))?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         400..=499 => Err(ControlError::Refused),

@@ -1,43 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { printerFixture } from "./printer-fixture";
 import { signIn } from "./sign-in";
-
-for (const width of [390, 1356]) {
-  test(`a preparation warning is advisory and only shown before layer one at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const printer = printerFixture({
-      id: "atlas",
-      name: "Atlas",
-      model: {
-        id: "bambu-x1c",
-        name: "Bambu Lab X1 Carbon",
-        brand: "Bambu Lab",
-        description: "Enclosed CoreXY",
-        protocol: "bambu",
-        drawing: "enclosed",
-      },
-      status: "connected",
-      job_state: "printing",
-      job_name: "Bracket.3mf",
-      details: { preparing: "Heating the bed", layer: 0, total_layers: 26 },
-      preparation_result: "change",
-    });
-    await page.route("**/api/printers/events", (route) => route.abort());
-    await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
-    await signIn(page);
-    const warning = page.getByRole("status", { name: "Automatic plate check" });
-    const outcome = warning.getByRole("paragraph");
-    await expect(outcome).toHaveAttribute("data-result", "change");
-    await expect(outcome).toHaveAttribute("data-warning", "true");
-    await expect(warning.getByRole("button")).toHaveCount(0);
-    await expect(page.getByText("Heating the bed")).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    printer.details.layer = 1;
-    await page.reload();
-    await expect(page.getByRole("article", { name: "Atlas" })).toBeVisible();
-    await expect(warning).toHaveCount(0);
-  });
-}
 
 async function calibrate(page: Page) {
   await page.getByRole("button", { name: "Take new photo" }).click();

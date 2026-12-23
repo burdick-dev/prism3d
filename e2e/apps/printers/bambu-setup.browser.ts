@@ -1,17 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { DeveloperMode, PrinterModel } from "../../../web/src/workshop/data/printers";
+import type { BambuControls, DeveloperMode, PrinterModel } from "../../../apps/printers/web/src/fleet-data/printers";
 import { card, controlsPath, listPath, printer, workshopApi } from "./workshop-fixture";
 
 const model: PrinterModel = {
   id: "bambu-a1-mini",
   name: "Bambu Lab A1 mini",
-  description: "Open printer",
+  brand: "Bambu Lab",
+  description: "Compact open frame",
   protocol: "bambu",
-  drawing: "single",
+  drawing: "open-frame",
 };
 
 async function openAddBambu(page: Page, mode: Extract<DeveloperMode, "off" | "unverified">) {
-  let saved: unknown;
+  let saved: BambuControls | undefined;
   const commands: unknown[] = [];
   await workshopApi(
     page,
@@ -20,8 +21,11 @@ async function openAddBambu(page: Page, mode: Extract<DeveloperMode, "off" | "un
         ? [
             printer("atlas", "Atlas", {
               model,
+              address: "printer.example",
               job_state: "printing",
               job_progress: 0.62,
+              serial: "TEST-PRINTER",
+              has_token: true,
               developer_mode: mode,
               bambu_controls: saved,
             }),
@@ -29,12 +33,16 @@ async function openAddBambu(page: Page, mode: Extract<DeveloperMode, "off" | "un
         : [],
     { models: [model] },
   );
-  await page.route("**/api/printers/bambu-check", (route) => route.fulfill({ json: { developer_mode: mode } }));
+  await page.route("**/api/printers/bambu-check", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return route.fulfill({ json: { developer_mode: mode } });
+  });
   await page.route(listPath, (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     const draft: unknown = route.request().postDataJSON();
-    if (draft && typeof draft === "object" && "bambu_controls" in draft) saved = draft.bambu_controls;
-    if (saved !== "monitoring_only" && saved !== "manual") return route.fulfill({ status: 422 });
+    const controls = draft && typeof draft === "object" && "bambu_controls" in draft ? draft.bambu_controls : null;
+    if (controls !== "monitoring_only" && controls !== "manual") return route.fulfill({ status: 422 });
+    saved = controls;
     return route.fulfill({ status: 201, json: { id: "atlas" } });
   });
   await page.route(controlsPath, (route) => {
@@ -61,7 +69,7 @@ test("Developer Mode off allows monitoring on a phone, without offering manual c
   const atlas = card(page, "Atlas");
   await expect(atlas.getByRole("button", { name: "Monitoring only · Developer Mode is off" })).toBeVisible();
   await expect(atlas.getByRole("button", { name: "Pause", exact: true })).toBeDisabled();
-  await expect(atlas.getByText("62%", { exact: true })).toBeVisible();
+  await expect(atlas.getByRole("progressbar", { name: "Job progress" })).toHaveAttribute("aria-valuenow", "62");
   expect(savedMode()).toBe("monitoring_only");
   expect(commands).toEqual([]);
 });

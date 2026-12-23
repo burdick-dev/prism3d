@@ -1,15 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Camera } from "../../../web/src/workshop/data/camera";
-import { card, controlsPath, printer, workshopApi } from "./workshop-fixture";
+import type { Camera } from "../../../apps/printers/web/src/fleet-data/camera";
+import { card, printer, workshopApi } from "./workshop-fixture";
 
 const frame =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
-const camera: Camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
+const camera: Camera = { kind: "mjpeg", shown: "http://printer.invalid/camera" };
 
 async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limited", rotateLab = false) {
   const fleet = [
     printer("atlas", "Atlas", { camera, job_state: "printing", job_progress: 0.62, light_on: false }),
-    printer("lab", "Lab", { camera, camera_rotation: rotateLab ? 90 : 0, job_state: "printing", job_progress: 0.41 }),
+    printer("lab", "Lab", {
+      camera,
+      ...(rotateLab && { camera_rotation: 90 }),
+      job_state: "printing",
+      job_progress: 0.41,
+    }),
     printer("core", "Core One", { camera: null }),
   ];
   await workshopApi(page, () => fleet, { liveFeeds });
@@ -24,12 +29,13 @@ test("a floating feed uses the live budget and its replacement resets geometry a
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await openCameras(page, "limited", true);
-  const commands: unknown[] = [];
-  await page.route(controlsPath, (route) => {
-    commands.push(route.request().postDataJSON());
-    return route.fulfill({ status: 409 });
+  const commands: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && pathname.startsWith("/api/printers/") && pathname.endsWith("/controls"))
+      commands.push(pathname);
   });
+  await openCameras(page, "limited", true);
   const atlas = card(page, "Atlas");
   const lab = card(page, "Lab");
   const labSnapshot = lab.getByRole("img", { name: "Snapshot from Lab" });
@@ -39,6 +45,7 @@ test("a floating feed uses the live budget and its replacement resets geometry a
   await expect(atlasFeed).toBeVisible();
   await atlas.getByRole("button", { name: "Float camera, Atlas" }).click();
   await expect(atlasFeed).toHaveCount(0);
+  await expect(atlas.getByRole("status").and(atlas.locator('[data-state="floating"]'))).toBeVisible();
   const viewer = page.getByRole("region", { name: "Atlas camera", exact: true });
   await expect(viewer.getByRole("img", { name: "Live camera" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Live camera" })).toHaveCount(1);
@@ -76,6 +83,19 @@ test("a floating feed uses the live budget and its replacement resets geometry a
   expect(commands).toEqual([]);
 });
 
+test("a budget-limited snapshot shows its age since the last successful frame", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T12:01:00Z"));
+  await openCameras(page);
+  const snapshot = card(page, "Lab").getByRole("figure", { name: "Camera snapshot, Lab" });
+  await expect(snapshot.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  // The figure's only text is its age caption. Parse the number, not the label.
+  const age = async () => Number.parseInt((await snapshot.textContent())?.match(/\d+/)?.[0] ?? "", 10);
+  expect(await age()).toBe(0);
+  await page.clock.runFor(2000);
+  await expect.poll(age).toBe(2);
+});
+
 test("the next camera row repacks when a tile becomes a full card", async ({ page }) => {
   // Supply two tile columns without needing the release sidebar to take up space.
   await page.setViewportSize({ width: 1010, height: 900 });
@@ -85,6 +105,7 @@ test("the next camera row repacks when a tile becomes a full card", async ({ pag
   const core = card(page, "Core One");
   await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
   await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  await expect(core).toBeVisible();
   const upper = await atlas.boundingBox();
   expect((await core.boundingBox())?.x).toBe(upper?.x);
 
@@ -100,7 +121,7 @@ test.describe("phone Cameras", () => {
     await openCameras(page);
     const atlas = card(page, "Atlas");
     await expect(atlas.getByRole("button", { name: "Full screen, Atlas" })).toBeVisible();
-    await expect(atlas.getByRole("button", { name: "Float camera, Atlas" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Float camera,/ })).toHaveCount(0);
     const collapse = atlas.getByRole("button", { name: "Collapse camera, Atlas" });
     await expect(collapse).toHaveCSS("min-height", "44px");
     await collapse.press("Enter");

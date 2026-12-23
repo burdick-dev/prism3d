@@ -1,18 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Details, NozzleInfo } from "../../../web/src/workshop/data/details";
-import type { PrinterModel } from "../../../web/src/workshop/data/printers";
-import { card, controlsPath, printer, workshopApi } from "./workshop-fixture";
+import type { NozzleInfo } from "../../../apps/printers/web/src/fleet-data/details";
+import type { PrinterModel } from "../../../apps/printers/web/src/fleet-data/printers";
+import { card, printer, workshopApi } from "./workshop-fixture";
 
-const details: Details = {
-  layer: null,
-  total_layers: null,
-  plate: null,
-  fans: [],
-  units: [],
-  nozzles: [],
-  door_open: null,
-  wifi_dbm: null,
-};
 const bambu: PrinterModel = {
   id: "bambu-x1c",
   name: "Bambu Lab X1 Carbon",
@@ -46,7 +36,7 @@ for (const width of [390, 1356]) {
           model: bambu,
           job_state: "printing",
           job_name: "Bracket.3mf",
-          details: { ...details, layer, total_layers: 26, preparing: "Heating the bed" },
+          details: { layer, total_layers: 26, preparing: "Heating the bed" },
           preparation_result: "change",
         }),
       ]);
@@ -56,6 +46,7 @@ for (const width of [390, 1356]) {
       await expect(warning.getByRole("paragraph")).toHaveAttribute("data-result", "change");
       await expect(warning.getByRole("paragraph")).toHaveAttribute("data-warning", "true");
       await expect(warning.getByRole("button")).toHaveCount(0);
+      await expect(atlas.getByRole("progressbar", { name: "Preparing" })).toBeVisible();
       await expect(atlas.getByText("Heating the bed", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       layer = 1;
@@ -81,13 +72,14 @@ for (const width of [390, 1356]) {
           job_progress: 0.42,
           bed_temp: 58,
           toolheads,
-          details: { ...details, firmware_version: "2.0.0", configured_mode: "cloud", bed_target: 60 },
+          details: { firmware_version: "2.0.0", configured_mode: "cloud", bed_target: 60 },
         }),
       ]);
-      const commands: unknown[] = [];
-      await page.route(controlsPath, (route) => {
-        commands.push(route.request().postDataJSON());
-        return route.fulfill({ status: 409 });
+      const writes: string[] = [];
+      page.on("request", (request) => {
+        const { pathname } = new URL(request.url());
+        if (request.method() !== "GET" && (pathname === "/api/printers/u1" || pathname.startsWith("/api/printers/u1/")))
+          writes.push(pathname);
       });
       await page.goto("/");
       const u1 = card(page, "Workshop U1");
@@ -95,18 +87,19 @@ for (const width of [390, 1356]) {
       const sizes = u1.getByRole("list", { name: "Nozzle diameters" }).getByRole("listitem");
       await expect(sizes).toHaveCount(4);
       await expect
-        .poll(async () => Number.parseFloat((await sizes.nth(2).getByRole("strong").textContent()) ?? ""))
-        .toBe(0.6);
+        .poll(async () => (await sizes.getByRole("strong").allTextContents()).map(Number.parseFloat))
+        .toEqual([0.4, 0.4, 0.6]);
       await expect(sizes.nth(3).getByRole("strong")).toHaveCount(0);
       const panel = page.getByRole("dialog", { name: "Connection" });
       await expect(panel).toBeHidden();
       const local = u1.getByRole("button", { name: "Moonraker · on your network" });
       await local.click();
-      await expect(panel.getByText("Cloud mode", { exact: true })).toBeVisible();
+      const configured = panel.getByRole("term").and(panel.getByText("Mode set on the printer", { exact: true }));
+      expect(await configured.evaluate((term) => term.nextElementSibling?.textContent)).toBe("Cloud mode");
       await panel.getByRole("button", { name: "Close" }).click();
       await expect(local).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      expect(commands).toEqual([]);
+      expect(writes).toEqual([]);
     });
   });
 }

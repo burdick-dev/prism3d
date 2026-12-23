@@ -1,10 +1,10 @@
 import { expect, type Page } from "@playwright/test";
+import type { SlotPlace } from "../../../apps/printers/web/src/elements/filament/slot-inventory";
 import { publishedElement } from "../../../host/web/src/release-manifest";
-import type { SlotPlace, TaggedSpool } from "../../../web/src/workshop/data/slot-spool";
 import { publishedUrl, releaseManifest } from "../../release-document";
 import { remainingWeight } from "../../spool-reading";
 import { test } from "./browser-stream";
-import { card, printer, workshopApi } from "./workshop-fixture";
+import { card, printer, scope, workshopApi } from "./workshop-fixture";
 
 async function setupPrinterWithSlot(page: Page) {
   await workshopApi(page, () => [
@@ -26,7 +26,12 @@ test("without Filament the real printer card keeps its slot details and makes no
   const requests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname === "/filament" || pathname.startsWith("/filament/") || pathname.startsWith("/api/filament/")) {
+    if (
+      pathname === "/filament" ||
+      pathname.startsWith("/filament/") ||
+      pathname.startsWith("/api/filament/") ||
+      pathname.startsWith("/published/stand-in/filament/")
+    ) {
       requests.push(pathname);
     }
   });
@@ -42,7 +47,7 @@ test("without Filament the real printer card keeps its slot details and makes no
   expect(requests).toEqual([]);
 });
 
-const spool: TaggedSpool = { code: "ABCDE", color_name: "Tangerine", remaining_weight_grams: 800 };
+const spool = { code: "ABCDE", color_name: "Tangerine", remaining_weight_grams: 800 };
 const spoolPage = `/filament/spools/${spool.code}`;
 const bareWithPeer = "/?filament=stand-in";
 
@@ -50,7 +55,10 @@ async function usePlacedSpool(page: Page) {
   await setupPrinterWithSlot(page);
   const place: SlotPlace = { code: "FLOOR", name: "Atlas external one", position: null };
   await page.route("**/api/filament/printer-slot?*", (route) => {
-    const params = new URL(route.request().url()).searchParams;
+    const request = route.request();
+    if (request.method() !== "GET") return route.fallback();
+    if (request.headers()["x-filament-if-profile"] !== scope) return route.fulfill({ status: 412 });
+    const params = new URL(request.url()).searchParams;
     if (params.get("printer") !== "atlas" || params.get("holder") !== "external:1") {
       return route.fulfill({ status: 404 });
     }

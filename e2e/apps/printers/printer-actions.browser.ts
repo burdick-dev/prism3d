@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { PrinterModel } from "../../../web/src/workshop/data/printers";
+import type { PrinterModel } from "../../../apps/printers/web/src/fleet-data/printers";
 import { card, listPath, printer, snapmaker, workshopApi } from "./workshop-fixture";
 
 const other: PrinterModel = {

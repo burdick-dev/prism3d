@@ -50,6 +50,9 @@ SHARED_FILES = frozenset(
         "e2e/package.json",
         "e2e/apps.config.ts",
         "e2e/contracts.config.ts",
+        "e2e/owner.config.ts",
+        "e2e/owner-session.config.ts",
+        "e2e/owner-session.ts",
         "e2e/release-document.ts",
         "e2e/spool-reading.ts",
         "e2e/printer-fixture.ts",
@@ -77,9 +80,12 @@ def _app_path(path: str, consumers: Mapping[str, set[str]]) -> set[str] | None:
         if path in (
             f"apps/{app}/web/manifest.json",
             f"e2e/contracts/{app}.browser.ts",
+            f"e2e/contracts/{app}-settings.browser.ts",
         ) or path.startswith(f"e2e/contracts/stand-ins/{app}/"):
             return {app, *consumers.get(app, set())}
-        if path.startswith((*prefixes, f"e2e/apps/{app}/")):
+        if path.startswith((*prefixes, f"e2e/apps/{app}/")) or (
+            path.startswith(f"e2e/{app}-") and path.endswith("owner.browser.ts")
+        ):
             return {app}
     return None
 

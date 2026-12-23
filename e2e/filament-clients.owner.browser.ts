@@ -8,7 +8,10 @@ test("a client registered by a signed-in person gets a token without a session",
   playwright,
   baseURL,
 }) => {
-  const stranger = await playwright.request.newContext({ ...(baseURL === undefined ? {} : { baseURL }) });
+  const stranger = await playwright.request.newContext({
+    ...(baseURL === undefined ? {} : { baseURL }),
+    storageState: { cookies: [], origins: [] },
+  });
   try {
     expect((await stranger.get("/api/filament/clients")).status()).toBe(401);
     const forged = await stranger.get("/api/filament/clients", {

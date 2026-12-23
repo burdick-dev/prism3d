@@ -16,6 +16,7 @@ class BrowserApps(unittest.TestCase):
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
+            ("projects", "e2e/projects-downloads.owner.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
         ):
             with self.subTest(path=path):
@@ -31,6 +32,9 @@ class BrowserApps(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "settings"])
                 self.assertEqual(browser_apps([path], {"filament": {"projects"}}), ["filament", "projects"])
+        self.assertEqual(
+            browser_apps(["e2e/contracts/projects-settings.browser.ts"], self.consumers), ["projects", "settings"]
+        )
 
     def test_the_versioned_contract_selects_its_specific_readers(self) -> None:
         self.assertEqual(

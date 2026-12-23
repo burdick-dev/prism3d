@@ -79,6 +79,11 @@ export const test = playwright.extend<{ host: ContractHost }>({
     const { owner, kind } = projectPublication(info.project.name);
     const prefix = `/${owner}/${kind}/${info.testId}-${info.retry}-${info.repeatEachIndex}`;
     const ownerOrigin = kind === "owner" && owner !== "projects" ? ownerApiOrigin() : undefined;
+    let signedIn: Promise<void> | undefined;
+    function authenticate() {
+      if (ownerOrigin) signedIn ??= signIn(page, ownerOrigin);
+      return signedIn;
+    }
     function describe(source: string) {
       info.annotations.push({ type: "publication", description: `${kind} element; ${source}` });
     }
@@ -87,7 +92,7 @@ export const test = playwright.extend<{ host: ContractHost }>({
       prefix,
       async open() {
         describe(ownerOrigin ? "actual owner HTTP" : "HTTP-shaped fixture");
-        if (ownerOrigin) await signIn(page, ownerOrigin);
+        await authenticate();
         await breakPublication(page, owner, kind);
         await page.goto(prefix);
         await page.waitForFunction(() => "contractHost" in window);
@@ -99,7 +104,8 @@ export const test = playwright.extend<{ host: ContractHost }>({
         await page.goto(`${prefix}/contributions/settings${search}`);
         await page.waitForFunction(() => "contractHost" in window);
       },
-      write(path, data) {
+      async write(path, data) {
+        await authenticate();
         return page.request.post(`${ownerOrigin ?? `${browserOrigin}${prefix}`}${path}`, { data });
       },
     });

@@ -25,9 +25,5 @@ tempfile = "3"
 test-support = { path = "../../crates/test-support" }
 tokio = { version = "1.54.1", features = ["macros"] }
 
-[[test]]
-name = "registry"
-required-features = ["registry"]
-
 [lints]
 workspace = true

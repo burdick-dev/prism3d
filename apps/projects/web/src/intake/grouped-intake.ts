@@ -59,7 +59,7 @@ export class GroupedIntake {
 
   get draft(): ReviewDraft | undefined {
     const review = this.device.review;
-    if (review && this.save.error) return { review, scope: this.scope, save: this.save.draft };
+    return review && this.save.error ? { review, scope: this.scope, save: this.save.draft } : undefined;
   }
 
   restore(draft: ReviewDraft) {

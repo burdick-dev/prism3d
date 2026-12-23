@@ -13,6 +13,7 @@ export function listingProblem(value: string): Problem | undefined {
   if (new TextEncoder().encode(value).length > 4096) {
     return { code: "listing_too_long", message: "Use a shorter listing URL (up to 4,096 bytes)." };
   }
+  return undefined;
 }
 
 export function extension(name: string) {

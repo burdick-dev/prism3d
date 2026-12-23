@@ -1,7 +1,7 @@
 import type { Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { refreshFilesKeys } from "../project-files/file-api";
 import { newId } from "../screen/id";
-import { errorMessage, isNonEmptyString, isNullableString, libraryResource, projectResource } from "../screen/library";
+import { decodeProject, errorMessage, libraryResource, projectResource } from "../screen/library";
 import { projectsOwner } from "../screen/owner";
 import { upload } from "../screen/upload";
 import type { Problem } from "./file-problems";
@@ -38,6 +38,8 @@ export interface ManualFields {
 
 const uncertain = "Could not confirm the save. Check the receipt before starting another import.";
 const fallback = "Check your selection and destination before saving.";
+// Receive and review each allow 120 seconds; storage allows up to four 180-second windows.
+const groupTimeout = (120 + 120 + 4 * 180 + 30) * 1000;
 
 function encodePlan(plan: object) {
   const json = JSON.stringify(plan);
@@ -75,7 +77,7 @@ export function groupAttempt(
     kind: "group",
     record:
       plan.destination.type === "existing" ? projectResource(plan.destination.project_id).key : libraryResource().key,
-    transfer: (context) => upload(context, "library/grouped", body, uncertain, scope),
+    transfer: (context) => upload(context, "library/grouped", body, uncertain, scope, groupTimeout),
     verify: (reply) => groupProjectId(reply, plan),
   };
 }
@@ -129,24 +131,8 @@ function manualBody(
 }
 
 function manualProjectId(value: unknown, listing: string, name: string) {
-  if (!object(value)) return;
-  const {
-    id,
-    source_url,
-    file_name,
-    creator,
-    license,
-    can_move,
-    title,
-    revision_id,
-    location_id,
-    location_name,
-    location_revision,
-  } = value;
-  if (source_url !== listing || file_name !== name || typeof can_move !== "boolean") return;
-  if (!isNullableString(creator) || !isNullableString(license)) return;
-  if (![title, revision_id, location_id, location_name, location_revision].every(isNonEmptyString)) return;
-  if (isNonEmptyString(id)) return id;
+  const project = decodeProject(value);
+  return project?.source_url === listing && project.file_name === name ? project.id : undefined;
 }
 
 export function manualAttempt(

@@ -41,6 +41,7 @@ function inbox(value: unknown): Inbox | undefined {
   if (!value || typeof value !== "object" || !("files" in value) || !("truncated" in value)) return;
   const { files, truncated } = value;
   if (Array.isArray(files) && files.every(inboxFile) && typeof truncated === "boolean") return { files, truncated };
+  return undefined;
 }
 
 export function inboxResource(name: string): Resource<Inbox> {

@@ -131,8 +131,9 @@ export class RevisionCopy {
       };
     }
     const location = this.location.destination;
-    if (location && name.length <= 160)
-      return { source, location_id: location.id, destination: { type: "new", title: name } };
+    return location && name.length <= 160
+      ? { source, location_id: location.id, destination: { type: "new", title: name } }
+      : undefined;
   }
 
   private origin(projects: Project[]) {

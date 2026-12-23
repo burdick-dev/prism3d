@@ -30,7 +30,7 @@ export class IntakeTransfer {
     return "problem" in this.state ? this.state.problem : undefined;
   }
   get retryLabel() {
-    if (this.state.status !== "uncertain") return;
+    if (this.state.status !== "uncertain") return undefined;
     return this.state.next === "resend" || this.state.attempt.kind === "manual" ? "Retry import" : "Check receipt";
   }
   reset() {

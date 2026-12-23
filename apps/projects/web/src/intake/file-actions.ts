@@ -216,7 +216,11 @@ export class FileActions implements ReactiveController {
     this.state = pending;
     this.host.requestUpdate();
     const session = runtime.session;
-    const input = { id: project.id, replay: state.status === "uncertain", draft: draft as FileSave | undefined };
+    const input: { id: string; replay: boolean; draft: FileSave | undefined } = {
+      id: project.id,
+      replay: state.status === "uncertain",
+      draft,
+    };
     const result = await runtime
       .mutate(writeFile, input)
       .catch(() => ({

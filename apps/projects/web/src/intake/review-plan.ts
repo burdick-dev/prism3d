@@ -133,7 +133,7 @@ function deviceFiles(entries: readonly Entry[]) {
 function presentation({ listing, entries, initial, projectId }: Review) {
   if (!listing || projectId) return;
   const first = entries.find((item) => item.id === initial);
-  if (first?.credit.source_url?.trim() === listing.url) return listingPresentation(listing);
+  return first?.credit.source_url?.trim() === listing.url ? listingPresentation(listing) : undefined;
 }
 
 export function reviewPlan(review: Review, location: string | undefined, current?: BoundProject) {

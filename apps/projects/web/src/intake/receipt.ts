@@ -28,15 +28,19 @@ function matches(value: unknown, expected: ExpectedEntry) {
 }
 
 export function groupProjectId(value: unknown, { destination, entries }: GroupReceipt): string | undefined {
-  if (!object(value) || !isNonEmptyString(value["project_id"])) return;
+  if (!object(value)) return;
   const { project_id, entries: received } = value;
+  if (typeof project_id !== "string" || !project_id) return;
   if (destination.type === "existing" && destination.project_id !== project_id) return;
   if (!Array.isArray(received) || received.length !== entries.length) return;
-  if (entries.every((entry, index) => matches(received[index], entry))) return project_id;
+  return entries.every((entry, index) => matches(received[index], entry)) ? project_id : undefined;
 }
 
 export function receipt(context: RequestContext, id: string, scope: string) {
-  return context.request(`library/receipts/${encodeURIComponent(id)}`, { headers: { [importScopeHeader]: scope } });
+  return context.request(`library/receipts/${encodeURIComponent(id)}`, {
+    headers: { [importScopeHeader]: scope },
+    signal: AbortSignal.timeout(30_000),
+  });
 }
 
 /** A plain 404 may mean lost access or an older service, not a confirmed miss. */

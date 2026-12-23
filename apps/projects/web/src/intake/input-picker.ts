@@ -9,6 +9,7 @@ function inputProblem(tool: string, settings: string) {
   if ([...tool].length > 120) return { code: "tool_too_long", message: "Use up to 120 characters for the tool." };
   if ([...settings].length > 1024)
     return { code: "settings_too_long", message: "Use up to 1024 characters for settings." };
+  return undefined;
 }
 
 interface Options {
@@ -30,7 +31,7 @@ export class InputPicker {
     return this.selected.length ? inputProblem(this.tool, this.settings) : undefined;
   }
   get derivation(): Derivation | undefined {
-    if (!this.selected.length || this.problem) return;
+    if (!this.selected.length || this.problem) return undefined;
     return { revision_ids: this.selected, tool: this.tool || null, settings: this.settings || null };
   }
 

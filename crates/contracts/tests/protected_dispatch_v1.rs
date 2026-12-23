@@ -273,8 +273,10 @@ fn multiple_invalidations_fail_in_authoritative_order_before_a_marker() {
         Err(StartError::NotReady)
     );
     checks.bed = Ok(());
-    assert!(resolve(recheck(&mut checks, &proof)).is_ok());
-    checks.now = now + Duration::from_secs(30);
+    let deadline = resolve(recheck(&mut checks, &proof)).unwrap();
+    let expires = now + Duration::from_secs(30);
+    assert_eq!(deadline.check_live(expires), Err(StartError::Expired));
+    checks.now = expires;
     assert_eq!(
         resolve(recheck(&mut checks, &proof)),
         Err(StartError::Expired)

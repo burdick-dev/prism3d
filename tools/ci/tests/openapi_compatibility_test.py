@@ -78,11 +78,32 @@ class OasdiffPolicy(unittest.TestCase):
                     revision.write_text(json.dumps(spec(**replacement)), encoding="utf-8")
                     self.assertEqual(gate.compatible(str(base), str(revision)), passes)
 
+    def test_existing_operations_keep_their_inherited_or_explicit_urls(self) -> None:
+        original = [{"url": "/spools/v1"}]
+        other = [{"url": "/different/v1"}]
+        cases: list[tuple[dict[str, object], dict[str, object], bool]] = [
+            ({}, {"path_servers": other}, False),
+            ({}, {"operation_servers": other}, False),
+            ({"path_servers": other}, {"operation_servers": other}, True),
+            ({"path_servers": other}, {}, False),
+            ({"operation_servers": original}, {"servers": other, "operation_servers": original}, True),
+            ({}, {"operation_servers": other + original}, True),
+            ({}, {"path_servers": []}, True),
+        ]
+        with TemporaryDirectory() as temp:
+            base = Path(temp, "base.json")
+            revision = Path(temp, "revision.json")
+            for before, after, expected in cases:
+                with self.subTest(before=before, after=after):
+                    base.write_text(json.dumps(spec(**before)), encoding="utf-8")
+                    revision.write_text(json.dumps(spec(**after)), encoding="utf-8")
+                    self.assertEqual(gate.compatible(str(base), str(revision)), expected)
+
 
 def spec(**overrides: object) -> dict[str, object]:
     """A small OpenAPI 3.1 document with scoped inputs and a response."""
     media_type = str(overrides.get("media_type", "application/json"))
-    operation = {
+    operation: dict[str, object] = {
         "security": [{"client": overrides.get("scopes", ["read"])}],
         "parameters": [
             {
@@ -106,11 +127,16 @@ def spec(**overrides: object) -> dict[str, object]:
             }
         },
     }
+    if "operation_servers" in overrides:
+        operation["servers"] = overrides["operation_servers"]
+    path_item: dict[str, object] = {"get": operation}
+    if "path_servers" in overrides:
+        path_item["servers"] = overrides["path_servers"]
     return {
         "openapi": "3.1.0",
         "info": {"title": "Test", "version": "1.0.0"},
         "servers": overrides.get("servers", [{"url": "/spools/v1"}]),
-        "paths": overrides.get("paths", {"/one": {"get": operation}}),
+        "paths": overrides.get("paths", {"/one": path_item}),
         "components": {
             "securitySchemes": {
                 "client": {

@@ -3,7 +3,8 @@
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import TypedDict
 
 from tools import process
 
@@ -15,6 +16,44 @@ CONTRACTS = (
 # Unlike oasdiff's defaults, v1 protects deprecated paths and fields, optional
 # response fields and headers, and the documented errors and defaults.
 RULES = "tools/ci/openapi_compatibility_levels.txt"
+HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+
+
+class Server(TypedDict):
+    url: str
+
+
+def server_urls(servers: Sequence[Server]) -> frozenset[str]:
+    """Compare public URL templates, not server descriptions or list order."""
+    return frozenset(server["url"] for server in servers)
+
+
+def effective_servers(spec: str) -> dict[tuple[str, str], frozenset[str]]:
+    """Index each operation by its nearest nonempty server declaration."""
+    document = json.loads(process.output(["oasdiff", "flatten", "--allow-external-refs=false", spec]))
+    root = server_urls(document.get("servers", ())) or frozenset(("/",))
+    result: dict[tuple[str, str], frozenset[str]] = {}
+    for path, item in document.get("paths", {}).items():
+        if "$ref" in item:
+            raise process.ToolError(f"{spec}: cannot verify server inheritance through path reference {path}")
+        path_servers = server_urls(item.get("servers", ())) or root
+        for method in HTTP_METHODS:
+            if method in item:
+                operation = item[method]
+                result[path, method] = server_urls(operation.get("servers", ())) or path_servers
+    return result
+
+
+def removed_urls(
+    base: Mapping[tuple[str, str], frozenset[str]],
+    revision: Mapping[tuple[str, str], frozenset[str]],
+) -> list[str]:
+    """Report removed destinations only for surviving operations."""
+    return [
+        f"{method.upper()} {path}: {url}"
+        for path, method in sorted(base.keys() & revision.keys())
+        for url in sorted(base[path, method] - revision[path, method])
+    ]
 
 
 def compatible(base: str, revision: str) -> bool:
@@ -27,11 +66,11 @@ def compatible(base: str, revision: str) -> bool:
     if result.returncode != 0:
         return False
 
-    # `breaking` leaves server changes to callers. These URLs are the public API version prefixes.
-    diff = json.loads(process.output(["oasdiff", "diff", "--format", "json", *source]))
-    removed = diff.get("servers", {}).get("deleted", [])
+    # `breaking` leaves server changes to callers, including overrides that
+    # keep a root declaration but stop routing an existing operation there.
+    removed = removed_urls(effective_servers(base), effective_servers(revision))
     if removed:
-        print(f"{revision}: removed public server URL(s): {', '.join(removed)}", file=sys.stderr)
+        print(f"{revision}: removed public server URLs:\n" + "\n".join(removed), file=sys.stderr)
         return False
     return True
 

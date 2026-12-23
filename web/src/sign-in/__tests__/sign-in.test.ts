@@ -13,21 +13,21 @@ function choices(providers: { id: string; name: string }[], setup = false) {
 
 describe("sign-in for personal projects", () => {
   test.each([
-    ["/projects/library", "Library"],
-    ["/projects/discover?source=old#result", "Library"],
-    ["/projects/?source=old", "Library"],
-    ["/library/discover", "Library"],
-    ["/library/import?source=listing", "Library"],
-    ["/workspace?add=clip", "Workspace"],
-    ["/projects/workspace?from=bookmark", "Workspace"],
-  ])("explains why %s requires a profile and keeps the destination", async (next, destination) => {
+    ["/projects/library", /^Library requires sign-in/],
+    ["/projects/discover?source=old#result", /^Library requires sign-in/],
+    ["/projects/?source=old", /^Library requires sign-in/],
+    ["/library/discover", /^Library requires sign-in/],
+    ["/library/import?source=listing", /^Library requires sign-in/],
+    ["/workspace?add=clip", /^Workspace requires sign-in/],
+    ["/projects/workspace?from=bookmark", /^Workspace requires sign-in/],
+  ] as const)("explains why %s requires a profile and keeps the destination", async (next, explanation) => {
     window.history.replaceState(null, "", `/login?next=${encodeURIComponent(next)}`);
     choices([
       { id: "p1", name: "Workshop" },
       { id: "p2", name: "Other" },
     ]);
     expect(mount().shadowRoot).toBeNull();
-    expect(await screen.findByText(new RegExp(`^${destination} requires sign-in`))).toBeTruthy();
+    expect(await screen.findByText(explanation)).toBeTruthy();
     const provider = await screen.findByRole("link", { name: "Continue with Workshop" });
     expect(new URL(provider.getAttribute("href") ?? "", window.location.origin).searchParams.get("next")).toBe(next);
   });

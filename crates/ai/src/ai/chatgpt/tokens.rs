@@ -216,9 +216,9 @@ fn unreadable(error: serde_json::Error) -> Failure {
     Failure::Answer
 }
 
-/// The ID token did not pass its checks. The kind says which check, and holds none of the token.
+/// The ID token did not pass its checks.
 fn unverified(error: jsonwebtoken::errors::Error) -> Refusal {
-    tracing::debug!(kind = ?error.kind(), "a ChatGPT ID token was refused");
+    crate::sign_in::log_id_token_refusal(&error, "a ChatGPT ID token was refused");
     Refusal::Refused
 }
 

@@ -61,9 +61,13 @@ const SCOPE: ApiError = ApiError::Refused(
 /// ChatGPT is connected, and changed, by signing in; never by a form with a key.
 const SIGNS_IN: ApiError = ApiError::Refused("Connect ChatGPT by signing in with ChatGPT.");
 
-pub(super) const NO_SETTINGS_KEY: &str = "This server cannot keep a provider key: it has no settings key, or \
-    not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. \
-    A shared local service that needs no key still works.";
+pub(super) const NO_SETTINGS_KEY_CODE: &str = "no_settings_key";
+pub(super) const NO_SETTINGS_KEY: ApiError = ApiError::CodedConflict {
+    code: NO_SETTINGS_KEY_CODE,
+    reason: "This server cannot keep a provider key: it has no settings key, or \
+        not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. \
+        A shared local service that needs no key still works.",
+};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -304,7 +308,7 @@ pub(super) fn saved(outcome: Outcome) -> ApiResult<Summary> {
         Outcome::Missing => Err(NOT_FOUND),
         Outcome::Duplicate => Err(ApiError::Conflict(DUPLICATE)),
         Outcome::KeyNeeded => Err(refused(Refusal::KeyNeeded)),
-        Outcome::KeyMismatch => Err(ApiError::Conflict(NO_SETTINGS_KEY)),
+        Outcome::KeyMismatch => Err(NO_SETTINGS_KEY),
         Outcome::Changed => Err(CHANGED),
     }
 }

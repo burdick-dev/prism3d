@@ -71,10 +71,7 @@ async fn start(
     form: Result<Json<Start>, JsonRejection>,
 ) -> ApiResult {
     let Json(form) = form.map_err(error::unread_body)?;
-    state
-        .settings_key
-        .as_ref()
-        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))?;
+    state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY)?;
     let profile = caller.profile();
     caller.recheck_ingress(Action::Personal(profile)).await?;
     let host = store::host(&state.pool)

@@ -50,7 +50,7 @@ impl Credential {
 
     /// Sealed for the ChatGPT connection `bound`.
     pub fn sealed(&self, state: &AppState, bound: Bound) -> ApiResult<Vec<u8>> {
-        let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY_ERROR)?;
+        let vault = state.settings_key.as_ref().ok_or(NO_SETTINGS_KEY)?;
         let json = serde_json::to_string(self).map_err(error::internal("save a sign-in"))?;
         vault
             .seal(bound, &json)
@@ -62,12 +62,10 @@ impl Credential {
             .settings_key
             .as_ref()
             .and_then(|vault| vault.open(bound, sealed))
-            .ok_or(NO_SETTINGS_KEY_ERROR)?;
+            .ok_or(NO_SETTINGS_KEY)?;
         serde_json::from_str(&json).map_err(error::internal("read a sign-in"))
     }
 }
-
-const NO_SETTINGS_KEY_ERROR: ApiError = ApiError::Conflict(NO_SETTINGS_KEY);
 
 /// An access token for the connected ChatGPT provider, refreshed first if it is about to expire.
 pub async fn access_token(state: &AppState, caller: &SignedIn, saved: &Saved) -> ApiResult<String> {

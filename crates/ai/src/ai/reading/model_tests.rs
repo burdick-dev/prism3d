@@ -153,8 +153,10 @@ async fn a_key_that_cannot_be_used_fails_with_a_code_the_screen_shows() {
         read,
         json!({ "code": "sign_in_again", "error": "Sign in again.", "backup": true })
     );
-    let (_, read) = body(Failed::from(ApiError::Conflict("No settings key."))).await;
+    let (status, read) = body(Failed::from(crate::ai::http::NO_SETTINGS_KEY)).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(read["code"], "no_settings_key");
+    assert_eq!(read["backup"], true);
     let (status, _) = body(Failed::from(ApiError::Status(StatusCode::NOT_FOUND))).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

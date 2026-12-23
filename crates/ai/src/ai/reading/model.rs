@@ -12,6 +12,7 @@ use super::asks;
 use crate::ai::check::Target;
 use crate::ai::check::saved_key;
 use crate::ai::choices::store::Held;
+use crate::ai::http::NO_SETTINGS_KEY_CODE;
 use crate::ai::models::headers;
 use crate::ai::models::plan_refusal;
 use crate::ai::provider::Kind;
@@ -62,8 +63,11 @@ impl From<ApiError> for Failed {
     fn from(error: ApiError) -> Self {
         match error {
             ApiError::Upstream { code, reason } => Self::Coded { code, reason },
-            ApiError::Conflict(reason) => Self::Coded {
-                code: "no_settings_key",
+            ApiError::CodedConflict {
+                code: NO_SETTINGS_KEY_CODE,
+                reason,
+            } => Self::Coded {
+                code: NO_SETTINGS_KEY_CODE,
                 reason,
             },
             other => Self::Stopped(other.into_response()),

@@ -64,7 +64,7 @@ pub fn saved_key(state: &AppState, saved: &Saved) -> ApiResult<Option<String>> {
         .as_ref()
         .and_then(|vault| vault.open(saved.bound(), sealed))
         .map(Some)
-        .ok_or(ApiError::Conflict(NO_SETTINGS_KEY))
+        .ok_or(NO_SETTINGS_KEY)
 }
 
 async fn listed(state: &AppState, target: &Target<'_>, key: Option<&str>) -> ApiResult<Vec<Model>> {

@@ -151,17 +151,17 @@ export class LinkPanel implements ReactiveController {
   }
 
   private revocationDialog(dialog: Revocation, printers: readonly OverlayPrinter[]) {
-    const { token, status } = dialog;
+    const description = `${this.context.uid}-revoke-scope`;
     const form = revocationForm(
-      token,
-      tokenPrinter(token, printers),
-      status,
+      dialog.token,
+      tokenPrinter(dialog.token, printers),
+      dialog.status,
       this.close,
       () => void this.revoke(dialog),
+      description,
     );
-    return linkDialog(this.context.uid, "Revoke overlay token?", "overlay-revoke", form, this.close);
+    return linkDialog(this.context.uid, "Revoke overlay token?", "overlay-revoke", form, this.close, description);
   }
-
   private open(dialog: Dialog, opener: EventTarget | null) {
     this.modal.remember(opener);
     this.dialog = dialog;

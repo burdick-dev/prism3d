@@ -1,0 +1,300 @@
+printers-editor {
+  display: block;
+  color: var(--ink);
+}
+
+printers-editor .printers-editor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+printers-editor .printers-editor-title {
+  margin: 0;
+  font-size: clamp(1.625rem, 4vw, 2.25rem);
+  letter-spacing: -0.035em;
+}
+
+printers-editor .printers-editor-form,
+printers-editor .printers-editor-panel,
+printers-editor .printers-editor-dialog {
+  width: min(100%, 38.75rem);
+  box-sizing: border-box;
+  margin: 1rem auto 0;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+printers-editor .printers-editor-form,
+printers-editor .printers-editor-panel,
+printers-editor .printers-editor-flow,
+printers-editor .printers-editor-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+printers-editor .printers-editor-identity,
+printers-editor .printers-editor-camera {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+printers-editor .printers-editor-dialog {
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  color: inherit;
+}
+
+printers-editor .printers-editor-dialog[open] {
+  display: grid;
+  gap: 0.85rem;
+}
+
+printers-editor .printers-editor-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+printers-editor .printers-editor-panel-title,
+printers-editor .printers-editor-control-title,
+printers-editor .printers-editor-step {
+  margin: 0;
+}
+
+printers-editor .printers-editor-panel-title {
+  font-size: 1.25rem;
+}
+
+printers-editor .printers-editor-panel-title:focus,
+printers-editor .printers-editor-step:focus {
+  outline: none;
+}
+
+printers-editor .printers-editor-hint,
+printers-editor .printers-editor-small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-banner,
+printers-editor .printers-editor-callout,
+printers-editor .printers-editor-edit-controls,
+printers-editor .printers-editor-share-details {
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--sunken);
+}
+
+printers-editor .printers-editor-banner,
+printers-editor .printers-editor-callout.pe-off {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+printers-editor .printers-editor-edit-controls {
+  display: grid;
+  gap: 0.45rem;
+}
+
+printers-editor .printers-editor-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+printers-editor .printers-editor-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--field);
+  border-radius: 0.625rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+printers-editor .printers-editor-actions {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+printers-editor .printers-editor-button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-decoration: none;
+}
+
+printers-editor .printers-editor-button.pe-secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+printers-editor .printers-editor-button.pe-link,
+printers-editor .printers-editor-button.pe-danger-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+  justify-self: start;
+}
+
+printers-editor .printers-editor-button.pe-danger-link {
+  color: var(--danger);
+}
+
+printers-editor .printers-editor-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+printers-editor .printers-editor-check-label,
+printers-editor .printers-editor-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+printers-editor .printers-editor-check {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.125rem 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+printers-editor .printers-editor-legend {
+  padding: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+printers-editor .printers-editor-camera,
+printers-editor .printers-editor-camera-custom {
+  display: grid;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-camera-custom,
+printers-editor .printers-editor-camera-options,
+printers-editor .printers-editor-camera-indent {
+  margin-inline-start: 1.7rem;
+}
+
+printers-editor .printers-editor-camera-options,
+printers-editor .printers-editor-camera-row {
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+}
+
+printers-editor .printers-editor-camera-row {
+  display: grid;
+  padding: 0.65rem 0.8rem;
+  gap: 0.25rem;
+  border-width: 0 0 1px;
+}
+
+printers-editor .printers-editor-share-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+}
+
+printers-editor .printers-editor-share-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-row,
+printers-editor .printers-editor-pick,
+printers-editor .printers-editor-pick-list {
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+printers-editor .printers-editor-row,
+printers-editor .printers-editor-pick,
+printers-editor .printers-editor-option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+}
+
+printers-editor .printers-editor-small {
+  display: block;
+}
+
+printers-editor .printers-editor-picker {
+  display: grid;
+  gap: 0.3rem;
+  width: min(24rem, 100%);
+  position: relative;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+printers-editor .printers-editor-pick {
+  cursor: pointer;
+}
+
+printers-editor .printers-editor-picker-caption {
+  flex: 1;
+}
+
+printers-editor .printers-editor-pick-list {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  top: 100%;
+  padding: 0.35rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+printers-editor .printers-editor-option {
+  cursor: pointer;
+  border-radius: 0.5rem;
+}
+
+printers-editor .printers-editor-option[aria-selected="true"] {
+  background: var(--sunken);
+}
+
+printers-editor .printers-editor-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+printers-editor .printers-editor-option.pe-cursor {
+  outline: 2px solid var(--accent);
+}

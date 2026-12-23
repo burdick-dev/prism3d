@@ -1,15 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { BambuControls, PrinterModel } from "../apps/printers/web/src/fleet-data/printers";
+import { printerFixture } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
-const model = {
+const model: PrinterModel = {
   id: "bambu-a1-mini",
   name: "Bambu Lab A1 mini",
+  brand: "Bambu Lab",
+  description: "Compact open frame",
   protocol: "bambu",
-  drawing: "single",
+  drawing: "open-frame",
 };
 
 async function setupBambu(page: Page, mode: "off" | "unverified") {
-  let access: string | undefined;
+  let access: BambuControls | undefined;
   const commands: string[] = [];
   await page.route("**/api/printers/events", (route) => route.abort());
   await page.route("**/api/printers/display-preference", (route) => route.fulfill({ status: 404 }));
@@ -17,13 +21,21 @@ async function setupBambu(page: Page, mode: "off" | "unverified") {
   await page.route("**/api/printers/bambu-check", (route) => route.fulfill({ json: { developer_mode: mode } }));
   await page.route("**/api/printers", (route) => {
     if (route.request().method() === "POST") {
-      access = route.request().postDataJSON().bambu_controls;
+      const body: unknown = route.request().postDataJSON();
+      if (!body || typeof body !== "object" || !("bambu_controls" in body)) {
+        throw new Error("Missing fixture Bambu control access");
+      }
+      const controls = body.bambu_controls;
+      if (controls !== "monitoring_only" && controls !== "manual" && controls !== "verified") {
+        throw new Error("Unexpected fixture Bambu control access");
+      }
+      access = controls;
       return route.fulfill({ status: 201, json: { id: "atlas" } });
     }
     return route.fulfill({
       json: access
         ? [
-            {
+            printerFixture({
               id: "atlas",
               name: "Atlas",
               address: "printer.example",
@@ -32,11 +44,12 @@ async function setupBambu(page: Page, mode: "off" | "unverified") {
               job_state: "printing",
               job_progress: 0.62,
               bed_temp: 55,
-              toolheads: [],
               light_on: false,
+              has_token: true,
+              serial: "TEST-PRINTER",
               developer_mode: mode,
               bambu_controls: access,
-            },
+            }),
           ]
         : [],
     });

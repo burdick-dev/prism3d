@@ -1,10 +1,28 @@
 {
   "id": "printers",
-  "routes": [{ "path": "/", "legacy": true }],
+  "routes": [
+    { "path": "/", "element": "printers-workshop" },
+    { "path": "/timelapses", "element": "printers-timelapses" },
+    { "path": "/plate-check/{id}", "element": "printers-plate-check" },
+    { "path": "/overlay", "element": "printers-overlay" }
+  ],
   "sidebar": [{ "path": "/", "label": "Printers" }],
   "settingsSections": ["printers-settings", "printers-connected-account", "printers-streaming-overlays"],
   "elements": [
+    { "tag": "printers-workshop" },
+    { "tag": "printers-fleet" },
     { "tag": "printers-card" },
+    { "tag": "printers-editor" },
+    { "tag": "printers-controls" },
+    { "tag": "printers-camera" },
+    { "tag": "printers-job" },
+    { "tag": "printers-readings" },
+    { "tag": "printers-history" },
+    { "tag": "printers-filament" },
+    { "tag": "printers-prusa" },
+    { "tag": "printers-overlay" },
+    { "tag": "printers-plate-check" },
+    { "tag": "printers-timelapses" },
     { "tag": "printers-settings" },
     { "tag": "printers-connected-account" },
     { "tag": "printers-streaming-overlays" }

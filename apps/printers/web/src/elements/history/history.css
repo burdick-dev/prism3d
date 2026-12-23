@@ -1,0 +1,211 @@
+printers-history {
+  display: block;
+  min-width: 0;
+}
+
+printers-history .printers-history-section {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+printers-history .printers-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+printers-history .printers-history-heading {
+  margin: 0;
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* This print · 24 h: a sunken track with the chosen range raised. */
+printers-history .printers-history-range {
+  display: flex;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0.125rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunken);
+}
+
+printers-history .printers-history-range-button {
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: var(--type-secondary);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+printers-history .printers-history-range-button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+printers-history .printers-history-note {
+  margin: 0;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-history .printers-history-chart {
+  position: relative;
+  min-width: 0;
+  height: 8rem;
+}
+
+printers-history .printers-history-svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+printers-history .printers-history-tick {
+  font: 400 0.6875rem / 1rem var(--font);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+printers-history .printers-history-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+printers-history .printers-history-reading {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+printers-history .printers-history-target {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+printers-history .printers-history-lone {
+  fill: var(--ink);
+}
+
+printers-history .printers-history-gap {
+  fill: var(--sunken);
+}
+
+printers-history .printers-history-gap-label {
+  font-size: 0.625rem;
+}
+
+printers-history .printers-history-crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+printers-history .printers-history-highlight {
+  fill: var(--ink);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+printers-history .printers-history-hit {
+  fill: transparent;
+  pointer-events: all;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+/* The reading at the hovered time, beside the point. */
+printers-history .printers-history-tip {
+  position: absolute;
+  display: grid;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--ink);
+  color: var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(var(--history-tip-x), var(--history-tip-y));
+}
+
+printers-history .printers-history-tip-time {
+  font: var(--type-secondary);
+}
+
+printers-history .printers-history-tip-value {
+  font: var(--type-body-strong);
+}
+
+printers-history .printers-history-legend {
+  display: flex;
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-history .printers-history-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+printers-history .printers-history-legend-reading {
+  width: 0.875rem;
+  border-top: 2px solid var(--ink);
+}
+
+printers-history .printers-history-legend-target {
+  width: 0.875rem;
+  border-top: 1.5px dashed var(--muted);
+}
+
+printers-history .printers-history-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+printers-history .printers-history-stat {
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--sunken);
+}
+
+printers-history .printers-history-stat-name {
+  font: var(--type-label);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+printers-history .printers-history-stat-value {
+  margin: 0;
+  font: var(--type-reading-small);
+  font-variant-numeric: tabular-nums;
+}
+
+printers-history .printers-history-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

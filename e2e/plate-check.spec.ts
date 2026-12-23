@@ -1,20 +1,27 @@
 import { expect, type Page, test } from "@playwright/test";
+import { printerFixture } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 for (const width of [390, 1356]) {
   test(`a preparation warning is advisory and only shown before layer one at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    const printer = {
+    const printer = printerFixture({
       id: "atlas",
       name: "Atlas",
-      model: { id: "bambu-x1c", name: "Bambu Lab X1 Carbon", protocol: "bambu", drawing: "enclosed" },
+      model: {
+        id: "bambu-x1c",
+        name: "Bambu Lab X1 Carbon",
+        brand: "Bambu Lab",
+        description: "Enclosed CoreXY",
+        protocol: "bambu",
+        drawing: "enclosed",
+      },
       status: "connected",
       job_state: "printing",
       job_name: "Bracket.3mf",
-      toolheads: [],
-      details: { preparing: "Heating the bed", layer: 0, total_layers: 26, fans: [], units: [], nozzles: [] },
+      details: { preparing: "Heating the bed", layer: 0, total_layers: 26 },
       preparation_result: "change",
-    };
+    });
     await page.route("**/api/printers/events", (route) => route.abort());
     await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
     await signIn(page);

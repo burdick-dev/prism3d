@@ -29,6 +29,46 @@ class FixtureElement extends LitElement {{
 export {{ FixtureElement as element }};
 """
 
+LIT_IMPORTS = """import { AsyncDirective, directive, PartType } from "lit/async-directive.js";
+import { repeat } from "lit/directives/repeat.js";
+"""
+LIT_EXPORTS = "\nexport const hostLit = { AsyncDirective, directive, PartType, repeat };\n"
+
+# Bun does not read HTML import maps. Resolve the built probe's Lit imports against the
+# parsed map, leaving the built host wrapper external so both imports see the same module.
+VERIFY_LIT = """
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+const imports = JSON.parse(process.env.PROBE_IMPORTS);
+const root = pathToFileURL(`${process.cwd()}/../../host/web/dist/`);
+const mapped = (id) => {
+  if (!Object.hasOwn(imports, id)) throw new Error(`No import map entry for ${id}`);
+  return new URL(imports[id], root);
+};
+
+GlobalRegistrator.register();
+const { outputs: [artifact] } = await Bun.build({
+  entrypoints: [fileURLToPath(mapped("@prism3d/probe/card"))],
+  target: "bun",
+  plugins: [{
+    name: "fixture-import-map",
+    setup(build) {
+      build.onResolve({ filter: /^lit(?:\\/|$)/ }, ({ path }) => ({ path: mapped(path).href, external: true }));
+    },
+  }],
+});
+const host = await import(mapped("lit").href);
+const probe = await import(`data:text/javascript;base64,${Buffer.from(await artifact.text()).toString("base64")}`);
+if (Object.getPrototypeOf(probe.element) !== host.LitElement) throw new Error("Probe did not use the host Lit class");
+for (const name of ["AsyncDirective", "directive", "PartType", "repeat"]) {
+  if (!Object.hasOwn(host, name) || probe.hostLit[name] !== host[name]) {
+    throw new Error(`Probe did not use the host Lit export ${name}`);
+  }
+}
+await GlobalRegistrator.unregister();
+"""
+
 
 class DocumentMap(HTMLParser):
     """Read the built document's import map as data."""
@@ -76,7 +116,10 @@ def write_probe(root: Path) -> None:
         job = tag.removeprefix(f"{PROBE}-")
         folder = root / "src/elements" / job
         folder.mkdir(parents=True)
-        (folder / f"{job}.ts").write_text(ENTRY.format(job=job))
+        entry = ENTRY.format(job=job)
+        if tag == ELEMENTS[0]:
+            entry = LIT_IMPORTS + entry + LIT_EXPORTS
+        (folder / f"{job}.ts").write_text(entry)
         (folder / f"{job}.css").write_text(
             f"{tag} > p {{ color: var(--ink); }}\n"
             f"@media (min-width: 12rem) {{ {tag} .{tag}-note {{ color: var(--muted); }} }}\n"
@@ -96,7 +139,7 @@ def verify_output(root: Path) -> None:
                 raise ToolError(f"Second app did not emit its advertised {key} for {tag}")
 
 
-def verify_host(root: Path) -> None:
+def verify_host(root: Path) -> dict[str, str]:
     """Selecting the probe app must not install the sample or any dependency."""
     document_map = DocumentMap((root / "index.html").read_text())
     imports: dict[str, str] = json.loads(document_map.raw)["imports"]
@@ -110,6 +153,7 @@ def verify_host(root: Path) -> None:
         raise ToolError("Bare host did not limit its document and assets to the selected app")
     if not document_map.resources or document_map.resources[0] != "importmap":
         raise ToolError("Bare host must emit its import map before module scripts or module preloads")
+    return imports
 
 
 def check_publications(fixture: Path, env: Mapping[str, str]) -> None:
@@ -123,7 +167,13 @@ def check_publications(fixture: Path, env: Mapping[str, str]) -> None:
     verify_output(root / "dist")
     selected = {**env, "PRISM3D_BARE_APP": PROBE}
     run(HOST, cwd=fixture, env=selected)
-    verify_host(fixture / "host/web/dist")
+    imports = verify_host(fixture / "host/web/dist")
+    run(
+        ["bun", "-e", VERIFY_LIT],
+        cwd=fixture / "shared/web",
+        env={**env, "PROBE_IMPORTS": json.dumps(imports)},
+        capture=True,
+    )
     (root / "dist/elements/probe-palette.css").unlink()
     if run(HOST, cwd=fixture, env=selected, capture=True, check=False).returncode == 0:
         raise ToolError("Bare host accepted a manifest with a missing published stylesheet")

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
 
 for (const width of [390, 1356]) {
@@ -6,34 +7,45 @@ for (const width of [390, 1356]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    const printer = {
+    const printer = printerFixture({
       id: "u1",
       name: "Workshop U1",
       status: "connected",
-      model: { id: "snapmaker-u1", name: "Snapmaker U1", protocol: "moonraker", drawing: "toolchanger" },
+      model: snapmakerU1,
       job_state: "printing",
       job_name: "Fixture.gcode",
       job_progress: 0.42,
       remaining_seconds: 2100,
       bed_temp: 58,
       chamber_temp: 34,
-      light_on: null,
       details: {
         firmware_version: "2.0.0",
         configured_mode: "cloud",
         bed_target: 60,
-        fans: [],
-        units: [],
-        nozzles: [],
       },
-      toolheads: [0.4, 0.4, 0.6, null].map((diameter, i) => ({
+      toolheads: [
+        { diameter: 0.4, temperature: 32 },
+        { diameter: 0.4, temperature: 210 },
+        { diameter: 0.6, temperature: null },
+        { diameter: null, temperature: 27 },
+      ].map(({ diameter, temperature }, i) => ({
         label: `T${i + 1}`,
-        temperature: [32, 210, null, 27][i],
+        temperature,
         target: i === 1 ? 215 : 0,
         active: i === 1,
-        nozzle: { diameter },
+        nozzle: {
+          diameter,
+          material: null,
+          flow: null,
+          wear: null,
+          max_temp: null,
+          serial: null,
+          filament: null,
+          filament_id: null,
+          filament_color: null,
+        },
       })),
-    };
+    });
     await page.route("**/api/printers/events", (route) => route.abort());
     await page.route("**/api/printers", (route) => route.fulfill({ json: [printer] }));
     const commands: string[] = [];

@@ -157,14 +157,14 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
             command=APP_BUILD,
         ),
         Gate(
-            "unmapped Lit directive would bundle part of Lit",
+            "unsupported Lit subpath",
             {
-                RECORD: 'import { styleMap } from "lit/directives/style-map.js";\n'
+                RECORD: 'import { classMap } from "lit/directives/class-map.js";\n'
                 + edited(
                     RECORD,
                     record,
-                    '<p role="status" aria-label="Loading record">',
-                    '<p style=${styleMap({ color: "red" })} role="status" aria-label="Loading record">',
+                    "Loading record…",
+                    "<span class=${classMap({ loading: true })}>Loading record…</span>",
                 ),
             },
             command=APP_BUILD,

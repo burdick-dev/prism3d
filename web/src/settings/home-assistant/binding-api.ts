@@ -1,5 +1,4 @@
 import { isPrinterPlace, type PlaceKind } from "../../../../shared/web/src/filament-place";
-import type { Printer } from "../../workshop/data/printers";
 import { type Result, requestEmpty, requestJson } from "./api";
 import type { DiscoverySource, Role, SensorType } from "./sensors";
 
@@ -68,7 +67,7 @@ async function readBindings(type: SensorType, signal: AbortSignal) {
 }
 
 export function readPrinters(signal: AbortSignal): Promise<Result<Destination[]>> {
-  return requestJson<Printer[]>("/api/printers", "Could not read printers.", { signal });
+  return requestJson<Destination[]>("/api/printers", "Could not read printers.", { signal });
 }
 
 export async function readPlaces(signal: AbortSignal, printers: boolean): Promise<Result<Destination[]>> {

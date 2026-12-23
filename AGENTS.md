@@ -18,6 +18,15 @@
 - Several checkouts share this machine's Docker engine. Run browser suites with [`e2e/run*.sh`](docs/development/ci.md#browser-sandboxes), which are safe to start in parallel, wait for their turn and clean up after themselves. Do not write another harness, reuse a fixed project name, or stop, prune or remove containers, images, volumes or networks your run did not create.
 - If you must start Compose yourself, use a new `-p` name and unused ports, and always finish with `docker compose -p <name> <the same -f files> down -v --rmi local`. Leftover images keep the shared build cache from being trimmed.
 
+## Clean up when you finish
+
+Only clean up what your own thread created. Leave other threads and their checkouts alone.
+
+- Build into this checkout's default `target/`. If a coverage run, clean build or benchmark needs its own build directory, delete that directory in the same task once you have recorded the result.
+- Archive each subagent you started once it has finished and you have merged or rejected its changes: `<Delta CLI> thread archive <thread id>`, using the CLI path from your Delta environment. Archiving removes its checkout, including ignored files such as reports in `target/`, so copy anything you still need first. It also stops a running turn, so check that the subagent and any subagents it started are done.
+- Remove any Git worktree you added yourself with `git worktree remove`. If that refuses because of uncommitted changes, find out what they are instead of forcing it.
+- After your pull request merges or is abandoned, run `cargo clean` in your checkout. Then tell the user the thread is ready to archive. Delta does not notice merges made on GitHub, so the checkout stays on disk until someone archives the thread. Do not archive your own thread, because that stops your turn.
+
 ## Before pushing code
 
 - Fetch the PR base and select [local preflight checks](docs/development/ci.md#local-preflight) from the full PR diff on the exact candidate commit, not just the last fix. Repeat after merging the base, accepting a bot fix, or incorporating someone else's changes. Hosted CI's broader job selection is not a local checklist.

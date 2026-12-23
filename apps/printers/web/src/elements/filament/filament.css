@@ -1,0 +1,297 @@
+printers-filament {
+  display: contents;
+}
+
+printers-filament .printers-filament-section {
+  margin-top: 1rem;
+}
+
+printers-filament .printers-filament-heading {
+  margin: 0 0 0.5rem;
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+}
+
+printers-filament .printers-filament-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+printers-filament .printers-filament-anchor,
+printers-filament .printers-filament-tile,
+printers-filament .printers-filament-manual,
+printers-filament .printers-filament-index,
+printers-filament .printers-filament-label,
+printers-filament .printers-filament-remaining {
+  min-width: 0;
+}
+
+printers-filament .printers-filament-tile {
+  display: grid;
+  position: relative;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0.625rem 0.625rem 0.625rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+}
+
+printers-filament .printers-filament-tile:is(button) {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+printers-filament .printers-filament-tile:is(button:hover, button[aria-expanded="true"]) {
+  border-color: var(--accent);
+}
+
+printers-filament .printers-filament-index {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: nowrap;
+}
+
+printers-filament .printers-filament-label {
+  overflow: hidden;
+  font: var(--type-body-strong);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+printers-filament .printers-filament-swatch {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+printers-filament .printers-filament-tile.empty-slot {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--field);
+}
+
+printers-filament .printers-filament-label.empty-slot {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-label.ran-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+printers-filament .printers-filament-runout-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-paused);
+}
+
+printers-filament .printers-filament-unit {
+  margin-top: 0.5rem;
+  padding: 0.625rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+printers-filament .printers-filament-unit.flagged {
+  border-color: var(--muted);
+}
+
+printers-filament .printers-filament-unit.flagged:is(.check, .act) {
+  border-color: var(--status-paused);
+}
+
+printers-filament .printers-filament-unit.flagged.stop {
+  border-color: var(--danger);
+}
+
+printers-filament .printers-filament-unit-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+printers-filament .printers-filament-unit-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+printers-filament .printers-filament-climate {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: nowrap;
+}
+
+printers-filament .printers-filament-external {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+printers-filament .printers-filament-slots.single-external {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+printers-filament .printers-filament-external.many {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+printers-filament .printers-filament-external-caption {
+  margin: 0;
+  padding-left: 0.5rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-external-caption.many {
+  padding-left: 0;
+}
+
+printers-filament .printers-filament-standalone {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem;
+}
+
+printers-filament .printers-filament-label.holder {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+printers-filament .printers-filament-held-spool,
+printers-filament .printers-filament-holder-status {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+printers-filament .printers-filament-remaining {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-tile-meter {
+  display: block;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+printers-filament .printers-filament-tile-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+@container card (width < 420px) {
+  printers-filament .printers-filament-remaining {
+    font-size: 0;
+  }
+}
+
+printers-filament .printers-filament-caution,
+printers-filament .printers-filament-place-message {
+  --tone: var(--muted);
+}
+
+printers-filament .printers-filament-caution:is(.check, .act),
+printers-filament .printers-filament-place-message:is(.check, .act) {
+  --tone: var(--status-paused);
+}
+
+printers-filament .printers-filament-caution.stop,
+printers-filament .printers-filament-place-message.stop {
+  --tone: var(--danger);
+}
+
+printers-filament .printers-filament-caution {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--on-accent);
+  font: var(--type-label);
+  line-height: 1;
+}
+
+printers-filament .printers-filament-caution.slot {
+  margin-left: auto;
+}
+
+printers-filament .printers-filament-place-message {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0.9rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-filament .printers-filament-place-message.unit {
+  margin: 0 0 0.5rem;
+}
+
+printers-filament .printers-filament-place-title,
+printers-filament .printers-filament-place-copy {
+  margin: 0;
+}
+
+printers-filament .printers-filament-place-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+printers-filament .printers-filament-place-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+printers-filament .printers-filament-place-name {
+  flex: 1;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+printers-filament .printers-filament-place-level {
+  color: var(--tone);
+  font: var(--type-label);
+  text-transform: uppercase;
+}

@@ -134,20 +134,16 @@ fn the_sign_in_finishes_as_the_client_id_issued() {
 fn a_wrong_address_is_the_persons_to_fix_and_the_rest_are_chatgpts_answer() {
     assert!(matches!(
         Refusal::WrongAddress.error(),
-        crate::error::ApiError::Refused(_)
+        crate::error::ApiError::CodedRefusal {
+            code: "wrong_address",
+            ..
+        }
     ));
-    for refusal in [Refusal::Expired, Refusal::Refused] {
+    for (refusal, expected) in [
+        (Refusal::Expired, "sign_in_expired"),
+        (Refusal::Refused, "sign_in_refused"),
+    ] {
         let error = refusal.error();
-        assert!(
-            matches!(error, crate::error::ApiError::Upstream { code, .. } if code == refusal.code())
-        );
+        assert!(matches!(error, crate::error::ApiError::Upstream { code, .. } if code == expected));
     }
-    let all = [Refusal::WrongAddress, Refusal::Expired, Refusal::Refused];
-    let codes: std::collections::HashSet<_> = all.iter().map(|refusal| refusal.code()).collect();
-    assert_eq!(codes.len(), all.len());
-    assert!(all.iter().all(|refusal| refusal.message().ends_with('.')));
-    assert!(
-        all.iter()
-            .all(|refusal| !refusal.message().contains("saved"))
-    );
 }

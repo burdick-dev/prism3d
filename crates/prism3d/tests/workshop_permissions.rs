@@ -586,6 +586,39 @@ async fn command(host_pool: &PgPool, args: &[&str]) -> std::process::Output {
 }
 
 #[tokio::test]
+async fn deployment_permissions_lists_only_profiles_from_the_host_store() {
+    let db = common::database().await;
+    let profile = common::add_profile(&db.host_pool, "Mira").await;
+    let listed = command(&db.host_pool, &["list"]).await;
+    assert!(listed.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+        json!([{"id": profile, "name": "Mira", "workshop_role": "member",
+                "suspended": false, "printer_ids": null, "nominated": false}]),
+    );
+
+    let wrong_owner = command(&db.pool, &["list"]).await;
+    assert_eq!(wrong_owner.status.code(), Some(1));
+    assert!(wrong_owner.stdout.is_empty());
+}
+
+#[tokio::test]
+async fn deployment_nomination_does_not_turn_a_fresh_member_into_an_admin() {
+    let db = common::database().await;
+    let profile = common::add_profile(&db.host_pool, "Mira").await;
+    let nominated = command(&db.host_pool, &["nominate", &profile.to_string()]).await;
+    assert_eq!(nominated.status.code(), Some(1));
+    let nomination: Option<Uuid> =
+        sqlx::query_scalar("select nominee from workshop_admin_bootstrap where singleton")
+            .fetch_optional(&db.host_pool)
+            .await
+            .unwrap()
+            .flatten();
+    assert_eq!(nomination, None);
+    assert!(admins(&db.host_pool).await.is_empty());
+}
+
+#[tokio::test]
 async fn deployment_recovery_only_creates_a_new_admin_once() {
     let db = common::database().await;
     assert!(

@@ -1245,6 +1245,40 @@ async fn a_power_poll_does_not_return_a_snapshot_from_before_token_rotation() {
 }
 
 #[tokio::test]
+async fn power_readings_fail_closed_when_host_cannot_recheck_the_polled_source() {
+    let workshop = PowerWorkshop::start().await;
+    workshop.bind_meter().await;
+    let (requested, resume) = workshop.ha.snapshot_pause.arm();
+    let poll = workshop
+        .http
+        .get(format!("{}{READINGS}", workshop.app.url))
+        .send();
+    tokio::pin!(poll);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut poll => panic!("power poll returned before the snapshot: {result:?}"),
+    }
+    sqlx::query("alter table home_assistant_connection rename to unavailable_source")
+        .execute(&workshop.db.host_pool)
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    assert_eq!(
+        poll.await.unwrap().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    sqlx::query("alter table unavailable_source rename to home_assistant_connection")
+        .execute(&workshop.db.host_pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        workshop.readings().await["readings"][0]["power"],
+        json!({"state": "0", "unit": "W"})
+    );
+}
+
+#[tokio::test]
 async fn removing_a_printer_cleans_up_its_power_binding() {
     let workshop = PowerWorkshop::start().await;
     workshop.bind_meter().await;

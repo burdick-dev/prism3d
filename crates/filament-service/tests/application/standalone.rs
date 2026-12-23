@@ -306,6 +306,38 @@ fn settings(db: &test_support::Postgres) -> Settings {
     .unwrap()
 }
 
+#[tokio::test]
+async fn standalone_waits_for_host_settings_before_initializing_inventory() {
+    let (host, inventory) = tokio::join!(test_support::host_database(), test_support::postgres());
+    sqlx::query("alter table home_assistant_connection rename to unavailable_source")
+        .execute(&host.pool)
+        .await
+        .unwrap();
+    let mut settings = settings(&inventory);
+    settings.mode = Mode::Standalone;
+    settings.catalog = test_support::catalog().into();
+    assert!(matches!(
+        start_with_identity(&settings, &host.url, session_key(), vec![]).await,
+        Err(StartError::Refused(_))
+    ));
+    let untouched: bool =
+        sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is null")
+            .fetch_one(&inventory.pool)
+            .await
+            .unwrap();
+    assert!(untouched);
+
+    sqlx::query("alter table unavailable_source rename to home_assistant_connection")
+        .execute(&host.pool)
+        .await
+        .unwrap();
+    drop(
+        start_with_identity(&settings, &host.url, session_key(), vec![])
+            .await
+            .unwrap(),
+    );
+}
+
 async fn host(
     db: &test_support::Postgres,
     key: cookie::SessionKey,

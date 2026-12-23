@@ -78,6 +78,24 @@ async fn link(service: &Service, discovery: &Value) -> (String, Value) {
 }
 
 #[tokio::test]
+async fn climate_readings_refuse_empty_or_unbounded_selections_before_provider_io() {
+    let (service, _) = local::with_member().await;
+    let sensors = Sensors::default();
+    connect(&service, sensors.clone()).await;
+    sensors.online.store(false, Ordering::SeqCst);
+    for entities in [Vec::new(), vec!["sensor.fixture"; 201]] {
+        assert_eq!(
+            service
+                .post(READINGS, json!({"entities": entities}))
+                .await
+                .0,
+            422
+        );
+    }
+    assert_eq!(service.post(READINGS, sensors::request()).await.0, 503);
+}
+
+#[tokio::test]
 async fn optional_manual_connection_protects_secrets_and_only_returns_current_bound_readings() {
     let (service, person) = local::with_member().await;
     let guest = Client::new();

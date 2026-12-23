@@ -265,6 +265,10 @@ test("an unavailable Projects service leaves General settings usable on a phone"
   await expect(general).toBeFocused();
   await expect(page.getByText("Library settings are not available here.")).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+  await page.getByRole("button", { name: "Menu" }).click();
+  const main = page.getByRole("navigation", { name: "Main" });
+  await expect(main.getByRole("link", { name: "Library" })).toHaveAttribute("href", "/library");
+  await expect(main.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
 });
 
 test("a provider removal in progress stays open through Escape and a click outside", async ({ page }) => {

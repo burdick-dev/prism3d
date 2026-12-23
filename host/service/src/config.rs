@@ -249,9 +249,11 @@ mod tests {
             .connect_lazy(&config.database_url)
             .expect("identity database address");
         let index = "<!doctype html><title>Release</title>";
-        for entry in ["index.html", "without-projects.html"] {
-            std::fs::write(root.path().join(entry), index).expect("release entry");
-        }
+        tokio::try_join!(
+            tokio::fs::write(root.path().join("index.html"), index),
+            tokio::fs::write(root.path().join("without-projects.html"), index),
+        )
+        .expect("packaged release entries");
         let host = config
             .identity
             .into_host(pool, root.path())

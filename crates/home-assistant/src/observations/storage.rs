@@ -13,6 +13,7 @@ use crate::place_sensors::Places;
 use crate::store;
 
 /// The exact assignment to check before using a provider measurement.
+#[cfg_attr(test, derive(Clone))]
 #[derive(Eq, Hash, PartialEq, sqlx::FromRow)]
 pub struct Binding {
     place_id: Uuid,
@@ -136,7 +137,7 @@ impl<'a> Source<'a> {
         };
         let bindings = match places {
             Places::Absent => return Ok(None),
-            Places::Shared => shared_reset(&mut tx, source_id).await?,
+            Places::Shared => shared_reset(&mut tx, source_id, &address).await?,
             Places::Separate { sensors, .. } => sensors.reset(source_id.into(), &address).await?,
         };
         tx.commit().await?;
@@ -164,7 +165,9 @@ impl<'a> Source<'a> {
         }
         let current = match self.places {
             Places::Absent => return Ok(Bindings::new()),
-            Places::Shared => shared_publish(&mut tx, self.source_id, previous, readings).await?,
+            Places::Shared => {
+                shared_publish(&mut tx, self.source_id, &self.address, previous, readings).await?
+            }
             Places::Separate { sensors, .. } => {
                 let pending = previous
                     .iter()
@@ -180,7 +183,11 @@ impl<'a> Source<'a> {
     }
 }
 
-async fn shared_reset(db: &mut sqlx::PgConnection, source: Uuid) -> sqlx::Result<Bindings> {
+async fn shared_reset(
+    db: &mut sqlx::PgConnection,
+    source: Uuid,
+    address: &str,
+) -> sqlx::Result<Bindings> {
     // The legacy printer Host can start before the shared Filament schema is installed.
     let installed: bool = sqlx::query_scalar(
         "select to_regclass('place_climate_bindings') is not null
@@ -193,9 +200,10 @@ async fn shared_reset(db: &mut sqlx::PgConnection, source: Uuid) -> sqlx::Result
     }
     let rows = sqlx::query_as(
         "select place_id, revision, device_id, humidity, temperature, power, energy
-         from place_climate_bindings where source_id = $1 for no key update",
+         from place_climate_bindings where source_id = $1 and source = $2 for no key update",
     )
     .bind(source)
+    .bind(address)
     .fetch_all(&mut *db)
     .await?;
     if !rows.is_empty() {
@@ -214,14 +222,16 @@ async fn shared_reset(db: &mut sqlx::PgConnection, source: Uuid) -> sqlx::Result
 async fn shared_publish(
     db: &mut sqlx::PgConnection,
     source: Uuid,
+    address: &str,
     previous: &Bindings,
     readings: &DeviceReadings,
 ) -> sqlx::Result<Bindings> {
     let rows = sqlx::query_as(
         "select place_id, revision, device_id, humidity, temperature, power, energy
-         from place_climate_bindings where source_id = $1 for share",
+         from place_climate_bindings where source_id = $1 and source = $2 for share",
     )
     .bind(source)
+    .bind(address)
     .fetch_all(&mut *db)
     .await?;
     let current = rows.into_iter().collect();

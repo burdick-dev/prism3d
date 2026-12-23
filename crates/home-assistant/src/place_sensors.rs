@@ -1,6 +1,9 @@
 //! In-process compatibility for the existing Filament place sensor projection.
 //! This does not expose a provider connection, generic readings or history.
 
+#[cfg(test)]
+pub(crate) mod tests;
+
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use prism3d_contracts::host::{

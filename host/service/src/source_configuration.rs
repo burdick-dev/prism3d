@@ -243,6 +243,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_exhausted_source_pool_times_out_and_the_same_picker_can_recover() {
+        let fixture = test_support::migrated_by_prism3d().await;
+        configured(&fixture.pool).await;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(60))
+            .connect(&fixture.url)
+            .await
+            .unwrap();
+        let occupied = pool.acquire().await.unwrap();
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(pool, access);
+        let selection =
+            || adapter.hold_selection(&grant, CURRENT.0.into(), "http://fixture.invalid");
+
+        // No connection can answer until the test releases it. Let the adapter's
+        // deadline pass before the pool's own acquisition deadline.
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        assert!(matches!(selection().await, Err(SourceError::Unavailable)));
+        assert!((5_000..5_010).contains(&start.elapsed().as_millis()));
+        tokio::time::resume();
+        drop(occupied);
+
+        let _hold = selection()
+            .await
+            .expect("the same picker selection can be held again");
+    }
+
+    #[tokio::test]
     async fn the_supervisor_source_can_be_read_and_held_without_a_credential_column() {
         let fixture = test_support::postgres().await;
         sqlx::raw_sql(include_str!(

@@ -22,6 +22,8 @@ uuid = { version = "1.29.3", features = ["v4", "serde"] }
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }
 futures = "0.3"
+prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }
+test-support = { path = "../test-support" }
 tokio = { version = "1.54.1", features = ["test-util"] }
 tokio-tungstenite = "0.30"
 

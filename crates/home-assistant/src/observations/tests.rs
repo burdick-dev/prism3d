@@ -1,3 +1,6 @@
+pub(crate) mod postgres;
+mod projection;
+
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -34,42 +37,55 @@ async fn authenticate(listener: &TcpListener) -> Peer {
     peer
 }
 
-pub(super) async fn sample(registry: Value, states: Value) -> crate::devices::DeviceReadings {
+async fn snapshot(listener: &TcpListener, registry: Value, states: Value) {
+    let mut peer = authenticate(listener).await;
+    for (kind, result) in [
+        ("config/entity_registry/list_for_display", registry),
+        ("get_states", states),
+    ] {
+        let request = receive(&mut peer).await;
+        assert_eq!(request["type"], kind);
+        send(
+            &mut peer,
+            json!({"id":request["id"],"type":"result","success":true,"result":result}),
+        )
+        .await;
+    }
+}
+
+pub(crate) async fn sample(registry: Value, states: Value) -> crate::devices::DeviceReadings {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let connection = Connection::manual(url, "fixture".to_owned());
-    let serve = async {
-        let mut peer = authenticate(&listener).await;
-        for (kind, result) in [
-            ("config/entity_registry/list_for_display", registry),
-            ("get_states", states),
-        ] {
-            let request = receive(&mut peer).await;
-            assert_eq!(request["type"], kind);
-            send(
-                &mut peer,
-                json!({"id":request["id"],"type":"result","success":true,"result":result}),
-            )
-            .await;
-        }
-    };
-    let (readings, ()) = tokio::join!(crate::client::device_readings(&connection), serve);
+    let connection = manual(&listener);
+    let (readings, ()) = tokio::join!(
+        crate::client::device_readings(&connection),
+        snapshot(&listener, registry, states)
+    );
     readings.unwrap()
 }
 
+fn manual(listener: &TcpListener) -> Connection {
+    Connection::manual(
+        format!("http://{}", listener.local_addr().unwrap()),
+        "fixture".to_owned(),
+    )
+}
+
+async fn accept_subscription(listener: &TcpListener, success: bool) -> Peer {
+    let mut peer = authenticate(listener).await;
+    assert_eq!(
+        receive(&mut peer).await,
+        json!({"id":1,"type":"subscribe_events","event_type":"state_changed"})
+    );
+    send(&mut peer, json!({"id":1,"type":"result","success":success})).await;
+    peer
+}
+
 async fn subscribe(listener: &TcpListener, success: bool) -> (Result<Subscription, Error>, Peer) {
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let connection = Connection::manual(url, "fixture".to_owned());
-    let serve = async {
-        let mut peer = authenticate(listener).await;
-        assert_eq!(
-            receive(&mut peer).await,
-            json!({"id":1,"type":"subscribe_events","event_type":"state_changed"})
-        );
-        send(&mut peer, json!({"id":1,"type":"result","success":success})).await;
-        peer
-    };
-    tokio::join!(Subscription::connect(&connection), serve)
+    let connection = manual(listener);
+    tokio::join!(
+        Subscription::connect(&connection),
+        accept_subscription(listener, success)
+    )
 }
 
 #[tokio::test]

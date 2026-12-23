@@ -3,7 +3,7 @@
 
 pub(crate) mod storage;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::{collections::HashSet, time::Duration};
 
@@ -57,15 +57,15 @@ pub async fn current_readings(pool: &PgPool, place_id: Uuid) -> sqlx::Result<Vec
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
-    #[error("Home Assistant subscription failed: {0}")]
-    Provider(&'static str),
+    #[error("Home Assistant subscription failed: {}", .0.reason())]
+    Provider(client::Error),
     #[error("Home Assistant observations database error: {0}")]
     Database(#[from] sqlx::Error),
 }
 
 impl From<client::Error> for Error {
     fn from(error: client::Error) -> Self {
-        Self::Provider(error.reason())
+        Self::Provider(error)
     }
 }
 

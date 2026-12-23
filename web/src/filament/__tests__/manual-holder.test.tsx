@@ -10,6 +10,7 @@ import { chip, place } from "./place-fixtures";
 
 const black = chip("ABCDE", "Black");
 const white = chip("FGHJK", "White");
+const review = "5a56508b-2bc7-48ec-9120-e92f957516f1";
 const former = place("PRE", "CoreOne L External", {
   kind: "external",
   columns: null,
@@ -24,6 +25,7 @@ const current: PlaceCard = {
   name: "Core One L External",
   attached: true,
   printer: { id: "local", name: "Core One L", model: "Prusa CORE One L", offline: false },
+  placement_reviews: [{ position: null, token: review }],
   spools: [],
 };
 const sensed: PlaceCard = {
@@ -85,7 +87,9 @@ test("recover a spool from a removed printer onto its current manual holder", as
   const active = within(screen.getByRole("region", { name: current.name }));
   expect(await active.findByRole("link", { name: /Black · ABCDE/ })).toBeTruthy();
   expect(screen.queryByRole("region", { name: former.name })).toBeNull();
-  expect(api.sent("PUT", path)[0]?.body).toEqual({
+  const [transfer] = api.sent("PUT", path);
+  expect(transfer?.headers.get("X-Filament-Placement-Review")).toBe(review);
+  expect(transfer?.body).toEqual({
     place: "NEW",
     expected: { place: "NEW", occupants: [], from_place: "PRE" },
   });

@@ -322,6 +322,7 @@ async fn apply_edit(
             ApiError::Status(StatusCode::NOT_FOUND)
         });
     }
+    state.sessions.material_changed();
     let Some(revision) = restart_as else {
         return Ok(());
     };
@@ -353,6 +354,9 @@ async fn save(
         store::save_camera(&mut tx, id, change).await?;
     }
     if saved && reconnect {
+        super::materials::retire(&mut tx, id)
+            .await
+            .map_err(internal("printer material history"))?;
         history::clear(&mut *tx, id)
             .await
             .map_err(internal("printer history"))?;
@@ -375,6 +379,7 @@ async fn remove(
     match removed {
         store::Removed::Yes => {
             state.sessions.stop(id);
+            state.sessions.material_changed();
             Ok(StatusCode::NO_CONTENT)
         }
         store::Removed::Missing => {

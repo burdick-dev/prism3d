@@ -12,7 +12,7 @@ Use the **same harness and machine** for the React baseline (`76c23fdfc32e3dd9f6
 
 ## Run
 
-Apply the harness files to the isolated baseline and candidate checkouts, leaving product files at the intended SHAs. If the candidate images are already built for the named project, skip the build and use the candidate’s built stack with this overlay and a fresh database. Use `WORKSHOP_BENCH_REVISION` to label the **built** revision, not the harness commit.
+Apply the harness files to the isolated baseline and candidate checkouts, leaving product files at the intended SHAs. Build the services from each revision’s Compose model: the React baseline has a separate `filament` container; from #537, the `prism3d` image serves Filament with its own `filament-postgres` database. If the candidate images are already built for the named project, skip the build and start them with this overlay and fresh databases. Use `WORKSHOP_BENCH_REVISION` to label the **built** revision, not the harness commit.
 
 From the repository root, for the baseline:
 
@@ -21,11 +21,13 @@ export COMPOSE_PROJECT_NAME=prism3d-552-baseline-76c23fd
 export WORKSHOP_BENCH_PORT=18652
 export WORKSHOP_BENCH_REVISION=76c23fdfc32e3dd9f6c66d935945d1f5eb6c9a00
 compose() {
-  docker compose --env-file /dev/null -f compose.yaml -f e2e/compose.yaml \
-    -f e2e/benchmarks/workshop.compose.yaml "$@"
+  # Set the origin for the legacy Filament container as well as the Host.
+  PRISM3D_PUBLIC_URL="http://localhost:$WORKSHOP_BENCH_PORT" \
+    docker compose --env-file /dev/null -f compose.yaml -f e2e/compose.yaml \
+      -f e2e/benchmarks/workshop.compose.yaml "$@"
 }
 compose config --quiet
-compose build prism3d filament projects mocks
+compose build
 compose up --no-build -d --wait
 (cd e2e && bun install --frozen-lockfile)
 ```

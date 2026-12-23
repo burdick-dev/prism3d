@@ -4,6 +4,7 @@
 
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { installed } from "../../lit-slice/document";
+import { type PlacementReview, placementReviewOf } from "../../placement-review";
 import { holderPoll } from "./holder-changes";
 import type { Slot } from "./printers";
 import { keys, refresh, workshopClient } from "./query";
@@ -19,7 +20,12 @@ export type TaggedSpool = {
 };
 
 /** The place the filament service has for a slot: "H2D Workshop A" and its position. */
-export type SlotPlace = { code: string; name: string; position: number | null };
+export type SlotPlace = {
+  code: string;
+  name: string;
+  position: number | null;
+  placementReview?: PlacementReview | null;
+};
 
 export type SlotSpool =
   | { state: "not-installed" }
@@ -83,9 +89,11 @@ async function readAnswer(asked: string, tagged: boolean, signal: AbortSignal): 
     spool: TaggedSpool | null;
     placed: TaggedSpool | null;
     place: SlotPlace | null;
+    placement_review?: unknown;
   };
   const known = tagged ? body.spool : body.placed;
-  return { spool: known ? { state: "found", spool: known } : { state: "none" }, place: body.place ?? null };
+  const place = body.place ? { ...body.place, placementReview: placementReviewOf(body.placement_review) } : null;
+  return { spool: known ? { state: "found", spool: known } : { state: "none" }, place };
 }
 
 /** Manual holders share one answer with their open details. Sensor slots read only on opening. */

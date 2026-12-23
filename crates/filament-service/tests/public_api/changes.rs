@@ -167,19 +167,22 @@ async fn places_is_refreshed_when_a_report_changes_without_moving_a_spool() {
     let service = service().await;
     let printer = uuid::Uuid::new_v4();
     service.reads(printer, "ams:0", 1, None).await;
+    service.catch_up_materials().await;
     service.get("/api/filament/places").await;
     let mut stream = Stream::open(&service).await;
     Stream::mark_report(&service).await;
     stream.next_of("test-end").await;
     service.reads(printer, "ams:0", 1, Some("AABB")).await;
+    service.wake_materials();
     assert_eq!(stream.next_position_event().await, "places");
     for attached in [false, true] {
         sqlx::query("update printer_positions set attached = $1 where printer_id = $2")
             .bind(attached)
             .bind(printer)
-            .execute(&service.pool)
+            .execute(&service.machines_pool)
             .await
             .expect("change attachment");
+        service.wake_materials();
         assert_eq!(stream.next_position_event().await, "places");
     }
 }
@@ -341,12 +344,12 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
     let printer = uuid::Uuid::from_u128(1);
     sqlx::query("insert into printers (id, name, model) values ($1, 'H3C', 'H2C')")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
     let mut stream = Stream::open(&service).await;
     let write = |attached: bool| {
-        let pool = service.pool.clone();
+        let pool = service.machines_pool.clone();
         async move {
             sqlx::query(
                 "insert into printer_positions (printer_id, holder, unit_id, unit_model, \
@@ -363,11 +366,14 @@ async fn a_position_note_that_appears_or_goes_with_its_unit_is_announced_and_a_r
     };
 
     write(true).await;
+    service.wake_materials();
     assert_eq!(stream.next_position_event().await, "places");
     // A repeat cannot hide in the unplug's batch or pass merely because the listener is slow.
     write(true).await;
+    service.catch_up_materials().await;
     Stream::mark_report(&service).await;
     assert_eq!(stream.next_position_event().await, "test-end");
     write(false).await;
+    service.wake_materials();
     assert_eq!(stream.next_position_event().await, "places");
 }

@@ -30,17 +30,19 @@ async fn add(service: &Service, form: Value) -> String {
 /// the code `AM2`; and the place used-up spools go to, `UZD`.
 async fn ams(service: &Service) -> Uuid {
     let printer = Uuid::new_v4();
-    for statement in [
-        "insert into printers (id, name, model) values ($1, 'H2D', 'H2D')",
+    sqlx::query("insert into printers (id, name, model) values ($1, 'H2D', 'H2D')")
+        .bind(printer)
+        .execute(&service.machines_pool)
+        .await
+        .expect("printer");
+    sqlx::query(
         "insert into places (id, code, kind, name, printer_id, unit_id, position_count) \
          values (gen_random_uuid(), 'AM2', 'ams', 'A', $1, 0, 4)",
-    ] {
-        let done = sqlx::query(statement)
-            .bind(printer)
-            .execute(&service.pool)
-            .await;
-        assert!(done.is_ok(), "{done:?}");
-    }
+    )
+    .bind(printer)
+    .execute(&service.pool)
+    .await
+    .expect("AMS");
     let used = sqlx::query(
         "insert into places (id, code, kind, name) values (gen_random_uuid(), 'UZD', 'used', \
          'Used up')",

@@ -46,6 +46,10 @@ Commit detector state, review/output participation and the validated input curso
 
 `printer_positions`, `job_usage` and `ams_drying` become bounded post-commit wake-ups plus Machines owner reads. `printer_moves` and `print_usage` have no non-test inter-owner subscriber in the [boundary inventory](module-boundary-inventory.md#postgres-notifications): drop their raw payloads, not the resulting Filament records. `filament_changes` remains private browser invalidation; drop Machines SQL writing directly to it, and have Filament refresh from authoritative input before updating its views. The [browser holder refresh](../../web/src/workshop/data/holder-changes.ts) does see Filament changes, but is not a Machines service subscriber. Browser composition remains screen-private and doesn't make slot assignment a public HTTP API.
 
-Drop the cross-owner `printers.place_id → places` and `job_events.spool_id → spools` foreign keys from the [shared bootstrap](../../crates/prism3d/migrations/0001_workshop.sql) at cutover. Preserve historical references as plain IDs and let Filament own the mapping; neither side may cascade deletes into the other store.
+The [retired shared bootstrap](../../crates/prism3d/migration-history/0001_workshop.sql)
+created `printers.place_id → places` and `job_events.spool_id → spools`. The
+[separated bootstrap](../../crates/prism3d/migrations/0000_workshop.sql) keeps
+the references as plain IDs; neither side may cascade deletes into the other
+store. See the [cutover matrix](machines-filament-cutover.md).
 
 Run `cargo test --locked -p prism3d-contracts` for the external-client v1 shapes and deterministic tests of stale placement, scoped/no-match/outage reads, ambiguous attribution, correction and replacement deltas, retries, expiry/divergence and interrupted drying evidence. The fixtures do not run a database, check SQL lock ordering, migrate a caller or control a dryer. #537 must prove the receiver transaction, ordering across separate owner stores, durable IDs/revisions and receipt recovery, missed wakes, outages, and missing IDs with unavailable/restarted disposable owners.

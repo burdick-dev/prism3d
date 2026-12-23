@@ -37,15 +37,6 @@ services:
       tailscale:
         condition: service_started
 
-  prism3d:
-    environment:
-      # Your tailnet name, such as https://prism3d.example-tailnet.ts.net (docs/guides/tailscale.md).
-      PRISM3D_PUBLIC_URL: ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
-
-  filament:
-    environment:
-      PRISM3D_PUBLIC_URL: ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
-
 volumes:
   tailscale_state:
 

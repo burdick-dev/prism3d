@@ -1,10 +1,12 @@
 import { materialName } from "../../material";
+import { placementReviewOf, unreadPlacementReview } from "../../placement-review";
 import { searched } from "../../spool-search";
 import { type Chip, type Expected, moveSpool, type PlaceCard, type Places } from "./places";
 import { readingAt } from "./printer-places";
 import { keys, refresh } from "./query";
 import { linkRfidTag, slotName } from "./rfid-tags";
-import { HOLDING } from "./spools";
+import type { Changed } from "./spool-changes";
+import { HOLDING, type Spool } from "./spools";
 import { placeText } from "./spots";
 
 export type Target = { place: PlaceCard; position: number | null };
@@ -49,18 +51,47 @@ function expectation(target: Target, fromPlace: string | undefined): Expected | 
   return expected;
 }
 
+function placementReviewAt(reviews: unknown, position: number | null) {
+  if (!Array.isArray(reviews)) return null;
+  const entries: readonly unknown[] = reviews;
+  for (const review of entries) {
+    if (
+      review &&
+      typeof review === "object" &&
+      "position" in review &&
+      review.position === position &&
+      "token" in review
+    ) {
+      return placementReviewOf(review.token);
+    }
+  }
+  return null;
+}
+
 /** Submit only the replacement that was confirmed. */
-export async function assignSpool(target: Target, { chip: { code }, fromPlace }: Choice, link: boolean) {
+export async function assignSpool(
+  target: Target,
+  { chip: { code }, fromPlace }: Choice,
+  link: boolean,
+): Promise<Changed<Spool>> {
   const { report } = destination(target);
   const { place, position } = target;
   const expected = expectation(target, fromPlace);
+  const review = expected ? placementReviewAt(place.placement_reviews, position) : null;
+  if (expected && !review) {
+    void refresh(keys.places);
+    return { ok: false, error: unreadPlacementReview, code: "stale_placement_review" };
+  }
   const spot = position === null ? null : { position };
   const result =
     link && report?.rfid_tag
-      ? await linkRfidTag(code, report.rfid_tag, expected)
-      : await moveSpool(code, place.code, spot, expected);
+      ? await linkRfidTag(code, report.rfid_tag, review, expected)
+      : await moveSpool(code, place.code, spot, expected, review);
   if (result.ok) {
     for (const key of [keys.places, keys.shelf, ["place"], ["spool"]]) void refresh(key);
+  } else if (result.code === "stale_placement_review") {
+    // Update the next picker, not the snapshot already open for confirmation.
+    void refresh(keys.places);
   }
   return result;
 }

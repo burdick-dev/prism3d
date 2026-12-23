@@ -21,6 +21,7 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
     Open {
         id: Uuid::nil(),
         printer_job_id: id.map(str::to_string),
+        retired_binding: None,
         awaiting_flow: false,
         capture_layers: false,
         preparation: None,

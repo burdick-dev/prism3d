@@ -8,8 +8,17 @@ use uuid::Uuid;
 
 use super::detector::{Detector, Finished, Sample};
 use super::{Config, Span, Time, Visit, assisted, history, store};
+use crate::place_climate::{MeterScope, MeterSource, Sources};
 
 pub async fn watch(pool: PgPool) {
+    run(pool, None).await;
+}
+
+pub(crate) async fn watch_with_sources(pool: PgPool, sources: Sources) {
+    run(pool, Some(sources)).await;
+}
+
+async fn run(pool: PgPool, sources: Option<Sources>) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -17,13 +26,13 @@ pub async fn watch(pool: PgPool) {
             () = pool.close_event() => return,
             _ = tick.tick() => {}
         }
-        if let Err(error) = scan(&pool).await {
+        if let Err(error) = scan(&pool, sources.as_ref()).await {
             tracing::warn!(%error, "could not check automatic dryers");
         }
     }
 }
 
-async fn scan(pool: &PgPool) -> sqlx::Result<()> {
+async fn scan(pool: &PgPool, sources: Option<&Sources>) -> sqlx::Result<()> {
     let places: Vec<Uuid> = sqlx::query_scalar(
         "select place_id from dryer_settings d where tracking
          or exists (select from dryer_samples s where s.place_id = d.place_id)
@@ -32,8 +41,18 @@ async fn scan(pool: &PgPool) -> sqlx::Result<()> {
     .fetch_all(pool)
     .await?;
     for place in places {
+        let source = match sources {
+            Some(sources) => match sources.meter_source().await {
+                Ok(source) => source,
+                Err(error) => {
+                    tracing::warn!(%error, "could not verify the automatic dryer's meter source");
+                    continue;
+                }
+            },
+            None => MeterSource::Shared,
+        };
         let mut tx = pool.begin().await?;
-        match advance(&mut tx, place).await {
+        match advance(&mut tx, place, source.scope()).await {
             Ok(_) => tx.commit().await?,
             Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
         }
@@ -48,7 +67,11 @@ pub(super) struct Settings {
     pub detector: Json<Detector>,
 }
 
-pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Detector> {
+pub(super) async fn advance(
+    db: &mut PgConnection,
+    place: Uuid,
+    meter: MeterScope,
+) -> sqlx::Result<Detector> {
     let settings: Option<Settings> =
         sqlx::query_as("select * from dryer_settings where place_id = $1 for update")
             .bind(place)
@@ -70,7 +93,7 @@ pub(super) async fn advance(db: &mut PgConnection, place: Uuid) -> sqlx::Result<
             record(db, place, run).await?;
         }
     }
-    let (now, meter) = store::clock_and_meter(db, place).await?;
+    let (now, meter) = store::clock_and_meter(db, place, meter).await?;
     if let Some(run) = detector.expire(now, meter) {
         record(db, place, run).await?;
     }

@@ -165,7 +165,21 @@ async fn printer_starts_polls_saved_equipment_and_serves_without_any_other_servi
     )
     .await
     .unwrap();
+    let mut material_wakes = runtime.sessions().material_wakes();
     runtime.resume().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), material_wakes.changed())
+        .await
+        .expect("committed equipment status wakes material readers")
+        .unwrap();
+    use prism3d_contracts::machines::materials_v1::{
+        ActivePrint, MaterialsReader, bind_filament_materials,
+    };
+    let (grant, access) = bind_filament_materials();
+    let owner = crate::MaterialsPort::new(fixture.pool.clone(), access);
+    assert_eq!(
+        owner.current(&grant).await.unwrap()[0].active_print,
+        Some(ActivePrint::Printing)
+    );
     let (service, server) = listener(runtime.routes()).await;
     let fleet = format!("{service}/api/printers");
     let printer = tokio::time::timeout(Duration::from_secs(10), printing(&fleet))

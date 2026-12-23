@@ -21,8 +21,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgPool;
-use sqlx::PgTransaction;
+use sqlx::{PgConnection, PgPool};
 
 use crate::AppState;
 use crate::Failure;
@@ -86,7 +85,9 @@ async fn connection(State(state): State<AppState>, admin: Admin) -> Result<Respo
     {
         // A settings read can move allowlist entries, just like the periodic refresh.
         let read = state.tailscale.tailnet(&credential).await;
-        record(admin.begin().await?, read).await?;
+        let mut tx = admin.begin().await?;
+        record(&mut tx, read).await?;
+        admin.commit(tx).await?;
     }
     Ok(Json(json!({ "connection": shown(&state.pool).await? })).into_response())
 }
@@ -193,25 +194,27 @@ async fn saved_credential(pool: &PgPool) -> Result<Option<Credential>, sqlx::Err
 }
 
 async fn record(
-    mut transaction: PgTransaction<'_>,
+    transaction: &mut PgConnection,
     read: Result<Tailnet, String>,
 ) -> Result<(), sqlx::Error> {
     match read {
-        Ok(tailnet) => store(&mut transaction, &tailnet).await?,
+        Ok(tailnet) => store(transaction, &tailnet).await?,
         Err(failure) => {
             sqlx::query("update tailscale_connection set read_failure = $1, tried_at = now()")
                 .bind(failure)
-                .execute(&mut *transaction)
+                .execute(transaction)
                 .await?;
         }
     }
-    transaction.commit().await
+    Ok(())
 }
 
 async fn refresh(pool: &PgPool, tailscale: &Api) -> Result<(), sqlx::Error> {
     if let Some(credential) = saved_credential(pool).await? {
         let read = tailscale.tailnet(&credential).await;
-        record(pool.begin().await?, read).await?;
+        let mut tx = pool.begin().await?;
+        record(&mut tx, read).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -231,14 +234,11 @@ pub async fn watch(pool: PgPool, tailscale: Api) {
 /// Stores the devices read, marks those no longer listed as gone, and moves each followed
 /// device's allowlist entries to its current addresses and name. An address that would overlap
 /// another entry or a trusted proxy is left out rather than refusing the whole read.
-async fn store(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tailnet: &Tailnet,
-) -> Result<(), sqlx::Error> {
+async fn store(transaction: &mut PgConnection, tailnet: &Tailnet) -> Result<(), sqlx::Error> {
     // The lock the allowlist's and trusted proxies' overlap trigger takes, so the checks below
     // can't race an entry or a proxy being added.
     sqlx::query("select pg_advisory_xact_lock(hashtext('trusted_proxies and spoolman_addresses'))")
-        .execute(&mut **transaction)
+        .execute(&mut *transaction)
         .await?;
     let devices: Vec<serde_json::Value> = tailnet
         .devices
@@ -265,7 +265,7 @@ async fn store(
          last_seen = excluded.last_seen, gone_since = null",
     )
     .bind(serde_json::Value::Array(devices))
-    .execute(&mut **transaction)
+    .execute(&mut *transaction)
     .await?;
     let listed: Vec<&str> = tailnet
         .devices
@@ -277,13 +277,13 @@ async fn store(
          where gone_since is null and id <> all($1::text[])",
     )
     .bind(&listed)
-    .execute(&mut **transaction)
+    .execute(&mut *transaction)
     .await?;
     sqlx::query(
         "update spoolman_addresses s set name = d.name from tailnet_devices d \
          where s.tailnet_device = d.id and s.name <> d.name",
     )
-    .execute(&mut **transaction)
+    .execute(&mut *transaction)
     .await?;
     sqlx::query(
         "insert into spoolman_addresses (id, network, name, tailnet_device) \
@@ -294,21 +294,21 @@ async fn store(
          and not exists (select 1 from spoolman_addresses s where s.network && network(a)) \
          and not exists (select 1 from trusted_proxies t where t.network && network(a))",
     )
-    .execute(&mut **transaction)
+    .execute(&mut *transaction)
     .await?;
     sqlx::query(
         "delete from spoolman_addresses s using tailnet_devices d \
          where s.tailnet_device = d.id and d.gone_since is null \
          and s.network <> all (array(select network(a) from unnest(d.addresses) a))",
     )
-    .execute(&mut **transaction)
+    .execute(&mut *transaction)
     .await?;
     sqlx::query(
         "update tailscale_connection \
          set tailnet = $1, read_at = now(), tried_at = now(), read_failure = null",
     )
     .bind(&tailnet.name)
-    .execute(&mut **transaction)
+    .execute(transaction)
     .await?;
     Ok(())
 }

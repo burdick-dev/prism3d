@@ -1,15 +1,50 @@
 use std::sync::Arc;
 
 use sqlx::PgPool;
+use sqlx::types::chrono::{DateTime, Utc};
+use tokio::sync::mpsc;
 
-use super::{Jobs, Live, PrinterStatus, Session, Sessions};
+use super::{Command, Jobs, Live, PrinterStatus, Session, Sessions};
+use crate::printers::finish_photo::Candidate;
 use crate::printers::job_records;
 use crate::printers::protocol::{BambuObservation, RecordBambuMode};
 use crate::printers::store::{self, Connection};
+use crate::printers::usage::OccupancyStamps;
 
 impl Session {
-    pub(super) async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus) {
-        let accepted = match jobs.observe(&self.pool, update).await {
+    /// Save the evidence from this poll before fetching any image.
+    pub(super) async fn saved(
+        &mut self,
+        jobs: &mut Jobs,
+        update: &PrinterStatus,
+        observed_at: DateTime<Utc>,
+        finished: Option<(String, Candidate)>,
+        inbox: &mut mpsc::Receiver<Command>,
+    ) -> Option<Command> {
+        {
+            // Equipment edits share this gate. A saved status does not
+            // entitle a retired session to publish later evidence.
+            let configuration = self.configuration.clone();
+            let _gate = configuration.lock().await;
+            if !store::session_is_current(&self.pool, &self.printer).await {
+                return None;
+            }
+            let stamps = self.record_materials(update, observed_at).await;
+            self.track(jobs, update, &stamps).await;
+            if let Some((job, candidate)) = finished
+                && store::still_current(&self.pool, self.id, candidate.revision).await
+            {
+                self.keep_picture(&self.finish_photos, job, candidate.image);
+            }
+        }
+        self.fetch_plate_image(update, inbox).await
+    }
+
+    async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus, stamps: &OccupancyStamps) {
+        let accepted = match jobs
+            .observe_with_occupancy(&self.pool, update, stamps)
+            .await
+        {
             Ok(active) => active,
             Err(error) => {
                 tracing::warn!(printer = %self.id, %error, "printer job was not recorded");

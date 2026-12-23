@@ -2,9 +2,10 @@
 // spools has, your spools without an RFID tag, and the link. The filament service links a tag only
 // while the printer reads it in that slot. Nothing here renders.
 
+import { type PlacementReview, unreadPlacementReview } from "../../placement-review";
 import { read } from "./catalog";
 import type { Expected } from "./places";
-import { send } from "./spool-changes";
+import { type Changed, send } from "./spool-changes";
 import type { Spool } from "./spools";
 
 /**
@@ -36,6 +37,7 @@ export type UnlinkedSlot = {
   /** "Orange PLA Basic", as the printer describes it. */
   filament: string | null;
   brand: string | null;
+  placement_review?: unknown;
 };
 
 /** One of your spools without an RFID tag, which a slot's tag could be linked to. */
@@ -55,8 +57,15 @@ export const getUnlinkedSlots = async () =>
 export const getUntaggedSpools = async () =>
   (await read<{ spools: UntaggedSpool[] }>("/api/filament/spools/untagged")).spools;
 
-export const linkRfidTag = (code: string, tag: RfidTag, expected?: Expected) =>
-  send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, { ...tag, expected });
+export async function linkRfidTag(
+  code: string,
+  tag: RfidTag,
+  review: PlacementReview | null,
+  expected?: Expected,
+): Promise<Changed<Spool>> {
+  if (!review) return { ok: false, error: unreadPlacementReview };
+  return send<Spool>("POST", `/api/filament/spools/${code}/rfid-tag`, { ...tag, expected }, review);
+}
 
 /** The tag a listed slot reads, with the slot it reads it in. */
 export function tagOfSlot(slot: UnlinkedSlot): RfidTag {

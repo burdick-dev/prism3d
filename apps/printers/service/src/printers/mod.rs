@@ -16,6 +16,7 @@ mod http;
 mod inputs;
 mod job_records;
 mod jobs;
+mod materials;
 mod models;
 mod moonraker;
 mod motion;
@@ -37,7 +38,7 @@ mod temperatures;
 mod timelapses;
 pub mod transfer;
 pub mod u1;
-mod usage;
+pub(crate) mod usage;
 mod view;
 mod workshop_fallback;
 
@@ -48,6 +49,7 @@ pub use camera::{BuddyTargets, buddy_camera_routes};
 pub use changes::Changes;
 pub use hardware::reported_hardware;
 pub(crate) use http::routes;
+pub use materials::{MaterialsPort, PlacementPort};
 pub use models::Model;
 pub(crate) use overlays::routes as overlay_routes;
 #[cfg(unix)]

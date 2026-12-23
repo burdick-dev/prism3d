@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { placementReviewOf } from "../../placement-review";
 import { Banner } from "../../ui";
 import { addSpools } from "../data/add-spools";
 import type { Color, Filament } from "../data/catalog";
@@ -52,7 +53,7 @@ export function Adding({ filament, color, back, from, held = false, notice, init
     const tab = labelTab(print);
     setSaving(true);
     try {
-      const added = await addSpools(checked.body);
+      const added = await addSpools(checked.body, form.placementReview);
       const [first] = added.ok ? added.codes : [];
       showLabel(tab, first);
       if (!added.ok) return setFailure(added.error);
@@ -104,7 +105,13 @@ export function Adding({ filament, color, back, from, held = false, notice, init
           onLink={async (slot) => {
             // A tag is for one spool.
             const pickedSlot = slotName(slot.place, slot.position);
-            setForm((current) => ({ ...current, count: "1", rfid: tagOfSlot(slot), pickedSlot }));
+            setForm((current) => ({
+              ...current,
+              count: "1",
+              rfid: tagOfSlot(slot),
+              pickedSlot,
+              placementReview: placementReviewOf(slot.placement_review),
+            }));
             setPicking(false);
             return null;
           }}

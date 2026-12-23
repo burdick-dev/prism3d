@@ -1,9 +1,12 @@
 //! One source per installation. Only manually configured hosts persist a token.
 
+use prism3d_contracts::host::source_bindings_v1::BindingPresence;
 use prism3d_home_assistant_protocol::client::{self, Connect, Error, Socket};
 use prism3d_identity::ingress::Ingress;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
+
+use crate::place_sensors::Places;
 
 #[derive(Clone, sqlx::FromRow)]
 pub struct Connection {
@@ -84,6 +87,18 @@ pub(super) async fn summary(pool: &PgPool) -> Result<Option<(String, Uuid)>, sql
         .await
 }
 
+pub(crate) async fn current_selection(
+    db: &mut PgConnection,
+    revision: Uuid,
+) -> sqlx::Result<Option<(Uuid, String)>> {
+    sqlx::query_as(
+        "select source_id, url from home_assistant_connection where revision = $1 for share",
+    )
+    .bind(revision)
+    .fetch_optional(db)
+    .await
+}
+
 pub(super) async fn revision(db: impl sqlx::PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("select revision from home_assistant_connection")
         .fetch_optional(db)
@@ -94,6 +109,7 @@ pub(super) enum WriteError {
     ConnectionChanged,
     PowerBound,
     ClimateBound,
+    UnverifiedClimate,
     Database(sqlx::Error),
 }
 
@@ -109,9 +125,14 @@ impl From<sqlx::Error> for WriteError {
 
 pub(super) async fn save(
     mut tx: sqlx::PgTransaction<'_>,
+    places: &Places,
     connection: &Connection,
     expected_revision: Option<Uuid>,
 ) -> Result<Uuid, WriteError> {
+    let old_source = match expected_revision {
+        Some(revision) => Some(hold_source(&mut tx, revision).await?),
+        None => None,
+    };
     let result = if let Some(revision) = expected_revision {
         sqlx::query_scalar(
             "update home_assistant_connection
@@ -138,17 +159,9 @@ pub(super) async fn save(
         .await
     };
     let revision = result?.ok_or(WriteError::ConnectionChanged)?;
-    // A token rotation preserves source identity, not prior access to data.
-    if expected_revision.is_some()
-        && sqlx::query_scalar::<_, bool>(
-            "select to_regclass('place_sensor_observations') is not null",
-        )
-        .fetch_one(&mut *tx)
-        .await?
-    {
-        sqlx::query("delete from place_sensor_observations")
-            .execute(&mut *tx)
-            .await?;
+    if let Some(source) = old_source {
+        // A token rotation preserves identity, not prior access to readings.
+        forget_readings(&mut tx, places, source).await?;
     }
     tx.commit().await?;
     Ok(revision)
@@ -156,26 +169,73 @@ pub(super) async fn save(
 
 pub(super) async fn remove(
     mut tx: sqlx::PgTransaction<'_>,
+    places: &Places,
     expected_revision: Uuid,
 ) -> Result<(), WriteError> {
-    // The filament service holds a share lock on this same row while writing a
-    // climate binding. Acquire the exclusive lock before reading its bindings.
-    let (source_id, revision): (Uuid, Uuid) =
-        sqlx::query_as("select source_id, revision from home_assistant_connection for update")
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(WriteError::ConnectionChanged)?;
-    if revision != expected_revision {
-        return Err(WriteError::ConnectionChanged);
-    }
-    if climate_bound(&mut tx, source_id).await? {
+    let source_id = hold_source(&mut tx, expected_revision).await?;
+    let is_bound = match places {
+        Places::Absent => false,
+        Places::Shared => climate_bound(&mut tx, source_id).await?,
+        Places::Separate { sensors, grant } => sensors
+            .binding_presence(grant, source_id.into())
+            .await
+            .map(|presence| presence == BindingPresence::Bound)
+            .map_err(|error| {
+                tracing::warn!(%error, "could not check Filament bindings during Home Assistant removal");
+                WriteError::UnverifiedClimate
+            })?,
+    };
+    if is_bound {
         return Err(WriteError::ClimateBound);
     }
     sqlx::query("delete from home_assistant_connection where source_id = $1")
         .bind(source_id)
         .execute(&mut *tx)
         .await?;
+    if matches!(places, Places::Separate { .. }) {
+        forget_readings(&mut tx, places, source_id).await?;
+    }
     tx.commit().await?;
+    Ok(())
+}
+
+async fn hold_source(tx: &mut PgConnection, revision: Uuid) -> Result<Uuid, WriteError> {
+    // Source-aware writes and publication hold the same row in shared mode.
+    sqlx::query_scalar(
+        "select source_id from home_assistant_connection where revision = $1 for update",
+    )
+    .bind(revision)
+    .fetch_optional(tx)
+    .await?
+    .ok_or(WriteError::ConnectionChanged)
+}
+
+async fn forget_readings(
+    tx: &mut PgConnection,
+    places: &Places,
+    source: Uuid,
+) -> Result<(), WriteError> {
+    match places {
+        Places::Absent => {}
+        Places::Shared => {
+            let exists = sqlx::query_scalar::<_, bool>(
+                "select to_regclass('place_sensor_observations') is not null",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if exists {
+                sqlx::query("delete from place_sensor_observations")
+                    .execute(tx)
+                    .await?;
+            }
+        }
+        Places::Separate { sensors, .. } => {
+            sensors.forget(source.into()).await.map_err(|error| {
+                tracing::warn!(%error, "could not revoke Filament sensor readings");
+                WriteError::UnverifiedClimate
+            })?
+        }
+    }
     Ok(())
 }
 

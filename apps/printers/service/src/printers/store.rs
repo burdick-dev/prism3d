@@ -12,6 +12,7 @@ mod poll;
 mod webcams;
 
 pub(super) use connection::manual_for;
+pub(super) use connection::session_is_current;
 pub use connection::{Connection, connection, connections};
 pub use creation::NewPrinter;
 pub(super) use creation::prusalink_match;
@@ -302,14 +303,17 @@ pub enum Removed {
 pub async fn remove(mut tx: sqlx::PgTransaction<'_>, id: Uuid) -> Result<Removed, sqlx::Error> {
     // Locked first, so a session cannot open a job between ending the open ones and the delete:
     // its insert waits on this row, then fails once the printer is gone.
-    sqlx::query("select 1 from printers where id = $1 for update")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("update jobs set ended_at = now() where printer_id = $1 and ended_at is null")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    let current: Option<i32> = sqlx::query_scalar(
+        "select 1 from printers where id = $1 and address is not null for update",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if current.is_none() {
+        return Ok(Removed::Missing);
+    }
+    super::materials::retire(&mut tx, id).await?;
+    super::job_records::close_removed(&mut tx, id).await?;
     let done = sqlx::query("delete from printers where id = $1 and address is not null")
         .bind(id)
         .execute(&mut *tx)

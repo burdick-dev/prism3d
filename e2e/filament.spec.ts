@@ -17,8 +17,8 @@ async function addSpoolOfFirstColor(page: Page): Promise<{ color: string; colorP
   return { color, colorPage };
 }
 
-// The proxy forwards /api/filament/ only when prism3d lets the caller in (ADR 0015).
-test("the filament service answers a signed-in person and refuses anyone else", async ({
+// The proxy preserves the cookie on /api/filament/ so the Host can admit the session locally.
+test("the bundled Filament API answers a signed-in person and refuses anyone else", async ({
   page,
   playwright,
   baseURL,

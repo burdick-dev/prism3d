@@ -303,14 +303,14 @@ class Downloads(unittest.TestCase):
     def test_charts_and_compose_files_name_the_published_images_for_this_version(self) -> None:
         values = yaml(self.tmp / "prism3d" / "values.yaml")
         self.assertEqual(values["image"], f"{IMAGE}:{VERSION}")
-        self.assertEqual(values["filamentImage"], f"{IMAGE}-filament:{VERSION}")
+        self.assertNotIn("filamentImage", values)
         self.assertEqual(values["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
         self.assertEqual(yaml(self.tmp / "filament" / "values.yaml")["image"], f"{IMAGE}-filament:{VERSION}")
         workshop = yaml(self.tmp / "compose.yaml")["services"]
         self.assertEqual(workshop["prism3d"]["image"], f"{IMAGE}:{VERSION}")
         self.assertEqual(workshop["workshop-schema"]["image"], f"{IMAGE}:{VERSION}")
         self.assertEqual(workshop["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
-        self.assertEqual(workshop["filament"]["image"], f"{IMAGE}-filament:{VERSION}")
+        self.assertNotIn("filament", workshop)
         standalone = yaml(self.tmp / "compose.filament.yaml")["services"]
         self.assertEqual(standalone["filament"]["image"], f"{IMAGE}-filament:{VERSION}")
         usb = yaml(self.tmp / "compose.usb-camera.yaml")["services"]

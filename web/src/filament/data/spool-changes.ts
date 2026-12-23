@@ -1,6 +1,7 @@
 // Changing a spool through the filament service (#123 step 5.3): editing, weighing, finishing
 // with it, putting it back, deleting a mistake, and what it sits on. Nothing here renders.
 
+import { type PlacementReview, placementReviewHeaders } from "../../placement-review";
 import { read } from "./catalog";
 import { keys, queryClient } from "./query";
 import { submit } from "./request";
@@ -46,18 +47,31 @@ export type UsedUpSpool = {
  * A change's outcome. `refused` is set when the service answered that it made no change; without it
  * the change may have been made, as when the answer was lost on its way.
  */
-export type Changed<T> = { ok: true; value: T } | { ok: false; error: string; refused?: boolean };
+export type Changed<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; refused?: boolean; code?: "stale_placement_review" };
 
 const unsaved = "The change could not be saved. Try again.";
 
 /** Sends one change. A refusal comes back with the service's words, ready to show. */
-export async function send<T>(method: string, path: string, body?: unknown): Promise<Changed<T>> {
-  const response = await submit(method, path, body);
+export async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  review?: PlacementReview | null,
+): Promise<Changed<T>> {
+  const response = await submit(method, path, body, undefined, placementReviewHeaders(review));
   if (!response) return { ok: false, error: unsaved };
-  const answer = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  const answer = (await response.json().catch(() => null)) as (T & { error?: string; code?: unknown }) | null;
   if (response.ok) return { ok: true, value: answer as T };
   const refused = [404, 409, 422].includes(response.status);
-  return { ok: false, error: refused && answer?.error ? answer.error : unsaved, refused };
+  const stale = response.status === 409 && answer?.code === "stale_placement_review";
+  return {
+    ok: false,
+    error: refused && answer?.error ? answer.error : unsaved,
+    refused,
+    ...(stale ? { code: "stale_placement_review" } : {}),
+  };
 }
 
 const spoolPath = (code: string) => `/api/filament/spools/${code}`;

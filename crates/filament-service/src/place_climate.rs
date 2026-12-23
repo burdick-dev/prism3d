@@ -1,5 +1,6 @@
 //! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
+mod projection;
 mod source;
 mod store;
 
@@ -23,9 +24,11 @@ use crate::Failure;
 use crate::Mode;
 use crate::access::Admin;
 
-pub(crate) use source::Sources;
+pub use projection::Sensors;
+pub use source::Sources;
+pub(crate) use source::{MeterScope, MeterSource};
 
-pub fn routes(sources: Sources) -> Router<AppState> {
+pub(crate) fn routes(sources: Sources) -> Router<AppState> {
     Router::new()
         .route("/api/filament/place-climate", get(list))
         .route(
@@ -84,13 +87,20 @@ async fn list(
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Bindings>, Failure> {
     let admin = crate::access::admin(&headers);
+    let held;
     let visibility = if admin {
         store::Visibility::All
+    } else if sources.separate() {
+        held = sources.meter_source().await?;
+        let MeterSource::Held { source, .. } = &held else {
+            return Ok(Json(Bindings { bindings: vec![] }));
+        };
+        store::Visibility::Release(*source)
     } else {
         let Some(source) = sources.current().await? else {
             return Ok(Json(Bindings { bindings: vec![] }));
         };
-        store::Visibility::Current(source)
+        store::Visibility::Shared(source)
     };
     let mut bindings = store::list(&state.pool, visibility).await?;
     if !admin {
@@ -112,6 +122,7 @@ struct Edit {
 
 async fn save(
     State(state): State<AppState>,
+    Extension(sources): Extension<Sources>,
     admin: Admin,
     Path(place): Path<String>,
     Query(edit): Query<Edit>,
@@ -119,7 +130,30 @@ async fn save(
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
     device.validate(state.mode)?;
-    let mut tx = admin.begin().await?;
+    let separate = sources.separate();
+    let save = persist(admin, state.mode, place, device, edit.revision, sources);
+    if separate {
+        // A cancelled HTTP request must not drop the Host hold while
+        // Postgres is still committing the owner's assignment.
+        tokio::spawn(save)
+            .await
+            .map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?
+    } else {
+        save.await
+    }
+}
+
+async fn persist(
+    admin: Admin,
+    mode: Mode,
+    place: String,
+    device: Device,
+    expected_revision: Option<Uuid>,
+    sources: Sources,
+) -> Result<Json<Binding>, Failure> {
+    let (mut tx, source) = admin
+        .begin_after(sources.hold_selection(device.source_id, &device.source))
+        .await?;
     let place_id = crate::places::known(&mut *tx, &place).await?;
     let binding = Binding {
         place_id,
@@ -127,7 +161,12 @@ async fn save(
         revision: Uuid::new_v4(),
         device,
     };
-    store::save(&mut tx, state.mode, &binding, edit.revision).await?;
+    let fence = if source.is_some() {
+        store::SourceFence::Held
+    } else {
+        store::SourceFence::Shared
+    };
+    store::save(&mut tx, mode, &binding, expected_revision, fence).await?;
     admin.commit(tx).await?;
     Ok(Json(binding))
 }

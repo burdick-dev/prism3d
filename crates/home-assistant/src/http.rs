@@ -169,9 +169,14 @@ async fn commit_draft(
         return Err(CONNECTION_CHANGED);
     }
     let tx = admin_write(&app, &headers).await?;
-    let revision = store::save(tx, &credentials, expected_revision)
-        .await
-        .map_err(write_error("save Home Assistant settings"))?;
+    let revision = store::save(
+        tx,
+        &app.home_assistant.places,
+        &credentials,
+        expected_revision,
+    )
+    .await
+    .map_err(write_error("save Home Assistant settings"))?;
     current.configuration_changed();
     Ok(verified_settings(&mut current, revision, credentials))
 }
@@ -197,7 +202,7 @@ async fn remove(
     tokio::spawn(async move {
         let mut current = app.home_assistant.lock().await;
         let tx = admin_write(&app, &headers).await?;
-        store::remove(tx, removal.revision)
+        store::remove(tx, &app.home_assistant.places, removal.revision)
             .await
             .map_err(write_error("remove Home Assistant settings"))?;
         current.remove();
@@ -263,6 +268,9 @@ fn write_error(what: &'static str) -> impl FnOnce(store::WriteError) -> ApiError
         ),
         store::WriteError::ClimateBound => ApiError::Conflict(
             "Remove place climate sensor bindings before removing the Home Assistant connection.",
+        ),
+        store::WriteError::UnverifiedClimate => ApiError::Unavailable(
+            "Filament place sensor bindings or readings could not be verified. Try again.",
         ),
         store::WriteError::Database(error) => {
             // Server error text for statements with bound credentials may include row data.

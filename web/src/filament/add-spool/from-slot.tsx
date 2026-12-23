@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { placementReviewOf } from "../../placement-review";
 import { Banner } from "../../ui";
 import type { Color, Filament } from "../data/catalog";
 import { useArrivalFocus } from "../data/location";
@@ -76,7 +77,7 @@ function Matched({ slot, params, back }: { slot: PrinterSlot; params: URLSearchP
  * when some are of the slot's color, you have said it is none of them.
  */
 function SlotForm({
-  slot,
+  slot: answer,
   params,
   back,
   filament,
@@ -88,9 +89,12 @@ function SlotForm({
   filament: Filament;
   color: Color;
 }) {
+  // Keep the reviewed slot and its proof with the draft, even if the lookup refetches.
+  const [slot] = useState(answer);
   const tag = tagOfParams(params);
   const which = useWhichSpool(tag ? color.id : null);
-  const form = fromSlot(color, tag, slot.place, slotPercent(params));
+  const placementReview = placementReviewOf(slot.placement_review);
+  const form = { ...fromSlot(color, tag, slot.place, slotPercent(params)), placementReview };
   const from = { form, printer: slot.place?.name ?? null, slot: slotWhere(slot, params), search: slotOnly(params) };
   const placed = slot.placed?.code;
   const where = slot.place ? slotName(slot.place.name, slot.place.position) : slotPath(params);
@@ -108,6 +112,7 @@ function SlotForm({
         <WhichSpool
           colorId={color.id}
           tag={tag}
+          placementReview={placementReview}
           where={where}
           placed={placed}
           spools={which.spools}

@@ -8,6 +8,7 @@ description = "Home Assistant connections and sensor readings shared by Prism3D 
 
 [dependencies]
 axum = "0.8"
+prism3d-contracts = { path = "../contracts" }
 prism3d-home-assistant-protocol = { path = "../../shared/home-assistant" }
 prism3d-identity = { path = "../identity" }
 serde = { version = "1", features = ["derive"] }

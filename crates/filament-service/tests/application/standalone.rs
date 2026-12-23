@@ -108,7 +108,7 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
             .success()
     );
 
-    let workshop = test_support::migrated_by_prism3d().await;
+    let workshop = test_support::postgres().await;
     filament_service::migrate(&workshop.pool).await.unwrap();
     assert!(
         !command(&workshop.url, "standalone", "list")

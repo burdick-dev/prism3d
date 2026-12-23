@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use chrono::DateTime;
 use chrono::Utc;
+use prism3d_contracts::machines::materials_v1::{JobState, JobSummary};
 use serde::Serialize;
 use sqlx::Postgres;
 use sqlx::Transaction;
@@ -63,19 +64,40 @@ macro_rules! recent_query {
 }
 
 const BUNDLED: &str = recent_query!(
-    "(select j.id as job_id, j.name, j.printer_name as printer, \
-         coalesce(j.ended_at, j.started_at) as at, \
-         case when j.ended_at is null then 'printing' else coalesce( \
-           (select case e.kind when 'finished' then 'finished' when 'stopped' then 'stopped' \
-                   else 'failed' end \
-            from job_events e where e.job_id = j.id and e.kind in ('finished', 'stopped', 'failed') \
-            order by e.occurred_at desc limit 1), 'ended') end as state, \
-         (select max(u.progress) from job_usage u where u.job_id = j.id) as progress, \
+    "(select sp.job_id, j.name, j.printer, \
+         coalesce(j.ended_at, j.started_at, min(sp.usage_at), min(sp.created_at)) as at, \
+         coalesce(j.state, case when bool_and(sp.settled) then 'ended' else 'printing' end) as state, \
+         j.progress, \
          sum(sp.grams)::float8 as grams \
-       from spool_prints sp join jobs j on j.id = sp.job_id \
+       from spool_prints sp left join filament_job_display j on j.id = sp.job_id \
        where sp.spool_id = requested.id \
-       group by j.id order by at desc, j.id limit $2) union all "
+       group by sp.job_id, j.id order by at desc, sp.job_id limit $2) union all "
 );
+
+pub(crate) async fn save_summary(
+    tx: &mut Transaction<'_, Postgres>,
+    summary: &JobSummary,
+) -> Result<(), sqlx::Error> {
+    let state = match summary.state {
+        JobState::Printing => "printing",
+        JobState::Paused => "paused",
+        JobState::Finished => "finished",
+        JobState::Stopped => "stopped",
+        JobState::Failed => "failed",
+        JobState::EndedWithoutOutcome => "ended",
+    };
+    sqlx::query(
+        "insert into filament_job_display (id, name, printer, started_at, ended_at, state, progress)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (id) do update set name = excluded.name, printer = excluded.printer,
+             started_at = excluded.started_at, ended_at = excluded.ended_at,
+             state = excluded.state, progress = excluded.progress",
+    )
+    .bind(Uuid::from(summary.id)).bind(&summary.name).bind(&summary.machine_name_at_start)
+    .bind(summary.started_at).bind(summary.ended_at).bind(state).bind(summary.reported_progress.map(f64::from))
+    .execute(&mut **tx).await?;
+    Ok(())
+}
 
 /// Each requested spool's latest prints, with the limit applied separately to each spool.
 pub async fn recent(

@@ -1,18 +1,19 @@
-# Workshop with a private operator-managed Postgres. Use instead of the sandbox database.
+# Workshop with private operator-managed databases instead of the sandbox databases.
 services:
   postgres: !reset null
+  filament-postgres: !reset null
   workshop-schema:
     networks: !override [default]
     environment:
       DATABASE_URL: &database ${PRISM3D_DATABASE_URL:?Set the workshop Postgres URL}
+      PRISM3D_FILAMENT_DATABASE_URL: &filament_database ${PRISM3D_FILAMENT_DATABASE_URL:?Set a dedicated Filament Postgres URL}
     depends_on: !reset {}
   prism3d:
+    networks: !override [default]
     environment:
       DATABASE_URL: *database
+      PRISM3D_FILAMENT_DATABASE_URL: *filament_database
       PRISM3D_SESSION_KEY: ${PRISM3D_SESSION_KEY:?Set the workshop session key}
-  filament:
-    environment:
-      DATABASE_URL: *database
   projects:
     environment:
       DATABASE_URL: *database
@@ -21,3 +22,6 @@ services:
 
 volumes:
   postgres_data: !reset null
+  filament_data: !reset null
+networks:
+  filament_database: !reset null

@@ -20,7 +20,6 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::Mode;
 use crate::history::Change;
 use crate::history::Current;
 use crate::history::current;
@@ -55,7 +54,7 @@ pub async fn moving(
 ) -> Result<Response, Failure> {
     let mut change = state.pool.begin().await?;
     let spool = current(&mut change, &code).await?;
-    let found = recorded(&mut change, spool.id, state.mode).await?;
+    let found = recorded(&mut change, spool.id).await?;
     change.commit().await?;
     Ok(Json(found).into_response())
 }
@@ -91,26 +90,13 @@ pub async fn delete_spool(
     replacement: Option<&str>,
     take_usage: bool,
 ) -> Result<(), Failure> {
-    // What printers reported so far is charged to the spool first, so it moves with it.
-    if state.mode.has_printers() {
-        print_usage::apply(&state.pool).await?;
-    }
+    state.reconcile_prints().await?;
     let mut change = state.pool.begin().await?;
     // Serialize replacements in both modes before locking either spool. In the bundle this
     // also keeps usage accounting from charging a print while its spool changes.
     print_usage::lock(&mut change).await?;
     let spool = current(&mut change, code).await?;
-    let participating: bool =
-        sqlx::query_scalar("select exists (select from assisted_visits where spool_id = $1)")
-            .bind(spool.id)
-            .fetch_one(&mut *change)
-            .await?;
-    if participating {
-        return Err(Failure::Conflict(
-            "Finish the assisted drying session before deleting this spool.".into(),
-        ));
-    }
-    let found = recorded(&mut change, spool.id, state.mode).await?;
+    let found = prepare_delete(&mut change, spool.id).await?;
     match replacement {
         None if found.used() => {
             return Err(Failure::Conflict(
@@ -122,15 +108,57 @@ pub async fn delete_spool(
         None => {}
         Some(other) => {
             let target = replacing(&mut change, code, other).await?;
-            let from = (code, &spool);
-            move_to(&mut change, from, &target, take_usage, &found, state.mode).await?;
+            move_to(&mut change, (code, &spool), &target, take_usage, &found).await?;
         }
     }
-    sqlx::query("delete from spools where id = $1")
-        .bind(spool.id)
-        .execute(&mut *change)
-        .await?;
+    delete_record(&mut change, spool.id).await?;
     change.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn replace(
+    change: &mut Change<'_>,
+    from: Uuid,
+    to: Uuid,
+    take_usage: bool,
+) -> Result<Decimal, Failure> {
+    let code = code_for(change, from).await?;
+    let other = code_for(change, to).await?;
+    let source = current(change, &code).await?;
+    let target = replacing(change, &code, &other).await?;
+    let found = prepare_delete(change, source.id).await?;
+    let deducted = move_to(change, (&code, &source), &target, take_usage, &found).await?;
+    delete_record(change, source.id).await?;
+    Ok(deducted)
+}
+
+async fn code_for(change: &mut Change<'_>, spool: Uuid) -> Result<String, Failure> {
+    sqlx::query_scalar("select code from spools where id = $1")
+        .bind(spool)
+        .fetch_optional(&mut **change)
+        .await?
+        .ok_or_else(crate::history::no_spool)
+}
+
+async fn prepare_delete(change: &mut Change<'_>, spool: Uuid) -> Result<Moving, Failure> {
+    let participating: bool =
+        sqlx::query_scalar("select exists (select from assisted_visits where spool_id = $1)")
+            .bind(spool)
+            .fetch_one(&mut **change)
+            .await?;
+    if participating {
+        return Err(Failure::Conflict(
+            "Finish the assisted drying session before deleting this spool.".into(),
+        ));
+    }
+    Ok(recorded(change, spool).await?)
+}
+
+async fn delete_record(change: &mut Change<'_>, spool: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("delete from spools where id = $1")
+        .bind(spool)
+        .execute(&mut **change)
+        .await?;
     Ok(())
 }
 
@@ -198,10 +226,9 @@ async fn move_client_prints(
     .await
 }
 
-/// Filament owns both print tables and client reports. Only the bundle has job events.
-macro_rules! recorded_query {
-    ($events:literal) => {
-        concat!(
+/// What the spool `id` has recorded.
+async fn recorded(change: &mut Change<'_>, id: Uuid) -> Result<Moving, sqlx::Error> {
+    sqlx::query_as(
             "select (select count(*) from spool_prints where spool_id = $1) \
                + (select count(*) from client_prints where spool_id = $1) as prints, \
              (select coalesce(sum(taken), 0)::float8 from spool_prints where spool_id = $1) \
@@ -209,45 +236,11 @@ macro_rules! recorded_query {
                  as grams, \
              (select count(*) from drying_entry_spools where spool_id = $1) as drying_runs, \
              (select count(*) from spool_tags where spool_id = $1 and released_at is null) as tags, \
-             (select count(*) from client_usage_reports where spool_id = $1) + ",
-            $events,
-            " as job_records"
-        )
-    };
-}
-
-/// What the spool `id` has recorded.
-async fn recorded(change: &mut Change<'_>, id: Uuid, mode: Mode) -> Result<Moving, sqlx::Error> {
-    let query = match mode {
-        Mode::Standalone | Mode::HomeAssistant => recorded_query!("0"),
-        Mode::Bundled => recorded_query!("(select count(*) from job_events where spool_id = $1)"),
-    };
-    sqlx::query_as(query)
+             (select count(*) from client_usage_reports where spool_id = $1) as job_records",
+    )
         .bind(id)
         .fetch_one(&mut **change)
         .await
-}
-
-/// Preserve the references that prevent already recorded usage from being charged again.
-async fn move_usage_records(
-    change: &mut Change<'_>,
-    from: Uuid,
-    to: Uuid,
-    mode: Mode,
-) -> Result<(), sqlx::Error> {
-    if mode.has_printers() {
-        sqlx::query("update job_events set spool_id = $2 where spool_id = $1")
-            .bind(from)
-            .bind(to)
-            .execute(&mut **change)
-            .await?;
-    }
-    sqlx::query("update client_usage_reports set spool_id = $2 where spool_id = $1")
-        .bind(from)
-        .bind(to)
-        .execute(&mut **change)
-        .await?;
-    Ok(())
 }
 
 /// Moves what the spool `code` has recorded to `target`.
@@ -257,8 +250,7 @@ async fn move_to(
     target: &Current,
     take_usage: bool,
     found: &Moving,
-    mode: Mode,
-) -> Result<(), Failure> {
+) -> Result<Decimal, Failure> {
     let budget = if take_usage {
         target.remaining
     } else {
@@ -267,12 +259,14 @@ async fn move_to(
     // Oldest print first, each taking what is left of the budget, so the replacement keeps for
     // each print what was actually taken off it.
     let taken: Decimal = sqlx::query_scalar(
-        "with moved as (select job_id, holder, position, taken, \
-           sum(taken) over (order by created_at, job_id, holder, position) - taken as before \
-           from spool_prints where spool_id = $1), \
+        "with moved as (select p.job_id, p.holder, p.position, p.taken, \
+           sum(p.taken) over (order by coalesce(j.started_at, p.created_at), p.job_id, p.holder, p.position) \
+             - p.taken as before \
+           from spool_prints p left join filament_job_display j on p.job_id = j.id where spool_id = $1), \
          done as (update spool_prints p set spool_id = $2, \
            charged_net_grams = coalesce(p.charged_net_grams, $3), \
-           taken = greatest(0, least(m.taken, $4 - m.before)) \
+           taken = greatest(0, least(m.taken, $4 - m.before)), \
+           attribution_revision = case when p.usage_fact is not null then gen_random_uuid() end \
            from moved m where p.job_id = m.job_id and p.holder = m.holder \
              and p.position = m.position returning p.taken) \
          select coalesce(sum(taken), 0) from done",
@@ -304,7 +298,11 @@ async fn move_to(
         .bind(spool.id)
         .execute(&mut **change)
         .await?;
-    move_usage_records(change, spool.id, target.id, mode).await?;
+    sqlx::query("update client_usage_reports set spool_id = $2 where spool_id = $1")
+        .bind(spool.id)
+        .bind(target.id)
+        .execute(&mut **change)
+        .await?;
     // A used-up replacement holds no tag, so the tags it takes are let go.
     sqlx::query(
         "update spool_tags set spool_id = $2, released_at = case when $3 \
@@ -324,5 +322,5 @@ async fn move_to(
         "tags": found.tags,
     });
     record(change, target.id, "took_over", detail).await?;
-    Ok(())
+    Ok(taken)
 }

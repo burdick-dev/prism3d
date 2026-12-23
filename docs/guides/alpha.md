@@ -11,7 +11,7 @@ Images support Linux on `amd64` and `arm64`.
 
 | Product | Images under `ghcr.io/burdick-dev/` | Charts under `oci://ghcr.io/burdick-dev/charts/` |
 | --- | --- | --- |
-| Prism3D workshop | `prism3d`, `prism3d-filament`, `prism3d-projects` | `prism3d` |
+| Prism3D workshop | `prism3d`, `prism3d-projects` | `prism3d` |
 | Workshop with a Linux USB camera | `prism3d-usb` instead of `prism3d` | Use the Compose camera overlay for device access |
 | Standalone Filament | `prism3d-filament` | `filament` |
 | Optional single-instance Postgres | Upstream Postgres | `prism3d-postgres` |
@@ -56,7 +56,9 @@ session key across restarts and supply it from a secret manager.
 Use a prepared namespace with the required Secrets and database. For
 example, `inventory` needs its own `auth` Secret with `DATABASE_URL` and
 `PRISM3D_SESSION_KEY`. The workshop requires Kubernetes 1.33 or later and
-separate settings and Projects storage encryption keys.
+separate settings and Projects storage encryption keys. Its `auth` Secret
+also needs `PRISM3D_FILAMENT_DATABASE_URL` pointing to the workshop's
+dedicated Filament database.
 
 ```sh
 version=0.1.0-alpha.1

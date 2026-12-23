@@ -1,6 +1,7 @@
 // Adding spools through the filament service (#10, #123): what Add a spool and Add a custom
 // spool send. Nothing here renders.
 
+import { type PlacementReview, placementReviewHeaders, unreadPlacementReview } from "../../placement-review";
 import { submit } from "./request";
 import type { RfidTag } from "./rfid-tags";
 import type { BoughtAs } from "./spools";
@@ -47,8 +48,10 @@ export type Added = { ok: true; codes: string[] } | { ok: false; error: string }
 const unsaved = "The spool could not be saved. Try again.";
 
 /** Adds the spools. A refusal comes back with the service's words, ready to show. */
-export async function addSpools(form: NewSpools): Promise<Added> {
-  const response = await submit("POST", "/api/filament/spools", form);
+export async function addSpools(form: NewSpools, review?: PlacementReview | null): Promise<Added> {
+  // Undefined means an ordinary add. Null means a slot was shown without a usable proof.
+  if (review === null || (form.rfid_tag && !review)) return { ok: false, error: unreadPlacementReview };
+  const response = await submit("POST", "/api/filament/spools", form, undefined, placementReviewHeaders(review));
   if (!response) return { ok: false, error: unsaved };
   const body = (await response.json().catch(() => null)) as {
     spools?: { code: string }[];

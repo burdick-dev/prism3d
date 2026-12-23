@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { screen, within } from "@testing-library/react";
-import { listed, open, place, spools } from "./assign-dialog-open";
+import { listed, open, place, review, spools } from "./assign-dialog-open";
 import { stock } from "./spool-api";
 
 describe("assigning a spool to a slot without an RFID tag", () => {
@@ -22,8 +22,21 @@ describe("assigning a spool to a slot without an RFID tag", () => {
     await user.click(await dialog.findByRole("radio"));
     await user.click(dialog.getByRole("button", { name: "Assign" }));
 
-    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")[0]?.body).toEqual({ place: "place-a", position: 3 });
+    const [move] = api.sent("PUT", "/api/filament/spools/YEL01/place");
+    expect(move?.headers.get("X-Filament-Placement-Review")).toBe(review);
+    expect(move?.body).toEqual({ place: "place-a", position: 3 });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("an unusable slot proof cannot turn assignment into an unconditional move", async () => {
+    const { api, user, dialog } = await open({
+      "GET /api/filament/printer-slot": { body: { spool: null, placed: null, place, placement_review: 3 } },
+    });
+    await user.click(await dialog.findByRole("radio"));
+    await user.click(dialog.getByRole("button", { name: "Assign" }));
+
+    await dialog.findByRole("alert");
+    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")).toEqual([]);
   });
 
   test("shows why a spool is refused and stays open", async () => {

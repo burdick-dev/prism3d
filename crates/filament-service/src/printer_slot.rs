@@ -4,13 +4,16 @@
 //! so the printer card can name it and the slot can be added as a spool when no spool has it.
 //! A slot with no tag shows the spool a person put in its place, `placed`.
 
-use axum::Json;
+use std::sync::Arc;
+
 use axum::Router;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use axum::{Extension, Json};
+use prism3d_contracts::host::identity_v1::Caller;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
@@ -20,9 +23,7 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
 use crate::details::stored;
-use crate::printer_places;
-use crate::printer_places::attached;
-use crate::printer_places::current_holder;
+use crate::machines::SelectedSlot;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/filament/printer-slot", get(slot))
@@ -68,44 +69,40 @@ impl SlotPlace {
 /// A slot that names neither is on its printer's "External" holder.
 async fn slot_place(
     pool: &sqlx::PgPool,
-    printer: uuid::Uuid,
-    slot: &Slot,
+    slot: &SelectedSlot,
 ) -> Result<Option<SlotPlace>, sqlx::Error> {
-    if let Some(unit) = slot.unit_id {
-        // An AMS that was unplugged keeps its printer and unit id, so the one attached wins.
-        let ams: Option<(uuid::Uuid, String, String)> = sqlx::query_as(concat!(
-            "select p.id, p.code, p.name from places p where p.kind = 'ams' and p.printer_id = $1 \
-             and p.unit_id = $2 order by ",
-            attached!(),
-            " desc limit 1",
-        ))
-        .bind(printer)
-        .bind(unit)
-        .fetch_optional(pool)
-        .await?;
-        return Ok(ams.map(|(id, code, name)| SlotPlace {
-            id,
-            code,
-            name,
-            position: slot.slot,
-        }));
-    }
-    let holder: Option<(uuid::Uuid, String, String)> = sqlx::query_as(concat!(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) from places p \
-         join printers pr on pr.id = p.printer_id \
-         where p.printer_id = $1 and p.holder = coalesce($2, 'external') and ",
-        current_holder!(),
-    ))
-    .bind(printer)
-    .bind(&slot.holder)
-    .fetch_optional(pool)
-    .await?;
+    let holder: Option<(uuid::Uuid, String, String)> =
+        sqlx::query_as("select id, code, name from places where id = $1")
+            .bind(slot.place_id)
+            .fetch_optional(pool)
+            .await?;
     Ok(holder.map(|(id, code, name)| SlotPlace {
         id,
         code,
         name,
-        position: None,
+        position: slot.inventory_position(),
     }))
+}
+
+#[derive(Default, sqlx::FromRow)]
+struct Report {
+    tag_kind: Option<String>,
+    tag: Option<String>,
+    brand: Option<String>,
+    product: Option<String>,
+    color: Option<String>,
+}
+
+async fn report(pool: &sqlx::PgPool, slot: &SelectedSlot) -> Result<Report, sqlx::Error> {
+    sqlx::query_as(
+        "select tag_kind, tag, brand, product, color from filament_slot_display
+         where place_id = $1 and position = coalesce($2, 1) and loaded",
+    )
+    .bind(slot.place_id)
+    .bind(slot.inventory_position())
+    .fetch_optional(pool)
+    .await
+    .map(Option::unwrap_or_default)
 }
 
 /// The spool a person put in the slot's place, for a slot whose tag names none: the one placed
@@ -149,35 +146,52 @@ async fn slot(
     State(state): State<AppState>,
     Query(slot): Query<Slot>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
+    caller: Option<Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
-    if access.can_edit && slot.printer.is_some() {
-        printer_places::sync(&state.pool).await?;
+    if slot.printer.is_some() {
+        state.reconcile_moves().await?;
     }
-    let tagged = match (slot.tag_kind.as_deref(), slot.tag.as_deref()) {
-        (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
-            sqlx::query_as::<_, Tagged>(concat!(
-                "select s.code, ",
-                stored!(),
-                " as details, s.remaining_weight_grams from spool_tags t \
-                 join spools s on s.id = t.spool_id \
-                 where t.kind = $1 and t.value = $2 and t.released_at is null",
-            ))
-            .bind(kind)
-            .bind(tag.trim().to_ascii_uppercase())
-            .fetch_optional(&state.pool)
+    let selected = match slot.printer {
+        Some(printer) => {
+            SelectedSlot::by_slot(
+                &state.pool,
+                printer,
+                slot.unit_id,
+                slot.slot,
+                slot.holder.as_deref(),
+            )
             .await?
         }
+        None => None,
+    };
+    let report = match &selected {
+        Some(selected) => report(&state.pool, selected).await?,
+        None if slot.printer.is_none() => Report {
+            tag_kind: slot.tag_kind,
+            tag: slot.tag,
+            brand: slot.brand,
+            product: slot.product,
+            color: slot.color,
+        },
+        None => Report::default(),
+    };
+    let review = match (access.can_edit, &state.machines, &caller, &selected) {
+        (true, Some(machines), Some(caller), Some(selected)) => machines
+            .screen_reviews(&state.pool, &caller.0, std::slice::from_ref(selected))
+            .await
+            .pop()
+            .flatten(),
         _ => None,
     };
-    let spool = tagged.map(named);
-    let matched = match (&slot.brand, &slot.product, &slot.color) {
+    let spool = tagged(&state.pool, &report).await?.map(named);
+    let matched = match (&report.brand, &report.product, &report.color) {
         (Some(brand), Some(product), Some(hex)) => state.catalog.slot_color(brand, product, hex)?,
         _ => None,
     };
     let color = matched
         .map(|entry| json!({ "filament_id": entry.filament.id, "color_id": entry.color.id }));
-    let place = match slot.printer {
-        Some(printer) => slot_place(&state.pool, printer, &slot).await?,
+    let place = match &selected {
+        Some(selected) => slot_place(&state.pool, selected).await?,
         None => None,
     };
     let placed = match (&spool, &place) {
@@ -189,6 +203,27 @@ async fn slot(
         "placed": placed,
         "color": color,
         "place": place.map(|place| place.json()),
+        "placement_review": review,
     }))
     .into_response())
+}
+
+async fn tagged(pool: &sqlx::PgPool, report: &Report) -> Result<Option<Tagged>, sqlx::Error> {
+    match (report.tag_kind.as_deref(), report.tag.as_deref()) {
+        (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
+            sqlx::query_as::<_, Tagged>(concat!(
+                "select s.code, ",
+                stored!(),
+                " as details, s.remaining_weight_grams from spool_tags t \
+                 join spools s on s.id = t.spool_id \
+                 where t.kind = $1 and t.value = $2 and t.released_at is null \
+                   and s.archived_at is null and s.removed_at is null and not s.on_order",
+            ))
+            .bind(kind)
+            .bind(tag.trim().to_ascii_uppercase())
+            .fetch_optional(pool)
+            .await
+        }
+        _ => Ok(None),
+    }
 }

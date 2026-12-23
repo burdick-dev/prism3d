@@ -17,6 +17,7 @@ pub(super) fn watch(
     verified: Option<[u8; 32]>,
 ) -> Response {
     let id = connection.id;
+    state.sessions.material_changed();
     state
         .sessions
         .watch(state.http.clone(), state.pool.clone(), connection, verified);

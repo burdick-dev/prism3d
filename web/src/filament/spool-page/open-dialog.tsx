@@ -1,3 +1,4 @@
+import { placementReviewOf } from "../../placement-review";
 import type { DryingRun } from "../data/drying";
 import { navigate } from "../data/location";
 import { mySpoolsAddress } from "../data/remembered-search";
@@ -58,7 +59,7 @@ export function OpenDialog({
       return (
         <LinkRfidTag
           onLink={async (slot) => {
-            const linked = await linkRfidTag(spool.code, tagOfSlot(slot));
+            const linked = await linkRfidTag(spool.code, tagOfSlot(slot), placementReviewOf(slot.placement_review));
             if (!linked.ok) return linked.error;
             onChanged(linked.value);
             onClose();

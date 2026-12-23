@@ -4,11 +4,14 @@
 //! position, or none until someone says which. A move records when the spool was placed, so a
 //! printer's older report never undoes it (ADR 0019); `seen` records a move a printer saw.
 
-use axum::Json;
+use std::sync::Arc;
+
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderMap;
 use axum::response::Response;
+use axum::{Extension, Json};
 use chrono::DateTime;
 use chrono::Utc;
 use filament::place::Destination;
@@ -17,6 +20,7 @@ use filament::place::Spot;
 use filament::place::check_position;
 use filament::place::check_spot;
 use filament::spool_code::SpoolCode;
+use prism3d_contracts::host::identity_v1::Caller;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -273,20 +277,47 @@ async fn store(
 pub async fn put(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
+    caller: Option<Extension<Arc<Caller>>>,
+    headers: HeaderMap,
     form: Result<Json<Confirmed<Destination>>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(Confirmed { form, expected }) = form?;
+    let caller = caller.as_ref().map(|caller| caller.0.as_ref());
+    let token = crate::machines::review_header(&headers);
+    let mut hold = if let Some(expected) = &expected {
+        expected.hold(&state, caller, &form, token).await?
+    } else if headers.contains_key("x-filament-placement-review") {
+        let token = token.ok_or_else(|| {
+            crate::machines::rejected(
+                prism3d_contracts::machines::readiness_v1::PlacementError::Expired,
+            )
+        })?;
+        Some(
+            crate::machines::header_hold(
+                &state,
+                caller,
+                form.place.as_deref(),
+                form.position,
+                token,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let mut change = state.pool.begin().await?;
+    if let Some(hold) = &mut hold {
+        hold.check_local(&mut change).await?;
+    }
     if let Some(expected) = expected {
-        if !state.mode.has_printers() && expected.requires_printer() {
-            return Err(Failure::Refused(
-                "This move requires a workshop printer.".into(),
-            ));
-        }
         expected.check(&mut change, &form, &code).await?;
     }
     move_to(&mut change, &code, &form).await?;
-    change.commit().await?;
+    if let Some(hold) = hold {
+        hold.commit(change).await?;
+    } else {
+        change.commit().await?;
+    }
     finishing::answer(&state, &code).await
 }
 

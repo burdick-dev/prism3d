@@ -23,92 +23,15 @@
 }
 
 :8080 {
-	# Only the auth subrequest may supply human identity. Strip both on
-	# every path, including integrations that do not use forward_auth.
+	# Only the Projects auth subrequest may supply forwarded human identity.
 	request_header -X-Prism3D-Role
 	request_header -X-Prism3D-Profile
-	# The Spoolman-compatible API has no sign-in (ADR 0014). The filament service admits only the
-	# addresses on its allowlist. It reads the caller's address from two headers this sets in place
-	# of any the caller sent: the address the request came from, and the X-Forwarded-For it
-	# arrived with, which it follows only past the proxies Settings trusts (ADR 0025). It reads no
-	# other forwarding header. The filament service never sees the session cookie (ADR 0015).
-	handle /spoolman/* {
-		reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
-			header_up -Cookie
-			header_up X-Prism3D-Client-Address {remote_host}
-			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
-		}
-	}
-
-	# The filament app and API: prism3d decides whether the caller is let in, with the same
-	# rule as its own API, and the request is forwarded only on 204. The cookie goes to that
-	# check and is removed from the request the filament service receives. The app is at
-	# /filament (ADR 0008).
-	# A browser opening the app without a session is sent to sign-in, which returns it to the
-	# same page and search. Caddy cannot encode the address as one `next` value, so it passes
-	# the path and query as they are to prism3d's /login/return/, which does.
-	@filamentApp path /filament /filament/*
-	handle @filamentApp {
-		forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-			uri /api/session/check
-			@refused status 401
-			handle_response @refused {
-				# `*` is needed: a first argument starting with "/" would be read as a path matcher.
-				redir * /login/return{http.request.uri} 302
-			}
-		}
-		reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
-			header_up -Cookie
-		}
-	}
-
-	# The public filament API (ADR 0021): its callers are integrations, not people, so it skips
-	# the session check and the filament service checks the tokens it issued (ADR 0015). It is
-	# offered only while sign-in is required: prism3d answers 204, or the 404 problem the caller
-	# then receives. The check sees neither the token nor a cookie.
-	@filamentPublic path /api/filament/v1/*
-	handle @filamentPublic {
-		forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-			uri /api/session/public-api
-			header_up -Authorization
-			header_up -Cookie
-		}
-		reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
-			header_up -Cookie
-			header_up -X-Prism3D-Profile
-			# Each client notes where it last called from, as for /spoolman (ADR 0025).
-			header_up X-Prism3D-Client-Address {remote_host}
-			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
-		}
-	}
-
-	# The public API's clients are registered in settings by a signed-in person, so these routes
-	# are refused while the workshop runs without sign-in (ADR 0021). The filament service
-	# refuses a request without the profile the check copies.
-	@filamentClients path /api/filament/clients /api/filament/clients/*
-	handle @filamentClients {
-		route {
-			request_header -X-Prism3D-Profile
-			forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-				uri /api/session/check?require_profile=true
-				copy_headers X-Prism3D-Profile X-Prism3D-Role
-			}
-			reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
-				header_up -Cookie
-			}
-		}
-	}
-
-	# Filament enforces each operation against the authenticated role.
-	@filament path /api/filament/*
+	# Prism3D authenticates the mounted Filament routes in-process. Only this
+	# private socket lets Caddy assert the peer and its reported forwarding chain.
+	# Prism3D follows that chain only past proxies trusted in Settings (ADR 0025).
+	@filament path /filament /filament/* /api/filament/* /spoolman/*
 	handle @filament {
-		forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-			uri /api/session/check
-			copy_headers X-Prism3D-Profile X-Prism3D-Role
-		}
-		reverse_proxy {$FILAMENT_UPSTREAM:filament:8080} {
-			header_up -Cookie
-			# Settings shows the address a request came from, to trust a proxy by (ADR 0025).
+		reverse_proxy unix//run/prism3d/ingress/workshop.sock {
 			header_up X-Prism3D-Client-Address {remote_host}
 			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
 		}

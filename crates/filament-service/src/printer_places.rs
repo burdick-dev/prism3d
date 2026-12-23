@@ -1,198 +1,304 @@
-//! AMS units and external holders as places (ADR 0019), kept in step with what the printers
-//! report. The printer service writes `printer_positions`; this service reads it, as it reads
-//! `printers`, and is the only writer of the places made from it.
-//!
-//! An AMS becomes a place the first time a printer reports it attached, named after that printer
-//! and its unit letter, such as "H2D A". It is recognized by its serial number when the printer
-//! reports one, else by its printer and the printer's id for it, and it follows the printer now
-//! reporting it, keeping its name and its spools. One first reported without a serial number takes
-//! the serial when its printer reports it later. Each external holder a printer reports is a
-//! place named after the printer and the holder, such as "H2D External left"; a printer that
-//! reports none has one "External" holder, so a spool can be placed on it by hand.
+//! Reconcile Filament places and screen-only slot display from the Machines snapshot.
 
-use sqlx::PgPool;
-use sqlx::Postgres;
-use sqlx::Transaction;
+use prism3d_contracts::machines::materials_v1::{
+    ActivePrint, Availability, CurrentMachine, FdmHolder, HolderKind, HolderPresence, ReportedSlot,
+    SlotReport,
+};
+use serde::Serialize;
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-/// An AMS unit as the printers report it now.
-#[derive(Debug, sqlx::FromRow)]
-struct Unit {
-    printer_id: Uuid,
-    printer_name: String,
-    unit_id: i32,
-    unit_serial: Option<String>,
-    unit_model: Option<String>,
-    positions: i32,
-    /// The unit's place among its printer's units, from 1, for its letter.
-    rank: i64,
-}
+type Tx<'a> = Transaction<'a, Postgres>;
 
-/// Adds a place for each AMS unit and external holder a printer reports that has none, and moves
-/// an AMS to the printer now reporting it.
-pub async fn sync(pool: &PgPool) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    // One sync at a time, so two first reads add each place once.
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: printer places'))")
-        .execute(&mut *tx)
-        .await?;
-    let units: Vec<Unit> = sqlx::query_as(
-        "select pp.printer_id, pr.name as printer_name, pp.unit_id, pp.unit_serial, \
-         max(pp.unit_model) as unit_model, max(pp.position) as positions, \
-         dense_rank() over (partition by pp.printer_id order by pp.unit_id) as rank \
-         from printer_positions pp join printers pr on pr.id = pp.printer_id \
-         where pp.unit_id is not null and pp.attached \
-         group by pp.printer_id, pr.name, pp.unit_id, pp.unit_serial \
-         order by pp.printer_id, pp.unit_id",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    for unit in &units {
-        unit_place(&mut tx, unit).await?;
+pub(crate) async fn reconcile(
+    tx: &mut Tx<'_>,
+    machines: &[CurrentMachine],
+) -> Result<(), sqlx::Error> {
+    let mut slots = Vec::new();
+    let ids: Vec<_> = machines
+        .iter()
+        .map(|machine| Uuid::from(machine.id))
+        .collect();
+    let mut changed = sqlx::query("delete from filament_machine_display where id <> all($1)")
+        .bind(ids)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+        > 0;
+    for machine in machines {
+        changed |= save_machine(tx, machine).await?;
+        let mut holders: Vec<_> = machine
+            .holders
+            .iter()
+            .filter(|holder| holder.presence != HolderPresence::Detached)
+            .collect();
+        holders.sort_by_key(|holder| match holder.kind {
+            HolderKind::Ams { port, .. } => Some(u32::from(port)),
+            HolderKind::External { .. } => None,
+        });
+        let mut rank = 0_u8;
+        for holder in holders {
+            if matches!(holder.kind, HolderKind::Ams { .. }) {
+                rank = rank.saturating_add(1);
+            }
+            let place = holder_place(tx, machine, holder, rank).await?;
+            for slot in &holder.slots {
+                slots.push(DisplaySlot::new(machine, holder, place, slot)?);
+            }
+        }
     }
-    externals(&mut tx).await?;
-    tx.commit().await
+    if write_slots(tx, &slots).await? || changed {
+        sqlx::query("select notify_filament_change('places', null)")
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
 }
 
-/// The AMS place for `unit`, made the first time it is reported, attached to its printer now.
-///
-/// A unit first reported without a serial number and with one later is the place its printer's
-/// unit had without one, when no place has that serial: the place takes the serial and keeps its
-/// id, name and spools, so what was recorded against it stays. Only a place without a serial is
-/// taken, so a unit with another serial in the same port is another AMS. A report without a serial
-/// from a port with one AMS place is that place, so a unit that omits its serial once stays one.
-async fn unit_place(tx: &mut Transaction<'_, Postgres>, unit: &Unit) -> Result<(), sqlx::Error> {
+async fn save_machine(tx: &mut Tx<'_>, machine: &CurrentMachine) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "insert into filament_machine_display (id, name, model, status, job_state)
+         values ($1, $2, $3, $4, $5)
+         on conflict (id) do update set name = excluded.name, model = excluded.model,
+             status = excluded.status, job_state = excluded.job_state
+         where filament_machine_display is distinct from excluded",
+    )
+    .bind(Uuid::from(machine.id))
+    .bind(&machine.name)
+    .bind(&machine.model)
+    .bind(match machine.availability {
+        Availability::Online => Some("available"),
+        Availability::Offline => Some("unavailable"),
+        Availability::Unknown => None,
+    })
+    .bind(match machine.active_print {
+        Some(ActivePrint::Printing) => Some("printing"),
+        Some(ActivePrint::Paused) => Some("paused"),
+        None => None,
+    })
+    .execute(&mut **tx)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+async fn holder_place(
+    tx: &mut Tx<'_>,
+    machine: &CurrentMachine,
+    holder: &FdmHolder,
+    rank: u8,
+) -> Result<Uuid, sqlx::Error> {
+    match &holder.kind {
+        HolderKind::Ams {
+            port,
+            serial,
+            model,
+            positions,
+        } => {
+            let unit = Ams {
+                machine: machine.id.into(),
+                port: number(u32::from(*port))?,
+                serial: serial.as_ref().map(AsRef::as_ref),
+                model: model.as_deref(),
+                size: number(positions.get())?,
+                name: format!(
+                    "{} {}",
+                    machine.name,
+                    char::from(b'A' + rank.saturating_sub(1).min(25))
+                ),
+            };
+            ams_place(tx, &unit).await
+        }
+        HolderKind::External { label } => {
+            let label = label.as_deref().unwrap_or("External");
+            sqlx::query_scalar(
+                "insert into places (id, kind, name, printer_id, holder, label)
+                 values (gen_random_uuid(), 'external', $1, $2, $3, $4)
+                 on conflict (printer_id, holder) where kind = 'external' do update
+                 set name = excluded.name, label = excluded.label returning id",
+            )
+            .bind(format!("{} {label}", machine.name))
+            .bind(Uuid::from(machine.id))
+            .bind(holder.key.as_ref())
+            .bind(label)
+            .fetch_one(&mut **tx)
+            .await
+        }
+    }
+}
+
+struct Ams<'a> {
+    machine: Uuid,
+    port: i32,
+    serial: Option<&'a str>,
+    model: Option<&'a str>,
+    size: i32,
+    name: String,
+}
+
+async fn ams_place(tx: &mut Tx<'_>, unit: &Ams<'_>) -> Result<Uuid, sqlx::Error> {
+    // Follow a known serial across ports. Adopt a previously anonymous AMS only
+    // on the exact port; an anonymous report doesn't choose between two serials.
     let known: Option<Uuid> = sqlx::query_scalar(
-        "select id from places where kind = 'ams' and ( \
-         ($1::text is not null and unit_serial = $1) \
-         or (unit_serial is null and printer_id = $2 and unit_id = $3) \
-         or ($1::text is null and printer_id = $2 and unit_id = $3 and not exists ( \
-             select 1 from places o where o.kind = 'ams' and o.id <> places.id \
-             and o.printer_id = $2 and o.unit_id = $3))) \
+        "select id from places where kind = 'ams' and (
+            ($1::text is not null and unit_serial = $1)
+            or (unit_serial is null and printer_id = $2 and unit_id = $3)
+            or ($1::text is null and printer_id = $2 and unit_id = $3 and not exists (
+                select from places o where o.kind = 'ams' and o.id <> places.id
+                and o.printer_id = $2 and o.unit_id = $3)))
          order by unit_serial is null limit 1",
     )
-    .bind(&unit.unit_serial)
-    .bind(unit.printer_id)
-    .bind(unit.unit_id)
+    .bind(unit.serial)
+    .bind(unit.machine)
+    .bind(unit.port)
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(id) = known {
         sqlx::query(
-            "update places set printer_id = $2, unit_id = $3, unit_model = $4, \
-             position_count = $5, unit_serial = coalesce(unit_serial, $6) where id = $1",
+            "update places set printer_id = $2, unit_id = $3, unit_model = $4,
+                 position_count = $5, unit_serial = coalesce(unit_serial, $6) where id = $1
+             and (printer_id, unit_id, unit_model, position_count, unit_serial)
+                 is distinct from ($2, $3, $4, $5, coalesce(unit_serial, $6))",
         )
         .bind(id)
-        .bind(unit.printer_id)
-        .bind(unit.unit_id)
-        .bind(&unit.unit_model)
-        .bind(unit.positions)
-        .bind(&unit.unit_serial)
+        .bind(unit.machine)
+        .bind(unit.port)
+        .bind(unit.model)
+        .bind(unit.size)
+        .bind(unit.serial)
         .execute(&mut **tx)
         .await?;
-        return Ok(());
+        return Ok(id);
     }
-    let name = free_name(tx, &format!("{} {}", unit.printer_name, letter(unit.rank))).await?;
-    sqlx::query(
-        "insert into places (id, kind, name, printer_id, unit_id, unit_serial, unit_model, \
-         position_count) values ($1, 'ams', $2, $3, $4, $5, $6, $7)",
+    sqlx::query_scalar(
+        "insert into places (id, kind, name, printer_id, unit_id, unit_serial, unit_model, position_count)
+         values (gen_random_uuid(), 'ams', $1, $2, $3, $4, $5, $6) returning id",
     )
-    .bind(Uuid::new_v4())
-    .bind(&name)
-    .bind(unit.printer_id)
-    .bind(unit.unit_id)
-    .bind(&unit.unit_serial)
-    .bind(&unit.unit_model)
-    .bind(unit.positions)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .bind(free_name(tx, &unit.name).await?)
+    .bind(unit.machine)
+    .bind(unit.port)
+    .bind(unit.serial)
+    .bind(unit.model)
+    .bind(unit.size)
+    .fetch_one(&mut **tx)
+    .await
 }
 
-/// A, B, C and D, as Bambu Studio and the printer's screen letter AMS units, then E onward.
-fn letter(rank: i64) -> char {
-    u8::try_from(rank.clamp(1, 26) - 1).map_or('A', |offset| char::from(b'A' + offset))
-}
-
-/// `name`, or `name 2`, `name 3` and so on when a place already has it.
-async fn free_name(tx: &mut Transaction<'_, Postgres>, name: &str) -> Result<String, sqlx::Error> {
+async fn free_name(tx: &mut Tx<'_>, name: &str) -> Result<String, sqlx::Error> {
     let taken: Vec<String> = sqlx::query_scalar("select lower(name) from places")
         .fetch_all(&mut **tx)
         .await?;
-    let free = |candidate: &String| !taken.contains(&candidate.to_lowercase());
-    let first = name.to_string();
-    if free(&first) {
-        return Ok(first);
+    if !taken.contains(&name.to_lowercase()) {
+        return Ok(name.to_owned());
     }
     Ok((2..)
         .map(|number| format!("{name} {number}"))
-        .find(free)
-        .unwrap_or(first))
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .unwrap_or_else(|| name.to_owned()))
 }
 
-/// A place for each external holder a printer reports, and an "External" one for a printer that
-/// reports no position at all. A printer that reports AMS positions and no holder, an H3C, has
-/// none. Each is named after its printer as it is named now.
-async fn externals(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into places (id, kind, name, printer_id, holder, label) \
-         select gen_random_uuid(), 'external', pr.name || ' ' || h.label, h.printer_id, \
-         h.holder, h.label \
-         from (select distinct on (printer_id, holder) printer_id, holder, label \
-               from printer_positions where unit_id is null and attached \
-               order by printer_id, holder) h \
-         join printers pr on pr.id = h.printer_id \
-         on conflict (printer_id, holder) where kind = 'external' \
-         do update set label = excluded.label where places.label <> excluded.label",
-    )
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "insert into places (id, kind, name, printer_id, holder, label) \
-         select gen_random_uuid(), 'external', pr.name || ' External', pr.id, 'external', \
-         'External' from printers pr \
-         where not exists (select 1 from printer_positions pp \
-                           where pp.printer_id = pr.id and pp.attached) \
-         on conflict (printer_id, holder) where kind = 'external' do nothing",
-    )
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "update places p set name = pr.name || ' ' || p.label from printers pr \
-         where p.kind = 'external' and pr.id = p.printer_id and p.name <> pr.name || ' ' || p.label",
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+#[derive(Serialize)]
+struct DisplaySlot<'a> {
+    place_id: Uuid,
+    printer_id: Uuid,
+    holder: &'a str,
+    unit_id: Option<i32>,
+    unit_serial: Option<&'a str>,
+    position: i32,
+    seen_at: Option<chrono::DateTime<chrono::Utc>>,
+    loaded: bool,
+    tag_kind: Option<&'a str>,
+    tag: Option<&'a str>,
+    material: Option<&'a str>,
+    brand: Option<&'a str>,
+    product: Option<&'a str>,
+    color: Option<String>,
+    remaining: Option<f64>,
+    note: Option<&'a str>,
 }
 
-/// SQL for whether the place `p` stands in a query for an AMS a printer reports attached now: by
-/// serial, or, for a report without one, the one AMS place in its port, as `unit_place` finds it.
-/// Other places are never attached. A macro, so a query that uses it is still one literal.
+impl<'a> DisplaySlot<'a> {
+    fn new(
+        machine: &CurrentMachine,
+        holder: &'a FdmHolder,
+        place_id: Uuid,
+        slot: &'a ReportedSlot,
+    ) -> Result<Self, sqlx::Error> {
+        let (unit_id, unit_serial) = match &holder.kind {
+            HolderKind::Ams { port, serial, .. } => (
+                Some(number(u32::from(*port))?),
+                serial.as_ref().map(AsRef::as_ref),
+            ),
+            HolderKind::External { .. } => (None, None),
+        };
+        let (seen_at, details) = match &slot.report {
+            SlotReport::Unreported => (None, None),
+            SlotReport::Empty { observed_at } => (Some(*observed_at), None),
+            SlotReport::Loaded {
+                observed_at,
+                details,
+            } => (Some(*observed_at), Some(details)),
+        };
+        let tag = details.and_then(|slot| slot.tag.as_ref());
+        Ok(Self {
+            place_id,
+            printer_id: machine.id.into(),
+            holder: holder.key.as_ref(),
+            unit_id,
+            unit_serial,
+            position: number(slot.position.get())?,
+            seen_at,
+            loaded: details.is_some(),
+            tag_kind: tag.map(|tag| tag.kind.as_str()),
+            tag: tag.map(|tag| tag.value.as_str()),
+            material: details.and_then(|slot| slot.material.as_deref()),
+            brand: details.and_then(|slot| slot.brand.as_deref()),
+            product: details.and_then(|slot| slot.product.as_deref()),
+            color: details
+                .and_then(|slot| slot.rgb.map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}"))),
+            remaining: details.and_then(|slot| slot.remaining.map(f64::from)),
+            note: slot.note.as_deref(),
+        })
+    }
+}
+
+async fn write_slots(tx: &mut Tx<'_>, slots: &[DisplaySlot<'_>]) -> Result<bool, sqlx::Error> {
+    // Replace as one transaction, but do not invalidate the UI for a no-op poll.
+    sqlx::query_scalar(
+        "with input as (select * from jsonb_populate_recordset(null::filament_slot_display, $1)),
+         gone as (delete from filament_slot_display d where not exists (
+             select from input i where (i.place_id, i.position) = (d.place_id, d.position))
+             returning 1),
+         saved as (insert into filament_slot_display select * from input
+             on conflict (place_id, position) do update set
+                 printer_id = excluded.printer_id, holder = excluded.holder, unit_id = excluded.unit_id,
+                 unit_serial = excluded.unit_serial, seen_at = excluded.seen_at, loaded = excluded.loaded,
+                 tag_kind = excluded.tag_kind, tag = excluded.tag, material = excluded.material,
+                 brand = excluded.brand, product = excluded.product, color = excluded.color,
+                 remaining = excluded.remaining, note = excluded.note
+             where filament_slot_display is distinct from excluded returning 1)
+         select exists(select from gone union all select from saved)",
+    )
+    .bind(sqlx::types::Json(slots))
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub(crate) fn number(value: u32) -> Result<i32, sqlx::Error> {
+    i32::try_from(value).map_err(|error| sqlx::Error::Protocol(error.to_string()))
+}
+
 macro_rules! attached {
     () => {
-        "exists (select 1 from printer_positions pp where pp.attached \
-     and p.kind = 'ams' and pp.printer_id = p.printer_id and pp.unit_id = p.unit_id \
-     and (pp.unit_serial is not distinct from p.unit_serial \
-         or (pp.unit_serial is null and not exists (select 1 from places o \
-             where o.kind = 'ams' and o.id <> p.id \
-             and o.printer_id = p.printer_id and o.unit_id = p.unit_id))))"
+        "(p.kind = 'ams' and exists (select from filament_slot_display d where d.place_id = p.id))"
     };
 }
 pub(crate) use attached;
 
-/// The physical holder a printer card can address. A printer with no reported positions
-/// gets one default external holder. An old holder with stock is not an active destination.
 macro_rules! current_holder {
-    () => {
-        "(p.kind = 'external' and pr.id is not null and (exists (select 1 from printer_positions pp \
-             where pp.printer_id = p.printer_id and pp.holder = p.holder and pp.attached) \
-         or (p.holder = 'external' and not exists (select 1 from printer_positions pp \
-             where pp.printer_id = p.printer_id and pp.attached))))"
-    };
+    () => { "(p.kind = 'external' and exists (select from filament_slot_display d where d.place_id = p.id))" };
 }
 pub(crate) use current_holder;
 
-/// Keep a former holder visible until the last spool is moved off it.
 macro_rules! shown_holder {
     () => {
         concat!(
@@ -203,13 +309,3 @@ macro_rules! shown_holder {
     };
 }
 pub(crate) use shown_holder;
-
-#[cfg(test)]
-mod tests {
-    use super::letter;
-
-    #[test]
-    fn units_are_lettered_in_their_printers_order() {
-        assert_eq!([1, 2, 3, 4, 5].map(letter), ['A', 'B', 'C', 'D', 'E']);
-    }
-}

@@ -1,16 +1,23 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tools.packaging.checks import Problem
 from tools.packaging.recovery import (
+    HOST,
+    LOCAL,
+    MOUNTED,
     STANDALONE,
     WORKSHOP,
     Images,
     Rule,
+    Run,
     check_denied,
     check_empty,
-    check_filament_dependencies,
     check_inventory,
     check_isolation,
+    check_migration_dependencies,
     check_refusal,
     check_schema,
     check_unused,
@@ -18,26 +25,45 @@ from tools.packaging.recovery import (
     labels,
 )
 from tools.packaging.tests.mutate import added, changed, without
+from tools.process import ToolError
 
 PROJECT = "prism3d-check-workshop-0123"
 
 
 def isolated() -> dict[str, object]:
     def built() -> dict[str, object]:
-        return {"build": {"target": "x"}, "environment": {"DATABASE_URL": "postgres://prism3d@postgres/prism3d"}}
+        return {
+            "build": {"target": "prism3d"},
+            "environment": {
+                "DATABASE_URL": "postgres://prism3d@postgres/prism3d",
+                "PRISM3D_FILAMENT_DATABASE_URL": "postgres://filament@filament-postgres/filament",
+            },
+            "networks": {"database": None, "filament_database": None},
+        }
 
-    data = {"type": "volume", "source": "postgres_data", "target": "/var/lib/postgresql/data", "volume": {}}
     return {
         "name": PROJECT,
-        "networks": {"default": {"name": f"{PROJECT}_default", "internal": True}},
-        "volumes": {"postgres_data": {"name": f"{PROJECT}_postgres_data"}},
+        "networks": {
+            name: {"name": f"{PROJECT}_{name}", "internal": True}
+            for name in ("default", "database", "filament_database")
+        },
+        "volumes": {name: {"name": f"{PROJECT}_{name}"} for name in ("postgres_data", "filament_data")},
         "services": {
-            "filament": built(),
-            "postgres": {"volumes": [data]},
+            "filament-postgres": postgres("filament", "filament_data", "filament_database"),
+            "postgres": postgres("prism3d", "postgres_data", "database"),
             "prism3d": built(),
             "proxy": {"ports": []},
             "workshop-schema": built(),
         },
+    }
+
+
+def postgres(owner: str, volume: str, network: str) -> dict[str, object]:
+    data = {"type": "volume", "source": volume, "target": "/var/lib/postgresql/data", "volume": {}}
+    return {
+        "environment": {"POSTGRES_USER": owner, "POSTGRES_DB": owner},
+        "volumes": [data],
+        "networks": {network: None},
     }
 
 
@@ -51,21 +77,24 @@ class Isolation(unittest.TestCase):
             (Problem(Rule.PROJECT_NAME), changed(valid, "name", to="prism3d")),
             (Problem(Rule.SERVICES), without(valid, "services", "proxy")),
             (Problem(Rule.PUBLISHED, "proxy"), added(valid, "services", "proxy", "ports", item={"published": "8080"})),
-            (Problem(Rule.PUBLISHED, "filament"), changed(valid, "services", "filament", "network_mode", to="host")),
+            (Problem(Rule.PUBLISHED, "proxy"), changed(valid, "services", "proxy", "network_mode", to="host")),
             (Problem(Rule.NETWORK_INTERNAL), without(valid, "networks", "default", "internal")),
             (Problem(Rule.SHARED_RESOURCE, "default"), changed(valid, "networks", "default", "external", to=True)),
             (
                 Problem(Rule.SHARED_RESOURCE, "postgres_data"),
                 changed(valid, "volumes", "postgres_data", "name", to="prism3d_postgres_data"),
             ),
-            (Problem(Rule.POSTGRES_VOLUME), changed(valid, "services", "postgres", "volumes", 0, "type", to="tmpfs")),
+            (
+                Problem(Rule.POSTGRES_VOLUME, "postgres"),
+                changed(valid, "services", "postgres", "volumes", 0, "type", to="tmpfs"),
+            ),
             (
                 Problem(Rule.APP_SOURCE, "prism3d"),
                 changed(valid, "services", "prism3d", "image", to="prism3d:published"),
             ),
             (
-                Problem(Rule.APP_SOURCE, "filament"),
-                changed(valid, "services", "filament", "environment", "DATABASE_URL", to="postgres://db.example.org/x"),
+                Problem(Rule.APP_SOURCE, "prism3d"),
+                changed(valid, "services", "prism3d", "environment", "DATABASE_URL", to="postgres://db.example.org/x"),
             ),
             (
                 Problem(Rule.APP_SOURCE, "workshop-schema"),
@@ -83,16 +112,64 @@ class Isolation(unittest.TestCase):
             with self.subTest(problem=problem):
                 self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [problem])
 
-    def test_standalone_filament_has_no_printer_service(self) -> None:
-        standalone = without(without(isolated(), "services", "prism3d"), "services", "workshop-schema")
-        standalone = changed(
-            standalone,
-            "services",
-            "filament",
-            "environment",
-            "DATABASE_URL",
-            to="postgres://filament@postgres/filament",
-        )
+    def test_workshop_rejects_an_extra_legacy_filament_service(self) -> None:
+        config = changed(isolated(), "services", "filament", to={})
+        self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [Problem(Rule.SERVICES)])
+
+    def test_filament_needs_its_own_database_role_and_volume(self) -> None:
+        valid = isolated()
+        cases = [
+            (
+                Rule.POSTGRES_VOLUME,
+                changed(valid, "services", "filament-postgres", "volumes", 0, "source", to="postgres_data"),
+            ),
+            (
+                Rule.POSTGRES_IDENTITY,
+                changed(valid, "services", "filament-postgres", "environment", "POSTGRES_USER", to="prism3d"),
+            ),
+        ]
+        for rule, config in cases:
+            with self.subTest(rule=rule):
+                self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [Problem(rule, "filament-postgres")])
+
+    def test_filament_postgres_is_private_to_its_two_consumers(self) -> None:
+        valid = isolated()
+        for config in (
+            without(valid, "networks", "filament_database", "internal"),
+            without(valid, "services", "workshop-schema", "networks", "filament_database"),
+            changed(valid, "services", "proxy", "networks", to={"filament_database": None}),
+            changed(valid, "services", "filament-postgres", "networks", "default", to=None),
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [Problem(Rule.FILAMENT_NETWORK)])
+
+    def test_both_workshop_consumers_must_use_filaments_database(self) -> None:
+        for app in ("prism3d", "workshop-schema"):
+            with self.subTest(app=app):
+                config = changed(
+                    isolated(),
+                    "services",
+                    app,
+                    "environment",
+                    "PRISM3D_FILAMENT_DATABASE_URL",
+                    to="postgres://prism3d@postgres/prism3d",
+                )
+                self.assertEqual(check_isolation(config, PROJECT, WORKSHOP), [Problem(Rule.APP_SOURCE, app)])
+
+    def test_standalone_keeps_one_database_and_its_own_app(self) -> None:
+        standalone = {
+            "name": PROJECT,
+            "networks": {name: {"name": f"{PROJECT}_{name}", "internal": True} for name in ("default", "database")},
+            "volumes": {"postgres_data": {"name": f"{PROJECT}_postgres_data"}},
+            "services": {
+                "filament": {
+                    "build": {"target": "filament"},
+                    "environment": {"DATABASE_URL": "postgres://filament@postgres/filament"},
+                },
+                "postgres": postgres("filament", "postgres_data", "database"),
+                "proxy": {},
+            },
+        }
         self.assertEqual(check_isolation(standalone, PROJECT, STANDALONE), [])
 
     def test_anything_already_under_the_project_name_refuses_the_run(self) -> None:
@@ -121,20 +198,22 @@ def stock(place: str = "A1B", spool: str = "S1234", grams: int = 417) -> dict[st
 
 
 class Verification(unittest.TestCase):
-    def test_bundled_filament_does_not_start_the_workshop_server(self) -> None:
-        services = "filament\npostgres\nworkshop-schema\n"
-        self.assertEqual(check_filament_dependencies(services), [])
-        problem = [Problem(Rule.FILAMENT_DEPENDENCIES)]
-        self.assertEqual(check_filament_dependencies(services + "prism3d\n"), problem)
-        self.assertEqual(check_filament_dependencies("filament\npostgres\n"), problem)
+    def test_migration_only_startup_prepares_both_databases_without_a_server(self) -> None:
+        services = "filament-postgres\npostgres\nworkshop-schema\n"
+        self.assertEqual(check_migration_dependencies(services), [])
+        problem = [Problem(Rule.MIGRATION_DEPENDENCIES)]
+        self.assertEqual(check_migration_dependencies(services + "prism3d\n"), problem)
+        self.assertEqual(check_migration_dependencies("postgres\nworkshop-schema\n"), problem)
 
-    def test_each_package_has_only_its_own_tables(self) -> None:
-        self.assertEqual(check_schema(WORKSHOP, "t|t|f\n"), [])
-        self.assertEqual(check_schema(STANDALONE, "f|f|t\n"), [])
+    def test_each_database_has_only_its_own_tables(self) -> None:
+        self.assertEqual(check_schema(HOST, "t|t|f|f|f|f|f|f|f\n"), [])
+        self.assertEqual(check_schema(MOUNTED, "f|f|f|f|t|t|t|t|t\n"), [])
+        self.assertEqual(check_schema(LOCAL, "f|f|f|f|t|t|t|t|t\n"), [])
 
-    def test_the_other_packages_schema_is_reported(self) -> None:
-        self.assertEqual(check_schema(WORKSHOP, "f|f|t\n"), [Problem(Rule.SCHEMA)])
-        self.assertEqual(check_schema(STANDALONE, "t|t|t\n"), [Problem(Rule.SCHEMA)])
+    def test_peer_tables_without_a_peer_history_are_still_reported(self) -> None:
+        self.assertEqual(check_schema(HOST, "t|t|f|f|f|t|f|f|f\n"), [Problem(Rule.SCHEMA, "postgres")])
+        self.assertEqual(check_schema(MOUNTED, "t|f|f|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "filament-postgres")])
+        self.assertEqual(check_schema(LOCAL, "f|f|t|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "postgres")])
 
     def test_only_a_forbidden_answer_shows_the_write_was_denied(self) -> None:
         self.assertEqual(check_denied("403"), [])
@@ -174,8 +253,43 @@ class Verification(unittest.TestCase):
         for status, said in cases:
             with self.subTest(status=status):
                 self.assertEqual(
-                    check_refusal(status, said, "bundled", reason), [Problem(Rule.MODE_ACCEPTED, "bundled")]
+                    check_refusal(status, said, "bundled", reason), [Problem(Rule.START_ACCEPTED, "bundled")]
                 )
+
+
+class WorkshopRecovery(unittest.TestCase):
+    def test_starting_the_app_is_gated_on_both_migrated_schemas(self) -> None:
+        self.assertTrue(self.start_workshop("f|f|f|f|t|t|t|t|t\n"))
+
+    def test_an_unmigrated_filament_database_stops_the_app_from_starting(self) -> None:
+        with self.assertRaises(ToolError):
+            self.start_workshop("f|f|f|f|f|f|f|f|f\n")
+
+    def start_workshop(self, mounted_answer: str) -> bool:
+        apps_started = False
+        checked: set[str] = set()
+
+        def compose(*args: str, stdin: str | None = None) -> str:
+            nonlocal apps_started
+            self.assertIsNone(stdin)
+            if args == ("ps", "--all", "--services"):
+                return "filament-postgres\npostgres\nworkshop-schema\n"
+            if args[:3] == ("exec", "-T", "postgres"):
+                checked.add("postgres")
+                return "t|t|f|f|f|f|f|f|f\n"
+            if args[:3] == ("exec", "-T", "filament-postgres"):
+                checked.add("filament-postgres")
+                return mounted_answer
+            if args[0] == "up" and "workshop-schema" not in args:
+                self.assertEqual(checked, {"postgres", "filament-postgres"})
+                apps_started = True
+            return ""
+
+        with TemporaryDirectory() as tmp:
+            project = Run(WORKSHOP, "unix:///test", Path(tmp))
+            with patch.object(project, "do", side_effect=compose):
+                project.clean_install("--no-build")
+        return apps_started
 
 
 if __name__ == "__main__":

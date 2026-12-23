@@ -9,6 +9,7 @@ export type PrinterSlot = {
   spool: { code: string; color_name: string | null; remaining_weight_grams: number } | null;
   color: { filament_id: string; color_id: string } | null;
   place: { code: string; name: string; position: number | null } | null;
+  placement_review?: unknown;
 };
 
 /** The slot's parameters the filament service answers from, as the printer card sends them. */

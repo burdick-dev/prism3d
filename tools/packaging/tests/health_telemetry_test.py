@@ -25,7 +25,6 @@ def overlay() -> dict[str, object]:
         "services": {
             "telemetry": {"image": "collector:1", "networks": {"health": None}},
             "prism3d": probed,
-            "filament": probed,
             "proxy": {**probed, "image": "caddy:2"},
             "postgres": {"networks": {"database": None}},
         }
@@ -46,7 +45,7 @@ class TelemetryCompose(unittest.TestCase):
             (Rule.PUBLISHED_PORT, changed(valid, "services", "telemetry", "ports", to=[{"published": "4318"}])),
             (Rule.COLLECTOR_NETWORK, changed(valid, "services", "telemetry", "networks", "default", to=None)),
             (Rule.HEALTH_NETWORK, changed(valid, "services", "postgres", "networks", "health", to=None)),
-            (Rule.HEALTH_NETWORK, without(valid, "services", "filament", "networks", "health")),
+            (Rule.HEALTH_NETWORK, without(valid, "services", "prism3d", "networks", "health")),
         ]
         for rule, config in cases:
             with self.subTest(rule=rule):
@@ -57,12 +56,12 @@ class TelemetryCompose(unittest.TestCase):
         with self.assertRaises(ToolError):
             images(without(overlay(), "services", "telemetry", "image"))
 
-    def test_the_stand_ins_answer_for_all_three_services_and_share_only_the_public_certificate(self) -> None:
+    def test_the_stand_ins_answer_for_both_hosts_and_share_only_the_public_certificate(self) -> None:
         compose = fixtures(Images("collector:1", "caddy:2"), Path("/f/cert"), Path("/f/key"), "501:20")
         services = compose["services"]
         assert isinstance(services, dict)
         self.assertEqual(compose["networks"], {"health": {"internal": True}})
-        self.assertEqual(services["probes"]["networks"], {"health": {"aliases": ["prism3d", "filament", "proxy"]}})
+        self.assertEqual(services["probes"]["networks"], {"health": {"aliases": ["prism3d", "proxy"]}})
         self.assertEqual(services["probes"]["image"], "caddy:2")
         self.assertEqual(services["telemetry"]["volumes"], ["/f/cert:/cert:ro"])
         self.assertEqual(services["sink"]["volumes"], ["/f/cert:/cert:ro", "/f/key:/key:ro"])

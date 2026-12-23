@@ -135,7 +135,7 @@ function confirmation(here: boolean, label: string, from: string, name: string) 
 export function Confirm({ target, chosen, stale, close, back }: ConfirmProps) {
   const { chip, from } = chosen;
   const [link, setLink] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ error: string; code?: "stale_placement_review" } | null>(null);
   const [busy, setBusy] = useState(false);
   const { name, report, occupants } = destination(target);
   const here = occupants.includes(chip.code);
@@ -144,7 +144,7 @@ export function Confirm({ target, chosen, stale, close, back }: ConfirmProps) {
     setBusy(true);
     const result = await assignSpool(target, chosen, link);
     setBusy(false);
-    if (!result.ok) return setError(result.error);
+    if (!result.ok) return setRefusal(result);
     close();
   };
   return (
@@ -172,8 +172,14 @@ export function Confirm({ target, chosen, stale, close, back }: ConfirmProps) {
           </>
         ) : null}
         {stale ? <Banner code="stale">The spool or place changed. Close the dialog and choose again.</Banner> : null}
-        {error ? <Banner>{error}</Banner> : null}
-        <ConfirmActions busy={busy} blocked={stale || (here && !link)} back={back} assign={assign} action={action} />
+        {refusal ? <Banner code={refusal.code}>{refusal.error}</Banner> : null}
+        <ConfirmActions
+          busy={busy}
+          blocked={stale || (here && !link) || refusal?.code === "stale_placement_review"}
+          back={back}
+          assign={assign}
+          action={action}
+        />
       </div>
     </SpoolDialog>
   );

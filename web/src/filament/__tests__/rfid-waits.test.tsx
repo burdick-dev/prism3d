@@ -23,6 +23,7 @@ function later() {
 }
 
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+const review = "563f906d-fa85-44fa-b7af-957b95e3425d";
 const nfcOnly: Spool = { ...spool12, tags: spool12.tags.filter((tag) => tag.kind === "nfc") };
 const slot: UnlinkedSlot = {
   printer: "printer-1",
@@ -35,6 +36,7 @@ const slot: UnlinkedSlot = {
   position: 3,
   filament: "Orange PLA Basic",
   brand: "Bambu Lab",
+  placement_review: review,
 };
 const refused = { status: 409, body: { error: "The printer does not read that RFID tag in that slot now." } };
 
@@ -98,6 +100,7 @@ const MATCHED: PrinterSlot = {
   spool: null,
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
   place: { code: "place-h2d", name: "h3c A", position: 3 },
+  placement_review: review,
 };
 const seven: UntaggedSpool = {
   code: "G7QXA",

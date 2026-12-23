@@ -5,6 +5,8 @@ use filament_service::Settings;
 use serde_json::Value;
 use sqlx::PgPool;
 
+mod workshop;
+
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 
 /// The attribution a copy of Bambu Lab PLA Basic carries: the notice its two catalogs' licenses
@@ -45,7 +47,14 @@ pub async fn advance(duration: std::time::Duration) {
 pub struct Service {
     _postgres: test_support::Postgres,
     pub pool: PgPool,
-    /// Only the print usage tests start a second service on the same database.
+    /// The Host owns this database; standalone keeps Host and Filament together.
+    #[allow(dead_code)]
+    pub host_pool: PgPool,
+    /// Machines shares the workshop database with Host, not the Filament owner.
+    #[allow(dead_code)]
+    pub machines_pool: PgPool,
+    #[allow(dead_code)]
+    workshop: Option<workshop::Workshop>,
     #[allow(dead_code)]
     url: String,
     address: String,
@@ -53,7 +62,7 @@ pub struct Service {
 }
 
 pub async fn service() -> Service {
-    service_on(test_support::migrated_by_prism3d().await).await
+    service_on(test_support::postgres().await).await
 }
 
 /// An open standalone installation. Service requests carry a local Admin session.
@@ -63,7 +72,7 @@ pub async fn standalone() -> Service {
 
 pub mod local;
 
-/// The service on a database a test prepared, such as one holding rows an older migration left.
+/// The service with an isolated workshop and a Filament database prepared by the test.
 pub async fn service_on(postgres: test_support::Postgres) -> Service {
     service_with(postgres, test_support::catalog().to_path_buf()).await
 }
@@ -73,35 +82,57 @@ pub async fn service_with(
     postgres: test_support::Postgres,
     catalog: std::path::PathBuf,
 ) -> Service {
-    let url = postgres.url.clone();
-    started(postgres, settings(&url, catalog)).await
+    let settings = settings(&postgres.url, catalog);
+    let workshop = test_support::migrated_by_prism3d().await;
+    started(postgres, workshop, settings).await
+}
+
+/// Starts the service on already prepared, separate owner databases.
+#[allow(dead_code)]
+pub async fn service_on_databases(
+    postgres: test_support::Postgres,
+    workshop: test_support::Postgres,
+) -> Service {
+    let settings = settings(&postgres.url, test_support::catalog().to_path_buf());
+    started(postgres, workshop, settings).await
 }
 
 /// The service asking the Tailscale API at `api`, such as a test's fake, instead of Tailscale's.
 #[allow(dead_code)]
 pub async fn service_asking_tailscale_at(api: &str) -> Service {
-    let postgres = test_support::migrated_by_prism3d().await;
+    let postgres = test_support::postgres().await;
+    let workshop = test_support::migrated_by_prism3d().await;
     let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
     settings.tailscale_api = api.to_string();
-    started(postgres, settings).await
+    started(postgres, workshop, settings).await
 }
 
-async fn started(postgres: test_support::Postgres, settings: Settings) -> Service {
-    let server = filament_service::start(&settings).await.expect("start");
-    serving(postgres, server, workshop_client("admin"))
+async fn started(
+    postgres: test_support::Postgres,
+    workshop: test_support::Postgres,
+    settings: Settings,
+) -> Service {
+    let workshop = workshop::Workshop::new(workshop);
+    let server = workshop.start(&settings).await;
+    serving(postgres, Some(workshop), server, workshop_client("admin"))
 }
 
 fn serving(
     postgres: test_support::Postgres,
+    workshop: Option<workshop::Workshop>,
     (listener, router): (tokio::net::TcpListener, axum::Router),
     client: reqwest::Client,
 ) -> Service {
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
+    let peer_pool = workshop.as_ref().map_or(&postgres.pool, |peer| peer.pool());
     Service {
         pool: postgres.pool.clone(),
+        host_pool: peer_pool.clone(),
+        machines_pool: peer_pool.clone(),
         url: postgres.url.clone(),
         _postgres: postgres,
+        workshop,
         address,
         client,
     }
@@ -119,12 +150,16 @@ fn settings(url: &str, catalog: std::path::PathBuf) -> Settings {
     }
 }
 
-/// Starts a second service on `first`'s database, as a restarted one would, and answers its
-/// address. It stops with the test. Only the print usage tests use it.
+/// Starts a second worker on the same owner databases, as a restarted one would.
 #[allow(dead_code)]
 pub async fn service_on_shared(first: &Service) -> String {
     let settings = settings(&first.url, test_support::catalog().to_path_buf());
-    let (listener, router) = filament_service::start(&settings).await.expect("start");
+    let (listener, router) = first
+        .workshop
+        .as_ref()
+        .expect("bundled fixture")
+        .start(&settings)
+        .await;
     let address = listener.local_addr().expect("address").to_string();
     tokio::spawn(filament_service::serve(listener, router));
     address
@@ -140,17 +175,52 @@ pub async fn start_again(first: &Service, catalog: std::path::PathBuf) {
 }
 
 impl Service {
+    /// Use a different admitted browser for this fixture's default requests.
+    #[allow(dead_code)]
+    pub fn with_client(mut self, client: reqwest::Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Simulates the native wake from Machines after a fixture report commits.
+    #[allow(dead_code)]
+    pub fn wake_materials(&self) {
+        self.workshop.as_ref().expect("bundled fixture").wake();
+    }
+
+    /// Runs the same catch-up as the worker and waits for its Filament writes.
+    #[allow(dead_code)]
+    pub async fn catch_up_materials(&self) {
+        self.workshop
+            .as_ref()
+            .expect("bundled fixture")
+            .catch_up(&self.pool)
+            .await;
+    }
+
     pub async fn send(
         &self,
         method: reqwest::Method,
         path: &str,
         body: Option<Value>,
     ) -> (u16, Value) {
-        let mut request = self
-            .client
-            .request(method, format!("http://{}{path}", self.address));
+        self.send_reviewed(method, path, body, None).await
+    }
+
+    /// Sends an optional review explicitly obtained before the placement request.
+    pub async fn send_reviewed(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        review: Option<&str>,
+    ) -> (u16, Value) {
+        let mut request = self.client.request(method, self.url(path));
         if let Some(body) = body {
             request = request.json(&body);
+        }
+        if let Some(review) = review {
+            request = request.header("X-Filament-Placement-Review", review);
         }
         let response = request.send().await.expect("request");
         let status = response.status().as_u16();
@@ -231,7 +301,7 @@ impl Service {
              on conflict (id) do nothing",
         )
         .bind(printer)
-        .execute(&self.pool)
+        .execute(&self.machines_pool)
         .await
         .expect("printer");
         let unit = holder
@@ -251,9 +321,26 @@ impl Service {
         .bind(unit)
         .bind(position)
         .bind(tag)
-        .execute(&self.pool)
+        .execute(&self.machines_pool)
         .await
         .expect("position");
+    }
+
+    /// Reads the requested position the same way a browser prepares a placement.
+    #[allow(dead_code)]
+    pub async fn slot_review(
+        &self,
+        printer: uuid::Uuid,
+        holder: &str,
+        position: i32,
+    ) -> Option<String> {
+        let location = holder.strip_prefix("ams:").map_or_else(
+            || format!("holder={}", urlencoding::encode(holder)),
+            |unit| format!("unit_id={unit}&slot={position}"),
+        );
+        let path = format!("/api/filament/printer-slot?printer={printer}&{location}");
+        let slot = self.get(&path).await;
+        slot["placement_review"].as_str().map(str::to_owned)
     }
 
     /// The code of the spool added `nth`, from 1, for tests that add several in turn.
@@ -268,7 +355,19 @@ impl Service {
 
     /// Adds one spool and answers its code.
     pub async fn add(&self, form: Value) -> String {
-        let (status, body) = self.post("/api/filament/spools", form).await;
+        self.add_reviewed(form, None).await
+    }
+
+    /// Adds one spool after a Machines placement review and answers its code.
+    pub async fn add_reviewed(&self, form: Value, review: Option<&str>) -> String {
+        let (status, body) = self
+            .send_reviewed(
+                reqwest::Method::POST,
+                "/api/filament/spools",
+                Some(form),
+                review,
+            )
+            .await;
         assert_eq!(status, 201, "{body}");
         body["spools"][0]["code"]
             .as_str()

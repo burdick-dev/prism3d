@@ -1,5 +1,6 @@
 // The Add a spool form's state, and what it sends. Nothing here renders.
 
+import type { PlacementReview } from "../../placement-review";
 import type { NewSpools } from "../data/add-spools";
 import type { Color, Size } from "../data/catalog";
 import type { RfidTag } from "../data/rfid-tags";
@@ -20,6 +21,7 @@ export type Form = {
   remaining: string;
   /** The RFID tag a printer read, for a spool added from its slot. */
   rfid: RfidTag | null;
+  placementReview?: PlacementReview | null;
   /** The slot name displayed after choosing a tag. The service locates it by the RFID tag. */
   pickedSlot?: string;
   /** The code of the AMS or external holder the slot is, for a spool added from its slot. */

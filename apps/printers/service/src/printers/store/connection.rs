@@ -109,6 +109,18 @@ pub(in crate::printers) async fn manual_for(
     .await
 }
 
+pub(in crate::printers) async fn session_is_current(pool: &PgPool, printer: &Connection) -> bool {
+    sqlx::query_scalar(
+        "select exists (select from printers where id = $1 and connection_revision = $2
+                        and address is not null)",
+    )
+    .bind(printer.id)
+    .bind(printer.revision)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

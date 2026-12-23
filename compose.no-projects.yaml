@@ -7,6 +7,7 @@ services:
   prism3d:
     volumes: !override
       - prism3d_settings:/var/lib/prism3d/settings
+      - workshop_ingress:/run/prism3d/ingress
   proxy:
     environment:
       PROJECTS_PROFILE: without_projects

@@ -15,7 +15,7 @@ async fn a_positions_note_is_passed_on_with_its_place_until_the_unit_is_unplugge
     let service = service().await;
     sqlx::query("insert into printers (id, name, model) values ($1, 'H3C', 'H2C')")
         .bind(H3C)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
     for (position, note) in [(1, Some("may_be_on_external_holder")), (2, None)] {
@@ -27,7 +27,7 @@ async fn a_positions_note_is_passed_on_with_its_place_until_the_unit_is_unplugge
         .bind(H3C)
         .bind(position)
         .bind(note)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("position");
     }
@@ -47,7 +47,7 @@ async fn a_positions_note_is_passed_on_with_its_place_until_the_unit_is_unplugge
 
     sqlx::query("update printer_positions set attached = false where printer_id = $1")
         .bind(H3C)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("unplug");
     let places = service.get("/api/filament/places").await;

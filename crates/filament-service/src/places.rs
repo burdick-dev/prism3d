@@ -3,6 +3,7 @@
 //! external holder after its printer as the printer is named now. Archived spools are left out.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::Path;
@@ -11,6 +12,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
+use prism3d_contracts::host::identity_v1::Caller;
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -120,7 +122,15 @@ pub struct PlaceCard {
     last_dried: Option<DateTime<Utc>>,
     #[serde(flatten)]
     slots: PrinterSlots,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    placement_reviews: Vec<SlotReview>,
     spools: Vec<Chip>,
+}
+
+#[derive(Debug, Serialize)]
+struct SlotReview {
+    position: Option<i32>,
+    token: Uuid,
 }
 
 fn chip(row: &Row) -> Chip {
@@ -172,7 +182,7 @@ async fn place_rows(state: &AppState) -> Result<Vec<PlaceRow>, sqlx::Error> {
         " or ",
         current_holder!(),
         " as attached, pr.status is not distinct from 'unavailable' as printer_offline, pr.job_state \
-         from places p left join printers pr on pr.id = p.printer_id \
+         from places p left join filament_machine_display pr on pr.id = p.printer_id \
          where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
         shown_holder!(),
         ") order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
@@ -185,6 +195,7 @@ async fn place_rows(state: &AppState) -> Result<Vec<PlaceRow>, sqlx::Error> {
 pub async fn overview(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
+    caller: Option<axum::Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
     if access.can_edit {
         state.reconcile_moves().await?;
@@ -205,12 +216,18 @@ pub async fn overview(
             None => not_placed.push(chip),
         }
     }
+    let mut reviews = if access.can_edit {
+        slot_reviews(&state, caller.as_ref().map(|caller| caller.0.as_ref())).await?
+    } else {
+        HashMap::new()
+    };
     let places: Vec<PlaceCard> = places
         .into_iter()
         .map(|place| PlaceCard {
             spools: by_place.remove(&place.id).unwrap_or_default(),
             last_dried: last_dried.get(&place.id).copied(),
             slots: slots.remove(&place.id).unwrap_or_default(),
+            placement_reviews: reviews.remove(&place.id).unwrap_or_default(),
             printer: printer(&place),
             code: place.code,
             name: place.name,
@@ -226,6 +243,27 @@ pub async fn overview(
         })
         .collect();
     Ok(Json(json!({ "places": places, "not_placed": not_placed })).into_response())
+}
+
+async fn slot_reviews(
+    state: &AppState,
+    caller: Option<&Caller>,
+) -> Result<HashMap<Uuid, Vec<SlotReview>>, sqlx::Error> {
+    let mut by_place = HashMap::<_, Vec<_>>::new();
+    let (Some(machines), Some(caller)) = (&state.machines, caller) else {
+        return Ok(by_place);
+    };
+    let slots = crate::machines::SelectedSlot::all(&state.pool).await?;
+    let tokens = machines.screen_reviews(&state.pool, caller, &slots).await;
+    for (slot, token) in slots.into_iter().zip(tokens) {
+        if let Some(token) = token {
+            by_place.entry(slot.place_id).or_default().push(SlotReview {
+                position: slot.inventory_position(),
+                token,
+            });
+        }
+    }
+    Ok(by_place)
 }
 
 fn printer(place: &PlaceRow) -> Option<Printer> {

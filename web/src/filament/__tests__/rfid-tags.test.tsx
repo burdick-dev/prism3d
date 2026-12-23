@@ -11,6 +11,8 @@ import { spool12 } from "./spool-fixtures";
 
 const PATH = "/api/filament/spools/K7Q2M";
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+const amsReview = "4505c4b5-65a9-4ff1-9dbf-264a94c51760";
+const holderReview = "4dba3d53-b0ef-4f37-9e09-b33238f078fd";
 const nfcOnly: Spool = { ...spool12, tags: spool12.tags.filter((tag) => tag.kind === "nfc") };
 
 const slots: UnlinkedSlot[] = [
@@ -26,6 +28,7 @@ const slots: UnlinkedSlot[] = [
     position: 3,
     filament: "Orange PLA Basic",
     brand: "Bambu Lab",
+    placement_review: amsReview,
   },
   {
     printer: "printer-1",
@@ -38,6 +41,7 @@ const slots: UnlinkedSlot[] = [
     position: null,
     filament: "Jade White PLA Basic",
     brand: "Bambu Lab",
+    placement_review: holderReview,
   },
 ];
 
@@ -107,7 +111,9 @@ describe("a spool's RFID tag", () => {
 
     expect(await screen.findByText("Tag A1B2…8F90 · from the AMS")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Link an RFID tag" })).toBeNull();
-    expect(api.sent("POST", `${PATH}/rfid-tag`).at(-1)?.body).toEqual({
+    const request = api.sent("POST", `${PATH}/rfid-tag`).at(-1);
+    expect(request?.headers.get("X-Filament-Placement-Review")).toBe(amsReview);
+    expect(request?.body).toEqual({
       kind: "bambu_rfid",
       value: TAG,
       printer: "printer-1",
@@ -122,6 +128,19 @@ describe("a spool's RFID tag", () => {
     const dialog = screen.getByRole("dialog", { name: "Link an RFID tag" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Link an RFID tag" })).toBeNull();
+    expect(api.sent("POST", `${PATH}/rfid-tag`)).toEqual([]);
+  });
+
+  test("a slot listed without a review cannot link an RFID tag", async () => {
+    const { api, user } = await openSpool(nfcOnly, {
+      "GET /api/filament/rfid-tags/unlinked": {
+        body: { slots: slots.map((slot) => ({ ...slot, placement_review: null })) },
+      },
+    });
+    await user.click(within(card()).getByRole("button", { name: "Link from slot…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Link an RFID tag" }));
+    await user.click(await dialog.findByRole("button", { name: "Link h3c A · Position 3" }));
+    await dialog.findByRole("alert");
     expect(api.sent("POST", `${PATH}/rfid-tag`)).toEqual([]);
   });
 });
@@ -143,6 +162,7 @@ const MATCHED: PrinterSlot = {
   placed: { code: "G7QXA" },
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
   place: { code: "place-h2d", name: "h3c A", position: 3 },
+  placement_review: amsReview,
 };
 const untagged: UntaggedSpool[] = [
   {
@@ -212,7 +232,9 @@ describe("Add this spool, when you have spools without an RFID tag", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(window.location.search).toBe("?from=printers");
-    expect(api.sent("POST", "/api/filament/spools/G7QXA/rfid-tag")[0]?.body).toEqual({
+    const [link] = api.sent("POST", "/api/filament/spools/G7QXA/rfid-tag");
+    expect(link?.headers.get("X-Filament-Placement-Review")).toBe(amsReview);
+    expect(link?.body).toEqual({
       kind: "bambu_rfid",
       value: TAG,
       printer: "printer-1",
@@ -295,7 +317,9 @@ describe("Add a spool's RFID tag", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Add a spool" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
-    expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
+    const [added] = api.sent("POST", "/api/filament/spools");
+    expect(added?.headers.get("X-Filament-Placement-Review")).toBe(holderReview);
+    expect(added?.body).toMatchObject({
       color_id: "polyterra-black",
       count: 1,
       rfid_tag: { kind: "bambu_rfid", value: "0718293A4B5C6D7E", printer: "printer-1", holder: "external:255" },

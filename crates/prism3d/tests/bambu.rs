@@ -17,6 +17,8 @@ mod plate_camera;
 mod pre_print;
 #[path = "bambu/recovery.rs"]
 mod recovery;
+#[path = "bambu/usage_feed.rs"]
+mod usage_feed;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1209,6 +1211,10 @@ async fn the_plate_being_printed_is_read_from_the_jobs_3mf_over_ftps_without_the
 #[tokio::test]
 async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_maps_it_to()
 -> TestResult {
+    use std::time::Duration;
+
+    use prism3d_contracts::machines::usage_v1::{UsageReader, bind_filament_usage};
+
     let printer = Printer::printing(true);
     // Project filament 1 unused; filament 2 from AMS 0, tray 0.
     printer
@@ -1229,34 +1235,34 @@ async fn what_the_slicer_planned_is_recorded_for_the_ams_position_the_printer_ma
     )]))
     .await;
     let db = database().await;
-    let mut written = sqlx::postgres::PgListener::connect_with(&db.pool)
-        .await
-        .unwrap();
-    written.listen("job_usage").await.unwrap();
+    let (grant, access) = bind_filament_usage();
+    let usage = printer_service::UsageFeed::new(db.pool.clone(), access);
     let options = common::Options {
-        sessions: prism3d::Sessions::with_bambu_files_port(
-            std::time::Duration::from_millis(50),
-            port,
-        ),
+        sessions: prism3d::Sessions::with_bambu_files_port(Duration::from_millis(50), port),
         ..common::Options::default()
     };
     let app = common::serve_with(&db.pool, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
-    tokio::time::timeout(std::time::Duration::from_secs(20), written.recv())
-        .await
-        .expect("the job's usage was never written")
-        .unwrap();
-    let rows: Vec<(String, bool, Option<f64>, Option<f64>)> = sqlx::query_as(
-        "select holder || ' ' || position, fed, slicer_grams, percent_at_start from job_usage \
-         join jobs on jobs.id = job_usage.job_id where jobs.name = 'Benchy'",
-    )
-    .fetch_all(&db.pool)
+    let page = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let page = usage.read_changes(&grant, None).await.unwrap();
+            if !page.changes().is_empty() {
+                break page;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
     .await
-    .unwrap();
+    .expect("the job's usage was never published");
+    let [change] = page.changes() else {
+        panic!("unexpected usage revisions: {page:?}")
+    };
+    assert_eq!(change.usage.position.holder.as_ref(), "ams:0");
+    assert_eq!(change.usage.position.slot.get(), 1);
+    assert_eq!(change.usage.planned_grams.map(f64::from), Some(12.34));
     assert_eq!(
-        rows,
-        [("ams:0 1".to_string(), true, Some(12.34), None)],
+        change.usage.percentages, None,
         "an untagged spool has no percent, only the slicer's grams"
     );
     Ok(())

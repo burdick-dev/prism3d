@@ -96,7 +96,12 @@ describe("color distance and search", () => {
 describe("assigning a spool to a slot", () => {
   afterEach(resetFakeApi);
   const path = "PUT /api/filament/spools/YEL01/place";
-  const external = { code: "EXL", name: "External left", position: null };
+  const external = {
+    code: "EXL",
+    name: "External left",
+    position: null,
+    placementReview: "f90698a7-b99b-4812-b249-e9fe51f733a9",
+  };
 
   test("an external holder is sent without a position, and a refusal reads as the service says", async () => {
     const api = fakeApi({ [path]: { status: 422, body: { error: "No place has that code." } } });

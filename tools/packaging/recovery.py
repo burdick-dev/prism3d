@@ -45,47 +45,86 @@ INVENTORY = """WITH shelf AS (
 )
 INSERT INTO spools (id, place_id, remaining_weight_grams) SELECT gen_random_uuid(), id, 417 FROM shelf;
 """
+FILAMENT_URL = "PRISM3D_FILAMENT_DATABASE_URL"
+FILAMENT_BASELINE = "crates/filament-service/migrations/standalone/0000_filament_tables.sql"
+TABLES = (
+    "printers",
+    "_sqlx_migrations",
+    "projects",
+    "_project_migrations",
+    "places",
+    "spools",
+    "drying_entries",
+    "drying_entry_spools",
+    "_filament_migrations",
+)
+SCHEMA_QUERY = "SELECT " + ", ".join(f"to_regclass('public.{table}') IS NOT NULL" for table in TABLES)
+
+
+@dataclass(frozen=True)
+class Database:
+    """A dedicated Postgres service and the migration history it starts from."""
+
+    service: str
+    name: str
+    volume: str
+    baseline: tuple[str, ...]
+    history: str
+
+    @property
+    def url(self) -> str:
+        return f"postgres://{self.name}@{self.service}/{self.name}"
+
+    def baseline_sql(self) -> bytes:
+        return b"\n".join((ROOT / path).read_bytes() for path in self.baseline)
+
+
+HOST = Database(
+    "postgres", "prism3d", "postgres_data", ("crates/prism3d/migrations/0000_workshop.sql",), "_sqlx_migrations"
+)
+MOUNTED = Database(
+    "filament-postgres",
+    "filament",
+    "filament_data",
+    (FILAMENT_BASELINE, "crates/filament-service/migrations/bundled/source.sql.inc"),
+    "_filament_migrations",
+)
+LOCAL = Database("postgres", "filament", "postgres_data", (FILAMENT_BASELINE,), "_filament_migrations")
 
 
 @dataclass(frozen=True)
 class Package:
-    """One Compose package and the migration history it starts from."""
+    """One Compose package and the databases it installs."""
 
     name: str
     files: tuple[str, ...]
     services: tuple[str, ...]
-    database: str
+    app: str
     port: int
-    other_mode: str
-    baseline: str
-    history: str
-    version: int
-    schema: tuple[bool, bool, bool]
+    inventory: Database
+    host: Database | None = None
+
+    @property
+    def databases(self) -> tuple[Database, ...]:
+        return (self.inventory,) if self.host is None else (self.host, self.inventory)
 
 
 WORKSHOP = Package(
     name="workshop",
     files=("compose.yaml", "compose.no-projects.yaml"),
-    services=("filament", "postgres", "prism3d", "proxy", "workshop-schema"),
-    database="prism3d",
+    services=("filament-postgres", "postgres", "prism3d", "proxy", "workshop-schema"),
+    app="prism3d",
     port=8080,
-    other_mode="standalone",
-    baseline="crates/prism3d/migrations/0001_workshop.sql",
-    history="_sqlx_migrations",
-    version=1,
-    schema=(True, True, False),
+    inventory=MOUNTED,
+    host=HOST,
 )
 STANDALONE = Package(
     name="standalone",
     files=("compose.filament.yaml",),
     services=("filament", "postgres", "proxy"),
-    database="filament",
+    app="filament",
     port=8081,
-    other_mode="bundled",
-    baseline="crates/filament-service/migrations/standalone/0000_filament_tables.sql",
-    history="_filament_migrations",
-    version=0,
-    schema=(False, False, True),
+    inventory=LOCAL,
 )
 
 
@@ -95,16 +134,18 @@ class Rule(Enum):
     PUBLISHED = "no service may publish a port or use another network mode"
     NETWORK_INTERNAL = "the default network must be internal"
     SHARED_RESOURCE = "every network and volume must belong to this project"
-    POSTGRES_VOLUME = "Postgres must keep its data in the postgres_data volume"
+    POSTGRES_VOLUME = "Postgres must keep its data in its own volume"
+    POSTGRES_IDENTITY = "Postgres must have the expected database and role"
+    FILAMENT_NETWORK = "only Filament Postgres and its consumers may join the private filament_database network"
     APP_SOURCE = "the app must be built from this checkout and use the package's database URL"
     REUSED = "refusing to reuse an existing project"
-    FILAMENT_DEPENDENCIES = "starting bundled Filament alone must prepare only its database and workshop schema"
+    MIGRATION_DEPENDENCIES = "migration-only startup must start just workshop-schema and both databases"
     SCHEMA = "wrong database schema"
     WRITE_ALLOWED = "expected a forbidden write"
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
     INVENTORY_CHANGED = "missing or changed inventory"
     LABELS_CHANGED = "inventory labels changed"
-    MODE_ACCEPTED = "expected Filament to refuse this mode"
+    START_ACCEPTED = "expected startup to fail for the stated reason"
     BASELINE_NOT_APPLIED = "the image did not apply this checkout's baseline migration"
 
 
@@ -131,12 +172,39 @@ def _check_resources(found: Findings, config: object, project: str) -> None:
             found.expect(Rule.SHARED_RESOURCE, private, name)
 
 
-def _check_apps(found: Findings, services: dict[str, object], url: str) -> None:
+def _check_apps(found: Findings, services: dict[str, object], package: Package) -> None:
     """Each app is built from this checkout and uses the package's own database."""
-    for app in ("filament", "prism3d", "workshop-schema"):
-        if app in services:
-            source = at(services, app, "image") is None and at(services, app, "environment", "DATABASE_URL") == url
-            found.expect(Rule.APP_SOURCE, source, app)
+    apps = (package.app, "workshop-schema") if package.host else (package.app,)
+    for app in apps:
+        env = at(services, app, "environment")
+        url = package.host.url if package.host else package.inventory.url
+        source = at(services, app, "image") is None and at(env, "DATABASE_URL") == url
+        if package.host:
+            source = source and at(env, FILAMENT_URL) == package.inventory.url
+        found.expect(Rule.APP_SOURCE, source, app)
+
+
+def _check_postgres(found: Findings, services: dict[str, object], database: Database) -> None:
+    service = at(services, database.service)
+    data = {"type": "volume", "source": database.volume, "target": "/var/lib/postgresql/data"}
+    mounted = [{key: at(volume, key) for key in data} for volume in sequence(at(service, "volumes"))]
+    found.expect(Rule.POSTGRES_VOLUME, data in mounted, database.service)
+    env = at(service, "environment")
+    found.expect(
+        Rule.POSTGRES_IDENTITY, at(env, "POSTGRES_USER") == at(env, "POSTGRES_DB") == database.name, database.service
+    )
+
+
+def _check_filament_network(found: Findings, config: object, services: dict[str, object]) -> None:
+    network = "filament_database"
+    attached = {name for name, service in services.items() if network in mapping(at(service, "networks"))}
+    isolated = keys(at(services, MOUNTED.service, "networks")) == [network]
+    found.expect(
+        Rule.FILAMENT_NETWORK,
+        at(config, "networks", network, "internal") is True
+        and attached == {MOUNTED.service, "prism3d", "workshop-schema"}
+        and isolated,
+    )
 
 
 def check_isolation(config: object, project: str, package: Package) -> list[Problem]:
@@ -149,10 +217,11 @@ def check_isolation(config: object, project: str, package: Package) -> list[Prob
         found.expect(Rule.PUBLISHED, not sequence(at(service, "ports")) and at(service, "network_mode") is None, name)
     found.expect(Rule.NETWORK_INTERNAL, at(config, "networks", "default", "internal"))
     _check_resources(found, config, project)
-    data = {"type": "volume", "source": "postgres_data", "target": "/var/lib/postgresql/data"}
-    mounted = [{key: at(volume, key) for key in data} for volume in sequence(at(services, "postgres", "volumes"))]
-    found.expect(Rule.POSTGRES_VOLUME, data in mounted)
-    _check_apps(found, services, f"postgres://{package.database}@postgres/{package.database}")
+    for database in package.databases:
+        _check_postgres(found, services, database)
+    _check_apps(found, services, package)
+    if package.host:
+        _check_filament_network(found, config, services)
     return found.problems
 
 
@@ -163,10 +232,11 @@ def check_unused(*listings: str) -> list[Problem]:
     return found.problems
 
 
-def check_schema(package: Package, answer: str) -> list[Problem]:
-    """A workshop database has printer and SQLx tables. A standalone one has only Filament's own history."""
+def check_schema(database: Database, answer: str) -> list[Problem]:
+    """Require the owner's tables and reject peer tables even when their history is missing."""
+    expected = "t|t|f|f|f|f|f|f|f" if database is HOST else "f|f|f|f|t|t|t|t|t"
     found = Findings()
-    found.expect(Rule.SCHEMA, answer.strip().split("|") == ["t" if present else "f" for present in package.schema])
+    found.expect(Rule.SCHEMA, answer.strip() == expected, database.service)
     return found.problems
 
 
@@ -212,16 +282,18 @@ def check_inventory(stock: object, original: tuple[str, str] | None) -> list[Pro
     return found.problems
 
 
-def check_refusal(status: int, said: str, mode: str, reason: str) -> list[Problem]:
+def check_refusal(status: int, said: str, subject: str, reason: str) -> list[Problem]:
     """A timeout, a Compose error or another startup failure is not a pass."""
     found = Findings()
-    found.expect(Rule.MODE_ACCEPTED, status == 1 and reason in said, mode)
+    found.expect(Rule.START_ACCEPTED, status == 1 and reason in said, subject)
     return found.problems
 
 
-def check_filament_dependencies(services: str) -> list[Problem]:
+def check_migration_dependencies(services: str) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.FILAMENT_DEPENDENCIES, set(services.splitlines()) == {"postgres", "workshop-schema", "filament"})
+    found.expect(
+        Rule.MIGRATION_DEPENDENCIES, set(services.splitlines()) == {"postgres", "filament-postgres", "workshop-schema"}
+    )
     return found.problems
 
 
@@ -257,9 +329,20 @@ class Run:
     def engine(self, *arguments: str) -> str:
         return output(["docker", *arguments], cwd=ROOT, env=self.env)
 
-    def psql(self, database: str, *arguments: str, stdin: str | None = None) -> str:
-        base = ("exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", self.package.database)
-        return self.do(*base, "-d", database, *arguments, stdin=stdin)
+    def postgres(self, database: Database, tool: str) -> tuple[str, ...]:
+        return ("exec", "-T", database.service, tool, "-U", database.name)
+
+    def psql(self, database: Database, *arguments: str, name: str | None = None, stdin: str | None = None) -> str:
+        return self.do(
+            *self.postgres(database, "psql"),
+            "-XqAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-d",
+            name or database.name,
+            *arguments,
+            stdin=stdin,
+        )
 
     def preflight(self) -> None:
         config = json.loads(self.do("config", "--format", "json"))
@@ -278,47 +361,58 @@ class Run:
         self.do("up", *options, "-d", "--wait", "--wait-timeout", "120")
 
     def clean_install(self, build: str) -> None:
-        if self.package is WORKSHOP:
-            # Wait for Filament's real health check against an empty database, without a server.
-            self.up(build, "filament")
+        if self.package.host:
+            # Both stores must be ready before any app listens.
+            self.do("up", build, "-d", "workshop-schema")
+            self.do("wait", "workshop-schema")
             services = self.do("ps", "--all", "--services")
-            require(self.package.name, check_filament_dependencies(services))
+            require(self.package.name, check_migration_dependencies(services))
+            self.verify_databases("migration-only startup")
         self.up(build)
 
     def stop_apps(self) -> None:
-        self.do("stop", "-t", "5", *(name for name in self.package.services if name != "postgres"))
+        stores = {database.service for database in self.package.databases}
+        self.do("stop", "-t", "5", *(name for name in self.package.services if name not in stores))
 
-    def empty_database(self, keep_as: str) -> None:
+    def empty_database(self, database: Database, keep_as: str) -> None:
         """Keep the previous database intact. The package URL now reaches a new, empty database on this server."""
-        database = self.package.database
-        rename = f"ALTER DATABASE {database} RENAME TO {keep_as}"
-        self.psql("postgres", "-c", rename, "-c", f"CREATE DATABASE {database} TEMPLATE template0")
+        rename = f"ALTER DATABASE {database.name} RENAME TO {keep_as}"
+        self.psql(database, "-c", rename, "-c", f"CREATE DATABASE {database.name} TEMPLATE template0", name="postgres")
 
-    def seed_baseline(self) -> None:
+    def history_ddl(self, database: Database) -> str:
+        return self.do(*self.postgres(database, "pg_dump"), "-s", "-t", database.history, database.name)
+
+    def seed_baseline(self, database: Database) -> None:
         """Reuse the table definition and just the baseline record from the real SQLx runner.
 
         Never roll back DDL or erase migrations from a current database.
         """
-        package = self.package
-        history = self.do(
-            "exec", "-T", "postgres", "pg_dump", "-U", package.database, "-s", "-t", package.history, package.database
-        )
-        digest = hashlib.sha384((ROOT / package.baseline).read_bytes()).hexdigest()
+        history = self.history_ddl(database)
+        sql = database.baseline_sql()
+        digest = hashlib.sha384(sql).hexdigest()
         applied = (
-            f"COPY (SELECT * FROM {package.history} WHERE version = {package.version} AND success\n"
+            f"COPY (SELECT * FROM {database.history} WHERE version = 0 AND success\n"
             f"    AND encode(checksum, 'hex') = '{digest}') TO STDOUT"
         )
-        row = self.psql(package.database, "-c", applied)
+        row = self.psql(database, "-c", applied)
         if not row:
-            raise ToolError(f"{package.name}: {Rule.BASELINE_NOT_APPLIED.value} ({package.baseline})")
-        self.empty_database("clean_install")
-        self.psql(package.database, stdin=history)
-        self.psql(package.database, "-1", "-f", "-", stdin=(ROOT / package.baseline).read_text())
-        self.psql(package.database, "-c", f"COPY {package.history} FROM STDIN", stdin=row)
-        self.psql(package.database, stdin=INVENTORY)
+            raise ToolError(f"{database.service}: {Rule.BASELINE_NOT_APPLIED.value} ({', '.join(database.baseline)})")
+        self.empty_database(database, "clean_install")
+        self.psql(database, stdin=history)
+        self.psql(database, "-1", "-f", "-", stdin=sql.decode())
+        self.psql(database, "-c", f"COPY {database.history} FROM STDIN", stdin=row)
+        if database == self.package.inventory:
+            self.psql(database, stdin=INVENTORY)
+
+    def restore(self, database: Database) -> None:
+        dump = self.tmp / f"{database.service}.dump"
+        write_from(self.compose(*self.postgres(database, "pg_dump"), "-Fc", database.name), dump, self.env)
+        self.empty_database(database, "before_restore")
+        restore = self.compose(*self.postgres(database, "pg_restore"), "-d", database.name, "--exit-on-error")
+        read_into(restore, dump, self.env)
 
     def places(self, *options: str) -> str:
-        curl = ("exec", "-T", "filament", "curl", "-q", "--noproxy", "*", "-sS", "--max-time", "10")
+        curl = ("exec", "-T", self.package.app, "curl", "-q", "--noproxy", "*", "-sS", "--max-time", "10")
         return self.do(*curl, *options, f"http://proxy:{self.package.port}/api/filament/places")
 
     def denied(self, *headers: str) -> None:
@@ -326,14 +420,14 @@ class Run:
         status = self.places("-o", "/dev/null", "-w", "%{http_code}", *write, *headers)
         require(self.package.name, check_denied(status))
 
+    def verify_databases(self, stage: str) -> None:
+        for database in self.package.databases:
+            result = self.psql(database, "-c", SCHEMA_QUERY)
+            require(f"{self.package.name} after {stage}", check_schema(database, result))
+
     def verify(self, stage: str) -> None:
-        tables = (
-            "SELECT to_regclass('printers') IS NOT NULL,\n"
-            "    to_regclass('_sqlx_migrations') IS NOT NULL,\n"
-            "    EXISTS (SELECT FROM _filament_migrations WHERE version = 0)"
-        )
         label = f"{self.package.name} after {stage}"
-        require(label, check_schema(self.package, self.psql(self.package.database, "-c", tables)))
+        self.verify_databases(stage)
         self.denied()
         self.denied(*ADMIN)
         stock = json.loads(self.places("-f"))
@@ -343,11 +437,68 @@ class Run:
             require(label, check_inventory(stock, self.original))
             self.original = labels(stock)
 
-    def expect_refusal(self, mode: str, reason: str) -> None:
-        command = self.compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "timeout")
-        command += ["-e", f"FILAMENT_MODE={mode}", "-e", "PRISM3D_SESSION_KEY", "filament", "45", "filament-service"]
+    def expect_refusal(self, subject: str, reason: str, env: str, service: str, *arguments: str) -> None:
+        command = self.compose(
+            "run", "--rm", "-T", "--no-deps", "--entrypoint", "timeout", "-e", env, service, "45", *arguments
+        )
         result = run(command, cwd=ROOT, env=self.env, capture=True, check=False)
-        require(self.package.name, check_refusal(result.returncode, result.stdout + result.stderr, mode, reason))
+        require(self.package.name, check_refusal(result.returncode, result.stdout + result.stderr, subject, reason))
+
+    def incompatible_baseline(self, database: Database, name: str, sql: bytes, version: int) -> str:
+        """Install only the old/foreign baseline in a separate database on this disposable server."""
+        self.psql(database, "-c", f"CREATE DATABASE {name} TEMPLATE template0", name="postgres")
+        self.psql(database, stdin=self.history_ddl(database), name=name)
+        self.psql(database, "-1", "-f", "-", stdin=sql.decode(), name=name)
+        digest = hashlib.sha384(sql).hexdigest()
+        self.psql(
+            database,
+            "-c",
+            f"INSERT INTO {database.history} (version, description, success, checksum, execution_time) "
+            f"VALUES ({version}, 'incompatible baseline', true, decode('{digest}', 'hex'), 0)",
+            name=name,
+        )
+        return f"postgres://{database.name}@{database.service}/{name}"
+
+    def verify_refusals(self) -> None:
+        if self.package.host:
+            standalone = self.incompatible_baseline(MOUNTED, "standalone", LOCAL.baseline_sql(), 0)
+            self.expect_refusal(
+                "standalone Filament history",
+                "database migration failed: migration",
+                f"{FILAMENT_URL}={standalone}",
+                "workshop-schema",
+                "prism3d",
+                "migrate",
+            )
+            shared = (ROOT / "crates/prism3d/migration-history/0001_workshop.sql").read_bytes()
+            legacy = self.incompatible_baseline(self.package.host, "legacy", shared, 1)
+            self.expect_refusal(
+                "legacy workshop history",
+                "the legacy shared workshop database is not supported",
+                f"DATABASE_URL={legacy}",
+                "workshop-schema",
+                "prism3d",
+                "migrate",
+            )
+        else:
+            self.expect_refusal(
+                "invalid", "FILAMENT_MODE must be", "FILAMENT_MODE=invalid", "filament", "filament-service"
+            )
+            self.expect_refusal(
+                "bundled",
+                "bundled Filament is served by prism3d",
+                "FILAMENT_MODE=bundled",
+                "filament",
+                "filament-service",
+            )
+            mounted = self.incompatible_baseline(LOCAL, "mounted", MOUNTED.baseline_sql(), 0)
+            self.expect_refusal(
+                "mounted Filament history",
+                "database migration failed: migration",
+                f"DATABASE_URL={mounted}",
+                "filament",
+                "filament-service",
+            )
 
     def check(self, local: Images | None) -> None:
         package = self.package
@@ -355,17 +506,19 @@ class Run:
         self.preflight()
         try:
             if local:
-                self.engine("tag", "--", local.filament, f"{self.project}-filament")
-                if package is WORKSHOP:
+                if package.host:
                     for service in ("prism3d", "workshop-schema"):
                         self.engine("tag", "--", local.workshop, f"{self.project}-{service}")
+                else:
+                    self.engine("tag", "--", local.filament, f"{self.project}-filament")
             print(f"{package.name}: clean install")
             self.clean_install("--no-build" if local else "--build")
             self.verify("fresh")
 
-            print(f"{package.name}: migrating inventory from {package.baseline}")
+            print(f"{package.name}: migrating from the package baselines")
             self.stop_apps()
-            self.seed_baseline()
+            for database in package.databases:
+                self.seed_baseline(database)
             self.up("--no-build")
             self.verify("upgraded")
 
@@ -373,23 +526,16 @@ class Run:
             self.up("--no-build", "--force-recreate")
             self.verify("recreated")
 
-            print(f"{package.name}: backup and restore to a fresh database")
+            print(f"{package.name}: backup and restore to fresh databases")
             self.stop_apps()
-            dump = self.tmp / "stock.dump"
-            database = package.database
-            write_from(
-                self.compose("exec", "-T", "postgres", "pg_dump", "-U", database, "-Fc", database), dump, self.env
-            )
-            self.empty_database("before_restore")
-            restore = self.compose("exec", "-T", "postgres", "pg_restore", "-U", database, "-d", database)
-            read_into([*restore, "--exit-on-error"], dump, self.env)
+            for database in package.databases:
+                self.restore(database)
             self.up("--no-build")
             self.verify("restored")
 
-            print(f"{package.name}: rejecting an invalid mode and the other product's migration history")
+            print(f"{package.name}: verifying startup refusals")
             self.stop_apps()
-            self.expect_refusal("invalid", "FILAMENT_MODE must be")
-            self.expect_refusal(package.other_mode, "database migration failed: migration")
+            self.verify_refusals()
         finally:
             down = run(self.compose("down", "-v", "--rmi", "local", "-t", "5"), cwd=ROOT, env=self.env, check=False)
             if down.returncode != 0 and sys.exc_info()[0] is None:

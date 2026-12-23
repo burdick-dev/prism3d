@@ -25,6 +25,9 @@ pub enum Failure {
     HomeAssistantSourceChanged,
     /// The Host could not prove which Home Assistant source currently applies.
     HomeAssistantSourceUnavailable,
+    /// A conditional operation couldn't verify the registered Machines owner.
+    MachinesUnavailable,
+    StalePlacementReview(&'static str),
     /// What the request names does not exist. 404, with words the app can show.
     NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
@@ -87,6 +90,17 @@ impl IntoResponse for Failure {
                         "error": "The Home Assistant source is temporarily unavailable.",
                         "code": "home_assistant_source_unavailable"
                     })),
+                )
+                    .into_response();
+            }
+            Self::MachinesUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The printer service could not verify the current slot.".into(),
+            ),
+            Self::StalePlacementReview(message) => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": message, "code": "stale_placement_review" })),
                 )
                     .into_response();
             }

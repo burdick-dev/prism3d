@@ -11,12 +11,27 @@ const code = "K2BWN";
 const spool = chip(code, "Jade White");
 const report = { position: 2, filament: "PLA Support" };
 const tag = { kind: "bambu_rfid", value: "AABB", printer: h2d.id, unit_id: 0, slot: 2 };
+const second = "455b9f26-8d46-446c-a117-87a180b32f62";
+const third = "22b3f526-087b-4fd3-a449-a36c8fb0b97a";
+const external = "f90698a7-b99b-4812-b249-e9fe51f733a9";
 const region = (name: string) => within(screen.getByRole("region", { name }));
 const dialog = () => within(screen.getByRole("dialog"));
 
 async function open(reported: Reported[] = []) {
   const answer: Places = {
-    places: places.places.map((p) => (p.code === AMS ? { ...p, reported } : p)),
+    places: places.places.map((p) => {
+      if (p.code === AMS) {
+        return {
+          ...p,
+          reported,
+          placement_reviews: [
+            { position: 2, token: second },
+            { position: 3, token: third },
+          ],
+        };
+      }
+      return p.code === LEFT ? { ...p, placement_reviews: [{ position: null, token: external }] } : p;
+    }),
     not_placed: [spool, chip("F2JWN", "Moss", { has_rfid: true })],
   };
   const api = fakeApi({
@@ -39,7 +54,7 @@ async function open(reported: Reported[] = []) {
     api.route(`PUT /api/filament/spools/${code}/place`, { body: {} });
     api.route(`POST /api/filament/spools/${code}/rfid-tag`, { body: {} });
   }
-  return { api, user: userEvent.setup(), saved, stream };
+  return { answer, api, user: userEvent.setup(), saved, stream };
 }
 
 test("an empty position searches stock by color, place and code and assigns into that position", async () => {
@@ -63,7 +78,9 @@ test("an empty position searches stock by color, place and code and assigns into
   saved(AMS, 3);
   await user.click(dialog().getByRole("button", { name: "Move here" }));
   expect(await region(target).findByRole("link", { name: /K2BWN/ })).toBeTruthy();
-  expect(api.sent("PUT", `/api/filament/spools/${code}/place`)[0]?.body).toEqual({
+  const [move] = api.sent("PUT", `/api/filament/spools/${code}/place`);
+  expect(move?.headers.get("X-Filament-Placement-Review")).toBe(third);
+  expect(move?.body).toEqual({
     place: AMS,
     position: 3,
     expected: { place: AMS, occupants: [] },
@@ -95,7 +112,9 @@ test("an unclaimed tag lists only untagged spools and confirms the exact RFID li
   saved(AMS, 2);
   await user.click(dialog().getByText("Move here"));
   expect(await region("H2D Workshop A, position 2").findByRole("link", { name: /K2BWN/ })).toBeTruthy();
-  expect(api.sent("POST", `/api/filament/spools/${code}/rfid-tag`)[0]?.body).toEqual({
+  const [link] = api.sent("POST", `/api/filament/spools/${code}/rfid-tag`);
+  expect(link?.headers.get("X-Filament-Placement-Review")).toBe(second);
+  expect(link?.body).toEqual({
     ...tag,
     expected: { place: AMS, occupants: ["K7Q2M"] },
   });
@@ -141,6 +160,54 @@ test("a new report while confirming blocks replacing an unseen occupant", async 
   expect(dialog().getByText("Move here").hasAttribute("disabled")).toBe(true);
 });
 
+test("an AMS review for another position cannot authorize this placement", async () => {
+  const { api, user } = await open();
+  await user.click(region("H2D Workshop A, position 4").getByText("Empty"));
+  await user.click(dialog().getByRole("button", { name: /K2BWN/ }));
+  await user.click(dialog().getByRole("button", { name: "Move here" }));
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect(api.sent("PUT", `/api/filament/spools/${code}/place`)).toEqual([]);
+});
+
+test("an expired placement proof is not replaced until the user reopens and confirms again", async () => {
+  const { answer, api, user, saved, stream } = await open();
+  const target = "H2D Workshop A, position 3";
+  const path = `/api/filament/spools/${code}/place`;
+  const renewed = "e4a8b288-54c2-4162-843b-ca8fbfc41928";
+  const pick = async () => {
+    await user.click(region(target).getByText("Empty"));
+    await user.click(dialog().getByRole("button", { name: /K2BWN/ }));
+  };
+  await pick();
+  api.route("GET /api/filament/places", {
+    body: {
+      ...answer,
+      places: answer.places.map((place) =>
+        place.code === AMS ? { ...place, placement_reviews: [{ position: 3, token: renewed }] } : place,
+      ),
+    },
+  });
+  await act(async () => stream.send("places", {}));
+  api.route(`PUT ${path}`, {
+    status: 409,
+    body: { code: "stale_placement_review", error: "Choose again." },
+  });
+  await user.click(dialog().getByRole("button", { name: "Move here" }));
+  expect((await dialog().findByRole("alert")).getAttribute("data-error")).toBe("stale_placement_review");
+  expect(dialog().getByRole("button", { name: "Move here" })).toHaveProperty("disabled", true);
+  expect(api.sent("PUT", path)[0]?.headers.get("X-Filament-Placement-Review")).toBe(third);
+
+  await user.click(dialog().getByRole("button", { name: "Back" }));
+  await user.click(dialog().getByRole("button", { name: "Cancel" }));
+  await pick();
+  saved(AMS, 3);
+  await user.click(dialog().getByRole("button", { name: "Move here" }));
+  expect((await region(target).findByRole("link", { name: /K2BWN/ })).getAttribute("href")).toBe(
+    "/filament/spools/K2BWN",
+  );
+  expect(api.sent("PUT", path).at(-1)?.headers.get("X-Filament-Placement-Review")).toBe(renewed);
+});
+
 for (const [name, destination] of [
   ["Sunlu dryer", DRYER],
   ["H2D Workshop External left", LEFT],
@@ -157,6 +224,8 @@ for (const [name, destination] of [
     await user.click(dialog().getByText("Move here"));
     expect(await region(name).findByRole("link", { name: /K2BWN/ })).toBeTruthy();
     const expected = destination === LEFT ? { place: LEFT, occupants: [] } : undefined;
-    expect(api.sent("PUT", `/api/filament/spools/${code}/place`)[0]?.body).toEqual({ place: destination, expected });
+    const [move] = api.sent("PUT", `/api/filament/spools/${code}/place`);
+    expect(move?.headers.get("X-Filament-Placement-Review")).toBe(destination === LEFT ? external : null);
+    expect(move?.body).toEqual({ place: destination, expected });
   });
 }

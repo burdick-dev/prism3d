@@ -1,6 +1,7 @@
 // Places as the filament service answers them (/api/filament/places, #123 step 5.4), and how the
 // Places page reads them. Nothing here renders.
 
+import type { PlacementReview } from "../../placement-review";
 import { read } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
@@ -72,6 +73,7 @@ export type PlaceCard = {
   reported: Reported[];
   /** For an AMS or external holder, what its printer's report cannot settle about a spot. */
   notes: PositionNote[];
+  placement_reviews?: unknown;
   spools: Chip[];
 };
 
@@ -122,8 +124,13 @@ export type SpotChoice = { column?: number | undefined; row?: number | undefined
 export type Expected = { place: string; occupants: string[]; seen_at?: string; from_place?: string };
 
 /** Moves the spool to the place with code `place`; null takes it out of every place, and no spot leaves it at none. */
-export const moveSpool = (code: string, place: string | null, spot: SpotChoice | null = null, expected?: Expected) =>
-  send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot, expected });
+export const moveSpool = (
+  code: string,
+  place: string | null,
+  spot: SpotChoice | null = null,
+  expected?: Expected,
+  review?: PlacementReview | null,
+) => send<Spool>("PUT", `/api/filament/spools/${code}/place`, { place, ...spot, expected }, review);
 
 export const returnSpool = (code: string) => send<Spool>("POST", `/api/filament/spools/${code}/return`);
 

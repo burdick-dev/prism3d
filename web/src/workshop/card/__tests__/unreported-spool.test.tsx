@@ -23,7 +23,10 @@ const place = { code: "place-p", name: "Core One External", position: null };
 const yellow = { code: "YEL01", color_name: "Yellow", material: "PLA", hex: "#F5F020", remaining_weight_grams: 799.6 };
 const blue = { code: "BLU01", color_name: "Blue", material: "PETG", hex: "#1F4FBF", remaining_weight_grams: 0 };
 const lookup = "GET /api/filament/printer-slot";
-const reply = (placed: typeof yellow | null) => ({ body: { spool: null, placed, color: null, place } });
+const review = "6f5aec64-3187-47b5-8efe-c9702547c37e";
+const reply = (placed: typeof yellow | null) => ({
+  body: { spool: null, placed, color: null, place, placement_review: review },
+});
 const readings = {
   "GET /api/filament/spools/YEL01": stock("YEL01", 799.6, "Yellow"),
   "GET /api/filament/spools/YEL02": stock("YEL02", 799.6, "Yellow"),
@@ -98,6 +101,9 @@ describe("a printer that cannot say whether its external holder has filament", (
     await user.click(screen.getByRole("button", { name: "Assign" }));
     expect(await screen.findByRole("button", { name: /PLA.*YEL01/ })).toBeTruthy();
     expect((await openSpool()).getAttribute("href")).toBe("/filament/spools/YEL01");
+    expect(api.sent("PUT", "/api/filament/spools/YEL01/place")[0]?.headers.get("X-Filament-Placement-Review")).toBe(
+      review,
+    );
   });
 });
 

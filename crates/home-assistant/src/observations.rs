@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use self::storage::{Bindings, Source, entities};
 use crate::client::{self, subscription::Subscription};
+use crate::place_sensors::Places;
 use crate::store::Connection;
 
 const IDLE_CHECK: Duration = Duration::from_secs(5);
@@ -68,11 +69,11 @@ impl From<client::Error> for Error {
     }
 }
 
-pub(crate) async fn run(pool: PgPool, connection: Connection, revision: Uuid) {
+pub(crate) async fn run(pool: PgPool, places: Places, connection: Connection, revision: Uuid) {
     let mut retry = FIRST_RETRY;
     loop {
         let started = Instant::now();
-        match session(&pool, &connection, revision).await {
+        match session(&pool, &places, &connection, revision).await {
             Ok(()) => {
                 retry = FIRST_RETRY;
                 sleep(IDLE_CHECK).await;
@@ -89,14 +90,22 @@ pub(crate) async fn run(pool: PgPool, connection: Connection, revision: Uuid) {
     }
 }
 
-pub(crate) async fn invalidate(pool: &PgPool, revision: Uuid) {
-    if let Err(error) = Source::reset(pool, revision).await {
+pub(crate) async fn invalidate(pool: &PgPool, places: &Places, revision: Uuid) {
+    if matches!(places, Places::Absent) {
+        return;
+    }
+    if let Err(error) = Source::reset(pool, places, revision).await {
         tracing::warn!(%error, "could not mark Home Assistant observations unavailable");
     }
 }
 
-async fn session(pool: &PgPool, connection: &Connection, revision: Uuid) -> Result<(), Error> {
-    let Some((source, bindings)) = Source::reset(pool, revision).await? else {
+async fn session(
+    pool: &PgPool,
+    places: &Places,
+    connection: &Connection,
+    revision: Uuid,
+) -> Result<(), Error> {
+    let Some((source, bindings)) = Source::reset(pool, places, revision).await? else {
         return Ok(());
     };
     let subscription = Subscription::connect(connection).await?;
@@ -109,7 +118,7 @@ async fn session(pool: &PgPool, connection: &Connection, revision: Uuid) -> Resu
         result = snapshots(connection, &source, bindings, filter, &changed) => result,
     };
     if result.is_err() {
-        Source::reset(pool, revision).await?;
+        Source::reset(pool, places, revision).await?;
     }
     result
 }

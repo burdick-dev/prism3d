@@ -2,6 +2,7 @@
 // the spools that are free to go there, and the move that puts one in the slot's place.
 
 import { useEffect, useState } from "react";
+import { placementReviewHeaders, unreadPlacementReview } from "../../placement-review";
 import { bestFirst, colorDistance, family, type Match } from "./slot-match";
 import type { SlotPlace } from "./slot-spool";
 
@@ -79,11 +80,17 @@ export function useCandidates(slot: Reported): { found: Candidates; retry: () =>
 
 /** Puts the spool in the slot's place, and in its position when it is in an AMS. Null when done. */
 export async function assignSpool(code: string, place: SlotPlace): Promise<string | null> {
+  // The same route also accepts deliberate ordinary moves. Never send this assignment without its proof.
+  if (!place.placementReview) return unreadPlacementReview;
   try {
     const response = await fetch(`/api/filament/spools/${encodeURIComponent(code)}/place`, {
       method: "PUT",
       credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...placementReviewHeaders(place.placementReview),
+      },
       body: JSON.stringify({ place: place.code, ...(place.position !== null ? { position: place.position } : {}) }),
     });
     if (response.ok) return null;

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { PlacementReview } from "../../placement-review";
 import { Banner } from "../../ui";
 import { FROM_PRINTERS, navigate } from "../data/location";
 import { candidates, getUntaggedSpools, linkRfidTag, type RfidTag, type UntaggedSpool } from "../data/rfid-tags";
@@ -14,6 +15,7 @@ type Asked = {
   colorId: string;
   /** The slot's tag, with the slot it is read in. */
   tag: RfidTag;
+  placementReview: PlacementReview | null;
   /** "h3c A · Position 3". */
   where: string;
   placed?: string | undefined;
@@ -42,6 +44,7 @@ export function useWhichSpool(colorId: string | null) {
 export function WhichSpool({
   colorId,
   tag,
+  placementReview,
   where,
   placed,
   spools,
@@ -52,7 +55,7 @@ export function WhichSpool({
   const [error, setError] = useState<string | null>(null);
   const pick = async (spool: UntaggedSpool) => {
     setBusy(true);
-    const linked = await linkRfidTag(spool.code, tag);
+    const linked = await linkRfidTag(spool.code, tag, placementReview);
     setBusy(false);
     if (!linked.ok) return setError(linked.error);
     navigate(`/filament/spools/${spool.code}?${FROM_PRINTERS}`);

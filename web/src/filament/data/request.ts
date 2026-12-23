@@ -21,13 +21,23 @@ export async function answer(path: string, init?: RequestInit): Promise<Response
 }
 
 /** Changes and uploads distinguish no reply from a refusal. Cancellation and local redirects still throw. */
-export async function submit(method: string, path: string, body?: unknown, signal?: AbortSignal) {
+export async function submit(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  headers?: Record<string, string>,
+) {
   try {
     const file = body instanceof Blob;
     return await answer(path, {
       method,
       credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": file ? "application/octet-stream" : "application/json" },
+      headers: {
+        Accept: "application/json",
+        "Content-Type": file ? "application/octet-stream" : "application/json",
+        ...headers,
+      },
       body: file ? body : JSON.stringify(body),
       ...(signal === undefined ? {} : { signal }),
     });

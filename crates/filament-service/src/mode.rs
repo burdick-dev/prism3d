@@ -1,6 +1,6 @@
 //! The deployment chooses the product. A failed workshop query never changes it.
 
-use crate::{AppState, ams_drying, print_usage, printer_moves};
+use crate::AppState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -27,17 +27,14 @@ impl Mode {
 impl AppState {
     /// Call only for editors and integrations; guest reads never apply a move.
     pub(crate) async fn reconcile_moves(&self) -> Result<(), sqlx::Error> {
-        if self.mode.has_printers() {
-            printer_moves::apply(&self.pool).await?;
-        }
-        Ok(())
+        self.reconcile_prints().await
     }
 
     pub(crate) async fn reconcile_prints(&self) -> Result<(), sqlx::Error> {
-        if self.mode.has_printers() {
-            printer_moves::apply(&self.pool).await?;
-            print_usage::apply(&self.pool).await?;
-            ams_drying::apply(&self.pool).await?;
+        if let Some(machines) = &self.machines {
+            machines.catch_up(&self.pool).await.map_err(|error| {
+                sqlx::Error::Protocol(format!("Machines material history: {error}"))
+            })?;
         }
         Ok(())
     }

@@ -101,7 +101,7 @@ async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failu
         attached!(),
         " or (p.kind = 'external' and pr.id is not null and ",
         shown_holder!(),
-        ") from places p left join printers pr on pr.id = p.printer_id where p.id = $1",
+        ") from places p left join filament_machine_display pr on pr.id = p.printer_id where p.id = $1",
     ))
     .bind(id)
     .fetch_one(&mut **change)

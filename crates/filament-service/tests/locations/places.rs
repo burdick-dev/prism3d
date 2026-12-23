@@ -52,20 +52,25 @@ fn names(places: &Value) -> Vec<String> {
 async fn a_failed_workshop_read_does_not_switch_to_standalone_inventory() {
     let service = service().await;
     let path = "/api/filament/places";
+    // Guests see the same places without single-use placement reviews.
+    let guest = support::workshop_client("guest");
+    let places = || guest.get(service.url(path)).send();
     service.reads(Uuid::new_v4(), "ams:0", 1, None).await;
-    let original = service.get(path).await;
+    service.get(path).await;
+    let original: Value = places().await.unwrap().json().await.unwrap();
     assert_eq!(named(&original, "H2D A")["attached"], true);
 
     sqlx::query("alter table printer_positions rename to unavailable_positions")
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("interrupt workshop reads");
-    assert_eq!(service.fetch(path).await.status(), 500);
+    assert_eq!(places().await.unwrap().status(), 503);
     sqlx::query("alter table unavailable_positions rename to printer_positions")
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("restore workshop reads");
-    assert_eq!(service.get(path).await, original);
+    let restored: Value = places().await.unwrap().json().await.unwrap();
+    assert_eq!(restored, original);
 }
 
 #[tokio::test]
@@ -74,7 +79,7 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     let printer = Uuid::from_u128(7);
     sqlx::query("insert into printers (id, name, model) values ($1, 'Voron', 'Voron 2.4')")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
 
@@ -95,10 +100,21 @@ async fn a_printer_that_reports_no_holder_has_one_external_holder_named_after_it
     );
 
     let id = holder["code"].as_str().expect("code").to_string();
-    let code = spool_at(&service, Some(&id)).await;
+    let review = holder["placement_reviews"][0]["token"].as_str();
+    let code = service
+        .add_reviewed(
+            json!({
+                "color_id": BASIC_RED,
+                "starting_weight_grams": 1000,
+                "bought_as": "refill",
+                "place": id,
+            }),
+            review,
+        )
+        .await;
     sqlx::query("update printers set name = 'Big Voron' where id = $1")
         .bind(printer)
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("rename");
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;

@@ -102,6 +102,10 @@ impl Changes {
         // No stream open is not a failure.
         let _ = self.sender.send(message);
     }
+
+    pub(crate) fn invalidate_filament_view(&self) {
+        self.send(Message::Reset);
+    }
 }
 
 /// A connection listening on `printer_changes`. It does not reconnect by itself, so a lost
@@ -283,6 +287,14 @@ mod tests {
 
     use super::Heap;
     use super::Heard;
+
+    #[test]
+    fn a_filament_revision_invalidates_the_workshop_view() {
+        let changes = super::Changes::default();
+        let mut browser = changes.sender.subscribe();
+        changes.invalidate_filament_view();
+        assert!(matches!(browser.try_recv(), Ok(super::Message::Reset)));
+    }
 
     #[tokio::test]
     async fn an_unreadable_or_missed_printer_update_requests_a_fresh_list() {

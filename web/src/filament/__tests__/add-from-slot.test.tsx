@@ -9,6 +9,7 @@ import { attribution, cotton, polyterra } from "./fixtures";
 import { spool12 } from "./spool-fixtures";
 
 const TAG = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+const review = "86749745-2e6c-4a7d-b6cc-7d2e981af16b";
 const SLOT = new URLSearchParams({
   printer: "printer-1",
   slot: "3",
@@ -26,6 +27,7 @@ const MATCHED: PrinterSlot = {
   spool: null,
   color: { filament_id: "polymaker-polyterra-pla", color_id: "polyterra-black" },
   place: { code: "place-h2d", name: "H2D Workshop A", position: 3 },
+  placement_review: review,
 };
 
 function open(slot: PrinterSlot, search = SLOT) {
@@ -82,7 +84,9 @@ describe("adding the spool in a printer's slot", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "← Printers" }).getAttribute("href")).toBe("/");
-    expect(api.sent("POST", "/api/filament/spools")[0]?.body).toEqual({
+    const [added] = api.sent("POST", "/api/filament/spools");
+    expect(added?.headers.get("X-Filament-Placement-Review")).toBe(review);
+    expect(added?.body).toEqual({
       color_id: "polyterra-black",
       count: 1,
       starting_weight_grams: 1000,
@@ -142,7 +146,11 @@ describe("choosing another color for a printer's slot", () => {
   test("keeps the slot's tag, place and what is left", async () => {
     const user = userEvent.setup();
     const api = open(MATCHED);
-    await user.click(await screen.findByRole("link", { name: "Change" }));
+    const change = await screen.findByRole<HTMLAnchorElement>("link", { name: "Change" });
+    expect(new URL(change.href).searchParams.get("from")).toBe(SLOT.toString());
+    await user.click(change);
+    const newReview = "1ac624af-7454-4dd9-a838-cf5d85daaecf";
+    api.route("GET /api/filament/printer-slot", { body: { ...MATCHED, placement_review: newReview } });
     await user.click(await screen.findByRole("link", { name: cotton.name }));
     await user.click(await screen.findByRole("link", { name: "Add a spool" }));
     expect(
@@ -150,7 +158,9 @@ describe("choosing another color for a printer's slot", () => {
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Aqua Blue" })).toBeTruthy();
-    expect(api.sent("POST", "/api/filament/spools")[0]?.body).toMatchObject({
+    const [added] = api.sent("POST", "/api/filament/spools");
+    expect(added?.headers.get("X-Filament-Placement-Review")).toBe(newReview);
+    expect(added?.body).toMatchObject({
       color_id: "polyterra-white",
       remaining_weight_grams: 800,
       rfid_tag: { kind: "bambu_rfid", value: TAG, printer: "printer-1", unit_id: 0, slot: 3 },

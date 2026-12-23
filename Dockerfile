@@ -33,8 +33,8 @@ RUN set -eu; \
 # Select the same packages as the dependency build to preserve Cargo's feature
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
-COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=apps/printers/service/tests \
-    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
+COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api --exclude=host/service/tests --exclude=apps/printers/service/tests \
+    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament crates/filament-service crates/contracts \
     host/service apps/printers/service shared/http shared/home-assistant ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
@@ -105,22 +105,22 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-# The filament service. Compose builds this target; it is reached only through the proxy.
-FROM runtime AS filament
-COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
-# The filament catalog, unpacked into memory at startup (ADR 0018). The service checks it here as it
-# would at startup, against its manifest's sha256 and every row, so an image never carries a
-# catalog it would refuse.
+# Both products carry the same catalog, web assets and licenses.
+FROM scratch AS filament-assets
 COPY --from=catalog /catalog/catalog.sqlite.gz /catalog/manifest.json /usr/share/filament/catalog/
 COPY --from=catalog /catalog/licenses/ /usr/share/filament/licenses/
-RUN ["filament-service", "check-catalog", "/usr/share/filament/catalog"]
-# The filament app (ADR 0008), served at /filament.
 COPY --from=web /src/web/dist-filament /usr/share/filament/web
-# Figtree, which the service carries to draw labels (ADR 0017), and its license.
 COPY crates/filament/fonts/OFL.txt /usr/share/filament/licenses/figtree-OFL.txt
+
+# Standalone Filament, reached only through its proxy.
+FROM runtime AS filament
+COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
+COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
+# Each product checks the catalog using the same loader it uses at startup.
+RUN ["filament-service", "check-catalog", "/usr/share/filament/catalog"]
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
 USER filament
-# Leave FILAMENT_BIND unset so standalone selects loopback and bundled uses the proxy network.
+# Standalone defaults to loopback unless the deployment supplies a bind address.
 ENV FILAMENT_CATALOG=/usr/share/filament/catalog
 EXPOSE 8080
 ENTRYPOINT ["filament-service"]
@@ -136,7 +136,7 @@ ENV PROJECT_WEB_ROOT=/usr/share/projects/web
 EXPOSE 8080
 ENTRYPOINT ["project-service"]
 
-# Both printer images run the same service as an unprivileged user.
+# Both workshop images run the same service as an unprivileged user.
 FROM runtime AS printer-service
 # Timelapse encoding and playback metadata. Device access is still opt-in.
 RUN apt-get update \
@@ -146,13 +146,17 @@ COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --from=web /src/web/dist /app/web/dist
 COPY --from=filaments /out/ /usr/share/prism3d/
+COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \
     && install -d -o prism3d -g prism3d -m 700 /var/lib/prism3d/settings
 USER prism3d
+RUN ["prism3d", "check-filament-catalog", "/usr/share/filament/catalog"]
 ENV PRISM3D_WEB_ROOT=/app/web/dist
 ENV PRISM3D_BIND=0.0.0.0:8080
 ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json
+ENV FILAMENT_CATALOG=/usr/share/filament/catalog
+ENV FILAMENT_WEB_ROOT=/usr/share/filament/web
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
 

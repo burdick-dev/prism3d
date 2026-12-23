@@ -40,26 +40,6 @@ struct ClimateReading {
     reading: Reading,
 }
 
-async fn bindings(app: &Sensors, saved: &store::SavedConnection) -> sqlx::Result<Vec<Binding>> {
-    // A printer-only database has no places service. During a rolling upgrade
-    // existing climate links can be read before the meter columns arrive.
-    if !sqlx::query_scalar::<_, bool>("select to_regclass('place_climate_bindings') is not null")
-        .fetch_one(&app.pool)
-        .await?
-    {
-        return Ok(Vec::new());
-    }
-    sqlx::query_as(
-        "select place_id, device_id, revision, humidity, temperature,
-                to_jsonb(b)->>'power' as power, to_jsonb(b)->>'energy' as energy
-         from place_climate_bindings b where source_id=$1 and source=$2",
-    )
-    .bind(saved.source_id)
-    .bind(&saved.credentials.url)
-    .fetch_all(&app.pool)
-    .await
-}
-
 fn bound_readings<'a>(
     bindings: impl Iterator<Item = &'a Binding>,
     states: &DeviceReadings,
@@ -103,7 +83,9 @@ async fn readings(
     let saved = app.connection().await?;
     let admin = access.allows(crate::permissions::Action::Administer);
     let requested: HashSet<_> = request.entities.into_iter().collect();
-    let bound = bindings(&app, &saved)
+    let bound = app
+        .places
+        .bindings(&app.pool, saved.source_id.into(), &saved.credentials.url)
         .await
         .map_err(internal("read place sensors"))?;
     let linked: HashSet<_> = bound
@@ -117,18 +99,37 @@ async fn readings(
     let states = client::device_readings(&saved.credentials)
         .await
         .map_err(unavailable)?;
-    let current: HashSet<_> = bindings(&app, &saved)
+    let mut tx = app
+        .pool
+        .begin()
         .await
-        .map_err(internal("verify place sensors"))?
-        .into_iter()
-        .collect();
-    if store::current_source(&app.pool, saved.revision)
+        .map_err(internal("hold sensor source"))?;
+    if store::current_source(&mut *tx, saved.revision)
         .await
         .map_err(internal("verify sensor source"))?
         != Some(saved.source_id)
     {
         return Err(ApiError::Conflict("The Home Assistant connection changed."));
     }
+    let current = match &app.places {
+        crate::place_sensors::Places::Absent => Ok(HashSet::new()),
+        // Do not require two connections from a legacy release's single pool.
+        crate::place_sensors::Places::Shared => {
+            // The source row stays held while reading the owner snapshot.
+            crate::observations::storage::shared_bindings(
+                &mut tx,
+                saved.source_id.into(),
+                &saved.credentials.url,
+            )
+            .await
+        }
+        crate::place_sensors::Places::Separate { sensors, .. } => {
+            sensors
+                .bindings(saved.source_id.into(), &saved.credentials.url)
+                .await
+        }
+    }
+    .map_err(internal("verify place sensors"))?;
     let unchanged = bound.iter().filter(|binding| current.contains(*binding));
     let mut readings = bound_readings(unchanged, &states, &requested);
     // Keep the existing Admin climate preview. A stale binding never
@@ -144,6 +145,9 @@ async fn readings(
                 }),
         );
     }
+    tx.commit()
+        .await
+        .map_err(internal("release sensor source"))?;
     Ok(Json(Snapshot {
         source: if admin {
             saved.credentials.url

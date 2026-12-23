@@ -112,7 +112,7 @@ function PersonRow({
 /** A device or recovery code, shown once, with where it is entered. */
 export function MadeCode({ shown, dismiss }: { shown: ShownCode; dismiss: () => void }) {
   return (
-    <div className="invite-code" role="status">
+    <div className="invite-code" role="status" data-code={shown.made.expires_at ? "device" : "recovery"}>
       <p>
         {shown.made.expires_at
           ? `Enter this code on your new device. It works once, until ${until(shown.made.expires_at)}.`

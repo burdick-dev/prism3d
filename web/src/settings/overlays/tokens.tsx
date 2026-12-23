@@ -28,7 +28,7 @@ export function OverlayTokens({ printers }: { printers: Printer[] }) {
       {tokens.isPending && <p role="status">Loading overlay tokens…</p>}
       {tokens.isError && (
         <>
-          <Banner>Could not read overlay tokens. Any tokens shown may be out of date.</Banner>
+          <Banner code="read_failed">Could not read overlay tokens. Any tokens shown may be out of date.</Banner>
           <Button type="button" variant="secondary" disabled={tokens.isFetching} onClick={() => void tokens.refetch()}>
             Try again
           </Button>
@@ -73,6 +73,7 @@ function Revoke({ token, printer, close }: { token: OverlayToken; printer: strin
       busyConfirm="Revoking…"
       busy={revoke.isPending}
       notice={revoke.isError ? "Could not revoke this link. Try again." : null}
+      noticeCode="revoke_failed"
       onConfirm={() => revoke.mutate(token.id, { onSuccess: close })}
       onCancel={() => {
         if (!revoke.isPending) close();

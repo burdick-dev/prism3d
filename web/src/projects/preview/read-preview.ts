@@ -42,16 +42,17 @@ export async function readPreview(project: string, revision: PreviewRevision, si
   }
 }
 
-const problems = new Map([
-  [404, "This revision is not available."],
-  [422, "This model cannot be previewed. It may be invalid or too large."],
-  [503, "Preview is temporarily unavailable. Try again later."],
+const problems = new Map<number, readonly [message: string, code: string]>([
+  [404, ["This revision is not available.", "not_available"]],
+  [422, ["This model cannot be previewed. It may be invalid or too large.", "unpreviewable"]],
+  [503, ["Preview is temporarily unavailable. Try again later.", "unavailable"]],
 ]);
 
 function validate(response: Response) {
   const fallback = "Could not load this preview. Try again.";
-  if (response.status !== 200) throw new PreviewProblem(problems.get(response.status) ?? fallback);
-  if (response.redirected) throw new PreviewProblem(fallback);
+  const [message, code] = problems.get(response.status) ?? [fallback, "load_failed"];
+  if (response.status !== 200) throw new PreviewProblem(message, code);
+  if (response.redirected) throw new PreviewProblem(fallback, "load_failed");
 }
 
 function checkLength(actual: number, expected: number | null) {

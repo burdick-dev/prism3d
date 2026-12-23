@@ -42,14 +42,14 @@ test("the upload says whether a model is chosen, never which, and links to Invoi
   expect(screen.getByText(/once you choose a model in Settings → Filament/)).toBeTruthy();
 });
 
-test("with a model chosen, the upload says so", async () => {
+test("with a model chosen, the upload says so and the model's id is absent", async () => {
   const chosen = { kind: "anthropic", address: null, shared: false, model: "claude-x", provider: "p" };
   await open({ [CHOICES]: { body: { preferred: chosen, backup: null } } });
   const how = screen.getByRole("region", { name: "How it’s read" });
   expect(await within(how).findByText("A model is chosen for reading invoices.")).toBeTruthy();
   expect(within(how).getByRole("link", { name: "Invoice reading settings" })).toBeTruthy();
   expect(screen.getByText(/using the models you chose in Settings → Filament/)).toBeTruthy();
-  expect(document.body.textContent).not.toContain("claude-x");
+  expect(document.body.textContent).not.toContain("claude-x"); // allow-text-assert: proves the chosen model's id is absent
 });
 
 test("a photo no parser reads is read by the preferred model and reviewed as read with AI", async () => {
@@ -120,9 +120,10 @@ test("when both models fail, each reason is shown and another model is chosen in
 
   expect(await screen.findByRole("heading", { level: 1, name: "Neither model could read this invoice" })).toBeTruthy();
   expect(screen.getByText("Preferred and backup models")).toBeTruthy();
-  const alert = screen.getByRole("alert").textContent;
-  expect(alert).toContain("Your preferred model failed: The provider did not answer in time.");
-  expect(alert).toContain("Your backup model failed: The model could not read this file.");
+  const alert = screen.getByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe("timeout file_refused");
+  expect(within(alert).getByText("The provider did not answer in time.")).toBeTruthy();
+  expect(within(alert).getByText("The model could not read this file.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Choose another model" }).getAttribute("href")).toBe(
     "/settings?category=filament",
   );
@@ -133,7 +134,7 @@ test("a backup removed while the preferred model read still shows why the prefer
   await readPhoto(models(failed("timeout", "The provider did not answer in time.", true)));
 
   expect(await screen.findByRole("heading", { level: 1, name: "This invoice could not be read" })).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("did not answer in time");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("timeout");
   expect(screen.queryByText("No model chosen")).toBeNull();
 });
 
@@ -142,7 +143,7 @@ test("a model that takes no images says to choose another", async () => {
 
   expect(await screen.findByRole("heading", { level: 1, name: "This model could not read the photo" })).toBeTruthy();
   expect(screen.getByText("Preferred model · No backup")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Your model did not accept the image");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("file_refused");
   expect(screen.getByRole("region", { name: "Why this happened" })).toBeTruthy();
 });
 
@@ -162,7 +163,10 @@ test("a sign-in ChatGPT no longer accepts says so in its own words", async () =>
   await readPhoto(models(failed("sign_in_again", "ChatGPT no longer accepts this sign-in. Sign in again.")));
 
   expect(await screen.findByRole("alert")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("ChatGPT no longer accepts this sign-in.");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("sign_in_again");
+  expect(
+    within(screen.getByRole("alert")).getByText("ChatGPT no longer accepts this sign-in. Sign in again."),
+  ).toBeTruthy();
   expect(screen.getByRole("link", { name: "Manage provider" })).toBeTruthy();
 });
 
@@ -173,7 +177,7 @@ test("an unreachable provider can be tried again with the same file", async () =
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "This invoice could not be read" })).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Could not reach your provider");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unreachable");
   expect(screen.getByRole("link", { name: "Choose another model" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -199,7 +203,10 @@ test("another failure is said in the provider's words, with Try again", async ()
   await readPhoto(models(failed("usage_limit", "Your ChatGPT plan's usage limit for Prism3D is reached.")));
 
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("usage limit for Prism3D is reached. This file could not");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("usage_limit");
+  expect(
+    within(screen.getByRole("alert")).getByText("Your ChatGPT plan's usage limit for Prism3D is reached."),
+  ).toBeTruthy();
 });
 
 test("with no model chosen, nothing is sent and a model is chosen in Settings", async () => {
@@ -257,7 +264,7 @@ test("a PDF a model does not take is named as a file, not a photo", async () => 
 
   expect(await screen.findByRole("heading", { level: 1, name: "This model could not read the file" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Invoice PDF" })).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Your model did not accept the file");
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("file_refused");
 });
 
 test("when Prism3D does not answer at all, the file wasn't read", async () => {

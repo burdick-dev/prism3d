@@ -100,7 +100,8 @@ function InboxBrowser({
 
 function InboxResults({ query, inbox, ...props }: PickerProps & { query: ReturnType<typeof useInbox>; inbox: string }) {
   if (query.isPending || query.isFetching) return <p role="status">Loading Inbox…</p>;
-  if (query.isError) return <Banner>This Inbox is unavailable. Refresh or choose a local file.</Banner>;
+  if (query.isError)
+    return <Banner code="inbox_unavailable">This Inbox is unavailable. Refresh or choose a local file.</Banner>;
   return <InboxList inbox={inbox} files={query.data.files} truncated={query.data.truncated} {...props} />;
 }
 

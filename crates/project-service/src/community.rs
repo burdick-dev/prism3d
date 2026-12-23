@@ -136,7 +136,9 @@ struct Action {
 
 impl Action {
     fn saved_revision(&self) -> Api<Uuid> {
-        self.revision.parse().map_err(|_| ApiError::Stale)
+        self.revision
+            .parse()
+            .map_err(|_parse_error| ApiError::Stale)
     }
 }
 
@@ -160,7 +162,8 @@ async fn connect(
         _ => Some(action.saved_revision()?),
     };
     let mut random = [0u8; 32];
-    getrandom::fill(&mut random).map_err(|_| ApiError::internal("generate consent state"))?;
+    getrandom::fill(&mut random)
+        .map_err(|_entropy_error| ApiError::internal("generate consent state"))?;
     let state = hex::encode(random);
     let hash = app.state_hash(&state);
     require_current(store::begin(&accounts.pool, profile, revision, &hash).await)?;

@@ -48,7 +48,7 @@ export function ImportLink({ context }: { context?: ImportContext }) {
 
 export function NoStorageLocation() {
   return (
-    <Banner>
+    <Banner code="no_storage_location">
       Add a storage location in Settings → Library to enable imports.{" "}
       <a
         href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md"
@@ -88,7 +88,7 @@ export function LibraryReadFeedback({
   if (!query.isError) return null;
   return (
     <section className="card project-panel">
-      <Banner>{query.data ? stale : failure}</Banner>
+      <Banner code={query.data ? "refresh_failed" : "load_failed"}>{query.data ? stale : failure}</Banner>
       <Button type="button" variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
         Try again
       </Button>
@@ -108,7 +108,7 @@ export function ProjectMissing({ focus }: { focus: boolean }) {
   return (
     <>
       <LibraryHeading title="Project not found" focus={focus} action={<BackToLibrary />} />
-      <Banner>Project not found. It may no longer be available in your Library.</Banner>
+      <Banner code="project_not_found">Project not found. It may no longer be available in your Library.</Banner>
     </>
   );
 }

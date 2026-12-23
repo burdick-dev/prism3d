@@ -216,14 +216,14 @@ test("invalid drops stay in the dialog and never fetch links or submit files", a
   const { api, zone, dialog } = await begin();
   expect(fireEvent.dragOver(zone)).toBe(false);
   expect(drop(zone, [])).toBe(false);
-  expect(within(dialog).getByRole("alert").textContent).toMatch(/link/);
+  expect(within(dialog).getByRole("alert").getAttribute("data-error")).toBe("no_files");
   for (const [bad, reason] of [
-    [file("listing.url"), /design file/],
-    [new File([], "empty.3mf"), /empty/i],
-    [file("partial.crdownload"), /finish/i],
+    [file("listing.url"), "not_design"],
+    [new File([], "empty.3mf"), "empty"],
+    [file("partial.crdownload"), "unfinished"],
   ] as const) {
     drop(zone, [bad]);
-    await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toMatch(reason));
+    await waitFor(() => expect(within(dialog).getByRole("alert").getAttribute("data-error")).toBe(reason));
   }
   expectNoUpload(api);
 });
@@ -231,9 +231,9 @@ test("invalid drops stay in the dialog and never fetch links or submit files", a
 test("rejects folders and partial downloads but accepts large 3MF originals", () => {
   const name = "model.3mf";
   const size = 64 * 1024 * 1024;
-  expect(fileProblem([{ name, size }], true)).toMatch(/folder/i);
-  expect(fileProblem([{ name: " .3MF", size }], false)).toMatch(/choose a \.3mf/i);
-  expect(fileProblem([{ name: "model.3mf.DOWNLOAD", size }], false)).toMatch(/finish/i);
+  expect(fileProblem([{ name, size }], true)?.code).toBe("folder");
+  expect(fileProblem([{ name: " .3MF", size }], false)?.code).toBe("not_3mf");
+  expect(fileProblem([{ name: "model.3mf.DOWNLOAD", size }], false)?.code).toBe("unfinished");
   expect(fileProblem([{ name, size }], false)).toBeNull();
   expect(fileProblem([{ name, size: size + 1 }], false)).toBeNull();
   expect(fileProblem([{ name, size: 2 ** 32 }], false)).toBeNull();

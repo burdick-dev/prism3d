@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useAccess, WorkshopAccess } from "../access";
 import { Shell } from "../shell";
 import { fakeApi } from "./fake-api";
@@ -18,7 +18,7 @@ test("an open workshop offers monitoring and sign-in, not protected destinations
       <Page />
     </WorkshopAccess>,
   );
-  expect(screen.getByRole("status").textContent).toContain("Checking workshop access");
+  expect(screen.getByRole("status").getAttribute("data-state")).toBe("checking");
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   for (const name of ["Printers", "Filament"]) expect(screen.getByRole("link", { name })).toBeTruthy();
   for (const name of ["Workspace", "Settings", "Library"]) expect(screen.queryByRole("link", { name })).toBeNull();
@@ -78,7 +78,7 @@ for (const body of [null, { role: "admin" }, { ...member, printer_ids: [1] }, { 
   test(`unverified access fails closed: ${JSON.stringify(body)}`, async () => {
     fakeApi({ [endpoint]: { body } });
     render(<WorkshopAccess>Workshop</WorkshopAccess>);
-    expect((await screen.findByRole("alert")).textContent).toContain("Retry");
+    expect(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByText("Workshop")).toBeNull();
   });
 }

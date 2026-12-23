@@ -119,9 +119,10 @@ pub(super) async fn create(
     path: ProjectPath,
     body: Result<Json<Capture>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Summary>), ApiError> {
-    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let Json(request) = body.map_err(|_| ApiError::invalid("Provide valid snapshot details."))?;
+    let Json(request) =
+        body.map_err(|_rejection| ApiError::invalid("Provide valid snapshot details."))?;
     let request = request.validate()?;
     if let Some(id) = request.replay(&mut tx, project, profile.0).await? {
         return Ok((StatusCode::OK, Json(summary(&mut tx, project, id).await?)));

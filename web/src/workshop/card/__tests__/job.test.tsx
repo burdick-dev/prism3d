@@ -116,7 +116,7 @@ describe("a job that ended", () => {
       print_duration: 2700,
       details: { ...noDetails, layer: 112 },
     });
-    expect(job.getByText("Stopped").className).toContain("stopped");
+    expect(job.getByText("Stopped").getAttribute("data-state")).toBe("stopped");
     expect(job.getByText("Stopped at layer 112")).toBeTruthy();
     expect(job.getByText(clockAt(ended))).toBeTruthy();
     expect(job.getByText("Ran 45 m")).toBeTruthy();

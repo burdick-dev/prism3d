@@ -77,7 +77,7 @@ export function MySpools({ search }: { search: string }) {
         <InventoryActions guestView={guestView} narrow={narrow} />
       </header>
       <Sections current="My spools" />
-      {error ? <Banner>{error}</Banner> : null}
+      {error ? <Banner code="spools_unread">{error}</Banner> : null}
       {inventory}
       {!shelf && !error ? (
         <p className="quiet" aria-live="polite">

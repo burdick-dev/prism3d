@@ -156,7 +156,7 @@ test("an access failure pauses automatic capture instead of continuing with anot
   const capture = { revision: "policy", paths: changes.map((item) => item.path) };
   api.route(`POST ${scan}`, { body: { ...binding, changes, capture } });
   api.route(`POST ${apply}`, { status: 403 });
-  expect((await screen.findByRole("alert")).textContent).toMatch(/scan again/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unconfirmed");
   expect(screen.getByText(/Automatic capture.*paused/i)).toBeTruthy();
   expect(api.sent("POST", apply).map(({ body }) => body)).toEqual([
     { ...binding, change: modified, automatic: "policy" },
@@ -369,7 +369,7 @@ test("an offline rescan withdraws obsolete write actions without losing saved hi
   await row();
   api.route(`POST ${scan}`, { status: 503, body: { error: "/private/storage" } });
   await user.click(screen.getByRole("button", again));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/offline/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("offline");
   expect(screen.queryByText(/No external changes|private\/storage/)).toBeNull();
   expect(screen.queryByText(modified.path)).toBeNull();
   expect(screen.getByRole("link", { name: "Download clip.obj, revision 1" })).toBeTruthy();
@@ -498,7 +498,7 @@ test("the pending follow-up never replaces a stale write error with a new review
     api.route(`POST ${scan}`, { body: empty });
     await act(async () => screen.getByRole<HTMLButtonElement>("button", { name: "Save revision" }).click());
     await act(async () => jest.advanceTimersByTime(3000));
-    expect(screen.getByRole("alert").textContent).toMatch(/scan again/i);
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe("changed");
     expect(api.sent("POST", scan)).toHaveLength(1);
   } finally {
     jest.useRealTimers();
@@ -522,11 +522,11 @@ test.each([
 });
 
 test.each([
-  [409, /stale|changed/i, { error: "/private/storage" }],
-  [422, /reject/i, { error: "/private/storage" }],
-  [503, /offline/i, { error: "/private/storage" }],
-  [200, /could not confirm/i, { file_id: "part" }],
-  [200, /could not confirm/i, { file_id: "different", revision_id: "edit" }],
+  [409, "changed", { error: "/private/storage" }],
+  [422, "rejected", { error: "/private/storage" }],
+  [503, "offline", { error: "/private/storage" }],
+  [200, "unconfirmed", { file_id: "part" }],
+  [200, "unconfirmed", { file_id: "different", revision_id: "edit" }],
 ] as const)(
   "an unconfirmed apply (%i) requires an explicit rescan before another write",
   async (status, message, body) => {
@@ -535,7 +535,7 @@ test.each([
     api.route(`POST ${apply}`, { status, body });
     api.route(`POST ${scan}`, { body: empty });
     await user.click(item.getByRole("button", { name: "Save revision" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(message);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe(message);
     expect(screen.queryByText(/private|No external changes/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Save revision" })).toBeNull();
     expect(api.sent("POST", scan)).toHaveLength(1);

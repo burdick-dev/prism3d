@@ -194,7 +194,7 @@ test("bad drops and partial downloads stay local and cancel saves nothing", asyn
   fireEvent.drop(zone, { dataTransfer: { files: [], items: [] } });
   expect(await screen.findByRole("alert")).toBeTruthy();
   await user.upload(await choose(), file("broken.3mf.part"));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/download/i));
+  await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unfinished"));
   await user.upload(await choose(), file("model.stl"));
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe("/library");
@@ -401,7 +401,7 @@ test("removing the last file starts a fresh selection and a folder is not a file
   fireEvent.drop(zone, {
     dataTransfer: { files: [file("folder")], items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }] },
   });
-  expect(screen.getByRole("alert").textContent).toMatch(/folder/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("folder");
   await user.upload(await choose(), file("one.stl"));
   await user.click(await screen.findByRole("button", { name: "Remove" }));
   expect(await screen.findByRole("heading", { name: "Add to Library" })).toBeTruthy();

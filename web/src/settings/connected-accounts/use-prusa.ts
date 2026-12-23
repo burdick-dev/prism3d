@@ -15,14 +15,14 @@ import {
   readAccounts,
   testPrinters,
 } from "./api";
-import { failure, signInReturn, stale } from "./notices";
+import { failure, type Problem, signInReturn, stale } from "./notices";
 
 type Panel = { mode: "manage" | "remove"; account: Connection } | { mode: "connect"; account?: Connection };
 type View = {
   accounts?: Accounts | undefined;
   guest?: boolean;
   panel?: Panel | undefined;
-  error?: string | undefined;
+  error?: Problem | undefined;
   notice?: string | undefined;
   discovery?: Discovery | undefined;
   retryDiscovery?: boolean;
@@ -40,7 +40,7 @@ type State = { view: View; job?: Job | undefined; retry?: Load | undefined };
 
 function loadFailure(error: unknown): View {
   if (error instanceof PrusaError && error.status === 401) return { guest: true };
-  return { error: "Could not load your Prusa connections. Try again." };
+  return { error: { code: "load_failed", message: "Could not load your Prusa connections. Try again." } };
 }
 
 async function load(callback: PrusaReturn | undefined, signal: AbortSignal): Promise<View> {
@@ -69,21 +69,26 @@ function refreshed(accounts: Accounts, change: Change | PrinterJob, update: View
 }
 
 async function failedChange(error: unknown, job: Job, view: View, signal: AbortSignal): Promise<View> {
-  const message = failure(error);
+  const problem = failure(error);
   if (error instanceof PrusaError) {
     if (error.status === 401) return { guest: true };
     if (job.action === "test-printers" || job.action === "enroll") {
       if (error.status === 409) {
         return refreshed(await readAccounts(signal), job, {
-          error: "Printer access or availability changed. Check for printers again before adding them.",
+          error: {
+            code: "printers_changed",
+            message: "Printer access or availability changed. Check for printers again before adding them.",
+          },
           retryDiscovery: true,
         });
       }
-      if (error.status === 422) return { ...view, error: "Check your printer selection, names and locations." };
+      if (error.status === 422) {
+        return { ...view, error: { code: "selection", message: "Check your printer selection, names and locations." } };
+      }
     }
-    if (error.status === 409) return { accounts: await readAccounts(signal), error: message };
+    if (error.status === 409) return { accounts: await readAccounts(signal), error: problem };
   }
-  return { ...view, error: message, retryDiscovery: job.action === "printers" };
+  return { ...view, error: problem, retryDiscovery: job.action === "printers" };
 }
 
 async function run(job: Job, view: View, destination: Destination, signal: AbortSignal): Promise<View> {

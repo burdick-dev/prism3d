@@ -108,7 +108,7 @@ function ConnectionRead({ editor }: { editor: Editor }) {
   }
   return (
     <div className="ha-panel">
-      <Banner>{editor.readError}</Banner>
+      <Banner code="read_failed">{editor.readError}</Banner>
       <Button
         type="button"
         variant="secondary"
@@ -123,7 +123,7 @@ function ConnectionRead({ editor }: { editor: Editor }) {
 
 function connectionNotice({ completed, error, readError }: Editor) {
   const staleStatus = readError && `${readError} The status may be out of date.`;
-  const message = [error, staleStatus].filter(Boolean).join(" ");
-  if (message) return <Banner>{message}</Banner>;
+  const message = [error?.message, staleStatus].filter(Boolean).join(" ");
+  if (message) return <Banner code={error?.code ?? "read_failed"}>{message}</Banner>;
   return completed ? <p role="status">Connection {completed}.</p> : null;
 }

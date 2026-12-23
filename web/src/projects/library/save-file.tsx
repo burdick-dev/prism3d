@@ -1,12 +1,13 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Banner, Button, Select } from "../../ui";
+import { Button, Select } from "../../ui";
 import { FileRejected, type FileRevision } from "../data/file-api";
 import { listingProblem, revisionProblem, sourceProblem } from "../data/import-file";
 import type { Project } from "../data/library-api";
 import { newSaveId } from "../data/upload";
-import { useSaveFile } from "../data/use-library";
+import { saveFailure, useSaveFile } from "../data/use-library";
 import { DownloadFields } from "./download-fields";
 import { useFileDialog } from "./file-dialogs";
+import { FormFeedback } from "./form-feedback";
 import { InputPicker, useInputPicker } from "./input-picker";
 import "../../confirm-dialog.css";
 import "./save-file.css";
@@ -105,8 +106,8 @@ function useFileAttempt({ project, parent }: FileActionProps) {
 }
 
 function fileSubmission({ fields, picker, save, upload, reset }: ReturnType<typeof useFileAttempt>) {
-  const problem = [fields.fileError, fields.urlError, picker.problem].find(Boolean);
-  return { submit: problem ? undefined : upload, reset, message: problem || save.error?.message };
+  const invalid = [fields.fileError, fields.urlError, picker.problem].find(Boolean);
+  return { submit: invalid ? undefined : upload, reset, ...(invalid ?? saveFailure(save.error)) };
 }
 
 function FileDialog({ project, parent, op, dismiss }: DialogProps) {
@@ -159,6 +160,7 @@ type FormProps = {
   action?: string;
   status?: string | undefined;
   message?: string | undefined;
+  code?: string | undefined;
   submit?: (() => Promise<unknown>) | undefined;
   reset?: (() => void) | undefined;
   dismiss: () => void;
@@ -215,19 +217,10 @@ export function FileForm(props: FormProps) {
       <form className="dialog-body library-import" aria-labelledby={titleId} onSubmit={confirm} onChange={reset}>
         <h2 id={titleId}>{title}</h2>
         {children}
-        <FormFeedback message={props.message} status={status} />
+        <FormFeedback message={props.message} code={props.code} status={status} />
         <FormActions {...props} dismiss={close} />
       </form>
     </dialog>
-  );
-}
-
-function FormFeedback({ message, status }: Pick<FormProps, "message" | "status">) {
-  return (
-    <>
-      {message && <Banner>{message}</Banner>}
-      {status && <p role="status">{status}</p>}
-    </>
   );
 }
 

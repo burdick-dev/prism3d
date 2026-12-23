@@ -111,7 +111,7 @@ function AccountControls({ state }: { state: AccountState }) {
 
 function Result({ notice }: Pick<AccountState, "notice">) {
   if (!notice) return null;
-  if (notice.kind === "error") return <Banner>{notice.message}</Banner>;
+  if (notice.kind === "error") return <Banner code={notice.code}>{notice.message}</Banner>;
   return (
     <p role="status" className="quiet">
       {notice.message}
@@ -121,10 +121,10 @@ function Result({ notice }: Pick<AccountState, "notice">) {
 
 function LoadError({ query }: Pick<AccountState, "query">) {
   if (!query.error) return null;
-  const { message, retry } = loadProblem(query.error);
+  const { code, message, retry } = loadProblem(query.error);
   return (
     <>
-      <Banner>
+      <Banner code={query.data ? `outdated_${code}` : code}>
         {message} {query.data && "The last status may be out of date."}
       </Banner>
       {retry && (

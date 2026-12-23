@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
-import { act, fireEvent, render as guest, screen } from "@testing-library/react";
+import { act, fireEvent, render as guest, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { nth } from "../../__tests__/items";
 import type { PrinterModel } from "../data/printers";
@@ -58,7 +58,12 @@ test("only USB requests host devices; a refresh after an empty list still needs 
   expect(api.sent("GET", devicesPath)).toEqual([]);
   api.route(`GET ${devicesPath}`, (_, init) => ({ body: { devices: init?.cache === "no-store" ? [] : [side] } }));
   await user.click(source("USB camera"));
-  expect((await screen.findByText(/No USB cameras found/)).textContent).toContain("container");
+  await waitFor(() => expect(button("Refresh")).toHaveProperty("disabled", false));
+  expect(
+    within(device())
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Choose a camera"]);
   expect(screen.getByText(/Prism3D host/).textContent).toContain("browser");
   expect(screen.getByText(/Anyone in this workshop/).textContent).toMatch(/USB cameras.*finish photos/);
   api.route(`GET ${devicesPath}`, { body: { devices: [front] } });
@@ -96,7 +101,7 @@ test("a failed lookup can recover, and a disconnected draft can be replaced afte
   api.route("POST /api/printers", { status: 422, body: { error: "usb_camera", detail: front.id } });
   await user.click(button("Connect"));
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toContain("USB camera unavailable");
+  expect(alert.getAttribute("data-error")).toBe("usbCamera");
   expect(alert.textContent).not.toContain(front.id);
   api.route(`GET ${devicesPath}`, { body: { devices: [side] } });
   await user.click(button("Refresh"));
@@ -249,7 +254,7 @@ test("a guest without device details can play and retry a disconnected USB feed 
   expect(resolveObjectURL(last)).toBeUndefined();
   expect(screen.queryByText("Live")).toBeNull();
   expect(screen.queryByRole("img", { name: "Live camera" })).toBeNull();
-  expect((await screen.findByRole("alert")).textContent).toContain("USB camera unavailable.");
+  expect((await screen.findByRole("alert")).getAttribute("data-state")).toBe("usb-unavailable");
   await user.click(button("Try again"));
   CameraSocket.current.sendFrame();
   fireEvent.load(image());
@@ -259,5 +264,5 @@ test("a guest without device details can play and retry a disconnected USB feed 
   expect(CameraSocket.current.closed).toBe(true);
   await user.click(button("Try again"));
   act(() => CameraSocket.current.onmessage?.({ data: '{"error":"unreachable"}' }));
-  expect(screen.getByRole("alert").textContent).toContain("USB camera unavailable.");
+  expect(screen.getByRole("alert").getAttribute("data-state")).toBe("usb-unavailable");
 });

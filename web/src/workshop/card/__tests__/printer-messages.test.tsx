@@ -106,8 +106,7 @@ describe("a printer's messages on the part of the card they are about", () => {
   test("a spool that couldn't be read marks its slot, whose details say what is wrong", async () => {
     const user = userEvent.setup();
     card([unreadSpool]);
-    const slot = screen.getByRole("button", { name: /Info: Couldn't read the spool/ });
-    expect(slot.textContent).toContain("3");
+    const slot = screen.getByRole("button", { name: "3 Info: Couldn't read the spool PLA" });
     await user.click(slot);
     const said = screen.getByRole("region", { name: "Couldn't read the spool" });
     expect(within(said).getByText("Info")).toBeTruthy();

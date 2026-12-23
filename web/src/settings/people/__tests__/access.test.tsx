@@ -114,7 +114,7 @@ test("Members see only their devices and can save their own recovery code", asyn
   api.route("POST /api/people/grace/recovery-code", { status: 201, body: { code: "example", expires_at: null } });
   member(<People />);
   fireEvent.click(await screen.findByText("Recovery code"));
-  expect((await screen.findByRole("status")).textContent).toContain("Save this recovery code offline");
+  expect((await screen.findByRole("status")).getAttribute("data-code")).toBe("recovery");
   expect(screen.queryByText(/Ada|Create invite code|Change access for/)).toBeNull();
   fireEvent.click(screen.getByText("Done"));
   expect(screen.queryByText("example")).toBeNull();

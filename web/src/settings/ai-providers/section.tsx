@@ -60,7 +60,7 @@ function SignedOut() {
 
 function ProviderSettings({ initial }: { initial: Providers }) {
   const editor = useProviders(initial);
-  const { view, show, connect, pending, error } = editor;
+  const { view, show, connect, pending, error, errorCode } = editor;
   const list = () => show({ at: "list" });
   switch (view.at) {
     case "choose":
@@ -80,6 +80,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
           initial={view.draft}
           pending={pending}
           error={error}
+          errorCode={errorCode}
           onConnect={(draft) => void connect(view.kind, draft, view.editing)}
           onEdit={editor.edited}
           onStop={editor.stop}
@@ -117,7 +118,7 @@ function ProviderSettings({ initial }: { initial: Providers }) {
       return (
         <ProviderList
           providers={editor.saved}
-          stale={editor.stale ? (error ?? staleList) : null}
+          stale={editor.stale ? { why: error ?? staleList, code: errorCode ?? "list_stale" } : null}
           busy={pending}
           onRetry={() => void editor.retry()}
           onOpen={(provider) => show({ at: "provider", provider, checked: false })}
@@ -139,7 +140,7 @@ function ProviderList({
 }: {
   providers: Providers;
   /** Why the list may be out of date, if it may. */
-  stale: string | null;
+  stale: { why: string; code: string } | null;
   busy: boolean;
   onRetry: () => void;
   onOpen: (provider: Provider) => void;
@@ -147,9 +148,13 @@ function ProviderList({
 }) {
   return (
     <div className="ai-panel">
-      {stale ? <StaleList why={stale} busy={busy} onRetry={onRetry} /> : null}
+      {stale ? <StaleList {...stale} busy={busy} onRetry={onRetry} /> : null}
       <Connections providers={providers} busy={busy} onOpen={onOpen} />
-      {keeps_keys ? null : <p className="ai-warning">{settingsKeyHelp}</p>}
+      {keeps_keys ? null : (
+        <p className="ai-warning" data-warning="no_settings_key">
+          {settingsKeyHelp}
+        </p>
+      )}
       <div className="actions">
         <Button type="button" disabled={busy} onClick={onAdd}>
           Add a provider
@@ -159,10 +164,11 @@ function ProviderList({
   );
 }
 
-function StaleList({ why, busy, onRetry }: { why: string; busy: boolean; onRetry: () => void }) {
+function StaleList(props: { why: string; code: string; busy: boolean; onRetry: () => void }) {
+  const { why, code, busy, onRetry } = props;
   return (
     <>
-      <Banner>{why}</Banner>
+      <Banner code={code}>{why}</Banner>
       <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>
         Read again
       </Button>
@@ -184,9 +190,15 @@ function Connections({
     <ul className="ai-list" aria-label="Connected providers">
       {providers.map((provider) => (
         <li key={provider.id}>
-          <button type="button" className="ai-row" disabled={busy} onClick={() => onOpen(provider)}>
+          <button
+            type="button"
+            className="ai-row"
+            data-saved={saved(provider).kept}
+            disabled={busy}
+            onClick={() => onOpen(provider)}
+          >
             <span>{providerName(provider)}</span>
-            <span className="quiet">{saved(provider)}</span>
+            <span className="quiet">{saved(provider).says}</span>
           </button>
         </li>
       ))}
@@ -196,7 +208,7 @@ function Connections({
 
 /** What a list row says is saved: ChatGPT's sign-in, or a key; and a shared local service is marked. */
 function saved(provider: Provider) {
-  if (provider.shared) return "Shared local service · No key · Everyone can use it";
-  if (provider.kind === "chatgpt") return "Signed in";
-  return provider.has_key ? "Key saved" : "No key";
+  if (provider.shared) return { kept: "shared", says: "Shared local service · No key · Everyone can use it" };
+  if (provider.kind === "chatgpt") return { kept: "sign_in", says: "Signed in" };
+  return provider.has_key ? { kept: "key", says: "Key saved" } : { kept: "none", says: "No key" };
 }

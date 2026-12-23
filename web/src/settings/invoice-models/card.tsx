@@ -95,7 +95,7 @@ function ChoiceRow({
   const listing = choice ? listings[choice.provider] : undefined;
   const model = choice ? listed(listing, choice.model) : undefined;
   return (
-    <button type="button" className="ai-row" disabled={busy} onClick={onOpen}>
+    <button type="button" className="ai-row" data-chosen={choice?.model ?? "none"} disabled={busy} onClick={onOpen}>
       <span>{label} ›</span>
       {choice === null ? (
         <span className="quiet">None · Optional</span>

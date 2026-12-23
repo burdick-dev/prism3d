@@ -91,7 +91,7 @@ type ContentProps = {
 
 function TraceContent({ trace, loaded, id, follow, openHistory }: ContentProps) {
   if (!loaded) return null;
-  if (!trace) return <Banner>This revision is unavailable.</Banner>;
+  if (!trace) return <Banner code="revision_unavailable">This revision is unavailable.</Banner>;
   return (
     <>
       <div className="trace-selection">

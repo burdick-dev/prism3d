@@ -60,7 +60,7 @@ function DefaultProviderPanel(props: PanelProps) {
       <h4 id={title} ref={heading} tabIndex={-1}>
         {view === "picker" ? "Choose a default search provider" : "Default search provider"}
       </h4>
-      {feedback?.kind === "error" && <Banner>{feedback.message}</Banner>}
+      {feedback?.kind === "error" && <Banner code={feedback.code}>{feedback.message}</Banner>}
       <PanelBody {...props} title={title} />
     </section>
   );

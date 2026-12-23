@@ -57,7 +57,7 @@ async fn receive(mut body: Multipart) -> Result<Selection, ApiError> {
 
 async fn id(field: axum::extract::multipart::Field<'_>) -> Result<Uuid, ApiError> {
     Uuid::parse_str(&upload::read_text(field).await?)
-        .map_err(|_| ApiError::invalid("Expected a valid UUID."))
+        .map_err(|_parse_error| ApiError::invalid("Expected a valid UUID."))
 }
 
 pub(super) async fn upload(
@@ -68,10 +68,11 @@ pub(super) async fn upload(
 ) -> Result<(StatusCode, Json<Artifact>), ApiError> {
     intake::require_local(&headers, profile)?;
     let lease = state.begin_transfer()?;
-    let body = body.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Send a multipart upload."))?;
+    let body =
+        body.map_err(|_rejection| ApiError(StatusCode::BAD_REQUEST, "Send a multipart upload."))?;
     let selection = timeout(upload::UPLOAD_TIMEOUT, receive(body))
         .await
-        .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
+        .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
     let receipt = records::Receipt {
         profile_id: profile.0,
         upload_id: selection.upload_id,
@@ -107,7 +108,7 @@ pub(super) async fn upload(
     let backend = settings::backend(&mut tx, &state, receipt.location_id).await?;
     timeout(STORAGE_TIMEOUT, file.store(&backend, &lease))
         .await
-        .map_err(|_| ApiError::storage("time out storing artifact"))??;
+        .map_err(|_elapsed| ApiError::storage("time out storing artifact"))??;
     cleanup::stored(&mut tx, leftovers).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
@@ -120,7 +121,7 @@ pub(super) async fn detail(
     profile: Profile,
     path: ArtifactPath,
 ) -> Result<Json<Artifact>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     records::get(&state.pool, profile.0, id).await.map(Json)
 }
 
@@ -129,7 +130,7 @@ pub(super) async fn original(
     profile: Profile,
     path: ArtifactPath,
 ) -> Result<Response, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
     let artifact = records::get(&state.pool, profile.0, id).await?;
     serve(&state, artifact, lease).await

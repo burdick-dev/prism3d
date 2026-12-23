@@ -159,7 +159,7 @@ impl Client {
             .form(form)
             .send()
             .await
-            .map_err(|_| Failure::Unavailable)?;
+            .map_err(|_transport_error| Failure::Unavailable)?;
         let status = response.status().as_u16();
         match status {
             200 | 400 | 401 | 403 => decode(status, &bounded_body(response).await?),
@@ -171,7 +171,7 @@ impl Client {
 
 async fn bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
+    while let Some(chunk) = response.chunk().await.or(Err(Failure::Unavailable))? {
         if bytes.len() + chunk.len() > MAX_REPLY {
             return Err(Failure::Unavailable);
         }
@@ -183,10 +183,13 @@ async fn bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, Failur
 // A 401 alone can mean our app credentials failed, not the person's grant.
 // Read only the OAuth outcome before decoding any success fields.
 fn decode<T: DeserializeOwned>(status: u16, body: &[u8]) -> Result<T, Failure> {
-    let outcome: Outcome = serde_json::from_slice(body).map_err(|_| Failure::Unavailable)?;
+    let outcome: Outcome =
+        serde_json::from_slice(body).map_err(|_malformed_reply| Failure::Unavailable)?;
     match outcome.error.as_deref() {
         Some("invalid_grant" | "invalid_token") => Err(Failure::Invalid),
-        None if status == 200 => serde_json::from_slice(body).map_err(|_| Failure::Unavailable),
+        None if status == 200 => {
+            serde_json::from_slice(body).map_err(|_malformed_reply| Failure::Unavailable)
+        }
         _ => Err(Failure::Unavailable),
     }
 }
@@ -210,6 +213,6 @@ fn unexpired(expiry: i64) -> Result<i64, Failure> {
 }
 
 fn now() -> Result<i64, Failure> {
-    let elapsed = UNIX_EPOCH.elapsed().map_err(|_| Failure::Unavailable)?;
-    i64::try_from(elapsed.as_secs()).map_err(|_| Failure::Unavailable)
+    let elapsed = UNIX_EPOCH.elapsed().or(Err(Failure::Unavailable))?;
+    i64::try_from(elapsed.as_secs()).map_err(|_overflow| Failure::Unavailable)
 }

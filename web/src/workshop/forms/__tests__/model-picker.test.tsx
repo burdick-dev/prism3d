@@ -67,7 +67,7 @@ describe("the model picker", () => {
     combobox.focus();
     await user.keyboard("{ArrowDown}{ArrowUp}");
     const active = document.getElementById(combobox.getAttribute("aria-activedescendant") ?? "");
-    expect(active?.textContent).toContain("Other Moonraker printer");
+    expect(active).toBe(screen.getByRole("option", { name: /^Other Moonraker printer/ }));
   });
 
   test("Escape closes the list without changing the model", async () => {

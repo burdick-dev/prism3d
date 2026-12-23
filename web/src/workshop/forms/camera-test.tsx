@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CameraConfig } from "../data/camera";
-import { type CameraCheck, checkCamera } from "../data/camera-check";
+import { type CameraCheck, type CameraResult, checkCamera } from "../data/camera-check";
 
 export type CameraTarget =
   | Exclude<CameraCheck, { source: "url" }>
@@ -16,7 +16,8 @@ function request(target: CameraTarget, form: HTMLFormElement | null, snapshot: b
 /** The caller keys the control to its input revision so a change also cancels an unfinished test. */
 export function CameraTest({ target, snapshot = false }: { target: CameraTarget; snapshot?: boolean }) {
   const pending = useRef<AbortController | null>(null);
-  const [result, setResult] = useState<string | null>("");
+  // Nothing yet is `undefined`; a test under way is `null`.
+  const [result, setResult] = useState<CameraResult | null>();
   const testing = result === null;
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -25,10 +26,10 @@ export function CameraTest({ target, snapshot = false }: { target: CameraTarget;
     const controller = new AbortController();
     pending.current = controller;
     setResult(null);
-    const message = await checkCamera(request(target, form, snapshot), controller.signal);
+    const ended = await checkCamera(request(target, form, snapshot), controller.signal);
     if (controller.signal.aborted) return;
     pending.current = null;
-    setResult(message);
+    setResult(ended);
   }
 
   return (
@@ -41,8 +42,8 @@ export function CameraTest({ target, snapshot = false }: { target: CameraTarget;
           Tests the built-in camera using the saved printer connection, not unsaved printer details.
         </p>
       )}
-      <div role="status" className="hint">
-        {result ?? (snapshot ? "Testing snapshot…" : "Testing camera…")}
+      <div role="status" className="hint" data-outcome={result?.code}>
+        {testing ? (snapshot ? "Testing snapshot…" : "Testing camera…") : result?.message}
       </div>
     </div>
   );

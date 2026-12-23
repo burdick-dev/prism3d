@@ -25,14 +25,17 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), String> {
-    let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let database_url =
+        std::env::var("DATABASE_URL").map_err(|_var_error| "DATABASE_URL is required")?;
     let bind = std::env::var("PROJECT_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()
-        .map_err(|_| "PROJECT_BIND must be an ip:port address")?;
+        .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")?;
     let config = project_service::Config::from_lookup(|name| std::env::var(name).ok())?;
     let (listener, router, staging) =
-        project_service::start_with_staging(&database_url, bind, config).await?;
+        project_service::start_with_staging(&database_url, bind, config)
+            .await
+            .map_err(|error| error.to_string())?;
     let (stop, stopping) = tokio::sync::oneshot::channel();
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));

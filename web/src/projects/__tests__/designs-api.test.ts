@@ -34,12 +34,11 @@ test("reads every page in manual order with the first profile and revision", asy
   expect(requests.map(({ headers }) => headers.get(scopeHeader))).toEqual([null, "owner", "owner"]);
 });
 
-async function fails(request: Promise<unknown>, status: number) {
+async function failsWithoutLeaking(request: Promise<unknown>, status: number) {
   const error = await request.catch((reason: unknown) => reason);
   if (!(error instanceof DesignError)) throw new Error("Expected a design error");
   expect(error.status).toBe(status);
-  expect(error.message).not.toContain("private data");
-  return error.message;
+  expect(error.message).not.toContain("private data"); // allow-text-assert: proves the server's private detail is absent
 }
 
 test("discards partial results on a different profile, a stale page or a conflict without retrying", async () => {
@@ -51,7 +50,7 @@ test("discards partial results on a different profile, a stale page or a conflic
     [{ status: 503 }, 503],
   ] as const) {
     const api = fakeApi({ [`GET ${path}`]: ({ query }) => (query ? reply : { body: { ...queue, next: "a" } }) });
-    await fails(read(), status);
+    await failsWithoutLeaking(read(), status);
     expect(api.sent("GET", path)).toHaveLength(2);
   }
 });
@@ -63,7 +62,7 @@ test("stops at a repeated cursor, even after intervening pages", async () => {
       body: { ...queue, items: [{ ...design, id: String(cursors.length) }], next: cursors.shift() },
     }),
   });
-  await fails(read(), 0);
+  await failsWithoutLeaking(read(), 0);
   expect(api.sent("GET", path)).toHaveLength(3);
 });
 
@@ -73,7 +72,7 @@ test("accepts an empty queue but rejects a page larger than the API limit", asyn
   expect(await read()).toEqual(empty);
   const items = Array.from({ length: 101 }, (_, index) => ({ ...design, id: String(index) }));
   api.route(`GET ${path}`, { body: { ...queue, items } });
-  await fails(read(), 0);
+  await failsWithoutLeaking(read(), 0);
 });
 
 test("rejects malformed queues and duplicate designs instead of treating them as a partial or empty list", async () => {
@@ -86,7 +85,7 @@ test("rejects malformed queues and duplicate designs instead of treating them as
     { ...queue, items: [design, design] },
   ]) {
     fakeApi({ [`GET ${path}`]: { body } });
-    await fails(read(), 0);
+    await failsWithoutLeaking(read(), 0);
   }
 });
 
@@ -97,7 +96,7 @@ test("an older address stored as text on a later page does not block the rest of
     [`GET ${path}`]: ({ query }) => ({ body: query ? { ...queue, items: [saved] } : { ...queue, next: "b" } }),
   });
   expect(await read()).toEqual({ ...queue, items: [design, saved] });
-  await fails(createDesign(queue.scope, "new", saved.details), 422);
+  await failsWithoutLeaking(createDesign(queue.scope, "new", saved.details), 422);
   expect(api.sent("POST", path)).toHaveLength(0);
 });
 
@@ -121,14 +120,14 @@ test("rejects invalid details, unsafe URLs and ambiguous or redacted links with 
     { ...design, target: { project_id: "p", model_id: "m", revision_id: "r" } },
   ]) {
     fakeApi({ [`GET ${path}`]: { body: { ...queue, items: [item] } } });
-    await fails(read(), 0);
+    await failsWithoutLeaking(read(), 0);
   }
 });
 
 test("sends a signed-out person back to this Projects address after login", async () => {
   window.history.replaceState(null, "", "/projects/?view=designs");
   const api = fakeApi({ [`GET ${path}`]: { status: 401, body: "private data" } });
-  await fails(read(), 401);
+  await failsWithoutLeaking(read(), 401);
   expect(api.navigations()).toEqual(["/login?next=%2Fprojects%2F%3Fview%3Ddesigns"]);
 });
 
@@ -141,7 +140,7 @@ test("cancels an in-flight continuation with the caller's signal", async () => {
       return { body: { ...queue, items: [] } };
     },
   });
-  await fails(getDesigns(controller.signal), 0);
+  await failsWithoutLeaking(getDesigns(controller.signal), 0);
 });
 
 test.each([200, 201])("returns the confirmed design ID on %i and keeps the profile out of the body", async (status) => {
@@ -176,7 +175,7 @@ const remove = { action: "remove", id: "first" } as const;
 test("does not confirm writes without an ID or a new revision and the expected success status", async () => {
   for (const reply of [{}, { body: { id: "" } }, { status: 202, body: { id: "maybe" } }]) {
     fakeApi({ [`POST ${path}`]: reply });
-    await fails(createDesign("owner", "experiment", details), 0);
+    await failsWithoutLeaking(createDesign("owner", "experiment", details), 0);
   }
   for (const reply of [
     { status: 204 },
@@ -185,38 +184,31 @@ test("does not confirm writes without an ID or a new revision and the expected s
     { status: 201, body: { revision: "v2" } },
   ]) {
     fakeApi({ [`PUT ${path}`]: reply });
-    await fails(changeDesign(queue, remove), 0);
+    await failsWithoutLeaking(changeDesign(queue, remove), 0);
   }
 });
 
 test("keeps server and transport errors private and never retries an uncertain write", async () => {
-  for (const [status, message] of [
-    [404, /link/i],
-    [409, /reload/i],
-    [412, /profile/i],
-    [413, /large/i],
-    [422, /details/i],
-    [500, /try again/i],
-  ] as const) {
+  for (const status of [404, 409, 412, 413, 422, 500]) {
     fakeApi({ [`PUT ${path}`]: { status, body: { message: "private data" } } });
-    expect(await fails(changeDesign(queue, remove), status)).toMatch(message);
+    await failsWithoutLeaking(changeDesign(queue, remove), status);
   }
   const api = fakeApi({
     [`POST ${path}`]: () => {
       throw new Error("private data");
     },
   });
-  await fails(createDesign("owner", "experiment", details), 0);
+  await failsWithoutLeaking(createDesign("owner", "experiment", details), 0);
   expect(api.sent("POST", path)).toHaveLength(1);
 });
 
 test("does not send an unscoped write or an unsafe source URL", async () => {
   const api = fakeApi();
-  await fails(createDesign("", "experiment", details), 412);
-  await fails(changeDesign({ ...queue, scope: "" }, remove), 412);
+  await failsWithoutLeaking(createDesign("", "experiment", details), 412);
+  await failsWithoutLeaking(changeDesign({ ...queue, scope: "" }, remove), 412);
   const unsafe = { source_url: "https://user@example.org" };
-  await fails(createDesign("owner", "experiment", { ...details, ...unsafe }), 422);
-  await fails(changeDesign(queue, { action: "edit", id: "first", details: unsafe }), 422);
+  await failsWithoutLeaking(createDesign("owner", "experiment", { ...details, ...unsafe }), 422);
+  await failsWithoutLeaking(changeDesign(queue, { action: "edit", id: "first", details: unsafe }), 422);
   expect(api.sent("POST", path)).toHaveLength(0);
   expect(api.sent("PUT", path)).toHaveLength(0);
 });

@@ -98,7 +98,7 @@ async fn list(
     profile: Profile,
     path: ProjectPath,
 ) -> Result<Json<Listing>, ApiError> {
-    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
     listing(&state.pool, profile.0, project).await.map(Json)
 }
 
@@ -126,7 +126,7 @@ async fn show(
     profile: Profile,
     path: SnapshotPath,
 ) -> Result<Json<Detail>, ApiError> {
-    let Path((project, snapshot)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
     detail(&state.pool, profile.0, project, snapshot)
         .await
         .map(Json)
@@ -185,9 +185,10 @@ async fn release(
     path: SnapshotPath,
     body: Result<Json<Release>, JsonRejection>,
 ) -> Result<Json<Summary>, ApiError> {
-    let Path((project, snapshot)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let Json(Release {}) = body.map_err(|_| ApiError::invalid("Send an empty release request."))?;
+    let Json(Release {}) =
+        body.map_err(|_rejection| ApiError::invalid("Send an empty release request."))?;
     let result = mark_release(&mut tx, project, snapshot, profile.0).await?;
     tx.commit().await?;
     Ok(Json(result))

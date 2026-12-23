@@ -108,6 +108,8 @@ export function useDryerChange(code: string, close: () => void) {
     busy: mutation.isPending,
     blocked: mutation.isPending || mutation.data?.conflict,
     error: mutation.data?.error,
+    /** Which failure `error` stands for. */
+    code: mutation.data ? (mutation.data.conflict ? "conflict" : "save_failed") : undefined,
     close: () => {
       if (!mutation.isPending) close();
     },

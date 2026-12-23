@@ -115,7 +115,7 @@ test("Discover still searches when object storage is not configured", async () =
 test("Library keeps saved metadata visible without object storage and explains how to enable imports", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: { storage_configured: false, projects: [project] } } });
   openPage(libraryPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_storage_location");
   expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
     "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
   );
@@ -127,7 +127,7 @@ test("Library keeps saved metadata visible without object storage and explains h
 test("a direct import address explains unavailable storage instead of accepting a file", async () => {
   fakeApi({ [`GET ${libraryApi}`]: { body: { ...empty, storage_configured: false } } });
   const user = openPage(importPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/storage location/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_storage_location");
   expect(screen.queryByLabelText("Choose files")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe(libraryPath);
@@ -137,7 +137,7 @@ test("a direct import address explains unavailable storage instead of accepting 
 test("a failed Library read can be retried and is not shown as an empty Library", async () => {
   const api = fakeApi({ [`GET ${libraryApi}`]: { status: 503 } });
   const user = openPage(libraryPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load the library/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   expect(screen.queryByRole("heading", { name: "No saved projects yet" })).toBeNull();
   api.route(`GET ${libraryApi}`, { body: empty });
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -153,7 +153,7 @@ test("a failed Library refresh keeps the last saved projects visible", async () 
   await user.click(await screen.findByRole("link", { name: project.title }));
   api.route(`GET ${libraryApi}`, { status: 503 });
   await user.click(await screen.findByRole("link", { name: "Back to Library" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not refresh the library/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   expect(screen.getByRole("link", { name: project.title })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Add to Library" })).toBeTruthy();
 });
@@ -270,7 +270,7 @@ test("the original SHA-256 can be inspected and copied before display details ar
   expect(files.getByText(originalFile.sha256)).toBeTruthy();
   await user.click(files.getByRole("button", { name: "Copy SHA-256" }));
   expect(await navigator.clipboard.readText()).toBe(originalFile.sha256);
-  expect(files.getByRole("status").textContent).toMatch(/copied/i);
+  expect(files.getByRole("status").getAttribute("data-state")).toBe("copied");
 });
 
 test("move confirms the original and selected locations, retries failed verification and updates the cached project", async () => {
@@ -304,7 +304,7 @@ test("move confirms the original and selected locations, retries failed verifica
   await user.selectOptions(to, archive.id);
   expect(api.sent("POST", movePath)).toHaveLength(0);
   await user.click(confirm);
-  expect((await dialog.findByRole("alert")).textContent).toContain("Verification failed.");
+  expect((await dialog.findByRole("alert")).textContent).toBe("Verification failed.");
   expect(dialog.getByText(workshop.name)).toBeTruthy();
   const pending = Promise.withResolvers<{ body: typeof moved }>();
   api.route(`POST ${movePath}`, () => pending.promise);
@@ -350,7 +350,7 @@ test("a move with no available target can refresh the choices or cancel without 
   const user = openPage(projectPath);
   await user.click(await screen.findByRole("button", { name: "Move project" }));
   const dialog = within(await screen.findByRole("dialog"));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/add another location/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("no_location");
   expect(dialog.queryByRole("combobox")).toBeNull();
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Move project" }).disabled).toBe(true);
   api.route(`GET ${storagePath}`, { body: { locations: [workshop, archive] } });
@@ -370,7 +370,7 @@ test("retrying a failed location read does not choose a move target, even if it 
   const user = openPage(projectPath);
   await user.click(await screen.findByRole("button", { name: "Move project" }));
   const dialog = within(await screen.findByRole("dialog"));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not load storage locations/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "Move project" });
   expect(confirm.disabled).toBe(true);
 
@@ -569,7 +569,7 @@ describe("pending project details", () => {
 
     api.route(detailRoute, { status: 503 });
     await advancePoll();
-    expect(screen.getByRole("alert").textContent).toMatch(/could not refresh this project/i);
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe("refresh_failed");
     expect(screen.getByRole("heading", { name: project.title })).toBeTruthy();
 
     api.route(detailRoute, { body: recovered });
@@ -605,7 +605,7 @@ describe("pending project details", () => {
 test("missing project detail stays in Library with a way back", async () => {
   fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 404 }, [`GET ${libraryApi}`]: { body: empty } });
   const user = openPage(projectPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/project not found/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("project_not_found");
   await user.click(screen.getByRole("link", { name: "Back to Library" }));
   expect(await screen.findByRole("heading", { name: "No saved projects yet" })).toBeTruthy();
 });
@@ -613,7 +613,7 @@ test("missing project detail stays in Library with a way back", async () => {
 test("a temporary detail error can be retried without going back to Library", async () => {
   const api = fakeApi({ [`GET ${libraryApi}/proj-1`]: { status: 503 } });
   const user = openPage(projectPath);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load this project/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   expect(screen.getByRole("heading", { name: "Project" })).toBeTruthy();
   api.route(`GET ${libraryApi}/proj-1`, { body: project });
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -633,7 +633,7 @@ test("an import requires a 3MF and a web URL without requiring or replacing an e
   expect(screen.getByText(/for attribution only/i)).toBeTruthy();
 
   await user.upload(file, new File(["mesh"], "not-a-3mf.stl"));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/choose a \.3mf file/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("not_3mf");
   await user.upload(file, new File(["mesh"], "desk-bracket.3MF"));
   expect(title.value).toBe("");
   expect(title.placeholder).toBe("desk-bracket");
@@ -657,10 +657,14 @@ test("manual handoff rejects unfinished files and ambiguous listing addresses be
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
   await screen.findByText(workshop.name);
   await user.type(address, richProject.source_url);
-  for (const partial of [new File([], "clip.3mf"), new File(["incomplete"], "clip.3mf.part")]) {
+  const partials = [
+    { partial: new File([], "clip.3mf"), problem: "empty" },
+    { partial: new File(["incomplete"], "clip.3mf.part"), problem: "unfinished" },
+  ];
+  for (const { partial, problem } of partials) {
     await user.upload(file, partial);
     expect(save.disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/finish/i);
+    expect(screen.getByRole("alert").getAttribute("data-error")).toBe(problem);
   }
   await user.upload(file, new File(["download"], "clip.3mf"));
   expect(save.disabled).toBe(false);
@@ -933,7 +937,7 @@ test("a storage read failure and an unavailable default block saving until a loc
   await user.type(screen.getByRole("textbox", { name: "Original listing URL" }), project.source_url);
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save project" });
   expect(save.disabled).toBe(true);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/storage locations/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   api.route(`GET ${storagePath}`, { body: { locations: [archive, { ...workshop, available: false }] } });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   const choice = await screen.findByRole("combobox", { name: "Save to" });

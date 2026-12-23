@@ -152,9 +152,9 @@ test("Discover keeps the Inbox version and listing while a rejected destination 
 });
 
 test.each([
-  [{ status: 422, body: { code: "invalid_file", error: "Unsupported 3MF package." } }, /^Unsupported 3MF package\.$/],
-  [{ status: 422 }, /check your selection/i],
-  [{ status: 413, body: { error: "Unpacking limit exceeded." } }, /limit/i],
+  [{ status: 422, body: { code: "invalid_file", error: "Unsupported 3MF package." } }, "Unsupported 3MF package."],
+  [{ status: 422 }, undefined],
+  [{ status: 413, body: { error: "Unpacking limit exceeded." } }, "Unpacking limit exceeded."],
 ] as const)("Discover can replace a rejected Inbox selection in the same folder (%p)", async (reply, reason) => {
   const { api, user } = open("/projects/", ["Shared", downloads]);
   await user.type(await screen.findByRole("searchbox"), "zebra{Enter}");
@@ -166,7 +166,9 @@ test.each([
   await user.click(await dialog.findByRole("button", { name: "Select zebra.3mf" }));
   await dialog.findByRole("combobox", { name: "Save to" });
   await user.click(dialog.getByRole("button", { name: "Save to Library" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(reason);
+  const alert = await dialog.findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe("rejected");
+  if (reason) expect(alert.textContent).toBe(reason);
   expect(dialog.getByText(listing.title)).toBeTruthy();
   expect(dialog.queryByRole("button", { name: "Retry import" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Remove" }));
@@ -210,7 +212,7 @@ test("a single Inbox refreshes in server order and a failed refresh hides stale 
   expect(await screen.findByText(/loading inbox/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Select / })).toBeNull();
   pending.resolve({ status: 503 });
-  expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("inbox_unavailable");
   expect(screen.queryByRole("button", { name: /^Select / })).toBeNull();
   api.route(`GET ${inbox}`, { body: { files: [], truncated: false } });
   await user.click(refresh);

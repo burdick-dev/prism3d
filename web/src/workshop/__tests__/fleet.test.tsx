@@ -92,13 +92,13 @@ test("a printer still running with an error that requires action appears in Need
   await user.click(tile("Needs attention: 2"));
   expect(names()).toEqual(["Core", "Zulu"]);
   await user.click(tile("Printing: 3"));
-  expect(names()).not.toContain("Zulu");
+  expect(names()).toEqual(["West", "East", "Alpha"]);
 });
 
 test("Hide offline only affects All printers and an empty status stays selectable", async () => {
   const user = await openFleet(fleet.filter((p) => p.name !== "Core"));
   await user.click(screen.getByRole("checkbox", { name: "Hide offline" }));
-  expect(names()).not.toContain("Voron");
+  expect(names()).toEqual(["Alpha", "East", "West", "Bench"]);
   await user.click(tile("Offline: 1"));
   expect(names()).toEqual(["Voron"]);
   expect(screen.queryByRole("checkbox", { name: "Hide offline" })).toBeNull();
@@ -106,7 +106,7 @@ test("Hide offline only affects All printers and an empty status stays selectabl
   expect(screen.getByRole("heading", { name: "No printers need attention" })).toBeTruthy();
   await user.click(tile("All printers: 5"));
   expect(screen.getByRole("checkbox", { name: "Hide offline", checked: true })).toBeTruthy();
-  expect(names()).not.toContain("Voron");
+  expect(names()).toEqual(["Alpha", "East", "West", "Bench"]);
 });
 
 test("offers all four time orders only while Printing is selected", async () => {

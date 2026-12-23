@@ -6,6 +6,8 @@ import { useSavedConnection } from "./use-saved-connection";
 
 type Draft = { url: string; token: string; replacing: boolean };
 const emptyDraft: Draft = { url: "", token: "", replacing: false };
+/** What stopped an edit: the words shown, and a code naming which failure they stand for. */
+type Problem = { code: string; message: string };
 const unchecked: SavedConnectionStatus = { state: "unchecked" };
 
 function normalizeUrl(value: string) {
@@ -16,11 +18,19 @@ function normalizeUrl(value: string) {
   return url.href.replace(/\/+$/, "");
 }
 
-function draftInput(address: string | null, draft: Draft, keep: boolean): ConnectionInput | string {
-  if (!address) return "Enter an HTTP or HTTPS Home Assistant URL without credentials, a query, or a fragment.";
+function draftInput(address: string | null, draft: Draft, keep: boolean): ConnectionInput | Problem {
+  if (!address) {
+    const message = "Enter an HTTP or HTTPS Home Assistant URL without credentials, a query, or a fragment.";
+    return { code: "url_invalid", message };
+  }
   if (keep && !draft.replacing) return { url: address };
   const token = draft.token.trim();
-  return token ? { url: address, token } : "Enter a Home Assistant access token.";
+  return token ? { url: address, token } : { code: "token_missing", message: "Enter a Home Assistant access token." };
+}
+
+/** A refused request as a problem: the server's code when it sent one, else the action that failed. */
+function refused(result: { error: string; code?: string | undefined }, fallback: string): Problem {
+  return { code: result.code ?? fallback, message: result.error };
 }
 
 export function useConnection() {
@@ -29,7 +39,7 @@ export function useConnection() {
   const { saved, readError, pending, perform } = remote;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(emptyDraft);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<Problem>();
   const [completed, setCompleted] = useState<"saved" | "removed">();
   const savedUrl = saved?.token_saved ? saved.url : null;
   const status = saved?.status ?? unchecked;
@@ -70,13 +80,13 @@ export function useConnection() {
     cancel: () => finish(undefined),
     save() {
       const body = draftInput(address, draft, canKeep);
-      if (typeof body === "string") return setError(body);
+      if ("code" in body) return setError(body);
       perform("save", async () => {
         setError(undefined);
         setCompleted(undefined);
         const result = await remote.save(body);
         if (result.ok) finish("saved");
-        else setError(result.error);
+        else setError(refused(result, "save_failed"));
       });
     },
     test() {
@@ -85,7 +95,7 @@ export function useConnection() {
         setError(undefined);
         setCompleted(undefined);
         const result = await remote.test(savedUrl);
-        if (!result.ok) setError(result.error);
+        if (!result.ok) setError(refused(result, "test_failed"));
       });
     },
     remove(revision: string, onConflict: () => void, onFailure: (error: string) => void) {
@@ -95,7 +105,7 @@ export function useConnection() {
         const result = await remote.remove(revision);
         if (result.ok) finish("removed");
         else if (isConnectionChanged(result)) {
-          setError(result.error);
+          setError(refused(result, "connection_changed"));
           onConflict();
         } else onFailure(result.error);
       });

@@ -112,7 +112,7 @@ async function expectCredit(row: Locator, credit?: Credit) {
     const name = field === "Original listing URL" ? "Source" : field;
     const claim = row.getByRole("row").filter({ has: row.page().getByRole("rowheader", { name, exact: true }) });
     // Compare the user-supplied column, not a matching value embedded in a 3MF.
-    await expect(claim.getByRole("cell").first()).toHaveText(credit?.[field] ?? "Unknown");
+    await expect(claim.getByRole("cell").first()).toHaveAccessibleName(credit?.[field] ?? "Unknown");
   }
 }
 

@@ -53,7 +53,7 @@ describe("Places", () => {
     expect(within(shelf).getByText("Shelf · 3 columns × 2 rows · 4 spools")).toBeTruthy();
     const black = within(spot("Shelf A", "Column 1, row 1")).getByRole("link", { name: /Black · D4GKR/ });
     expect(black.getAttribute("href")).toBe("/filament/spools/D4GKR");
-    expect(black.textContent).toContain("Panchroma Basic PLA · 95 g · running low");
+    expect(black.textContent).toBe("Black · D4GKRPanchroma Basic PLA · 95 g · running low");
     expect(within(spot("Shelf A", "Column 1, row 1")).getByText("Col 1 · Row 1")).toBeTruthy();
     expect(within(spot("Shelf A", "Column 2, row 2")).getByRole("link", { name: /Jade White · E5NHT/ })).toBeTruthy();
     expect(within(spot("Shelf A", "Column 3, row 1")).getByText("Empty")).toBeTruthy();
@@ -102,8 +102,8 @@ describe("Places", () => {
       .map((row) => row.textContent);
     expect(rows).toEqual(["PLA9+1›", "PETG4›"]);
     // A material opens the place with only that material.
-    expect(within(rack).getByRole("link", { name: "PLA in Rack C: 9" }).getAttribute("href")).toMatch(
-      /^\/filament\/places\/[^?]+\?material=PLA$/,
+    expect(within(rack).getByRole("link", { name: "PLA in Rack C: 9" }).getAttribute("href")).toBe(
+      "/filament/places/RC4?material=PLA",
     );
     expect(
       within(rack).getByText(
@@ -177,7 +177,7 @@ describe("Printers on Places", () => {
     expect(within(holder("External left")).getByText("Empty")).toBeTruthy();
     expect(within(holder("External right")).getByText("White").textContent).toBe("White · R7YDQ");
     const opens = within(holder("External left")).getByRole("link", { name: "External left" });
-    expect(opens.getAttribute("href")).toMatch(/^\/filament\/places\/.+/);
+    expect(opens.getAttribute("href")).toBe("/filament/places/EX7");
   });
 
   test("an AMS no printer reports keeps its spools in its own card, and can be renamed", async () => {
@@ -313,7 +313,7 @@ describe("Adding and editing places", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Divide into columns and rows" }));
     await user.clear(within(dialog).getByLabelText("Rows"));
     await user.click(within(dialog).getByRole("button", { name: "Add place" }));
-    expect(within(dialog).getByRole("alert").textContent).toContain("whole numbers");
+    expect(within(dialog).getByRole("alert").getAttribute("data-error")).toBe("not_whole");
     await user.click(within(dialog).getByRole("button", { name: "Dryer" }));
     expect(within(dialog).queryAllByRole("alert")).toHaveLength(0);
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
@@ -363,7 +363,7 @@ describe("What adding or editing a place refuses", () => {
     await user.clear(dialog.getByLabelText("Rows"));
     await user.type(dialog.getByLabelText("Rows"), "1");
     await user.click(dialog.getByRole("button", { name: "Save" }));
-    expect(dialog.getByRole("alert").textContent).toContain("at least two spots");
+    expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("too_few");
     await user.clear(dialog.getByLabelText("Rows"));
     await user.click(dialog.getByRole("checkbox", { name: "Divide into columns and rows" }));
     expect(dialog.queryByRole("alert")).toBeNull();

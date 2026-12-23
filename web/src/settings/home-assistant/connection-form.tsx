@@ -80,7 +80,7 @@ function TokenField({ editor: { canKeep, draft, pending, change } }: { editor: E
 
 function HttpConnectionWarning() {
   return (
-    <p className="ha-connection-warning" role="alert">
+    <p className="ha-connection-warning" role="alert" data-error="unencrypted_http">
       Warning: The Home Assistant access token travels unencrypted over HTTP. Use HTTP only on a trusted LAN. HTTPS is
       required across untrusted networks.
     </p>

@@ -139,7 +139,13 @@ function None({
             : "Invoices are not read with AI until you choose one",
         ];
   return (
-    <button type="button" className="ai-row" disabled={busy} onClick={() => onPick(null)}>
+    <button
+      type="button"
+      className="ai-row"
+      data-promotes={role === "preferred" && choices.backup ? backup : undefined}
+      disabled={busy}
+      onClick={() => onPick(null)}
+    >
       <span>{label} ›</span>
       <span className="quiet">{detail}</span>
     </button>
@@ -157,7 +163,11 @@ function Group({
 }: Omit<ListsProps, "providers" | "listings"> & { provider: Provider; listing: Listing | undefined }) {
   const name = kindLabel[provider.kind];
   return (
-    <section className="ai-group" aria-label={providerName(provider)}>
+    <section
+      className="ai-group"
+      aria-label={providerName(provider)}
+      data-unlisted={listing?.state === "failed" ? listing.reason : undefined}
+    >
       <p className="ai-eyebrow">
         {name} · {provider.shared ? "Shared local service" : "Your provider"}
       </p>

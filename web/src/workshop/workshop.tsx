@@ -50,7 +50,7 @@ export function Workshop(props: WorkshopProps) {
       />
       <WorkshopFleet shared={props} personal={personal} />
       {personal.retry && (
-        <Banner>
+        <Banner code="prusa_list_unavailable">
           Could not load your Prusa Connect printers.{" "}
           <button type="button" className="link" onClick={personal.retry}>
             Try again

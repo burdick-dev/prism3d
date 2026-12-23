@@ -39,7 +39,7 @@ export function SearxngChanged({
     : " Your earlier results are still here.";
   return (
     <div className="project-panel">
-      <p role="alert">
+      <p role="alert" data-error="searxng_engines_changed" data-engines={engines?.join(", ")}>
         Your search engines changed.
         {matches && earlier}
       </p>

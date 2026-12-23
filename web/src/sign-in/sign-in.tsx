@@ -19,7 +19,6 @@ export function SignIn() {
   const params = new URLSearchParams(window.location.search);
   const next = safeNext(params.get("next"));
   const queryError = params.get("error");
-  const error = signInError(queryError);
   const stay = params.has("stay");
   const [choices, setChoices] = useState<SignInChoices | null>(null);
   const [failed, setFailed] = useState(false);
@@ -41,7 +40,9 @@ export function SignIn() {
     };
   }, [queryError, next, stay]);
 
-  return <SignInCard choices={choices} error={error} joining={joinError(queryError)} failed={failed} next={next} />;
+  return (
+    <SignInCard choices={choices} error={queryError} joining={joinError(queryError)} failed={failed} next={next} />
+  );
 }
 
 /** The ways to sign in and whether setup is due, or `null` when they could not be read. */
@@ -75,7 +76,7 @@ export function SignInCard({
     <div className="gate">
       <main className="gate-card">
         <Intro setup={setup} passkeys={passkeys} next={next} />
-        {error ? <Banner>{error}</Banner> : null}
+        <Problem code={error} />
         {failed ? <Banner>The ways to sign in could not be read.</Banner> : null}
         {choices ? <Choices choices={choices} joining={joining} next={next} /> : null}
       </main>
@@ -120,7 +121,13 @@ function Choices({ choices, joining, next }: { choices: SignInChoices; joining: 
   );
 }
 
-/** Runs a passkey ceremony once at a time, then goes on to `next` or shows why it stopped. */
+/** Why sign-in stopped, named by its code for a test. An unknown code shows nothing. */
+function Problem({ code }: { code: string | null }) {
+  const message = signInError(code);
+  return message ? <Banner code={code ?? undefined}>{message}</Banner> : null;
+}
+
+/** Runs a passkey ceremony once at a time, then goes on to `next` or shows the code for why it stopped. */
 function useCeremony(next: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +141,7 @@ function useCeremony(next: string) {
       window.location.assign(`${window.location.origin}${next}`);
       return;
     }
-    setError(signInError(result.error) ?? signInError("unavailable"));
+    setError(signInError(result.error) ? result.error : "unavailable");
     setBusy(false);
   }
   return { busy, error, run };
@@ -144,7 +151,7 @@ function PasskeySignIn({ next }: { next: string }) {
   const { busy, error, run } = useCeremony(next);
   return (
     <>
-      {error ? <Banner>{error}</Banner> : null}
+      <Problem code={error} />
       <button
         type="button"
         className="continue primary"
@@ -170,7 +177,7 @@ function JoinForm({ choices, next }: { choices: SignInChoices; next: string }) {
   }
   return (
     <form className="join-form" method="post" action="/login/join" onSubmit={submit}>
-      {error ? <Banner>{error}</Banner> : null}
+      <Problem code={error} />
       <input type="hidden" name="next" value={next} />
       <label>
         {choices.setup ? "Setup code" : "Invite code"}
@@ -206,7 +213,7 @@ function AddForm({ next }: { next: string }) {
   }
   return (
     <form className="join-form" onSubmit={submit}>
-      {error ? <Banner>{error}</Banner> : null}
+      <Problem code={error} />
       <p>
         Enter your Add a device code or your saved personal recovery code. Recovery replaces your old passkeys and signs
         out your other sessions.

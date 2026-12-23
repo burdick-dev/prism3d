@@ -137,7 +137,7 @@ pub(in crate::library) async fn show(
     profile: Profile,
     path: ArtifactPath,
 ) -> Result<Json<Retention>, ApiError> {
-    let Path(id) = path.map_err(|_| not_found())?;
+    let Path(id) = path.map_err(|_rejection| not_found())?;
     // Reading must not wait for a long copy that holds the row lock.
     records::get(&state.pool, profile.0, id).await?;
     let mut tx = state.pool.begin().await?;
@@ -150,9 +150,9 @@ pub(in crate::library) async fn decide(
     path: ArtifactPath,
     body: Result<Json<Decision>, JsonRejection>,
 ) -> Result<Json<Retention>, ApiError> {
-    let Path(id) = path.map_err(|_| not_found())?;
+    let Path(id) = path.map_err(|_rejection| not_found())?;
     let Json(decision) =
-        body.map_err(|_| ApiError::invalid("Choose whether to discard this upload."))?;
+        body.map_err(|_rejection| ApiError::invalid("Choose whether to discard this upload."))?;
     let mut tx = state.pool.begin().await?;
     let current = lock(&mut tx, profile.0, id).await?;
     let change = match (decision.discarded, current.state) {

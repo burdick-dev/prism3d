@@ -89,7 +89,8 @@ describe("the fans on a card without controls", () => {
     await user.click(screen.getByRole("button", { name: /^Part/ }));
     const panel = within(screen.getByRole("dialog", { name: "Part fan" }));
     const samples = await panel.findByRole("table", { name: "Part fan history" });
-    expect(nth(within(samples).getAllByRole("row"), 1).textContent).toContain("25%");
+    const cells = within(nth(within(samples).getAllByRole("row"), 1)).getAllByRole("cell");
+    expect(cells.map((cell) => cell.textContent)).toEqual(["25%", "60%"]);
     expect(panel.queryByText("Details")).toBeNull();
     expect(panel.queryByRole("form", { name: "Set speed" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Air duct/ })).toBeNull();

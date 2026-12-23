@@ -37,12 +37,18 @@ function initialGrid(place: Editable | null): GridDraft {
   return { enabled: grid !== null, columns: String(grid?.columns ?? 2), rows: String(grid?.rows ?? 2) };
 }
 
-function checkedGrid(grid: GridDraft): Grid | string {
+/** Why the form cannot be sent or was refused; `code` names a problem found here. */
+type Refusal = { code?: "not_whole" | "too_few"; error: string };
+
+function checkedGrid(grid: GridDraft): Grid | Refusal {
   if (!grid.enabled) return { columns: 1, rows: 1 };
   const columns = whole(grid.columns);
   const rows = whole(grid.rows);
-  if (columns === null || rows === null) return "Enter the columns and rows as whole numbers.";
-  return gridOf({ columns, rows }) ?? "Choose at least two spots or turn off columns and rows.";
+  if (columns === null || rows === null)
+    return { code: "not_whole", error: "Enter the columns and rows as whole numbers." };
+  return (
+    gridOf({ columns, rows }) ?? { code: "too_few", error: "Choose at least two spots or turn off columns and rows." }
+  );
 }
 
 /** The form as it is sent, or why it cannot be. An AMS only changes its name. */
@@ -50,12 +56,12 @@ function formOf(
   fields: { name: string; kind: StoredKind; grid: GridDraft; dehumidifier: boolean },
   adding: boolean,
   ams: boolean,
-): PlaceForm | string {
+): PlaceForm | Refusal {
   const form: PlaceForm = { name: fields.name, kind: adding ? fields.kind : undefined };
   if (ams) return { name: fields.name };
   if (fields.kind === "dryer") return form;
   const grid = checkedGrid(fields.grid);
-  if (typeof grid === "string") return grid;
+  if ("error" in grid) return grid;
   return { ...form, ...grid, dehumidifier: fields.kind === "cabinet" ? fields.dehumidifier : undefined };
 }
 
@@ -122,7 +128,7 @@ export function PlaceDialog({
   const [kind, setKind] = useState<StoredKind>(storedKind(place?.kind));
   const [grid, setGrid] = useState(() => initialGrid(place));
   const [dehumidifier, setDehumidifier] = useState(place?.dehumidifier ?? false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Refusal | null>(null);
   const [busy, setBusy] = useState(false);
   const ams = place?.kind === "ams";
   const detail = useFilamentCapabilities().printers ? ADD : "Somewhere you keep spools.";
@@ -136,14 +142,14 @@ export function PlaceDialog({
   };
   const finish = (saved: { ok: true } | { ok: false; error: string }, done = onSaved) => {
     setBusy(false);
-    if (!saved.ok) return setError(saved.error);
+    if (!saved.ok) return setError({ error: saved.error });
     done();
     onClose();
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const form = formOf({ name, kind, grid, dehumidifier }, place === null, ams);
-    if (typeof form === "string") return setError(form);
+    if ("error" in form) return setError(form);
     setBusy(true);
     finish(place ? await editPlace(place.code, form) : await addPlace(form));
   };
@@ -181,7 +187,7 @@ export function PlaceDialog({
             It has a dehumidifier
           </label>
         ) : null}
-        {error ? <Banner>{error}</Banner> : null}
+        {error ? <Banner code={error.code}>{error.error}</Banner> : null}
         <div className="spool-actions">
           {place ? (
             <button type="button" className="pill secondary danger" disabled={busy} onClick={remove}>

@@ -41,7 +41,7 @@ pub(in crate::library) fn routes() -> Router<Library> {
 type Target = Result<Path<BTreeMap<String, Uuid>>, PathRejection>;
 
 fn scope(path: Target) -> Result<Scope, ApiError> {
-    let Path(ids) = path.map_err(|_| ApiError::not_found())?;
+    let Path(ids) = path.map_err(|_rejection| ApiError::not_found())?;
     match (ids.get("id"), ids.get("location")) {
         (Some(&id), None) => Ok(Scope::Project(id)),
         (None, Some(&id)) => Ok(Scope::Location(id)),
@@ -121,7 +121,8 @@ async fn write(
     body: Result<Json<Update>, JsonRejection>,
 ) -> Result<Json<Snapshot>, ApiError> {
     let scope = scope(path)?;
-    let Json(update) = body.map_err(|_| ApiError::invalid("Send a valid revision policy."))?;
+    let Json(update) =
+        body.map_err(|_rejection| ApiError::invalid("Send a valid revision policy."))?;
     update.validate()?;
     let mut tx = match scope {
         Scope::Project(id) => store::lock_writer(&state.pool, profile.0, id).await?,
@@ -197,7 +198,7 @@ async fn artifact_status(
     profile: Profile,
     path: ArtifactPath,
 ) -> Result<Json<Protection>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     // Neither a hold nor a provenance link grants access to its other end.
     sqlx::query_as(
         "select a.pinned, r.state='kept' as protected
@@ -218,8 +219,9 @@ async fn pin_artifact(
     path: ArtifactPath,
     body: Result<Json<Pin>, JsonRejection>,
 ) -> Result<Json<Pin>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let Json(pin) = body.map_err(|_| ApiError::invalid("Choose whether to pin this artifact."))?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(pin) =
+        body.map_err(|_rejection| ApiError::invalid("Choose whether to pin this artifact."))?;
     let mut tx = state.pool.begin().await?;
     lifecycle::pin(&mut tx, profile.0, id, pin.pinned).await?;
     tx.commit().await?;
@@ -232,8 +234,9 @@ async fn pin(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Pin>, JsonRejection>,
 ) -> Result<Json<Pin>, ApiError> {
-    let Path((id, revision)) = path.map_err(|_| ApiError::not_found())?;
-    let Json(pin) = body.map_err(|_| ApiError::invalid("Choose whether to pin this revision."))?;
+    let Path((id, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(pin) =
+        body.map_err(|_rejection| ApiError::invalid("Choose whether to pin this revision."))?;
     let mut tx = store::lock_writer(&state.pool, profile.0, id).await?;
     let result = sqlx::query(
         "update project_file_revisions r set pinned=$3 from project_files f

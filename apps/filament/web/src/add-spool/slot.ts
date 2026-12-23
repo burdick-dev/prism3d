@@ -30,13 +30,12 @@ export class SlotChoice {
   }
 
   asking(screen: CatalogForm) {
+    const { state } = this;
+    if (state.kind !== "ask") return false;
+    // Refetching candidates may remove the last match, but cannot release a pending or stale review.
+    if (state.busy || state.error?.code === stalePlacement) return true;
     const slot = screen.slot;
-    return (
-      this.state.kind === "ask" &&
-      slot?.untagged != null &&
-      !slot.error &&
-      candidates(slot.untagged, screen.color.id, false).length > 0
-    );
+    return slot?.untagged != null && !slot.error && candidates(slot.untagged, screen.color.id, false).length > 0;
   }
 
   view(screen: CatalogForm, tag: RfidTag | null, current: () => boolean) {

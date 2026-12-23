@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { screen, within } from "../../../__tests__/fixture";
+import { screen, waitFor, within } from "../../../__tests__/fixture";
 import type { UntaggedSpool } from "../../../data/rfid-tags";
 import { addPath, matchedSlot, mountAdd, slotParams, slotPath, slotReview, slotTag, untaggedPath } from "./fixture";
 
@@ -81,6 +81,40 @@ test("a stale RFID link from Add does not offer another write from the same slot
   expect(api.sent("POST", linkPath).map(({ headers }) => headers.get("X-Filament-Placement-Review"))).toEqual([
     slotReview,
   ]);
+  expect(api.sent("POST", addPath)).toEqual([]);
+});
+
+test("losing the last RFID candidate does not release an in-flight or refused slot review", async () => {
+  const existing: UntaggedSpool = {
+    code: "G7QXA",
+    name: "Charcoal Black",
+    remaining_grams: 670,
+    color_id: "polyterra-black",
+    place: "Shelf A",
+  };
+  const linkPath = `/api/filament/spools/${existing.code}/rfid-tag`;
+  const pending = Promise.withResolvers<{ status: number; body: typeof stale }>();
+  const { api, user } = await mountAdd(
+    search,
+    {
+      [`GET ${untaggedPath}`]: { body: { spools: [existing] } },
+      [`POST ${linkPath}`]: () => pending.promise,
+    },
+    {
+      beforeMount: (api) => {
+        api.stream(events);
+      },
+    },
+  );
+  const picker = within(await screen.findByRole("dialog", { name: "Which of your spools is this?" }));
+  await user.click(picker.getByRole("button", { name: "This one, spool G7QXA" }));
+  api.route(`GET ${untaggedPath}`, { body: { spools: [] } });
+  api.stream(events).send("spools", {});
+  await waitFor(() => expect(picker.queryByRole("button", { name: "This one, spool G7QXA" })).toBeNull());
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  pending.resolve({ status: 409, body: stale });
+  expect((await picker.findByRole("alert")).getAttribute("data-error")).toBe(stale.code);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
   expect(api.sent("POST", addPath)).toEqual([]);
 });
 

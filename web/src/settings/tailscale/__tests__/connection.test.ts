@@ -16,7 +16,15 @@ describe("when the tailnet was read", () => {
     expect(ago("2026-12-18T09:59:40Z", now)).toBe("just now");
     expect(ago("2026-12-18T09:59:00Z", now)).toBe("a minute ago");
     expect(ago("2026-12-18T09:15:00Z", now)).toBe("45 minutes ago");
-    expect(ago("2026-12-17T16:12:00Z", now)).toMatch(/Dec 17/);
+    expect(ago("2026-12-18T09:01:00Z", now)).toBe("59 minutes ago");
+    const read = new Date("2026-12-18T09:00:00Z");
+    const dateAndTime = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    expect(ago(read.toISOString(), now)).toBe(dateAndTime.format(read));
   });
 
   test("goes with the tailnet's name and its devices, or says it was not read yet", () => {

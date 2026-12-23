@@ -16,7 +16,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 uuid = { version = "1.29.3", features = ["serde", "v5"] }
 # Labels (ADR 0017). svg2pdf's parser lays out the text; resvg rasterizes the outlines.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 resvg = { version = "0.50", default-features = false }
 svg2pdf = { version = "0.13", default-features = false, features = ["text"] }
 ttf-parser = "0.25"

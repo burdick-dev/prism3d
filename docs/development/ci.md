@@ -226,7 +226,7 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 ## Plate checks
 
-Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. The [local Printers owner sandbox](#temporary-local-only-e2e) runs `e2e/printers-plate-check.owner.browser.ts` for keyboard and pointer calibration, saving, comparison and deletion. Its moving test pattern exercises the actual relay, not real-world detection accuracy.
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
 
@@ -236,7 +236,7 @@ With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --t
 
 The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
-Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check) with `PRISM3D_E2E_USB_PATTERN=true` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The regular scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+Run `python3 -m tools.e2e.sandbox usb timelapses.spec.ts` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
 
 ## Streaming overlay checks
 
@@ -244,7 +244,7 @@ Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check
 
 ## USB camera check
 
-`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, run this from the repository root:
+`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The isolated Printers browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, run this from the repository root:
 
 ```sh
 python3 -m tools.e2e.sandbox usb usb-camera.spec.ts

@@ -152,17 +152,9 @@ async fn standalone_entry_point_serves_from_two_fresh_owner_databases() {
     });
     tokio::pin!(service);
     let health = format!("http://{address}/api/filament/health");
-    let ready = async {
-        loop {
-            if let Ok(response) = reqwest::get(&health).await {
-                return (response.status(), response.text().await.unwrap());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
-    };
     let (status, body) = tokio::select! {
         result = &mut service => panic!("standalone stopped during startup: {result:?}"),
-        response = tokio::time::timeout(std::time::Duration::from_secs(20), ready) => {
+        response = tokio::time::timeout(std::time::Duration::from_secs(20), wait_for_health(&health)) => {
             response.expect("standalone Filament starts")
         }
     };
@@ -172,6 +164,15 @@ async fn standalone_entry_point_serves_from_two_fresh_owner_databases() {
     assert!(!table_exists(&host.pool, "spools").await);
     assert!(!table_exists(&inventory.pool, "profiles").await);
     assert!(table_exists(&inventory.pool, "spools").await);
+}
+
+async fn wait_for_health(url: &str) -> (reqwest::StatusCode, String) {
+    loop {
+        if let Ok(response) = reqwest::get(url).await {
+            return (response.status(), response.text().await.unwrap());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
 }
 
 #[tokio::test]

@@ -10,6 +10,7 @@ use prism3d_contracts::projects::protected_input_v1::{
     InputSelection, Plate, Preparation, Prepared, ProductionInputGrant, ProductionRecoveryGrant,
     ProjectsAccess, ProjectsHistory, RequestState, Sha256Digest, Source, bind_projects_input,
 };
+use production_service::{PreparationError, RequestInputRecovery, Store};
 use project_service::LooseInput;
 
 use super::*;
@@ -141,6 +142,63 @@ const PENDING: Prepared = Prepared {
     request: RequestState::Pending,
     execution: Some(ExecutionState::Pending),
 };
+
+#[tokio::test]
+async fn production_recovers_the_exact_committed_request_hold_after_session_revocation() {
+    let f = Fixture::start().await;
+    let db = test_support::postgres().await;
+    let production = Store::connect(&db.url).await.unwrap();
+    let selection = f.input().await;
+    let caller = f.issuer.issue(f.profile);
+    let request = Uuid::new_v4().into();
+    assert_eq!(
+        production
+            .prepare_request_input(&f.port, &f.grant, &caller, request, selection)
+            .await
+            .unwrap(),
+        RequestState::Pending
+    );
+    f.host.can_submit.store(false, Ordering::Relaxed);
+    assert!(matches!(
+        production
+            .prepare_request_input(&f.port, &f.grant, &caller, Uuid::new_v4().into(), selection)
+            .await,
+        Err(PreparationError::Projects(InputError::Forbidden))
+    ));
+    drop(production);
+
+    let restarted = Api::start_on(f.api.postgres.clone(), f.storage.config()).await;
+    let (_, recovery, _, access) = bind_projects_input();
+    let port = f.bind(&restarted, access);
+    let production = Store::connect(&db.url).await.unwrap();
+    assert_eq!(
+        production
+            .recover_request_input(&port, &recovery, request)
+            .await
+            .unwrap(),
+        RequestInputRecovery::Committed(RequestState::Pending)
+    );
+    let (_, recovery, _, access) = bind_projects_input();
+    let other_history = ProjectsHistory {
+        generation: Uuid::new_v4().into(),
+        ..f.history
+    };
+    let port = restarted
+        .staging
+        .loose_input(access, f.host.clone(), other_history);
+    assert!(matches!(
+        production
+            .recover_request_input(&port, &recovery, request)
+            .await,
+        Err(PreparationError::Projects(InputError::HistoryChanged))
+    ));
+    assert_eq!(f.holds().await, 1);
+    let visible: i64 = sqlx::query_scalar("select count(*) from plate_requests")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(visible, 0);
+}
 
 #[tokio::test]
 async fn recovery_reads_exact_existing_obligations_without_the_original_session() {

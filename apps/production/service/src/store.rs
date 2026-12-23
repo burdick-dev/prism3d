@@ -1,3 +1,5 @@
+mod preparation;
+
 use std::time::Duration;
 
 use prism3d_contracts::host::production_access_v1::RecordedSubmitter;
@@ -5,6 +7,8 @@ use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
+
+pub use preparation::{PreparationError, RequestInputRecovery};
 
 /// A Production-only Postgres store.
 #[derive(Clone)]
@@ -43,7 +47,8 @@ impl Store {
                   and n.nspname not like 'pg!_%' escape '!'
                   and c.relkind in ('r','p','f','m','v')
                   and not (n.nspname='public' and c.relname in
-                    ('_sqlx_migrations','submissions','plate_requests','reservations'))
+                    ('_sqlx_migrations','submissions','plate_requests','reservations',
+                     'request_input_preparations'))
             )",
         )
         .fetch_one(&pool)

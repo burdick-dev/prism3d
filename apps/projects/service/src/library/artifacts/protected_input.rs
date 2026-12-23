@@ -9,9 +9,10 @@ use prism3d_contracts::host::identity_v1::{
     Action, Admission, Caller, Identity, IdentityError, ProfileId,
 };
 use prism3d_contracts::projects::protected_input_v1::{
-    ArtifactId, BoundInput, ByteCount, Hold, HoldStatus, InputError, InputFormat, InputSelection,
-    Original, Plate, Preparation, Prepared, ProductionInputGrant, ProductionRecoveryGrant,
-    ProjectsAccess, ProjectsHistory, Sha256Digest, Source,
+    ArtifactId, BoundInput, ByteCount, Hold, HoldStatus, HoldStatusReader, InputError, InputFormat,
+    InputPreparation, InputSelection, Operation, Original, Plate, Preparation, Prepared,
+    ProductionInputGrant, ProductionRecoveryGrant, ProjectsAccess, ProjectsHistory, Sha256Digest,
+    Source,
 };
 use sqlx::PgTransaction;
 use uuid::Uuid;
@@ -183,6 +184,36 @@ impl LooseInput {
                 InputError::OriginalUnverified
             })?;
         Ok(original)
+    }
+}
+
+impl InputPreparation for LooseInput {
+    fn resolve<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        selection: InputSelection,
+    ) -> Operation<'a, BoundInput> {
+        Box::pin(LooseInput::resolve(self, grant, caller, selection))
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        preparation: Preparation,
+    ) -> Operation<'a, Prepared> {
+        Box::pin(LooseInput::prepare(self, grant, caller, preparation))
+    }
+}
+
+impl HoldStatusReader for LooseInput {
+    fn status<'a>(
+        &'a self,
+        grant: &'a ProductionRecoveryGrant,
+        hold: Hold,
+    ) -> Operation<'a, Option<HoldStatus>> {
+        Box::pin(LooseInput::status(self, grant, hold))
     }
 }
 

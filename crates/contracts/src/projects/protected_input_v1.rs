@@ -172,3 +172,35 @@ pub trait Retention: Send + Sync {
         association: RecordedInput,
     ) -> Operation<'a, ExecutionState>;
 }
+
+/// Preparation-only interface for an owner that does not provide execution
+/// operations. The same caller, grant and exact-input rules as
+/// [`ProtectedInput`] apply.
+pub trait InputPreparation: Send + Sync {
+    /// Resolve an exact input as in [`ProtectedInput::resolve`].
+    fn resolve<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        selection: InputSelection,
+    ) -> Operation<'a, BoundInput>;
+
+    /// Acquire the exact obligations as in [`ProtectedInput::prepare`].
+    fn prepare<'a>(
+        &'a self,
+        grant: &'a ProductionInputGrant,
+        caller: &'a Caller,
+        preparation: Preparation,
+    ) -> Operation<'a, Prepared>;
+}
+
+/// Read-only interface for exact existing obligations, without a human session
+/// or reconciliation authority.
+pub trait HoldStatusReader: Send + Sync {
+    /// Read committed status as in [`Retention::status`].
+    fn status<'a>(
+        &'a self,
+        grant: &'a ProductionRecoveryGrant,
+        hold: Hold,
+    ) -> Operation<'a, Option<HoldStatus>>;
+}

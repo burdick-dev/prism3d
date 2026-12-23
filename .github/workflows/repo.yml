@@ -421,7 +421,7 @@ jobs:
           FILAMENT_E2E_IMAGE: prism3d-e2e-filament
         run: sh e2e/run-ingress.sh
       - name: Exercise both packages with fresh, upgraded and restored databases
-        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament
+        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament prism3d-e2e-projects
       - name: Remove the sandbox
         if: always()
         run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2

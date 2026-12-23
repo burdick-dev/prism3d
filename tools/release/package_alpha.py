@@ -147,6 +147,7 @@ CHECK_VALUES = {
     "FILAMENT_STANDALONE_SESSION_KEY": "check-filament",
     "PRISM3D_DATABASE_URL": "postgres://check.invalid/workshop",
     "PRISM3D_FILAMENT_DATABASE_URL": "postgres://check.invalid/workshop-filament",
+    "PRISM3D_PROJECTS_DATABASE_URL": "postgres://check.invalid/workshop-projects",
     "FILAMENT_STANDALONE_DATABASE_URL": "postgres://check.invalid/filament",
     "USB_CAMERA_DEVICE": "/dev/video0",
     "USB_CAMERA_GID": "44",

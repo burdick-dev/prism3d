@@ -30,7 +30,22 @@ services:
       timeout: 5s
       retries: 20
 
-  # Prepare both schemas without starting the host or owning printer connections.
+  projects-postgres:
+    image: postgres:17-alpine
+    networks: [projects_database]
+    volumes:
+      - projects_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: projects
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: projects
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "projects", "-d", "projects"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  # Prepare the workshop and Filament schemas without starting the host.
   workshop-schema:
     networks: [database, filament_database]
     build: &workshop_build
@@ -76,7 +91,7 @@ services:
       context: .
       target: projects
     environment:
-      DATABASE_URL: *database
+      DATABASE_URL: postgres://projects@projects-postgres/projects
       PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
       # Optional per-profile account verification, independent of search credentials.
@@ -97,7 +112,7 @@ services:
       PROJECT_S3_REGION: ${PROJECT_S3_REGION:-}
       PROJECT_S3_ACCESS_KEY_ID: ${PROJECT_S3_ACCESS_KEY_ID:-}
       PROJECT_S3_SECRET_ACCESS_KEY: ${PROJECT_S3_SECRET_ACCESS_KEY:-}
-    networks: [default, database, project_storage]
+    networks: [default, projects_database, project_storage]
     # The search socket is group-accessible, but only SearXNG may write its directory.
     group_add: ["977"]
     volumes:
@@ -106,8 +121,11 @@ services:
       - project_search_socket:/run/project-search:ro
       - project_staging:/run/project-staging
     depends_on:
-      postgres:
+      projects-postgres:
         condition: service_healthy
+      # Reject a legacy shared Library before opening a new, empty store.
+      workshop-schema:
+        condition: service_completed_successfully
       project-storage-init:
         condition: service_completed_successfully
         # Read generated credentials on first boot, but keep Discover available if init fails.
@@ -269,6 +287,7 @@ services:
 volumes:
   postgres_data:
   filament_data:
+  projects_data:
   # Only prism3d (owner) and Caddy (read-only) mount the trusted ingress directory.
   workshop_ingress:
     driver: local
@@ -298,6 +317,8 @@ networks:
   database:
     internal: true
   filament_database:
+    internal: true
+  projects_database:
     internal: true
   project_search:
   project_storage:

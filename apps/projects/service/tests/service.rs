@@ -9,6 +9,9 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, timeout, timeout_at};
 
+#[path = "service/owner_database.rs"]
+mod owner_database;
+
 #[tokio::test]
 async fn the_binary_rejects_bad_deployment_settings() {
     let db = test_support::postgres().await;

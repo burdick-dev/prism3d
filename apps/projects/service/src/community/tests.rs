@@ -89,7 +89,7 @@ struct App {
 
 impl App {
     async fn start(pool: &PgPool) -> Self {
-        crate::migrate(pool).await.unwrap();
+        crate::database::migrate(pool).await.unwrap();
         let provider = Arc::new(Provider::default());
         let upstream = serve(
             Router::new()

@@ -122,15 +122,23 @@ class Database:
 
 def databases(product: str) -> tuple[Database, ...]:
     if product == "prism3d":
-        return (Database("prism3d"), Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"))
+        return (
+            Database("prism3d"),
+            Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"),
+            Database("projects", "projects-db", "projects-", "PRISM3D_PROJECTS_DATABASE_URL"),
+        )
     return (Database("filament"),)
 
 
 def check_schema(database: Database, answer: str) -> list[Problem]:
-    """The workshop database has Machines and Projects. Both Filament databases have only Filament inventory."""
-    expected = "t|t|t|t|f|f|f|f|f" if database.name == "prism3d" else "f|f|f|f|t|t|t|t|t"
+    """None of the databases has tables belonging to a different owner."""
+    expected = {
+        "prism3d": "t|t|f|f|f|f|f|f|f",
+        "projects": "f|f|t|t|f|f|f|f|f",
+        "filament": "f|f|f|f|t|t|t|t|t",
+    }
     found = Findings()
-    found.expect(Rule.SCHEMA, answer.strip() == expected, database.name)
+    found.expect(Rule.SCHEMA, answer.strip() == expected[database.name], database.name)
     return found.problems
 
 
@@ -233,9 +241,11 @@ class Cluster:
     def probe(self, product: str, workload: str, phase: str) -> None:
         for database in databases(product):
             # Verify rollover without printing the credentials.
-            script = f'case "${database.key}" in *@"$1") ;; *) exit 1 ;; esac'
+            projects = database.name == "projects"
+            key = "DATABASE_URL" if projects else database.key
+            script = f'case "${key}" in *@"$1") ;; *) exit 1 ;; esac'
             command = ("sh", "-ec", script, "--", database.address(phase))
-            self.kubectl(product, "exec", workload, "-c", product, "--", *command)
+            self.kubectl(product, "exec", workload, "-c", "projects" if projects else product, "--", *command)
         stock = self.curl(product, workload, PLACES, "--retry", "6", "--retry-connrefused", "-f")
         try:
             parsed: object = json.loads(stock)
@@ -295,7 +305,8 @@ class Cluster:
         self.helm("install", "test", chart, product, "--set", values(product, named))
         self.verify_databases(product, "original")
         dryer = f"insert into places(id,kind,name) values(gen_random_uuid(),'dryer','{DRYER}')"
-        self.psql(product, databases(product)[-1], "original", "-c", dryer)
+        inventory = next(database for database in databases(product) if database.name == "filament")
+        self.psql(product, inventory, "original", "-c", dryer)
         self.probe(product, workload, "original")
         moved = f"publicUrl=https://new-{product}.example.org"
         self.helm("upgrade", "test", chart, product, "--reuse-values", "--set", moved)

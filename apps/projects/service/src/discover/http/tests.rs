@@ -141,7 +141,7 @@ impl ApiClient {
     }
 
     async fn with_providers(pool: &PgPool, vault: Option<Arc<Vault>>, routes: Router) -> Self {
-        crate::migrate(pool).await.unwrap();
+        crate::database::migrate(pool).await.unwrap();
         let providers = fixture(routes).await;
         let url = fixture(router(Discover {
             pool: pool.clone(),

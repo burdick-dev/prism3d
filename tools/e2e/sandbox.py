@@ -158,7 +158,9 @@ class Sandbox:
         # The tests find containers by project name. Another workshop's Compose settings must not apply.
         ambient = {key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")}
         generated = {key: base64.b64encode(secrets.token_bytes(32)).decode() for key in self.suite.secrets}
-        self.env = ambient | generated | {"COMPOSE_PROJECT_NAME": self.project}
+        # Compose reads every variable even to build, and refuses port 0. start() chooses the real ports.
+        placeholders = published(self.suite, range(1, len(self.suite.ports) + 1))
+        self.env = ambient | generated | placeholders | {"COMPOSE_PROJECT_NAME": self.project}
 
     def compose(self, *arguments: str, capture: bool = False, check: bool = True) -> str:
         files = [part for name in self.suite.files for part in ("-f", name)]

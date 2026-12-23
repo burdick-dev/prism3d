@@ -388,12 +388,13 @@ def check_default(config: object, public_url: str) -> list[Problem]:
     return found.problems
 
 
-def check_no_workflow(config: object) -> list[Problem]:
-    found = _sandbox_workshop(config, SANDBOX_SERVICES - {PRODUCTION_POSTGRES})
+def check_no_workflow(config: object, *, search: bool = True) -> list[Problem]:
+    omitted = {PRODUCTION_POSTGRES} if search else {PRODUCTION_POSTGRES, "searxng"}
+    found = _sandbox_workshop(config, SANDBOX_SERVICES - omitted)
     found.expect(Rule.STAGING_VOLUME, at(config, "volumes", "project_staging") is None)
     found.expect(Rule.PROJECTS_KEPT, at(config, "services", "projects") is not None)
     found.expect(
-        Rule.STAGING_DIRECTORY, at(config, "services", "projects", "environment", "PROJECT_STAGING_DIR") is None
+        Rule.STAGING_DIRECTORY, at(config, "services", "projects", "environment", "PROJECT_STAGING_DIR") in (None, "")
     )
     found.expect(
         Rule.WORKFLOW_PROFILE, at(config, "services", "proxy", "environment", "WORKFLOW_PROFILE") == "without_workflow"
@@ -864,6 +865,10 @@ def _check_compose_packages() -> str:
 
     require("workshop Compose", check_default(compose(), PUBLIC_URL))
     require("workshop Compose without the workflow", check_no_workflow(compose("deploy/compose/no-workflow.yaml")))
+    require(
+        "workshop Compose without search or workflow",
+        check_no_workflow(compose("deploy/compose/no-searxng.yaml", "deploy/compose/no-workflow.yaml"), search=False),
+    )
     require("workshop Compose without Projects", check_no_projects(compose("deploy/compose/no-projects.yaml")))
     telemetry_config = compose("deploy/compose/telemetry.yaml")
     require("workshop Compose with telemetry", check_telemetry_overlay(telemetry_config))

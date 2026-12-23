@@ -181,6 +181,21 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     stop(&mut service).await;
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
+    let postgres = test_support::postgres().await;
+    let directory = tempfile::tempdir().unwrap();
+    let mut service = service_command(&postgres.url)
+        .current_dir(directory.path())
+        .env("PROJECT_STAGING_DIR", "")
+        .spawn()
+        .expect("start project-service");
+    check_health(&mut service).await;
+    assert!(!directory.path().join("staging.sock").exists());
+    stop(&mut service).await;
+}
+
 async fn ready_address(service: &mut Child) -> SocketAddr {
     let mut output = BufReader::new(service.stdout.as_mut().expect("stdout")).lines();
     let ready_by = Instant::now() + Duration::from_secs(10);

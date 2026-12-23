@@ -40,7 +40,8 @@ async fn run() -> Result<(), String> {
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));
     #[cfg(unix)]
-    if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR") {
+    if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR").filter(|path| !path.is_empty())
+    {
         let (socket, routes) = staging
             .bind(directory.as_ref())
             .await

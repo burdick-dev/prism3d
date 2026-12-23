@@ -30,10 +30,12 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::AppState;
 use crate::Failure;
 
+mod document;
+
 /// Both documents share the same Vite assets. Older builds only have the index;
 /// in both cases the marker is required before enabling standalone identity.
 pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, String> {
-    let index = match standalone_document(root).await {
+    let index = match document::standalone(root).await {
         Ok(index) => index,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("cannot read Filament index: {error}")),
@@ -50,19 +52,6 @@ pub async fn standalone_index(root: &Path) -> Result<Option<Arc<str>>, String> {
             1,
         );
     Ok(Some(standalone.into()))
-}
-
-async fn standalone_document(root: &Path) -> std::io::Result<String> {
-    match tokio::fs::read_to_string(root.join("standalone.html")).await {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let index = tokio::fs::read_to_string(root.join("index.html")).await?;
-            if index.contains(r#"id="prism3d-release""#) {
-                return Err(std::io::Error::other("missing standalone release document"));
-            }
-            Ok(index)
-        }
-        result => result,
-    }
 }
 
 pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {

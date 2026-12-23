@@ -252,6 +252,7 @@ The `e2e` job gets the image names and targets from `docker compose ... build --
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations; `host/service` or `apps/printers/service` source | Printer only |
 | `filament-service` source, build script or migrations | Filament service only |
+| `storage/service` source | Filament and Projects services only |
 | Shared `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and filament services only |
 | Web assets, `crates/*/tests/`, filament API documents or test-support source | None |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All three, including the shared dependency layer |

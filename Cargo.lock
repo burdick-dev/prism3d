@@ -2291,6 +2291,7 @@ dependencies = [
  "prism3d-ai",
  "prism3d-home-assistant",
  "prism3d-identity",
+ "prism3d-storage",
  "reqwest 0.12.28",
  "resvg 0.50.0",
  "rqrr",

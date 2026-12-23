@@ -38,8 +38,8 @@ COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=a
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
-COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api \
-    crates/filament-service crates/identity crates/ai crates/home-assistant crates/filament ./
+COPY --parents --exclude=crates/*/tests --exclude=crates/filament-service/api --exclude=storage/service/tests \
+    crates/filament-service crates/identity crates/ai crates/home-assistant crates/filament storage/service ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 
 # Projects enables another rustls provider. Keep its feature set separate.

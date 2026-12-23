@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { matchedRoute } from "./routes";
+import { matchedRoute } from "../routes";
 
 const routes = [
   { path: "/", element: "app-home" },

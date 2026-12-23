@@ -8,7 +8,7 @@ docker compose up --build -d
 
 Compose creates a private RustFS bucket for the Library and manages its local credentials. There are no keys to copy or profile flags to add. Neither the RustFS API nor its console is published.
 
-**Upgrading an existing Library:** keep the same deployment settings, keys and mounts. Projects registers the existing destination as the default and binds existing projects to it without copying their files. Don't remove or change an existing `PROJECT_S3_*` destination to switch buckets. A mismatched destination is unavailable, not a replacement for the original. Back up Postgres and storage before upgrading, and upgrade all Projects instances together.
+**Upgrading an existing Library:** Projects now requires its own PostgreSQL database. A Library in the old shared workshop database cannot be upgraded in place. Keep the data, Library storage and compatible release intact; follow [Upgrade and restore](deployment.md#upgrade-and-restore) before changing any URLs. If Projects already has its own database, keep that database, settings, keys and mounts. Don't change `PROJECT_S3_*` to switch buckets. A mismatched destination is unavailable, not a replacement for the original.
 
 ## Upgrading to local designs
 
@@ -117,7 +117,7 @@ Opening a project saved before this feature starts reading its embedded details 
 
 If Library says storage is unavailable, run `docker compose ps -a projects rustfs` and `docker compose logs project-storage-init rustfs`. If an existing credential pair is incomplete, RustFS refuses to serve the bucket. Restore the original credentials from backup; Compose does not replace them. Discover still starts and its [search keys](discover.md) are separate. `docker compose up --wait` reports the failed storage startup even when Discover is available.
 
-The `projects_blobs` Compose volume holds the files and Postgres holds the Library records. Back up both and keep the `project_storage_keys` credentials volume with the workshop. Don't run `docker compose down -v` on a workshop you want to keep.
+The `projects_blobs` Compose volume holds the files and `projects_data` holds the Library's PostgreSQL records. [Back up both](deployment.md#upgrade-and-restore) and keep the Projects storage credentials and settings keys. Don't run `docker compose down -v` on a workshop you want to keep.
 
 ### Projects without a listing
 

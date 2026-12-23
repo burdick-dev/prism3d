@@ -1,4 +1,4 @@
 apiVersion: v2
 name: prism3d-postgres
-description: Optional single-instance PostgreSQL for one Prism3D or Filament alpha installation
+description: Optional single-instance PostgreSQL for one Prism3D alpha data owner
 version: 0.1.0-alpha.1

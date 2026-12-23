@@ -136,7 +136,22 @@ def check() -> None:
     with tempfile.TemporaryDirectory() as fixture:
         override = Path(fixture) / "override.json"
         override.write_text(json.dumps(probe_override(image)))
-        compose: list[str | Path] = [*base, "-f", override, "-p", f"prism3d-project-storage-check-{os.getpid()}"]
+        # The credentials-only probe never runs project-service. Retain its
+        # initializer dependency but do not build or start the schema job or databases.
+        skip_databases = Path(fixture) / "skip-databases.yaml"
+        skip_databases.write_text(
+            "services:\n  projects:\n    depends_on:\n"
+            "      projects-postgres: !reset null\n      workshop-schema: !reset null\n"
+        )
+        compose: list[str | Path] = [
+            *base,
+            "-f",
+            override,
+            "-f",
+            skip_databases,
+            "-p",
+            f"prism3d-project-storage-check-{os.getpid()}",
+        ]
         initializer = [*compose, "run", "--rm", "-T", "--entrypoint", "/bin/sh", "project-storage-init"]
 
         def check_bucket(*recreate: str) -> list[Fingerprint]:

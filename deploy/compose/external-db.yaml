@@ -2,6 +2,7 @@
 services:
   postgres: !reset null
   filament-postgres: !reset null
+  projects-postgres: !reset null
   workshop-schema:
     networks: !override [default]
     environment:
@@ -15,13 +16,17 @@ services:
       PRISM3D_FILAMENT_DATABASE_URL: *filament_database
       PRISM3D_SESSION_KEY: ${PRISM3D_SESSION_KEY:?Set the workshop session key}
   projects:
+    networks: !override [default, project_storage]
     environment:
-      DATABASE_URL: *database
+      # A missing URL refuses Projects startup; the no-Projects overlay needs no URL.
+      DATABASE_URL: ${PRISM3D_PROJECTS_DATABASE_URL:-}
     depends_on:
-      postgres: !reset null
+      projects-postgres: !reset null
 
 volumes:
   postgres_data: !reset null
   filament_data: !reset null
+  projects_data: !reset null
 networks:
   filament_database: !reset null
+  projects_database: !reset null

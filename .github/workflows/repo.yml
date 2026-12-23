@@ -415,7 +415,7 @@ jobs:
           FILAMENT_E2E_IMAGE: prism3d-e2e-filament
         run: sh e2e/run-ingress.sh
       - name: Exercise both packages with fresh, upgraded and restored databases
-        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament
+        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament prism3d-e2e-projects
       # Run the fixture last so it cannot interrupt release admission, ingress or recovery checks.
       - name: Check the bare host with the standalone Lit sample
         if: needs.changes.outputs.web == 'true'

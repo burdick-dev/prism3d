@@ -8,6 +8,7 @@ from tools.packaging.recovery import (
     HOST,
     LOCAL,
     MOUNTED,
+    PROJECTS,
     STANDALONE,
     WORKSHOP,
     Images,
@@ -45,14 +46,24 @@ def isolated() -> dict[str, object]:
         "name": PROJECT,
         "networks": {
             name: {"name": f"{PROJECT}_{name}", "internal": True}
-            for name in ("default", "database", "filament_database")
+            for name in ("default", "database", "filament_database", "projects_database")
         },
-        "volumes": {name: {"name": f"{PROJECT}_{name}"} for name in ("postgres_data", "filament_data")},
+        "volumes": {
+            name: {"name": f"{PROJECT}_{name}"} for name in ("postgres_data", "filament_data", "projects_data")
+        },
         "services": {
             "filament-postgres": postgres("filament", "filament_data", "filament_database"),
             "postgres": postgres("prism3d", "postgres_data", "database"),
             "prism3d": built(),
+            "project-storage-init": {"network_mode": "none"},
+            "projects": {
+                "build": {"target": "projects"},
+                "environment": {"DATABASE_URL": "postgres://projects@projects-postgres/projects"},
+                "networks": {"default": None, "projects_database": None},
+            },
+            "projects-postgres": postgres("projects", "projects_data", "projects_database"),
             "proxy": {"ports": []},
+            "rustfs": {},
             "workshop-schema": built(),
         },
     }
@@ -181,13 +192,14 @@ class Arguments(unittest.TestCase):
     def test_no_arguments_builds_the_images(self) -> None:
         self.assertIsNone(images([]))
 
-    def test_two_local_images_are_reused(self) -> None:
+    def test_three_local_images_are_reused(self) -> None:
         self.assertEqual(
-            images(["--images", "prism3d:alpha", "filament:alpha"]), Images("prism3d:alpha", "filament:alpha")
+            images(["--images", "prism3d:alpha", "filament:alpha", "projects:alpha"]),
+            Images("prism3d:alpha", "filament:alpha", "projects:alpha"),
         )
 
     def test_any_other_arguments_are_a_usage_error(self) -> None:
-        for argv in (["--images", "prism3d:alpha"], ["prism3d:alpha", "filament:alpha"], ["--images", "a", "b", "c"]):
+        for argv in (["--images", "prism3d:alpha"], ["prism3d:alpha", "filament:alpha"], ["--images", "a", "b"]):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 images(argv)
 
@@ -208,12 +220,14 @@ class Verification(unittest.TestCase):
     def test_each_database_has_only_its_own_tables(self) -> None:
         self.assertEqual(check_schema(HOST, "t|t|f|f|f|f|f|f|f\n"), [])
         self.assertEqual(check_schema(MOUNTED, "f|f|f|f|t|t|t|t|t\n"), [])
+        self.assertEqual(check_schema(PROJECTS, "f|f|t|t|f|f|f|f|f\n"), [])
         self.assertEqual(check_schema(LOCAL, "f|f|f|f|t|t|t|t|t\n"), [])
 
     def test_peer_tables_without_a_peer_history_are_still_reported(self) -> None:
         self.assertEqual(check_schema(HOST, "t|t|f|f|f|t|f|f|f\n"), [Problem(Rule.SCHEMA, "postgres")])
         self.assertEqual(check_schema(MOUNTED, "t|f|f|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "filament-postgres")])
         self.assertEqual(check_schema(LOCAL, "f|f|t|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "postgres")])
+        self.assertEqual(check_schema(PROJECTS, "t|f|t|t|f|f|f|f|f\n"), [Problem(Rule.SCHEMA, "projects-postgres")])
 
     def test_only_a_forbidden_answer_shows_the_write_was_denied(self) -> None:
         self.assertEqual(check_denied("403"), [])

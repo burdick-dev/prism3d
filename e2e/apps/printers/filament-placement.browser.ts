@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test";
+import { publishedElement } from "../../../host/web/src/release-manifest";
 import type { SlotPlace, TaggedSpool } from "../../../web/src/workshop/data/slot-spool";
+import { publishedUrl, releaseManifest } from "../../release-document";
 import { remainingWeight } from "../../spool-reading";
-import { workshopPlacement } from "../../workshop-placements";
 import { test } from "./browser-stream";
 import { card, printer, workshopApi } from "./workshop-fixture";
 
@@ -32,7 +33,7 @@ test("without Filament the real printer card keeps its slot details and makes no
   await setupPrinterWithSlot(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-  expect(await workshopPlacement(page)).toEqual({ installed: ["printers"], filamentAsset: undefined });
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["printers"]);
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
   const details = await openSlot(page);
@@ -91,8 +92,9 @@ test("a broken Filament publication leaves the printer usable and recovers on re
     route.fulfill({ json: { code: spool.code, color: { name: "Tangerine" }, remaining_grams: 800 } }),
   );
   await page.goto(bareWithPeer);
-  const { filamentAsset } = await workshopPlacement(page);
-  if (!filamentAsset) throw new Error("The bare host did not publish the Filament stand-in");
+  const publication = publishedElement(await releaseManifest(page), "filament", "filament-spool");
+  if (!publication) throw new Error("The bare host did not publish the Filament stand-in");
+  const filamentAsset = await publishedUrl(page, publication.module);
   const module = new URL(filamentAsset, page.url());
   expect(module.origin).toBe(new URL(page.url()).origin);
   await page.route(module.href, (route) => route.fulfill({ status: 503 }));

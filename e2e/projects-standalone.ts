@@ -87,3 +87,46 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
 });
+
+test("the packaged Projects document keeps its routes and access checks beneath a Supervisor prefix", async ({
+  page,
+}) => {
+  // #500 owns the production package. Supply the same trusted document metadata and
+  // permission responses as an ingress host, but use the candidate's real release assets.
+  const prefix = "/api/hassio_ingress/projects-fixture";
+  const supplied = await page.request.get("/login");
+  expect(supplied.ok()).toBe(true);
+  const document = (await supplied.text())
+    .replace('<html lang="en"', `<html lang="en" data-filament-host="home-assistant" data-ingress-path="${prefix}"`)
+    .replaceAll("/projects/assets/", `${prefix}/projects/assets/`);
+  let denied = false;
+  const addresses: string[] = [];
+  await page.route(`${prefix}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice(prefix.length);
+    if (path.startsWith("/projects/assets/")) {
+      await route.fulfill({ response: await route.fetch({ url: `${url.origin}${path}` }) });
+    } else if (path === "/api/session/permissions") {
+      await route.fulfill({ json: { role: "member", profile: "ingress-fixture", version: 1, printer_ids: null } });
+    } else if (path === "/api/projects/library") {
+      expect(route.request().headers()["x-filament-if-profile"]).toBe("ingress-fixture");
+      await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
+    } else if (path === "/library") {
+      await route.fulfill({ contentType: "text/html; charset=utf-8", body: document });
+    } else {
+      await route.fulfill({ status: 404 });
+    }
+  });
+  page.on("request", (request) => addresses.push(new URL(request.url()).pathname));
+  await page.goto(`${prefix}/library`);
+  await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add to Library" })).toHaveAttribute("href", `${prefix}/library/import`);
+  denied = true;
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("Could not verify workshop access.");
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No saved projects yet" })).toHaveCount(0);
+  await expect(page).toHaveURL(`${prefix}/library`);
+  expect(addresses).toContain(`${prefix}/api/projects/library`);
+  expect(addresses.filter((path) => path.startsWith("/api/") && !path.startsWith(`${prefix}/`))).toEqual([]);
+});

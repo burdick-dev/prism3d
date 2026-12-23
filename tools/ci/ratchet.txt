@@ -1,9 +1,6 @@
 # Counts allowed over each rule's limit: rule, file, count.
 # An entry may only go down, and is removed once the file is within the limit.
 # `python3 -m tools.ci.ratchet <group> --update` lowers and removes entries. Nothing raises or adds one.
-clippy::cast_possible_truncation crates/prism3d/src/printers/timelapses/worker.rs 1
-clippy::cast_sign_loss crates/prism3d/src/printers/timelapses/worker.rs 1
-clippy::map_err_ignore crates/prism3d/src/printers/timelapses/native.rs 2
 text-assert crates/ai/src/ai/chatgpt/sign_in/tests.rs 1
 text-assert crates/filament-service/src/trusted_proxies.rs 1
 text-assert crates/filament-service/tests/application/catalog.rs 2

@@ -4,6 +4,9 @@ inputs:
   toolchain:
     description: Exact Rust release for a PR run, or stable for the single main job.
     required: true
+  with-ffmpeg:
+    description: Install the codecs needed by the timelapse tests on Ubuntu.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -20,3 +23,11 @@ runs:
     - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
       with:
         tool: cargo-llvm-cov@0.9.4
+    - name: Install FFmpeg and FFprobe for timelapse tests
+      if: inputs.with-ffmpeg == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ffmpeg
+        ffmpeg -version
+        ffprobe -version

@@ -206,6 +206,14 @@ async fn edits_must_fit_both_the_probed_source_and_the_output_clock() {
             volume: 101,
             ..edit()
         },
+        Edit {
+            volume: -256,
+            ..edit()
+        },
+        Edit {
+            volume: 256,
+            ..edit()
+        },
     ] {
         assert_eq!(
             job.edit(&mut fixture("ffmpeg"), edit, 2.125).await,

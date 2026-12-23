@@ -373,3 +373,5 @@ async fn an_h3c_tool_ones_position_carries_a_note_that_its_spool_may_be_on_the_e
 
 #[path = "positions_tests/changes.rs"]
 mod changes;
+#[path = "positions_tests/retained_validation.rs"]
+mod retained_validation;

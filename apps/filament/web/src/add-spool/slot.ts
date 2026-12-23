@@ -1,5 +1,6 @@
 import { html, type LitElement, nothing } from "lit";
 import { FROM_PRINTERS, navigate } from "../data/location";
+import { type PlacementReview, stalePlacement } from "../data/placement-review";
 import { type PrinterSlot, slotPath } from "../data/printer-slot";
 import { catalogAddress } from "../data/remembered-search";
 import { candidates, linkRfidTag, type RfidTag, type UntaggedSpool } from "../data/rfid-tags";
@@ -10,7 +11,14 @@ import { spoolDialog } from "../spool-page/dialog";
 import { banner } from "../ui";
 import type { CatalogForm } from "./screens";
 
-type Choice = { kind: "ask"; all: boolean; error: string | null; busy: boolean } | { kind: "new" };
+type Choice =
+  | {
+      kind: "ask";
+      all: boolean;
+      error: { message: string; code?: typeof stalePlacement } | null;
+      busy: boolean;
+    }
+  | { kind: "new" };
 
 export class SlotChoice {
   private state: Choice = { kind: "ask", all: false, error: null, busy: false };
@@ -44,7 +52,7 @@ export class SlotChoice {
       error: state.error,
       busy: state.busy,
       onAll: () => this.update({ ...state, all: true }),
-      onPick: (spool) => void this.linkTag(spool.code, tag, current),
+      onPick: (spool) => void this.linkTag(spool.code, tag, screen.initial.placementReview, current),
       onNew: () => this.update({ kind: "new" }),
     });
   }
@@ -54,18 +62,24 @@ export class SlotChoice {
     this.host.requestUpdate();
   }
 
-  private async linkTag(code: string, tag: RfidTag, current: () => boolean) {
+  private async linkTag(code: string, tag: RfidTag, proof: PlacementReview | null | undefined, current: () => boolean) {
     const { state } = this;
-    if (state.kind !== "ask" || state.busy) return;
+    if (state.kind !== "ask" || state.busy || state.error?.code === stalePlacement) return;
     const pending = { ...state, busy: true };
     this.update(pending);
     try {
-      const linked = await linkRfidTag(code, tag);
+      const linked = await linkRfidTag(code, tag, proof);
       if (!current()) return;
       if (linked.ok) navigate(`/filament/spools/${code}?${FROM_PRINTERS}`);
-      else this.update({ ...pending, error: linked.error, busy: false });
+      else
+        this.update({
+          ...pending,
+          error: { message: linked.error, ...(linked.code ? { code: linked.code } : {}) },
+          busy: false,
+        });
     } catch {
-      if (current()) this.update({ ...pending, error: "The tag could not be linked. Try again.", busy: false });
+      if (current())
+        this.update({ ...pending, error: { message: "The tag could not be linked. Try again." }, busy: false });
     }
   }
 }
@@ -108,7 +122,7 @@ type Options = {
   spools: UntaggedSpool[];
   all: boolean;
   busy: boolean;
-  error: string | null;
+  error: Extract<Choice, { kind: "ask" }>["error"];
   onAll: () => void;
   onPick: (spool: UntaggedSpool) => void;
   onNew: () => void;
@@ -116,6 +130,7 @@ type Options = {
 
 function whichSpool(options: Options) {
   const { colorId, where, placed, spools, all, busy, error, onAll, onPick, onNew } = options;
+  const blocked = busy || error?.code === stalePlacement;
   const cancel = () => window.location.assign("/");
   return spoolDialog({
     scope: "filament-add-spool",
@@ -126,7 +141,7 @@ function whichSpool(options: Options) {
     body: html`
       ${placed ? html`<p>Picking a different spool moves ${placed} to Holding.</p>` : nothing}
       <ul class="filament-add-spool-rfid-choices">
-        ${candidates(spools, colorId, all).map((spool) => spoolOption(spool, busy, onPick))}
+        ${candidates(spools, colorId, all).map((spool) => spoolOption(spool, blocked, onPick))}
         ${
           all
             ? nothing
@@ -136,10 +151,10 @@ function whichSpool(options: Options) {
         }
       </ul>
       <p class="filament-add-spool-rfid-note">Only spools without an RFID tag are listed, the slot's catalog color first.</p>
-      ${error ? banner(error, "rfid-link-refused") : nothing}
+      ${error ? banner(error.message, error.code ?? "rfid-link-refused") : nothing}
       <div class="filament-add-spool-actions">
         <button type="button" class="pill secondary filament-inventory-pill" @click=${cancel}>Cancel</button>
-        <button type="button" class="pill primary filament-inventory-pill" ?disabled=${busy} @click=${onNew}>Add as a new spool</button>
+        <button type="button" class="pill primary filament-inventory-pill" ?disabled=${blocked} @click=${onNew}>Add as a new spool</button>
       </div>`,
   });
 }

@@ -2,9 +2,9 @@ import "../drying/drying-history";
 import { html, type LitElement, nothing } from "lit";
 import { colorText, type Suggestion } from "../data/linking";
 import { navigate } from "../data/location";
-import { returnSpool } from "../data/places";
 import { mySpoolsAddress } from "../data/remembered-search";
 import { linkRfidTag, tagOfSlot, type UnlinkedSlot } from "../data/rfid-tags";
+import { returnSpool } from "../data/spool-changes";
 import type { Spool } from "../data/spools";
 import { capabilities } from "../host";
 import { focusLabelCard, labelCard } from "../label-card";
@@ -196,7 +196,6 @@ export class SpoolContent {
   }
 }
 
-async function linkTag(code: string, slot: UnlinkedSlot) {
-  const linked = await linkRfidTag(code, tagOfSlot(slot));
-  return linked.ok ? null : linked.error;
+function linkTag(code: string, slot: UnlinkedSlot) {
+  return linkRfidTag(code, tagOfSlot(slot), slot.placement_review);
 }

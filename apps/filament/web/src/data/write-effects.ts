@@ -2,6 +2,7 @@ import type { ResourceKey, WriteEffects } from "@prism3d/shared/runtime";
 import { spoolResource } from "../spool-resource";
 import { affected } from "./changes";
 import { keys } from "./keys";
+import { placementRefusal } from "./placement-review";
 import type { Spool } from "./spools";
 
 const spoolCode = /^spools\/([A-HJKMNP-Z2-9]{5})(?:[/?]|$)/i;
@@ -60,6 +61,19 @@ async function changedSpools(path: string, method: string, response: Response) {
 
 /** Mutations are the only local source of invalidation; SSE covers other writers. */
 export async function publishWrite(path: string, method: string, response: Response) {
+  if (
+    response.status === 409 &&
+    placementRefusal(
+      409,
+      await response
+        .clone()
+        .json()
+        .catch(() => null),
+    )
+  ) {
+    // Only refresh reads for the next review; never replace a draft's proof or repeat its write.
+    return (cache: WriteEffects) => cache.invalidate(...affected("places", null));
+  }
   if (!response.ok || method === "GET" || isPreview(path)) return undefined;
   if (path.startsWith("reusable-spools")) return (cache: WriteEffects) => cache.invalidate(keys.reusableSpools);
   if (path.startsWith("places")) {

@@ -1,9 +1,17 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import type { Start } from "../../add-spool/custom-form";
-import { catalogIntro, customIntro, type Draft, editor, slotNotice, startDraft } from "../../add-spool/editor";
+import {
+  catalogIntro,
+  customIntro,
+  type Draft,
+  editor,
+  saveNotice,
+  slotNotice,
+  startDraft,
+} from "../../add-spool/editor";
 import { FilamentCombobox } from "../../add-spool/filament-combobox";
-import type { Form } from "../../add-spool/form";
+import { pickedTag } from "../../add-spool/form";
 import { AddReads, type AddSource, sourceOf, startOf } from "../../add-spool/reads";
 import { saveSpool } from "../../add-spool/save";
 import {
@@ -17,7 +25,8 @@ import {
 import { SlotChoice } from "../../add-spool/slot";
 import { chooseStart, startFrom } from "../../add-spool/start";
 import { focusArrival } from "../../data/location";
-import { slotName, tagOfSlot } from "../../data/rfid-tags";
+import { unreadReview } from "../../data/placement-review";
+import type { UnlinkedSlot } from "../../data/rfid-tags";
 import { access, capabilities } from "../../host";
 import { linkRfidTagDialog } from "../../spool-page/link-rfid-tag";
 import { banner, NarrowViewport, uniqueId } from "../../ui";
@@ -94,7 +103,7 @@ class AddSpool extends LitElement {
   }
 
   private screenOf(source: AddSource): FormScreen | null {
-    if (!this.customMode) return catalogForm(source, this.reads);
+    if (!this.customMode) return catalogForm(source, this.reads, this.screen);
     const start = this.start;
     const like = source.params.get("like")?.trim().toUpperCase() ?? null;
     const custom = this.reads.customStart(start, like);
@@ -112,6 +121,7 @@ class AddSpool extends LitElement {
   private resetDraft() {
     this.visit = Symbol();
     this.draft = null;
+    this.screen = null;
     this.pickingTag = false;
     this.combo.reset();
   }
@@ -164,7 +174,7 @@ class AddSpool extends LitElement {
       onDraft: this.changeDraft,
       intro: customIntro(),
       startFrom: start,
-      notice: this.failure(),
+      notice: html`${saveNotice(this.draft)}`,
       onSave: (print) => void this.save(screen, print),
       held: false,
       narrow: this.narrow.value,
@@ -180,7 +190,7 @@ class AddSpool extends LitElement {
       draft,
       onDraft: this.changeDraft,
       intro: catalogIntro(screen, catalogHeader(source), this.narrow.value),
-      notice: html`${readsError(source, this.reads)}${slotNotice(slot)}${this.failure()}`,
+      notice: html`${readsError(source, this.reads)}${slotNotice(slot)}${saveNotice(draft)}`,
       held,
       narrow: this.narrow.value,
       onSave: (print) => {
@@ -194,24 +204,19 @@ class AddSpool extends LitElement {
         ? linkRfidTagDialog({
             scope: "filament-add-spool",
             onClose: () => this.setPickingTag(false),
-            onLink: async (slot) => {
-              this.useTag({ rfid: tagOfSlot(slot), pickedSlot: slotName(slot.place, slot.position), count: "1" });
-              return null;
-            },
+            onLink: this.pickTag,
           })
         : nothing
     }`;
   }
 
-  private failure() {
-    const save = this.draft?.save;
-    return html`${save?.kind === "refused" ? banner(save.error, save.field ? `invalid-${save.field}` : "add-refused") : nothing}`;
-  }
-
-  private useTag(update: Partial<Form>) {
-    this.changeDraft((draft) => ({ ...draft, form: { ...draft.form, ...update } }));
+  private readonly pickTag = async (slot: UnlinkedSlot) => {
+    const tag = pickedTag(slot);
+    if (!tag) return unreadReview;
+    this.changeDraft((draft) => ({ ...draft, form: { ...draft.form, ...tag }, save: { kind: "idle" } }));
     this.setPickingTag(false);
-  }
+    return { ok: true, value: null } as const;
+  };
 
   private setPickingTag(picking: boolean) {
     this.pickingTag = picking;
@@ -242,5 +247,4 @@ class AddSpool extends LitElement {
       runtimeFor(this.ownerDocument).session === session;
   }
 }
-
 export { AddSpool as element };

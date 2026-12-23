@@ -1,7 +1,13 @@
 // Adding spools through the filament service (#10, #123): what Add a spool and Add a custom
 // spool send. Nothing here renders.
 
-import { type PlacementReview, placementReviewHeaders, unreadPlacementReview } from "../../placement-review";
+import {
+  placementRefusal,
+  placementReviewOf,
+  refusalMessage,
+  type stalePlacement,
+  unreadReview,
+} from "./placement-review";
 import { submit } from "./request";
 import type { RfidTag } from "./rfid-tags";
 import type { BoughtAs } from "./spools";
@@ -43,25 +49,30 @@ export type NewSpools = {
   size?: { weight: number; diameter: number; refill: boolean };
 };
 
-export type Added = { ok: true; codes: string[] } | { ok: false; error: string };
+export type Added = { ok: true; codes: string[] } | { ok: false; error: string; code?: typeof stalePlacement };
 
 const unsaved = "The spool could not be saved. Try again.";
 
-async function addedAnswer(response: Response | null): Promise<Added> {
-  if (!response) return { ok: false, error: unsaved };
-  const body = (await response.json().catch(() => null)) as {
-    spools?: { code: string }[];
-    error?: string;
-  } | null;
-  if (response.ok) return { ok: true, codes: (body?.spools ?? []).map((spool) => spool.code) };
-  const refused = [409, 422].includes(response.status);
-  return { ok: false, error: refused && body?.error ? body.error : unsaved };
+function addedCodes(body: unknown): string[] {
+  if (body === null || typeof body !== "object" || !("spools" in body) || !Array.isArray(body.spools)) return [];
+  const spools: readonly unknown[] = body.spools;
+  return spools.flatMap((spool) =>
+    spool !== null && typeof spool === "object" && "code" in spool && typeof spool.code === "string"
+      ? [spool.code]
+      : [],
+  );
 }
 
 /** Adds the spools. A refusal comes back with the service's words, ready to show. */
-export async function addSpools(form: NewSpools, review?: PlacementReview | null): Promise<Added> {
-  // Undefined means an ordinary add. Null means a slot was shown without a usable proof.
-  if (review === null || (form.rfid_tag && !review)) return { ok: false, error: unreadPlacementReview };
-  const response = await submit("POST", "/api/filament/spools", form, undefined, placementReviewHeaders(review));
-  return addedAnswer(response);
+export async function addSpools(form: NewSpools, reviewed?: unknown): Promise<Added> {
+  const review = placementReviewOf(reviewed);
+  if ((reviewed !== undefined || form.rfid_tag) && review === null) return unreadReview;
+  const response = await submit("POST", "/api/filament/spools", form, undefined, review ?? undefined);
+  if (!response) return { ok: false, error: unsaved };
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok) return { ok: true, codes: addedCodes(body) };
+  if (placementRefusal(response.status, body))
+    return { ...unreadReview, error: refusalMessage(body) || unreadReview.error };
+  const refused = [409, 422].includes(response.status);
+  return { ok: false, error: (refused && refusalMessage(body)) || unsaved };
 }

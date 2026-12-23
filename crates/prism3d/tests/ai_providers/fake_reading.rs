@@ -98,11 +98,24 @@ async fn anthropic(headers: HeaderMap, Json(body): Json<Value>) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     assert_eq!(headers["anthropic-version"], "2026-10-21");
-    assert_eq!(body["output_config"]["format"]["type"], "json_schema");
+    let format = &body["output_config"]["format"];
+    assert_eq!(format["type"], "json_schema");
+    let schema = &format["schema"];
+    assert_eq!(
+        schema["properties"]["purchase"],
+        json!({ "type": "boolean" })
+    );
+    assert!(
+        schema["required"]
+            .as_array()
+            .expect("required invoice fields")
+            .iter()
+            .any(|field| field == "purchase")
+    );
     assert!(
         body["system"]
             .as_str()
-            .is_some_and(|text| text.contains("purchase"))
+            .is_some_and(|text| !text.trim().is_empty())
     );
     let file = &body["messages"][0]["content"][0];
     let sent = sent(file["text"].as_str(), file["source"]["media_type"].as_str());

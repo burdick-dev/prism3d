@@ -16,6 +16,11 @@ pub enum ApiError {
     Ingress(StatusCode),
     /// 422 with `{"error": reason}`: understood, but refused for a reason the screen can show.
     Refused(&'static str),
+    /// A refusal with a stable code for the input the caller can correct.
+    CodedRefusal {
+        code: &'static str,
+        reason: &'static str,
+    },
     /// 409 with `{"error": reason}`: refused because of the current state.
     Conflict(&'static str),
     /// A conflict the client can recover from differently based on its code.
@@ -56,6 +61,11 @@ impl IntoResponse for ApiError {
             Self::Status(status) => status.into_response(),
             Self::Ingress(status) => (status, [("x-filament-access", "denied")]).into_response(),
             Self::Refused(why) => reason(StatusCode::UNPROCESSABLE_ENTITY, why),
+            Self::CodedRefusal { code, reason } => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "code": code, "error": reason })),
+            )
+                .into_response(),
             Self::Conflict(why) => reason(StatusCode::CONFLICT, why),
             Self::CodedConflict { code, reason } => (
                 StatusCode::CONFLICT,

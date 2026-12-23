@@ -7,7 +7,6 @@ import {
   disclosure,
   kinds,
   libraryPath,
-  location,
   locationPath,
   manual,
   member,
@@ -21,26 +20,28 @@ import {
   save,
   scheduled,
   snapshot,
+  storagePath,
   workshopPath,
-} from "./fixture";
+} from "./revision-fixture";
 
 afterEach(cleanup);
 
 test("admin waits for storage, then loads just workshop policies on opening and releases the read on closing", async () => {
-  const { host, requests, route } = mount(admin, { waitForLocations: true });
+  const storage = Promise.withResolvers<Response>();
+  const { revisionRequests, route } = mount(admin, storage.promise);
   const pending = Promise.withResolvers<Response>();
   route("GET", workshopPath, () => pending.promise);
   await screen.findByRole("status", { name: "Loading policy scopes…" });
   expect(screen.queryByRole("button", disclosure)).toBeNull();
-  host.locations = [location];
+  storage.resolve(Response.json({ revision: "1", roots: [], can_add_s3: false, locations: [] }));
   const button = await screen.findByRole("button", disclosure);
   expect(button.getAttribute("aria-expanded")).toBe("false");
-  expect(requests).toEqual([]);
+  expect(revisionRequests()).toEqual([]);
   const { form } = await open();
   await form.findByRole("status", { name: "Loading revision policies…" });
   const request = await waitFor(() => {
-    expect(requests.map(({ url }) => url)).toEqual([workshopPath]);
-    return requests[0];
+    expect(revisionRequests().map(({ url }) => url)).toEqual([workshopPath]);
+    return revisionRequests()[0];
   });
   fireEvent.click(button);
   await waitFor(() => expect(request?.init.signal?.aborted).toBe(true));
@@ -49,14 +50,15 @@ test("admin waits for storage, then loads just workshop policies on opening and 
 });
 
 test("a member chooses a writable project without reading or writing an admin scope", async () => {
-  const { host, route, requests } = mount(member);
+  const { host, route, requests, revisionRequests } = mount(member);
   route("GET", projectPath, async () => Response.json(snapshot("base", "location")));
   const { form, choose } = await open();
   await form.findByRole("option", { name: "Desk bracket · desk-bra" });
   expect(form.queryByRole("option", { name: "Display stand · display-" })).toBeNull();
   expect(form.queryByRole("combobox", { name: "Policy scope" })).toBeNull();
   expect(form.queryByRole("button", save)).toBeNull();
-  expect(requests.map(({ url }) => url)).toEqual([libraryPath]);
+  expect(revisionRequests().map(({ url }) => url)).toEqual([libraryPath]);
+  expect(requests.find(({ url }) => url === storagePath)).toBeUndefined();
   choose("Project", project.id);
   const source = await form.findByRole("status", { name: "Policy source" });
   expect(source.getAttribute("data-source")).toBe("location");
@@ -187,12 +189,10 @@ test("switching projects cancels the original read and never renders its late an
 });
 
 test("a session replacement closes the editor and withdraws the previous admin scope", async () => {
-  const { host, route, runtime } = mount();
+  const { route, useSession } = mount();
   route("GET", projectPath, async () => Response.json(snapshot("initial", "project", scheduled)));
   await projectEditor();
-  runtime.setSession(member);
-  host.locations = [];
-  await host.updateComplete;
+  await useSession(member);
   expect(screen.queryByRole("form", disclosure)).toBeNull();
   const { form } = await open();
   await form.findByRole("option", { name: "Desk bracket · desk-bra" });

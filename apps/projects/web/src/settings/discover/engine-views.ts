@@ -7,6 +7,12 @@ import { requestLimit } from "./editor";
 export const discoverGuide = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md";
 export type CheckResult = Awaited<ReturnType<typeof testEngines.write>> | "failed";
 
+export function overviewSelection(data: Engines | null | undefined, blocked: boolean) {
+  const selected = data?.selected ?? [];
+  const missing = data ? missingEngines(data) : [];
+  return { selected, missing, testable: !blocked && selected.length > 0 && missing.length === 0 };
+}
+
 export function notInstalled() {
   return html`<fieldset class="projects-settings-connection" aria-label="SearXNG">
     <div><strong class="projects-settings-connection-name">SearXNG</strong>

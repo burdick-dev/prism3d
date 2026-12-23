@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
 import { element } from "../connected-account";
@@ -17,7 +17,7 @@ const session = { epoch: 1, access: { role: "member", profile: "fixture", versio
 const installed = [{ id: "projects", apiBase: "/api/projects/", settingsSections: ["connected-account"] }];
 
 type Reply = { status?: number; body?: unknown };
-type Route = Reply | (() => Reply | Promise<Reply>);
+type Route = Reply | Response | (() => Reply | Response | Promise<Reply | Response>);
 type Request = { url: string; init: RequestInit };
 const release = new Set<() => void>();
 
@@ -26,7 +26,27 @@ export function cleanup() {
   release.clear();
 }
 
-export function fixture(reply: Reply, options: Partial<SectionContext> = {}) {
+function transport(routes: ReadonlyMap<string, Route>, requests: Request[]): FetchApi {
+  return async (url, init) => {
+    requests.push({ url, init });
+    const route = routes.get(`${init.method ?? "GET"} ${url}`);
+    if (!route) throw new Error(`Unexpected request: ${url}`);
+    const answer = typeof route === "function" ? await route() : route;
+    if (answer instanceof Response) return answer;
+    const { status = 200, body } = answer;
+    return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
+  };
+}
+
+function mount(container: HTMLElement, runtime: BrowserRuntime, context: SectionContext) {
+  const shown = new element();
+  shown.settings = context;
+  shown.runtime = runtime;
+  container.append(shown);
+  return shown;
+}
+
+export function fixture(reply: Reply, options: Partial<SectionContext> = {}, runtimeOwners = installed) {
   const doc = document;
   const view = window;
   const container = doc.createElement("div");
@@ -35,15 +55,9 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}) {
   const routes = new Map<string, Route>([[`GET ${ingressPath}${path}`, reply]]);
   const requests: Request[] = [];
   const runtime = new BrowserRuntime({
-    installed,
+    installed: runtimeOwners,
     ingressPath,
-    fetch: async (url, init) => {
-      requests.push({ url, init });
-      const route = routes.get(`${init.method ?? "GET"} ${url}`);
-      if (!route) throw new Error(`Unexpected request: ${url}`);
-      const { status = 200, body } = typeof route === "function" ? await route() : route;
-      return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
-    },
+    fetch: transport(routes, requests),
     openChanges: () => {
       throw new Error("Projects does not publish a change stream");
     },
@@ -60,7 +74,6 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}) {
   };
   const returnUrl = options.returnUrl ?? new URL(settingsPath, window.location.origin);
   view.history.replaceState(null, "", ingressPath + settingsPath);
-  const shown = new element();
   const context: SectionContext = {
     session,
     installed,
@@ -76,9 +89,7 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}) {
     returnUrl,
     ...options,
   };
-  shown.settings = context;
-  shown.runtime = runtime;
-  container.append(shown);
+  let shown = mount(container, runtime, context);
   release.add(() => {
     shown.remove();
     runtime.setSession(null);
@@ -113,6 +124,11 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}) {
     },
     setSettings: (change: Partial<SectionContext>) => {
       shown.settings = { ...context, ...change };
+      return shown.updateComplete;
+    },
+    replaceVisit: (change: Partial<SectionContext> = {}) => {
+      shown.remove();
+      shown = mount(container, runtime, { ...context, returnUrl: new URL(view.location.href), ...change });
       return shown.updateComplete;
     },
   };

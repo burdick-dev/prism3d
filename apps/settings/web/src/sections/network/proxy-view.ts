@@ -1,7 +1,6 @@
 import { html, nothing } from "lit";
 import { day } from "../people/roster";
-import type { Notice } from "./changes";
-import type { Proxies } from "./resources";
+import type { Notice, Proxies } from "./network-data";
 
 const loopbacks = ["127.0.0.1", "::1"];
 const empty =

@@ -96,7 +96,7 @@ test("standalone Projects without Printers never looks up printers or grants fut
   expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
   await click("Save access");
   expect(await submitted.promise).toEqual({ role: "member", version: 3, printer_ids: [] });
-  expect(requests).not.toContain("/api/printers");
+  expect(requests).not.toContainEqual("/api/printers");
 });
 
 test("Members see only their own devices and can dismiss a recovery code", async () => {

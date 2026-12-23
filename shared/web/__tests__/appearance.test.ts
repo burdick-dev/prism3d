@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { readAppearance, saveAppearance, startAppearance } from "../src/appearance";
-import { appearanceKey, darkPreference, storedAppearance } from "../src/appearance-preference";
+import {
+  appearanceKey,
+  darkPreference,
+  readAppearance,
+  saveAppearance,
+  startAppearance,
+  storedAppearance,
+} from "../src/appearance";
 
 afterEach(() => {
   window.localStorage.removeItem(appearanceKey);

@@ -51,6 +51,55 @@ export const statusResource: Resource<Status> = {
 
 export type ConnectionInput = { url: string; token?: string };
 
+export type Draft = { url: string; token: string; replacing: boolean };
+export type Problem = { code: string; message: string };
+export const emptyDraft: Draft = { url: "", token: "", replacing: false };
+
+export function normalizeUrl(value: string) {
+  const url = URL.parse(value.trim());
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || /[?#]/.test(url.href)) {
+    return null;
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
+export function canKeepToken(draft: Draft, saved: Saved | null | undefined) {
+  const address = normalizeUrl(draft.url);
+  return !!saved && (!address || normalizeUrl(saved.url) === address);
+}
+
+export function connectionInput(draft: Draft, saved: Saved | null | undefined): ConnectionInput | Problem {
+  const url = normalizeUrl(draft.url);
+  if (!url) {
+    return {
+      code: "url_invalid",
+      message: "Enter an HTTP or HTTPS Home Assistant URL without credentials, a query, or a fragment.",
+    };
+  }
+  if (canKeepToken(draft, saved) && !draft.replacing) return { url };
+  const token = draft.token.trim();
+  return token ? { url, token } : { code: "token_missing", message: "Enter a Home Assistant access token." };
+}
+
+/** Poll only while this card can use the monitor result, not during a connection write. */
+export class StatusPoll {
+  private stopTimer: (() => void) | undefined;
+
+  sync(view: Window | null, enabled: boolean, poll: () => void) {
+    if (!enabled) this.stop();
+    if (!enabled || this.stopTimer || !view) return;
+    const id = view.setInterval(() => {
+      if (!view.document.hidden) poll();
+    }, 10_000);
+    this.stopTimer = () => view.clearInterval(id);
+  }
+
+  stop() {
+    this.stopTimer?.();
+    this.stopTimer = undefined;
+  }
+}
+
 export type ConnectionAction =
   | { kind: "save"; body: ConnectionInput }
   | { kind: "test"; url: string }

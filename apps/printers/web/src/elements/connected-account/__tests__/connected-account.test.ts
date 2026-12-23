@@ -1,23 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { fixture, settle, status } from "../../../settings/__tests__/fixture";
-import { element } from "../connected-account";
-
-const path = "/api/connected-accounts/prusa";
-const connection = {
-  id: "67156da3-620e-499c-889b-8359d95ddd16",
-  revision: "1896056c-abd2-4660-9835-8a297c78f4b4",
-  name: "Home Prusa",
-  status: "connected",
-  checked_at: "2025-01-01T12:00:00Z",
-  prusa_connect_verified: true,
-  printables_verified: false,
-};
-const target = { id: connection.id, revision: connection.revision };
-const saved = () => Response.json({ enabled: true, connections: [connection] });
-const discovery = (printers: unknown[]) => Response.json({ printers, truncated: false });
-const mount = (routes: Parameters<typeof fixture>[2], input?: Parameters<typeof fixture>[3]) =>
-  fixture("printers-connected-account", element, routes, input);
+import { settle, status } from "../../../settings/__tests__/fixture";
+import { connection, discovery, mount, path, returned, saved, target } from "./fixture";
 
 test("a captured return waits for visible General, verifies the account and checks for printers once", async () => {
   const view = mount(
@@ -27,9 +11,7 @@ test("a captured return waits for visible General, verifies the account and chec
     },
     {
       visible: false,
-      returnUrl: new URL(
-        `https://fixture.invalid/settings?category=general&prusa=connected&prusa_id=${connection.id}#connected-accounts`,
-      ),
+      returnUrl: returned(connection.id),
     },
   );
   await view.element.updateComplete;
@@ -39,7 +21,7 @@ test("a captured return waits for visible General, verifies the account and chec
   expect(view.sent(`POST ${path}/printers`)).toEqual([target]);
   await waitFor(() => expect(view.document.activeElement?.textContent).toBe(connection.name));
   fireEvent.click(view.screen.getByRole("button", { name: "Not now" }));
-  await waitFor(() => expect(view.screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(view.screen.queryByRole("dialog") === null).toBe(true));
   view.element.settings = view.settings;
   await view.element.updateComplete;
   view.element.settings = { ...view.settings, visible: true };

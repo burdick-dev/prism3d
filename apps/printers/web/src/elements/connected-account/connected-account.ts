@@ -10,11 +10,19 @@ import {
   prusaAction,
   type Result,
 } from "../../settings/prusa-api";
-import { failure, type Problem, prusaReturn, stale } from "../../settings/prusa-notices";
+import {
+  advertisedConnection,
+  failure,
+  type Problem,
+  prusaReturn,
+  selectionFailure,
+  stale,
+} from "../../settings/prusa-notices";
 import { SettingsElement, SettingsModal } from "../../settings/view";
 import { accountDialog, type Panel } from "./account-dialog";
 import { accountFeedback, accountRows, type Unavailable, unavailableAccounts } from "./account-rows";
 import type { Review } from "./enrollment";
+import { mergeChecks } from "./enrollment-outcomes";
 import "./connected-account.css";
 
 type Visit = { abort: AbortController; resource: Resource<Accounts> };
@@ -78,18 +86,13 @@ class PrintersConnectedAccount extends SettingsElement {
     if (!this.visible || !this.callback || value?.status !== "ready") return;
     const { id, error } = this.callback;
     this.callback = null;
-    this.error = error;
-    if (!id || !value.data.enabled) {
-      if (error) this.requestUpdate();
-      return;
-    }
-    const account = value.data.connections.find((item) => item.id === id && item.status === "connected");
+    const account = advertisedConnection(value.data, id);
     if (account) {
       this.show({ mode: "manage", account });
       void this.run({ action: "printers", account });
     } else {
-      this.error = stale;
-      this.requestUpdate();
+      this.error = id && value.data.enabled ? stale : error;
+      if (this.error) this.requestUpdate();
     }
   }
 
@@ -103,11 +106,8 @@ class PrintersConnectedAccount extends SettingsElement {
     this.requestUpdate();
   };
 
-  private latest(accounts: Accounts, job: Job) {
-    return accounts.connections.find(({ id }) => id === job.account?.id);
-  }
-
-  private complete(job: Job, result: Result) {
+  private complete(job: Job, result: Result | undefined) {
+    if (!result) return;
     if (result.url) {
       this.show();
       // Outside the shell's same-origin navigation. The request validates the literal provider endpoint.
@@ -127,37 +127,31 @@ class PrintersConnectedAccount extends SettingsElement {
   }
 
   private admit(job: Job, result: Result, accounts: Accounts) {
-    const account = this.latest(accounts, job);
-    if (job.action === "disconnect" && !account) {
+    if (job.action === "disconnect" && !accounts.connections.some(({ id }) => id === job.account.id)) {
       this.show();
       this.notice = "Prusa connection removed from your profile.";
-    } else if (
-      !accounts.enabled ||
-      account?.revision !== job.account?.revision ||
-      account?.status !== "connected" ||
-      job.action === "disconnect"
-    ) {
+      return;
+    }
+    const account = advertisedConnection(accounts, job.account?.id, job.account?.revision);
+    if (!account || job.action === "disconnect") {
       this.show();
       this.error = stale;
-    } else {
-      this.panel = { mode: "manage", account };
-      if (result.discovery) this.discovery = result.discovery;
-      if (result.checks && this.review) {
-        this.review = { ...this.review, checks: new Map([...(this.review.checks ?? []), ...result.checks]) };
-      }
-      if (job.action === "test") this.notice = "Connection test passed.";
+      return;
     }
+    this.panel = { mode: "manage", account };
+    if (result.discovery) this.discovery = result.discovery;
+    this.review = mergeChecks(this.review, result.checks);
+    if (job.action === "test") this.notice = "Connection test passed.";
   }
 
   private conflict(job: Job, result: Result) {
-    const accounts = result.accounts;
-    const account = accounts && this.latest(accounts, job);
     this.show();
     if (job.action !== "test-printers" && job.action !== "enroll") {
       this.error = failure(result.conflict);
       return;
     }
-    if (accounts?.enabled && account?.revision === job.account.revision && account.status === "connected") {
+    const account = advertisedConnection(result.accounts, job.account.id, job.account.revision);
+    if (account) {
       this.panel = { mode: "manage", account };
       this.error = {
         code: "printers_changed",
@@ -177,25 +171,24 @@ class PrintersConnectedAccount extends SettingsElement {
     } else if (error instanceof PrusaReadbackError) {
       this.show();
       this.unavailable = "load-failed";
-    } else if (
-      (job.action === "test-printers" || job.action === "enroll") &&
-      reason instanceof PrusaError &&
-      reason.status === 422
-    ) {
-      this.error = { code: "selection", message: "Check your printer selection, names and locations." };
     } else {
-      this.error = failure(error);
-      this.retryDiscovery = job.action === "printers";
+      const selection = selectionFailure(job, reason);
+      this.error = selection ?? failure(error);
+      if (!selection) this.retryDiscovery = job.action === "printers";
     }
+  }
+
+  private start(job: Job) {
+    this.busy = job.action;
+    this.notice = this.error = undefined;
+    if (job.action === "test" || job.action === "printers") this.discovery = this.review = undefined;
+    this.requestUpdate();
   }
 
   private run = async (job: Job) => {
     const visit = this.visit;
     if (!visit || this.busy || !this.visible) return;
-    this.busy = job.action;
-    this.notice = this.error = undefined;
-    if (job.action === "test" || job.action === "printers") this.discovery = this.review = undefined;
-    this.requestUpdate();
+    this.start(job);
     try {
       let reply: Result | undefined;
       const action = prusaAction(visit.resource, job, visit.abort.signal, (result) => {
@@ -204,7 +197,7 @@ class PrintersConnectedAccount extends SettingsElement {
       await this.runtime.mutate(action, undefined);
       if (visit !== this.visit) return;
       this.busy = undefined;
-      if (reply) this.complete(job, reply);
+      this.complete(job, reply);
     } catch (error) {
       if (visit !== this.visit) return;
       this.busy = undefined;

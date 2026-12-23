@@ -1,4 +1,6 @@
 import { html, type ReactiveController, type ReactiveControllerHost } from "lit";
+import type { Notice, Target } from "./changes";
+import type { Passkey, Person } from "./roster";
 
 let nextId = 0;
 
@@ -11,6 +13,53 @@ interface Question {
   readonly notice: { readonly code: string; readonly message: string } | undefined;
   readonly cancel: () => void;
   readonly confirm: () => void;
+}
+
+export interface Removal {
+  readonly id: string;
+  readonly target: Target;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export function profileRemoval(person: Person): Removal {
+  return {
+    id: person.id,
+    target: "profile",
+    title: `Remove ${person.name}?`,
+    detail: `${person.name} is signed out at once, and can come back only with a new invite code.`,
+  };
+}
+
+export function passkeyRemoval(person: Person, passkey: Passkey): Removal {
+  return {
+    id: passkey.id,
+    target: "passkey",
+    title: `Remove ${passkey.label}?`,
+    detail: `It stops signing in to ${person.name}'s profile at once, and anyone signed in with it is signed out. Their other passkeys still work.`,
+  };
+}
+
+export function askRemoval(
+  confirmation: Confirmation,
+  removal: Removal,
+  state: { busy: boolean; notice: Notice | undefined; visible: boolean },
+  cancel: () => void,
+  confirm: () => void,
+) {
+  return confirmation.view(
+    "people",
+    {
+      ...removal,
+      busy: state.busy,
+      notice: state.notice,
+      action: "Remove",
+      waiting: "Removing…",
+      cancel,
+      confirm,
+    },
+    state.visible,
+  );
 }
 
 /** A hidden category keeps the question, but releases the native modal's focus trap. */

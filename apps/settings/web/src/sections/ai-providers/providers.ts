@@ -1,18 +1,12 @@
 import { html, nothing } from "lit";
-import { usageLink } from "./chatgpt";
-import { banner } from "./controls";
+import { manageUsage, usageLink } from "./chatgpt";
+import { audience, banner, providerName } from "./controls";
 import type { ProviderEditor } from "./editor";
-import {
-  audience,
-  kindLabel,
-  learnMore,
-  manageUsage,
-  type Problem,
-  type Provider,
-  type Providers,
-  providerName,
-  settingsKeyHelp,
-} from "./provider-data";
+import { kindLabel, type Problem, type Provider, type Providers } from "./responses";
+
+const learnMore = "https://help.openai.com";
+const settingsKeyHelp =
+  "This server cannot keep a provider key: it has no settings key, or not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. A shared local service that needs no key still works.";
 
 export function providerList(saved: Providers, editor: ProviderEditor, stale: Problem | undefined) {
   return html`<div class="ai-panel settings-page-ai-panel">

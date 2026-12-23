@@ -14,6 +14,8 @@ import {
   submit,
 } from "../../sign-in/__tests__/fixture";
 import { SettingsNetwork } from "../network";
+import type { Connection } from "../network-data";
+import { tailnetLine } from "../section-view";
 
 afterEach(cleanup);
 
@@ -44,6 +46,33 @@ const tailnet = {
   read_failure: null,
   devices: 2,
 };
+
+const lastRead: Connection = {
+  kind: "access_token",
+  saved_at: date,
+  tailnet: "tailnet.example",
+  read_at: date,
+  read_failure: null,
+  devices: 1,
+};
+
+test.each([
+  ["2026-12-01T12:00:10Z", "just now"],
+  ["2026-12-01T12:01:10Z", "a minute ago"],
+  ["2026-12-01T12:04:10Z", "4 minutes ago"],
+])("formats the saved tailnet summary at %s", (clock, relative) => {
+  expect(tailnetLine(lastRead, Date.parse(clock))).toBe(`tailnet.example · 1 device · read ${relative}`);
+});
+
+test("a tailnet read at least an hour ago shows its date and time", () => {
+  const local = new Date(date).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  expect(tailnetLine(lastRead, Date.parse("2026-12-01T13:00:00Z"))).toBe(`tailnet.example · 1 device · read ${local}`);
+});
 
 test("keeps the Network card when one bundled endpoint is missing", async () => {
   mount(settings(async (url) => (url === tailPath ? noToken() : status(404))));

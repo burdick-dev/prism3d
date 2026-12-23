@@ -117,7 +117,7 @@ test("invalid save results never change the default or show a server-supplied me
     expect(alert.dataset["error"]).toBe("make_default_invalid");
     return alert;
   });
-  expect(problem.textContent).not.toContain("private upstream location");
+  expect(problem.textContent).not.toContain("private upstream location"); // allow-text-assert: upstream detail stays private
   expect(
     within(storage.getByRole("group", { name: bundled.name })).queryByRole("button", { name: "Make default" }),
   ).toBeNull();
@@ -178,7 +178,7 @@ test("a refused filesystem probe keeps the name but never displays the private p
   reply.resolve(Response.json({ error: "No access to /private/archive" }, { status: 422 }));
   const problem = await dialog.findByRole("alert");
   expect(problem.dataset["error"]).toBe("add_filesystem_invalid");
-  expect(problem.textContent).not.toContain("/private/archive");
+  expect(problem.textContent).not.toContain("/private/archive"); // allow-text-assert: the private server path is absent
   expect(dialog.getByLabelText("Name")).toHaveProperty("value", "Archive");
   expect(action).toHaveProperty("disabled", false);
 });

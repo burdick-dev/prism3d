@@ -1,7 +1,7 @@
 import { within } from "@testing-library/dom";
 import type { Camera, OverlayPrinter } from "../../../settings/overlay-api";
-import type { CameraBrowser, CameraTimeout, FrameState } from "../camera-media";
 import { playCamera } from "../camera-preview";
+import type { CameraBrowser, CameraTimeout, FrameState } from "../camera-video";
 
 class Socket {
   binaryType: BinaryType = "blob";
@@ -111,7 +111,7 @@ function fakeBrowser({ noMediaSource, preferManaged, failSocket }: Options) {
   const sockets: Socket[] = [];
   const media: Media[] = [];
   const clock = new Clock();
-  const urls = new Map<string, Blob | MediaSource>();
+  const urls = new Map<string, unknown>();
   let sequence = 0;
 
   const makeSource = (managed: boolean) => {
@@ -164,10 +164,10 @@ export function preview(options: Options = {}) {
     ...fake,
     host,
     states,
-    start(camera: Camera | null, fps = 0, camera_rotation?: number) {
+    start(camera: Camera | null, fps = 0, rotation?: number) {
       const printer: OverlayPrinter = {
         camera,
-        ...(camera_rotation === undefined ? {} : { camera_rotation }),
+        ...(rotation === undefined ? {} : { camera_rotation: rotation }),
         id: "a/b #1",
         name: "Fixture printer",
         model: { name: "Fixture model" },

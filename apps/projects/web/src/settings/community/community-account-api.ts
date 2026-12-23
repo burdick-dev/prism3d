@@ -6,11 +6,12 @@ const key = ["community-account", "myminifactory"] as const;
 const privateRequest = { redirect: "error" } as const;
 const authorizationEndpoint = "https://auth.myminifactory.com/web/authorize?";
 const authorizationQuery = /^(?:[a-zA-Z0-9._~!$&'()*+,;=:@/?-]|%[a-fA-F0-9]{2})+$/;
+const accountStatuses = ["not_connected", "connected", "expired"] as const;
 let lastRead = 0;
 
 export type CommunityAccount = {
   readonly enabled: boolean;
-  readonly status: "not_connected" | "connected" | "expired";
+  readonly status: (typeof accountStatuses)[number];
   readonly checked_at: number | null;
   readonly revision: string;
 };
@@ -45,12 +46,14 @@ function validTime(value: unknown): value is number | null {
   );
 }
 
+function validStatus(value: unknown): value is CommunityAccount["status"] {
+  return accountStatuses.some((status) => status === value);
+}
+
 function parseAccount(value: unknown): CommunityAccount {
   if (!record(value)) throw new AccountError(200);
   const { enabled, status, checked_at, revision } = value;
-  if (typeof enabled !== "boolean" || (status !== "not_connected" && status !== "connected" && status !== "expired")) {
-    throw new AccountError(200);
-  }
+  if (typeof enabled !== "boolean" || !validStatus(status)) throw new AccountError(200);
   if (!validTime(checked_at) || typeof revision !== "string" || !revision) throw new AccountError(200);
   return { enabled, status, checked_at, revision };
 }

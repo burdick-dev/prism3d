@@ -1,5 +1,31 @@
 import { type RequestContext, type Resource, RuntimeError } from "@prism3d/shared/runtime";
-import { type Kind, kindLabel, type Problem, type Provider, type Providers } from "./provider-data";
+
+export const kindLabel = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  gemini: "Google Gemini",
+  xai: "xAI",
+  chatgpt: "ChatGPT",
+  openai_compatible: "OpenAI-compatible",
+};
+
+export type Kind = keyof typeof kindLabel;
+export type ProviderId = string;
+
+/** The host never returns the key, only whether one is saved. */
+export type Provider = {
+  readonly id: ProviderId;
+  readonly kind: Kind;
+  readonly address: string | null;
+  readonly confirmed_host: string | null;
+  readonly has_key: boolean;
+  readonly shared: boolean;
+  readonly updated_at: string;
+};
+
+export type Providers = { readonly providers: readonly Provider[]; readonly keeps_keys: boolean };
+export type Draft = { readonly address: string; readonly key: string };
+export type Problem = { readonly message: string; readonly code?: string | undefined };
 
 export const host = { id: "host" };
 export const path = "ai/providers";

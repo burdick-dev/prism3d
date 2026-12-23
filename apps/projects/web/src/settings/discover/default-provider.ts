@@ -1,10 +1,15 @@
 import { html, type LitElement, nothing } from "lit";
 import { banner, button, settingsId } from "../ui";
 import type { DiscoverSettings, Engines } from "./api";
-import { defaultOptions, type ProviderOption } from "./default-options";
+import {
+  canManageDefault,
+  defaultOptions,
+  type ProviderMode,
+  type ProviderOption,
+  providerView,
+} from "./default-options";
 import type { DiscoverEditor } from "./editor";
 
-type Mode = "list" | "entry" | "linked" | "summary" | "picker";
 type Model = ReturnType<typeof defaultOptions>;
 type State = { model: Model; disabled: boolean; saving: boolean };
 const noDefault: ProviderOption = {
@@ -15,7 +20,7 @@ const noDefault: ProviderOption = {
 };
 
 export class DefaultProvider {
-  private mode: Mode = "list";
+  private mode: ProviderMode = "list";
   private choice: string | null | undefined;
   private focusPending = false;
   private readonly id = settingsId("default-provider");
@@ -154,22 +159,10 @@ export class DefaultProvider {
 
   private summaryActions(settings: DiscoverSettings, { model: { current, first }, disabled, saving }: State) {
     const action = { variant: "secondary", disabled } as const;
-    const canManage =
-      current &&
-      !current.usable &&
-      (current.id === "searxng" || settings.providers.some(({ id }) => id === current.id));
     return html`<div class="projects-settings-actions">
       ${
-        canManage
-          ? button(
-              `Manage ${current.name}`,
-              () => {
-                this.go("list");
-                this.focusPending = false;
-                this.manage(current.id);
-              },
-              action,
-            )
+        canManageDefault(settings, current)
+          ? button(`Manage ${current.name}`, () => this.manageCurrent(current.id), action)
           : nothing
       }
       ${current || first ? button(current ? "Change default" : "Choose default", () => this.go("picker"), action) : nothing}
@@ -178,7 +171,13 @@ export class DefaultProvider {
     </div>`;
   }
 
-  private go(mode: Mode) {
+  private manageCurrent(id: string) {
+    this.go("list");
+    this.focusPending = false;
+    this.manage(id);
+  }
+
+  private go(mode: ProviderMode) {
     if (this.editor.busy) return;
     if (this.ownsSave) this.editor.clear();
     this.choice = undefined;
@@ -195,13 +194,6 @@ export class DefaultProvider {
     this.focusPending = true;
     this.host.requestUpdate();
   }
-}
-
-function providerView(mode: Mode, { current, first }: Model, loading: boolean) {
-  if (mode !== "entry" && mode !== "linked") return mode;
-  if (loading && (!current || current.id === "searxng")) return "loading";
-  const pick = mode === "entry" ? current?.usable === true : !current && Boolean(first);
-  return pick ? "picker" : "summary";
 }
 
 function rowDetail(current: ProviderOption | undefined, loading: boolean) {

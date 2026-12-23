@@ -27,6 +27,10 @@ export function sessionKey({ session: { epoch, access }, ingressPath }: SectionC
   return JSON.stringify([epoch, access, ingressPath]);
 }
 
+export function sameSession(current: SectionContext | undefined, previous: SectionContext) {
+  return !!current && sessionKey(current) === sessionKey(previous);
+}
+
 export function signInAgain(document: Document, settings: SectionContext, error: Error | null) {
   // In ingress the runtime reports the denial to the host, which owns re-verification.
   if (!settings.ingressPath && error instanceof RequestFailure && error.status === 401) {

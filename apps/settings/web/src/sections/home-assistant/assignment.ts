@@ -22,25 +22,12 @@ type AssignmentForm = {
 };
 
 export function assignment(form: AssignmentForm) {
-  const { id, store, device, source, draft, edit, busy } = form;
-  const options = targetOptions(store, device, edit?.binding);
-  const selected = options.find((option) => option.id === draft.target);
-  const roles = rolesFor(device, store.type).filter(({ kind }) => (selected ? selected.roles.includes(kind) : !edit));
-  const entries = roles.filter(({ kind }) => draft.choices[kind]).map(({ kind }) => [kind, draft.choices[kind]]);
-  const warning = assignmentWarning(store.type === "climate", source, roles, draft.choices);
-  const ready = selected && !selected.linked && entries.length > 0 && !warning && !store.failed;
+  const { id, device, draft, edit, busy } = form;
+  const { options, roles, warning, link } = proposedLink(form);
   return html`
     <form class="ha-link-form settings-page-ha-form" @submit=${(event: Event) => {
       event.preventDefault();
-      if (!ready || busy) return;
-      form.save({
-        target: draft.target,
-        ...source,
-        deviceId: device.id,
-        deviceName: edit?.binding.deviceName ?? device.name,
-        entities: Object.fromEntries(entries),
-        revision: edit?.binding.revision,
-      });
+      if (link && !busy) form.save(link);
     }}>
       ${pickedDevice(device, roles, busy, form.back)}
       ${targetField(form, options)}
@@ -52,11 +39,37 @@ export function assignment(form: AssignmentForm) {
       ${warning ? banner(warning) : nothing}
       <p class="hint settings-page-ha-hint">${edit ? "Choose at least one entity." : "Choose at least one entity and a destination."}</p>
       ${form.error ? banner(form.error) : nothing}
-      <div class="actions settings-page-ha-actions">
-        <button type="button" class="secondary settings-page-ha-secondary" ?disabled=${busy} @click=${form.cancel}>Cancel</button>
-        <button type="submit" class="settings-page-ha-primary" ?disabled=${!ready || busy}>${submitLabel(!!edit, busy)}</button>
-      </div>
+      ${assignmentActions(form, !!link)}
     </form>`;
+}
+
+function proposedLink({ store, device, source, draft, edit }: AssignmentForm) {
+  const options = targetOptions(store, device, edit?.binding);
+  const selected = options.find((option) => option.id === draft.target);
+  const roles = rolesFor(device, store.type).filter(({ kind }) => (selected ? selected.roles.includes(kind) : !edit));
+  const entries = roles.filter(({ kind }) => draft.choices[kind]).map(({ kind }) => [kind, draft.choices[kind]]);
+  const warning = assignmentWarning(store.type === "climate", source, roles, draft.choices);
+  if (!canAssign(selected?.linked, entries.length, warning, store)) return { options, roles, warning, link: null };
+  const link: Link = {
+    target: draft.target,
+    ...source,
+    deviceId: device.id,
+    deviceName: edit?.binding.deviceName ?? device.name,
+    entities: Object.fromEntries(entries),
+    revision: edit?.binding.revision,
+  };
+  return { options, roles, warning, link };
+}
+
+function canAssign(linked: boolean | undefined, count: number, warning: string | null, store: SensorStore) {
+  return linked === false && count > 0 && !warning && !store.failed;
+}
+
+function assignmentActions({ busy, cancel, edit }: AssignmentForm, ready: boolean) {
+  return html`<div class="actions settings-page-ha-actions">
+    <button type="button" class="secondary settings-page-ha-secondary" ?disabled=${busy} @click=${cancel}>Cancel</button>
+    <button type="submit" class="settings-page-ha-primary" ?disabled=${!ready || busy}>${submitLabel(!!edit, busy)}</button>
+  </div>`;
 }
 
 function assignmentWarning(climate: boolean, source: Source, roles: ReturnType<typeof rolesFor>, choices: Choices) {
@@ -101,15 +114,15 @@ function roleChoice(
 ) {
   const hint = `${prefix}-${kind}-hint`;
   const selected = entities.find((entity) => entity.id === id);
-  const controlsPlug = kind === "plug_state" && entities.length > 0;
   if (!entities.length && !id)
     return html`<p class="hint settings-page-ha-hint">No ${label.toLowerCase()} entities on this device.</p>`;
+  const controlsPlug = kind === "plug_state" && entities.length > 0;
   return html`<div class="field settings-page-ha-field">
     <label class="settings-page-ha-label" for=${`${prefix}-${kind}`}>${label} · optional</label>
     <select class="settings-page-ha-input" id=${`${prefix}-${kind}`} aria-describedby=${controlsPlug ? hint : nothing}
       ?disabled=${busy} @change=${(event: Event) => choose(inputValue(event))}>
       <option value="" .selected=${!id}>None</option>
-      ${id && !selected ? html`<option value=${id} .selected=${true} disabled>Unavailable: ${id}</option>` : nothing}
+      ${selected ? nothing : unavailableOption(id)}
       ${entities.map((entity) => html`<option value=${entity.id} .selected=${entity.id === id}>${entity.name} · ${reading(entity)}</option>`)}
     </select>
     ${controlsPlug ? html`<p class="hint settings-page-ha-hint" id=${hint}>Assigning a plug switch enables manual on/off from the printer card.</p>` : nothing}
@@ -117,8 +130,12 @@ function roleChoice(
   </div>`;
 }
 
+function unavailableOption(id: string) {
+  return id ? html`<option value=${id} .selected=${true} disabled>Unavailable: ${id}</option>` : nothing;
+}
+
 function targetField(form: AssignmentForm, options: ReturnType<typeof targetOptions>) {
-  const { id, store, draft, edit, busy, change } = form;
+  const { store, draft, edit } = form;
   const noun = sensorTypes[store.type].destination;
   const error = failureOf(store.failed?.value);
   if (error) {
@@ -126,12 +143,18 @@ function targetField(form: AssignmentForm, options: ReturnType<typeof targetOpti
       <button type="button" class="secondary settings-page-ha-secondary" @click=${() => store.failed?.retry()}>Retry</button>`;
   }
   if (!store.current || !store.targets) return html`<p role="status">Loading destinations…</p>`;
-  if (edit) {
-    const selected = options.find((option) => option.id === draft.target);
-    return selected
-      ? html`<dl class="ha-details settings-page-ha-details"><dt class="settings-page-ha-label">Linked ${noun}</dt><dd class="settings-page-ha-value">${selected.name}</dd></dl>`
-      : banner(`The linked ${noun} is no longer available.`);
-  }
+  if (edit) return linkedTarget(noun, options.find((option) => option.id === draft.target)?.name);
+  return targetPicker(form, noun, options);
+}
+
+function linkedTarget(noun: string, name?: string) {
+  return name
+    ? html`<dl class="ha-details settings-page-ha-details"><dt class="settings-page-ha-label">Linked ${noun}</dt><dd class="settings-page-ha-value">${name}</dd></dl>`
+    : banner(`The linked ${noun} is no longer available.`);
+}
+
+function targetPicker(form: AssignmentForm, noun: "printer" | "place", options: ReturnType<typeof targetOptions>) {
+  const { id, draft, busy, change } = form;
   if (!options.length) return html`<p>No eligible ${noun}s found.</p>`;
   return html`<div class="field settings-page-ha-field">
     <label class="settings-page-ha-label" for=${`${id}-destination`}>Link to ${noun}</label>

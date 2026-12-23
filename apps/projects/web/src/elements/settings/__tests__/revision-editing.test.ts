@@ -14,7 +14,7 @@ import {
   save,
   scheduled,
   snapshot,
-} from "./fixture";
+} from "./revision-fixture";
 
 afterEach(cleanup);
 
@@ -176,14 +176,14 @@ test("reopening during a save keeps a new draft bound to the version it actually
 });
 
 test("leaving and returning to Settings keeps a draft without adopting a newer revision", async () => {
-  const { host, route, requests } = mount();
+  const { host, route, requests, visible } = mount();
   route("GET", projectPath, async () => Response.json(snapshot("base")));
   const { form, choose, select, button } = await projectEditor();
   choose("Capture", "every");
   await host.updateComplete;
-  host.visible = false;
-  await host.updateComplete;
-  host.visible = true;
+  await visible(false);
+  expect(screen.queryByRole("form", disclosure)).toBeNull();
+  await visible(true);
   await waitFor(() => expect(select("Capture").value).toBe("every"));
   route("PUT", projectPath, async () => Response.json(snapshot("confirm", "project", { ...manual, capture: "every" })));
   fireEvent.click(button(save));
@@ -193,4 +193,26 @@ test("leaving and returning to Settings keeps a draft without adopting a newer r
     kind: "source",
     policy: { ...manual, capture: "every" },
   });
+});
+
+test("losing write access withdraws the draft until the project policy can be read again", async () => {
+  const { host, route } = mount();
+  route("GET", projectPath, async () => Response.json(snapshot("base", "project", scheduled)));
+  route("PUT", projectPath, async () => new Response(null, { status: 403 }));
+  const { form, button, choose, select } = await projectEditor();
+  choose("Capture", "every");
+  await host.updateComplete;
+  fireEvent.click(button(save));
+  expect((await form.findByRole("alert")).getAttribute("data-error")).toBe("denied");
+  expect(form.queryByRole("combobox", { name: "Capture" })).toBeNull();
+  expect(form.queryByRole("button", save)).toBeNull();
+
+  route("GET", projectPath, async () => new Response(null, { status: 403 }));
+  fireEvent.click(button(reload));
+  await waitFor(() => expect(form.getByRole("alert").getAttribute("data-error")).toBe("load_failed"));
+  expect(form.queryByRole("button", reset)).toBeNull();
+  route("GET", projectPath, async () => Response.json(snapshot("restored", "project")));
+  fireEvent.click(button(reload));
+  await form.findByRole("combobox", { name: "Capture" });
+  expect(select("Capture").value).toBe("manual");
 });

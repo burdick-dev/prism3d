@@ -3,6 +3,7 @@ import { html, nothing } from "lit";
 import { alert, status } from "./controls";
 import { fields } from "./fields";
 import { type FileKind, type Policy, policyProblem, type Snapshot, type Target } from "./policy";
+import type { Outcome } from "./resources";
 
 interface Draft {
   readonly snapshot: Snapshot;
@@ -16,6 +17,12 @@ export type EditState =
 
 export function controlsLocked(state: EditState) {
   return state.status === "saving" || state.status === "stale";
+}
+
+export function writeResult(result: Outcome["status"], intent: "save" | "reset", draft: Draft): EditState {
+  if (result === "saved") return { status: intent === "reset" ? "reset" : "saved" };
+  if (result === "denied") return { status: "denied" };
+  return { status: result, draft };
 }
 
 export function currentRule(snapshot: Snapshot, state: EditState, kind: FileKind, scope: Target["scope"]) {
@@ -72,16 +79,28 @@ export function feedback(
   reload: () => void,
   problem: ReturnType<typeof policyProblem>,
 ) {
-  if (state.status === "saving") return status("saving", "Saving policy…");
-  if (state.status === "stale") {
+  return (
+    blockingWriteNotice(state.status, reload) ??
+    readNotice(state, value, hasAnswer, reload) ??
+    finishedWriteNotice(state.status, problem)
+  );
+}
+
+function blockingWriteNotice(state: EditState["status"], reload: () => void) {
+  if (state === "saving") return status("saving", "Saving policy…");
+  if (state === "stale") {
     return reloadNotice(
       "stale",
       "Revision policies changed. Reload to discard edits and review the latest settings.",
       reload,
     );
   }
-  if (state.status === "denied")
-    return reloadNotice("denied", "You can no longer edit these revision policies.", reload);
+  return state === "denied"
+    ? reloadNotice("denied", "You can no longer edit these revision policies.", reload)
+    : undefined;
+}
+
+function readNotice(state: EditState, value: ReadValue<Snapshot> | undefined, hasAnswer: boolean, reload: () => void) {
   if (!value || value.status === "loading" || awaitingReload(state, value)) {
     return status("loading", "Loading revision policies…");
   }
@@ -94,11 +113,14 @@ export function feedback(
       reload,
     );
   }
-  if (value.status !== "ready") return nothing;
-  if (state.status === "saved") return status("saved", "Policy saved.");
-  if (state.status === "reset") return status("reset", "Policy reset.");
-  if (state.status === "invalid") return alert("invalid", "Check the policy values and try again.");
-  if (state.status === "unconfirmed") return alert("unconfirmed", "Could not confirm the policy change. Try again.");
+  return value.status === "ready" ? undefined : nothing;
+}
+
+function finishedWriteNotice(state: EditState["status"], problem: ReturnType<typeof policyProblem>) {
+  if (state === "saved") return status("saved", "Policy saved.");
+  if (state === "reset") return status("reset", "Policy reset.");
+  if (state === "invalid") return alert("invalid", "Check the policy values and try again.");
+  if (state === "unconfirmed") return alert("unconfirmed", "Could not confirm the policy change. Try again.");
   return problem ? alert(problem.code, problem.message) : nothing;
 }
 

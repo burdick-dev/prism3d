@@ -15,6 +15,7 @@ import {
 
 const methods = (api: ReturnType<typeof mount>, method: string) =>
   api.requests.filter((request) => request.method === method);
+const savedTestPath = `${connectionPath}/test`;
 
 function ready() {
   const api = mount();
@@ -23,6 +24,12 @@ function ready() {
   api.json(climatePath, { bindings: [] });
   api.json("/api/printers", []);
   api.json("/api/filament/places", { places: [] });
+  return api;
+}
+
+function settingsConnection(services?: Parameters<typeof mount>[0]) {
+  const api = mount({ installed: [], ...services });
+  api.json(connectionPath, saved);
   return api;
 }
 
@@ -174,4 +181,123 @@ test("connection polling pauses outside General and after disconnect", async () 
     start.mockRestore();
     stop.mockRestore();
   }
+});
+
+test("a malformed settings reply is a retryable read failure, not an invitation to replace credentials", async () => {
+  const { page, json } = settingsConnection();
+  json(connectionPath, []);
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+  expect(page.queryByLabelText("Home Assistant URL") === null).toBe(true);
+  json(connectionPath, { ...saved, status: undefined });
+  fireEvent.click(page.getByRole("button", { name: "Retry" }));
+  await page.findByRole("button", { name: "Test connection" });
+  expect(page.getByRole("status").getAttribute("data-state")).toBe("unchecked");
+});
+
+test("the HTTP warning is confined to a valid draft and an invalid address is not sent", async () => {
+  const api = settingsConnection();
+  api.json(connectionPath, { ...saved, url: "http://home-assistant.example" });
+  const { page } = api;
+  fireEvent.click(await page.findByRole("button", { name: "Edit connection" }));
+  const url = await page.findByLabelText("Home Assistant URL");
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("unencrypted_http");
+  fireEvent.input(url, { target: { value: "http://home-assistant.example?bad" } });
+  await waitFor(() => expect(page.queryByRole("alert") === null).toBe(true));
+  fireEvent.click(page.getByRole("button", { name: "Test and save" }));
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("url_invalid");
+  expect(api.requests.some(({ method }) => method === "PUT")).toBe(false);
+});
+
+test("keeping the saved token uses a tokenless write; conflict updates status but preserves the draft", async () => {
+  const api = settingsConnection();
+  const { page } = api;
+  const other = "https://replacement.example";
+  api.reply("PUT", connectionPath, () => {
+    api.json(connectionPath, { ...saved, url: other, status: { state: "not_connected" } });
+    return Response.json({ code: "home_assistant_connection_changed" }, { status: 409 });
+  });
+  fireEvent.click(await page.findByRole("button", { name: "Edit connection" }));
+  const url = field(await page.findByLabelText("Home Assistant URL"));
+  fireEvent.input(url, { target: { value: `${provider}/` } });
+  fireEvent.click(page.getByRole("button", { name: "Test and save" }));
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("home_assistant_connection_changed");
+  expect(url.value).toBe(`${provider}/`);
+  expect(api.requests.find(({ method }) => method === "PUT")?.body).toEqual({ url: provider });
+  fireEvent.click(page.getByRole("button", { name: "Cancel" }));
+  await page.findByRole("button", { name: "Edit connection" });
+  expect(page.getByRole("status").getAttribute("data-state")).toBe("not_connected");
+});
+
+test("a failed recheck snapshot leaves a stale warning rather than reporting a connected check", async () => {
+  const { page, reply } = settingsConnection();
+  reply("POST", savedTestPath, () => {
+    reply("GET", connectionPath, () => new Response(null, { status: 502 }));
+    return noContent();
+  });
+  fireEvent.click(await page.findByRole("button", { name: "Test connection" }));
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+  expect(page.getByRole("status").getAttribute("data-state")).toBe("connected");
+  expect(page.queryByRole("button", { name: "Add sensor" }) === null).toBe(true);
+});
+
+test("a successful but non-204 recheck is a refusal", async () => {
+  const { page, reply } = settingsConnection();
+  reply("POST", savedTestPath, () => Response.json(null));
+  fireEvent.click(await page.findByRole("button", { name: "Test connection" }));
+  expect((await page.findByRole("alert")).getAttribute("data-error")).toBe("test_failed");
+});
+
+test("a connection that still owns bindings cannot be removed, and cancelling closes the confirmation", async () => {
+  const { page, reply } = settingsConnection({ standaloneFilament: true });
+  reply("DELETE", connectionPath, () =>
+    Response.json({ error: "Remove place climate bindings first." }, { status: 409 }),
+  );
+  fireEvent.click(await page.findByRole("button", { name: "Remove connection" }));
+  const dialog = within(await page.findByRole("alertdialog", { name: "Remove connection?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Remove connection" }));
+  await dialog.findByRole("alert");
+  expect(button(dialog.getByRole("button", { name: "Cancel" })).disabled).toBe(false);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(page.queryByRole("alertdialog") === null).toBe(true));
+  expect(page.getByRole("status").getAttribute("data-state")).toBe("connected");
+});
+
+test("a local session refusal redirects to sign-in with the Settings bookmark and hides cached credentials", async () => {
+  const api = settingsConnection({
+    returnUrl: new URL("https://example.test/settings?category=general#home-assistant"),
+  });
+  const redirect = spyOn(api.view.location, "assign").mockImplementation(() => {});
+  try {
+    api.reply("GET", connectionPath, () => new Response(null, { status: 401 }));
+    expect((await api.page.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+    expect(redirect.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dgeneral%23home-assistant"]]);
+    expect(api.page.queryByRole("button", { name: "Edit connection" }) === null).toBe(true);
+  } finally {
+    redirect.mockRestore();
+  }
+});
+
+test.each([5, 75, 3_000])("diagnostics expose the checked timestamp (%s minutes ago)", async (minutes) => {
+  const now = Date.UTC(2026, 0, 2);
+  const checkedAt = new Date(now - minutes * 60_000).toISOString();
+  const clock = spyOn(Date, "now").mockReturnValue(now);
+  try {
+    const { page, json } = settingsConnection();
+    json(connectionPath, { ...saved, status: { state: "not_connected", checked_at: checkedAt } });
+    await page.findByRole("button", { name: "Edit connection" });
+    const status = page.getByRole("status");
+    expect(status.getAttribute("data-state")).toBe("not_connected");
+    const time = within(status).getByRole("time");
+    expect(time.getAttribute("datetime")).toBe(checkedAt);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("the App Admin gets status, not the manual connection form, when the Supervisor check is refused", async () => {
+  const api = settingsConnection({ ingressPath: "/api/hassio_ingress/fixture", standaloneFilament: true });
+  api.json(`${connectionPath}/status`, { state: "not_connected" });
+  await waitFor(() => expect(api.page.getByRole("status").getAttribute("data-state")).toBe("not_connected"));
+  expect(api.page.queryByLabelText("Access token") === null).toBe(true);
+  expect(api.unmatched).toEqual([]);
 });

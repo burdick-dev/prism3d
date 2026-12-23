@@ -23,7 +23,7 @@ export type Printer = {
 export type Discovery = { printers: Printer[]; truncated: boolean };
 type LocalTarget = { id: string; name: string };
 type Pass = { proof: string; local?: LocalTarget };
-type Check = ({ status: "passed" } & Pass) | { status: "offline" | "unavailable" | "already_added" };
+export type Check = ({ status: "passed" } & Pass) | { status: "offline" | "unavailable" | "already_added" };
 export type Checks = Map<Printer, Check>;
 export type Passed = Pick<Printer, "id" | "organization_id" | "name"> & Pass;
 export type Enrollment = Omit<Passed, "local"> & { location: string | null; local_id?: string };
@@ -39,6 +39,18 @@ export class PrusaError extends Error {
 
 function nonempty(value: unknown): value is string {
   return typeof value === "string" && !!value.trim();
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
+function isDate(value: unknown) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isAccountStatus(status: unknown) {
+  return status === "connected" || status === "expired" || status === "unavailable";
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -60,11 +72,10 @@ function validConnection(account: unknown): account is Connection {
   if (!record(account)) return false;
   const { id, name, revision, status, checked_at } = account;
   return (
-    [id, revision].every((value) => typeof value === "string" && uuid.test(value)) &&
-    (status === "connected" || status === "expired" || status === "unavailable") &&
+    [id, revision].every(isUuid) &&
+    isAccountStatus(status) &&
     nonempty(name) &&
-    typeof checked_at === "string" &&
-    Number.isFinite(Date.parse(checked_at)) &&
+    isDate(checked_at) &&
     typeof account["prusa_connect_verified"] === "boolean" &&
     typeof account["printables_verified"] === "boolean"
   );
@@ -101,16 +112,32 @@ function validKey(value: unknown) {
   return typeof value === "string" && /^[!-~]{1,128}$/.test(value);
 }
 
+function nullableKey(value: unknown) {
+  return value === null || validKey(value);
+}
+
+function nullableBoolean(value: unknown) {
+  return value === null || typeof value === "boolean";
+}
+
+function optionalBoolean(value: unknown) {
+  return value === undefined || typeof value === "boolean";
+}
+
+function nullableString(value: unknown) {
+  return value === null || typeof value === "string";
+}
+
 function validPrinter(printer: unknown): printer is Printer {
   if (!record(printer)) return false;
   const { id, organization_id, name, model, online, state, already_added } = printer;
   return (
     validKey(id) &&
-    (organization_id === null || validKey(organization_id)) &&
+    nullableKey(organization_id) &&
     nonempty(name) &&
-    (online === null || typeof online === "boolean") &&
-    (already_added === undefined || typeof already_added === "boolean") &&
-    [model, state].every((field) => field === null || typeof field === "string")
+    nullableBoolean(online) &&
+    optionalBoolean(already_added) &&
+    [model, state].every(nullableString)
   );
 }
 
@@ -131,20 +158,21 @@ export async function printerDiscovery(response: Response): Promise<Discovery> {
   return { printers, truncated };
 }
 
+function localTarget(id: unknown, name: unknown): LocalTarget | undefined {
+  if (id === undefined && name === undefined) return undefined;
+  if (isUuid(id) && nonempty(name)) return { id, name };
+  throw new PrusaError(200);
+}
+
+function isFailedCheck(status: unknown) {
+  return status === "offline" || status === "unavailable" || status === "already_added";
+}
+
 function checked({ status, proof, local_id, local_name }: Record<string, unknown>): Check {
-  if (status === "passed" && nonempty(proof)) {
-    if (local_id === undefined && local_name === undefined) return { status, proof };
-    if (typeof local_id === "string" && uuid.test(local_id) && nonempty(local_name)) {
-      return { status, proof, local: { id: local_id, name: local_name } };
-    }
-  }
-  if (
-    proof === undefined &&
-    local_id === undefined &&
-    local_name === undefined &&
-    (status === "offline" || status === "unavailable" || status === "already_added")
-  )
-    return { status };
+  const local = localTarget(local_id, local_name);
+  if (status === "passed" && nonempty(proof)) return { status, proof, ...(local && { local }) };
+  if (proof !== undefined || local) throw new PrusaError(200);
+  if (isFailedCheck(status)) return { status };
   throw new PrusaError(200);
 }
 

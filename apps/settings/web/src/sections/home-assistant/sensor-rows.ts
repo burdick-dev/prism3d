@@ -1,6 +1,7 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
+import type { SensorAction } from "./sensor-editor";
 import type { SavedSensor, SensorStore } from "./sensor-store";
-import { roleLabel, sensorTypes } from "./sensors";
+import { roleLabel, type SensorType, sensorTypes } from "./sensors";
 import { banner, failureOf } from "./view";
 
 type RowAction = "edit" | "remove";
@@ -11,7 +12,51 @@ type Rows = {
   open: (event: Event, kind: RowAction, sensor: SavedSensor) => void;
 };
 
-export function sensorRows(rows: Rows) {
+export const notConfigured = { configured: false, canAdd: false, testing: false };
+export type SensorControls = typeof notConfigured;
+
+type Panel = {
+  controls: SensorControls;
+  types: readonly SensorType[];
+  stores: Record<SensorType, SensorStore>;
+  action: SensorAction | null;
+  notice: string | null;
+  problem: string | null;
+  open: (event: Event, action: SensorAction) => void;
+  editor: () => TemplateResult | typeof nothing;
+};
+
+export function sensorsPanel({ controls, types, stores, action, notice, problem, open, editor }: Panel) {
+  const { configured, canAdd, testing } = controls;
+  const feedback = notice ? html`<p role="status">${notice}</p>` : problem ? banner(problem) : nothing;
+  if (!types.length || (!configured && !stores.climate.hasBindings && !action)) return feedback;
+  return html`<section class="ha-sensors settings-page-ha-sensors" aria-label="Sensors">
+    <div class="ha-row settings-page-ha-row">
+      <h3 class="settings-page-ha-sensor-heading" tabindex="-1">Sensors</h3>
+      ${canAdd ? addButton(types[0], testing, open) : nothing}
+    </div>
+    ${feedback}
+    ${types.map((type) =>
+      sensorRows({
+        store: stores[type],
+        configured,
+        testing,
+        open: (event, kind, sensor) => open(event, { kind, sensor }),
+      }),
+    )}
+    ${editor()}
+  </section>`;
+}
+
+function addButton(type: SensorType | undefined, testing: boolean, open: Panel["open"]) {
+  if (!type) return nothing;
+  return html`<button class="ha-add-sensor settings-page-ha-primary" type="button" ?disabled=${testing}
+    @click=${(event: Event) => open(event, { kind: "add", type, query: "", picked: null, sourceNotice: null })}>
+    Add sensor
+  </button>`;
+}
+
+function sensorRows(rows: Rows) {
   const { store } = rows;
   const { current, type } = store;
   const error = failureOf(store.bindings.value);

@@ -5,12 +5,10 @@ import { settingsRuntime } from "../../settings-runtime";
 import { providerApi } from "./api";
 import { chatgpt } from "./chatgpt";
 import { chooseKind, confirmHost, connectForm } from "./connect";
-import { banner } from "./controls";
+import { banner, ProviderModal } from "./controls";
 import { ProviderEditor } from "./editor";
-import { ProviderModal } from "./modal";
-import type { Problem, Providers } from "./provider-data";
 import { providerDetails, providerList } from "./providers";
-import { accessLost, aiProviders, readFailed } from "./responses";
+import { accessLost, aiProviders, type Problem, type Providers, readFailed } from "./responses";
 import "./ai-providers.css";
 
 let nextId = 0;

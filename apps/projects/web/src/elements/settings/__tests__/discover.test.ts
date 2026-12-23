@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { screen, waitFor, within } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import {
   alertCode,
   brave,
@@ -116,7 +116,7 @@ test("adding a hosted key preserves the failed draft and never echoes a credenti
   view.route("PUT", settingsPath, Response.json({ error: "example-key is private" }, { status: 422 }));
   click("Test and save", dialog);
   expect(await alertCode()).toBe("key_unverified");
-  expect(screen.getByRole("alert").textContent).not.toContain("example-key");
+  expect(screen.getByRole("alert").textContent).not.toContain("example-key"); // allow-text-assert: the private key is absent
   expect(dialog.getByLabelText("API key")).toHaveProperty("value", " example-key ");
   view.route("PUT", settingsPath, () => {
     view.route(
@@ -192,4 +192,80 @@ test("checking a saved provider never asks for a secret or certifies an unread s
   await waitFor(() =>
     expect(row("Brave Search").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false),
   );
+});
+
+test("an invalid Discover settings answer offers a retry without declaring the installed section absent", async () => {
+  const view = place();
+  view.route("GET", settingsPath, Response.json({ providers: [], credentials_available: true }));
+  expect(await alertCode()).toBe("discover_unavailable");
+  expect(view.availability).toEqual([true]);
+  expect(screen.queryByRole("heading", { name: "Search providers" })).toBeNull();
+  view.route("GET", settingsPath, Response.json({ ...discover, providers: [] }));
+  click("Retry Discover settings");
+  const providers = within(await screen.findByRole("region", { name: "Search providers" }));
+  expect(providers.queryByRole("group", { name: "Brave Search" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove Model Club" })).toHaveProperty("disabled", false);
+});
+
+test.each([
+  [409, "community_conflict"],
+  [422, "community_invalid"],
+  [429, "rate_limited"],
+] as const)(
+  "a refused community draft (%i) stays editable and does not alter the saved filters",
+  async (status, code) => {
+    const view = place();
+    view.route("PUT", settingsPath, empty(status));
+    await screen.findByRole("heading", { name: "Discover communities" });
+    typeValue("Name", "Bench Models");
+    typeValue("Domain", "bench.example");
+    await view.tagged.updateComplete;
+    click("Add community");
+    expect(await alertCode()).toBe(code);
+    expect(screen.getByRole("textbox", { name: "Domain" })).toHaveProperty("value", "bench.example");
+    expect(screen.getByRole("button", { name: "Remove Model Club" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove Bench Models" })).toBeNull();
+  },
+);
+
+test.each([422, 502])("a refused removal (%i) leaves the saved community and can be retried", async (status) => {
+  const view = place();
+  view.route("PUT", settingsPath, empty(status));
+  const remove = await screen.findByRole("button", { name: "Remove Model Club" });
+  remove.click();
+  expect(await alertCode()).toBe("save_failed");
+  expect(remove).toHaveProperty("disabled", false);
+  view.route("PUT", settingsPath, () => {
+    view.route("GET", settingsPath, Response.json({ ...discover, communities: [] }));
+    return empty(204);
+  });
+  remove.click();
+  await waitFor(() => {
+    expect(Boolean(screen.queryByRole("button", { name: "Remove Model Club" }))).toBe(false);
+    expect(row("Brave Search").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
+  });
+});
+
+test("after saving a removal, a failed reload cannot present stale filters as current", async () => {
+  const view = place();
+  view.route("PUT", settingsPath, () => {
+    view.route("GET", settingsPath, empty(503));
+    return empty(204);
+  });
+  (await screen.findByRole("button", { name: "Remove Model Club" })).click();
+  await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("reload_failed"));
+  expect(screen.getByRole("button", { name: "Remove Model Club" })).toHaveProperty("disabled", true);
+  view.route("GET", settingsPath, Response.json({ ...discover, communities: [] }));
+  click("Retry Discover settings");
+  await waitFor(() => expect(Boolean(screen.queryByRole("button", { name: "Remove Model Club" }))).toBe(false));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("modified shortcut activation leaves native navigation alone", async () => {
+  const view = place();
+  const shortcut = await screen.findByRole("link", { name: "Manage connected accounts" });
+  const activation = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+  fireEvent(shortcut, activation);
+  expect(activation.defaultPrevented).toBe(false);
+  expect(view.navigated).toEqual([]);
 });

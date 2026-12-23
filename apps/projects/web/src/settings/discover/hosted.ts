@@ -64,32 +64,32 @@ export class HostedProviders {
   }
 
   renderDialog(providers: SearchProvider[], vault: boolean, stale: boolean) {
-    const { draft, editor } = this;
-    const provider = providers.find(({ id }) => id === draft?.id);
-    if (!draft || !provider || provider.connection_revision !== draft.revision || stale) {
+    const { draft } = this;
+    const provider = draft && matchingProvider(providers, draft);
+    if (!draft || !provider || stale) {
       this.draft = undefined;
       this.focus = undefined;
       return nothing;
     }
-    const heading = `${draft.mode} ${provider.name}`;
-    this.focus = {
-      heading,
-      ...((draft.mode === "Edit" || draft.mode === "Add") && draft.key !== null
-        ? { initialFocus: 'input[type="password"]' }
-        : {}),
-    };
+    this.focus = providerDialogFocus(draft, provider);
+    const feedback = this.editor.feedback;
     return this.dialog.render({
       ...this.focus,
-      busy: editor.busy || draft.checking,
+      busy: this.editor.busy || draft.checking,
       className: "projects-settings-provider-dialog",
       cancel: () => this.close(),
-      fallbackFocus: () =>
-        Array.from(this.host.querySelectorAll<HTMLElement>("[data-provider-heading]")).find(
-          (element) => element.dataset["providerHeading"] === draft.id,
-        ) ?? null,
+      fallbackFocus: () => this.headingElement(draft.id),
       body: html`${this.dialogBody({ provider, vault }, draft)}
-        ${editor.feedback?.kind === "provider-error" ? banner(editor.feedback.code, editor.feedback.message) : nothing}`,
+        ${feedback?.kind === "provider-error" ? banner(feedback.code, feedback.message) : nothing}`,
     });
+  }
+
+  private headingElement(provider: string) {
+    return (
+      [...this.host.querySelectorAll<HTMLElement>("[data-provider-heading]")].find(
+        (element) => element.dataset["providerHeading"] === provider,
+      ) ?? null
+    );
   }
 
   private dialogBody({ provider, vault }: Connection, draft: Draft) {
@@ -228,6 +228,17 @@ export class HostedProviders {
     else if (outcome) draft.result = outcome.status;
     this.host.requestUpdate();
   }
+}
+
+function matchingProvider(providers: SearchProvider[], { id, revision }: Draft) {
+  return providers.find((provider) => provider.id === id && provider.connection_revision === revision);
+}
+
+function providerDialogFocus({ mode, key }: Draft, provider: SearchProvider) {
+  const heading = `${mode} ${provider.name}`;
+  return (mode === "Edit" || mode === "Add") && key !== null
+    ? { heading, initialFocus: 'input[type="password"]' }
+    : { heading };
 }
 
 function isSaved(provider: SearchProvider) {

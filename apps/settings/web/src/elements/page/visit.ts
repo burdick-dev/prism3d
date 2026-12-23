@@ -5,21 +5,22 @@ import type {
   SettingsSession,
   SignInPolicy,
 } from "../../../../../../shared/web/src/settings";
-import { hasAccounts, SettingsAccounts } from "./accounts";
 import {
   type Category,
+  categoryOfFocus,
   cleanReturn,
+  focusActiveCategory,
   followSettingsLink,
   localSettingsAddress,
   normalizeSettingsAddress,
   type OwnerCategory,
   ownerCategories,
   readSettingsAddress,
+  revealBookmark,
 } from "./address";
 import { observeColumns } from "./columns";
-import { categoryOfFocus, focusActiveCategory, revealBookmark } from "./focus";
-import { contributes, general, placement } from "./general";
-import { categoryUnavailable, settingsHeader } from "./header";
+import { categoryUnavailable, general, settingsHeader } from "./general";
+import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
 
 export type VisitContext = SettingsContext & { readonly session: SettingsSession };
 

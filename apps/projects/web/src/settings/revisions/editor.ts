@@ -3,7 +3,7 @@ import { html, type LitElement, nothing, type ReactiveController } from "lit";
 import { options, picker, syncPickers } from "./controls";
 import { type FileKind, isChoice, kinds, type Policy, type Snapshot } from "./policy";
 import { type Library, library, policies, policyPath, readableData, savePolicy } from "./resources";
-import { awaitingReload, controlsLocked, currentRule, type EditState, feedback, ruleEditor } from "./rule";
+import { awaitingReload, controlsLocked, currentRule, type EditState, feedback, ruleEditor, writeResult } from "./rule";
 import { policyTarget, type StorageLocation, scopeControls } from "./scope";
 
 export class PolicyEditor implements ReactiveController {
@@ -125,24 +125,29 @@ export class PolicyEditor implements ReactiveController {
     if (rule && !this.disabled) this.setEdit({ status: "edited", draft: { ...rule.draft, policy } });
   };
 
-  private async submit(reset: boolean) {
-    const { disabled, rule, runtime, target, kind } = this;
-    if (disabled || !runtime || !target || !rule || (reset ? rule.inherited : rule.problem)) return;
+  private get writableRule() {
+    if (this.disabled) return undefined;
+    const { rule, runtime, target } = this;
+    return rule && runtime && target ? { rule, runtime, target } : undefined;
+  }
+
+  private async submit(intent: "save" | "reset") {
+    const writable = this.writableRule;
+    if (!writable) return;
+    const { rule, runtime, target } = writable;
+    if (intent === "reset" ? rule.inherited : rule.problem) return;
     const { draft } = rule;
     const pending: EditState = { status: "saving", draft };
     this.setEdit(pending);
     const reply = await runtime
       .mutate(savePolicy, {
         target,
-        kind,
+        kind: this.kind,
         revision: draft.snapshot.revision,
-        policy: reset ? null : draft.policy,
+        policy: intent === "reset" ? null : draft.policy,
       })
       .catch(() => ({ status: "unconfirmed" as const }));
-    if (this.edit !== pending) return;
-    if (reply.status === "saved") this.setEdit({ status: reset ? "reset" : "saved" });
-    else if (reply.status === "denied") this.setEdit({ status: "denied" });
-    else this.setEdit({ status: reply.status, draft });
+    if (this.edit === pending) this.setEdit(writeResult(reply.status, intent, draft));
   }
 
   render(locations: readonly StorageLocation[]) {
@@ -150,7 +155,7 @@ export class PolicyEditor implements ReactiveController {
     return html`<form class="projects-settings-revision-form" aria-label="Revision policies" novalidate
       @submit=${(event: SubmitEvent) => {
         event.preventDefault();
-        void this.submit(false);
+        void this.submit("save");
       }}>
       <div class="projects-settings-revision-fields">
         ${scopeControls(
@@ -184,7 +189,7 @@ export class PolicyEditor implements ReactiveController {
               rule,
               disabled: this.disabled,
               edit: this.change,
-              reset: () => void this.submit(true),
+              reset: () => void this.submit("reset"),
             })
           : nothing
       }

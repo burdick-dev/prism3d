@@ -1,12 +1,11 @@
 import { html, nothing } from "lit";
 import type { Checks, Connection, Discovery, Enrollment, Job, Passed, Printer } from "../../settings/prusa-api";
-import { draft, outcomes, passedChecks } from "./enrollment-outcomes";
+import { draft, passedChecks } from "./enrollment-outcomes";
+import { checkedRow, confirmationRow, printerCount, rowClass, small, wording } from "./enrollment-review";
 
 const flowClass = "prusa-flow printers-connected-account-flow";
-const rowClass = "prusa-row printers-connected-account-printer";
 const actionsClass = "prusa-actions printers-connected-account-actions";
 const fieldClass = "field printers-connected-account-field";
-const small = (text: string) => html`<small class="printers-connected-account-small">${text}</small>`;
 
 export type Review = {
   selected: Set<Printer>;
@@ -25,10 +24,6 @@ type Flow = {
   cancel(): void;
   update(review: Review): void;
 };
-
-export function printerCount(count: number) {
-  return `${count} printer${count === 1 ? "" : "s"}`;
-}
 
 function step(id: string, text: string) {
   return html`<p tabindex="-1" data-modal-focus=${id}>${text}</p>`;
@@ -96,20 +91,23 @@ function printerSummary({ model, online, state }: Printer) {
   );
 }
 
-function tested(flow: Flow, checks: Checks, passed: Passed[], ambiguous: boolean) {
-  const { account, discovery, review, busy, start, update } = flow;
+function retryChecks({ account, busy, start }: Flow, checks: Checks) {
   const failed = Array.from(checks).filter(([, { status }]) => status === "offline" || status === "unavailable");
+  if (!failed.length) return nothing;
+  return html`<button type="button" class="secondary" ?disabled=${busy}
+    @click=${() => start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) })}>
+    ${busy ? "Testing…" : `Retry failed check${failed.length === 1 ? "" : "s"}`}
+  </button>`;
+}
+
+function tested(flow: Flow, checks: Checks, passed: Passed[], ambiguous: boolean) {
+  const { discovery, review, busy, update } = flow;
+  const retry = retryChecks(flow, checks);
   return html`<div class=${flowClass}>
     ${step("tested", `${passed.length} of ${printerCount(checks.size)} passed. Only printers that pass can be added.`)}
-    ${Array.from(
-      checks,
-      ([printer, check]) => html`<div class=${rowClass}><span>
-      ${printer.name}${small(`${outcomes[check.status]} · ${printer.organization_id ? `Organization · ${printer.organization_id}` : "Personal"}`)}
-      ${check.status === "passed" && check.local ? html`<strong>Link to ${check.local.name}</strong>` : nothing}
-    </span></div>`,
-    )}
+    ${Array.from(checks, checkedRow)}
     ${ambiguous ? html`<p>Multiple printers match the same shared printer. Go back and test one at a time.</p>` : nothing}
-    ${failed.length ? html`<p>Check that the printers are on and online in Prusa Connect, then retry. Nothing has been added yet.</p>` : nothing}
+    ${retry !== nothing ? html`<p>Check that the printers are on and online in Prusa Connect, then retry. Nothing has been added yet.</p>` : nothing}
     <div class=${actionsClass}>
       <button type="button" class="secondary" ?disabled=${busy} @click=${() => {
         // Keep previously attached printers unavailable when revising the selection.
@@ -118,14 +116,7 @@ function tested(flow: Flow, checks: Checks, passed: Passed[], ambiguous: boolean
         );
         update({ selected: new Set() });
       }}>Back</button>
-      ${
-        failed.length
-          ? html`<button type="button" class="secondary" ?disabled=${busy}
-        @click=${() => start({ action: "test-printers", account, printers: failed.map(([printer]) => printer) })}>
-        ${busy ? "Testing…" : `Retry failed check${failed.length === 1 ? "" : "s"}`}
-      </button>`
-          : nothing
-      }
+      ${retry}
       ${
         passed.length && !ambiguous
           ? html`<button type="button" ?disabled=${busy}
@@ -166,63 +157,40 @@ function names({ review, update }: Flow, drafts: Enrollment[], passed: Passed[])
   </form>`;
 }
 
-function wording(passed: Passed[]) {
-  const links = passed.flatMap(({ local }) => (local ? [local.name] : []));
-  const count = printerCount(passed.length);
-  if (!links.length)
-    return {
-      prompt: `Add ${count} to your Printers page?`,
-      action: `Add ${count}`,
-      pending: "Adding…",
-      done: `${count} added for your profile.`,
-    };
-  const standalone = passed.length - links.length;
-  const action = standalone
-    ? `Add ${printerCount(standalone)} and link ${printerCount(links.length)}`
-    : links.length === 1
-      ? `Link to ${links[0]}`
-      : `Link ${count}`;
-  return { prompt: `${action}?`, action, pending: "Linking…", done: "Prusa Connect changes saved for your profile." };
+function confirmationActions(flow: Flow, printers: Enrollment[], passed: Passed[], copy: ReturnType<typeof wording>) {
+  const { account, review, update, start, busy, done } = flow;
+  if (review.added)
+    return html`<div class=${actionsClass}><a class="printers-connected-account-done" href=${done}>Done</a></div>`;
+  return html`
+    ${
+      passed.some(({ local }) => local)
+        ? html`<p>Each linked printer keeps one card. The existing workshop setup
+      stays unchanged. Your Prusa account and Connect camera stay private. Linking creates no new history.</p>`
+        : html`<p>Only you see these printers through your connection. No other printers on ${account.name} will be added.</p>`
+    }
+    <div class=${actionsClass}>
+      <button type="button" class="secondary" ?disabled=${busy} @click=${() => update({ ...review, confirming: false })}>Back</button>
+      <button type="button" ?disabled=${busy} @click=${() => start({ action: "enroll", account, printers })}>
+        ${busy ? copy.pending : copy.action}
+      </button>
+    </div>`;
 }
 
 function confirmation(flow: Flow, drafts: Enrollment[], passed: Passed[], checks: Checks) {
-  const { account, review, update, start, busy, done } = flow;
+  const { account, review } = flow;
   const copy = wording(passed);
   const printers = drafts.map((item) => ({ ...item, name: item.name.trim(), location: item.location?.trim() || null }));
   const skipped = Array.from(checks).filter(([, check]) => check.status !== "passed");
   return html`<div class=${flowClass}>
     ${review.added ? step("added", copy.done) : step("confirm", copy.prompt)}
-    ${printers.map((item, index) => {
-      const local = passed[index]?.local;
-      return html`<div class=${rowClass}><span>${item.name}
-        ${local ? small(`${review.added ? "Linked to" : "Link to"} ${local.name}`) : nothing}
-        ${small(`${item.location ?? "No location"} · Through ${account.name}${item.organization_id ? ` · Organization · ${item.organization_id}` : ""}`)}
-      </span></div>`;
-    })}
+    ${printers.map((item, index) => confirmationRow(item, account.name, passed[index]?.local?.name, !!review.added))}
     ${skipped.length ? html`<strong>Not added</strong>` : nothing}
     ${skipped.map(
       ([printer, check]) => html`<div class=${rowClass}>
       <span>${printer.name}${small(check.status === "already_added" ? "Already added" : "Check failed")}</span>
     </div>`,
     )}
-    ${
-      review.added
-        ? html`<div class=${actionsClass}><a class="printers-connected-account-done" href=${done}>Done</a></div>`
-        : html`
-      ${
-        passed.some(({ local }) => local)
-          ? html`<p>Each linked printer keeps one card. The existing workshop setup
-        stays unchanged. Your Prusa account and Connect camera stay private. Linking creates no new history.</p>`
-          : html`<p>Only you see these printers through your connection. No other printers on ${account.name} will be added.</p>`
-      }
-      <div class=${actionsClass}>
-        <button type="button" class="secondary" ?disabled=${busy} @click=${() => update({ ...review, confirming: false })}>Back</button>
-        <button type="button" ?disabled=${busy} @click=${() => start({ action: "enroll", account, printers })}>
-          ${busy ? copy.pending : copy.action}
-        </button>
-      </div>
-    `
-    }
+    ${confirmationActions(flow, printers, passed, copy)}
   </div>`;
 }
 

@@ -6,6 +6,8 @@ import type { StorageLocation } from "./scope";
 
 export type { StorageLocation } from "./scope";
 
+const loadPolicyEditor = () => import("./editor");
+
 let nextPanel = 0;
 type Module =
   | { readonly status: "closed" | "loading" | "failed" }
@@ -18,7 +20,10 @@ export class RevisionPolicies implements ReactiveController {
   private runtime: BrowserRuntime | undefined;
   private identity: { readonly runtime: BrowserRuntime; readonly session: Session | null } | undefined;
 
-  constructor(private readonly host: LitElement) {
+  constructor(
+    private readonly host: LitElement,
+    private readonly loadEditor: typeof loadPolicyEditor = loadPolicyEditor,
+  ) {
     host.addController(this);
   }
 
@@ -61,7 +66,7 @@ export class RevisionPolicies implements ReactiveController {
   private async load() {
     this.module = { status: "loading" };
     try {
-      const { PolicyEditor } = await import("./editor");
+      const { PolicyEditor } = await this.loadEditor();
       this.module = { status: "loaded", editor: new PolicyEditor(this.host, this.id) };
       this.bind();
     } catch {

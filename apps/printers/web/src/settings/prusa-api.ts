@@ -17,6 +17,7 @@ import { host } from "./view";
 
 export {
   type Accounts,
+  type Check,
   type Checks,
   type Connection,
   type Discovery,

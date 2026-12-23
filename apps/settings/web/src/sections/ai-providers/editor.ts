@@ -1,7 +1,6 @@
 import type { providerApi } from "./api";
-import type { Draft, Kind, Problem, Provider } from "./provider-data";
-import { readFailed } from "./responses";
-import { ChatgptFlow } from "./sign-in";
+import { ChatgptFlow } from "./chatgpt";
+import { type Draft, type Kind, type Problem, type Provider, readFailed } from "./responses";
 
 type Form = { readonly kind: Kind; readonly editing?: Provider | undefined; readonly draft: Draft };
 type Details = { readonly at: "provider"; readonly provider: Provider; readonly checked?: boolean };

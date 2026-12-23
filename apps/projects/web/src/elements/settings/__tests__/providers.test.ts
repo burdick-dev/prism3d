@@ -11,6 +11,7 @@ import {
   region,
   row,
   settingsPath,
+  tavily,
   testPath,
 } from "./fixture";
 
@@ -124,7 +125,7 @@ test("a failed SearXNG save preserves the draft and reload discards only retired
     region(overviewTitle)
       .getAllByRole("status")
       .map((status) => status.getAttribute("data-state")),
-  ).toContain("engines-saved");
+  ).toContainEqual("engines-saved");
   expect(view.requests.filter(({ method }) => method === "PUT").at(-1)?.body).toEqual({ engines: ["Engine two"] });
 });
 
@@ -140,9 +141,147 @@ test("a partial built-in check tests the saved selection without saving or sendi
   );
   click("Test connection", overview);
   await waitFor(() => {
-    expect(overview.getAllByRole("status").map((status) => status.getAttribute("data-state"))).toContain("partial");
+    expect(overview.getAllByRole("status").map((status) => status.getAttribute("data-state"))).toContainEqual(
+      "partial",
+    );
   });
   expect(view.requests.filter(({ method }) => method !== "GET").map(({ body }) => body)).toEqual([
     { provider: "searxng" },
   ]);
+});
+
+test("invalid engines cannot be saved; recovery lists retired choices without enabling them", async () => {
+  const view = place({ hash: "#searxng-engines" });
+  view.route("GET", enginesPath, Response.json({ available: [null], selected: ["Engine one"] }));
+  expect(await alertCode()).toBe("catalog_unavailable");
+  const picker = region(engineTitle);
+  expect(picker.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  expect(picker.queryByRole("checkbox")).toBeNull();
+  view.route("GET", enginesPath, Response.json({ available: ["Engine two"], selected: ["Engine one"] }));
+  click("Try again", picker);
+  const retired = await picker.findByRole("checkbox", { name: "Engine one" });
+  expect(retired).toHaveProperty("checked", true);
+  expect(retired).toHaveProperty("disabled", true);
+  const current = picker.getByRole("checkbox", { name: "Engine two" });
+  expect(current).toHaveProperty("checked", false);
+  current.click();
+  await view.tagged.updateComplete;
+  expect(picker.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
+  current.click();
+  await view.tagged.updateComplete;
+  expect(picker.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+});
+
+test("a malformed SearXNG check can be retried without discarding its installed state", async () => {
+  const view = place();
+  await screen.findByRole("group", { name: "SearXNG" });
+  click("Manage", row("SearXNG"));
+  await screen.findByRole("heading", { name: overviewTitle });
+  const overview = region(overviewTitle);
+  view.route("POST", testPath, Response.json({ partial: true, failed_engines: false }));
+  await waitFor(() =>
+    expect(overview.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", false),
+  );
+  click("Test connection", overview);
+  await overview.findByRole("button", { name: "Retry" });
+  expect(overview.getByRole("status").getAttribute("data-state")).toBe("unreachable");
+  view.route("POST", testPath, empty(429));
+  click("Retry", overview);
+  expect(await alertCode()).toBe("rate_limited");
+  expect(overview.getByRole("status").getAttribute("data-state")).toBe("unchecked");
+  view.route("POST", testPath, empty(204));
+  click("Test connection", overview);
+  await waitFor(() => expect(overview.getByRole("status").getAttribute("data-state")).toBe("ready"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(view.requests.filter(({ method }) => method === "PUT")).toEqual([]);
+});
+
+test.each([
+  { id: "serper", name: "Serper" },
+  { id: "retired-provider", name: "Saved search provider" },
+])("a removed default ($id) stays selected but cannot be chosen or managed", async ({ id, name }) => {
+  const view = place();
+  view.route("GET", settingsPath, Response.json({ ...discover, default_provider: id }));
+  await screen.findByRole("group", { name: "Default for Discover" });
+  click("Change", row("Default for Discover"));
+
+  const summary = within(await screen.findByRole("region", { name: summaryTitle }));
+  expect(summary.queryByRole("button", { name: `Manage ${name}` })).toBeNull();
+  expect(summary.getByRole("button", { name: "Clear default" })).toHaveProperty("disabled", false);
+  click("Change default", summary);
+
+  const picker = within(await screen.findByRole("region", { name: pickerTitle }));
+  const removed = picker.getByRole("radio", { name });
+  expect(removed).toHaveProperty("value", id);
+  expect(removed).toHaveProperty("checked", true);
+  expect(removed).toHaveProperty("disabled", true);
+  const alternative = picker.getByRole("radio", { name: "Brave Search" });
+  expect(alternative).toHaveProperty("checked", false);
+  expect(alternative).toHaveProperty("disabled", false);
+  expect(picker.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+});
+
+test("an unavailable hosted default opens its saved connection even when credentials cannot be used", async () => {
+  const view = place({ hash: "#discover-default-provider" });
+  view.route(
+    "GET",
+    settingsPath,
+    Response.json({ ...discover, default_provider: "brave", credentials_available: false }),
+  );
+
+  const summary = within(await screen.findByRole("region", { name: summaryTitle }));
+  click("Manage Brave Search", summary);
+
+  const dialog = within(await screen.findByRole("dialog", { name: "Manage Brave Search" }));
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("vault_disabled");
+  expect(dialog.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
+  expect(dialog.getByRole("button", { name: "Edit connection" })).toHaveProperty("disabled", true);
+  expect(dialog.getByRole("button", { name: "Remove key" })).toHaveProperty("disabled", false);
+});
+
+test("repairing a built-in default's engine selection makes it usable without changing the default", async () => {
+  const view = place({ hash: "#discover-default-provider" });
+  view.route("GET", settingsPath, Response.json({ ...discover, default_provider: "searxng" }));
+  view.route("GET", enginesPath, Response.json({ available: ["Engine two"], selected: ["Engine one"] }));
+
+  const manage = await screen.findByRole("button", { name: "Manage SearXNG" });
+  manage.click();
+  const overview = within(await screen.findByRole("region", { name: overviewTitle }));
+  expect(overview.getByRole("alert").getAttribute("data-error")).toBe("missing_engines");
+  click("Change engines", overview);
+
+  const engines = within(await screen.findByRole("region", { name: engineTitle }));
+  expect(engines.getByRole("checkbox", { name: "Engine one" })).toHaveProperty("disabled", true);
+  engines.getByRole("checkbox", { name: "Engine two" }).click();
+  view.route("PUT", enginesPath, () => {
+    view.route("GET", enginesPath, Response.json({ available: ["Engine two"], selected: ["Engine two"] }));
+    return empty(204);
+  });
+  await view.tagged.updateComplete;
+  click("Save", engines);
+
+  await screen.findByRole("region", { name: overviewTitle });
+  click("Back to search providers", region(overviewTitle));
+  await screen.findByRole("group", { name: "Default for Discover" });
+  click("Change", row("Default for Discover"));
+  const picker = within(await screen.findByRole("region", { name: pickerTitle }));
+  const builtIn = picker.getByRole("radio", { name: "SearXNG" });
+  expect(builtIn).toHaveProperty("checked", true);
+  expect(builtIn).toHaveProperty("disabled", false);
+  expect(view.requests.filter(({ method }) => method === "PUT")).toEqual([
+    { method: "PUT", url: enginesPath, body: { engines: ["Engine two"] } },
+  ]);
+});
+
+test("a bookmarked default with no usable provider leads back to provider setup", async () => {
+  const view = place({ hash: "#discover-default-provider" });
+  view.route("GET", settingsPath, Response.json({ ...discover, providers: [tavily] }));
+
+  const summary = within(await screen.findByRole("region", { name: summaryTitle }));
+  expect(summary.queryByRole("button", { name: "Choose default" })).toBeNull();
+  expect(summary.queryByRole("button", { name: "Clear default" })).toBeNull();
+  click("Back to Search providers", summary);
+
+  const hosted = within(await screen.findByRole("group", { name: "Tavily" }));
+  expect(hosted.getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
 });

@@ -46,12 +46,18 @@ export class ProjectsDialog {
       if (visible && this.restoring) this.restoreFocus();
       return;
     }
-    if (!dialog.open) {
-      const active = this.host.ownerDocument.activeElement;
-      if (!this.restoring && active instanceof HTMLElement) this.opener = active;
-      dialog.showModal();
-      this.restoring = true;
-    }
+    if (!dialog.open) this.show(dialog);
+    this.focus(dialog, options);
+  }
+
+  private show(dialog: HTMLDialogElement) {
+    const active = this.host.ownerDocument.activeElement;
+    if (!this.restoring && active instanceof HTMLElement) this.opener = active;
+    dialog.showModal();
+    this.restoring = true;
+  }
+
+  private focus(dialog: HTMLDialogElement, options?: Pick<Dialog, "heading" | "initialFocus">) {
     const key = `${options?.heading ?? ""}:${options?.initialFocus ?? ""}`;
     if (this.focusKey === key) return;
     this.focusKey = key;

@@ -78,7 +78,7 @@ test("the pasted ChatGPT return finishes through the host and clears the code, s
     "https://chatgpt.com/settings/usage",
   );
   expect(f.ui.queryByLabelText("Address of the page that didn’t load")).toBeNull();
-  expect(f.element.textContent).not.toContain("fixture-code");
+  expect(f.element.textContent).not.toContain("fixture-code"); // allow-text-assert: the one-time code is absent
   click(modal.getByRole("button", { name: "Got it" }));
   await waitFor(() => expect(f.ui.queryByRole("dialog") === null).toBe(true));
   expect(f.ui.getByRole("link", { name: "Learn more ↗" }).getAttribute("href")).toBe("https://help.openai.com");
@@ -96,7 +96,7 @@ test("refused ChatGPT returns redact both the complete address and bare code and
   await submit(f);
   const alert = await f.ui.findByRole("alert");
   expect(alert.dataset["error"]).toBe("sign_in_expired");
-  expect(alert.textContent).not.toContain("fixture-code");
+  expect(alert.textContent).not.toContain("fixture-code"); // allow-text-assert: the one-time code is absent from the error
   expect(input(f.ui.getByLabelText("Address of the page that didn’t load")).value).toBe("");
   const again = await f.ui.findByRole("link", { name: "Open sign-in again" });
   expect(again.getAttribute("href")).toBe("https://chatgpt.invalid/authorize?attempt=2");

@@ -15,9 +15,8 @@ import {
   savePolicy,
 } from "../../settings/preferences";
 import { answer, available, SettingsElement, SettingsModal } from "../../settings/view";
-import { cameraControls, card, fleetControls, fleetDialog, overlayShortcut, policyControls } from "./cards";
+import * as cards from "./cards";
 import { PreferenceEdits, profileChanged, signedOut } from "./edits";
-import { syncSelects } from "./select";
 import "./settings.css";
 
 function omitted<T>(value: ReadValue<T | null> | undefined) {
@@ -74,7 +73,7 @@ class PrintersSettings extends SettingsElement {
     if (!this.settings) return;
     this.checkPolicyAccess();
     this.reportAvailability(this.settings.reportAvailable);
-    syncSelects(this);
+    cards.syncSelects(this);
   }
 
   private checkPolicyAccess() {
@@ -115,7 +114,7 @@ class PrintersSettings extends SettingsElement {
     const id = `${this.uid}-fleet`;
     const current = answer(read);
     const failed = read?.status === "failed" || this.edits.state("fleet").verify;
-    return card(
+    return cards.card(
       "Fleet display",
       "Your profile",
       id,
@@ -131,13 +130,13 @@ class PrintersSettings extends SettingsElement {
   private fleetView(id: string, current: FleetPreference) {
     const pending = !!this.edits.state("fleet").pending;
     const feedback = this.edits.feedback("fleet");
-    return html`${fleetControls(id, current, pending, (event) => {
+    return html`${cards.fleetControls(id, current, pending, (event) => {
       this.modal.remember(event.currentTarget);
       this.opener = current;
       this.edits.clear("fleet");
     })}${
       this.opener
-        ? fleetDialog(
+        ? cards.fleetDialog(
             `${this.uid}-default`,
             pending,
             feedback,
@@ -168,14 +167,14 @@ class PrintersSettings extends SettingsElement {
     const current = answer(read);
     const id = `${this.uid}-camera`;
     const failed = read?.status === "failed" || this.edits.state("camera").verify;
-    return card(
+    return cards.card(
       "Cameras view",
       "Your profile",
       id,
       failed
         ? this.edits.readError("camera", this.cameras, "Could not read the Cameras view settings.")
         : current
-          ? html`${this.edits.feedback("camera")}${cameraControls(
+          ? html`${this.edits.feedback("camera")}${cards.cameraControls(
               current,
               id,
               !!this.edits.state("camera").pending,
@@ -206,7 +205,7 @@ class PrintersSettings extends SettingsElement {
     const id = `${this.uid}-policy`;
     const failed = read?.status === "failed" || this.edits.state("policy").verify;
     const busy = failed || !!this.edits.state("policy").pending;
-    return card(
+    return cards.card(
       "Print history",
       "Workshop",
       id,
@@ -224,7 +223,7 @@ class PrintersSettings extends SettingsElement {
       }
       ${
         current
-          ? policyControls(id, current, busy, (value) => {
+          ? cards.policyControls(id, current, busy, (value) => {
               if (!busy) this.editPolicy(current, value as Policy["threshold"]);
             })
           : !failed
@@ -240,7 +239,7 @@ class PrintersSettings extends SettingsElement {
     return html`<div class="settings-columns settings-page-columns">
       ${this.fleetCard()}
       ${this.cameraCard()}
-      ${this.admin ? overlayShortcut(overlays, this.settings.navigate) : nothing}
+      ${this.admin ? cards.overlayShortcut(overlays, this.settings.navigate) : nothing}
       ${this.admin ? this.policyCard() : nothing}
     </div>`;
   }

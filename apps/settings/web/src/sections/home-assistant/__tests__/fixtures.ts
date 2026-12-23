@@ -1,6 +1,6 @@
 import { afterEach } from "bun:test";
 import { type FetchApi, installRuntime } from "@prism3d/shared/runtime";
-import { within } from "@testing-library/dom";
+import { fireEvent, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
 import "../section";
 
@@ -111,3 +111,58 @@ export function field(node: HTMLElement) {
 }
 
 export const noContent = () => new Response(null, { status: 204 });
+
+export const source = { source: `${provider}/ha`, source_id: "generation-one" };
+export const plug = {
+  id: "plug",
+  name: "Smart plug",
+  area: "Bench",
+  entities: [
+    { id: "switch.plug", name: "Outlet", kind: "plug_state", state: "on", unit: null },
+    { id: "sensor.watts", name: "Watts", kind: "power", state: "11", unit: "W" },
+  ],
+};
+export const weather = {
+  id: "weather",
+  name: "Weather station",
+  area: "Storage",
+  entities: [
+    { id: "sensor.humidity", name: "Humidity", kind: "humidity", state: "43", unit: "%" },
+    { id: "sensor.temperature", name: "Temperature", kind: "temperature", state: "20", unit: "°C" },
+    { id: "sensor.dryer_power", name: "Meter", kind: "power", state: "14", unit: "W" },
+  ],
+};
+
+export const climate = {
+  ...source,
+  place: "SHELF",
+  revision: "climate-rev",
+  device_id: weather.id,
+  device_name: weather.name,
+  entities: { humidity: "sensor.humidity" },
+};
+
+export function connected(options?: Parameters<typeof mount>[0]) {
+  const api = mount(options);
+  api.json(connectionPath, saved);
+  api.json(powerPath, { bindings: [] });
+  api.json(climatePath, { bindings: [] });
+  api.json("/api/printers", [{ id: "printer-1", name: "Prism printer" }]);
+  api.json("/api/filament/places", {
+    places: [
+      { code: "SHELF", name: "Shelf", kind: "shelf" },
+      { code: "DRYER", name: "Dryer", kind: "dryer" },
+      { code: "AMS", name: "AMS", kind: "ams" },
+      { code: "ROOM", name: "Room", kind: "room" },
+    ],
+  });
+  api.json(`${connectionPath}/devices`, { ...source, devices: [plug, weather] });
+  return api;
+}
+
+export async function addSensor(api: ReturnType<typeof mount>) {
+  const sensors = within(await api.page.findByRole("region", { name: "Sensors" }));
+  fireEvent.click(sensors.getByRole("button", { name: "Add sensor" }));
+  const modal = await api.page.findByRole("dialog", { name: "Find a Home Assistant device" });
+  return within(modal);
+}

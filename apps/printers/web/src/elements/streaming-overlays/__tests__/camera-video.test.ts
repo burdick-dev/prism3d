@@ -24,7 +24,7 @@ test("uncapped H.264 waits for the codec and source, then appends queued fMP4 fr
   const third = Uint8Array.of(3).buffer;
   socket.receive(first);
   socket.receive(second);
-  expect<unknown>(view.urls.get(video.src)).toBe(source);
+  expect(view.urls.get(video.src)).toBe(source);
   expect(source.buffer.frames).toEqual([]);
   source.open();
   expect(source.mime).toBe(videoMime);

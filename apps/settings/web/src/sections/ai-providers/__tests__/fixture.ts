@@ -1,7 +1,7 @@
 import { afterEach } from "bun:test";
 import { type BrowserRuntime, installRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, within } from "@testing-library/dom";
-import type { Provider } from "../provider-data";
+import type { Provider } from "../responses";
 import { SettingsAiProviders } from "../section";
 
 type Settings = NonNullable<SettingsAiProviders["settings"]>;

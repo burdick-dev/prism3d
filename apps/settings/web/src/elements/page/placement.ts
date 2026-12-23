@@ -2,6 +2,15 @@ import { html, LitElement, nothing } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
 
+export function contributes({ installed }: Pick<SectionContext, "installed">, owner: string, tag: string) {
+  return installed.some(({ id, settingsSections }) => id === owner && settingsSections.includes(tag));
+}
+
+export function placement(context: SectionContext, owner: string, tag: string, preload = false) {
+  if (!contributes(context, owner, tag)) return nothing;
+  return html`<settings-placement .owner=${owner} .tag=${tag} .settings=${context} .preload=${preload}></settings-placement>`;
+}
+
 /**
  * A visit connects an installed owner only when its pane is opened. Hiding
  * the pane afterwards leaves the owner's element (and its draft) in place.
@@ -81,3 +90,46 @@ class SettingsPlacement extends LitElement {
 }
 
 customElements.define("settings-placement", SettingsPlacement);
+
+export function hasAccounts(context: SectionContext) {
+  return (
+    contributes(context, "printers", "printers-connected-account") ||
+    contributes(context, "projects", "projects-connected-account")
+  );
+}
+
+export class SettingsAccounts extends LitElement {
+  static override properties = { settings: { attribute: false }, preloadCommunity: { attribute: false } };
+  declare settings: SectionContext | undefined;
+  declare preloadCommunity: boolean | undefined;
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  protected override render() {
+    const context = this.settings;
+    if (!context) return nothing;
+    return html`
+      <section id="connected-accounts" tabindex="-1"
+        class="settings-card settings-page-card connection-list" aria-labelledby="settings-connected-accounts-title">
+        <header class="settings-page-card-head">
+          <div class="settings-page-heading-row">
+            <h2 id="settings-connected-accounts-title" class="settings-page-card-title">Connected accounts</h2>
+            <span class="settings-page-scope">Your profile</span>
+          </div>
+          <p>Only you can see and use these connections.</p>
+        </header>
+        ${placement({ ...context, reportAvailable: () => {} }, "printers", "printers-connected-account")}
+        ${placement(context, "projects", "projects-connected-account", this.preloadCommunity)}
+        ${
+          contributes(context, "projects", "projects-connected-account")
+            ? html`<p class="quiet">Public search and manual imports work without an account.</p>`
+            : nothing
+        }
+      </section>
+    `;
+  }
+}
+
+customElements.define("settings-connected-accounts", SettingsAccounts);

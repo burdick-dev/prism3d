@@ -2,9 +2,8 @@ import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError, signIn } from "../sign-in/session";
 import { type Change, changeRoster, type Notice, type Result, unknownChange } from "./changes";
-import { Confirmation } from "./confirmation";
+import { askRemoval, Confirmation, passkeyRemoval, profileRemoval, type Removal } from "./confirmation";
 import { type Draft, grantView, printerList } from "./grants";
-import { askRemoval, passkeyRemoval, profileRemoval, type Removal } from "./removal";
 import { type NewInvite, type Person, type PersonalCode, type Roster, roster } from "./roster";
 import { heading, invites, issuedCode, personRow, rosterRows, warning } from "./rows";
 

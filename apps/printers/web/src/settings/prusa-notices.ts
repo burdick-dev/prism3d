@@ -1,4 +1,4 @@
-import { PrusaError } from "./prusa-api";
+import { type Accounts, type Job, PrusaError } from "./prusa-api";
 
 export type Problem = { code: string; message: string };
 const messages = {
@@ -12,19 +12,46 @@ const messages = {
 const problem = (code: keyof typeof messages): Problem => ({ code, message: messages[code] });
 export const stale = problem("stale");
 const byOutcome = new Map(Object.entries(messages));
+const returnAnchors = new Map([
+  ["general", "#connected-accounts"],
+  ["projects", "#community-accounts"],
+]);
+
+function returnedId(params: URLSearchParams, hash: string) {
+  const [id, ...otherIds] = params.getAll("prusa_id");
+  const [category, ...otherCategories] = params.getAll("category");
+  if (otherIds.length || otherCategories.length || !category) return undefined;
+  return returnAnchors.get(category) === hash ? id : undefined;
+}
 
 /** Read the captured return before history scrub. A return is a hint, not admission evidence. */
 export function prusaReturn({ searchParams: params, hash }: URL) {
   const [outcome, ...other] = params.getAll("prusa");
   if (!outcome || other.length || params.has("community")) return {};
-  const ids = params.getAll("prusa_id");
-  const [category, ...categories] = params.getAll("category");
-  const target =
-    (category === "general" && hash === "#connected-accounts") ||
-    (category === "projects" && hash === "#community-accounts");
-  if (outcome === "connected" && ids.length === 1 && !categories.length && target) return { id: ids[0] };
+  if (outcome === "connected") {
+    const id = returnedId(params, hash);
+    return id === undefined ? {} : { id };
+  }
   const message = byOutcome.get(outcome);
   return message === undefined ? {} : { error: { code: outcome, message } };
+}
+
+export function advertisedConnection(accounts: Accounts | undefined, id: string | undefined, revision?: string) {
+  if (!accounts?.enabled || !id) return undefined;
+  return accounts.connections.find(
+    (account) =>
+      account.id === id && account.status === "connected" && (revision === undefined || account.revision === revision),
+  );
+}
+
+export function selectionFailure(job: Job, error: unknown): Problem | undefined {
+  if (
+    (job.action === "test-printers" || job.action === "enroll") &&
+    error instanceof PrusaError &&
+    error.status === 422
+  )
+    return { code: "selection", message: "Check your printer selection, names and locations." };
+  return undefined;
 }
 
 export function failure(error: unknown): Problem {

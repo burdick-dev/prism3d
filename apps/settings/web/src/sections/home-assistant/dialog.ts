@@ -67,17 +67,14 @@ export class ModalFocus {
       this.active = null;
       this.title = "";
     }
-    if (!dialog) {
-      if (visible && (this.opener || this.fallback)) this.restore(fallback);
-      if (visible) {
-        this.opener = null;
-        this.fallback = false;
-      }
-      return;
-    }
     if (!visible) return;
+    if (!dialog) return this.restore(fallback);
     if (!dialog.open) dialog.showModal();
     this.active = dialog;
+    this.focusTitle(dialog);
+  }
+
+  private focusTitle(dialog: HTMLDialogElement) {
     const heading = dialog.querySelector("h2");
     const title = heading?.textContent ?? "";
     if (title !== this.title) {
@@ -95,7 +92,10 @@ export class ModalFocus {
   }
 
   private restore(fallback: HTMLElement | null) {
+    if (!this.opener && !this.fallback) return;
     if (!this.fallback) this.opener?.focus();
     if (this.fallback || this.opener?.ownerDocument.activeElement !== this.opener) fallback?.focus();
+    this.opener = null;
+    this.fallback = false;
   }
 }

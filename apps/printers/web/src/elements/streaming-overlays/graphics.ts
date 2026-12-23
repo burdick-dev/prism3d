@@ -61,18 +61,25 @@ function headline(options: OverlayOptions, progress: number | undefined, left: n
   </div>`;
 }
 
-function report(options: OverlayOptions, printer: OverlayPrinter, state: string, preparing: boolean) {
-  if (state === "Idle") return {};
-  const has = (field: keyof typeof fieldLabels) => options.fields.includes(field);
+function jobProgress(options: OverlayOptions, printer: OverlayPrinter, state: string, preparing: boolean) {
+  if (preparing) return { progress: undefined, left: undefined };
   const progress =
-    !preparing && has("progress") && printer.job_progress != null ? Math.round(100 * printer.job_progress) : undefined;
-  const left = !preparing && has("left") ? secondsLeft(printer, state === "Printing" || state === "Paused") : undefined;
-  const layer = has("layers") ? printer.details?.layer : undefined;
-  const file = has("file") ? printer.job_name?.split(/[/\\]/).pop()?.trim() : undefined;
-  return { progress, left, layer, file };
+    options.fields.includes("progress") && printer.job_progress != null
+      ? Math.round(100 * printer.job_progress)
+      : undefined;
+  const running = state === "Printing" || state === "Paused";
+  const left = options.fields.includes("left") ? secondsLeft(printer, running) : undefined;
+  return { progress, left };
 }
 
-function job(options: OverlayOptions, readings: ReturnType<typeof report>, total?: number | null) {
+function report(options: OverlayOptions, printer: OverlayPrinter, state: string, preparing: boolean) {
+  if (state === "Idle") return;
+  const layer = options.fields.includes("layers") ? printer.details?.layer : undefined;
+  const file = options.fields.includes("file") ? printer.job_name?.split(/[/\\]/).pop()?.trim() : undefined;
+  return { ...jobProgress(options, printer, state, preparing), layer, file };
+}
+
+function job(options: OverlayOptions, readings: NonNullable<ReturnType<typeof report>>, total?: number | null) {
   const { progress, left, layer, file } = readings;
   if (progress === undefined && left === undefined && layer == null && !file) return nothing;
   return html`<div class="overlay-job printers-streaming-overlays-job" data-style=${options.style}>
@@ -86,9 +93,9 @@ function readings(options: OverlayOptions, printer: OverlayPrinter, state: strin
   if (state === "Offline") return nothing;
   const reports = report(options, printer, state, preparing);
   const heat = temperatures(options, printer);
-  const details = job(options, reports, printer.details?.total_layers);
+  const details = reports ? job(options, reports, printer.details?.total_layers) : nothing;
   if (details === nothing && !heat.length) return nothing;
-  const { progress } = reports;
+  const progress = reports?.progress;
   return html`<div class="overlay-strip printers-streaming-overlays-strip" data-style=${options.style} data-layout=${options.layout}>
     ${details}
     ${
@@ -120,22 +127,23 @@ const mark = html`<svg class="printers-streaming-overlays-mark" viewBox="0 0 48 
 </svg>`;
 
 function identity(name: string, model: string, status: string) {
-  if (!name && !model && !status) return nothing;
+  const printer = name || model;
+  if (!printer && !status) return nothing;
   return html`<div class="overlay-identity printers-streaming-overlays-identity">
-    ${
-      name || model
-        ? html`<div class="overlay-printer printers-streaming-overlays-printer">
-      ${name ? html`<span class="printers-streaming-overlays-ellipsis" title=${name}>${name}</span>` : nothing}
-      ${model ? html`<span class="printers-streaming-overlays-ellipsis printers-streaming-overlays-model" title=${model}>${model}</span>` : nothing}
-    </div>`
-        : nothing
-    }
+    ${printer ? printerIdentity(name, model) : nothing}
     ${
       status
         ? html`<span class="overlay-status printers-streaming-overlays-status printers-streaming-overlays-ellipsis"
-      ?data-with-printer=${!!(name || model)} title=${status}>${status}</span>`
+      ?data-with-printer=${!!printer} title=${status}>${status}</span>`
         : nothing
     }
+  </div>`;
+}
+
+function printerIdentity(name: string, model: string) {
+  return html`<div class="overlay-printer printers-streaming-overlays-printer">
+    ${name ? html`<span class="printers-streaming-overlays-ellipsis" title=${name}>${name}</span>` : nothing}
+    ${model ? html`<span class="printers-streaming-overlays-ellipsis printers-streaming-overlays-model" title=${model}>${model}</span>` : nothing}
   </div>`;
 }
 

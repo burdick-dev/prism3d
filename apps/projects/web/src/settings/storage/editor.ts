@@ -32,6 +32,14 @@ type Feedback =
   | { kind: "saved"; action: StorageUpdate["action"] }
   | { kind: "failed" | "conflict"; code: string; message: string };
 
+async function settle(result: Promise<Feedback | undefined>, failure: Feedback) {
+  try {
+    return { denied: false, feedback: await result };
+  } catch (error) {
+    return { denied: error instanceof Error && accessDenied(error), feedback: failure };
+  }
+}
+
 const conflict: Feedback = {
   kind: "conflict",
   code: "conflict",
@@ -161,21 +169,18 @@ export class StorageEditor {
   }
 
   private async finish(result: Promise<Feedback | undefined>, failure: Feedback, operation: symbol) {
-    let denied = false;
-    let feedback: Feedback | undefined;
-    try {
-      feedback = await result;
-    } catch (error) {
-      denied = error instanceof Error && accessDenied(error);
-      feedback = failure;
-    }
+    const { denied, feedback } = await settle(result, failure);
     if (this.operation !== operation || this.session !== this.runtime?.session) return;
     this.operation = undefined;
+    this.applyResult(denied, feedback);
+    this.host.requestUpdate();
+  }
+
+  private applyResult(denied: boolean, feedback: Feedback | undefined) {
     this.denied = denied || (this.denied && !!feedback);
     this.feedback = feedback;
     this.removed = feedback?.kind === "saved" && feedback.action === "remove";
     if (denied || !feedback || feedback.kind === "saved") this.draft = undefined;
-    this.host.requestUpdate();
   }
 
   retryAccess = () => this.reload();

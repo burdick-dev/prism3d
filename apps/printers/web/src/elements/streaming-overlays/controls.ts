@@ -27,7 +27,7 @@ export function overlaySelect(
   </label>`;
 }
 
-export function toggle(label: string, checked: boolean, change: (on: boolean) => void, disabled = false) {
+function toggle(label: string, checked: boolean, change: (on: boolean) => void, disabled = false) {
   return html`<label class="overlay-check printers-streaming-overlays-check">
     <input class="printers-streaming-overlays-checkbox" type="checkbox" ?disabled=${disabled} .checked=${checked}
       @change=${(event: Event) => {
@@ -50,19 +50,14 @@ type Props = {
   hasCamera: boolean;
 };
 
-function source({ options, change, printer, printers, select, hasCamera }: Props) {
-  return html`<section class="settings-card settings-page-card overlay-controls printers-streaming-overlays-stack">
-    <h2 class="settings-page-card-title">Source</h2>
-    <select class="printers-streaming-overlays-input" aria-label="Printer"
-      @change=${(e: Event) => {
-        if (e.currentTarget instanceof HTMLSelectElement) select(e.currentTarget.value);
-      }}>
-      ${printers.map(
-        ({ id, name, model }) => html`
-        <option value=${id} .selected=${id === printer.id}>${name} · ${model.name}</option>
-      `,
-      )}
-    </select>
+const textSizes = [
+  ["small", "Small"],
+  ["medium", "Medium"],
+  ["large", "Large"],
+] as const;
+
+function outputControls(options: OverlayOptions, change: Props["change"]) {
+  return html`
     ${grouped(
       (["landscape", "portrait"] as const).map(
         (layout) => html`
@@ -78,26 +73,33 @@ function source({ options, change, printer, printers, select, hasCamera }: Props
         cameraFrameRates.map((fps) => [fps, frameRate(fps)]),
         (value) => change({ fps: Number(value) }),
       )}
-      ${overlaySelect(
-        "Text size",
-        options.size,
-        [
-          ["small", "Small"],
-          ["medium", "Medium"],
-          ["large", "Large"],
-        ],
-        (value) => {
-          if (value === "small" || value === "medium" || value === "large") change({ size: value });
-        },
-      )}
+      ${overlaySelect("Text size", options.size, textSizes, (value) => {
+        const size = textSizes.find(([item]) => item === value)?.[0];
+        if (size) change({ size });
+      })}
     `)}
+  `;
+}
+
+function source({ options, change, printer, printers, select, hasCamera }: Props) {
+  const keyFramesOnly =
+    options.video && options.fps > 0 && (printer.camera?.kind === "rtsp" || printer.camera?.kind === "webrtc");
+  return html`<section class="settings-card settings-page-card overlay-controls printers-streaming-overlays-stack">
+    <h2 class="settings-page-card-title">Source</h2>
+    <select class="printers-streaming-overlays-input" aria-label="Printer"
+      @change=${(e: Event) => {
+        if (e.currentTarget instanceof HTMLSelectElement) select(e.currentTarget.value);
+      }}>
+      ${printers.map(
+        ({ id, name, model }) => html`
+        <option value=${id} .selected=${id === printer.id}>${name} · ${model.name}</option>
+      `,
+      )}
+    </select>
+    ${outputControls(options, change)}
     ${toggle("Include camera video", options.video, (video) => change({ video }), !hasCamera)}
     ${!hasCamera ? html`<p class="hint">This printer has no supported shared camera.</p>` : nothing}
-    ${
-      options.video && options.fps > 0 && (printer.camera?.kind === "rtsp" || printer.camera?.kind === "webrtc")
-        ? html`<p class="hint">A limit shows only key frames. For smoother video, choose Original.</p>`
-        : nothing
-    }
+    ${keyFramesOnly ? html`<p class="hint">A limit shows only key frames. For smoother video, choose Original.</p>` : nothing}
   </section>`;
 }
 

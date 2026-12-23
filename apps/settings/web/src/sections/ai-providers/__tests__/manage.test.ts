@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Resource } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import type { Providers } from "../provider-data";
-import { read } from "../responses";
+import { type Providers, read } from "../responses";
 import {
   anthropic,
   button,

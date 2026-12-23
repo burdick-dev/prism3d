@@ -1,6 +1,7 @@
 import type { DiscoverSettings, Engines, SearchProvider } from "./api";
 
 export type ProviderOption = { id: string; name: string; usable: boolean; detail: string };
+export type ProviderMode = "list" | "entry" | "linked" | "summary" | "picker";
 
 const names = new Map([
   ["searxng", "SearXNG"],
@@ -34,6 +35,26 @@ export function defaultOptions(settings: DiscoverSettings, catalog?: Engines | n
       : undefined;
   if (removed) unavailable.push(removed);
   return { current: current ?? removed, first: usable[0], options: [...usable, ...unavailable] };
+}
+
+export function providerView(
+  mode: ProviderMode,
+  { current, first }: ReturnType<typeof defaultOptions>,
+  loading: boolean,
+) {
+  if (mode !== "entry" && mode !== "linked") return mode;
+  if (needsEngineCatalog(current, loading)) return "loading";
+  const pick = mode === "entry" ? current?.usable : !current && first;
+  return pick ? "picker" : "summary";
+}
+
+function needsEngineCatalog(current: ProviderOption | undefined, loading: boolean) {
+  return loading && (!current || current.id === "searxng");
+}
+
+export function canManageDefault(settings: DiscoverSettings, current?: ProviderOption): current is ProviderOption {
+  if (!current || current.usable) return false;
+  return current.id === "searxng" || settings.providers.some(({ id }) => id === current.id);
 }
 
 function canUseProvider(settings: DiscoverSettings, provider: SearchProvider, catalog?: Engines | null) {

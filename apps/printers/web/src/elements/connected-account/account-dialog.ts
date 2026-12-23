@@ -1,7 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { Accounts, Connection, Discovery, Job } from "../../settings/prusa-api";
 import { statusLabels } from "./account-rows";
-import { enrollment, printerCount, type Review } from "./enrollment";
+import { enrollment, type Review } from "./enrollment";
+import { printerCount } from "./enrollment-review";
 
 export type Panel = { mode: "manage" | "remove"; account: Connection } | { mode: "connect"; account?: Connection };
 
@@ -28,12 +29,37 @@ function status(account?: Connection) {
     <time datetime=${checked.toISOString()}>Checked ${checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>`;
 }
 
-function connect(view: DialogView, account?: Connection) {
-  const name = view.name.trim();
-  const busy = !!view.busy;
-  const duplicate = view.accounts.connections.some(
+function connectionNameUsed(accounts: Accounts, name: string, account?: Connection) {
+  return accounts.connections.some(
     (other) => other.id !== account?.id && other.name.toLowerCase() === name.toLowerCase(),
   );
+}
+
+function connectionForm(view: DialogView, account?: Connection) {
+  const name = view.name.trim();
+  const busy = !!view.busy;
+  const duplicate = connectionNameUsed(view.accounts, name, account);
+  const disabled = busy || !name || duplicate;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    if (!disabled) view.start({ action: "connect", name, ...(account && { account }) });
+  };
+  const edit = (e: Event) => {
+    if (e.currentTarget instanceof HTMLInputElement) view.setName(e.currentTarget.value);
+  };
+  return html`<form class="discover-settings-form printers-connected-account-form" @submit=${submit}>
+    <label class="field printers-connected-account-field">Connection name<input .value=${view.name} placeholder="Home Prusa" autocomplete="off"
+      required maxlength="60" ?disabled=${busy} @input=${edit}>
+      ${duplicate ? html`<span class="hint">Choose a different name. You already use this one.</span>` : nothing}
+    </label>
+    <div class="discover-settings-actions printers-connected-account-actions">
+      <button type="button" class="secondary" ?disabled=${busy} @click=${() => view.show(account && { mode: "manage", account })}>Cancel</button>
+      <button type="submit" ?disabled=${disabled}>${busy ? "Opening Prusa…" : "Connect on Prusa’s site"}</button>
+    </div>
+  </form>`;
+}
+
+function connect(view: DialogView, account?: Connection) {
   return html`<dl class="provider-summary printers-connected-account-summary">
     <dt class="printers-connected-account-subject">Status</dt><dd class="printers-connected-account-detail">${status(account)}</dd>
     <dt class="printers-connected-account-subject">What it allows</dt><dd class="printers-connected-account-detail">
@@ -43,21 +69,7 @@ function connect(view: DialogView, account?: Connection) {
   <p>This connection is private to your profile. You’ll sign in on Prusa’s site in this tab.
     Prism3D never asks for your password or codes. Your PrusaLink printers won’t change.</p>
   ${account ? html`<p>Your current connection stays in place until the new account is verified.</p>` : nothing}
-  <form class="discover-settings-form printers-connected-account-form" @submit=${(e: Event) => {
-    e.preventDefault();
-    if (name && !duplicate && !busy) view.start({ action: "connect", name, ...(account && { account }) });
-  }}>
-    <label class="field printers-connected-account-field">Connection name<input .value=${view.name} placeholder="Home Prusa" autocomplete="off"
-      required maxlength="60" ?disabled=${busy} @input=${(e: Event) => {
-        if (e.currentTarget instanceof HTMLInputElement) view.setName(e.currentTarget.value);
-      }}>
-      ${duplicate ? html`<span class="hint">Choose a different name. You already use this one.</span>` : nothing}
-    </label>
-    <div class="discover-settings-actions printers-connected-account-actions">
-      <button type="button" class="secondary" ?disabled=${busy} @click=${() => view.show(account && { mode: "manage", account })}>Cancel</button>
-      <button type="submit" ?disabled=${busy || !name || duplicate}>${busy ? "Opening Prusa…" : "Connect on Prusa’s site"}</button>
-    </div>
-  </form>`;
+  ${connectionForm(view, account)}`;
 }
 
 function removePanel(view: DialogView, account: Connection) {

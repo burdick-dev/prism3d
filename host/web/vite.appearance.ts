@@ -6,7 +6,7 @@ import {
   colorScheme,
   darkPreference,
   storedAppearance,
-} from "./src/appearance-preference.ts";
+} from "../../shared/web/src/appearance.ts";
 
 /** All three HTML entry points establish the canvas before their app assets load. */
 export function appearanceHead(): Plugin {

@@ -34,7 +34,7 @@ test.each(["connected", "constructor", "private-detail", "failed&community=limit
 );
 
 test("a hidden return waits for the first visible visit, then never replays across a new visit", async () => {
-  const { shown, doc, ui, view, requests, setSettings } = fixture(
+  const { shown, doc, ui, view, requests, setSettings, replaceVisit } = fixture(
     { status: 404 },
     { visible: false, returnUrl: returnAddress("cancelled") },
   );
@@ -48,8 +48,8 @@ test("a hidden return waits for the first visible visit, then never replays acro
   const link = doc.createElement("button");
   doc.body.append(link);
   link.focus();
-  view.dispatchEvent(new Event("focus"));
-  await shown.updateComplete;
+  await replaceVisit({ visible: true });
+  await ui.findByRole("group", { name: "MyMiniFactory" });
   expect(ui.queryByRole("alert")).toBeNull();
   expect(doc.activeElement).toBe(link);
   link.remove();
@@ -84,8 +84,8 @@ test("a Library readiness read reports manageability without showing General or 
   expect(requests).toHaveLength(1);
 });
 
-test("a category change closes the modal without saving; returning restores it until the next visit", async () => {
-  const { ui, view, dialog, writes, setSettings } = fixture({ body: connected });
+test("a category change closes the modal without saving; returning restores it within the visit", async () => {
+  const { ui, dialog, writes, setSettings } = fixture({ body: connected });
   await dialog("Disconnect");
   const suspended = ui.getByRole("dialog");
   await setSettings({ visible: false });
@@ -93,9 +93,45 @@ test("a category change closes the modal without saving; returning restores it u
   expect(suspended).toHaveProperty("open", false);
   await setSettings({ visible: true });
   await ui.findByRole("dialog", { name: "Disconnect MyMiniFactory?" });
-  view.dispatchEvent(new Event("focus"));
-  await waitFor(() => expect(ui.queryByRole("dialog")).toBeNull());
   expect(writes()).toEqual([]);
+});
+
+test("a replacement account visit never reopens the previous confirmation", async () => {
+  const { ui, dialog, route, writes, replaceVisit } = fixture({ body: connected });
+  await dialog("Disconnect");
+  const suspended = ui.getByRole("dialog");
+  route("read", { body: empty });
+  await replaceVisit();
+  await ui.findByRole("button", { name: "Connect" });
+  expect(suspended).toHaveProperty("open", false);
+  expect(ui.queryByRole("dialog")).toBeNull();
+  expect(writes()).toEqual([]);
+});
+
+test("a runtime sign-out closes the dialog and removes the previously admitted account", async () => {
+  const { doc, ui, runtime, dialog, requests } = fixture({ body: connected });
+  await dialog("Disconnect");
+  runtime.setSession(null);
+  expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("signed_out");
+  expect(ui.queryByRole("dialog")).toBeNull();
+  expect(ui.queryByRole("time")).toBeNull();
+  expect(ui.queryByRole("button")).toBeNull();
+  expect(doc.activeElement).toBe(ui.getByText("MyMiniFactory"));
+  expect(requests).toHaveLength(1);
+});
+
+test("a new runtime profile stays private until Settings supplies its matching session", async () => {
+  const { context, ui, runtime, shown, route, setSettings } = fixture({ body: connected });
+  await ui.findByText("Connected");
+  route("read", { body: empty });
+  const session = { ...context.session, epoch: 2, access: { ...context.session.access, profile: "next-profile" } };
+  runtime.setSession(session);
+  await shown.updateComplete;
+  expect(ui.getByText("Loading connection…")).toBeTruthy();
+  expect(ui.queryByRole("time")).toBeNull();
+  expect(ui.queryByRole("button")).toBeNull();
+  await setSettings({ session });
+  await ui.findByRole("button", { name: "Connect" });
 });
 
 test("a late consent reply from an old session never redirects or restores its draft", async () => {

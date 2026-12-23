@@ -48,9 +48,14 @@ function unavailable(name: string, note?: string) {
 function accountSummary(status: AccountStatus, checking: boolean) {
   if (status.kind === "loading")
     return html`<p class="projects-connected-account-copy" role="status">Loading connection…</p>`;
-  if (status.kind === "failed" && status.account === null) return nothing;
   const { account } = status;
-  if (account === null) return html`<p class="projects-connected-account-copy">Not available yet</p>`;
+  if (account === null) {
+    return status.kind === "failed" ? nothing : html`<p class="projects-connected-account-copy">Not available yet</p>`;
+  }
+  return knownAccount(account, status.kind === "current" && checking);
+}
+
+function knownAccount(account: CommunityAccount, checking: boolean) {
   if (!canManage(account)) {
     return html`<p class="projects-connected-account-copy">
       Setup required on the workshop server.
@@ -63,9 +68,7 @@ function accountSummary(status: AccountStatus, checking: boolean) {
     </p>`;
   }
   return html`
-    <p class="projects-connected-account-copy" role="status">${
-      status.kind === "current" && checking ? "Checking…" : savedStatus(account)
-    }</p>
+    <p class="projects-connected-account-copy" role="status">${checking ? "Checking…" : savedStatus(account)}</p>
     <p class="projects-connected-account-copy">${account.enabled ? "Account verification only" : "Account verification is disabled."}</p>
   `;
 }

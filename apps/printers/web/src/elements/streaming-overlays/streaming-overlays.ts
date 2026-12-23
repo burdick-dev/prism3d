@@ -3,10 +3,9 @@ import { html, nothing, type PropertyValues } from "lit";
 import { OverlayError, type OverlayPrinter, overlayPrinters } from "../../settings/overlay-api";
 import { defaultOverlay, type OverlayOptions } from "../../settings/overlay-options";
 import { answer, banner, SettingsElement } from "../../settings/view";
-import { builderPreview } from "./builder-preview";
 import { controls } from "./controls";
 import { LinkPanel } from "./link-panel";
-import { PreviewPlayback } from "./preview-playback";
+import { builderPreview, PreviewPlayback } from "./preview-playback";
 import "./streaming-overlays.css";
 import "./preview-artwork.css";
 
@@ -55,11 +54,18 @@ class PrintersStreamingOverlays extends SettingsElement {
     if ((changed.has("settings") && this.sessionChanged(changed.get("settings"))) || (!active && this.subscribed)) {
       this.reset();
     }
-    if (active !== this.subscribed) {
-      this.subscribed = active;
-      this.fleet.use(active ? this.runtime : undefined, active ? overlayPrinters : undefined);
-    }
+    this.watchFleet(active);
     this.links.watch(active && this.tab === "tokens");
+    this.updatePreviewSource();
+  }
+
+  private watchFleet(active: boolean) {
+    if (active === this.subscribed) return;
+    this.subscribed = active;
+    this.fleet.use(active ? this.runtime : undefined, active ? overlayPrinters : undefined);
+  }
+
+  private updatePreviewSource() {
     const printer = this.printer;
     const identity = printer ? JSON.stringify([printer.id, printer.overlay_revision]) : "";
     if (this.sourceIdentity !== identity) {
@@ -171,41 +177,44 @@ class PrintersStreamingOverlays extends SettingsElement {
     </div>`;
   }
 
+  private breadcrumb() {
+    const href = this.href("/settings?category=printers");
+    return html`<p class="overlay-path printers-streaming-overlays-path">Settings / <a class="printers-streaming-overlays-back"
+      href=${href} @click=${(event: MouseEvent) => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        this.settings?.navigate(href);
+      }}>Printers</a></p>`;
+  }
+
+  private fleetError() {
+    return html`<div class="overlay-failure printers-streaming-overlays-failure">
+      ${banner("Could not read the printers. Any printers shown may be out of date.")}
+      <button type="button" class="secondary printers-streaming-overlays-button" @click=${() => this.fleet.retry()}>Try again</button>
+    </div>`;
+  }
+
+  private panel(failed: boolean) {
+    const fleet = answer(this.fleet.value);
+    const printer = this.printer;
+    if (this.tab === "tokens") return this.links.tokenPanel(fleet ?? []);
+    if (printer && fleet) return this.builder(printer, fleet);
+    if (failed) return nothing;
+    return html`<p role="status">${fleet ? "Add a printer to create an overlay." : "Loading printers…"}</p>`;
+  }
+
   protected override render() {
     if (!this.active) return nothing;
-    const href = this.href("/settings?category=printers");
-    const read = this.fleet.value;
-    const fleet = answer(read);
-    const printer = this.printer;
+    const failed = this.fleet.value?.status === "failed";
     return html`<div class="streaming-overlays printers-streaming-overlays-page">
-      <p class="overlay-path printers-streaming-overlays-path">Settings / <a class="printers-streaming-overlays-back"
-        href=${href} @click=${(event: MouseEvent) => {
-          if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          this.settings?.navigate(href);
-        }}>Printers</a></p>
+      ${this.breadcrumb()}
       <header class="settings-heading-row settings-page-heading-row">
         <h1 class="printers-streaming-overlays-title">Streaming overlays</h1><span class="settings-scope settings-page-scope">Workshop</span>
       </header>
       ${this.tabList()}
-      ${
-        read?.status === "failed"
-          ? html`<div class="overlay-failure printers-streaming-overlays-failure">
-        ${banner("Could not read the printers. Any printers shown may be out of date.")}
-        <button type="button" class="secondary printers-streaming-overlays-button" @click=${() => this.fleet.retry()}>Try again</button>
-      </div>`
-          : nothing
-      }
+      ${failed ? this.fleetError() : nothing}
       <div id=${this.uid} role="tabpanel" aria-labelledby=${`${this.uid}-${this.tab}`}>
-        ${
-          this.tab === "tokens"
-            ? this.links.tokenPanel(fleet ?? [])
-            : printer && fleet
-              ? this.builder(printer, fleet)
-              : read?.status !== "failed"
-                ? html`<p role="status">${fleet ? "Add a printer to create an overlay." : "Loading printers…"}</p>`
-                : nothing
-        }
+        ${this.panel(failed)}
       </div>
     </div>`;
   }

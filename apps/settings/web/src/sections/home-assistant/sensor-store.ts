@@ -1,5 +1,6 @@
 import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import type { ReactiveControllerHost } from "lit";
+import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import {
   type Binding,
   type BindingAction,
@@ -17,6 +18,15 @@ import { dataOf, failureOf } from "./view";
 const climate = climateAdapter(false);
 const workshopClimate = climateAdapter(true);
 
+export function installedOwners(settings: SectionContext | undefined) {
+  if (settings?.session.access.role !== "admin") return { printers: false, climate: false };
+  const { installed, ingressPath, standaloneFilament, climate } = settings;
+  return {
+    printers: !ingressPath && !standaloneFilament && installed.some(({ id }) => id === "printers"),
+    climate: climate && installed.some(({ id }) => id === "filament"),
+  };
+}
+
 export class SensorStore {
   readonly bindings: ResourceController<Binding[]>;
   readonly destinations: ResourceController<Destination[]>;
@@ -33,18 +43,21 @@ export class SensorStore {
   }
 
   use(runtime: BrowserRuntime | undefined, printers: boolean, configured: boolean) {
-    const adapter = this.type === "power" ? powerAdapter : printers ? workshopClimate : climate;
-    const changed = runtime !== this.runtime || adapter !== this.adapter;
-    if (changed) {
-      this.runtime = runtime;
-      this.adapter = adapter;
-      this.bindings.use(runtime, bindingResource(this.type, adapter));
-    }
+    const adapter = adapterFor(this.type, printers);
+    const changed = this.syncBindings(runtime, adapter);
     const enabled = !!runtime && (configured || this.hasBindings);
     if (changed || enabled !== this.targetsEnabled) {
       this.targetsEnabled = enabled;
       this.destinations.use(runtime, enabled ? adapter.destinations : undefined);
     }
+  }
+
+  private syncBindings(runtime: BrowserRuntime | undefined, adapter: typeof powerAdapter) {
+    if (runtime === this.runtime && adapter === this.adapter) return false;
+    this.runtime = runtime;
+    this.adapter = adapter;
+    this.bindings.use(runtime, bindingResource(this.type, adapter));
+    return true;
   }
 
   get hasBindings() {
@@ -74,6 +87,11 @@ export class SensorStore {
     const result = await outcome(() => runtime.mutate(bindingMutation(type, adapter), action), fallback);
     return result.ok ? result.data : result;
   }
+}
+
+function adapterFor(type: SensorType, printers: boolean) {
+  if (type === "power") return powerAdapter;
+  return printers ? workshopClimate : climate;
 }
 
 export type SavedSensor = { type: SensorType; binding: Binding; destination: string };

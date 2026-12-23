@@ -4,14 +4,12 @@ import type { StorageUpdate } from "./data";
 import { type BucketDraft, connectionUpdate, emptyBucket } from "./draft";
 import type { StorageDraft, StorageEditor } from "./editor";
 
+type AddDraft = Extract<StorageDraft, { target: "add" }>;
+type ChangeBucket = (values: Partial<BucketDraft>) => void;
+
 export function connectionForm(draft: StorageDraft, editor: StorageEditor) {
-  const rotation = draft.target === "manage";
-  const filesystem = !rotation && draft.filesystem;
-  const { can_add_s3, roots } = draft.settings;
-  const update = filesystem
-    ? folderUpdate(draft.bucket.name, draft.root)
-    : connectionUpdate(draft.bucket, rotation ? draft.location.id : undefined);
-  const change = (values: Partial<BucketDraft>) => {
+  const update = connectionAction(draft);
+  const change: ChangeBucket = (values) => {
     draft.bucket = { ...draft.bucket, ...values };
     editor.change();
   };
@@ -22,22 +20,35 @@ export function connectionForm(draft: StorageDraft, editor: StorageEditor) {
   return html`
     <form class="projects-settings-storage-form" @submit=${submit} autocomplete="off">
       <fieldset class="projects-settings-storage-fields" ?disabled=${editor.disabled}>
-        ${!rotation && can_add_s3 && roots.length > 0 ? choices(draft, change) : nothing}
-        ${!rotation ? field("Name", draft.bucket.name, (name) => change({ name }), { required: true }) : nothing}
         ${
-          filesystem
-            ? serverFolder(roots, draft.root, (root) => {
-                draft.root = root;
-                editor.change();
-              })
+          draft.target === "add"
+            ? addConnectionFields(draft, change, () => editor.change())
             : externalFields(draft, change)
         }
       </fieldset>
       <div class="projects-settings-storage-actions">
         ${button("Test and save", undefined, { type: "submit", disabled: !update || editor.disabled })}
-        ${rotation ? nothing : button("Cancel", editor.cancel, { variant: "secondary", disabled: editor.busy })}
+        ${draft.target === "add" ? button("Cancel", editor.cancel, { variant: "secondary", disabled: editor.busy }) : nothing}
       </div>
     </form>
+  `;
+}
+
+function connectionAction(draft: StorageDraft) {
+  if (draft.target === "manage") return connectionUpdate(draft.bucket, draft.location.id);
+  return draft.filesystem ? folderUpdate(draft.bucket.name, draft.root) : connectionUpdate(draft.bucket);
+}
+
+function addConnectionFields(draft: AddDraft, change: ChangeBucket, changed: () => void) {
+  const { can_add_s3, roots } = draft.settings;
+  const chooseRoot = (root: string) => {
+    draft.root = root;
+    changed();
+  };
+  return html`
+    ${can_add_s3 && roots.length > 0 ? choices(draft, change) : nothing}
+    ${field("Name", draft.bucket.name, (name) => change({ name }), { required: true })}
+    ${draft.filesystem ? serverFolder(roots, draft.root, chooseRoot) : externalFields(draft, change)}
   `;
 }
 
@@ -46,7 +57,7 @@ function folderUpdate(value: string, root: string): StorageUpdate | null {
   return name && root ? { action: "add_filesystem", name, root } : null;
 }
 
-function choices(draft: Extract<StorageDraft, { target: "add" }>, change: (values: Partial<BucketDraft>) => void) {
+function choices(draft: AddDraft, change: ChangeBucket) {
   const choice = (label: string, folder: boolean) => {
     const active = folder === draft.filesystem;
     return html`
@@ -82,7 +93,7 @@ function serverFolder(roots: string[], root: string, choose: (value: string) => 
   `;
 }
 
-function externalFields(draft: StorageDraft, change: (values: Partial<BucketDraft>) => void) {
+function externalFields(draft: StorageDraft, change: ChangeBucket) {
   const { bucket } = draft;
   const rotation = draft.target === "manage";
   const destination = rotation ? draft.location.external : bucket;
@@ -113,7 +124,7 @@ function externalFields(draft: StorageDraft, change: (values: Partial<BucketDraf
 function destinationFields(
   destination: NonNullable<Extract<StorageDraft, { target: "manage" }>["location"]["external"]>,
   readOnly: boolean,
-  change: (values: Partial<BucketDraft>) => void,
+  change: ChangeBucket,
 ) {
   return html`
     ${field("Endpoint (optional)", destination.endpoint ?? "", (endpoint) => change({ endpoint }), {

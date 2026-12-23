@@ -2,9 +2,16 @@ import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime
 import { html, type LitElement, nothing } from "lit";
 import { banner, button, settingsId } from "../ui";
 import { type Engines, engineCatalog, saveEngines, testEngines } from "./api";
-import { missingEngines } from "./default-options";
 import type { DiscoverEditor } from "./editor";
-import { type CheckResult, checkStatus, engineLabel, engineOptions, notInstalled, testNotice } from "./engine-views";
+import {
+  type CheckResult,
+  checkStatus,
+  engineLabel,
+  engineOptions,
+  notInstalled,
+  overviewSelection,
+  testNotice,
+} from "./engine-views";
 
 type Mode = "list" | "overview" | "picker";
 type Check = { selection: string; result: CheckResult };
@@ -99,12 +106,8 @@ export class BuiltInSearch {
   }
 
   private overview(staleSettings: boolean) {
-    const data = this.data;
-    const selected = data?.selected ?? [];
-    const missing = data ? missingEngines(data) : [];
-    const testable = Boolean(selected.length && !missing.length && !this.unavailable && !staleSettings);
-    const result =
-      !this.checking && this.checked?.selection === JSON.stringify(selected) ? this.checked.result : undefined;
+    const { selected, missing, testable } = overviewSelection(this.data, this.unavailable || staleSettings);
+    const result = this.checkResult(selected);
     const status = checkStatus(this.checking, testable, result);
     return html`<p class="quiet">Built in to this installation: no key and nothing to restart. Your engine selection
       only affects your searches, not which model communities are searched.</p>
@@ -118,6 +121,11 @@ export class BuiltInSearch {
       ${this.catalogNotice()}${testNotice(result)}${this.saveNotice()}
       <p class="quiet">Every search is sent to each of these engines. A change applies to your next search.</p>
       ${this.overviewActions(selected, testable, result === "failed")}`;
+  }
+
+  private checkResult(selected: string[]) {
+    if (!this.checking && this.checked?.selection === JSON.stringify(selected)) return this.checked.result;
+    return undefined;
   }
 
   private overviewActions(selected: string[], testable: boolean, failed: boolean) {

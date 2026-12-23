@@ -7,7 +7,7 @@ import type {
   SettingsContext,
   SettingsContribution,
 } from "../../../../../../../shared/web/src/settings";
-import { pack } from "../columns";
+import { observeColumns, pack } from "../columns";
 import { element } from "../page";
 
 const printers = {
@@ -225,7 +225,10 @@ test("a Printers-only release clears the private account visit when leaving the 
   open("/settings?prusa=connected", [printers], { invoiceAi: false });
   const card = within(await screen.findByRole("region", { name: "Connected accounts" }));
   const oldEditor = await card.findByRole("textbox", { name: "Example owner draft" });
+  expect(card.getByText("Your profile")).toBeTruthy();
   expect(card.queryByText("Public search and manual imports work without an account.")).toBeNull();
+  expect(screen.getAllByRole("region", { name: "Connected accounts" })).toHaveLength(1);
+  expect(placed.map(({ tag }) => tag)).toEqual(["printers-connected-account"]);
   expect(placed[0]?.element.settings?.returnUrl.searchParams.get("prusa")).toBe("connected");
   window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
   await waitFor(() => expect(oldEditor.isConnected).toBe(false));
@@ -299,4 +302,91 @@ test("packs cards by shortest column without reordering them", () => {
     { column: 1, top: 136 },
     { column: 1, top: 252 },
   ]);
+});
+
+function measuredCard(height: number) {
+  const node = document.createElement("section");
+  const size = () => (node.hidden ? 0 : height);
+  Object.defineProperty(node, "offsetHeight", { get: size });
+  node.getBoundingClientRect = () => new DOMRect(0, 0, 300, size());
+  return node;
+}
+
+class Measurements implements ResizeObserver {
+  readonly observing = new Set<Element>();
+
+  constructor(private readonly changed: ResizeObserverCallback) {}
+
+  observe(node: Element) {
+    this.observing.add(node);
+  }
+
+  unobserve(node: Element) {
+    this.observing.delete(node);
+  }
+
+  disconnect() {
+    this.observing.clear();
+  }
+
+  resize(target: Element) {
+    const entry: ResizeObserverEntry = {
+      target,
+      contentRect: target.getBoundingClientRect(),
+      borderBoxSize: [],
+      contentBoxSize: [],
+      devicePixelContentBoxSize: [],
+    };
+    this.changed([entry], this);
+  }
+}
+
+test("wide Settings pack visible cards; a phone and a removed card restore normal flow", async () => {
+  const root = document.createElement("div");
+  const grid = document.createElement("div");
+  grid.className = "settings-page-columns";
+  grid.style.setProperty("--columns", "2");
+  grid.style.columnGap = "20px";
+  root.append(grid);
+  const first = measuredCard(280);
+  const second = measuredCard(100);
+  const third = measuredCard(150);
+  const hidden = measuredCard(180);
+  hidden.hidden = true;
+  grid.append(first, second, third, hidden);
+  document.body.append(root);
+  let observer: Measurements | undefined;
+  const Original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class extends Measurements {
+    constructor(changed: ResizeObserverCallback) {
+      super(changed);
+      observer = this;
+    }
+  };
+  const stop = observeColumns(root);
+  globalThis.ResizeObserver = Original;
+  try {
+    if (!observer) throw new Error("Expected Settings to observe its card grid");
+    observer.resize(grid);
+    expect(grid.hasAttribute("data-packed")).toBe(true);
+    expect(first.style.gridColumn).toBe("1");
+    expect(second.style.gridColumn).toBe("2");
+    expect(third.style.gridColumn).toBe("2");
+    expect(third.style.gridRow).toBe("121 / span 150");
+    expect(hidden.style.gridRow).toBe("");
+    expect([...grid.children]).toEqual([first, second, third, hidden]);
+
+    grid.style.setProperty("--columns", "1");
+    observer.resize(grid);
+    expect(grid.hasAttribute("data-packed")).toBe(false);
+    expect(third.style.gridRow).toBe("");
+    expect(third.style.gridColumn).toBe("");
+
+    third.remove();
+    await waitFor(() => expect(observer?.observing.has(third)).toBe(false));
+  } finally {
+    stop();
+    root.remove();
+  }
+  expect(observer?.observing.size).toBe(0);
 });

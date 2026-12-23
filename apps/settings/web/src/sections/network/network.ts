@@ -2,8 +2,17 @@ import { type ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { Confirmation } from "../people/confirmation";
 import { LocalSettingsSection, type SectionSession, signIn } from "../sign-in/session";
-import { changeProxies, changeTailscale, type ProxyChange, type TokenChange, unconfirmed } from "./changes";
-import { type Connection, type Proxies, proxies, tailscale } from "./resources";
+import {
+  type Connection,
+  changeProxies,
+  changeTailscale,
+  type Proxies,
+  type ProxyChange,
+  proxies,
+  type TokenChange,
+  tailscale,
+  unconfirmed,
+} from "./network-data";
 import { type Asking, type Editor, failedWith, proxiesPanel, questionView, tailscalePanel } from "./section-view";
 
 const closed = (): Editor => ({ mode: "closed", busy: false });

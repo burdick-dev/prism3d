@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
-import { banner, field } from "./controls";
+import { audience, banner, field } from "./controls";
 import type { ProviderEditor } from "./editor";
-import { audience, type Draft, type Kind, kindLabel, type Provider } from "./provider-data";
+import { type Draft, type Kind, kindLabel, type Provider } from "./responses";
 
 type Form = { readonly kind: Kind; readonly editing?: Provider | undefined; readonly draft: Draft };
 type Choice = { readonly kind: Kind; readonly by: "key" | "subscription" | "address"; readonly detail: string };

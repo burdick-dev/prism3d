@@ -5,7 +5,6 @@ import {
   accountStatus,
   actionableAccount,
   actionFailure,
-  allows,
   callbackNotice,
   canManage,
   confirmed,
@@ -14,18 +13,16 @@ import {
 } from "../../settings/community/account-status";
 import {
   type AccountAction,
+  type AccountError,
   type AccountOutcome,
   type AccountReading,
   changeCommunityAccount,
   communityAccount,
 } from "../../settings/community/community-account-api";
-import { AccountModal, accountDialog } from "./dialog";
+import { AccountModal, type Draft } from "./dialog";
 import { accountRows, type DialogAction } from "./rows";
 import { eligibleIdentity, profileIdentity, signInLocation } from "./visit";
 import "./connected-account.css";
-
-type Draft = { readonly action: DialogAction; readonly revision: string; readonly opener: HTMLElement };
-let nextDialog = 0;
 
 class ProjectsConnectedAccount extends LitElement {
   static override properties = {
@@ -39,11 +36,8 @@ class ProjectsConnectedAccount extends LitElement {
   /** Library requests just the readiness read; all account interaction stays in General. */
   declare readWhileHidden: boolean | undefined;
   private readonly account = new ResourceController<AccountReading>(this);
-  private readonly dialogId = `projects-connected-account-dialog-${++nextDialog}`;
   private activeRuntime: BrowserRuntime | undefined;
   private identity: string | undefined;
-  private visited = false;
-  private foreground = true;
   private draft: Draft | undefined;
   private operation: Operation | undefined;
   private notice: Feedback | undefined;
@@ -55,22 +49,7 @@ class ProjectsConnectedAccount extends LitElement {
     return this;
   }
 
-  override connectedCallback() {
-    super.connectedCallback();
-    const doc = this.ownerDocument;
-    this.foreground = !doc.hidden;
-    doc.addEventListener("visibilitychange", this.onVisibility);
-    doc.defaultView?.addEventListener("pagehide", this.onPageHide);
-    doc.defaultView?.addEventListener("pageshow", this.onVisibility);
-    doc.defaultView?.addEventListener("focus", this.onFocus);
-  }
-
   override disconnectedCallback() {
-    const doc = this.ownerDocument;
-    doc.removeEventListener("visibilitychange", this.onVisibility);
-    doc.defaultView?.removeEventListener("pagehide", this.onPageHide);
-    doc.defaultView?.removeEventListener("pageshow", this.onVisibility);
-    doc.defaultView?.removeEventListener("focus", this.onFocus);
     this.account.use(undefined, undefined);
     this.activeRuntime = undefined;
     this.resetDraft();
@@ -78,52 +57,55 @@ class ProjectsConnectedAccount extends LitElement {
   }
 
   protected override willUpdate() {
-    const { settings } = this;
-    if (settings && !this.receivedReturn) {
-      this.receivedReturn = true;
-      const outcomes = settings.returnUrl.searchParams.getAll("community");
-      this.notice = callbackNotice(outcomes);
-      this.focusReturn = outcomes.length > 0;
-    }
-    const identity = eligibleIdentity(settings);
+    this.captureReturn();
+    const identity = eligibleIdentity(this.settings);
     if (this.identity !== undefined && identity !== this.identity) this.resetDraft();
     this.identity = identity;
-    const visible = Boolean(settings?.visible);
-    const runtime =
-      identity && this.foreground && (visible || this.readWhileHidden)
-        ? (this.runtime ?? runtimeFor(this.ownerDocument))
-        : undefined;
-    if (runtime && visible) this.visited = true;
-    else this.modal.close(this);
+    this.syncReader();
+    this.confirmIfRead();
+  }
+
+  private captureReturn() {
+    const { settings } = this;
+    if (!settings || this.receivedReturn) return;
+    this.receivedReturn = true;
+    const outcomes = settings.returnUrl.searchParams.getAll("community");
+    this.notice = callbackNotice(outcomes);
+    this.focusReturn = outcomes.length > 0;
+  }
+
+  private syncReader() {
+    const runtime = this.readRuntime();
+    if (!runtime || !this.settings?.visible) this.modal.close(this);
     if (runtime !== this.activeRuntime) {
       this.activeRuntime = runtime;
       this.account.use(runtime, communityAccount);
     }
-    this.confirmIfRead();
+  }
+
+  private readRuntime() {
+    if (!this.identity) return undefined;
+    if (!this.settings?.visible && !this.readWhileHidden) return undefined;
+    return this.runtime ?? runtimeFor(this.ownerDocument);
   }
 
   protected override render() {
     if (!this.activeRuntime || !this.settings?.visible) return nothing;
     const status = this.status();
     const busy = Boolean(this.operation);
-    const draft = this.draft;
     const rows = accountRows(status, this.notice, this.operation?.action === "test", busy, {
       open: (action, event) => this.open(action, event),
       test: () => void this.submit("test"),
       retry: () => this.account.retry(),
     });
     const account = status.kind === "current" ? status.account : null;
-    const dialog =
-      draft && account && draft.revision === account.revision && allows(draft.action, account)
-        ? accountDialog(
-            this.dialogId,
-            draft.action,
-            account,
-            busy,
-            () => this.cancel(),
-            () => void this.submit(draft.action),
-          )
-        : nothing;
+    const dialog = this.modal.render(
+      this.draft,
+      account,
+      busy,
+      () => this.cancel(),
+      (action) => void this.submit(action),
+    );
     return html`${rows}${dialog}`;
   }
 
@@ -163,10 +145,8 @@ class ProjectsConnectedAccount extends LitElement {
 
   private async submit(action: AccountAction) {
     const runtime = this.activeRuntime;
-    const account = actionableAccount(this.status(), action);
-    if (!runtime || !this.settings?.visible || this.operation || !account) return;
-    if (action !== "test" && this.draft?.revision !== account.revision) return;
-    const operation: Operation = { action, account };
+    const operation = this.permittedOperation(action);
+    if (!runtime || !operation) return;
     this.operation = operation;
     this.notice = undefined;
     this.requestUpdate();
@@ -180,21 +160,30 @@ class ProjectsConnectedAccount extends LitElement {
     }
   }
 
+  private permittedOperation(action: AccountAction): Operation | undefined {
+    if (!this.settings?.visible || this.operation) return undefined;
+    const account = actionableAccount(this.status(), action);
+    if (!account || (action !== "test" && this.draft?.revision !== account.revision)) return undefined;
+    return { action, account };
+  }
+
   private handleOutcome(operation: Operation, outcome: AccountOutcome) {
-    if (outcome.kind === "authorization") {
-      const url = outcome.takeUrl();
-      if (url && this.operation === operation && this.mayNavigate())
-        this.ownerDocument.defaultView?.location.assign(url);
-    } else if (this.operation !== operation) return;
+    const url = outcome.kind === "authorization" ? outcome.takeUrl() : undefined;
+    if (this.operation !== operation) return;
+    if (outcome.kind === "authorization") this.redirect(url);
     else if (outcome.refreshAfter !== undefined) {
       operation.confirmation = outcome;
       this.requestUpdate();
-    } else if (outcome.kind === "refused") {
-      this.notice = actionFailure(outcome.error);
-      if (outcome.error.status === 401 && this.mayNavigate() && !this.settings?.ingressPath) {
-        this.ownerDocument.location?.assign(signInLocation(this.ownerDocument.URL));
-      }
-    }
+    } else if (outcome.kind === "refused") this.refused(outcome.error);
+  }
+
+  private refused(error: AccountError) {
+    this.notice = actionFailure(error);
+    if (error.status === 401 && !this.settings?.ingressPath) this.redirect(signInLocation(this.ownerDocument.URL));
+  }
+
+  private redirect(url: string | undefined) {
+    if (url && this.mayNavigate()) this.ownerDocument.location?.assign(url);
   }
 
   private confirmIfRead() {
@@ -214,7 +203,7 @@ class ProjectsConnectedAccount extends LitElement {
     return (
       this.isConnected &&
       this.settings?.visible &&
-      this.foreground &&
+      !this.ownerDocument.hidden &&
       this.identity === profileIdentity(this.activeRuntime?.session)
     );
   }
@@ -226,25 +215,6 @@ class ProjectsConnectedAccount extends LitElement {
     this.notice = undefined;
     this.focusReturn = false;
   }
-
-  private onPageHide = () => {
-    this.foreground = false;
-    if (this.visited) this.resetDraft();
-    this.requestUpdate();
-  };
-
-  private onVisibility = () => {
-    if (this.ownerDocument.hidden) return this.onPageHide();
-    this.foreground = true;
-    this.requestUpdate();
-  };
-
-  private onFocus = () => {
-    if (!this.visited || !this.settings?.visible || this.focusReturn) return;
-    this.resetDraft();
-    if (this.activeRuntime) this.account.use(this.activeRuntime, communityAccount);
-    this.requestUpdate();
-  };
 }
 
 export { ProjectsConnectedAccount as element };

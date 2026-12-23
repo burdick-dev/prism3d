@@ -258,6 +258,19 @@ test("an expired workshop session requests sign-in instead of showing recording 
   expect(view.screen.queryByRole("region", { name: "Print history" })).toBeNull();
 });
 
+test("the recording card distinguishes a pending or malformed result from a saved threshold", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const view = mount({ [`GET ${history}`]: () => pending.promise });
+  const card = within(await view.screen.findByRole("region", { name: "Print history" }));
+  expect(card.getByRole("status").textContent).toBe("Loading the recording threshold…");
+  pending.resolve(Response.json({ threshold: "first_flow", revision: "not-a-revision" }));
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+  expect(card.queryByRole("combobox")).toBeNull();
+  view.route(`GET ${history}`, () => Response.json({ threshold: "first_flow", revision }));
+  fireEvent.click(card.getByRole("button", { name: "Try again" }));
+  await card.findByRole("combobox", { name: "Record a print at" });
+});
+
 test("settings links use the ingress path and preserve modified navigation", async () => {
   const ingressPath = "/api/hassio_ingress/fixture";
   const view = mount(

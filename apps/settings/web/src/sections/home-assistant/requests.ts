@@ -23,11 +23,12 @@ export async function outcome<T>(work: () => Promise<T>, fallback: string): Prom
   }
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 export const object = (value: unknown): Record<string, unknown> => {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    // This boundary has established that the JSON value is an object; fields still need decoding.
-    return value as Record<string, unknown>;
-  }
+  if (isObject(value)) return value;
   throw new TypeError("Expected an object");
 };
 
@@ -53,14 +54,25 @@ type Options = {
 async function refusal(response: Response, fallback: string, redact: string | undefined) {
   const denied = response.status === 401 || response.headers.get("X-Filament-Access") === "denied";
   const payload: unknown = await response.json().catch(() => null);
-  const { error, code } = payload && typeof payload === "object" && !Array.isArray(payload) ? object(payload) : {};
-  const message = denied ? "Sign in again to continue." : (typeof error === "string" && error.trim()) || fallback;
+  const { error, code } = isObject(payload) ? payload : {};
+  const message = denied ? "Sign in again to continue." : errorMessage(error, fallback);
   return new RequestFailure(
     redact ? message.replaceAll(redact, "[redacted]") : message,
     response.status,
     typeof code === "string" ? code : undefined,
     denied,
   );
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  return typeof error === "string" && error.trim() ? error.trim() : fallback;
+}
+
+function requestOptions(options: Options): RequestInit {
+  const headers = new Headers({ Accept: "application/json" });
+  if (options.body === undefined) return { method: options.method ?? "GET", headers };
+  headers.set("Content-Type", "application/json");
+  return { method: options.method ?? "GET", headers, body: JSON.stringify(options.body) };
 }
 
 export async function answer<T>(
@@ -70,14 +82,8 @@ export async function answer<T>(
   decode: (value: unknown) => T,
   options: Options = {},
 ): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
-  if (options.body !== undefined) headers.set("Content-Type", "application/json");
   try {
-    const response = await request(path, {
-      method: options.method ?? "GET",
-      headers,
-      body: options.body === undefined ? null : JSON.stringify(options.body),
-    });
+    const response = await request(path, requestOptions(options));
     if (!response.ok) throw await refusal(response, fallback, options.redact);
     if (options.noContent && response.status !== 204) throw new RequestFailure(fallback);
     return decode(response.status === 204 ? null : await response.json());

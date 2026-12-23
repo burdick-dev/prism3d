@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { revocation } from "../../settings/community/account-status";
+import { allows, revocation } from "../../settings/community/account-status";
 import type { CommunityAccount } from "../../settings/community/community-account-api";
 import { actionButton, type DialogAction, savedStatus } from "./rows";
 
@@ -12,8 +12,24 @@ const dialogs = {
   },
 };
 
+export type Draft = { readonly action: DialogAction; readonly revision: string; readonly opener: HTMLElement };
+
+let nextDialog = 0;
+
 export class AccountModal {
+  private readonly id = `projects-connected-account-dialog-${++nextDialog}`;
   private dialog: HTMLDialogElement | undefined;
+
+  render(
+    draft: Draft | undefined,
+    account: CommunityAccount | null,
+    busy: boolean,
+    cancel: () => void,
+    submit: (action: DialogAction) => void,
+  ) {
+    if (!draft || !account || draft.revision !== account.revision || !allows(draft.action, account)) return nothing;
+    return accountDialog(this.id, draft.action, account, busy, cancel, () => submit(draft.action));
+  }
 
   /** Reports when an open dialog disappeared because the draft no longer matches the saved status. */
   sync(host: HTMLElement, opener: HTMLElement | undefined) {
@@ -40,7 +56,7 @@ export class AccountModal {
   }
 }
 
-export function accountDialog(
+function accountDialog(
   id: string,
   action: DialogAction,
   account: CommunityAccount,

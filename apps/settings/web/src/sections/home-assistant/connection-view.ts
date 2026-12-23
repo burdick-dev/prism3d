@@ -1,17 +1,6 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
-import type { Saved, Status } from "./connection-api";
+import { type Draft, normalizeUrl, type Saved, type Status } from "./connection-api";
 import { banner, inputValue } from "./view";
-
-export type Draft = { url: string; token: string; replacing: boolean };
-export const emptyDraft: Draft = { url: "", token: "", replacing: false };
-
-export function normalizeUrl(value: string) {
-  const url = URL.parse(value.trim());
-  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || /[?#]/.test(url.href)) {
-    return null;
-  }
-  return url.href.replace(/\/+$/, "");
-}
 
 type Form = {
   id: string;
@@ -60,12 +49,21 @@ export function connectionForm(form: Form) {
     </form>`;
 }
 
-function tokenField({ id, canKeep, draft, busy, change }: Form) {
-  const hint = `${id}-token-hint`;
+function tokenField(form: Form) {
+  const { canKeep, draft } = form;
   return html`<div class="ha-token-row settings-page-ha-token-row">
-      ${
-        !canKeep || draft.replacing
-          ? html`<div class="field settings-page-ha-field settings-page-ha-token-field">
+    ${
+      !canKeep || draft.replacing
+        ? tokenInput(form)
+        : html`<span class="ha-secret-label settings-page-ha-secret-label">Access token</span>`
+    }
+    ${canKeep ? tokenActions(form) : nothing}
+  </div>`;
+}
+
+function tokenInput({ id, canKeep, draft, busy, change }: Form) {
+  const hint = `${id}-token-hint`;
+  return html`<div class="field settings-page-ha-field settings-page-ha-token-field">
             <label class="settings-page-ha-label" for=${`${id}-token`}>${canKeep ? "New access token" : "Access token"}</label>
             <input class="settings-page-ha-input" id=${`${id}-token`} type="password" .value=${draft.token} autocomplete="new-password"
               placeholder=${canKeep ? "Paste the new long-lived token" : nothing}
@@ -78,21 +76,17 @@ function tokenField({ id, canKeep, draft, busy, change }: Form) {
                 Enter a long-lived access token from Home Assistant. It is not shown again after saving.
               </p>`
             }
-          </div>`
-          : html`<span class="ha-secret-label settings-page-ha-secret-label">Access token</span>`
-      }
-      ${
-        canKeep
-          ? html`<div class="saved-connection-secret settings-page-ha-saved-secret">
+  </div>`;
+}
+
+function tokenActions({ draft, busy, change }: Form) {
+  return html`<div class="saved-connection-secret settings-page-ha-saved-secret">
             ${draft.replacing ? nothing : html`<span>Saved token will be kept</span>`}
             <button type="button" class="saved-connection-link settings-page-ha-link" ?disabled=${busy}
               @click=${() => change({ token: "", replacing: !draft.replacing })}>
               ${draft.replacing ? "Keep saved token" : "Replace token"}
             </button>
-          </div>`
-          : nothing
-      }
-    </div>`;
+  </div>`;
 }
 
 const labels = {

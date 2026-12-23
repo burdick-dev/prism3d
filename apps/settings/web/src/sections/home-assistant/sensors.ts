@@ -18,7 +18,7 @@ export type Discovery = Source & { devices: Device[] };
 export const sensorTypes = {
   power: { label: "Power meter / smart plug", destination: "printer", roles: ["plug_state", "power", "energy"] },
   climate: { label: "Place sensor", destination: "place", roles: ["humidity", "temperature", "power", "energy"] },
-} satisfies Record<string, { label: string; destination: string; roles: readonly Role[] }>;
+} satisfies Record<string, { label: string; destination: "printer" | "place"; roles: readonly Role[] }>;
 
 export type SensorType = keyof typeof sensorTypes;
 
@@ -63,6 +63,11 @@ export function searchDevices(devices: readonly Device[], type: SensorType, quer
 
 export function reading({ kind, state, unit }: Entity) {
   if (!state || state === "unknown" || state === "unavailable") return "Unavailable";
-  if (kind === "plug_state" && (state === "on" || state === "off")) return state === "on" ? "On" : "Off";
+  if (kind === "plug_state") return switchReading(state);
   return unit ? `${state} ${unit}` : state;
+}
+
+function switchReading(state: string) {
+  if (state === "on") return "On";
+  return state === "off" ? "Off" : state;
 }

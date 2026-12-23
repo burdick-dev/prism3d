@@ -201,12 +201,16 @@ export class LinkPanel implements ReactiveController {
       creation.status = "ready";
       this.close();
     } catch (error) {
-      if (this.dialog !== creation) return;
-      this.context.checkAuth(error);
-      creation.status = error instanceof OverlayError && error.status === 409 ? "conflict" : "failed";
-      if (creation.status === "conflict") this.context.refreshFleet();
-      this.element.requestUpdate();
+      this.creationFailed(creation, error);
     }
+  }
+
+  private creationFailed(creation: Creation, error: unknown) {
+    if (this.dialog !== creation) return;
+    this.context.checkAuth(error);
+    creation.status = error instanceof OverlayError && error.status === 409 ? "conflict" : "failed";
+    if (creation.status === "conflict") this.context.refreshFleet();
+    this.element.requestUpdate();
   }
 
   private async revoke(revocation: Revocation) {

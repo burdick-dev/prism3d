@@ -79,7 +79,7 @@ interface Change {
   readonly policy: Policy | null;
 }
 
-type Outcome =
+export type Outcome =
   | { readonly status: "saved"; readonly snapshot: Snapshot }
   | { readonly status: "stale" | "invalid" | "denied" | "unconfirmed" };
 

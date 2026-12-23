@@ -58,6 +58,25 @@ test("an installed owner outage shows retry and uses only its account route", as
   expect(requests[0]?.init).toMatchObject({ cache: "no-store", redirect: "error", credentials: "same-origin" });
 });
 
+test("a published account section with no runtime address reports a local failure without probing the network", async () => {
+  const { ui, requests, row } = fixture({ body: connected }, {}, []);
+  expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
+  expect(row().queryByText("Not available yet")).toBeNull();
+  expect(row().queryByRole("button", { name: "Reconnect" })).toBeNull();
+  expect(requests).toEqual([]);
+});
+
+test("an unreadable consent response stays off-screen and never opens the provider", async () => {
+  const { ui, row, route, dialog, providerNavigation } = fixture({ body: connected });
+  const consent = await dialog("Reconnect");
+  route("connect", new Response("Invalid JSON with private response detail", { status: 200 }));
+  fireEvent.click(consent.getByRole("button", { name: "Continue on MyMiniFactory" }));
+  expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("update_failed");
+  expect(ui.queryByText(/private response detail/)).toBeNull(); // allow-text-assert: the server's detail is absent
+  expect(row().getByText("Connected")).toBeTruthy();
+  expect(providerNavigation).toEqual([]);
+});
+
 test.each([
   null,
   { ...empty, enabled: "false" },

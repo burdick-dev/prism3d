@@ -1,7 +1,7 @@
 import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
 import { banner, button, scopeBadge, settingsId } from "../ui";
-import { DiscoverError, type DiscoverSettings, discoverSettings } from "./api";
+import { DiscoverError, type DiscoverSettings, discoverSettings, type SearchProvider } from "./api";
 import { Communities } from "./communities";
 import { DefaultProvider } from "./default-provider";
 import { DiscoverEditor } from "./editor";
@@ -79,15 +79,23 @@ export class DiscoverPanel {
 
   render() {
     const value = this.settings.value;
-    if (!value || value.status === "loading") {
-      return html`<p class="settings-page-card" role="status">Loading Discover settings…</p>`;
+    switch (value?.status) {
+      case "failed":
+        return this.cards(value.data, true);
+      case "ready":
+        return this.cards(value.data, this.editor.feedback?.kind === "reload-error");
+      case "signed-out":
+      case "not-installed":
+        return nothing;
+      default:
+        return html`<p class="settings-page-card" role="status">Loading Discover settings…</p>`;
     }
-    if (value.status === "signed-out" || value.status === "not-installed") return nothing;
-    const settings = this.data;
-    const stale = value.status === "failed" || this.editor.feedback?.kind === "reload-error";
-    return html`${stale ? this.retryCard(Boolean(settings)) : nothing}
-      ${settings ? this.providers(settings, stale) : nothing}
-      ${settings ? this.communities.render(settings, stale) : nothing}`;
+  }
+
+  private cards(settings: DiscoverSettings | undefined, stale: boolean) {
+    if (!settings) return this.retryCard(false);
+    return html`${stale ? this.retryCard(true) : nothing}
+      ${this.providers(settings, stale)}${this.communities.render(settings, stale)}`;
   }
 
   status() {
@@ -131,10 +139,7 @@ export class DiscoverPanel {
     const hosted = settings.providers.filter(({ id }) => id !== "searxng");
     const vault = settings.credentials_available;
     const builtIn = this.installed && this.builtIn.data !== null;
-    const rows = html`${this.builtIn.renderRow(builtIn)}
-      ${!builtIn && !hosted.length ? html`<p>No web search providers are available.</p>` : nothing}
-      ${!vault && hosted.length ? hostedSetup() : nothing}
-      ${hosted.map((provider) => this.hosted.row({ provider, vault }, stale))}`;
+    const rows = html`${this.builtIn.renderRow(builtIn)}${this.hostedRows(hosted, vault, builtIn, stale)}`;
     return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.providersTitle}>
       <div class="settings-page-heading-row"><h3 class="projects-settings-card-title" id=${this.providersTitle}>Search providers</h3>
         ${scopeBadge("Your profile")}</div>
@@ -146,6 +151,12 @@ export class DiscoverPanel {
       ${this.defaults.render(settings, builtIn ? this.builtIn.installedCatalog : null, rows, stale)}
       ${this.hosted.renderDialog(hosted, vault, stale)}
     </section>`;
+  }
+
+  private hostedRows(hosted: SearchProvider[], vault: boolean, builtIn: boolean, stale: boolean) {
+    if (!hosted.length) return builtIn ? nothing : html`<p>No web search providers are available.</p>`;
+    return html`${vault ? nothing : hostedSetup()}
+      ${hosted.map((provider) => this.hosted.row({ provider, vault }, stale))}`;
   }
 
   private manage(id: string) {

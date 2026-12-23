@@ -45,6 +45,7 @@ async fn answer(
     let Json(form) = form?;
     let spools = read(form.source, form.file.as_bytes())
         .map_err(|refused| Failure::Refused(refused.message().to_string()))?;
+    state.reconcile_moves().await?;
     let mut connection = state.pool.acquire().await?;
     let yours = yours(&mut connection, form.source, state.mode).await?;
     let preview = preview(form.source, &spools, &state.catalog, &yours)?;

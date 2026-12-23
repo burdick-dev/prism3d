@@ -56,6 +56,11 @@
         @filament path /filament /filament/* /api/filament/* /spoolman/*
         handle @filament {
                 reverse_proxy unix//run/prism3d/ingress/workshop.sock {
+                        # Host can refuse a write before reading its body. Do not
+                        # reuse that app-side connection for the next request.
+                        transport http {
+                                keepalive off
+                        }
                         header_up X-Prism3D-Client-Address {remote_host}
                         header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
                 }

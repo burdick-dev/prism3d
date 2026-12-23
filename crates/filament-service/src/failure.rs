@@ -98,33 +98,19 @@ impl IntoResponse for Failure {
                 )
                     .into_response();
             }
-            Self::TailscaleRead(failure) => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(json!({ "error": failure.to_string(), "code": failure.code() })),
-                )
-                    .into_response();
-            }
-            Self::HomeAssistantSourceChanged => {
-                return (
-                    StatusCode::CONFLICT,
-                    Json(json!({
-                        "error": "The Home Assistant connection changed. Choose a device again.",
-                        "code": "home_assistant_source_changed"
-                    })),
-                )
-                    .into_response();
-            }
-            Self::HomeAssistantSourceUnavailable => {
-                return (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(json!({
-                        "error": "The Home Assistant source is temporarily unavailable.",
-                        "code": "home_assistant_source_unavailable"
-                    })),
-                )
-                    .into_response();
-            }
+            Self::TailscaleRead(failure) => return coded(
+                StatusCode::UNPROCESSABLE_ENTITY, &failure.to_string(), failure.code(),
+            ),
+            Self::HomeAssistantSourceChanged => return coded(
+                StatusCode::CONFLICT,
+                "The Home Assistant connection changed. Choose a device again.",
+                "home_assistant_source_changed",
+            ),
+            Self::HomeAssistantSourceUnavailable => return coded(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The Home Assistant source is temporarily unavailable.",
+                "home_assistant_source_unavailable",
+            ),
             Self::MachinesUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The printer service could not verify the current slot.".into(),
@@ -133,13 +119,8 @@ impl IntoResponse for Failure {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The service could not verify the latest inventory history. Try again after it recovers.".into(),
             ),
-            Self::StalePlacementReview(message) => {
-                return (
-                    StatusCode::CONFLICT,
-                    Json(json!({ "error": message, "code": "stale_placement_review" })),
-                )
-                    .into_response();
-            }
+            Self::StalePlacementReview(message) =>
+                return coded(StatusCode::CONFLICT, message, "stale_placement_review"),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Self::Catalog(filament::catalog::Error::Refused(message)) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, message)
@@ -167,6 +148,10 @@ impl IntoResponse for Failure {
         };
         (status, Json(json!({ "error": message }))).into_response()
     }
+}
+
+fn coded(status: StatusCode, message: &str, code: &str) -> Response {
+    (status, Json(json!({ "error": message, "code": code }))).into_response()
 }
 
 /// Whether Postgres ended the change because it waited on another (deadlock_detected,

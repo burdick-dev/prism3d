@@ -60,6 +60,7 @@ async fn import(
     let Json(form) = form?;
     let spools = read(form.source, form.file.as_bytes())
         .map_err(|refused| Failure::Refused(refused.message().to_string()))?;
+    state.reconcile_moves().await?;
     let mut transaction = state.pool.begin().await?;
     match apply(&mut transaction, &state, &form, &spools).await {
         Ok(added) => {

@@ -91,7 +91,7 @@ async fn workshop(service: &Service) -> String {
     .await;
     imported(service, "spoolman", "g1", &red_spool(service, None).await).await;
     sqlx::query("insert into printers (id, name, model) values (gen_random_uuid(), 'H3C', 'H3C')")
-        .execute(&service.pool)
+        .execute(&service.machines_pool)
         .await
         .expect("printer");
     let (status, body) = service

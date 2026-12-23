@@ -15,27 +15,6 @@ use uuid::Uuid;
 
 const SOURCE_WAIT: Duration = Duration::from_secs(5);
 
-/// Reserve the HA App's tokenless source on first mount, never overwriting a
-/// manual source, adopting a local identity store, or rotating an existing
-/// Supervisor source on restart.
-pub(crate) async fn register_supervisor(pool: &PgPool) -> sqlx::Result<()> {
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "insert into home_assistant_connection (url)
-         select 'supervisor'
-         where not exists (select from profiles) and not exists (select from join_codes)
-         on conflict (singleton) do nothing",
-    )
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query_scalar::<_, bool>(
-        "select true from home_assistant_connection where url = 'supervisor' for share",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await
-}
-
 /// Non-secret Home Assistant source reads for one release-registered consumer.
 pub struct PostgresSourceConfiguration {
     pool: PgPool,
@@ -302,7 +281,7 @@ mod tests {
     #[tokio::test]
     async fn the_supervisor_source_is_tokenless_and_keeps_its_version_on_restart() {
         let fixture = host_database().await;
-        super::register_supervisor(&fixture.pool).await.unwrap();
+        crate::register_supervisor(&fixture.pool).await.unwrap();
         let (source, revision, token): (_, _, Option<String>) = sqlx::query_as(
             "select source_id, revision, access_token from home_assistant_connection",
         )
@@ -311,7 +290,7 @@ mod tests {
         .expect("Supervisor seeds one source version");
         assert_eq!(token, None);
         assert!(!crate::validate_local_database(&fixture.pool).await.unwrap());
-        super::register_supervisor(&fixture.pool).await.unwrap();
+        crate::register_supervisor(&fixture.pool).await.unwrap();
         let (grant, access) = bind_source_configuration();
         let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
         assert_eq!(
@@ -329,7 +308,7 @@ mod tests {
         let fixture = host_database().await;
         configured(&fixture.pool).await;
         assert!(matches!(
-            super::register_supervisor(&fixture.pool).await,
+            crate::register_supervisor(&fixture.pool).await,
             Err(sqlx::Error::RowNotFound)
         ));
         let (grant, access) = bind_source_configuration();
@@ -348,7 +327,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            super::register_supervisor(&fixture.pool).await,
+            crate::register_supervisor(&fixture.pool).await,
             Err(sqlx::Error::RowNotFound)
         ));
         assert!(crate::validate_local_database(&fixture.pool).await.unwrap());

@@ -137,7 +137,7 @@ pub async fn supervisor_settings_routes(
     sensors: Arc<dyn PlaceSensors>,
     grant: SourceBindingsGrant,
 ) -> Result<Router, sqlx::Error> {
-    source_configuration::register_supervisor(&pool).await?;
+    register_supervisor(&pool).await?;
     let routes = prism3d_home_assistant::supervisor_routes_with_filament(
         pool.clone(),
         ingress,
@@ -146,6 +146,26 @@ pub async fn supervisor_settings_routes(
     )
     .await?;
     Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(routes))
+}
+
+/// Reserve the tokenless Supervisor source on first mount. Never overwrite
+/// a manual source, adopt a local identity store, or rotate it on restart.
+async fn register_supervisor(pool: &PgPool) -> sqlx::Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "insert into home_assistant_connection (url)
+         select 'supervisor'
+         where not exists (select from profiles) and not exists (select from join_codes)
+         on conflict (singleton) do nothing",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query_scalar::<_, bool>(
+        "select true from home_assistant_connection where url = 'supervisor' for share",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 /// Mount the Host's shell, health and sign-in routes without any app installed.

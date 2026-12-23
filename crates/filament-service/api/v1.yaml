@@ -1211,6 +1211,13 @@ components:
               $ref: "#/components/examples/Unauthorized"
     Forbidden:
       description: The token's scopes do not allow this.
+      headers:
+        WWW-Authenticate:
+          description: An RFC 6750 Bearer challenge with `error="insufficient_scope"` and the missing `scope`.
+          required: true
+          schema:
+            type: string
+          example: 'Bearer error="insufficient_scope", scope="condition:write"'
       content:
         application/problem+json:
           schema:

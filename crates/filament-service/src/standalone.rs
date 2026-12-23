@@ -81,12 +81,33 @@ pub fn routes(
         .merge(sign_in_routes(host).with_state(()))
 }
 
+/// Why a deployment-shell permissions command was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PermissionsError {
+    #[error("Start standalone Filament on its own database first")]
+    NotStandaloneDatabase,
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl From<String> for PermissionsError {
+    fn from(message: String) -> Self {
+        Self::Refused(message)
+    }
+}
+
+impl From<&str> for PermissionsError {
+    fn from(message: &str) -> Self {
+        Self::Refused(message.into())
+    }
+}
+
 /// Deployment shell only. Check the existing standalone history before
 /// accessing profiles; never migrate or rotate a setup code from this command.
 pub async fn permissions_command(
     args: &[String],
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<String, String> {
+) -> Result<String, PermissionsError> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     if !matches!(args.as_slice(), ["permissions", "list" | "recover-admin"]) {
         return Err("Usage: filament-service permissions list | recover-admin".into());
@@ -104,14 +125,15 @@ pub async fn permissions_command(
     .await
     .map_err(unread("Cannot verify standalone migrations"))?;
     if !local {
-        return Err("Start standalone Filament on its own database first".into());
+        return Err(PermissionsError::NotStandaloneDatabase);
     }
-    if args[1] == "list" {
+    let output = if args[1] == "list" {
         let roster = bootstrap::roster(&pool).await.map_err(|e| e.to_string())?;
         serde_json::to_string(&roster).map_err(|e| e.to_string())
     } else {
         bootstrap::recovery_code(&pool)
             .await
             .map_err(|e| e.to_string())
-    }
+    };
+    Ok(output?)
 }

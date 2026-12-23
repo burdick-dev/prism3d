@@ -10,6 +10,20 @@ use prism3d_host::{BundleConfig, LocalIdentity, StartupError};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+#[derive(Debug, thiserror::Error)]
+enum RunError {
+    #[error("Home Assistant settings could not be loaded")]
+    HomeAssistantSettings,
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<String> for RunError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::registry()
@@ -25,11 +39,15 @@ async fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [] => run().await,
-        [command] if command == "migrate" => migration_command().await,
-        _ => permissions_command(&args).await,
+        [command] if command == "migrate" => migration_command().await.map_err(RunError::Other),
+        _ => permissions_command(&args).await.map_err(RunError::Other),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error @ RunError::HomeAssistantSettings) => {
+            tracing::error!(code = %"home_assistant_settings_unavailable", "{error}");
+            ExitCode::from(1)
+        }
         Err(message) => {
             tracing::error!("{message}");
             ExitCode::from(1)
@@ -42,7 +60,7 @@ const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// Migrates, resumes printer sessions, then serves.
-async fn run() -> Result<(), String> {
+async fn run() -> Result<(), RunError> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
     let pool = migrate_workshop(&config.database_url).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
@@ -69,7 +87,7 @@ async fn run() -> Result<(), String> {
     let printer = initialize_printers(&pool, &identity).await?;
     let home_assistant = HomeAssistantMonitor::start(&pool)
         .await
-        .map_err(|_load_error| "Home Assistant settings could not be loaded")?;
+        .map_err(|_load_error| RunError::HomeAssistantSettings)?;
     let settings_key = settings_key.map(Arc::new);
     let settings = prism3d_host::settings_routes(
         &host,
@@ -95,7 +113,9 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("bind failed: {error}"))?;
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
-    serve(listener, prism3d::router(host, &web_root, settings, state)).await
+    serve(listener, prism3d::router(host, &web_root, settings, state))
+        .await
+        .map_err(RunError::Other)
 }
 
 async fn initialize_printers(

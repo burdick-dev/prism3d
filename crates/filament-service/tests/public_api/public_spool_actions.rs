@@ -92,14 +92,14 @@ async fn each_action_needs_its_scope() {
         let (status, problem) = post(&service, &reader.token, (template, &code), body).await;
         assert_eq!(status, 403, "{template}: {problem}");
     }
-    let (status, problem) = post(&service, &writer.token, (IN_STOCK, &code), left).await;
-    assert_eq!(status, 403, "{problem}");
-    assert!(
-        problem["detail"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("condition:write"),
-        "{problem}"
+    let path = IN_STOCK.replace("{code}", &code);
+    let restock = public::Call::new(Method::POST, IN_STOCK, &path).body(left);
+    let refused = public::call(&service, &writer.token, restock).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert_eq!(refused.body["type"], "urn:prism3d:problem:scope");
+    assert_eq!(
+        refused.header("www-authenticate"),
+        r#"Bearer error="insufficient_scope", scope="condition:write""#
     );
     let (status, problem) = post(&service, &writer.token, (RETURN, &code), Value::Null).await;
     assert_eq!(status, 403, "{problem}");

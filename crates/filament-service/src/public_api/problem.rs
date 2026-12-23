@@ -21,6 +21,8 @@ pub struct Problem {
     detail: Option<String>,
     /// Each field's problem on a 422.
     errors: Option<Vec<FieldError>>,
+    /// The missing permission to name in an insufficient-scope challenge.
+    required_scope: Option<Box<str>>,
 }
 
 /// One value that is not right: a JSON Pointer to it in the request, or `#/<parameter>` for a query
@@ -58,6 +60,7 @@ impl Problem {
             title: "A valid access token is needed.",
             detail: Some(detail.into()),
             errors: None,
+            required_scope: None,
         }
     }
 
@@ -69,6 +72,7 @@ impl Problem {
             title: "The token's scopes do not allow this.",
             detail: Some(format!("This needs {scope}.")),
             errors: None,
+            required_scope: Some(scope.into()),
         }
     }
 
@@ -79,6 +83,7 @@ impl Problem {
             title: "Nothing has this code or id.",
             detail: Some(detail.into()),
             errors: None,
+            required_scope: None,
         }
     }
 
@@ -89,6 +94,7 @@ impl Problem {
             title: "A value is not right.",
             detail: None,
             errors: Some(errors),
+            required_scope: None,
         }
     }
 
@@ -100,6 +106,7 @@ impl Problem {
             title: "The spool's state does not allow this.",
             detail: Some(detail.into()),
             errors: None,
+            required_scope: None,
         }
     }
 
@@ -111,6 +118,7 @@ impl Problem {
             title: "The spool changed since you read it.",
             detail: None,
             errors: None,
+            required_scope: None,
         }
     }
 
@@ -121,6 +129,7 @@ impl Problem {
             title: "The filament service could not answer.",
             detail: None,
             errors: None,
+            required_scope: None,
         }
     }
 
@@ -150,12 +159,18 @@ impl IntoResponse for Problem {
             CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
         );
+        // RFC 6750 section 3: say how to authorize the next request.
         if self.status == StatusCode::UNAUTHORIZED {
-            // RFC 6750 section 3: a refused bearer token says which scheme to use.
             headers.insert(
                 WWW_AUTHENTICATE,
                 HeaderValue::from_static("Bearer error=\"invalid_token\""),
             );
+        } else if let Some(scope) = self.required_scope
+            && let Ok(challenge) = HeaderValue::try_from(format!(
+                "Bearer error=\"insufficient_scope\", scope=\"{scope}\""
+            ))
+        {
+            headers.insert(WWW_AUTHENTICATE, challenge);
         }
         response
     }

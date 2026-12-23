@@ -101,8 +101,12 @@ async fn the_binary_reports_unloadable_home_assistant_settings_without_the_datab
     .expect("run prism3d");
     assert_eq!(result.status.code(), Some(1));
     let logs = String::from_utf8_lossy(&result.stdout);
-    assert!(logs.contains("Home Assistant settings could not be loaded"));
-    assert!(!logs.contains("unavailable_connection")); // allow-text-assert: the table name is absent
+    let codes: Vec<_> = logs
+        .lines()
+        .filter_map(|line| line.rsplit_once(" code=").map(|(_, code)| code))
+        .collect();
+    assert_eq!(codes, ["home_assistant_settings_unavailable"], "{logs}");
+    assert!(!logs.contains("home_assistant_connection")); // allow-text-assert: the database table name is absent
 }
 
 #[tokio::test]

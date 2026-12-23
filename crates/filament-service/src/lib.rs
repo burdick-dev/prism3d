@@ -92,7 +92,7 @@ pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
-pub use standalone::permissions_command;
+pub use standalone::{PermissionsError, permissions_command};
 pub use start_error::StartError;
 
 /// What every request handler shares.

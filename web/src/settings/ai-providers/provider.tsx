@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { removalWarning } from "../../../../apps/settings/web/src/sections/ai-providers/removal-warning";
 import { useAccess } from "../../access";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { Banner, Button } from "../../ui";
@@ -109,14 +110,6 @@ function about(replaces: string) {
   return `This connects the provider for you only. You choose your models in Settings → Filament.${replaces} Removing it affects only you.`;
 }
 
-/** What removing a connection does: to the person alone, or to everyone for the workshop's local service. */
-function removing(provider: Provider) {
-  if (provider.shared)
-    return "This shared local service is removed for everyone in the workshop. Invoice-model choices on it are removed for everyone who chose one. If that removes someone’s preferred model, their backup becomes the preferred model.";
-  const what = provider.kind === "chatgpt" ? "sign-in" : "key";
-  return `You stop using this connection, and its saved ${what} is deleted. Your invoice-model choices on it are removed. If that removes your preferred model, your backup becomes the preferred model. Nobody else is affected.`;
-}
-
 /** How a connection is kept and changed: ChatGPT by its sign-in, any other provider by its key. */
 function keeping(provider: Provider) {
   if (provider.kind === "chatgpt") {
@@ -167,9 +160,11 @@ function RemoveDialog({
   editor: Props["editor"];
   onCancel: () => void;
 }) {
+  const warning = removalWarning(provider);
   return (
     <ConfirmDialog
       title={`Remove ${kindLabel[provider.kind]}?`}
+      descriptionCode={warning.code}
       confirm="Remove provider"
       busyConfirm="Removing…"
       notice={error}
@@ -177,7 +172,7 @@ function RemoveDialog({
       onCancel={onCancel}
       onConfirm={() => void remove(provider)}
     >
-      {removing(provider)}
+      {warning.text}
     </ConfirmDialog>
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { releaseFetch } from "../lit-slice/transport";
 import { mountWorkshopRelease } from "../workshop-release";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./lit-document";
@@ -32,10 +33,11 @@ async function open(path = "/") {
 }
 
 test("Workshop opens the owner fleet with the correct navigation selected", async () => {
-  fakeApi({ ...fleet, [permissions]: { body: admin } });
+  const api = fakeApi({ ...fleet, [permissions]: { body: admin } });
   await open();
   await screen.findByRole("heading", { name: "No printers yet" });
   expect(document.getElementsByTagName("main")).toHaveLength(1);
+  expect(api.sent("GET", "/api/printers")[0]?.headers.get("X-Filament-If-Profile")).toBe("ada");
   expect(screen.getByRole("link", { name: "Printers" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
   expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe("/timelapses");
@@ -106,19 +108,37 @@ test.each([
   });
 });
 
-test("Settings returns to the exact bookmark if its verified session expires", async () => {
-  const api = fakeApi({ ...settings, [permissions]: { body: admin } });
+test("a Settings refusal returns to the exact bookmark only if the Host confirms the session expired", async () => {
+  const path = "/api/filament/api-clients";
+  const api = fakeApi({ ...settings, [permissions]: { body: admin }, [`POST ${path}`]: { status: 401 } });
   await open("/settings?category=filament#invoice-reading");
   const link = await screen.findByRole("link", { name: "Settings" });
   await screen.findByRole("navigation", { name: "Settings categories" });
   expect(link.getAttribute("aria-current")).toBe("page");
+  const reads = api.sent("GET", "/api/session/permissions").length;
+  expect((await releaseFetch(path, { method: "POST" })).status).toBe(401);
+  await waitFor(() => expect(api.sent("GET", "/api/session/permissions")).toHaveLength(reads + 1));
+  expect(api.navigations()).toEqual([]);
+  expect(api.sent("POST", path)[0]?.headers.get("X-Filament-If-Profile")).toBe("ada");
+
   api.route(permissions, { status: 401 });
-  fireEvent(window, new Event("prism3d:refresh-access"));
+  expect((await releaseFetch(path, { method: "POST" })).status).toBe(401);
   await waitFor(() =>
     expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament%23invoice-reading"]),
   );
   expect(document.querySelector("settings-page")).toBeNull();
 });
+
+test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member, role: "unknown" }])(
+  "an unverified permissions answer never admits the Workshop: %p",
+  async (body) => {
+    const api = fakeApi({ [permissions]: { body } });
+    await open();
+    expect(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(document.querySelector("prism3d-frame")).toBeNull();
+    expect(api.sent("GET", "/api/printers")).toEqual([]);
+  },
+);
 
 test.each(["/settings", "/production"])("a guest never mounts a profile-required %s document", async (path) => {
   const api = fakeApi({ [permissions]: { body: guest } });

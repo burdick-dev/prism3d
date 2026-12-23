@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pack } from "../masonry";
+import { pack } from "../src/masonry";
 
 describe("masonry packing", () => {
   test("puts each card under the shortest column, leftmost on a tie, in list order", () => {

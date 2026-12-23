@@ -19,7 +19,7 @@ tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1.44"
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 urlencoding = "2"
-uuid = "1"
+uuid = { version = "1", features = ["v5"] }
 
 [dev-dependencies]
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }

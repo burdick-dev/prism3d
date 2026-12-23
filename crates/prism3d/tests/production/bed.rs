@@ -1,7 +1,7 @@
 //! The human bed check is separate from both a file transfer and the card's
 //! acknowledgement of an earlier, observed print.
-use prism3d::production::u1::{Blocker, Surface};
-use prism3d::production::{BedCheck, BedReview};
+use crate::production::u1::{Blocker, Surface};
+use crate::production::{BedCheck, BedReview};
 
 use super::*;
 

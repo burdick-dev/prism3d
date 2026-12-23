@@ -1,5 +1,7 @@
 //! Local sign-in as the Host Identity v1 contract, with a separate bundle bridge.
 
+mod production;
+
 use std::future::{Future, ready};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -13,6 +15,8 @@ use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
 use sqlx::PgConnection;
+
+pub use production::LocalProductionSubmitters;
 
 /// The local Host's ingress and Identity v1 adapter for one release audience.
 /// Clones share the binding; separately constructed adapters do not.

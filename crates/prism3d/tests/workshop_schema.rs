@@ -6,7 +6,12 @@ use std::time::Duration;
 use test_support::Postgres;
 use tokio::process::Command;
 
-async fn migrate(phase: &str, workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Output {
+async fn migrate(
+    phase: &str,
+    workshop: Option<&Postgres>,
+    filament: Option<&Postgres>,
+    production: Option<&Postgres>,
+) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command
         .env_clear()
@@ -27,7 +32,16 @@ async fn migrate(phase: &str, workshop: Option<&Postgres>, filament: Option<&Pos
     if let Some(db) = filament {
         command.env("PRISM3D_FILAMENT_DATABASE_URL", &db.url);
     }
-    // Two fresh stores may need several seconds of PostgreSQL WAL writes.
+    if let Some(db) = production {
+        command
+            .env("WORKFLOW_PROFILE", "with_workflow")
+            .env("PRISM3D_PRODUCTION_DATABASE_URL", &db.url)
+            .env(
+                "PRISM3D_HOST_GRANT_HISTORY",
+                "ea80f581-86b5-404f-91a9-f2910c560534",
+            );
+    }
+    // Fresh stores may need several seconds of PostgreSQL WAL writes.
     // The invalid bind and session settings still prove that no app started.
     tokio::time::timeout(Duration::from_secs(60), command.output())
         .await
@@ -38,16 +52,18 @@ async fn migrate(phase: &str, workshop: Option<&Postgres>, filament: Option<&Pos
 #[tokio::test]
 async fn the_migration_command_provisions_each_configured_store_without_starting_apps() {
     assert_eq!(
-        migrate("no database", None, None).await.status.code(),
+        migrate("no database", None, None, None).await.status.code(),
         Some(1)
     );
     let (workshop, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
-    for (phase, inventory) in [
-        ("workshop only", None),
-        ("workshop with new inventory", Some(&filament)),
-        ("both stores on restart", Some(&filament)),
+    let production = test_support::postgres().await;
+    for (phase, inventory, queue) in [
+        ("workshop only", None, None),
+        ("workshop with new inventory", Some(&filament), None),
+        ("workshop with new queue", None, Some(&production)),
+        ("all stores on restart", Some(&filament), Some(&production)),
     ] {
-        let completed = migrate(phase, Some(&workshop), inventory).await;
+        let completed = migrate(phase, Some(&workshop), inventory, queue).await;
         assert!(
             completed.status.success(),
             "{phase}: bootstrap exited {}: {} {}",
@@ -57,11 +73,13 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
         );
     }
     for (pool, expected) in [
-        (&workshop.pool, (true, false)),
-        (&filament.pool, (false, true)),
+        (&workshop.pool, (true, false, false)),
+        (&filament.pool, (false, true, false)),
+        (&production.pool, (false, false, true)),
     ] {
-        let tables: (bool, bool) = sqlx::query_as(
-            "select to_regclass('printers') is not null, to_regclass('spools') is not null",
+        let tables: (bool, bool, bool) = sqlx::query_as(
+            "select to_regclass('printers') is not null, to_regclass('spools') is not null,
+                    to_regclass('plate_requests') is not null",
         )
         .fetch_one(pool)
         .await

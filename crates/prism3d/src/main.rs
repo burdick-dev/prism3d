@@ -10,12 +10,15 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 mod filament_mount;
+mod production_mount;
 mod server;
 
 #[derive(Debug, thiserror::Error)]
 enum RunError {
     #[error("Home Assistant settings could not be loaded")]
     HomeAssistantSettings,
+    #[error(transparent)]
+    Production(#[from] production_mount::StartError),
     #[error("{0}")]
     Other(String),
 }
@@ -41,7 +44,7 @@ async fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [] => run().await,
-        [command] if command == "migrate" => migration_command().await.map_err(RunError::Other),
+        [command] if command == "migrate" => migration_command().await,
         [command, path] if command == "check-filament-catalog" => {
             let result = filament_service::check_catalog(std::path::Path::new(path));
             result
@@ -71,6 +74,7 @@ async fn run() -> Result<(), RunError> {
     let filament_url = filament_mount::database_url();
     let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
     let (pool, inventory) = prepare_databases(&config.database_url, filament_url).await?;
+    let production = prepare_production(&pool).await?;
     let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
@@ -121,7 +125,9 @@ async fn run() -> Result<(), RunError> {
         .map_err(|error| format!("bind failed: {error}"))?;
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
-    let router = prism3d::router(host, &web_root, settings, state).merge(filament_routes);
+    let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
+    let router =
+        prism3d::router(host, &web_root, settings, state, production).merge(filament_routes);
     server::serve(listener, proxy, router)
         .await
         .map_err(RunError::Other)
@@ -146,10 +152,21 @@ async fn initialize_printers(
 }
 
 /// One-shot bootstrap. No sign-in, equipment or HTTP listener.
-async fn migration_command() -> Result<(), String> {
-    let database_url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
-    prepare_databases(&database_url, filament_mount::database_url()).await?;
+async fn migration_command() -> Result<(), RunError> {
+    let database_url =
+        env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required".to_owned())?;
+    let (pool, _) = prepare_databases(&database_url, filament_mount::database_url()).await?;
+    prepare_production(&pool).await?;
     Ok(())
+}
+
+async fn prepare_production(
+    workshop: &sqlx::PgPool,
+) -> Result<Option<production_mount::Installed>, production_mount::StartError> {
+    match production_mount::Config::from_lookup(|name| env::var(name).ok())? {
+        Some(config) => config.prepare(workshop).await.map(Some),
+        None => Ok(None),
+    }
 }
 
 async fn prepare_databases(

@@ -1,4 +1,4 @@
-//! Start the shipped workshop binary over two disposable owner stores.
+//! Start the shipped workshop binary over disposable owner stores.
 
 #![cfg(unix)]
 
@@ -235,19 +235,37 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
 #[tokio::test]
 async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_proxy() {
     let workshop = test_support::postgres().await;
+    let production = test_support::postgres().await;
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let mut command = workshop_command(&workshop.url, "", &socket);
     let invalid = command.output().await.unwrap();
     assert_eq!(invalid.status.code(), Some(1));
     assert!(!socket.exists());
+    let invalid = command
+        .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
+        .env("WORKFLOW_PROFILE", "with_workflow")
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    let tables: bool =
+        sqlx::query_scalar("select to_regclass('public.plate_requests') is not null")
+            .fetch_one(&production.pool)
+            .await
+            .unwrap();
+    assert!(!tables);
 
     let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = reserve.local_addr().unwrap();
     drop(reserve);
     let mut child = command
-        .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
         .env("PRISM3D_BIND", addr.to_string())
+        .env("PRISM3D_PRODUCTION_DATABASE_URL", &production.url)
+        .env(
+            "PRISM3D_HOST_GRANT_HISTORY",
+            uuid::Uuid::new_v4().to_string(),
+        )
         .spawn()
         .unwrap();
     let client = Client::builder().no_proxy().build().unwrap();
@@ -259,6 +277,18 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let queue = client
+        .get(format!("http://{addr}/api/production/queue"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(queue.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(queue.headers()["cache-control"], "private, no-store");
+    let stored: i64 = sqlx::query_scalar("select count(*) from plate_requests")
+        .fetch_one(&production.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
     stop(&mut child).await;
 }
 

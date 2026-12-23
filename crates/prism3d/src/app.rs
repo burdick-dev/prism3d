@@ -43,12 +43,19 @@ impl AppState {
     }
 }
 
-pub fn router(host: Host, web_root: &Path, settings: Router, state: AppState) -> Router {
-    let apps = crate::production::routes()
-        .merge(crate::prusa::routes(&state))
+/// Compose the workshop with the routes from the selected Production registration.
+pub fn router(
+    host: Host,
+    web_root: &Path,
+    settings: Router,
+    state: AppState,
+    production: Router,
+) -> Router {
+    let apps = crate::prusa::routes(&state)
         .with_state(state.clone())
         .merge(state.printer.routes())
-        .merge(settings);
+        .merge(settings)
+        .merge(production);
     prism3d_host::bundle_routes(
         host,
         web_root,

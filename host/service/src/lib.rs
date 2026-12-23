@@ -24,7 +24,7 @@ pub use config::{
     BundleConfig, LocalConfig, PreparedLocal, StartupError, prepare_local, read_settings_key,
     web_root,
 };
-pub use identity::LocalIdentity;
+pub use identity::{LocalIdentity, LocalProductionSubmitters};
 pub use prism3d_ai::key_check::checked as checked_settings_key;
 pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;

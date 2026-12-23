@@ -1,6 +1,6 @@
 use super::*;
 use crate::plate_camera::Camera;
-use prism3d::production::PlateAdvisory;
+use crate::production::PlateAdvisory;
 
 async fn configured() -> (Fixture, Arc<Camera>) {
     let (camera, cameras, url) = Camera::serve().await;

@@ -76,10 +76,10 @@ class Install(unittest.TestCase):
             "existingSecret=original,settingsKeySecret=settings,publicUrl=https://filament.example.org,image=filament:alpha",
         )
 
-    def test_workshop_secrets_target_three_distinct_database_releases(self) -> None:
+    def test_workshop_secrets_target_distinct_database_releases_and_rotate_host_history(self) -> None:
         cluster = Cluster("test", Path(), {})
         with (
-            patch("tools.packaging.helm_sandbox.secrets.token_hex", side_effect=["1", "2", "3", "4", "5", "6", "7"]),
+            patch("tools.packaging.helm_sandbox.secrets.token_hex", side_effect=map(str, range(1, 10))),
             patch("tools.packaging.helm_sandbox.secrets.token_bytes", return_value=b"0" * 32),
             patch.object(cluster, "secret") as write,
         ):
@@ -90,6 +90,7 @@ class Install(unittest.TestCase):
                 env = dict(line.split("=", 1) for line in secrets[phase].splitlines())
                 host = urlsplit(env["DATABASE_URL"])
                 filament = urlsplit(env["PRISM3D_FILAMENT_DATABASE_URL"])
+                production = urlsplit(env["PRISM3D_PRODUCTION_DATABASE_URL"])
                 projects = urlsplit(env["PRISM3D_PROJECTS_DATABASE_URL"])
                 self.assertEqual((host.hostname, host.username, host.path), (f"db-{phase}", "prism3d", "/prism3d"))
                 self.assertEqual(
@@ -97,13 +98,23 @@ class Install(unittest.TestCase):
                     (f"db-filament-{phase}", "filament", "/filament"),
                 )
                 self.assertEqual(
+                    (production.hostname, production.username, production.path),
+                    (f"db-production-{phase}", "production", "/production"),
+                )
+                self.assertEqual(
                     (projects.hostname, projects.username, projects.path),
                     (f"db-projects-{phase}", "projects", "/projects"),
                 )
-                self.assertEqual(len({host.password, filament.password, projects.password}), 3)
+                self.assertEqual(len({host.password, filament.password, projects.password, production.password}), 4)
                 self.assertEqual(host.password, secrets["db"].splitlines()[0].split("=", 1)[1])
                 self.assertEqual(filament.password, secrets["filament-db"].splitlines()[0].split("=", 1)[1])
                 self.assertEqual(projects.password, secrets["projects-db"].splitlines()[0].split("=", 1)[1])
+                self.assertEqual(production.password, secrets["production-db"].splitlines()[0].split("=", 1)[1])
+        original, restored = [
+            dict(line.split("=", 1) for line in secrets[phase].splitlines())["PRISM3D_HOST_GRANT_HISTORY"]
+            for phase in ("original", "restored")
+        ]
+        self.assertNotEqual(original, restored)
 
     def test_standalone_uses_its_own_namespace_and_a_single_database(self) -> None:
         cluster = Cluster("test", Path(), {})
@@ -120,18 +131,20 @@ class Install(unittest.TestCase):
         )
 
     def test_each_database_has_only_its_own_tables(self) -> None:
-        host, mounted, projects = databases("prism3d")
+        host, mounted, projects, production = databases("prism3d")
         (standalone,) = databases("filament")
-        self.assertEqual(check_schema(host, "t|t|f|f|f|f|f|f|f\n"), [])
-        self.assertEqual(check_schema(mounted, "f|f|f|f|t|t|t|t|t\n"), [])
-        self.assertEqual(check_schema(projects, "f|f|t|t|f|f|f|f|f\n"), [])
-        self.assertEqual(check_schema(standalone, "f|f|f|f|t|t|t|t|t\n"), [])
+        self.assertEqual(check_schema(host, "t|t|f|f|f|f|f|f|f|f\n"), [])
+        self.assertEqual(check_schema(production, "f|t|f|f|f|f|f|f|f|t\n"), [])
+        self.assertEqual(check_schema(projects, "f|f|t|t|f|f|f|f|f|f\n"), [])
+        self.assertEqual(check_schema(mounted, "f|f|f|f|t|t|t|t|t|f\n"), [])
+        self.assertEqual(check_schema(standalone, "f|f|f|f|t|t|t|t|t|f\n"), [])
 
     def test_a_peer_table_without_peer_history_still_breaks_isolation(self) -> None:
-        host, mounted, projects = databases("prism3d")
-        self.assertEqual(check_schema(host, "t|t|t|f|f|f|f|f|f\n"), [Problem(Rule.SCHEMA, "prism3d")])
-        self.assertEqual(check_schema(mounted, "f|f|t|f|t|t|t|t|t\n"), [Problem(Rule.SCHEMA, "filament")])
-        self.assertEqual(check_schema(projects, "f|f|t|t|f|t|f|f|f\n"), [Problem(Rule.SCHEMA, "projects")])
+        host, mounted, projects, production = databases("prism3d")
+        self.assertEqual(check_schema(host, "t|t|t|f|f|f|f|f|f|f\n"), [Problem(Rule.SCHEMA, "prism3d")])
+        self.assertEqual(check_schema(production, "f|t|f|f|f|t|f|f|f|t\n"), [Problem(Rule.SCHEMA, "production")])
+        self.assertEqual(check_schema(projects, "f|f|t|t|f|t|f|f|f|f\n"), [Problem(Rule.SCHEMA, "projects")])
+        self.assertEqual(check_schema(mounted, "f|f|t|f|t|t|t|t|t|f\n"), [Problem(Rule.SCHEMA, "filament")])
 
 
 class Ingress(unittest.TestCase):

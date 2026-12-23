@@ -92,7 +92,7 @@ async fn wait_for_unavailable(pool: &PgPool, before: i64) {
     .expect("wait for the process to observe the failed reverse read");
 }
 
-async fn next_invalidation(stream: &mut Response, event: &str) {
+async fn next_invalidation(stream: &mut Response, event: &str, phase: &str) {
     tokio::time::timeout(Duration::from_secs(12), async {
         let mut chunks = Vec::new();
         loop {
@@ -120,7 +120,7 @@ async fn next_invalidation(stream: &mut Response, event: &str) {
         }
     })
     .await
-    .expect("Filament's committed revision did not reach its scoped view");
+    .unwrap_or_else(|_| panic!("{phase}: Filament revision did not reach {event}"));
 }
 
 async fn create_place(pool: &PgPool, name: &str) {
@@ -192,11 +192,11 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     // The first invalidation may be startup; the second one requires a new revision
     // even though nothing in the workshop database is written.
     create_place(&filament.pool, "Fixture shelf").await;
-    next_invalidation(&mut events, "filament").await;
-    next_invalidation(&mut inventory_events, "printer-slots").await;
+    next_invalidation(&mut events, "filament", "first write").await;
+    next_invalidation(&mut inventory_events, "printer-slots", "first write").await;
     create_place(&filament.pool, "Other shelf").await;
-    next_invalidation(&mut events, "filament").await;
-    next_invalidation(&mut inventory_events, "printer-slots").await;
+    next_invalidation(&mut events, "filament", "second write").await;
+    next_invalidation(&mut inventory_events, "printer-slots", "second write").await;
     // Observe an unavailable owner, then restore the *same* revision.
     let before = rollback_count(&filament.pool).await;
     sqlx::query("alter table filament_inventory_history rename to unavailable_history")
@@ -208,8 +208,8 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .execute(&filament.pool)
         .await
         .unwrap();
-    next_invalidation(&mut events, "filament").await;
-    next_invalidation(&mut inventory_events, "printer-slots").await;
+    next_invalidation(&mut events, "filament", "owner recovery").await;
+    next_invalidation(&mut inventory_events, "printer-slots", "owner recovery").await;
     assert!(
         sqlx::query("select id from places")
             .execute(&machines.pool)

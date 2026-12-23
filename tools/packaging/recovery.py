@@ -40,7 +40,8 @@ networks:
     internal: true
 """
 INVENTORY = """WITH shelf AS (
-  INSERT INTO places (id, kind, name) VALUES (gen_random_uuid(), 'shelf', 'Recovery shelf')
+  INSERT INTO places (id, kind, name, column_count, row_count)
+  VALUES (gen_random_uuid(), 'shelf', 'Recovery shelf', 1, 1)
   RETURNING id
 )
 INSERT INTO spools (id, place_id, starting_weight_grams, remaining_weight_grams, bought_as)

@@ -4,16 +4,21 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::http::HeaderMap;
-use printer_service::permissions::{Access, Authority, Decision};
+use printer_service::{
+    PowerConnection, PowerProvider, PowerSource,
+    permissions::{Access, Authority, Decision},
+};
 use prism3d_contracts::host::{
     configuration_v1::bind_source_configuration,
     identity_v1::{Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, ProfileId},
 };
+use prism3d_home_assistant::{
+    Connect, ProviderError, SavedConnection, Socket, load_manual_connection,
+};
 use prism3d_host::{LocalIdentity, source_configuration::PostgresSourceConfiguration};
 use prism3d_identity::sign_in::permissions::Access as HostAccess;
 use sqlx::{PgConnection, PgPool};
-
-mod power;
+use uuid::Uuid;
 
 struct PrinterIdentity(Arc<LocalIdentity>);
 
@@ -84,9 +89,62 @@ pub fn printer_ports(
             Arc::new(PostgresSourceConfiguration::new(pool.clone(), access)),
             grant,
         ),
-        power_provider: Arc::new(power::Provider(pool.clone())),
+        power_provider: Arc::new(Provider(pool.clone())),
         pool,
         http,
         identity: Arc::new(PrinterIdentity(identity)),
+    }
+}
+
+/// Only the release adapter sees the provider credential and both schemas.
+/// Machines receives a connection and can drive the outlet it has verified.
+struct Provider(PgPool);
+
+impl PowerProvider for Provider {
+    fn load(&self) -> Decision<'_, Option<PowerSource>> {
+        Box::pin(async {
+            Ok(load_manual_connection(&self.0)
+                .await?
+                .map(|saved| PowerSource {
+                    url: saved.credentials.url.clone(),
+                    connection: Box::new(Connection(saved)),
+                }))
+        })
+    }
+}
+
+struct Connection(SavedConnection);
+
+impl PowerConnection for Connection {
+    fn socket(&self) -> Pin<Box<dyn Future<Output = Result<Socket, ProviderError>> + Send + '_>> {
+        Box::pin(self.0.credentials.socket())
+    }
+
+    fn lock_binding<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        printer: Uuid,
+        revision: Uuid,
+    ) -> Decision<'a, bool> {
+        Box::pin(async move {
+            // Match the authenticated credential, not a saved revision: an
+            // identical credential save can refresh the revision.
+            sqlx::query_scalar::<_, bool>(
+                "select true
+                 from printer_power_bindings b
+                 join home_assistant_connection c on c.url = b.connection_url
+                 where b.printer_id = $1 and b.revision = $2
+                   and c.url = $3 and c.source_id = $4 and c.access_token = $5
+                 for update of b for share of c",
+            )
+            .bind(printer)
+            .bind(revision)
+            .bind(&self.0.credentials.url)
+            .bind(self.0.source_id)
+            .bind(self.0.credentials.token())
+            .fetch_optional(tx)
+            .await
+            .map(|found| found.is_some())
+        })
     }
 }

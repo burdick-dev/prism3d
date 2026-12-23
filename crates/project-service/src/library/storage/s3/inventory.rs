@@ -61,10 +61,10 @@ impl Bucket {
         }
         copy.flush()
             .await
-            .map_err(|_| ApiError::local("flush working snapshot"))?;
+            .map_err(ApiError::local_cause("flush working snapshot"))?;
         copy.rewind()
             .await
-            .map_err(|_| ApiError::local("rewind working snapshot"))?;
+            .map_err(ApiError::local_cause("rewind working snapshot"))?;
         self.check_unchanged(directory, expected, listing).await?;
         Ok(copy.into_std().await)
     }
@@ -126,10 +126,10 @@ impl Bucket {
             .list_objects_v2()
             .bucket(&self.name)
             .prefix(&prefix)
-            .max_keys(inventory::ENTRIES as i32)
+            .max_keys(i32::try_from(inventory::ENTRIES).unwrap_or(i32::MAX))
             .send()
             .await
-            .map_err(|_| ApiError::storage("list working directory"))?;
+            .map_err(ApiError::storage_cause("list working directory"))?;
         check_page(&page, &prefix)?;
         let mut listing = Listing::new();
         for object in page.contents.unwrap_or_default() {
@@ -160,7 +160,7 @@ impl Bucket {
             .take(expected.len() as u64 + 1)
             .read_to_end(&mut bytes)
             .await
-            .map_err(|_| ApiError::storage("read working manifest"))?;
+            .map_err(ApiError::storage_cause("read working manifest"))?;
         if bytes != expected {
             return Err(changed());
         }
@@ -191,7 +191,8 @@ fn check_page(page: &ListObjectsV2Output, prefix: &str) -> Result<(), ApiError> 
 
 fn valid_count(page: &ListObjectsV2Output) -> bool {
     let count = page.contents().len();
-    count <= inventory::ENTRIES && page.key_count() == Some(count as i32)
+    let reported = page.key_count().and_then(|keys| usize::try_from(keys).ok());
+    count <= inventory::ENTRIES && reported == Some(count)
 }
 
 fn complete_listing(page: &ListObjectsV2Output) -> bool {
@@ -229,6 +230,6 @@ fn size(object: &Object) -> Result<u64, ApiError> {
 
 fn quiet_seconds(object: &Object) -> Result<u64, ApiError> {
     let time = *object.last_modified().ok_or_else(changed)?;
-    let modified = SystemTime::try_from(time).map_err(|_| changed())?;
+    let modified = SystemTime::try_from(time).map_err(|_unrepresentable_time| changed())?;
     Ok(inventory::quiet_seconds(modified))
 }

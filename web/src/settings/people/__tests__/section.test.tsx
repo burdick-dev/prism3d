@@ -65,7 +65,7 @@ describe("the people section", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create invite code" }));
     const shown = await screen.findByRole("status");
     expect(within(shown).getByText("7KQM-2RX9-TB4H")).toBeTruthy();
-    expect(shown.textContent).toContain("works once");
+    expect(shown.getAttribute("data-code")).toBe("invite");
     expect(await screen.findByRole("button", { name: "Withdraw" })).toBeTruthy();
   });
 

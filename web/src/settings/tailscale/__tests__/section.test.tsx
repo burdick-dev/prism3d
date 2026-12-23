@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fakeApi } from "../../../__tests__/fake-api";
 import { nth } from "../../../__tests__/items";
 import { unchanged, unconfirmed } from "../../address-list/requests";
-import { askForCredential, changedEvent, noToken, savedLine, unread } from "../connection";
+import { changedEvent, noToken, savedLine, unread } from "../connection";
 import { TailscaleSettings } from "../section";
 
 const path = "/api/filament/tailscale";
@@ -105,10 +105,11 @@ describe("the Tailscale section, saving and removing the token", () => {
     render(<TailscaleSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Add a token" }));
     await fill("  ");
-    expect((await screen.findByRole("alert")).textContent).toBe(askForCredential);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_credential");
     expect(api.sent("PUT", path)).toHaveLength(0);
     await fill("tskey-api-revoked");
-    expect(await screen.findByText(refused)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("not_saved"));
+    expect(screen.getByText(refused)).toBeTruthy();
     expect(screen.getByLabelText("Access token or OAuth client secret")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByLabelText("Access token or OAuth client secret")).toBeNull();

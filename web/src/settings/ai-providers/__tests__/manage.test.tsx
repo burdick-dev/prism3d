@@ -75,8 +75,8 @@ test("the workshop's shared local service is marked, and removing it says everyo
   const user = userEvent.setup();
   render(<AiProviders />);
   const row = await screen.findByRole("button", { name: /^OpenAI-compatible/ });
-  expect(row.textContent).toContain("Shared local service · No key · Everyone can use it");
-  expect(screen.getByRole("button", { name: /^Anthropic/ }).textContent).toContain("Key saved");
+  expect(row.getAttribute("data-saved")).toBe("shared");
+  expect(screen.getByRole("button", { name: /^Anthropic/ }).getAttribute("data-saved")).toBe("key");
   await user.click(row);
   expect(screen.getByText("Shared local service · everyone in the workshop can use it")).toBeTruthy();
   expect(screen.getByText(/shared with the workshop.*Removing it removes it for everyone\./)).toBeTruthy();
@@ -235,11 +235,11 @@ test("a native provider already connected is shown but cannot be chosen again; a
 
   const connected = kinds.getByRole("button", { name: /^Anthropic/ }) as HTMLButtonElement;
   expect(connected.disabled).toBe(true);
-  expect(connected.textContent).toContain("Already connected");
+  expect(connected.getAttribute("data-taken")).toBe("connected");
   for (const name of [/^OpenAI(?!-)/, /^Google Gemini/, /^OpenAI-compatible/]) {
     const open = kinds.getByRole("button", { name }) as HTMLButtonElement;
     expect(open.disabled).toBe(false);
-    expect(open.textContent).not.toContain("Already connected");
+    expect(open.getAttribute("data-taken")).toBeNull();
   }
 });
 

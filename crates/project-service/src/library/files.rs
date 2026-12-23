@@ -35,7 +35,7 @@ pub(super) async fn list(
     profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<History>, ApiError> {
-    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
     records::history(&state.pool, profile.0, project)
         .await
         .map(Json)
@@ -114,10 +114,10 @@ pub(super) async fn save(
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<Saved>), ApiError> {
     upload::require_header(&headers)?;
-    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
     let binding = store::writer_location(&state.pool, profile.0, project, false).await?;
     let lease = state.begin_transfer()?;
-    let multipart = multipart.map_err(|_| {
+    let multipart = multipart.map_err(|_rejection| {
         ApiError(
             StatusCode::BAD_REQUEST,
             "Send the file as multipart form data.",
@@ -126,7 +126,7 @@ pub(super) async fn save(
     let limits = state.limits;
     let input = timeout(upload::UPLOAD_TIMEOUT, receive(multipart))
         .await
-        .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "File upload timed out."))??;
+        .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "File upload timed out."))??;
     let file = with_codec(lease.clone(), move || {
         StagedFile::stage(input.file, input.name, limits)
     })
@@ -156,7 +156,7 @@ pub(super) async fn save(
     let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
     timeout(STORAGE_TIMEOUT, save.file.store(&backend, &lease))
         .await
-        .map_err(|_| ApiError::storage("time out storing project file"))??;
+        .map_err(ApiError::storage_cause("time out storing project file"))??;
     // Only hold project and membership locks while publishing. A move or
     // permission change during transfer must not strand a committed revision.
     let current = store::writer_location(&mut *tx, profile.0, project, true).await?;
@@ -270,7 +270,7 @@ async fn receive(mut multipart: Multipart) -> Result<Input, ApiError> {
 }
 
 fn parse_id(value: &str) -> Result<Uuid, ApiError> {
-    Uuid::parse_str(value).map_err(|_| ApiError::invalid("Expected a valid UUID."))
+    Uuid::parse_str(value).map_err(|_parse_error| ApiError::invalid("Expected a valid UUID."))
 }
 
 pub(super) fn file_name(name: &str) -> Result<String, ApiError> {

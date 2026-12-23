@@ -21,6 +21,17 @@ function allowed(printer: Printer, label: string, details: string[], busy: boole
   return !busy && !changed && !!label.trim() && details.length > 0 && !!printer.overlay_revision;
 }
 
+function Refused({ changed }: { changed: boolean }) {
+  if (changed) {
+    return (
+      <Banner code="printer_changed">
+        The printer or camera changed. Cancel and check the preview before creating a new link.
+      </Banner>
+    );
+  }
+  return <Banner code="unconfirmed">Could not confirm creation. Check Overlay tokens before trying again.</Banner>;
+}
+
 export function CreateLink({ printer, options, close, created }: CreateProps) {
   const [label, setLabel] = useState("");
   const [hours, setHours] = useState<Lifetime>(24);
@@ -79,13 +90,7 @@ export function CreateLink({ printer, options, close, created }: CreateProps) {
           <strong>Anyone with the link can see</strong>
           <p>{details.length ? `${details.join(" · ")}. No controls or other printers.` : "Nothing selected."}</p>
         </div>
-        {create.isError && (
-          <Banner>
-            {changed
-              ? "The printer or camera changed. Cancel and check the preview before creating a new link."
-              : "Could not confirm creation. Check Overlay tokens before trying again."}
-          </Banner>
-        )}
+        {create.isError && <Refused changed={changed} />}
         <div className="overlay-choices">
           <Button type="button" variant="secondary" disabled={busy} onClick={close}>
             Cancel
@@ -99,18 +104,27 @@ export function CreateLink({ printer, options, close, created }: CreateProps) {
   );
 }
 
-export async function copyUrl(input: HTMLInputElement, clipboard: Pick<Clipboard, "writeText"> | undefined) {
+const copyNotices = {
+  copied: "URL copied.",
+  manual: "Could not copy automatically. Copy the selected URL instead.",
+};
+
+/** Copies the URL, or selects it for the person to copy when the browser will not: "copied" or "manual". */
+export async function copyUrl(
+  input: HTMLInputElement,
+  clipboard: Pick<Clipboard, "writeText"> | undefined,
+): Promise<keyof typeof copyNotices> {
   try {
     if (clipboard) {
       await clipboard.writeText(input.value);
-      return "URL copied.";
+      return "copied";
     }
   } catch {
     // The browser may deny clipboard access even when the API is present.
   }
   input.focus();
   input.select();
-  return "Could not copy automatically. Copy the selected URL instead.";
+  return "manual";
 }
 
 export function BrowserSource({ link, close }: { link: IssuedLink; close: () => void }) {
@@ -119,7 +133,7 @@ export function BrowserSource({ link, close }: { link: IssuedLink; close: () => 
   const [notice, setNotice] = useState("");
   useEffect(() => title.current?.focus(), []);
   async function copy() {
-    if (url.current) setNotice(await copyUrl(url.current, navigator.clipboard));
+    if (url.current) setNotice(copyNotices[await copyUrl(url.current, navigator.clipboard)]);
   }
   return (
     <section className="settings-card overlay-link">

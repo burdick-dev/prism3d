@@ -38,7 +38,7 @@ export function CameraSettings() {
       <SettingsHeading title="Cameras view" scope="Your profile" id={heading} />
       {preference.isError ? (
         <>
-          <Banner>Could not read the Cameras view settings.</Banner>
+          <Banner code="read_failed">Could not read the Cameras view settings.</Banner>
           <Button
             type="button"
             variant="secondary"
@@ -51,10 +51,12 @@ export function CameraSettings() {
       ) : current ? (
         <>
           {save.data === "profile-changed" ? (
-            <Banner>Your signed-in profile changed. Review the Cameras view settings and try again.</Banner>
+            <Banner code="profile_changed">
+              Your signed-in profile changed. Review the Cameras view settings and try again.
+            </Banner>
           ) : null}
           {save.isError && save.variables?.current.profileScope === current.profileScope ? (
-            <Banner>Could not save the Cameras view settings. Try again.</Banner>
+            <Banner code="save_failed">Could not save the Cameras view settings. Try again.</Banner>
           ) : null}
           <CameraControls current={current} busy={preference.isFetching || save.isPending} change={change} />
         </>

@@ -31,9 +31,8 @@ describe("the spools that can go in a slot", () => {
   const slot = { material: "PLA", color: yellow };
 
   test("leave out spools in a printer and used up ones", () => {
-    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).toHaveLength(4);
-    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).not.toContain("PLA02");
-    expect(candidatesOf(groups, slot).map((candidate) => candidate.code)).not.toContain("PLA04");
+    const codes = candidatesOf(groups, slot).map((candidate) => candidate.code);
+    expect(codes.sort()).toEqual(["FAR01", "NEAR1", "ODD01", "PETG1"]);
   });
 
   test("put the slot's material in a close color first, and mark only those as matches (a spool with no known material is not one)", () => {

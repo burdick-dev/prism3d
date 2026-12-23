@@ -51,8 +51,12 @@ export function validNumber(field: keyof typeof limits, value: number) {
 export function policyProblem(policy: Policy | undefined) {
   if (!policy) return;
   const { minutes, amount } = policy;
-  if (!validNumber("minutes", minutes)) return `Minutes must be a whole number from 1 to ${limits.minutes}.`;
-  if (!validNumber("amount", amount)) return `Amount must be a whole number from 1 to ${limits.amount}.`;
+  if (!validNumber("minutes", minutes)) {
+    return { code: "minutes_out_of_range", message: `Minutes must be a whole number from 1 to ${limits.minutes}.` };
+  }
+  if (!validNumber("amount", amount)) {
+    return { code: "amount_out_of_range", message: `Amount must be a whole number from 1 to ${limits.amount}.` };
+  }
   return undefined;
 }
 

@@ -6,15 +6,14 @@ import { stock } from "./spool-api";
 describe("assigning a spool to a slot without an RFID tag", () => {
   test("starts with the spools of the slot's material in a close color, and a search and one switch reach the rest", async () => {
     const { user, dialog } = await open();
-    const names = () => dialog.queryAllByRole("radio").map((radio) => radio.closest("label")?.textContent);
+    const codes = () => dialog.queryAllByRole<HTMLInputElement>("radio").map((radio) => radio.value);
     expect(await dialog.findAllByRole("radio")).toHaveLength(1);
-    expect(names()[0]).toContain("YEL01");
+    expect(codes()).toEqual(["YEL01"]);
 
     await user.click(dialog.getByRole("checkbox", { name: "Only PLA in a close color" }));
-    expect(names()).toHaveLength(3);
+    expect(codes()).toHaveLength(3);
     await user.type(dialog.getByRole("searchbox", { name: "Search your spools" }), "petg");
-    expect(names()).toHaveLength(1);
-    expect(names()[0]).toContain("PET01");
+    expect(codes()).toEqual(["PET01"]);
   });
 
   test("assigns the chosen spool to the slot's place and position, and closes", async () => {

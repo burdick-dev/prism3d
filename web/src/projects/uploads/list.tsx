@@ -69,7 +69,7 @@ function Unfinished({ name, error, retry }: { name: string; error: Error; retry:
   const refused = error instanceof UploadRefused;
   return (
     <>
-      <Banner>
+      <Banner code={refused ? "refused" : "unfinished"}>
         {refused ? `${name} wasn't uploaded.` : `Upload didn't finish. ${name} wasn't queued.`} {error.message}
       </Banner>
       {!refused && (

@@ -26,12 +26,12 @@ pub(super) fn unpack(input: File, limits: Limits) -> Result<BTreeMap<String, Fil
     let mut members = BTreeMap::new();
     let mut remaining = limits.expanded_bytes;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|_| invalid())?;
+        let mut entry = archive.by_index(index).map_err(|_zip_error| invalid())?;
         check_type(&entry)?;
-        let name = std::str::from_utf8(entry.name_raw()).map_err(|_| invalid())?;
+        let name = std::str::from_utf8(entry.name_raw()).map_err(|_utf8_error| invalid())?;
         register_path(&mut paths, name)?;
         if entry.is_dir() {
-            if entry.size() != 0 || entry.read(&mut [0]).map_err(|_| invalid())? != 0 {
+            if entry.size() != 0 || entry.read(&mut [0]).map_err(|_zip_error| invalid())? != 0 {
                 return Err(invalid());
             }
             continue;
@@ -68,17 +68,17 @@ fn open_archive(
     // ZipArchive builds an index before exposing len(), and coalesces equal
     // names. Read the raw count first, without allocating that index.
     let mut directory =
-        ZipIterable::try_new(&mut input, Default::default()).map_err(|_| invalid())?;
+        ZipIterable::try_new(&mut input, Default::default()).map_err(|_zip_error| invalid())?;
     let count = directory.len();
     if count > MAX_ENTRIES.min(limits.entries) {
         return Err(ApiError::size_limit());
     }
     // Reject a broken directory rather than letting the indexer fall back to
     // an earlier, unchecked end record.
-    for entry in directory.files().map_err(|_| invalid())? {
-        entry.map_err(|_| invalid())?;
+    for entry in directory.files().map_err(|_zip_error| invalid())? {
+        entry.map_err(|_zip_error| invalid())?;
     }
-    let mut archive = ZipArchive::new(input).map_err(|_| invalid())?;
+    let mut archive = ZipArchive::new(input).map_err(|_zip_error| invalid())?;
     if archive.offset() != 0 || archive.len() != count {
         return Err(invalid());
     }
@@ -86,7 +86,7 @@ fn open_archive(
     // inconsistent paths, flags or sizes between local and central headers.
     archive
         .validate_header_consistency()
-        .map_err(|_| invalid())?;
+        .map_err(|_zip_error| invalid())?;
     Ok(archive)
 }
 
@@ -187,7 +187,7 @@ fn ambiguous_character(c: char) -> bool {
 }
 
 fn spool(entry: ZipFile<'_, Reader<File>>, name: &str) -> Result<File, ApiError> {
-    let mut output = tempfile::tempfile().map_err(|_| ApiError::local("create ZIP member"))?;
+    let mut output = tempfile::tempfile().map_err(ApiError::local_cause("create ZIP member"))?;
     let size = entry.size();
     // Read through EOF for the ZIP decoder's CRC check, but never inflate a
     // dishonest member beyond the reserved size plus one probe byte.
@@ -209,6 +209,6 @@ fn spool(entry: ZipFile<'_, Reader<File>>, name: &str) -> Result<File, ApiError>
     }
     output
         .rewind()
-        .map_err(|_| ApiError::local("rewind ZIP member"))?;
+        .map_err(ApiError::local_cause("rewind ZIP member"))?;
     Ok(output)
 }

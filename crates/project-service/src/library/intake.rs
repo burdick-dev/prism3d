@@ -88,7 +88,7 @@ pub(super) async fn receipt(
     headers: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     if headers.contains_key(SCOPE) {
         check_scope(&headers, profile)?;
     }
@@ -190,13 +190,13 @@ fn fingerprint(upload: &Import, staged: &StagedOriginal) -> Result<[u8; 32], Api
         &upload.file_name,
         staged.original.sha256,
     ))
-    .map_err(|_| ApiError::internal("encode local import intent"))?;
+    .map_err(ApiError::internal_cause("encode local import intent"))?;
     Ok(Sha256::digest(bytes).into())
 }
 
 async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Reply {
     let lease = state.begin_transfer()?;
-    let multipart = body.map_err(|_| {
+    let multipart = body.map_err(|_rejection| {
         ApiError(
             StatusCode::BAD_REQUEST,
             "Send the import as multipart form data.",
@@ -272,7 +272,7 @@ async fn publish(
     let leftovers = cleanup::expect(&state.pool, location, [&staged]).await?;
     tokio::time::timeout(STORAGE_TIMEOUT, staged.store(&backend, &lease))
         .await
-        .map_err(|_| ApiError::storage("time out storing project file"))??;
+        .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
     // Serialize receipt creation only after I/O. The location reservation
     // prevents removal throughout; the current default is irrelevant here.
     settings::lock(&mut tx).await?;

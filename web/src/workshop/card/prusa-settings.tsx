@@ -61,7 +61,7 @@ function Edit({ printer, fleet, close, show }: Props) {
   const [name, setName] = useState(printer.name);
   const [location, setLocation] = useState(printer.location ?? "");
   const camera = useBuddyCamera(printer);
-  const { busy, run, notice } = usePrusaAction(printer, fleet);
+  const { busy, run, notice, code } = usePrusaAction(printer, fleet);
   const snapshots = useCloudSnapshots(printer.cloud_snapshots, busy);
   const disabled = busy || !name.trim() || camera.invalid;
   const linked = !!printer.local_id;
@@ -101,7 +101,7 @@ function Edit({ printer, fleet, close, show }: Props) {
         />
         {camera.field}
         {snapshots.field}
-        {notice && <Banner>{notice}</Banner>}
+        {notice && <Banner code={code}>{notice}</Banner>}
         <div className="actions">
           <Button type="button" variant="secondary" onClick={close} disabled={busy}>
             Cancel

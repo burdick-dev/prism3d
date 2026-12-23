@@ -82,7 +82,7 @@ function useEditor(target: PolicyTarget | null) {
   };
 }
 
-function policyControls(disabled: boolean, inherited: boolean, problem?: string) {
+function policyControls(disabled: boolean, inherited: boolean, problem?: object) {
   return { disabled, saveDisabled: disabled || !!problem, resetDisabled: disabled || inherited };
 }
 
@@ -180,7 +180,7 @@ function Feedback({ editor }: { editor: State }) {
 function ReloadPolicies({ stale, reload }: Pick<State, "stale" | "reload">) {
   return (
     <div className="policy-actions">
-      <Banner>
+      <Banner code={stale ? "stale" : "load_failed"}>
         {stale
           ? "Revision policies changed. Reload to discard edits and review the latest settings."
           : "Could not load revision policies."}
@@ -193,13 +193,18 @@ function ReloadPolicies({ stale, reload }: Pick<State, "stale" | "reload">) {
 }
 
 function SaveFeedback({ save, status, problem }: Pick<State, "save" | "status" | "problem">) {
-  if (save.isPending) return <p role="status">Saving policy…</p>;
+  if (save.isPending)
+    return (
+      <p role="status" data-state="saving">
+        Saving policy…
+      </p>
+    );
   if (save.isSuccess) return <p role="status">{save.variables.policy ? "Policy saved." : "Policy reset."}</p>;
   return <SaveProblem error={save.isError} status={status} problem={problem} />;
 }
 
 function SaveProblem({ error, status, problem }: Pick<State, "status" | "problem"> & { error: boolean }) {
-  if (status === 422) return <Banner>Check the policy values and try again.</Banner>;
-  if (error) return <Banner>Could not confirm the policy change. Try again.</Banner>;
-  return problem ? <Banner>{problem}</Banner> : null;
+  if (status === 422) return <Banner code="invalid">Check the policy values and try again.</Banner>;
+  if (error) return <Banner code="unconfirmed">Could not confirm the policy change. Try again.</Banner>;
+  return problem ? <Banner code={problem.code}>{problem.message}</Banner> : null;
 }

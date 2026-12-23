@@ -121,8 +121,9 @@ impl Plan {
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self, ApiError> {
-        let mut plan: Self = serde_json::from_slice(bytes)
-            .map_err(|_| ApiError::invalid("Check the import plan and attribution fields."))?;
+        let mut plan: Self = serde_json::from_slice(bytes).map_err(|_parse_error| {
+            ApiError::invalid("Check the import plan and attribution fields.")
+        })?;
         let ids = plan.validate_entries()?;
         plan.destination.validate_initial(&ids)?;
         if let Some(details) = plan.discovery.take() {

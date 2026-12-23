@@ -14,11 +14,11 @@ export type Prompt = Pick<CredentialsContainer, "get" | "create">;
 export async function signInWithPasskey(credentials: Prompt = navigator.credentials): Promise<PasskeyResult> {
   const options = await postJson("/login/passkey/options", {});
   const publicKey = optionsOf(options);
-  if (!publicKey) return refused(options.body);
+  if (!publicKey || !isRequest(publicKey)) return refused(options.body);
   const credential = await ask(() =>
     credentials.get({
       publicKey: {
-        ...(publicKey as unknown as PublicKeyCredentialRequestOptions),
+        ...publicKey,
         challenge: bytes(publicKey["challenge"]),
         allowCredentials: [],
       },
@@ -46,13 +46,13 @@ async function register(path: string, body: Json, credentials: Prompt): Promise<
   const options = await postJson(`${path}/options`, body);
   const publicKey = optionsOf(options);
   const user = publicKey?.["user"];
-  if (!publicKey || !isJson(user)) return refused(options.body);
+  if (!publicKey || !isCreation(publicKey) || !isUser(user)) return refused(options.body);
   const credential = await ask(() =>
     credentials.create({
       publicKey: {
-        ...(publicKey as unknown as PublicKeyCredentialCreationOptions),
+        ...publicKey,
         challenge: bytes(publicKey["challenge"]),
-        user: { ...(user as unknown as PublicKeyCredentialUserEntity), id: bytes(user["id"]) },
+        user: { ...user, id: bytes(user["id"]) },
         excludeCredentials: descriptors(publicKey["excludeCredentials"]),
       },
     }),
@@ -70,9 +70,41 @@ function optionsOf(answer: { ok: boolean; body: Json }): Json | null {
 /** The passkeys a device must not make again, with their ids as bytes; none when the server names none. */
 function descriptors(value: unknown): PublicKeyCredentialDescriptor[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .filter(isJson)
-    .map((held) => ({ ...(held as unknown as PublicKeyCredentialDescriptor), id: bytes(held["id"]) }));
+  return value.filter(isDescriptor).map((held) => ({ ...held, id: bytes(held["id"]) }));
+}
+
+// The server's options before their binary fields are bytes. Each check narrows only the fields it
+// reads; whatever else the server sent still reaches the browser, which checks the rest itself.
+type Request = Json & Pick<PublicKeyCredentialRequestOptions, "rpId" | "timeout">;
+type Creation = Json & Pick<PublicKeyCredentialCreationOptions, "rp" | "pubKeyCredParams" | "timeout">;
+type User = Json & Pick<PublicKeyCredentialUserEntity, "name" | "displayName">;
+type Descriptor = Json & Pick<PublicKeyCredentialDescriptor, "type">;
+
+function isRequest(value: Json): value is Request {
+  return isOptional(value["rpId"], "string") && isOptional(value["timeout"], "number");
+}
+
+function isCreation(value: Json): value is Creation {
+  const { rp, pubKeyCredParams, timeout } = value;
+  const party = isJson(rp) && typeof rp["name"] === "string" && isOptional(rp["id"], "string");
+  const kinds = Array.isArray(pubKeyCredParams) && pubKeyCredParams.every(isParameters);
+  return party && kinds && isOptional(timeout, "number");
+}
+
+function isParameters(value: unknown): value is PublicKeyCredentialParameters {
+  return isJson(value) && value["type"] === "public-key" && typeof value["alg"] === "number";
+}
+
+function isUser(value: unknown): value is User {
+  return isJson(value) && typeof value["name"] === "string" && typeof value["displayName"] === "string";
+}
+
+function isDescriptor(value: unknown): value is Descriptor {
+  return isJson(value) && value["type"] === "public-key";
+}
+
+function isOptional(value: unknown, type: "string" | "number"): boolean {
+  return value === undefined || typeof value === type;
 }
 
 function isJson(value: unknown): value is Json {

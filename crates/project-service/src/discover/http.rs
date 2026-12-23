@@ -39,8 +39,8 @@ struct Discover {
     web: provider::WebSearch,
 }
 
-pub(crate) fn routes(pool: PgPool, config: Config) -> Result<Router, String> {
-    let web = provider::WebSearch::new().map_err(|_| "could not create web search client")?;
+pub(crate) fn routes(pool: PgPool, config: Config) -> Result<Router, reqwest::Error> {
+    let web = provider::WebSearch::new()?;
     Ok(router(Discover {
         pool,
         providers: settings::enabled(config.searxng, config.serper),

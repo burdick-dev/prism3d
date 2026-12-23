@@ -32,7 +32,7 @@ export function RevisionPin({ id, revision, label }: Props) {
       >
         {action}
       </Button>
-      {pin.isError && <Banner>Could not confirm the pin change. Try again.</Banner>}
+      {pin.isError && <Banner code="pin_unconfirmed">Could not confirm the pin change. Try again.</Banner>}
     </>
   );
 }

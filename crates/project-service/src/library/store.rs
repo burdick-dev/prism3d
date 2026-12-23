@@ -312,7 +312,7 @@ async fn insert_revision(
     let digest = manifest
         .map(manifest_digest)
         .transpose()
-        .map_err(|_| super::ApiError::internal("hash manifest"))?;
+        .map_err(super::ApiError::internal_cause("hash manifest"))?;
     sqlx::query(
         "insert into project_file_revisions
          (id, file_id, saved_by, origin, source_url, creator, license, manifest, manifest_sha256, original)

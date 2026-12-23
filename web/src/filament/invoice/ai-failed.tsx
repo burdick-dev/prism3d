@@ -44,6 +44,7 @@ function refused(file: FileKind): FailedScreen {
         ? "Your model did not accept the image, so this photo was not read. Nothing was imported. Choose a different model and try again."
         : "Your model did not accept the file, so it was not read. Nothing was imported. Choose a different model and try again.",
       actions: null,
+      code: "file_refused",
     },
     context: [
       "Why this happened",
@@ -52,14 +53,24 @@ function refused(file: FileKind): FailedScreen {
   };
 }
 
+/** The card for one failed model: `own` says why, or else the provider's own words do. */
+function oneCard(file: FileKind, failure: AiFailure, own: string | null): Card {
+  const notice = (
+    <>
+      {own ?? <span>{failure.error}</span>}
+      {own ? " " : " This file could not be read. "}
+      {NOT_SENT}
+    </>
+  );
+  return { title: fileLabels[file], sub: "Preferred model · No backup", notice, actions: null, code: failure.code };
+}
+
 function keyed(file: FileKind, failure: AiFailure): FailedScreen {
   const why =
-    failure.code === "key_refused"
-      ? "Your provider refused the saved key, so this file could not be read."
-      : `${failure.error} This file could not be read.`;
+    failure.code === "key_refused" ? "Your provider refused the saved key, so this file could not be read." : null;
   return {
     heading: "This invoice could not be read",
-    card: { title: fileLabels[file], sub: "Preferred model · No backup", notice: `${why} ${NOT_SENT}`, actions: null },
+    card: oneCard(file, failure, why),
     context: [
       "What to do",
       "Fix the connection in Settings → General → AI providers, then choose the file again. Your model choice is kept.",
@@ -68,13 +79,10 @@ function keyed(file: FileKind, failure: AiFailure): FailedScreen {
 }
 
 function unreached(file: FileKind, failure: AiFailure): FailedScreen {
-  const why =
-    failure.code === "unreachable"
-      ? "Could not reach your provider, so this file could not be read."
-      : `${failure.error} This file could not be read.`;
+  const why = failure.code === "unreachable" ? "Could not reach your provider, so this file could not be read." : null;
   return {
     heading: "This invoice could not be read",
-    card: { title: fileLabels[file], sub: "Preferred model · No backup", notice: `${why} ${NOT_SENT}`, actions: null },
+    card: oneCard(file, failure, why),
     context: [
       "What to do",
       "Try again in a moment, or choose a different model in Settings → Filament. Your model choice is kept.",
@@ -110,14 +118,15 @@ function withActions(screen: FailedScreen, first: ReactNode[]): FailedScreen {
 function bothFailed(file: FileKind, preferred: AiFailure, backup: AiFailure): FailedScreen {
   const notice = (
     <>
-      Your preferred model failed: {preferred.error}
+      Your preferred model failed: <span>{preferred.error}</span>
       <br />
-      Your backup model failed: {backup.error}
+      Your backup model failed: <span>{backup.error}</span>
       <br />
       Nothing was imported.
     </>
   );
-  const card = { title: fileLabels[file], sub: "Preferred and backup models", notice, actions: null };
+  const code = `${preferred.code} ${backup.code}`;
+  const card = { title: fileLabels[file], sub: "Preferred and backup models", notice, actions: null, code };
   return withActions(
     { heading: "Neither model could read this invoice", card, context: ["Why this happened", WHY_BOTH] },
     [<AnotherModel key="m" primary />],

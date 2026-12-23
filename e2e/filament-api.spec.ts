@@ -50,8 +50,11 @@ test("a client registered in Settings shows its secret once and can be revoked t
   await section.getByRole("button", { name: "Register", exact: true }).click();
 
   const shown = section.getByRole("status");
-  await expect(shown).toContainText(`Copy these into ${name} now.`);
-  await expect(shown).toContainText("/api/filament/v1/token");
+  for (const value of ["client id", "secret", "token address"]) {
+    await expect(shown.getByRole("button", { name: `Copy ${value}`, exact: true })).toBeVisible();
+  }
+  const tokenAddress = new URL("/api/filament/v1/token", page.url()).href;
+  await expect(shown.getByText(tokenAddress, { exact: true })).toBeVisible();
   await section.getByRole("button", { name: "Done" }).click();
   await expect(shown).toHaveCount(0);
 

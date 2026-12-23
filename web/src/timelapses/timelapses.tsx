@@ -117,7 +117,7 @@ export function Timelapses() {
       {settings && <SettingsHeader />}
       {isPending && <p role="status">Loading timelapses…</p>}
       {isError && (
-        <Banner>
+        <Banner code="load_failed">
           Could not load timelapses.{" "}
           <Button variant="secondary" onClick={() => void refetch()}>
             Reload

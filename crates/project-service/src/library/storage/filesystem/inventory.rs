@@ -90,6 +90,11 @@ fn read_error(error: io::Error) -> ApiError {
     }
 }
 
+/// A file's size in bytes. A negative size saturates, so it is refused as too large to hash.
+fn byte_size(stat: &Stat) -> u64 {
+    u64::try_from(stat.st_size).unwrap_or(u64::MAX)
+}
+
 fn unchanged(before: &Stat, after: &Stat) -> io::Result<()> {
     // Exclude atime: even a read-only scan can change it.
     let identity = |s: &Stat| {
@@ -160,7 +165,7 @@ impl Root {
         copy: &mut impl Write,
     ) -> io::Result<()> {
         let before = self.stat(name)?;
-        let size = before.st_size as u64;
+        let size = byte_size(&before);
         if !inventory::hashable(size) {
             return Err(ErrorKind::InvalidData.into());
         }
@@ -175,7 +180,7 @@ impl Root {
         let file = self.file(name)?;
         unchanged(before, &fs::fstat(&file)?)?;
         let quiet = inventory::quiet_seconds(file.metadata()?.modified()?);
-        let size = before.st_size as u64;
+        let size = byte_size(before);
         let digest = three_mf::copy_and_hash(&mut Reader(&file).take(size + 1), out, name, size)
             .map_err(|error| match error {
                 three_mf::Error::Io(error) => error,
@@ -200,7 +205,7 @@ impl Scan<'_> {
             let name = entry
                 .file_name()
                 .to_str()
-                .map_err(|_| ErrorKind::InvalidData)?;
+                .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
             if !matches!(name, "." | "..") {
                 self.entry(dir, prefix, name)?;
             }
@@ -234,7 +239,7 @@ impl Scan<'_> {
 
     fn leaf(&mut self, dir: &Root, name: &str, path: String, stat: Stat) -> io::Result<()> {
         let size = if read_only::is_single_file(&stat) {
-            stat.st_size as u64
+            byte_size(&stat)
         } else {
             0
         };
@@ -286,5 +291,24 @@ mod tests {
         assert_eq!(result.await.unwrap(), (Some(ErrorKind::TimedOut), 0));
         drop(WORKERS.acquire().await.unwrap());
         assert!(run(&WORKERS, "next", || Ok(())).await.is_ok());
+    }
+
+    // macOS refuses to create such a name, so only Linux can hold one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_utf8_fails_the_scan_instead_of_being_skipped_or_renamed() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.stl");
+        std::fs::write(dir.path().join(name), b"solid").unwrap();
+        let root = Root::open(&dir.path().canonicalize().unwrap()).unwrap();
+        let mut scan = Scan {
+            directory: "projects/bracket",
+            remaining: inventory::ENTRIES,
+            files: Vec::new(),
+        };
+        let refused = scan.visit(&root, "").map_err(|error| error.kind());
+        assert_eq!(refused, Err(ErrorKind::InvalidData));
+        assert_eq!(scan.files.len(), 0);
     }
 }

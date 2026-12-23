@@ -14,8 +14,12 @@ pub(super) fn ready_directory<'a>(status: &'a Value, location: &Value) -> &'a st
     assert_eq!(status["ready"], true, "{status}");
     assert_eq!(status["published"], true, "{status}");
     let directory = status["directory"].as_str().unwrap();
+    let (root, name) = directory.split_once('/').unwrap();
+    let (title, _tag) = name.rsplit_once(" [").unwrap();
+    assert_eq!(root, "Projects", "{directory}");
+    // A restored copy is filed under its own title.
     assert!(
-        directory.starts_with("Projects/Desk bracket"),
+        ["Desk bracket", "Desk bracket copy"].contains(&title),
         "{directory}"
     );
     assert_eq!(directory.split('/').count(), 2);
@@ -26,9 +30,11 @@ async fn attachment(api: &Api, id: Uuid, profile: Uuid) -> Value {
     let path = format!("/{id}/project.json");
     let response = api.get(&path, Some(profile)).await;
     assert_eq!(response.status(), 200, "download working manifest");
-    let disposition = response.headers()["content-disposition"].to_str().unwrap();
-    assert!(disposition.starts_with("attachment;"));
-    assert!(disposition.contains("project.json"));
+    // Browsers save the download under this name.
+    assert_eq!(
+        response.headers()["content-disposition"],
+        "attachment; filename=\"project.json\""
+    );
     response_json(response, 200).await
 }
 
@@ -293,7 +299,7 @@ async fn a_new_revision_gets_a_distinct_native_copy_and_replaces_only_the_manife
     assert_eq!(revised["sha256"], hex::encode(Sha256::digest(bytes)));
     let new_path = revised["path"].as_str().unwrap();
     assert_ne!(new_path, path);
-    assert!(new_path.starts_with("Sliced/") && new_path.ends_with(".gcode"));
+    assert_eq!(folder_and_extension(new_path), ("Sliced", "gcode"));
     assert_eq!(object(&storage, directory, new_path).await, bytes);
     assert_eq!(object(&storage, directory, path).await, b"G28\n");
 

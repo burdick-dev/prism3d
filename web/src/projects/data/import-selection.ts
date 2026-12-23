@@ -15,14 +15,26 @@ function validName(name: string) {
   );
 }
 
+/** A selection that cannot be reviewed; `code` names why beside the words a person reads. */
+export class SelectionProblem extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 function checkFile(name: string, size: number, bundle = false) {
-  if (!size) throw new Error(`“${name}” is empty. Wait for the download to finish and try again.`);
+  if (!size) {
+    throw new SelectionProblem(`“${name}” is empty. Wait for the download to finish and try again.`, "empty");
+  }
   const suffix = extension(name);
   if ([".part", ".partial", ".crdownload", ".download"].includes(suffix)) {
-    throw new Error("Wait for the download to finish, then choose the completed file.");
+    throw new SelectionProblem("Wait for the download to finish, then choose the completed file.", "unfinished");
   }
   if (!bundle && !designs.includes(suffix))
-    throw new Error(`“${name}” is not a CAD, exchange, mesh or 3MF design file.`);
+    throw new SelectionProblem(`“${name}” is not a CAD, exchange, mesh or 3MF design file.`, "not_design");
 }
 
 // Match library/bundle.rs for comparison only. Never rewrite a member path.

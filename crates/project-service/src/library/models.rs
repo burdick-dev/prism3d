@@ -51,7 +51,7 @@ pub(super) async fn require(
 }
 
 fn name(body: Result<Json<Name>, JsonRejection>) -> Result<String, ApiError> {
-    let Json(request) = body.map_err(|_| ApiError::invalid("Provide a model name."))?;
+    let Json(request) = body.map_err(|_rejection| ApiError::invalid("Provide a model name."))?;
     valid_name(&request.name)
 }
 
@@ -80,7 +80,7 @@ pub(super) async fn create(
     path: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<Name>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Model>), ApiError> {
-    let Path(project) = path.map_err(|_| ApiError::not_found())?;
+    let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
     let model = insert(&mut tx, project, &name(body)?).await?;
     super::working::commit(&state, tx, project, None, None).await?;
@@ -109,7 +109,7 @@ pub(super) async fn rename(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Name>, JsonRejection>,
 ) -> Result<Json<Model>, ApiError> {
-    let Path((project, id)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, id)) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
     let model = sqlx::query_as(
         "update project_models set name=$3 where project_id=$1 and id=$2 returning id, name",
@@ -138,9 +138,10 @@ pub(super) async fn assign(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Assignment>, JsonRejection>,
 ) -> Result<Json<Assigned>, ApiError> {
-    let Path((project, file)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, file)) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let Json(request) = body.map_err(|_| ApiError::invalid("Choose a model or project files."))?;
+    let Json(request) =
+        body.map_err(|_rejection| ApiError::invalid("Choose a model or project files."))?;
     if let Some(model) = request.model_id {
         require(&mut tx, project, model).await?;
     }

@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{ApiError, Library, ProjectPath, Publication, Working, manifest::Manifest};
 use crate::Profile;
 use crate::library::{
-    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings,
+    STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings, slots,
     storage::Observed, store, with_codec,
 };
 use compare::{Change, Kind, Tracked};
@@ -55,8 +55,13 @@ pub(super) struct Baseline {
 
 pub(super) fn baseline(document: &[u8]) -> Result<Baseline, ApiError> {
     serde_json::from_slice(document)
-        .map_err(|_| ApiError::internal("read working directory receipt"))
+        .map_err(ApiError::internal_cause("read working directory receipt"))
 }
+
+const SCANS_BUSY: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Working directory scans are busy. Try again shortly.",
+);
 
 pub(super) fn stale() -> ApiError {
     ApiError(
@@ -65,9 +70,7 @@ pub(super) fn stale() -> ApiError {
     )
 }
 
-fn unavailable() -> ApiError {
-    ApiError::storage("time out scanning working directory")
-}
+const TIMED_OUT: &str = "time out scanning working directory";
 
 pub(in crate::library) async fn scan(
     State(state): State<Library>,
@@ -75,11 +78,11 @@ pub(in crate::library) async fn scan(
     path: ProjectPath,
     body: Result<Json<super::Prepare>, JsonRejection>,
 ) -> Result<Json<Scan>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let Json(_) = body.map_err(|_| ApiError::invalid("Send an empty JSON object."))?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(_) = body.map_err(|_rejection| ApiError::invalid("Send an empty JSON object."))?;
     timeout(STORAGE_TIMEOUT, inspect(&state, profile.0, id, None))
         .await
-        .map_err(|_| unavailable())?
+        .map_err(ApiError::storage_cause(TIMED_OUT))?
         .map(|review| Json(review.scan))
 }
 
@@ -89,14 +92,14 @@ pub(in crate::library) async fn apply(
     path: ProjectPath,
     body: Result<Json<Apply>, JsonRejection>,
 ) -> Result<Json<Saved>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    let Json(request) = body.map_err(|_| ApiError::invalid("Choose a scanned change."))?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
+    let Json(request) = body.map_err(|_rejection| ApiError::invalid("Choose a scanned change."))?;
     let review = timeout(
         STORAGE_TIMEOUT,
         inspect(&state, profile.0, id, Some(&request)),
     )
     .await
-    .map_err(|_| unavailable())??;
+    .map_err(ApiError::storage_cause(TIMED_OUT))??;
     review.accept(&state, profile.0, request).await.map(Json)
 }
 
@@ -136,17 +139,7 @@ async fn inspect(
     }
     let lease = match request {
         Some(_) => state.begin_transfer()?,
-        None => state
-            .scan_slots
-            .clone()
-            .try_acquire_owned()
-            .map(std::sync::Arc::new)
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Working directory scans are busy. Try again shortly.",
-                )
-            })?,
+        None => slots::take(&state.scan_slots, SCANS_BUSY)?,
     };
     settings::reserve(&mut tx, work.location_id).await?;
     let backend = settings::backend(&mut tx, state, work.location_id).await?;
@@ -321,7 +314,7 @@ impl Review {
                     backend.publish_working(&path, file, change.size, hash),
                 )
                 .await
-                .map_err(|_| unavailable())??;
+                .map_err(ApiError::storage_cause(TIMED_OUT))??;
                 self.tx.commit().await?;
                 return existing();
             }
@@ -338,6 +331,8 @@ async fn adopt(
     change: &Change,
     saved: &Saved,
 ) -> Result<(), ApiError> {
+    let size =
+        i64::try_from(change.size).map_err(ApiError::internal_cause("record adopted file size"))?;
     // A known path may advance only from the exact revision reviewed.
     // Unpublished reservations have no base; an explicit add may adopt one.
     let result = sqlx::query(
@@ -350,7 +345,7 @@ async fn adopt(
     .bind(&change.path)
     .bind(saved.revision_id)
     .bind(work.location_revision)
-    .bind(change.size as i64)
+    .bind(size)
     .bind(&change.sha256)
     .bind(change.revision_id)
     .bind(work.location_id)

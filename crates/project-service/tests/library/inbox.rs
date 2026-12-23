@@ -97,7 +97,7 @@ fn selection(import: Uuid, destination: &str, version: &str) -> Form {
 }
 
 #[tokio::test]
-async fn only_allowed_profiles_see_or_import_from_a_named_inbox() {
+async fn only_allowed_profiles_see_or_import_from_a_named_inbox_and_its_path_stays_private() {
     let inbox = Inbox::start().await;
     let stranger = Uuid::new_v4();
     let project_list = |id| inbox.api.get("", Some(id));
@@ -117,7 +117,7 @@ async fn only_allowed_profiles_see_or_import_from_a_named_inbox() {
     let unknown = inbox.list(Some(stranger), "Unknown", 404).await;
     assert_eq!(forbidden, unknown);
     let unavailable = inbox.list(Some(stranger), "Workshop", 503).await;
-    assert!(!unavailable.to_string().contains("unmounted"));
+    assert!(!unavailable.to_string().contains("unmounted")); // allow-text-assert: the server path is private
     response_json(
         inbox
             .api

@@ -307,7 +307,7 @@ test("an edit failure preserves the draft for retry, but a new visit drops it", 
   await user.clear(dialog.getByRole("textbox", { name: "Location" }));
   api.route(`POST ${path}/edit`, { status: 500 });
   await user.click(save);
-  expect((await dialog.findByRole("alert")).textContent).toContain("Could not edit");
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("edit_failed");
   expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe(" Orbit ");
   expect(api.sent("POST", `${path}/edit`)[0]?.body).toEqual({ ...target, name: "Orbit", location: null });
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -394,7 +394,7 @@ test("a throttle keeps the last check, but a lost session discards it even while
   const api = open();
   api.route(`POST ${path}/refresh`, { status: 429 });
   await user.click(await screen.findByRole("button", { name: "Refresh" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/try again later/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   expect(screen.getByText(/Last checked/)).toBeTruthy();
   api.route(`POST ${path}/refresh`, { status: 401 });
   api.route(`GET ${path}`, () => new Promise(() => {}));
@@ -458,7 +458,7 @@ test("page hide clears private data; a failed restore can retry without showing 
   expect(screen.queryByText(core.connection)).toBeNull();
   api.route(`GET ${path}`, { status: 500 });
   await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/Prusa Connect/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("prusa_list_unavailable");
   expect(screen.queryByText(core.connection)).toBeNull();
   expect(screen.queryByText("No printers yet")).toBeNull();
   api.route(`GET ${path}`, { status: 404 });
@@ -483,7 +483,7 @@ test.each([{ online: "no" }, { checked_at: "never" }, { revision: null }, { stat
     const api = workshop();
     api.route(`GET ${path}`, { body: { printers: [{ ...core, ...invalid }] } });
     render(<WorkshopScreen />);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Prusa Connect/);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("prusa_list_unavailable");
     expect(screen.queryByText(core.connection)).toBeNull();
     expect(screen.getByRole("heading", { name: "U1" })).toBeTruthy();
   },

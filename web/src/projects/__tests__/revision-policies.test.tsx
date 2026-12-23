@@ -223,19 +223,19 @@ test("invalid numbers block submission and a rejected policy remains editable", 
     await enter("Minutes", value);
     expect(number("Minutes").value).toBe(value);
     expect(number("Minutes").getAttribute("aria-invalid")).toBe("true");
-    expect(form.getByRole("alert").textContent).toMatch(/1.*1440/);
+    expect(form.getByRole("alert").getAttribute("data-error")).toBe("minutes_out_of_range");
     expect(submit.disabled).toBe(true);
   }
   await enter("Minutes", "1440");
   await enter("Amount", "10001");
   expect(number("Minutes").getAttribute("aria-invalid")).toBe("false");
   expect(number("Amount").getAttribute("aria-invalid")).toBe("true");
-  expect(form.getByRole("alert").textContent).toMatch(/1.*10000/);
+  expect(form.getByRole("alert").getAttribute("data-error")).toBe("amount_out_of_range");
   expect(submit.disabled).toBe(true);
   await enter("Amount", "10000");
   api.route(`PUT ${projectPath}`, { status: 422, body: { error: "raw error" } });
   await user.click(submit);
-  expect((await form.findByRole("alert")).textContent).toMatch(/check/i);
+  expect((await form.findByRole("alert")).getAttribute("data-error")).toBe("invalid");
   expect(number("Amount").value).toBe("10000");
   expect(submit.disabled).toBe(false);
   expect(screen.queryByText("raw error")).toBeNull();
@@ -263,7 +263,7 @@ test("a stale save cannot overwrite another writer's edits; reload obtains the n
   const { form, submit, choose, select } = await openProjectEditor(user);
   await choose("Capture", "every");
   await user.click(submit);
-  expect((await form.findByRole("alert")).textContent).toMatch(/changed.*reload/i);
+  expect((await form.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(select("Capture").value).toBe("every");
   expect(submit.disabled).toBe(true);
   api.route(`GET ${projectPath}`, { body: policies("current", "project", scheduled) });
@@ -283,12 +283,12 @@ test("an incomplete read can be retried and a malformed write reply never report
   await choose("Policy scope", "Project");
   await form.findByRole("option", { name: /Desk bracket/ });
   await choose("Project", project.id);
-  expect((await form.findByRole("alert")).textContent).toMatch(/load/i);
+  expect((await form.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   api.route(`GET ${projectPath}`, { body: policies("current", "project", scheduled) });
   await user.click(form.getByRole("button", reload));
   api.route(`PUT ${projectPath}`, { body: { revision: "invalid" } });
   await user.click(await form.findByRole("button", reset));
-  expect((await form.findByRole("alert")).textContent).toMatch(/could not/i);
+  expect((await form.findByRole("alert")).getAttribute("data-error")).toBe("unconfirmed");
   expect(form.queryByText(/policy saved/i)).toBeNull();
 });
 
@@ -304,7 +304,7 @@ test("a pending save keeps its target and cannot be submitted twice", async () =
     fireEvent.submit(editor);
     fireEvent.submit(editor);
   });
-  expect((await form.findByRole("status")).textContent).toMatch(/saving/i);
+  expect((await form.findByRole("status")).getAttribute("data-state")).toBe("saving");
   expect(select("Policy scope").disabled).toBe(true);
   expect(select("Project").disabled).toBe(true);
   expect(select("File kind").disabled).toBe(true);

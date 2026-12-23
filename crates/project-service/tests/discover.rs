@@ -131,7 +131,7 @@ async fn community_consent_uses_the_registered_origin_without_needing_search_key
         .unwrap();
     assert_eq!(reply.status(), StatusCode::OK);
     let body = reply.text().await.unwrap();
-    assert!(!body.contains("fixture-only-secret"));
+    assert!(!body.contains("fixture-only-secret")); // allow-text-assert: the client secret must not reach the browser
     let json: Value = serde_json::from_str(&body).unwrap();
     let url = url::Url::parse(json["authorization_url"].as_str().unwrap()).unwrap();
     assert_eq!(url.host_str(), Some("auth.myminifactory.com"));

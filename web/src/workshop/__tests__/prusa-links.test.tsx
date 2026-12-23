@@ -244,7 +244,7 @@ test.each([
   const [link] = firstItems([...expired.links.values()], 1);
   expect(link.fresh).toBe(false);
   expect(link.extra?.targets.size).toBe(0);
-  expect(link.extra?.hardware).toContain("Firmware 6.4.1");
+  expect(link.extra?.hardware).toEqual(["Firmware 6.4.1", "Nozzle 0.6 mm"]);
   expect(expired.expires).toBe(now + 86_400_000);
   expect(nth([...at(86_400_000).links.values()], 0).extra).toBeUndefined();
 });

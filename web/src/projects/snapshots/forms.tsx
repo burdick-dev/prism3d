@@ -23,7 +23,9 @@ function Feedback({ attempt, reload }: { attempt: Attempt; reload: string }) {
   if (!error) return null;
   return (
     <>
-      <Banner>{failureMessage(error)}</Banner>
+      <Banner code={error instanceof Rejection ? `rejected_${error.status}` : "unconfirmed"}>
+        {failureMessage(error)}
+      </Banner>
       {stale && (
         <Button
           type="button"

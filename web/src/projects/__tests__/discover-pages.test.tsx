@@ -118,7 +118,7 @@ test("further pages use the submitted scope, keep matches on failure and stop on
   await user.click(screen.getByRole("button", { name: "Model Club" }));
   api.route(post, clipSearch("searxng", domains, 2, { status: 503 }, searxng_revision));
   await user.click(screen.getByRole("button", { name: "Load more" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not load more/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("more_failed");
   expect(screen.getAllByRole("article")).toHaveLength(12);
   await user.click(screen.getByRole("button", { name: "Switch provider" }));
   expect(document.activeElement).toBe(providerPicker());
@@ -128,7 +128,7 @@ test("further pages use the submitted scope, keep matches on failure and stop on
   api.route(post, clipSearch("searxng", domains, 2, { body: page }, searxng_revision));
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("article", { name: "Snap clip" })).toBeTruthy();
-  expect(screen.getByText(/13 results loaded/).textContent).toMatch(/incomplete/);
+  expect(screen.getByText(/13 results loaded/).getAttribute("data-partial")).toBe("true");
   expect(screen.getByText(/Duplicates removed/)).toBeTruthy();
   api.route(post, clipSearch("searxng", domains, 3, { body: { ...page, next_page: 4 } }, searxng_revision));
   await user.click(screen.getByRole("button", { name: "Load more" }));
@@ -221,8 +221,8 @@ test.each([
     api.route(post, clipSearch("searxng", domains, 2, conflict, searxng_revision));
     await user.click(screen.getByRole("button", { name: "Load more" }));
     const notice = await screen.findByRole("alert");
-    expect(notice.textContent).toContain("Your search engines changed.");
-    expect(notice.textContent).toContain("Engine one, Engine two");
+    expect(notice.getAttribute("data-error")).toBe("searxng_engines_changed");
+    expect(notice.getAttribute("data-engines")).toBe("Engine one, Engine two");
     expect(screen.getByRole("article", { name: "Cable clip 12" })).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(12);
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();

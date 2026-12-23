@@ -60,7 +60,7 @@ async function mixedFleet(page: Page) {
       expect(request.postDataJSON()).toEqual(target);
       if (request.url().endsWith("/refresh")) Object.assign(printer, { state: "PRINTING", telemetry });
       else {
-        expect(request.url()).toMatch(/\/remove$/);
+        expect(new URL(request.url()).pathname.split("/").at(-1)).toBe("remove");
         removed = true;
       }
     }

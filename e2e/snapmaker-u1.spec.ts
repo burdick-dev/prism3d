@@ -47,8 +47,10 @@ for (const width of [390, 1356]) {
     await expect(card).not.toContainText(/cloud|synced/i);
     const tiles = card.getByRole("list", { name: "Nozzle diameters" }).getByRole("listitem");
     await expect(tiles).toHaveCount(4);
-    await expect(tiles.nth(2)).toContainText("0.6 mm");
-    await expect(tiles.nth(3)).toContainText("not reported");
+    const size = (tile: number) => tiles.nth(tile).getByRole("strong");
+    await expect.poll(async () => Number.parseFloat((await size(2).textContent()) ?? "")).toBe(0.6);
+    // A toolhead that reports no nozzle has no size to show.
+    await expect(size(3)).toHaveCount(0);
     await pill.click();
     const panel = page.getByRole("dialog", { name: "Connection" });
     await expect(panel.getByText("Cloud mode", { exact: true })).toBeVisible();

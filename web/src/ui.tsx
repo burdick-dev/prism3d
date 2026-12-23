@@ -46,10 +46,10 @@ export function Select({ label, children, ...props }: { label: string } & Select
   );
 }
 
-/** A notice that screen readers announce as soon as it appears. */
-export function Banner({ children }: { children: ReactNode }) {
+/** A notice that screen readers announce as soon as it appears. `code` names what it stands for, for a test. */
+export function Banner({ children, code }: { children: ReactNode; code?: string | undefined }) {
   return (
-    <p className="banner" role="alert">
+    <p className="banner" role="alert" data-error={code}>
       {children}
     </p>
   );

@@ -98,7 +98,7 @@ test("a catalog link carrying a slot still adds a normal spool with an NFC tag",
     "GET /api/filament/spools/K7Q2M": { body: { ...spool12, place: null } },
   });
   const add = await screen.findByRole("link", { name: "Add a spool" });
-  expect(add.getAttribute("href")).not.toContain("printer");
+  expect(add.getAttribute("href")).toBe("/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black");
   await user.click(add);
   await user.type(await screen.findByRole("textbox", { name: "NFC tag" }), "04:A2:5B");
   expect(screen.queryByText(/RFID|AMS/)).toBeNull();
@@ -191,7 +191,7 @@ test("a host without AI never sends it a document; a parser can still import ano
   expect(screen.queryByRole("link", { name: /model|invoice reading settings/i })).toBeNull();
   expect(screen.queryByText(/with AI|photo/i)).toBeNull();
   await choose(user);
-  expect((await screen.findByRole("alert")).textContent).toContain("PDF");
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_parser");
   expect(api.sent("POST", "/api/ai/invoices/read")).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Choose another file" }));
   api.route(REVIEW, { body: review });

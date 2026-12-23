@@ -121,7 +121,9 @@ test("an Inbox original can start a new history with its credit and no declarati
   expect(await (await page.request.get(`${target}/revisions/${revision.id}/original`)).body()).toEqual(bytes);
 });
 
-test("a phone shows optional credit and offers snapshot actions despite legacy restrictions", async ({ page }) => {
+test("a phone shows optional credit and snapshot actions despite legacy restrictions, whose private evidence is absent from the history", async ({
+  page,
+}) => {
   const { headers, location_id } = await importContext(page);
   const id = randomUUID();
   const entry = {
@@ -157,7 +159,8 @@ test("a phone shows optional credit and offers snapshot actions despite legacy r
   const { project_id } = await reply.json();
   const history = await (await page.request.get(`${library}/${project_id}/files`)).json();
   expect(history.files[0].revisions[0]).not.toHaveProperty("permissions");
-  expect(JSON.stringify(history)).not.toContain("Private correspondence");
+  // The evidence a person gave in private must be nowhere in the answer, under any field.
+  expect(JSON.stringify(history)).not.toContain("Private correspondence"); // allow-text-assert: private input is absent
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/projects/library");
   await page.getByRole("link", { name: "Reviewed hinge", exact: true }).click();

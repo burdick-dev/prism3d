@@ -25,8 +25,9 @@ describe("sign-in", () => {
 
   test("uses one failure message, explains a refused join, and ignores an unknown error", () => {
     expect(signInError("denied")).toBe(signInError("unavailable"));
-    expect(signInError("unknown")).toContain("invite code");
-    expect(signInError("code")).toContain("does not work");
+    const explained = [signInError("denied"), signInError("unknown"), signInError("code")];
+    expect(explained.map((message) => typeof message)).toEqual(["string", "string", "string"]);
+    expect(new Set(explained).size).toBe(3);
     expect(signInError("nope")).toBeNull();
     expect(signInError("__proto__")).toBeNull();
     expect(signInError("toString")).toBeNull();

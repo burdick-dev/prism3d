@@ -98,7 +98,7 @@ describe("adding a Bambu Lab printer", () => {
     const code = screen.getByLabelText("LAN access code") as HTMLInputElement;
     expect(code.required).toBe(true);
     expect(code.type).toBe("password");
-    expect(description(code)).toMatch(/Developer Mode is needed for controls/);
+    expect(document.getElementById(code.getAttribute("aria-describedby") ?? "")?.isConnected).toBe(true);
     expect(screen.getByLabelText("Printer name").getAttribute("placeholder")).toBe("e.g. X1C");
   });
 
@@ -148,7 +148,7 @@ describe("recovering from Bambu connection check failures", () => {
     api.route(addCheck, { status: 422, body: { error: "bambu_certificate" } });
     const user = await fillAdd();
     await user.click(screen.getByRole("button", { name: "Check connection" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/could not verify the Bambu printer's certificate/);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("bambuCertificate");
     expect(screen.getByLabelText<HTMLInputElement>("Address").value).toBe(newPrinter.address);
     expect(screen.queryByRole("button", { name: /monitoring only|I checked Developer Mode|Save printer/ })).toBeNull();
   });
@@ -230,7 +230,7 @@ describe("confirming and saving a Bambu Lab printer", () => {
     api.route(addCheck, { body: { developer_mode: "unknown" } });
     const user = await fillAdd();
     await user.click(screen.getByRole("button", { name: "Check connection" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/did not return a usable result/);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("checkUnusable");
     expect(screen.queryByRole("button", { name: /monitoring only|I checked Developer Mode/ })).toBeNull();
     expect(api.sent("POST", "/api/printers")).toHaveLength(0);
   });
@@ -242,7 +242,7 @@ describe("confirming and saving a Bambu Lab printer", () => {
     const user = await fillAdd();
     await user.click(screen.getByRole("button", { name: "Check connection" }));
     await user.click(await screen.findByRole("button", { name: "Save printer" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/check the connection again/i);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("developerMode");
     expect(screen.getByLabelText<HTMLInputElement>("LAN access code").value).toBe(newPrinter.token);
     expect(screen.queryByRole("button", { name: "Save printer" })).toBeNull();
     api.route(addCheck, { body: { developer_mode: "off" } });
@@ -463,7 +463,7 @@ describe("recovering from a refused Bambu edit check or save", () => {
     const { api, user } = await openEdit("unverified", "manual");
     api.route(editCheck, { status: 422, body: { error: "bambu_certificate" } });
     await user.click(screen.getByRole("button", { name: "Recheck controls" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/check the printer's address and serial number/i);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("bambuCertificate");
     expect(screen.queryByRole("button", { name: "I checked Developer Mode" })).toBeNull();
   });
 

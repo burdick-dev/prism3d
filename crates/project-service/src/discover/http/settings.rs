@@ -235,7 +235,7 @@ async fn remove_provider(
     }
     let revision = revision
         .parse::<i64>()
-        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        .map_err(|_parse_error| StatusCode::UNPROCESSABLE_ENTITY)?;
     replace_provider(state, profile, provider, revision, None).await
 }
 

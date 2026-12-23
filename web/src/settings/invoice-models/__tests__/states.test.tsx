@@ -34,7 +34,7 @@ test("a chosen model its provider no longer lists is marked, with what to do", a
   });
   render(<InvoiceModels />);
   const row = await screen.findByText("claude-gone · Anthropic no longer lists this model · Choose another");
-  expect(row.closest("button")?.textContent).toContain("Preferred model");
+  expect(screen.getByRole("button", { name: /^Preferred model/ }).contains(row)).toBe(true);
   expect(
     screen.getByText(/so imports use the backup and say why\. Choose another preferred model, or clear it/),
   ).toBeTruthy();
@@ -87,13 +87,12 @@ test("a list that can't be read is said so in its group, and the rest stay choos
   );
   answer();
   await screen.findByText("Your providers and the shared local service · 0 models · 2 providers could not be read");
-  const manage = within(screen.getByRole("region", { name: "Anthropic" })).getByRole("link", {
-    name: /^Manage provider/,
-  });
-  expect(manage.textContent).toContain("The provider refused the saved key, so its models are not listed.");
+  const refused = screen.getByRole("region", { name: "Anthropic" });
+  const manage = within(refused).getByRole("link", { name: /^Manage provider/ });
+  expect(refused.getAttribute("data-unlisted")).toBe("key_refused");
   expect(manage.getAttribute("href")).toBe("/settings#ai-providers");
   const local = screen.getByRole("region", { name: /^OpenAI-compatible/ });
-  expect(local.textContent).toContain("Could not reach OpenAI-compatible, so its models are not listed.");
+  expect(local.getAttribute("data-unlisted")).toBe("unreachable");
   expect(local.textContent).toContain(ollama.address ?? "");
 
   api.route(`GET ${modelsPath(ollama)}`, { body: { models: localModels } });
@@ -105,9 +104,9 @@ test("a list that can't be read is said so in its group, and the rest stay choos
 });
 
 test.each([
-  [404, "", /no longer available/],
-  [409, "", /An Admin can fix this/],
-  [502, "sign_in_again", /Sign in again/],
+  [404, "", "gone"],
+  [409, "", "settings_key"],
+  [502, "sign_in_again", "sign_in_again"],
 ] as const)("a provider refusal (%i %s) points to General instead of retrying discovery", async (status, code, why) => {
   const api = invoiceApi([anthropic], { preferred: on(anthropic, "claude-sonnet-5-5"), backup: null });
   api.route(`GET ${modelsPath(anthropic)}`, { status, body: { code } });
@@ -115,7 +114,7 @@ test.each([
   render(<InvoiceModels />);
   await user.click(await screen.findByRole("button", { name: /Preferred model.*Connection unavailable/ }));
   const manage = await screen.findByRole("link", { name: /^Manage provider/ });
-  expect(manage.textContent).toMatch(why);
+  expect(screen.getByRole("region", { name: "Anthropic" }).getAttribute("data-unlisted")).toBe(why);
   expect(manage.getAttribute("href")).toBe("/settings#ai-providers");
 });
 

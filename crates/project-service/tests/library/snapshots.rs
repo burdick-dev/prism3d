@@ -53,7 +53,7 @@ async fn private_blobs(storage: &Rustfs) -> Vec<String> {
     list.contents()
         .iter()
         .map(|object| object.key().unwrap().to_owned())
-        .filter(|path| !path.starts_with("Projects/"))
+        .filter(|path| path.split('/').next() != Some("Projects"))
         .collect()
 }
 
@@ -95,17 +95,17 @@ async fn capture_freezes_the_display_title_but_a_restored_title_is_explicit() {
     }
 }
 
-fn assert_first(first: &Value, writer: Uuid, before: &Value) {
-    let timestamp = first["created_at"].as_str().unwrap();
+async fn assert_first(case: &Library, first: &Value, before: &Value) {
+    let stored = "select created_at = $2::timestamptz from project_snapshots where id = $1";
+    let timestamp = &first["created_at"];
     assert!(
-        timestamp
-            .replace(|c: char| c.is_ascii_digit(), "#")
-            .starts_with("####-##-##T##:##:##")
+        is_stored_time(case.api.pool(), stored, uuid(&first["id"]), timestamp).await,
+        "{timestamp}"
     );
     assert_eq!(
         *first,
         json!({
-            "id": uuid(&first["id"]), "created_by": writer, "created_at": timestamp,
+            "id": uuid(&first["id"]), "created_by": case.writer, "created_at": timestamp,
             "name": "First", "description": "Before drilling", "release": false,
             "generation": before["generation"], "file_count": 1
         })
@@ -120,7 +120,7 @@ async fn retries_name_one_generation_and_release_never_recaptures_the_files() {
     let mut request = snapshot(&before, "  First  ");
     request["description"] = json!("Before drilling");
     let mut first = concurrent_retries(&case, "snapshots", &request).await;
-    assert_first(&first, case.writer, &before);
+    assert_first(&case, &first, &before).await;
     let path = format!("snapshots/{}", uuid(&first["id"]));
     let mut original = get(&case, &path).await;
     for (key, value) in first.as_object().unwrap() {

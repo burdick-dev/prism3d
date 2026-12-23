@@ -75,7 +75,7 @@ pub(super) async fn status(
     profile: Profile,
     path: ProjectPath,
 ) -> Result<Json<Status>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let receipt: DirectoryReceipt = sqlx::query_as(
         "select p.title, p.location_id, p.location_revision, w.project_id is not null as published,
                 p.working_generation as generation,
@@ -112,7 +112,7 @@ pub(super) async fn download(
     profile: Profile,
     path: ProjectPath,
 ) -> Result<Response, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let bytes: Vec<u8> = sqlx::query_scalar(
         "select w.manifest from projects p join project_members m on m.project_id=p.id
          join project_working_directories w on w.project_id=p.id and w.location_revision=p.location_revision
@@ -147,7 +147,7 @@ pub(super) async fn prepare(
     path: ProjectPath,
     Json(_): Json<Prepare>,
 ) -> Result<Json<Status>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     store::writer_location(&state.pool, profile.0, id, false).await?;
     refresh(&state, id, Some(profile.0), None, None).await?;
     status(State(state), profile, Ok(Path(id))).await
@@ -193,7 +193,9 @@ async fn refresh(
     };
     timeout(STORAGE_TIMEOUT, publish(state, id, writer, lease, incoming))
         .await
-        .map_err(|_| ApiError::storage("time out preparing working directory"))?
+        .map_err(ApiError::storage_cause(
+            "time out preparing working directory",
+        ))?
 }
 
 #[derive(sqlx::FromRow)]

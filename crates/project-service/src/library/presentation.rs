@@ -162,7 +162,7 @@ impl Cover {
         GzDecoder::new(bytes.as_slice())
             .take(self.size + 1)
             .read_to_end(&mut image)
-            .map_err(|_| ApiError::storage("decode project cover"))?;
+            .map_err(ApiError::storage_cause("decode project cover"))?;
         if image.len() as u64 != self.size
             || <[u8; 32]>::from(Sha256::digest(&image)) != self.digest.bytes()
         {
@@ -177,7 +177,7 @@ pub(super) async fn cover(
     profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let project = store::get(&state.pool, profile.0, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -188,15 +188,15 @@ pub(super) async fn cover(
         .ok_or_else(ApiError::not_found)?;
     let permit = tokio::time::timeout(COVER_TIMEOUT, state.cover_slots.clone().acquire_owned())
         .await
-        .map_err(|_| ApiError::storage("wait for project cover slot"))?
-        .map_err(|_| ApiError::internal("acquire project cover slot"))?;
+        .map_err(ApiError::storage_cause("wait for project cover slot"))?
+        .map_err(ApiError::internal_cause("acquire project cover slot"))?;
     let bucket = settings::reader(&state, project.location_id).await?;
     let bytes = tokio::time::timeout(
         COVER_TIMEOUT,
         bucket.read_small_part(cover.digest, MAX_COVER + MAX_COVER / 8),
     )
     .await
-    .map_err(|_| ApiError::storage("time out reading project cover"))??
+    .map_err(ApiError::storage_cause("time out reading project cover"))??
     .ok_or_else(|| ApiError::storage("check compressed cover size"))?;
     let image = with_codec(std::sync::Arc::new(permit), move || cover.decode(bytes)).await?;
     Ok((

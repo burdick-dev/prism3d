@@ -115,8 +115,7 @@ test("a shared input appears once and identifies both outputs even with matching
   const label = "Project files · hinge.stl, revision 1";
   expect(within(nth(steps, 0)).getByRole("button", { name: `Follow ${label} · other` })).toBeTruthy();
   expect(within(nth(steps, 1)).getByRole("button", { name: `Follow ${label} · part` })).toBeTruthy();
-  expect(nth(steps, 2).textContent).toContain(`Used in ${label} · other`);
-  expect(nth(steps, 2).textContent).toContain(`${label} · part`);
+  expect(within(nth(steps, 2)).getByText(`Used in ${label} · other; ${label} · part`)).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: /Follow .*FCStd/ }));
   expect(dialog.getByRole("heading", { name: "Lid · hinge.FCStd, revision 1" })).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "Back to start" }));
@@ -132,7 +131,7 @@ test("an unresolved input is identified, not presented as an empty chain", async
 
 test("a stale selection never substitutes another save or offers to open a missing revision", async () => {
   const { dialog } = await trace(model, { files: [file("source", cad)] });
-  expect(dialog.getByRole("alert").textContent).toContain("unavailable");
+  expect(dialog.getByRole("alert").getAttribute("data-error")).toBe("revision_unavailable");
   expect(dialog.queryByRole("button", { name: "Open in history" })).toBeNull();
 });
 

@@ -260,18 +260,18 @@ test("a guest with a local printer does not get the owner's snapshot option", as
 });
 
 test.each([
-  [401, /no longer have access/],
-  [403, /no longer have access/],
-  [409, /changed or is busy/],
-  [429, /Too many requests/],
-  [502, /Snapshot unavailable/],
-] as const)("HTTP %d discards the old photo and allows a manual retry only", async (status, message) => {
+  [401, "access"],
+  [403, "access"],
+  [409, "busy"],
+  [429, "throttled"],
+  [502, "unavailable"],
+] as const)("HTTP %d discards the old photo and allows a manual retry only", async (status, refusal) => {
   const { api, click } = open();
   await click(view.name);
   const first = await photoUrl();
   api.route(`POST ${photo}`, { status, body: { message: "private upstream detail" } });
   await click("Refresh snapshot");
-  expect((await screen.findByRole("alert")).textContent).toMatch(message);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe(refusal);
   expect(resolveObjectURL(first)).toBeUndefined();
   expect(screen.queryByText(/private upstream detail/)).toBeNull();
   expect(screen.queryByRole("img", image)).toBeNull();
@@ -287,7 +287,7 @@ test("malformed or missing headers, unreadable photos and network errors never l
   const reply = picture(15);
   api.route(`POST ${photo}`, () => Promise.reject(new Error("private network error")));
   await click(view.name);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/Snapshot unavailable/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unavailable");
   for (const headers of [
     { "Content-Type": "text/html" },
     { "X-Prusa-Captured-At": "unknown" },
@@ -296,14 +296,14 @@ test("malformed or missing headers, unreadable photos and network errors never l
   ]) {
     api.route(`POST ${photo}`, { ...reply, headers: { ...reply.headers, ...headers } });
     await click("Retry snapshot");
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Snapshot unavailable/);
+    expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("unavailable");
     expect(screen.queryByRole("img", image)).toBeNull();
   }
   api.route(`POST ${photo}`, reply);
   await click("Retry snapshot");
   const url = await photoUrl();
   await act(async () => screen.getByRole("img", image).dispatchEvent(new Event("error")));
-  expect(screen.getByRole("alert").textContent).toMatch(/Snapshot unavailable/);
+  expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unavailable");
   expect(resolveObjectURL(url)).toBeUndefined();
 });
 

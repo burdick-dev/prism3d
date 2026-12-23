@@ -93,7 +93,7 @@ impl Receipt {
         let digest = manifest
             .map(store::manifest_digest)
             .transpose()
-            .map_err(|_| ApiError::internal("hash artifact manifest"))?;
+            .map_err(ApiError::internal_cause("hash artifact manifest"))?;
         let kind = super::inspect::kind(file);
         Ok(sqlx::query_as(
             "insert into project_artifacts

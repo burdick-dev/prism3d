@@ -53,10 +53,10 @@ impl StagedOriginal {
     pub(super) fn capture(mut input: File, file_name: String) -> Result<Self, ApiError> {
         let size = input
             .metadata()
-            .map_err(|_| ApiError::local("size upload"))?
+            .map_err(ApiError::local_cause("size upload"))?
             .len();
         let (sha256, archive) =
-            stage_bytes(&mut input, size).map_err(|_| ApiError::local("stage original bytes"))?;
+            stage_bytes(&mut input, size).map_err(ApiError::local_cause("stage original bytes"))?;
         Ok(Self {
             content: input,
             original: Original {
@@ -79,7 +79,7 @@ impl StagedOriginal {
         }
         self.content
             .rewind()
-            .map_err(|_| ApiError::local("rewind working copy"))?;
+            .map_err(ApiError::local_cause("rewind working copy"))?;
         let embedded = parts
             .as_ref()
             .map(|parts| Embedded::from_staged(parts, Some(self.original.size)));
@@ -169,15 +169,16 @@ fn read_verified(
     mut output: impl Write,
 ) -> Result<(), ApiError> {
     let invalid = || ApiError::storage("verify stored blob");
-    let input = storage::open_fetched(spool, key).map_err(|_| invalid())?;
+    let input =
+        storage::open_fetched(spool, key).map_err(ApiError::storage_cause("verify stored blob"))?;
     let mut gzip = GzDecoder::new(BufReader::new(Reader(input)));
     let digest = three_mf::copy_and_hash(&mut Reader(&mut gzip), &mut output, "blob", size)
-        .map_err(|_| invalid())?;
+        .map_err(ApiError::storage_cause("verify stored blob"))?;
     if digest != key
         || !gzip
             .into_inner()
             .fill_buf()
-            .map_err(|_| invalid())?
+            .map_err(ApiError::storage_cause("verify stored blob"))?
             .is_empty()
     {
         return Err(invalid());
@@ -237,14 +238,14 @@ pub(super) async fn download(
 ) -> Result<(File, u64), ApiError> {
     let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(backend))
         .await
-        .map_err(|_| ApiError::storage("time out reading original"))??;
+        .map_err(|_elapsed| ApiError::storage("time out reading original"))??;
     with_codec(lease.clone(), move || {
         let mut output =
-            tempfile::tempfile().map_err(|_| ApiError::local("create original spool"))?;
+            tempfile::tempfile().map_err(ApiError::local_cause("create original spool"))?;
         read_verified(&spool, original.sha256, original.size, &mut output)?;
         output
             .rewind()
-            .map_err(|_| ApiError::local("rewind original spool"))?;
+            .map_err(ApiError::local_cause("rewind original spool"))?;
         Ok((output, original.size))
     })
     .await

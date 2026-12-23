@@ -103,7 +103,9 @@ describe("a spool whose filament is to be chosen", () => {
     });
     expect(screen.getByRole("heading", { level: 1, name: "Dark Gray" })).toBeTruthy();
     const matched = screen.getByRole("region", { name: "Filament matched" });
-    expect(matched.textContent).toContain("ELEGOO PLA Sparkle · Dark Gray. AMS matching can use this roll");
+    expect(matched.textContent).toBe(
+      "Filament matchedELEGOO PLA Sparkle · Dark Gray. AMS matching can use this roll when it is in stock.",
+    );
     expect(screen.queryByRole("region", { name: "Filament to be chosen" })).toBeNull();
   });
 

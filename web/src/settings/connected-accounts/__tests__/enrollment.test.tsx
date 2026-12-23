@@ -80,7 +80,7 @@ test("retry targets only failed checks and retains passes, even across a transpo
   expect(await screen.findByText(/Failed.*unavailable/i)).toBeTruthy();
   api.route(`POST ${check}`, { status: 429 });
   await user.click(button("Retry failed check"));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/limit/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("limited");
   api.route(`POST ${check}`, { body: { results: [orgPass] } });
   await user.click(button("Retry failed check"));
   await user.click(await screen.findByRole("button", { name: "Continue with 2 printers" }));
@@ -228,7 +228,7 @@ test("a conflict while adding discards passed tests and requires a fresh review"
   await user.click(button("Add 1 printer"));
   expect(button(/Adding/)).toHaveProperty("disabled", true);
   await act(async () => pending.resolve({ status: 409 }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/check.*again/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("printers_changed");
   expect(screen.queryByRole("button", { name: /Add 1 printer|Continue/ })).toBeNull();
   api.route(`POST ${path}/printers`, { body: { printers: [added], truncated: false } });
   await user.click(button("Retry printer check"));
@@ -243,7 +243,7 @@ test("a different account revision cannot inherit a test pass", async () => {
   api.route(`POST ${check}`, { body: { results: [personalPass] } });
   api.route(read, { body: { ...saved, connections: [home] } });
   await user.click(button("Test selected"));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/changed/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("stale");
   expect(screen.queryByText("Desk")).toBeNull();
   expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
 });
@@ -258,7 +258,7 @@ test("a failed enrollment never claims success and keeps the edits for correctio
   await user.click(button("Review"));
   api.route(`POST ${enroll}`, { status: 422, body: { error: "private text" } });
   await user.click(button("Add 1 printer"));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/names and locations/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("selection");
   expect(screen.queryByText(/private text|added for your profile/)).toBeNull();
   await user.click(button("Back"));
   expect(screen.getByRole("textbox", { name: /Location/ })).toHaveProperty("value", "Workshop");

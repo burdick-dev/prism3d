@@ -93,7 +93,7 @@ function SettingsUnavailable({ editor, retrying }: { editor: ReturnType<typeof u
   return (
     <div className="settings-card connection-list">
       {feedback?.kind === "reload-error" ? (
-        <Banner>{feedback.message}</Banner>
+        <Banner code={feedback.code}>{feedback.message}</Banner>
       ) : (
         <p>Discover settings are unavailable.</p>
       )}
@@ -106,7 +106,7 @@ function SettingsUnavailable({ editor, retrying }: { editor: ReturnType<typeof u
 
 function EditorStatus({ busy, feedback }: Pick<ReturnType<typeof useEditor>, "busy" | "feedback">) {
   if (busy) return <p role="status">Updating Discover settings…</p>;
-  if (feedback?.kind === "error") return <Banner>{feedback.message}</Banner>;
+  if (feedback?.kind === "error") return <Banner code={feedback.code}>{feedback.message}</Banner>;
   if (feedback?.kind === "success") return <p role="status">{feedback.message}</p>;
   return null;
 }

@@ -129,7 +129,7 @@ test("long names cannot be submitted; name conflicts keep the draft editable", a
   await user.clear(name);
   await user.type(name, "pin");
   await user.click(create);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/already in use/);
+  expect((await screen.findByRole("alert")).textContent).toBe("That model name is already in use.");
   expect(name.value).toBe("pin");
   await user.type(name, " cap");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -150,7 +150,7 @@ test("submitting twice while a model is being created cannot send a duplicate wr
     fireEvent.submit(form);
   });
   const dialog = within(screen.getByRole("dialog", { name: "New model" }));
-  expect((await dialog.findByRole("status")).textContent).toMatch(/saving model/i);
+  expect((await dialog.findByRole("status")).getAttribute("data-state")).toBe("pending");
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
   expect(api.sent("POST", modelsPath)).toHaveLength(1);
   expect(field.disabled).toBe(true);
@@ -185,7 +185,7 @@ test("an interrupted assignment leaves the file in its former model with a retry
   api.route(`PUT ${historyPath}/body/model`, () => Promise.reject(new TypeError("offline")));
   const select = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Model for body.3mf" });
   await user.selectOptions(select, "Pin");
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("assign_failed");
   expect(select.value).toBe("left");
   expect(select.disabled).toBe(false);
 });
@@ -196,7 +196,7 @@ test("a confirmed assignment survives a failed refresh, including the updated in
   api.route(`PUT ${historyPath}/body/model`, { body: { file_id: print.id, model_id: "right" } });
   api.route(`GET ${historyPath}`, { status: 503 });
   await user.selectOptions(select, "Pin");
-  expect((await screen.findByRole("alert")).textContent).toMatch(/out of date/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   const pin = within(screen.getByRole("region", { name: "Pin" }));
   expect(pin.getByRole("link", { name: "Download original" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Pin · body.3mf, revision 1" })).toBeTruthy();
@@ -209,7 +209,7 @@ test("a confirmed new model stays available as a destination if the next read fa
   api.route(`GET ${historyPath}`, { status: 503 });
   await user.type(screen.getByRole("textbox", { name: "Model name" }), "Spacer");
   await user.click(screen.getByRole("button", { name: "Create model" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/out of date/);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
   const select = within(screen.getByRole("combobox", { name: "Model for body.3mf" }));
   expect(select.getByRole("option", { name: "Spacer" })).toBeTruthy();
 });
@@ -222,7 +222,7 @@ test("a rename for the wrong model is not accepted as confirmation", async () =>
   await user.clear(name);
   await user.type(name, "Body");
   await user.click(screen.getByRole("button", { name: "Save name" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/could not/i);
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect(name.value).toBe("Body");
   expect(screen.getByRole("heading", { name: "Model 1" })).toBeTruthy();
 });
@@ -242,8 +242,10 @@ test("two inputs saved under the same name in one model have distinguishable rev
   openProject(false, { models, files: [print, part, other, revised] });
   const revision = within(await screen.findByRole("group", { name: "plate.3mf, revision 2" }));
   const links = within(revision.getByRole("group", { name: "Made from" })).getAllByRole("link");
-  expect(nth(links, 0).textContent).toMatch(/pin.step, revision 1.*second-pin/);
-  expect(nth(links, 1).textContent).toMatch(/pin.step, revision 1.*pin1/);
+  expect(links.map((link) => link.textContent)).toEqual([
+    "Pin · pin.step, revision 1 · second-pin",
+    "Pin · pin.step, revision 1 · pin1",
+  ]);
   expect(nth(links, 0).getAttribute("href")).not.toBe(nth(links, 1).getAttribute("href"));
   expect(revision.queryByText("Tool")).toBeNull();
   expect(revision.queryByText("Settings")).toBeNull();

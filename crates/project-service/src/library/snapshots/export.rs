@@ -29,13 +29,13 @@ pub(super) async fn download(
     profile: Profile,
     path: super::SnapshotPath,
 ) -> Result<Response, ApiError> {
-    let Path((project, snapshot)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
     let detail = super::detail(&state.pool, profile.0, project, snapshot).await?;
     let build = build(&state, profile.0, &detail, &lease);
     let (file, length) = tokio::time::timeout(STORAGE_TIMEOUT, build)
         .await
-        .map_err(|_| ApiError::storage("time out exporting snapshot"))??;
+        .map_err(|_elapsed| ApiError::storage("time out exporting snapshot"))??;
     let stream = ReaderStream::new(tokio::fs::File::from_std(file)).map(move |chunk| {
         let _lease = &lease;
         chunk
@@ -77,7 +77,8 @@ fn too_large() -> ApiError {
 fn preflight(sizes: impl Iterator<Item = Option<i64>>) -> Result<(), ApiError> {
     let mut left = MAX_BYTES;
     for (index, size) in sizes.enumerate() {
-        let size = size.unwrap_or(0) as u64;
+        // A negative stored size is refused like one over the limit.
+        let size = u64::try_from(size.unwrap_or(0)).unwrap_or(u64::MAX);
         if index >= MAX_ENTRIES || size >= left {
             return Err(too_large());
         }
@@ -118,8 +119,8 @@ async fn build(
         backend: settings::reader(state, location.0).await?,
         lease,
     };
-    let mut manifest =
-        serde_json::to_value(detail).map_err(|_| ApiError::internal("encode snapshot manifest"))?;
+    let mut manifest = serde_json::to_value(detail)
+        .map_err(ApiError::internal_cause("encode snapshot manifest"))?;
     let mut layout = Layout::new(detail);
     let mut zip = with_codec(lease.clone(), archive::Archive::new).await?;
     for (section, entries) in [
@@ -180,7 +181,8 @@ impl Source<'_> {
         let limits = self.state.limits;
         match (revision.original, entry.size, &entry.sha256) {
             (Some(original), Some(size), Some(hash))
-                if original.size == size as u64 && original.sha256.to_string() == *hash =>
+                if u64::try_from(size) == Ok(original.size)
+                    && original.sha256.to_string() == *hash =>
             {
                 original::download(original.0, &self.backend, self.lease).await
             }

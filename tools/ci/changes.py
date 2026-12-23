@@ -26,7 +26,6 @@ DOCUMENTATION = (
     "*.md",
 )
 WEB = (
-    "web/*",
     "apps/*/web/*",
     "host/web/*",
     "shared/web/*",

@@ -40,7 +40,7 @@ class Gates(unittest.TestCase):
     def test_every_gate_changes_the_workspace_as_it_stands_in_this_checkout(self) -> None:
         originals = dict(zip((SPOOL, MANIFEST, CONFIG), SOURCES, strict=True))
         broken = gates(*SOURCES)
-        self.assertEqual(len(broken), 23)
+        self.assertEqual(len(broken), 25)
         for gate in broken:
             for name, text in gate.files.items():
                 with self.subTest(gate=gate.label, name=name):

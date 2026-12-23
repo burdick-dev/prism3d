@@ -1,6 +1,0 @@
-@import "../../host/web/src/frame/unframed.css";
-@import "../../shared/web/document.css";
-
-:root[data-overlay] body {
-  background: transparent;
-}

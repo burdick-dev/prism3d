@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.ci.lit_publications import FILAMENT, HOST, PRINTERS, PRODUCTION, check_publications
+from tools.ci.lit_publications import FILAMENT, HOST, check_publications
 from tools.process import ROOT, ToolError, exit_status, run
 
 WORKSPACE = (
@@ -24,14 +24,9 @@ WORKSPACE = (
     "biome.json",
     # Biome loads local plugins even when their file filters don't match the copied apps.
     "tools/ci/biome",
-    FILAMENT,
-    PRINTERS,
-    PRODUCTION,
     "host/web",
     "shared/web",
 )
-# The shared stylesheet also imports the legacy token values.
-STYLES = ("web/src/tokens.css",)
 SOURCE = f"{FILAMENT}/src"
 SPOOL_DIR = f"{SOURCE}/elements/spool"
 SPOOL = f"{SPOOL_DIR}/spool.ts"
@@ -90,6 +85,18 @@ def source_gates(spool: str) -> list[Gate]:
             },
             command=ELEMENT_CHECKS,
             diagnostic="error no-app-dependency-on-release-host",
+        ),
+        Gate(
+            "release entry bypassing an app publication",
+            {"host/web/workshop/probe.ts": 'import "../../../apps/filament/web/src/elements/spool/spool";\n'},
+            command=ELEMENT_CHECKS,
+            diagnostic="error no-app-imports-from-host-or-shared",
+        ),
+        Gate(
+            "React import from a release entry",
+            {"host/web/projects/probe.ts": 'import "react";\n'},
+            command=ELEMENT_CHECKS,
+            diagnostic="error no-react-framework",
         ),
         Gate(
             "another element private source import",
@@ -220,8 +227,9 @@ def gates(spool: str, manifest: str, config: str) -> list[Gate]:
 
 def copy_workspace(source: Path, fixture: Path) -> None:
     """Copy the web workspace without installed packages or build output."""
-    skipped = shutil.ignore_patterns("node_modules", "dist")
-    for name in (*WORKSPACE, *STYLES):
+    skipped = shutil.ignore_patterns("node_modules", "dist", "dist-release")
+    apps = sorted(path.relative_to(source).as_posix() for path in source.glob("apps/*/web"))
+    for name in (*WORKSPACE, *apps):
         target = fixture / name
         target.parent.mkdir(parents=True, exist_ok=True)
         if (source / name).is_dir():

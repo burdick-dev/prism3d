@@ -1,6 +1,6 @@
 # Design tokens
 
-The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. `web/src/tokens.css` defines them as custom properties, except for the page background in `shared/web/appearance-canvas.css`. That stylesheet is inlined in each app's HTML so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
+The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css) defines them as custom properties, except for the page background in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). The Host inlines that stylesheet in each packaged entry so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
 
 ## Color
 
@@ -54,4 +54,4 @@ Each is a `font` shorthand: `font: var(--type-body);`.
 
 ## Logo
 
-The mark is a nozzle laying down the spectrum. `web/src/brand/mark.tsx` draws it with the nozzle in the current text color, so it works on either background. `web/src/brand/favicon.svg` is the same mark with the nozzle in ink, light ink when the system is dark. The wordmark is the mark beside "Prism3D" in Figtree SemiBold.
+The mark is a nozzle laying down the spectrum. [`shared/web/src/brand-mark.ts`](../../shared/web/src/brand-mark.ts) defines its shapes and the frame draws the nozzle in the current text color, so it works on either background. [`shared/web/favicon.svg`](../../shared/web/favicon.svg) is the same mark with the nozzle in ink, light ink when the system is dark. The wordmark is the mark beside "Prism3D" in Figtree SemiBold.

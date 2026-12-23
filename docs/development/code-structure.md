@@ -81,7 +81,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |
 | Runtime, element loader, contracts and reusable controls and styles | `shared/web` | `@prism3d/shared` |
 
-My Designs remains in `apps/projects/web` under its existing access rules until its ownership is decided. `web/` contains Workshop and Projects release entry points and their packaging configuration, not another app. The entries verify access and place the selected publication inside the Host frame. The root `package.json` is the web workspace root.
+My Designs remains in `apps/projects/web` under its existing access rules until its ownership is decided. `host/web` owns all packaged release entries and configuration, not the apps they mount. The entries verify access and place the selected publication inside the Host frame. The root Bun workspace and lockfile cover the Host, apps and shared web code.
 
 A change to the navigation or to what a screen shows goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 
@@ -157,7 +157,7 @@ An element binds the current resource to a `ResourceController` in `willUpdate`.
 
 Mutations use the same owner-relative record key across all writes for that record. They return the app adapter's outcome and never retry automatically. The adapter decides which outcomes require refresh, and only a full answer can replace a matching read value. Sign-out or a switch rejects old pending writes locally; it cannot undo a request that already reached the service.
 
-Printers builds its own Workshop, timelapse, plate-check and streaming-overlay route elements. The release entry admits the existing routes and places the matching publication; it does not contain these screens. The Workshop layout switches between the fleet and editor, leaving reads, writes and media lifetimes to those elements. From the repository root run `bun install --frozen-lockfile`, then from `web/` run `bun install --frozen-lockfile` and `bun run build`. For the existing Vite dev servers first run `bun run build:elements` from `web/`. They use the same built publications; restart the dev server after rebuilding an element. See the [bare Printers browser proof](../../e2e/printers-bare.md) for the app without release navigation, Settings or peers.
+Printers builds its own Workshop, timelapse, plate-check and streaming-overlay route elements. The release entry admits the existing routes and places the matching publication; it does not contain these screens. The Workshop layout switches between the fleet and editor, leaving reads, writes and media lifetimes to those elements. From the repository root run `bun install --frozen-lockfile` and `bun run build`. For Vite development, first run `bun run build:elements`, then `bun run dev`, `bun run dev:filament` or `bun run dev:projects`. These are also Host workspace commands. They use the same built publications; restart the dev server after rebuilding an element. See the [bare Printers browser proof](../../e2e/printers-bare.md) for the app without release navigation, Settings or peers.
 
 Printers requests the spool from Filament's `/filament/assets/` publication only when it has an identified spool to show. Filament's Weight card places the same publication by spool code. The runtime shares the spool snapshot across detail, Weight and the printer card while keeping it separate from the shared printer list.
 
@@ -171,7 +171,7 @@ Filament publishes its inventory layout and screens from one build. The same pub
 
 The [Filament manifest](../../apps/filament/web/manifest.json) declares inventory routes, sidebar and Settings entries, and publishes `filament-spool` independently from the inventory layout. **Show filament-spool** places an unassigned spool; choosing it again creates another instance without loading the module or stylesheet again. The host does not supply a fake spool. In the workshop a printer card supplies `spool-code`; Filament reads the stock, owns the loading, missing, failed and signed-out states, and ignores stale reads when the code changes or the element is removed.
 
-From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. See the [component and browser commands](testing.md#web-component-tests) for tests that supply a fixture session and API. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the gates reject broken builds in a disposable copy. These steps do not replace or serve the existing builds under `web/`.
+From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. See the [component and browser commands](testing.md#web-component-tests) for tests that supply a fixture session and API. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the gates reject broken builds in a disposable copy. The bare host uses `host/web/dist`; packaged builds are separate under `host/web/dist-release`.
 
 ## What review rejects
 

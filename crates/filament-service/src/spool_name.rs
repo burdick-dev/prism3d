@@ -1,5 +1,5 @@
 //! How a message names a spool, in one place: "K7Q2M (Bambu Lab PLA Basic Aqua Blue)", after the
-//! word "spool". The web app names spools the same way (`web/src/filament/data/spool-names.ts`).
+//! word "spool". The Filament web app uses the same format in `apps/filament/web/src/data/spool-names.ts`.
 
 use crate::details::Stored;
 

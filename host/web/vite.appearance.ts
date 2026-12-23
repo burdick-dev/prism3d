@@ -8,7 +8,7 @@ import {
   storedAppearance,
 } from "../../shared/web/src/appearance.ts";
 
-/** All three HTML entry points establish the canvas before their app assets load. */
+/** Packaged HTML entries establish the canvas before their app assets load. */
 export function appearanceHead(): Plugin {
   const canvas = readFileSync(new URL("../../shared/web/appearance-canvas.css", import.meta.url), "utf8");
   const chooseScheme = `(() => {

@@ -17,14 +17,15 @@ export default {
     {
       name: "no-app-imports-from-host-or-shared",
       severity: "error",
-      from: { path: "^(host/web|shared/web)/" },
+      // Only release test fixtures import app builds or their source publications directly.
+      from: { path: "^(host/web|shared/web)/", pathNot: "^host/web/(?:workshop/)?__tests__/" },
       to: { path: "^apps/" },
     },
     {
       name: "no-app-dependency-on-release-host",
       severity: "error",
       from: { path: "^(apps/|shared/web/)" },
-      to: { path: "^(host/web/|web/src/)" },
+      to: { path: "^host/web/" },
     },
     {
       name: "no-element-internals",
@@ -41,7 +42,7 @@ export default {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "(^|/)dist/|/vite\\.config\\.ts$" },
+    exclude: { path: "(^|/)dist(-release)?/|/vite\\.config\\.ts$" },
     tsConfig: { fileName: "shared/web/tsconfig.json" },
     tsPreCompilationDeps: true,
   },

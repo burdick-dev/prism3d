@@ -4,7 +4,14 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "preview": "vite preview --strictPort"
+    "preview": "vite preview --strictPort",
+    "build:release": "bun run --cwd ../.. check:elements && bun check-no-react.ts && bun run --cwd ../.. build:elements && vite build -c release.config.ts --mode workshop && vite build -c release.config.ts --mode filament && bun run build:projects && bun run build:projects-standalone",
+    "build:printers-only": "vite build -c release.config.ts --mode printers-only",
+    "build:projects": "vite build -c release.config.ts --mode projects",
+    "build:projects-standalone": "vite build -c release.config.ts --mode projects-standalone",
+    "dev": "vite -c release.config.ts --mode workshop",
+    "dev:filament": "vite -c release.config.ts --mode filament",
+    "dev:projects": "vite -c release.config.ts --mode projects"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "5.3.1",
@@ -12,7 +19,9 @@
     "lit": "3.3.3"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
     "@testing-library/dom": "10.4.2",
+    "happy-dom": "21.0.4",
     "vite": "8.4.5"
   }
 }

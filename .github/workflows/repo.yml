@@ -253,29 +253,25 @@ jobs:
       - name: Install the Lit workspace for release composition and the bare host
         run: bun install --frozen-lockfile
       - name: Test and build the web apps
-        working-directory: web
         run: |
-          bun install --frozen-lockfile
-          bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage
+          bun run test:release --coverage --coverage-reporter=lcov --coverage-dir=coverage/release
           bun run build
-      - name: Check release document artifacts and the Printers-only composition
-        working-directory: web
-        run: |
-          bun run vite build -c vite.printers-only.config.ts
-          bun test ./check-no-react.test.ts ./vite.release-artifacts.test.ts
+          bun run --filter @prism3d/host build:printers-only
       - name: Test the Lit elements and build the default Filament bare host
         run: |
-          bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
+          bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage/elements
           bun run build:bare
+      - name: Check release document artifacts after building the separate bare host
+        run: bun run test:release-artifacts
       - name: Verify the Lit build gates
         run: python3 -m tools.ci.lit_build
       - name: Count untested screens at zero
-        run: python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info coverage/lcov.info
+        run: python3 -m tools.ci.coverage.web_lcov coverage/release/lcov.info coverage/elements/lcov.info
       - name: Keep web coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-web
-          path: web/coverage/lcov.info
+          path: coverage/release/lcov.info
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 

@@ -9,9 +9,10 @@ export default defineConfig({
   use: { baseURL: browserOrigin, browserName: "chromium" },
   projects: contractOwners.flatMap((owner) => {
     const suites = owner === "projects" ? [`${owner}-settings`] : [owner, `${owner}-settings`];
-    return suites.flatMap((suite) =>
-      ["owner", "stand-in"].map((kind) => ({ name: `${suite}-${kind}`, testMatch: `${suite}.browser.ts` })),
-    );
+    return suites.flatMap((suite) => [
+      { name: `${suite}-owner`, testMatch: [`${suite}.browser.ts`, `${suite}.owner.browser.ts`] },
+      { name: `${suite}-stand-in`, testMatch: `${suite}.browser.ts` },
+    ]);
   }),
   webServer: {
     command: "bun run contracts/server.ts",

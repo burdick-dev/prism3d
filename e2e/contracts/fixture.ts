@@ -6,7 +6,7 @@ export type ContractHost = {
   readonly page: Page;
   readonly prefix: string;
   open(): Promise<void>;
-  openSettings(category?: "projects"): Promise<void>;
+  openSettings(category?: "general" | "projects", anchor?: "connected-accounts"): Promise<void>;
   write(path: string, data: object): ReturnType<Page["request"]["post"]>;
 };
 
@@ -97,11 +97,12 @@ export const test = playwright.extend<{ host: ContractHost }>({
         await page.goto(prefix);
         await page.waitForFunction(() => "contractHost" in window);
       },
-      async openSettings(category) {
-        describe("real Settings consumer; HTTP fixtures in both projects");
+      async openSettings(category, anchor) {
+        describe("real Settings consumer; HTTP fixtures");
         await breakPublication(page, owner, kind, true);
         const search = category ? `?category=${category}` : "";
-        await page.goto(`${prefix}/contributions/settings${search}`);
+        const hash = anchor ? `#${anchor}` : "";
+        await page.goto(`${prefix}/contributions/settings${search}${hash}`);
         await page.waitForFunction(() => "contractHost" in window);
       },
       async write(path, data) {

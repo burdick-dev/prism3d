@@ -64,8 +64,8 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       installed: manifest.apps,
       ingressPath: "",
       standaloneFilament: false,
-      climate: false,
-      invoiceAi: false,
+      climate: query.has("climate"),
+      invoiceAi: query.has("invoice-ai"),
     };
   }
 }

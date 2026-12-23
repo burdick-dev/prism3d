@@ -295,7 +295,7 @@ test("a linked Prusa estimate supplements the local job and keeps its saved fini
   expect(summary.getByText("<1 m left").tagName).toBe("STRONG");
   expect(summary.getByRole("time").getAttribute("datetime")).toBe(end);
   expect(summary.getByText("Estimated total 1 h").tagName).toBe("P");
-  job.link = { ...link, extra: link.extra && { ...link.extra, estimatedEnd: null } };
+  job.link = { ...link, extra: { fields: ["Time left"], hardware: [], targets: new Map(), missing: [], remaining: 20 } };
   await job.updateComplete;
   expect(summary.queryByRole("time")).toBeNull();
   expect(summary.getByText("<1 m left").tagName).toBe("STRONG");

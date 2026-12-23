@@ -58,6 +58,8 @@ COPY --link --from=filament-rust /src/target/release/filament-service /usr/local
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 
 FROM printer-rust AS projects-fixture-rust
+# Cargo examples also compile the Host's development dependencies.
+COPY --parents --exclude=crates/test-support/tests crates/test-support ./
 RUN cargo build --release --locked -p prism3d-host --example projects_host
 
 FROM oven/bun:1 AS web

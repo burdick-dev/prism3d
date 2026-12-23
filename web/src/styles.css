@@ -1,3 +1,5 @@
+@import "../../host/web/src/frame/unframed.css";
+
 :root {
   font-family: var(--font);
   color: var(--ink);
@@ -11,24 +13,6 @@ body {
   margin: 0;
   min-height: 100vh;
   background: var(--bg);
-}
-
-/* Access and sign-in screens can render outside the release frame. */
-main:where(:not(prism3d-frame > main)) {
-  min-width: 0;
-  padding: 2.5rem 2.5rem 3rem;
-}
-
-@media (width < 900px) {
-  main:where(:not(prism3d-frame > main)) {
-    padding: 1.5rem;
-  }
-}
-
-@media (max-width: 719px) {
-  main:where(:not(prism3d-frame > main)) {
-    padding: 1rem;
-  }
 }
 
 button,

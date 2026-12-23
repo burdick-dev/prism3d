@@ -78,9 +78,11 @@ function localPublications(surface: AssetSurface, apps: ReturnType<typeof releas
 /** Assemble the release document around the existing route entry until its screen moves. */
 export function releaseElements(surface: AssetSurface, selection: keyof typeof releases): Plugin[] {
   let apps: ReturnType<typeof releaseApps> = [];
+  let standaloneFilament: ReturnType<typeof releaseApps> | undefined;
   let entries: { lit: string; runtime: string } | undefined;
   let primary: Bootstrap | undefined;
   const variants = new Map<string, Bootstrap>();
+  const settingsSurface = selection === "projects" ? "/projects/assets/" : "/assets/";
   const composition: Plugin = {
     name: "prism3d-release-elements",
     config: (_, { command }) =>
@@ -95,7 +97,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           }
         : undefined,
     configureServer(server) {
-      const apps = releaseApps(releases[selection], surface);
+      const apps = releaseApps(releases[selection], settingsSurface);
       serveAppBuilds(server, apps);
       const fsUrl = (path: string) => encodeURI(posix.join(server.config.base, "/@fs/", path.split(sep).join("/")));
       primary = bootstrap(
@@ -104,7 +106,8 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
     },
     buildStart() {
       if (this.environment.mode !== "build") return;
-      apps = releaseApps(releases[selection], surface);
+      apps = releaseApps(releases[selection], settingsSurface);
+      if (surface === "/filament/assets/") standaloneFilament = releaseApps(releases.filament, surface);
       entries = {
         lit: this.emitFile({ type: "chunk", id: sharedEntries.lit, name: "prism3d-lit", preserveSignature: "strict" }),
         runtime: this.emitFile({
@@ -120,7 +123,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
       order: "pre",
       handler() {
         if (!entries) throw new Error("Prism3D shared entries were not emitted");
-        for (const { fileName, path } of localPublications(surface, apps)) {
+        for (const { fileName, path } of localPublications(surface, standaloneFilament ?? apps)) {
           this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
         }
         const shared = {
@@ -132,9 +135,8 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           const reduced = apps.filter(({ manifest }) => releases.withoutProjects.some((id) => id === manifest.id));
           variants.set("without-projects.html", bootstrap(releaseDocument(reduced, shared)));
         }
-        if (surface === "/filament/assets/") {
-          const standalone = apps.filter(({ manifest }) => releases.filament.some((id) => id === manifest.id));
-          variants.set("standalone.html", bootstrap(releaseDocument(standalone, shared)));
+        if (standaloneFilament) {
+          variants.set("standalone.html", bootstrap(releaseDocument(standaloneFilament, shared)));
         }
       },
     },

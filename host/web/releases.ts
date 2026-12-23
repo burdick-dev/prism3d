@@ -19,7 +19,7 @@ export const releases = {
   printersOnly: ["printers", "settings"],
 } as const satisfies Record<string, readonly App[]>;
 
-export function releaseApps(installed: readonly App[], hostSurface: AssetSurface) {
+export function releaseApps(installed: readonly App[], hostSurface: AssetSurface = "/assets/") {
   return installed.map((id) => {
     const surface = id === "settings" ? hostSurface : applications[id].surface;
     const folder = `apps/${id}/`;

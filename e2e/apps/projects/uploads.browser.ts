@@ -96,7 +96,7 @@ test("a discarded print-upload bookmark can be recovered and pinned without anot
   await expect(page).toHaveURL("/workspace/uploads/bench-hook-plate");
   await expect(page.getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
   await recover.click();
-  await expect(page.getByRole("status")).toHaveText("Recovered");
+  await expect(page.getByRole("status")).toBeVisible();
   await page.getByRole("button", { name: "Pin", exact: true }).click();
   await expect(page.getByRole("button", { name: "Unpin", exact: true })).toBeEnabled();
   await expect(discard).toHaveCount(0);

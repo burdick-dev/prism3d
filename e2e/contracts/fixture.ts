@@ -51,9 +51,16 @@ const regressions = {
   },
 };
 
-async function breakPublication(page: Page, owner: AppOwner, kind: PublicationKind) {
-  if (owner === "projects" || process.env["PRISM3D_CONTRACT_DRIFT"] !== owner) return;
-  const { asset, override } = regressions[owner];
+async function breakPublication(page: Page, owner: AppOwner, kind: PublicationKind, settings = false) {
+  const target = settings ? `${owner}-settings` : owner;
+  if (process.env["PRISM3D_CONTRACT_DRIFT"] !== target) return;
+  const regression = settings
+    ? { asset: target, override: "connectedCallback() { this.style.display = 'none'; super.connectedCallback(); }" }
+    : owner === "projects"
+      ? undefined
+      : regressions[owner];
+  if (!regression) return;
+  const { asset, override } = regression;
   const path = `/published/${kind}/${owner}/elements/${asset}.js`;
   // Load the same publication with one contract regression, without modifying built or source files.
   await page.route(
@@ -87,6 +94,7 @@ export const test = playwright.extend<{ host: ContractHost }>({
       },
       async openSettings(category) {
         describe("real Settings consumer; HTTP fixtures in both projects");
+        await breakPublication(page, owner, kind, true);
         const search = category ? `?category=${category}` : "";
         await page.goto(`${prefix}/contributions/settings${search}`);
         await page.waitForFunction(() => "contractHost" in window);

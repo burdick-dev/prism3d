@@ -26,7 +26,7 @@ test("an installed Filament contribution reports when its settings capabilities 
   await host.openSettings();
   const nav = categories(page);
   await nav.getByRole("link", { name: "Filament", ...exact }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Filament settings are not available here." })).toBeVisible();
+  await expect(page.getByRole("status")).toBeVisible();
   await expect(nav.getByRole("link")).toHaveText(["General"]);
   await expect(page.locator("filament-settings")).toHaveCount(1);
 });

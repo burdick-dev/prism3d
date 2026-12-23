@@ -295,6 +295,14 @@ bun run --cwd apps/settings/web build
 (cd e2e && bunx playwright test -c contracts.config.ts --project='*-settings-stand-in')
 ```
 
+The conformance runs above use the same browser assertions for owner builds and stand-ins. To also use actual
+owner HTTP responses and native event streams in a fresh packaged sandbox:
+
+```sh
+PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
+  --project=filament-owner --project=printers-owner
+```
+
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.
 
 When affected-app CI lanes are ready, restore required hosted E2E and its cache warm-up together: replace the pause in `repo.yml` with change-based selection, match the gate and its tests to that selection, and remove the pause in `e2e-cache.yml`. Verify on a hosted PR that applicable E2E runs and a failed or unexpectedly skipped E2E blocks `Repository`. Complete the [#573 restoration check](https://github.com/burdick-dev/prism3d/issues/573) before collecting release parity evidence for [#544](https://github.com/burdick-dev/prism3d/issues/544) or [#536](https://github.com/burdick-dev/prism3d/issues/536). Keep the planned mandatory, automatic parallel SQLite and PostgreSQL E2E runs; both engines must pass when selected.

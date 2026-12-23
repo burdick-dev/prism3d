@@ -9,9 +9,8 @@ use tokio::process::Command;
 async fn migrate(workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command
+        .env_clear()
         .arg("migrate")
-        .env_remove("DATABASE_URL")
-        .env_remove("PRISM3D_FILAMENT_DATABASE_URL")
         .env("PRISM3D_SESSION_KEY", "not a session key")
         .env("PRISM3D_BIND", "not a listener")
         .env(
@@ -19,13 +18,18 @@ async fn migrate(workshop: Option<&Postgres>, filament: Option<&Postgres>) -> Ou
             "/missing-workshop-schema-test-key",
         )
         .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
     if let Some(db) = workshop {
         command.env("DATABASE_URL", &db.url);
     }
     if let Some(db) = filament {
         command.env("PRISM3D_FILAMENT_DATABASE_URL", &db.url);
     }
-    tokio::time::timeout(Duration::from_secs(15), command.output())
+    // Two fresh stores may need several seconds of PostgreSQL WAL writes.
+    // The invalid bind and session settings still prove that no app started.
+    tokio::time::timeout(Duration::from_secs(60), command.output())
         .await
         .expect("one-shot bootstrap exits without listening")
         .expect("start workshop schema command")

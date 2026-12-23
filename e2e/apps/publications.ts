@@ -66,6 +66,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>): Plug
         const url = new URL(originalUrl ?? "/", "http://localhost");
         const apps = standIn && url.searchParams.get("filament") === "stand-in" ? [owned, standIn] : [owned];
         const { importMap, manifest } = releaseDocument(apps, shared);
+        const route = matchedRoute(owned.manifest.routes, url.pathname);
         return [
           {
             tag: "script",
@@ -79,8 +80,23 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>): Plug
             children: JSON.stringify(manifest),
             injectTo: "head-prepend",
           },
+          {
+            tag: "script",
+            attrs: { type: "application/json", id: "isolated-route" },
+            children: JSON.stringify({ owner, tag: route?.element }).replaceAll("<", "\\u003c"),
+            injectTo: "head-prepend",
+          },
         ];
       },
     },
   };
+}
+
+function matchedRoute(routes: ReturnType<typeof readAppBuild>["manifest"]["routes"], pathname: string) {
+  const path = pathname.replace(/\/$/, "") || "/";
+  return routes
+    .filter((route) => "element" in route)
+    .find(
+      ({ path: route }) => route === path || new RegExp(`^${route.replace(/\{[a-z0-9_-]+\}/g, "[^/]+")}$`).test(path),
+    );
 }

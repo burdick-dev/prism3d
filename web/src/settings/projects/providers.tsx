@@ -1,10 +1,10 @@
 import { type ReactNode, useId, useRef, useState } from "react";
-import type { DiscoverSettings, SearchProviderInfo } from "../../projects/data/api";
 import { Button } from "../../ui";
 import { ScopeBadge } from "../heading";
 import { CheckedTime } from "./checked-time";
 import { DefaultSearchProvider } from "./default-provider";
 import { providerRowId } from "./default-provider-options";
+import type { DiscoverSettings, SearchProviderInfo } from "./legacy/discover-api";
 import { ProviderDialog } from "./provider-dialog";
 import { BuiltInSearch, discoverGuide } from "./searxng";
 import type { useEditor } from "./use-editor";

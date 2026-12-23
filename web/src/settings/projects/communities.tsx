@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
-import type { Community, DiscoverSettings } from "../../projects/data/api";
 import { Banner, Button, Field } from "../../ui";
 import { ScopeBadge } from "../heading";
+import type { Community, DiscoverSettings } from "./legacy/discover-api";
 import type { useEditor } from "./use-editor";
 
 export function Communities({

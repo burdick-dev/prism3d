@@ -6,5 +6,4 @@ text-assert crates/filament-service/tests/public_api/public_catalog.rs 1
 text-assert crates/filament-service/tests/public_api/public_spool_actions.rs 1
 text-assert crates/prism3d/tests/bambu.rs 1
 text-assert crates/prism3d/tests/home_assistant/startup.rs 1
-text-assert web/src/projects/__tests__/working-directory.test.tsx 4
 text-assert web/src/settings/ai-providers/__tests__/chatgpt.test.tsx 1

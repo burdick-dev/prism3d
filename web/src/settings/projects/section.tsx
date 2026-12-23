@@ -1,13 +1,13 @@
 import { type MouseEventHandler, useId } from "react";
 import { useAccess } from "../../access";
-import { ProjectsUnavailable } from "../../projects/data/api";
-import { useDiscoverSettings } from "../../projects/data/use-discover";
 import { Banner, Button } from "../../ui";
 import { useSectionAvailability } from "../availability";
 import { SettingsColumns } from "../columns";
 import { AccountsShortcut } from "../connected-accounts/section";
 import { SettingsHeading } from "../heading";
 import { Communities } from "./communities";
+import { ProjectsUnavailable } from "./legacy/discover-api";
+import { useDiscoverSettings } from "./legacy/use-discover";
 import { SearchProviders } from "./providers";
 import { RevisionPolicies } from "./revision-policies";
 import { StoragePanel } from "./storage/panel";

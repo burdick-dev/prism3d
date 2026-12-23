@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { testDiscoverConnection, testSearxngConnection } from "../../projects/data/api";
 import { useOneAtATime } from "../../use-one-at-a-time";
+import { testDiscoverConnection, testSearxngConnection } from "./legacy/discover-api";
 import type { useEditor } from "./use-editor";
 
 async function check(id: string) {

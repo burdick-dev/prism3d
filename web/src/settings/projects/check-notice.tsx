@@ -1,5 +1,5 @@
-import type { SearchProviderInfo } from "../../projects/data/api";
 import { Banner } from "../../ui";
+import type { SearchProviderInfo } from "./legacy/discover-api";
 import { requestLimit } from "./use-editor";
 import type { useProviderCheck } from "./use-provider-check";
 

@@ -1,8 +1,35 @@
 {
   "id": "projects",
-  "routes": [{ "path": "/library", "legacy": true }, { "path": "/workspace", "legacy": true }],
+  "routes": [
+    { "path": "/library", "element": "projects-page" },
+    { "path": "/library/discover", "element": "projects-page" },
+    { "path": "/library/import", "element": "projects-page" },
+    { "path": "/library/{id}", "element": "projects-page" },
+    { "path": "/workspace", "element": "projects-page" },
+    { "path": "/workspace/uploads", "element": "projects-page" },
+    { "path": "/workspace/uploads/{id}", "element": "projects-page" },
+    { "path": "/projects", "element": "projects-page" },
+    { "path": "/projects/discover", "element": "projects-page" },
+    { "path": "/projects/library", "element": "projects-page" },
+    { "path": "/projects/library/discover", "element": "projects-page" },
+    { "path": "/projects/library/import", "element": "projects-page" },
+    { "path": "/projects/library/{id}", "element": "projects-page" },
+    { "path": "/projects/workspace", "element": "projects-page" },
+    { "path": "/projects/workspace/uploads", "element": "projects-page" },
+    { "path": "/projects/workspace/uploads/{id}", "element": "projects-page" }
+  ],
   "sidebar": [{ "path": "/library", "label": "Library" }, { "path": "/workspace", "label": "Workspace" }],
   "settingsSections": ["projects-settings", "projects-connected-account"],
-  "elements": [{ "tag": "projects-settings" }, { "tag": "projects-connected-account" }],
+  "elements": [
+    { "tag": "projects-page" },
+    { "tag": "projects-library" },
+    { "tag": "projects-discover" },
+    { "tag": "projects-import-project" },
+    { "tag": "projects-project-detail" },
+    { "tag": "projects-my-designs" },
+    { "tag": "projects-print-uploads" },
+    { "tag": "projects-settings" },
+    { "tag": "projects-connected-account" }
+  ],
   "uses": []
 }

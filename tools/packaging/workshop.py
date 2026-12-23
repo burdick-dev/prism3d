@@ -115,6 +115,27 @@ def _waits_for(service: object, name: str, condition: str) -> bool:
 
 
 def _check_compose_startup(found: Findings, services: dict[str, object], database_url: str, sandbox: bool) -> None:
+    _check_schema_service(found, services, database_url, sandbox)
+    for app in ("prism3d", "filament"):
+        found.expect(
+            Rule.APP_WAITS_FOR_SCHEMA,
+            _waits_for(at(services, app), "workshop-schema", "service_completed_successfully"),
+            app,
+        )
+    found.expect(Rule.PROXY_WAITS, _waits_for(at(services, "proxy"), "prism3d", "service_healthy"))
+    health = "http://127.0.0.1:8080/health"
+    probes = {
+        "prism3d": ["CMD", "curl", "-fsS", health],
+        "filament": ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"],
+        "proxy": ["CMD", "wget", "-q", "-O", "/dev/null", health],
+    }
+    if sandbox:
+        probes["postgres"] = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
+    for app, probe in probes.items():
+        found.expect(Rule.COMPOSE_PROBE, at(services, app, "healthcheck", "test") == probe, app)
+
+
+def _check_schema_service(found: Findings, services: dict[str, object], database_url: str, sandbox: bool) -> None:
     schema = at(services, "workshop-schema")
     found.expect(
         Rule.SCHEMA_SERVICE,
@@ -134,23 +155,6 @@ def _check_compose_startup(found: Findings, services: dict[str, object], databas
         Rule.SCHEMA_WAITS,
         _waits_for(schema, "postgres", "service_healthy") if sandbox else not keys(at(schema, "depends_on")),
     )
-    for app in ("prism3d", "filament"):
-        found.expect(
-            Rule.APP_WAITS_FOR_SCHEMA,
-            _waits_for(at(services, app), "workshop-schema", "service_completed_successfully"),
-            app,
-        )
-    found.expect(Rule.PROXY_WAITS, _waits_for(at(services, "proxy"), "prism3d", "service_healthy"))
-    health = "http://127.0.0.1:8080/health"
-    probes = {
-        "prism3d": ["CMD", "curl", "-fsS", health],
-        "filament": ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"],
-        "proxy": ["CMD", "wget", "-q", "-O", "/dev/null", health],
-    }
-    if sandbox:
-        probes["postgres"] = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
-    for app, probe in probes.items():
-        found.expect(Rule.COMPOSE_PROBE, at(services, app, "healthcheck", "test") == probe, app)
 
 
 def check_default(config: object, public_url: str) -> list[Problem]:
@@ -240,7 +244,19 @@ def _probe(url: str) -> list[str]:
 def _check_helm_startup(found: Findings, pod: object) -> None:
     init = index(at(pod, "initContainers"))
     apps = _containers(pod)
-    schema = at(init, "workshop-schema")
+    _check_schema_init(found, at(init, "workshop-schema"), apps)
+    prism3d = at(apps, "prism3d")
+    found.expect(
+        Rule.PRINTER_CONTAINER,
+        "prism3d" not in init
+        and at(prism3d, "command") == ["prism3d"]
+        and at(prism3d, "restartPolicy") is None
+        and at(prism3d, "securityContext") == {"runAsUser": 10001, "allowPrivilegeEscalation": False}
+        and at(prism3d, "startupProbe", "exec", "command") == _probe("http://127.0.0.1:8082/health"),
+    )
+
+
+def _check_schema_init(found: Findings, schema: object, apps: dict[str, object]) -> None:
     prism3d = at(apps, "prism3d")
     found.expect(
         Rule.SCHEMA_INIT,
@@ -254,14 +270,6 @@ def _check_helm_startup(found: Findings, pod: object) -> None:
             for key in ("args", "restartPolicy", "startupProbe", "readinessProbe", "livenessProbe", "volumeMounts")
         )
         and "workshop-schema" not in apps,
-    )
-    found.expect(
-        Rule.PRINTER_CONTAINER,
-        "prism3d" not in init
-        and at(prism3d, "command") == ["prism3d"]
-        and at(prism3d, "restartPolicy") is None
-        and at(prism3d, "securityContext") == {"runAsUser": 10001, "allowPrivilegeEscalation": False}
-        and at(prism3d, "startupProbe", "exec", "command") == _probe("http://127.0.0.1:8082/health"),
     )
 
 

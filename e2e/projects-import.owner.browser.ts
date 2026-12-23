@@ -1,71 +1,21 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
-import { expect, type Page, type Response, test } from "@playwright/test";
-import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
+import { expect, type Page, type Response } from "@playwright/test";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { test } from "./owner-session";
+import {
+  addRepresentation,
+  clipFile,
+  clipMesh,
+  cover,
+  download,
+  expectProjectDownloads,
+  importClip,
+  listing,
+  parts,
+} from "./projects-owner-files";
 import { required } from "./required";
-import { signIn } from "./sign-in";
-
-const cover = Buffer.from(
-  "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63d09d16ff1f0004380222fe06365c0000000049454e44ae426082",
-  "hex",
-);
-
-const parts = {
-  "[Content_Types].xml": strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
-<Default Extension="config" ContentType="application/json"/>
-<Default Extension="png" ContentType="image/png"/>
-</Types>`),
-  "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/>
-</Relationships>`),
-  "3D/3dmodel.model":
-    strToU8(`<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter">
-<metadata name="Title">Workshop cable clip</metadata>
-<metadata name="Designer">Workshop Fixtures</metadata>
-<metadata name="License">CC BY 4.0</metadata>
-<metadata name="ProfileAuthor">Workshop Profiles</metadata>
-<metadata name="ProfileTitle">Two-material cable clip</metadata>
-<metadata name="Description">&lt;p&gt;Use the wide opening for braided cables.&lt;/p&gt;</metadata>
-<resources><object id="1" type="model"><mesh><vertices>
-<vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/>
-</vertices><triangles>
-<triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
-<triangle v1="1" v2="2" v3="3"/><triangle v1="2" v2="0" v3="3"/>
-</triangles></mesh></object></resources>
-<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 30 0"/></build>
-</model>`),
-  "Metadata/project_settings.config": strToU8('{"layer_height":"0.2"}'),
-  "Auxiliaries/Model Pictures/cover.png": new Uint8Array(cover),
-};
-
-function clipFile(name: string) {
-  // Same parts, distinct ZIP metadata that a rebuild cannot recover.
-  return { name, mimeType: "model/3mf", buffer: Buffer.from(zipSync(parts, { comment: name })) };
-}
-
-async function download(page: Page, name: string) {
-  const [file] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("link", { name, exact: true }).click(),
-  ]);
-  return file;
-}
-
-async function expectProjectDownloads(page: Page, source: { name: string; buffer: Buffer }, expectedParts: Unzipped) {
-  const rebuilt = await download(page, "Download 3MF");
-  expect(new URL(rebuilt.url()).pathname.split("/").at(-1)).toBe("download");
-  expect(rebuilt.suggestedFilename()).toBe(source.name);
-  expect(unzipSync(await buffer(await rebuilt.createReadStream()))).toEqual(expectedParts);
-
-  const original = await download(page, "Download original");
-  expect(original.url()).toBe(rebuilt.url().replace(/\/download$/, "/original"));
-  expect(original.suggestedFilename()).toBe(source.name);
-  expect(await buffer(await original.createReadStream())).toEqual(source.buffer);
-}
 
 function isImportReceipt(response: Response) {
   return response.status() === 200 && new URL(response.url()).pathname.startsWith("/api/projects/library/receipts/");
@@ -94,7 +44,7 @@ async function loseFirstSaveResponse(
 }
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
-  await signIn(page);
+  await page.goto("/workspace");
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
@@ -143,7 +93,6 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   await expect(page.getByRole("heading", { name: "Workshop cable clip" })).toBeFocused();
 });
 
-const listing = "https://www.printables.com/model/987-fixture-wall-hook";
 const preview = "https://imgs.search.brave.com/fixture-wall-hook";
 const untitled = {
   name: "untitled.3mf",
@@ -160,7 +109,7 @@ const untitled = {
 const printables = { name: "Printables", domain: "printables.com", url: listing, thumbnail: preview, profile: "" };
 
 async function findWallHook(page: Page, title: string, site = printables) {
-  await signIn(page);
+  await page.goto("/library");
   // A page route would miss the first navigation of the new listing tab.
   const origin = new URL(page.url()).origin;
   const requests: string[] = [];
@@ -227,8 +176,17 @@ test("saving a private Discover link transfers only text and never opens the lis
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
   await page.getByRole("button", { name: "Save link", exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  expect(requests).toEqual([]);
-  expect(imports).toEqual([]);
+  try {
+    expect(requests).toEqual([]);
+    expect(imports).toEqual([]);
+  } finally {
+    // The signed-in owner is shared with the two-item My Designs ordering scenario.
+    const remove = page.getByRole("button", { name: "Remove", exact: true });
+    await remove.click();
+    await expect(page.getByRole("heading", { name: "Remove from My Designs?" })).toBeVisible();
+    await remove.click();
+    await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
+  }
 });
 
 test("MakerWorld keeps the profile link and only visits the site on a user action", async ({ page }) => {
@@ -383,7 +341,6 @@ test("Discover imports a server Inbox file with its listing and no local file ch
 });
 
 test("correcting a rejected title preserves the Inbox file and listing", async ({ page }) => {
-  await signIn(page);
   await page.goto("/projects/library/import?source=listing");
   await page.getByRole("button", { name: "Choose from Inbox" }).click();
   await page.getByRole("button", { name: "Select hook.3mf" }).click();
@@ -404,26 +361,6 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
   await expect(page.getByRole("heading", { name: "Corrected Inbox hook" })).toBeVisible();
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
 });
-
-async function importClip(page: Page, filename: string, title: string) {
-  await signIn(page);
-  await page.goto("/projects/library/import?source=listing");
-  const clip = clipFile(filename);
-  await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
-  await page.getByLabel("Project name", { exact: true }).fill(title);
-  await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
-  await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  return clip;
-}
-
-function clipMesh(width: number) {
-  return {
-    name: "clip.obj",
-    mimeType: "model/obj",
-    buffer: Buffer.from(`v 0 0 0\r\nv ${width} 0 0\r\nv 0 8 0\r\nf 1 2 3\r\n`),
-  };
-}
 
 type MeshRevision = { number: number; parent: number | null; mesh: ReturnType<typeof clipMesh> };
 
@@ -549,24 +486,6 @@ test("a snapshot exports and restores the exact saves without rewinding the work
   const latest = await download(page, "Download clip.obj, revision 2");
   expect(await buffer(await latest.createReadStream())).toEqual(late.buffer);
 });
-
-async function addRepresentation(page: Page, name: string, model: string, source?: string) {
-  await page.getByRole("button", { name: "Add file", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add file", exact: true });
-  await dialog.getByLabel("Project file", { exact: true }).setInputFiles({
-    name,
-    mimeType: "application/octet-stream",
-    buffer: Buffer.from(`Sample ${name}`),
-  });
-  await dialog.getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: model });
-  if (source) {
-    await dialog.getByRole("checkbox", { name: `· ${source}, revision 1` }).check();
-    await dialog.getByRole("textbox", { name: "Tool", exact: true }).fill("Workshop slicer 2.3");
-    await dialog.getByRole("textbox", { name: "Settings", exact: true }).fill("PETG · 0.2 mm");
-  }
-  await dialog.getByRole("button", { name: "Add file", exact: true }).click();
-  await expect(page.getByRole("link", { name: `Download ${name}, revision 1`, exact: true })).toBeVisible();
-}
 
 async function renameClamp(page: Page) {
   await page.getByRole("button", { name: "Rename Model 1" }).click();
@@ -743,157 +662,3 @@ async function previewMesh(page: Page, file: string, count: string) {
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(trigger).toBeFocused();
 }
-
-/** The id of the project whose page is open. */
-function projectIdOf(page: Page) {
-  return new URL(page.url()).pathname.split("/").at(-1) ?? "";
-}
-
-// Only touch the disposable test drive from e2e/compose.yaml, never a host
-// path. Pass the editor's bytes on stdin, not through a shell.
-function editOnTestDrive(directory: string, projectId: string, content: Buffer) {
-  // The folder is named for the project's title and the first six bytes of its id.
-  expect(directory).toBe(`Projects/Clip to move [${projectId.replaceAll("-", "").slice(0, 12)}]`);
-  const container = `${process.env["COMPOSE_PROJECT_NAME"] ?? "prism3d-e2e"}-projects-1`;
-  const mounts = execFileSync("docker", ["inspect", "--format", "{{json .HostConfig.Tmpfs}}", container]);
-  expect(JSON.parse(mounts.toString())).toHaveProperty("/mnt/archive");
-  const path = `/mnt/archive/${directory}/Models/Model 1/clip.obj`;
-  execFileSync("docker", ["exec", "-i", container, "tee", path], { input: content });
-  execFileSync("docker", ["exec", container, "touch", "-d", "1 minute ago", path]);
-}
-
-async function reviewExternalEdit(page: Page) {
-  await addRepresentation(page, "clip.obj", "Model 1");
-  const working = page.getByRole("region", { name: "Working directory" });
-  const directory = await working.getByText(/^Projects\//).textContent();
-  const edited = clipMesh(28).buffer;
-  editOnTestDrive(directory ?? "", projectIdOf(page), edited);
-  await page.reload();
-  const changes = page.getByRole("region", { name: "External changes" });
-  const row = changes.getByRole("group", { name: "Models/Model 1/clip.obj", exact: true });
-  await expect(row).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download clip.obj, revision 2" })).toHaveCount(0);
-  await row.getByRole("button", { name: "Save revision", exact: true }).click();
-  await expect(page.getByText(/External edit/).first()).toBeVisible();
-  await expect(changes.getByText("No external changes.")).toBeVisible();
-  const second = await download(page, "Download clip.obj, revision 2");
-  expect(await buffer(await second.createReadStream())).toEqual(edited);
-  const first = await download(page, "Download clip.obj, revision 1");
-  expect(await buffer(await first.createReadStream())).toEqual(Buffer.from("Sample clip.obj"));
-  await captureExternalEdit(page, directory ?? "");
-}
-
-async function expectNoRevisionPolicyEditor(page: Page) {
-  const policy = { name: "Revision policies", exact: true, includeHidden: true };
-  await expect(page.getByRole("button", policy)).toHaveCount(0);
-  await expect(page.getByRole("form", policy)).toHaveCount(0);
-}
-
-async function saveCapturePolicy(page: Page, projectId: string) {
-  await page.goto("/settings?category=projects");
-  const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
-
-  const trigger = page.getByRole("button", { name: "Revision policies", exact: true });
-  await trigger.click();
-  const editor = page.getByRole("form", { name: "Revision policies", exact: true });
-  const scope = editor.getByRole("combobox", { name: "Policy scope", exact: true });
-  await scope.focus();
-  await page.keyboard.press("Shift+Tab");
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(scope).toBeFocused();
-  await scope.selectOption({ label: "Project" });
-
-  const project = editor.getByRole("combobox", { name: "Project", exact: true });
-  await project.selectOption(projectId);
-  await expect(project).toHaveValue(projectId);
-  await editor.getByRole("combobox", { name: "File kind" }).selectOption("mesh");
-  await editor.getByRole("combobox", { name: "Capture" }).selectOption("every");
-  await editor.getByRole("combobox", { name: "Retention" }).selectOption("last");
-  await editor.getByRole("spinbutton", { name: /Amount/ }).fill("1");
-  await editor.getByRole("combobox", { name: "History display" }).selectOption("sessions");
-  const saved = page.waitForResponse(
-    (response) =>
-      response.request().method() !== "GET" &&
-      new URL(response.url()).pathname.split("/").includes("revision-policies"),
-  );
-  await editor.getByRole("button", { name: "Save policy" }).click();
-  expect((await saved).status()).toBe(200);
-  await expect(editor.getByRole("status", { name: "Policy saved.", exact: true })).toBeVisible();
-  await expect(editor.getByRole("status", { name: "Policy source" })).toHaveAttribute("data-source", "project");
-  expect(await editor.evaluate((form) => form.scrollWidth - form.clientWidth)).toBeLessThanOrEqual(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-}
-
-async function captureExternalEdit(page: Page, directory: string) {
-  const detail = page.url();
-  const projectId = projectIdOf(page);
-  const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
-  await expectNoRevisionPolicyEditor(page);
-  await page.goto("/projects/library");
-  await expect(page.getByRole("link", { name: "Clip to move", exact: true })).toBeVisible();
-  await expectNoRevisionPolicyEditor(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expectNoRevisionPolicyEditor(page);
-  await saveCapturePolicy(page, projectId);
-
-  await page.goto(detail);
-  const files = page.getByRole("region", { name: "Files", exact: true });
-  await expect(files.getByRole("button", { name: "Add file", exact: true })).toBeVisible();
-  await expectNoRevisionPolicyEditor(page);
-  await page.setViewportSize(desktop);
-
-  const changes = page.getByRole("region", { name: "External changes" });
-  await expect(changes.getByRole("button", { name: "Scan again" })).toBeEnabled();
-  await expect(changes.getByText(/Automatic capture is on/)).toBeVisible();
-  const third = clipMesh(34).buffer;
-  editOnTestDrive(directory, projectId, third);
-  await page.reload();
-  const captured = page.getByRole("group", { name: "clip.obj, revision 3", exact: true });
-  await expect(captured.getByText(/Captured automatically/)).toBeVisible();
-  const previous = page.getByRole("group", { name: "clip.obj, revision 2", exact: true });
-  await expect(previous.getByText(/Outside policy/)).toBeVisible();
-  await previous.getByRole("button", { name: /Pin clip.obj/ }).click();
-  await expect(previous.getByText(/Protected/)).toBeVisible();
-  const saved = await download(page, "Download clip.obj, revision 3");
-  expect(await buffer(await saved.createReadStream())).toEqual(third);
-}
-
-test("a filesystem becomes the default, then an explicit move enables external editing", async ({ page }) => {
-  const clip = await importClip(page, "move-clip.3mf", "Clip to move");
-  const detail = page.url();
-
-  await page.goto("/settings?category=projects");
-  const storage = page.getByRole("region", { name: "Storage locations" });
-  await storage.getByRole("button", { name: "Add location" }).click();
-  const add = page.getByRole("dialog", { name: "Connect a storage location" });
-  await add.getByRole("button", { name: "Filesystem" }).click();
-  await add.getByRole("textbox", { name: "Name", exact: true }).fill("Design Archive");
-  await add.getByRole("combobox", { name: "Server folder" }).selectOption("Test drive");
-  await add.getByRole("button", { name: "Test and save" }).click();
-  const archive = storage.getByRole("group", { name: "Design Archive" });
-  await archive.getByRole("button", { name: "Make default" }).click();
-  await expect(archive.getByText("Default", { exact: true })).toBeVisible();
-  await page.goto("/projects/library/import?source=listing");
-  const target = page.getByRole("combobox", { name: "Save to" });
-  // The chosen location is named first, then what marks it, such as being the default.
-  await expect
-    .poll(async () => (await target.locator("option:checked").textContent())?.split(" · ")[0])
-    .toBe("Design Archive");
-  const archiveId = await target.inputValue();
-
-  await page.goto(detail);
-  await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Move project" }).click();
-  const move = page.getByRole("dialog", { name: "Move project?" });
-  await move.getByRole("combobox", { name: "To" }).selectOption(archiveId);
-  await move.getByRole("button", { name: "Move project" }).click();
-  await expect(move).toBeHidden();
-  await expect(page.getByText("Design Archive", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(detail);
-  await page.reload();
-  await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
-  await expectProjectDownloads(page, clip, parts);
-  await reviewExternalEdit(page);
-});

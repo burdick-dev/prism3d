@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { unzipSync, zipSync } from "fflate";
-import { signIn } from "./sign-in";
+import { test } from "./owner-session";
+import { required } from "./required";
 
 const chooser = "/library/import";
 const grouped = "/api/projects/library/grouped";
 
 async function openChooser(page: Page) {
-  await signIn(page);
   await page.goto("/library");
   await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
   const add = page.getByRole("link", { name: "Add to Library", exact: true });
@@ -236,7 +236,7 @@ test("an earlier save starts an independent project with its original bytes, cre
   });
   const [initial] = await saveGroup(page, writes, "Handle source", 1);
   const source = new URL(page.url()).pathname;
-  const projectId = source.split("/").at(-1) as string;
+  const projectId = required(source.split("/").at(-1), "project ID in the Library path");
   const later = await page.request.post(`/api/projects/library/${projectId}/files`, {
     headers: { "X-Prism3D-Upload": "1" },
     multipart: {

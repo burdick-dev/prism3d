@@ -1,12 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { expect, type Page, test } from "@playwright/test";
-import { signIn } from "./sign-in";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./owner-session";
 
 const workspace = "/workspace";
 
 async function importHook(page: Page) {
   const original = await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url));
-  await signIn(page);
   await page.goto("/projects/library/import?source=listing");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles({
     name: "reference.3mf",
@@ -35,8 +34,15 @@ async function add(page: Page, title: string) {
   await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
 }
 
+async function removeDesign(page: Page) {
+  const remove = page.getByRole("button", { name: "Remove", exact: true });
+  await remove.click();
+  await expect(page.getByRole("heading", { name: "Remove from My Designs?" })).toBeVisible();
+  await remove.click();
+  await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+}
+
 test("a phone idea survives reload, keyboard reordering and completion without a project", async ({ page }) => {
-  await signIn(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(workspace);
   const first = "Bench hook";
@@ -81,10 +87,7 @@ test("a phone idea survives reload, keyboard reordering and completion without a
   for (const name of [first, second]) {
     const entry = page.getByRole("article", { name });
     await entry.getByRole("button", { name: "Resume" }).click();
-    await page.getByRole("button", { name: "Remove" }).click();
-    await expect(page.getByRole("heading", { name: "Remove from My Designs?" })).toBeVisible();
-    await page.getByRole("button", { name: "Remove" }).click();
-    await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
+    await removeDesign(page);
     await expect(entry).toHaveCount(0);
   }
 });
@@ -135,6 +138,7 @@ test("Library handoff returns to the saved revision after a later save and check
   await expect(open).toHaveCount(0);
   await expect(page.getByText(/reference\.3mf|Handoff prototype/)).toHaveCount(0);
   await expect(page.getByText("Keep this size", { exact: false })).toBeVisible();
+  await removeDesign(page);
 });
 
 test("a model and a named snapshot reopen at their own Library selections", async ({ page }) => {
@@ -165,4 +169,7 @@ test("a model and a named snapshot reopen at their own Library selections", asyn
   await expect(open).toHaveAttribute("href", /#model-/);
   await open.click();
   await expect(page.getByRole("region", { name: "Model 1", exact: true })).toBeFocused();
+  await page.goto(workspace);
+  await page.getByRole("article", { name: "Frozen fit" }).getByRole("button", { name: "Resume" }).click();
+  await removeDesign(page);
 });

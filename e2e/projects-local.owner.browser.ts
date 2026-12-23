@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./owner-session";
 import { required } from "./required";
-import { signIn } from "./sign-in";
 
 const library = "/api/projects/library";
 
 async function importContext(page: Page) {
-  await signIn(page);
   const listing = await page.request.get(library);
   const scope = required(listing.headers()["x-prism3d-import-scope"], "the import scope header");
   expect(scope).toBeTruthy();

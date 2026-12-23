@@ -23,7 +23,10 @@ release intact. See [Upgrade and restore](deployment.md#upgrade-and-restore)
 before changing URLs or volumes. Don't point a fresh Projects database at a
 legacy Library to try to attach it.
 
-## Upgrading to local designs
+## Local designs on earlier releases
+
+These instructions apply only to upgrades between earlier Projects releases.
+They do not enroll a Library in managed Storage.
 
 Projects applies migrations 14 (local designs), 15 (grouped import receipts), 16 (revision credit and legacy reviews) and 17 (starting from a saved revision) before it starts listening. **Do not run old and new Projects instances together.** Older instances may expect a listing URL, miss a grouped retry, require a declaration or reject large originals. Existing private reviews stay in the database but are no longer collected or enforced.
 

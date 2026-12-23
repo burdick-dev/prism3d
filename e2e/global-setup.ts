@@ -1,4 +1,5 @@
-import { chromium, expect, type FullConfig } from "@playwright/test";
+import { expect, type FullConfig } from "@playwright/test";
+import { chromiumForSetup } from "./chromium-for-setup";
 import { connection } from "./place-sensors";
 import { required } from "./required";
 import { setUpWorkshop, setupCode } from "./sign-in";
@@ -12,11 +13,7 @@ export default async function globalSetup(config: FullConfig) {
   const baseURL = required(config.projects[0], "a Playwright project").use.baseURL;
   // Read before anything changes: this throws unless the sandbox's own stack is running.
   const code = setupCode();
-  // Match the test workers when they use a separately hosted Chromium.
-  const endpoint = process.env["PW_TEST_CONNECT_WS_ENDPOINT"];
-  const browser = endpoint
-    ? await chromium.connect(endpoint, { exposeNetwork: process.env["PW_TEST_CONNECT_EXPOSE_NETWORK"] ?? "" })
-    : await chromium.launch();
+  const browser = await chromiumForSetup();
   try {
     const page = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
     // The first person sets up while the workshop is still open, then requires sign-in: only

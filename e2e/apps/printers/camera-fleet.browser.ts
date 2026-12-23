@@ -1,0 +1,131 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { Camera } from "../../../web/src/workshop/data/camera";
+import { card, controlsPath, printer, workshopApi } from "./workshop-fixture";
+
+const frame =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
+const camera: Camera = { kind: "mjpeg", shown: "http://printer.example/camera" };
+
+async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limited", rotateLab = false) {
+  const fleet = [
+    printer("atlas", "Atlas", { camera, job_state: "printing", job_progress: 0.62, light_on: false }),
+    printer("lab", "Lab", { camera, camera_rotation: rotateLab ? 90 : 0, job_state: "printing", job_progress: 0.41 }),
+    printer("core", "Core One", { camera: null }),
+  ];
+  await workshopApi(page, () => fleet, { liveFeeds });
+  await page.route("**/api/printers/*/camera/{mjpeg,snapshot}", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: frame }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Cameras", exact: true }).click();
+}
+
+test("a floating feed uses the live budget and its replacement resets geometry and docks in display order", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openCameras(page, "limited", true);
+  const commands: unknown[] = [];
+  await page.route(controlsPath, (route) => {
+    commands.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409 });
+  });
+  const atlas = card(page, "Atlas");
+  const lab = card(page, "Lab");
+  const labSnapshot = lab.getByRole("img", { name: "Snapshot from Lab" });
+  const atlasFeed = atlas.getByRole("img", { name: "Live camera" });
+  await expect(labSnapshot).toBeVisible();
+  await expect(labSnapshot).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
+  await expect(atlasFeed).toBeVisible();
+  await atlas.getByRole("button", { name: "Float camera, Atlas" }).click();
+  await expect(atlasFeed).toHaveCount(0);
+  const viewer = page.getByRole("region", { name: "Atlas camera", exact: true });
+  await expect(viewer.getByRole("img", { name: "Live camera" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Live camera" })).toHaveCount(1);
+  const original = await viewer.boundingBox();
+  if (!original) throw new Error("Floating camera is not laid out");
+  await viewer.getByRole("button", { name: "Move floating camera" }).press("ArrowLeft");
+  await expect.poll(async () => (await viewer.boundingBox())?.x).toBeLessThan(original.x);
+  await viewer.getByRole("button", { name: "Resize floating camera" }).press("ArrowLeft");
+  const resized = await viewer.boundingBox();
+  if (!resized) throw new Error("Floating camera is not laid out after resizing");
+  expect(resized.width).toBeLessThan(original.width);
+  expect(resized.width / resized.height).toBeCloseTo(16 / 9, 2);
+
+  const floatLab = lab.getByRole("button", { name: "Float camera, Lab" });
+  await floatLab.click();
+  await expect(viewer).toBeHidden();
+  await expect(atlas.getByRole("img", { name: "Snapshot from Atlas" })).toBeVisible();
+  const nextViewer = page.getByRole("region", { name: "Lab camera", exact: true });
+  const rotated = nextViewer.getByRole("img", { name: "Live camera" });
+  await expect(rotated).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
+  expect(await nextViewer.boundingBox()).toEqual(original);
+  const picture = await rotated.boundingBox();
+  expect(picture?.height).toBeCloseTo(original.height, 1);
+  expect(picture?.width).toBeCloseTo(original.width, 1);
+  await nextViewer.getByRole("button", { name: "Close" }).click();
+  await expect(atlasFeed).toBeVisible();
+  await expect(labSnapshot).toBeVisible();
+  await expect(floatLab).toBeFocused();
+
+  await floatLab.click();
+  await page.getByRole("textbox", { name: "Find a printer" }).fill("Atlas");
+  await expect(lab).toHaveCount(0);
+  await nextViewer.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Cameras", exact: true })).toBeFocused();
+  expect(commands).toEqual([]);
+});
+
+test("the next camera row repacks when a tile becomes a full card", async ({ page }) => {
+  // Supply two tile columns without needing the release sidebar to take up space.
+  await page.setViewportSize({ width: 1010, height: 900 });
+  await openCameras(page);
+  const atlas = card(page, "Atlas");
+  const lab = card(page, "Lab");
+  const core = card(page, "Core One");
+  await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
+  await expect(lab.getByRole("img", { name: "Snapshot from Lab" })).toBeVisible();
+  const upper = await atlas.boundingBox();
+  expect((await core.boundingBox())?.x).toBe(upper?.x);
+
+  await atlas.getByRole("button", { name: "Show full card, Atlas" }).click();
+  await expect(atlas.getByRole("heading", { name: "Temperatures" })).toBeVisible();
+  await expect.poll(async () => (await core.boundingBox())?.x).toBe((await lab.boundingBox())?.x);
+});
+
+test.describe("phone Cameras", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("collapse, reopen and full-card controls keep keyboard focus in the tile", async ({ page }) => {
+    await openCameras(page);
+    const atlas = card(page, "Atlas");
+    await expect(atlas.getByRole("button", { name: "Full screen, Atlas" })).toBeVisible();
+    await expect(atlas.getByRole("button", { name: "Float camera, Atlas" })).toHaveCount(0);
+    const collapse = atlas.getByRole("button", { name: "Collapse camera, Atlas" });
+    await expect(collapse).toHaveCSS("min-height", "44px");
+    await collapse.press("Enter");
+    const reopen = atlas.getByRole("button", { name: "Open camera, Atlas" });
+    await expect(reopen).toBeFocused();
+    await expect(atlas.getByRole("img", { name: "Live camera" })).toHaveCount(0);
+    await reopen.press("Space");
+    await expect(collapse).toBeFocused();
+    await atlas.getByRole("button", { name: "Show full card, Atlas" }).press("Enter");
+    await expect(atlas.getByRole("heading", { name: "Temperatures" })).toBeVisible();
+    await expect(atlas.getByRole("button", { name: "Return to camera, Atlas" })).toBeFocused();
+    await expect(atlas.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
+    await expect(atlas.getByRole("button", { name: "Float the camera", exact: true })).toHaveCount(0);
+  });
+
+  test("playing a paused feed does not exit full screen", async ({ page }) => {
+    await openCameras(page, "paused");
+    const atlas = card(page, "Atlas");
+    await atlas.getByRole("button", { name: "Full screen, Atlas" }).click();
+    const exit = atlas.getByRole("button", { name: "Exit full screen, Atlas" });
+    await expect(exit).toBeVisible();
+    await atlas.getByRole("button", { name: "Play camera, Atlas" }).click();
+    await expect(exit).toBeVisible();
+    await expect(atlas.getByRole("img", { name: "Live camera" })).toBeVisible();
+    await exit.click();
+    await expect(atlas.getByRole("button", { name: "Full screen, Atlas" })).toBeVisible();
+  });
+});

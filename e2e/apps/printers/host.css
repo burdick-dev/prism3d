@@ -1,0 +1,5 @@
+/* Provide space for the app without reserving room for release navigation. */
+#printers {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 2.5rem);
+}

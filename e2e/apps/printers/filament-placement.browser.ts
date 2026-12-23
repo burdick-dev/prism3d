@@ -1,0 +1,113 @@
+import { expect, type Page } from "@playwright/test";
+import type { SlotPlace, TaggedSpool } from "../../../web/src/workshop/data/slot-spool";
+import { remainingWeight } from "../../spool-reading";
+import { workshopPlacement } from "../../workshop-placements";
+import { test } from "./browser-stream";
+import { card, printer, workshopApi } from "./workshop-fixture";
+
+async function setupPrinterWithSlot(page: Page) {
+  await workshopApi(page, () => [
+    printer("atlas", "Atlas", {
+      slots: [{ index: 1, loaded: true, material: "PLA", color: null, external: true, holder: "external:1" }],
+    }),
+  ]);
+}
+
+async function openSlot(page: Page) {
+  const atlas = card(page, "Atlas");
+  await atlas.getByRole("button", { name: "Ext 1 PLA", exact: true }).click();
+  return atlas.getByRole("region", { name: "Filament in External 1", exact: true });
+}
+
+test("without Filament the real printer card keeps its slot details and makes no Filament requests", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/filament" || pathname.startsWith("/filament/") || pathname.startsWith("/api/filament/")) {
+      requests.push(pathname);
+    }
+  });
+  await setupPrinterWithSlot(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+  expect(await workshopPlacement(page)).toEqual({ installed: ["printers"], filamentAsset: undefined });
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
+  const details = await openSlot(page);
+  await expect(details.getByLabel("Filament not installed", { exact: true })).toBeVisible();
+  await expect(details.getByRole("link", { name: "Open spool →", exact: true })).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+const spool: TaggedSpool = { code: "ABCDE", color_name: "Tangerine", remaining_weight_grams: 800 };
+const spoolPage = `/filament/spools/${spool.code}`;
+const bareWithPeer = "/?filament=stand-in";
+
+async function usePlacedSpool(page: Page) {
+  await setupPrinterWithSlot(page);
+  const place: SlotPlace = { code: "FLOOR", name: "Atlas external one", position: null };
+  await page.route("**/api/filament/printer-slot?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("printer") !== "atlas" || params.get("holder") !== "external:1") {
+      return route.fulfill({ status: 404 });
+    }
+    return route.fulfill({ json: { spool: null, placed: spool, place } });
+  });
+}
+
+test("a printer slot uses the stand-in publication and refreshes its weight without navigation", async ({
+  page,
+  stream,
+}) => {
+  await usePlacedSpool(page);
+  let grams = 800;
+  await page.route(`**/api${spoolPage}`, (route) =>
+    route.fulfill({ json: { code: spool.code, color: { name: "Tangerine" }, remaining_grams: grams } }),
+  );
+  await page.route("**/api/filament/events", (route) =>
+    route.fulfill({ status: 307, headers: { location: stream.url } }),
+  );
+  const connected = page.waitForResponse(stream.url);
+  await page.goto(bareWithPeer);
+  const details = await openSlot(page);
+  await expect(details.getByRole("link", { name: "Open spool →" })).toHaveAttribute("href", spoolPage);
+  await expect(remainingWeight(details)).toHaveAttribute("value", "800");
+  expect((await connected).headers()["content-type"]).toBe("text/event-stream");
+  const navigations: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  });
+  grams = 642.5;
+  stream.publish("spools", { ids: [spool.code] });
+  await expect(remainingWeight(details)).toHaveAttribute("value", "642.5");
+  expect(navigations).toEqual([]);
+});
+
+test("a broken Filament publication leaves the printer usable and recovers on reload", async ({ page }) => {
+  await usePlacedSpool(page);
+  await page.route(`**/api${spoolPage}`, (route) =>
+    route.fulfill({ json: { code: spool.code, color: { name: "Tangerine" }, remaining_grams: 800 } }),
+  );
+  await page.goto(bareWithPeer);
+  const { filamentAsset } = await workshopPlacement(page);
+  if (!filamentAsset) throw new Error("The bare host did not publish the Filament stand-in");
+  const module = new URL(filamentAsset, page.url());
+  expect(module.origin).toBe(new URL(page.url()).origin);
+  await page.route(module.href, (route) => route.fulfill({ status: 503 }));
+  const details = await openSlot(page);
+  const unavailable = details.getByRole("alert", { name: "Filament unavailable", exact: true });
+  const link = details.getByRole("link", { name: "Open spool →" });
+  await expect(unavailable).toBeVisible();
+  await expect(link).toHaveCount(0);
+  const hideDetails = card(page, "Atlas").getByRole("button", { name: "Hide details, Atlas" });
+  await expect(hideDetails).toBeEnabled();
+
+  await page.unroute(module.href);
+  await page.reload();
+  await openSlot(page);
+  await expect(unavailable).toHaveCount(0);
+  await expect(remainingWeight(details)).toHaveAttribute("value", "800");
+  await expect(link).toHaveAttribute("href", spoolPage);
+});

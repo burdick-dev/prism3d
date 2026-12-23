@@ -26,7 +26,8 @@ test("a Guest monitors live readings and sees interruption without inferred fini
   const dialog = screen.getByRole("dialog", { name: "Drying session" });
   expect(within(dialog).getByText("Power now")).toBeTruthy();
   expect(within(dialog).getByText("48 W")).toBeTruthy();
-  expect(dialog.textContent).toContain("K7Q2M");
+  const entered = new Date(start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  expect(within(dialog).getByText(`Unknown color · K7Q2M · since ${entered}`)).toBeTruthy();
   expect(within(dialog).queryByText("Energy so far")).toBeNull();
   api.route(`GET ${base}`, { body: { ...dryer, config, sessions: [interrupted] } });
   await changed();

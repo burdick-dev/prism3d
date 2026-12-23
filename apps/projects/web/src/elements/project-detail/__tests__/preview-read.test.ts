@@ -120,6 +120,32 @@ test("rejects mismatched, animated, malformed and oversized raster data before d
   }
 });
 
+test("bounds image metadata walks independently of the encoded file size", async () => {
+  const firstPngChunk = png.subarray(0, 33);
+  const pngWithManyChunks = new Uint8Array(firstPngChunk.length + 1024 * 12);
+  pngWithManyChunks.set(firstPngChunk);
+  await expect(read(new Response(pngWithManyChunks, { headers }), "a.png")).rejects.toThrow(
+    /too many metadata chunks/i,
+  );
+  const jpegMetadata = new Uint8Array(2 + 1024 * 4);
+  jpegMetadata.set([0xff, 0xd8]);
+  for (let at = 2; at < jpegMetadata.length; at += 4) jpegMetadata.set([0xff, 0xe0, 0, 2], at);
+  await expect(read(new Response(jpegMetadata, { headers }), "a.jpg")).rejects.toThrow(/too many metadata segments/i);
+});
+
+test("extended WebP allows bounded color-profile metadata before the matching frame", async () => {
+  const bare = extendedWebp();
+  const color = Uint8Array.from([0x49, 0x43, 0x43, 0x50, 2, 0, 0, 0, 0x10, 0x20]);
+  const complete = new Uint8Array(bare.length + color.length);
+  complete.set(bare.subarray(0, 30));
+  complete.set(color, 30);
+  complete.set(bare.subarray(30), 30 + color.length);
+  new DataView(complete.buffer).setUint32(4, complete.length - 8, true);
+  expect(await read(new Response(complete, { headers }), "a.webp")).toBeInstanceOf(Blob);
+  complete[30] = 0;
+  await expect(read(new Response(complete, { headers }), "a.webp")).rejects.toThrow();
+});
+
 const triangle = [0, 0, 0, 0.5, 0, 0, 0, 20, 0];
 const solid = `solid clip
  facet normal 0 0 1

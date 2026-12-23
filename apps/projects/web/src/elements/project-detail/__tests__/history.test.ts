@@ -60,6 +60,10 @@ test("an invalid escape in a saved fragment leaves file browsing available, and 
   const row = await within(files).findByRole("group", { name: "wide.obj, revision 2" });
   await root.updateComplete;
   expect(document.activeElement).toBe(row);
+  const browser = within(ui.getByRole("navigation", { name: "File browser" }));
+  setText(browser.getByRole("searchbox", { name: "Find files" }), "job.gcode");
+  await waitFor(() => expect(document.location.hash).toBe(""));
+  expect(within(files).queryByRole("alert")).toBeNull();
 });
 
 test("a model deep link can focus an empty group, and a duplicate native event does not refocus it", async () => {

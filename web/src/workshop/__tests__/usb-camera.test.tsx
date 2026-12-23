@@ -56,23 +56,27 @@ function edit(model: PrinterModel, devices = [front, side]) {
 test("only USB requests host devices; a refresh after an empty list still needs an explicit choice", async () => {
   const { api, user } = await add(u1Model);
   expect(api.sent("GET", devicesPath)).toEqual([]);
+  expect(screen.queryByRole("combobox", { name: "USB device" })).toBeNull();
   api.route(`GET ${devicesPath}`, (_, init) => ({ body: { devices: init?.cache === "no-store" ? [] : [side] } }));
   await user.click(source("USB camera"));
   await waitFor(() => expect(button("Refresh")).toHaveProperty("disabled", false));
-  expect(
-    within(device())
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["Choose a camera"]);
-  expect(screen.getByText(/Prism3D host/).textContent).toContain("browser");
+  const choices = within(device());
+  const values = () => choices.getAllByRole<HTMLOptionElement>("option").map((option) => option.value);
+  const placeholder = choices.getByRole<HTMLOptionElement>("option", { name: "Choose a camera" });
+  expect(values()).toEqual([""]);
+  expect(placeholder.disabled).toBe(true);
+  // Host enumeration and the save payload don't tell the operator who can see the images.
   expect(screen.getByText(/Anyone in this workshop/).textContent).toMatch(/USB cameras.*finish photos/);
   api.route(`GET ${devicesPath}`, { body: { devices: [front] } });
   await user.click(button("Refresh"));
-  await screen.findByRole("option", { name: front.name });
+  const found = await choices.findByRole<HTMLOptionElement>("option", { name: front.name });
+  expect(found.value).toBe(front.id);
+  expect(values()).toEqual(["", front.id]);
   expect(device().value).toBe("");
   expect(device().required).toBe(true);
   await user.click(button("Connect"));
   expect(screen.getByRole("heading", { name: "Add printer" })).toBeTruthy();
+  expect(api.sent("POST", "/api/printers")).toEqual([]);
   await user.selectOptions(device(), front.id);
   await user.type(still(), `${snapshot}/photo`);
   expect(screen.queryByText("Show preview")).toBeNull();
@@ -241,7 +245,7 @@ test("a guest without device details can play and retry a disconnected USB feed 
   expect(screen.getByText("USB camera · through Prism3D")).toBeTruthy();
   const image = () => screen.getByRole<HTMLImageElement>("img", { name: "Live camera" });
   const first = CameraSocket.current;
-  expect(first.url).toEndWith("/api/printers/1/camera/stream");
+  expect(first.url).toBe("ws://localhost/api/printers/1/camera/stream");
   first.sendFrame();
   const url = image().src;
   expect(resolveObjectURL(url)?.type).toBe("image/jpeg");

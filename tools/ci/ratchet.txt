@@ -14,13 +14,8 @@ text-assert crates/prism3d/tests/bambu.rs 1
 text-assert crates/prism3d/tests/home_assistant/power_control.rs 1
 text-assert crates/prism3d/tests/home_assistant/startup.rs 1
 text-assert crates/project-service/tests/service.rs 2
-text-assert web/src/filament/__tests__/automatic-sessions.test.tsx 1
-text-assert web/src/filament/__tests__/drying.test.tsx 1
 text-assert web/src/settings/ai-providers/__tests__/chatgpt.test.tsx 1
-text-assert web/src/settings/overlays/__tests__/builder.test.tsx 2
-text-assert web/src/settings/overlays/__tests__/tokens.test.tsx 1
-text-assert web/src/settings/people/__tests__/section.test.tsx 1
 text-assert web/src/workshop/__tests__/camera.test.tsx 1
 text-assert web/src/workshop/__tests__/snapshot-urls.test.tsx 1
-text-assert web/src/workshop/__tests__/usb-camera.test.tsx 2
+text-assert web/src/workshop/__tests__/usb-camera.test.tsx 1
 text-assert web/src/workshop/forms/__tests__/add-prusalink.test.tsx 2

@@ -92,7 +92,7 @@ describe("limited camera playback", () => {
   test("WebRTC waits on the same stream between key frames and falls back only on failure", async () => {
     limitedCamera(chamber);
     const { feed } = await openCamera();
-    await waitFor(() => expect(FakeSocket.opened[0]?.url).toEndWith("/camera/stream?fps=5"));
+    await waitFor(() => expect(FakeSocket.opened[0]?.url).toBe("ws://localhost/api/printers/1/camera/stream?fps=5"));
     const [stream] = firstItems(FakeSocket.opened, 1);
     const image = feed.getByRole("img", { name: "Live camera" });
     jest.useFakeTimers();
@@ -419,13 +419,21 @@ describe("a printer's camera address", () => {
   });
 
   test("PrusaLink explains the Buddy3D camera's separate address and workshop visibility", async () => {
-    const { api, user } = await edit({ model: coreOneModel, camera: null });
-    const url = "rtsp://192.168.1.72/live";
-    expect(screen.getByText(/For Buddy3D/).textContent).toContain("shared with the workshop");
-    await user.type(screen.getByLabelText("Camera URL (optional)"), url);
+    const address = "printer.example";
+    const { api, user } = await edit({ model: coreOneModel, address, camera: null });
+    const url = "rtsp://camera.example/live";
+    const camera = within(screen.getByRole("group", { name: "Camera" }));
+    // The save cannot prove that the operator was told this is a shared feed.
+    expect(camera.getByText(/For Buddy3D/).textContent).toContain("shared with the workshop");
+    expect(camera.getByRole("radio", { name: "Camera URL" })).toHaveProperty("checked", true);
+    const field = camera.getByRole<HTMLInputElement>("textbox", { name: "Camera URL (optional)" });
+    expect(field.value).toBe("");
+    await user.type(field, url);
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByRole("heading", { name: "Printers" });
-    expect(nth(api.sent("POST", "/api/printers/1"), 0).body).toMatchObject({ camera: url });
+    const body = nth(api.sent("POST", "/api/printers/1"), 0).body;
+    expect(body).toMatchObject({ address, camera: url });
+    expect(body).not.toHaveProperty("camera_source");
   });
 
   test("once saved, shows without its password, is kept when left empty, and can be forgotten", async () => {

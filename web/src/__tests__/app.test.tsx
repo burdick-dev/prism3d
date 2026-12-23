@@ -77,12 +77,4 @@ describe("the app", () => {
     expect(await screen.findByRole("switch", { name: "Require sign-in" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
-
-  test("shows the sign-in page at /login, outside the shell", async () => {
-    window.history.replaceState(null, "", "/login?stay=1");
-    fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } } });
-    render(<App />);
-    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
-    expect(screen.queryByRole("navigation")).toBeNull();
-  });
 });

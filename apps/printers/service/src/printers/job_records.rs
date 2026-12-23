@@ -148,18 +148,16 @@ pub(super) async fn insert_job(
     // a print started elsewhere. Opening and qualification are one commit.
     let awaiting_flow = sqlx::query_scalar(
         "insert into jobs (id, printer_id, name, printer_job_id, printer_name,
-                           observed_printer_id, observed_binding, recording_threshold, recorded_at)
-         select $1, p.id, $3, $4, p.name, p.id, p.connection_revision, threshold,
-                case when threshold='acceptance' or (threshold='first_flow' and $5) then now() end
+                           observed_printer_id, observed_binding, recording_threshold)
+         select $1, p.id, $3, $4, p.name, p.id, p.connection_revision, threshold
          from printers p cross join print_recording_policy policy where p.id=$2 and singleton
          for share of policy
-         returning recording_threshold='first_flow' and recorded_at is null",
+         returning recording_threshold='first_flow'",
     )
     .bind(id)
     .bind(printer)
     .bind(&update.job_name)
     .bind(&update.job_id)
-    .bind(update.filament_flowed)
     .fetch_one(&mut *tx)
     .await?;
     insert_event(&mut tx, id, "started").await?;
@@ -178,6 +176,9 @@ pub(super) async fn insert_job(
         sample,
     )
     .await?;
+    // Qualify last: opening and closing both write usage before locking the
+    // print stream tail, so their owner transactions cannot invert the order.
+    super::print_records::qualify_opening(&mut tx, id, update.filament_flowed).await?;
     tx.commit().await?;
     Ok(Open {
         id,
@@ -185,7 +186,7 @@ pub(super) async fn insert_job(
         name: update.job_name.clone(),
         paused,
         retired_binding: None,
-        awaiting_flow,
+        awaiting_flow: awaiting_flow && !update.filament_flowed,
         capture_layers,
         preparation,
     })

@@ -27,6 +27,7 @@ mod plate;
 mod plate_check;
 mod plate_image;
 mod positions;
+pub(crate) mod print_records;
 mod protocol;
 mod prusalink;
 mod recording;

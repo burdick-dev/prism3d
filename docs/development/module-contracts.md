@@ -119,6 +119,24 @@ A `VerifiedAssociation` requires a committed exact dispatch binding and marker, 
 
 **Divergence and evidence.** Fence both Machines history and Projects' own store generation. Rotation invalidates even a checkpoint at the restored tail. Do not restart from the new floor, compare revision numbers across unreconciled timelines, clear permanent pins, or retarget an association to a restored copy. Reconcile against retained immutable owner facts and a verified coverage boundary; if no such coverage can be established, preserve what remains and flag the gap for review. The contract tests exercise read fences, late revisions, deduplication and exact binding. They do not certify adapters, owner transaction order, recovery coverage, or physical execution.
 
+**Machines qualification adapter.** The [Machines reader](../../apps/printers/service/src/printers/print_records.rs)
+reads new qualified observations from the existing `jobs` journal, not from the legacy
+`recorded_prints` view. An owner-local [migration](../../crates/prism3d/migrations/0072_machines_recorded_prints.sql)
+assigns each new qualification its immutable position under a stream-row lock in the same
+transaction. Acceptance, first flow, and successful completion share this order. The
+record stays on the observed machine revision and contributes only one initial
+revision. Pre-cutover records have no replay position; older observations without
+an exact binding remain in compatibility history only. The adapter checks an
+independently verified `History` before serving a page, including an empty one.
+
+There is no Projects subscriber or new start path. This adapter does not publish
+legacy correlations as v1 associations: they lack an exact v1 attempt and execution
+binding. The existing job rows are retained as before; no per-consumer backlog,
+duplicate print payload, or new pruning policy is created. Before wiring a real
+receiver, agree on retention bounds and restore lineage, and implement committed
+late association revisions from Machines' exact attempt journal. None of these reads
+proves that an attempted execution can release its input.
+
 ## Observations measurements v1
 
 [`observations::measurements_v1`](../../crates/contracts/src/observations/measurements_v1.rs) publishes separate submission, history, and recovery ports under [ADR 0013](../adr/0013-sampled-readings.md). [Measurement scope and recovery](observations-measurements-v1.md) specifies the authority and order rules. The separate [dryer inputs v1](observations-dryer-inputs-v1.md) preserves scoped, commit-ordered power and optional correlated energy evidence through outages and rebinding; it neither joins graphs nor gives a device control right. These are not [#613](https://github.com/burdick-dev/prism3d/issues/613)'s owner or database, [#589](https://github.com/burdick-dev/prism3d/issues/589)'s provider model, or [#590](https://github.com/burdick-dev/prism3d/issues/590)'s routing.

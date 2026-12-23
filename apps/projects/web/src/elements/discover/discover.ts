@@ -45,7 +45,6 @@ class ProjectsDiscover extends LitElement {
     super();
     new Masonry(this);
   }
-
   protected override createRenderRoot() {
     return this;
   }

@@ -48,10 +48,10 @@ const MIB: u64 = 1024 * 1024;
 const MAX_SINGLE_PUT_BYTES: u64 = 5 * 1024 * MIB;
 
 pub(crate) fn checked_put_length(bytes: u64) -> Result<i64, StorageError> {
-    if bytes > MAX_SINGLE_PUT_BYTES {
-        return Err(StorageError::Capacity);
-    }
-    i64::try_from(bytes).map_err(|_| StorageError::Capacity)
+    i64::try_from(bytes)
+        .ok()
+        .filter(|_| bytes <= MAX_SINGLE_PUT_BYTES)
+        .ok_or(StorageError::Capacity)
 }
 
 fn transfer_timeout(bytes: u64) -> Duration {

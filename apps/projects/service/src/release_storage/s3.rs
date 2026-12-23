@@ -1,12 +1,16 @@
 use std::collections::BTreeMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{self, Read as _};
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use prism3d_contracts::storage::objects_v1::StorageError;
 use prism3d_storage::registry::{BucketCustody, ProtectedBucket, S3Deployment, S3Transport};
+use rustix::fs::{self, Mode};
+use rustix::io::Errno;
 use serde::Deserialize;
-use tokio::io::AsyncReadExt as _;
 
 const KEY: &str = "key";
 const SLOTS: &str = "slots.json";
@@ -78,21 +82,63 @@ impl BucketCustody for DeploymentCustody {
 }
 
 pub(super) async fn load(directory: PathBuf) -> Result<S3Deployment, Error> {
-    if !directory.is_absolute()
-        || directory.parent().is_none()
-        || directory
+    let (slots, key) = tokio::task::spawn_blocking(move || read_mount(&directory))
+        .await
+        .map_err(io::Error::other)??;
+    let buckets = protected_slots(&slots)?;
+    // Decoder diagnostics can contain bytes from the private key.
+    let key = str::from_utf8(&key).ok().ok_or(Error::Key)?;
+    let mut decoded = [0; 32];
+    if hex::decode_to_slice(key.trim(), &mut decoded).is_err() {
+        return Err(Error::Key);
+    }
+    Ok(S3Deployment::new(decoded, buckets))
+}
+
+fn read_mount(path: &Path) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    if !path.is_absolute()
+        || path.parent().is_none()
+        || path
             .components()
-            .any(|part| part == std::path::Component::ParentDir)
+            .any(|component| component == Component::ParentDir)
     {
         return Err(Error::Directory);
     }
-    let slots = read(&directory.join(SLOTS), MAX_SLOT_FILE_BYTES).await?;
-    let buckets = protected_slots(&slots)?;
-    let key = read(&directory.join(KEY), MAX_KEY_FILE_BYTES).await?;
-    let key = str::from_utf8(&key).map_err(|_| Error::Key)?;
-    let mut decoded = [0; 32];
-    hex::decode_to_slice(key.trim(), &mut decoded).map_err(|_| Error::Key)?;
-    Ok(S3Deployment::new(decoded, buckets))
+    let mount = prism3d_storage::directory(path)?;
+    let mount = projected_generation(mount)?;
+    Ok((
+        read(&mount, SLOTS, MAX_SLOT_FILE_BYTES)?,
+        read(&mount, KEY, MAX_KEY_FILE_BYTES)?,
+    ))
+}
+
+// Kubernetes rotates the ..data link between timestamped direct children of
+// the mount. Pin one generation for both files; never follow the two per-file
+// aliases (or a link at the generation itself).
+fn projected_generation(mount: File) -> io::Result<File> {
+    let target = match fs::readlinkat(&mount, "..data", Vec::new()) {
+        Ok(target) => target,
+        Err(Errno::NOENT) => return Ok(mount), // Compose mounts the two files directly.
+        Err(error) => return Err(error.into()),
+    };
+    let name = target.to_bytes();
+    let Some(timestamp) = name.strip_prefix(b"..") else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
+    if !timestamp.first().is_some_and(u8::is_ascii_digit)
+        || !timestamp
+            .iter()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'_' | b'.'))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let pinned = fs::openat(
+        &mount,
+        OsStr::from_bytes(name),
+        prism3d_storage::directory_flags(),
+        Mode::empty(),
+    )?;
+    Ok(pinned.into())
 }
 
 fn protected_slots(raw: &[u8]) -> Result<BTreeMap<String, ProtectedBucket>, Error> {
@@ -127,10 +173,10 @@ fn protected_slots(raw: &[u8]) -> Result<BTreeMap<String, ProtectedBucket>, Erro
         .collect()
 }
 
-async fn read(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
-    let file = tokio::fs::File::open(path).await?;
+fn read(mount: &File, name: &str, max_bytes: u64) -> io::Result<Vec<u8>> {
+    let file = prism3d_storage::regular_file(mount, OsStr::new(name))?;
     let mut raw = Vec::new();
-    file.take(max_bytes + 1).read_to_end(&mut raw).await?;
+    file.take(max_bytes + 1).read_to_end(&mut raw)?;
     if u64::try_from(raw.len()).is_ok_and(|len| len <= max_bytes) {
         Ok(raw)
     } else {
@@ -141,6 +187,75 @@ async fn read(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[tokio::test]
+    async fn a_projected_secret_uses_one_pinned_generation_for_both_files() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let first = "..2026_12_23_15_00_00.000000001";
+        let next = "..2026_12_23_15_01_00.000000002";
+        for (generation, digit) in [(first, "0"), (next, "1")] {
+            let directory = path.join(generation);
+            std::fs::create_dir(&directory).unwrap();
+            std::fs::write(directory.join(SLOTS), "{}").unwrap();
+            std::fs::write(directory.join(KEY), digit.repeat(64)).unwrap();
+        }
+        symlink("..data/slots.json", path.join(SLOTS)).unwrap();
+        symlink("..data/key", path.join(KEY)).unwrap();
+        symlink(first, path.join("..data")).unwrap();
+        assert!(load(path.clone()).await.is_ok());
+
+        let pinned = projected_generation(prism3d_storage::directory(&path).unwrap()).unwrap();
+        symlink(next, path.join("..data_tmp")).unwrap();
+        std::fs::rename(path.join("..data_tmp"), path.join("..data")).unwrap();
+        assert_eq!(
+            read(&pinned, KEY, MAX_KEY_FILE_BYTES).unwrap(),
+            b"0".repeat(64)
+        );
+        let (_, current) = read_mount(&path).unwrap();
+        assert_eq!(current, b"1".repeat(64));
+    }
+
+    #[tokio::test]
+    async fn refuses_symbolic_links_outside_the_supported_projection_layout() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let mount = path.join("mount");
+        let sibling = path.join("sibling");
+        std::fs::create_dir(&mount).unwrap();
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(sibling.join(KEY), "0".repeat(64)).unwrap();
+        std::fs::write(sibling.join(SLOTS), "{}").unwrap();
+
+        let linked_mount = path.join("linked-mount");
+        symlink(&sibling, &linked_mount).unwrap();
+        assert!(matches!(load(linked_mount).await, Err(Error::Read(_))));
+        symlink(sibling.join(KEY), mount.join(KEY)).unwrap();
+        std::fs::write(mount.join(SLOTS), "{}").unwrap();
+        assert!(matches!(load(mount.clone()).await, Err(Error::Read(_))));
+        assert_invalid_generation(&mount, &sibling).await;
+    }
+
+    async fn assert_invalid_generation(mount: &Path, sibling: &Path) {
+        let projection = mount.join("..data");
+        for target in [
+            Path::new("../sibling"),
+            sibling,
+            Path::new("..2026_12_23/../sibling"),
+        ] {
+            symlink(target, &projection).unwrap();
+            assert!(matches!(load(mount.into()).await, Err(Error::Read(_))));
+            std::fs::remove_file(&projection).unwrap();
+        }
+        let generation = "..2026_12_23_15_00_00.000000001";
+        symlink(sibling, mount.join(generation)).unwrap();
+        symlink(generation, &projection).unwrap();
+        assert!(matches!(load(mount.into()).await, Err(Error::Read(_))));
+        std::fs::remove_file(&projection).unwrap();
+        std::fs::create_dir(&projection).unwrap();
+        assert!(matches!(load(mount.into()).await, Err(Error::Read(_))));
+    }
 
     #[tokio::test]
     async fn deployment_requires_an_absolute_mount_without_parent_traversal() {

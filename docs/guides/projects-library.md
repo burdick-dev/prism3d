@@ -347,8 +347,10 @@ separately. Do not put object access keys in either file.
 Compose: set `PROJECT_STORAGE_S3_DIR` to the absolute host directory holding
 these two files (readable only by authorized operators and Projects UID
 `10001`) and include `-f deploy/compose/project-s3.yaml` after `-f compose.yaml`.
+The files must be regular files, not links.
 Helm: set `projects.storageS3Secret` to an existing Secret with those two file
-keys. Configure HTTPS unless exclusively using an isolated private network:
+keys. At startup, Projects reads both files from the same projected Secret
+generation. Configure HTTPS unless exclusively using an isolated private network:
 only there may an operator set `"transport": "trusted_private_http"`. These
 settings are read at startup. Stop Storage before altering a slot or the
 bucket; set `bucket_replacement_excluded` to `false` before restarting if

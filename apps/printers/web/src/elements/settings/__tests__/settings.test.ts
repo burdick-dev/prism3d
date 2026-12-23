@@ -12,6 +12,8 @@ const history = "/api/printers/recording-policy";
 const revision = "67156da3-620e-499c-889b-8359d95ddd16";
 const otherRevision = "1896056c-abd2-4660-9835-8a297c78f4b4";
 const layout = { default_view: "cards", profile_scope: "profile-one" };
+const historyCard = { name: "Print history" };
+const thresholdControl = { name: "Record a print at" };
 const cameras = {
   live_feeds: "all",
   max_live_feeds: 2,
@@ -78,6 +80,37 @@ test("changing the camera mode preserves a concurrently saved rate and reveals o
   expect(view.screen.queryByRole("link", { name: "Open streaming overlays" })).toBeNull();
 });
 
+test("recording policy stays locked while saving and the next write uses the confirmed revision", async () => {
+  const pending = Promise.withResolvers<Response>();
+  let saved = { threshold: "first_flow", revision };
+  const view = mount({
+    [`GET ${history}`]: () => Response.json(saved),
+    [`PUT ${history}`]: () => pending.promise,
+  });
+  const card = within(await view.screen.findByRole("region", historyCard));
+  const choice = await card.findByRole<HTMLSelectElement>("combobox", thresholdControl);
+  expect(card.getAllByText("Workshop")).toHaveLength(1);
+  const help = view.document.getElementById(choice.getAttribute("aria-describedby") ?? "");
+  expect(help?.isConnected && !!help.textContent?.trim()).toBe(true);
+  expect(choice.value).toBe("first_flow");
+
+  fireEvent.change(choice, { target: { value: "acceptance" } });
+  await waitFor(() => expect(choice.disabled).toBe(true));
+  saved = { threshold: "acceptance", revision: otherRevision };
+  pending.resolve(Response.json(saved));
+  await waitFor(() => expect(!choice.disabled && choice.value === "acceptance").toBe(true));
+  view.route(`PUT ${history}`, () => {
+    saved = { threshold: "completion", revision };
+    return Response.json(saved);
+  });
+  fireEvent.change(choice, { target: { value: "completion" } });
+  await waitFor(() => expect(!choice.disabled && choice.value === "completion").toBe(true));
+  expect(view.sent(`PUT ${history}`)).toEqual([
+    { threshold: "acceptance", revision },
+    { threshold: "completion", revision: otherRevision },
+  ]);
+});
+
 test("a recording-policy conflict reads the new revision and does not replay the old choice", async () => {
   const view = mount({
     [`GET ${history}`]: () => Response.json({ threshold: "first_flow", revision }),
@@ -93,6 +126,7 @@ test("a recording-policy conflict reads the new revision and does not replay the
   fireEvent.change(choice, { target: { value: "completion" } });
   await waitFor(() => expect(choice.disabled).toBe(false));
   expect(view.sent(`PUT ${history}`).at(-1)).toEqual({ threshold: "completion", revision: otherRevision });
+  expect(view.screen.queryByRole("alert")).toBeNull();
 });
 
 test("omits absent sections rather than inventing profile defaults", async () => {
@@ -229,7 +263,7 @@ test("blocks a stale recording policy after a failed conflict readback and then 
   expect(view.sent(`PUT ${history}`)).toHaveLength(1);
 });
 
-test("a failed recording policy save preserves the prior choice; losing access removes the card", async () => {
+test("a failed recording policy save preserves the last confirmed threshold and allows retry", async () => {
   const view = mount({
     [`GET ${history}`]: () => Response.json({ threshold: "first_flow", revision }),
     [`PUT ${history}`]: () => status(502),
@@ -238,38 +272,85 @@ test("a failed recording policy save preserves the prior choice; losing access r
   fireEvent.change(select, { target: { value: "completion" } });
   expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe("save_failed");
   expect(select.value).toBe("first_flow");
-  view.route(`PUT ${history}`, () => status(403));
-  view.route(`GET ${history}`, () => status(403));
-  const retry = view.screen.getByRole<HTMLSelectElement>("combobox", { name: "Record a print at" });
-  expect(retry.disabled).toBe(false);
-  fireEvent.change(retry, { target: { value: "acceptance" } });
-  await waitFor(() => expect(view.sent(`PUT ${history}`)).toHaveLength(2));
-  await waitFor(() => expect(view.screen.queryByRole("region", { name: "Print history" }) === null).toBe(true));
+  expect(select.disabled).toBe(false);
+  view.route(`PUT ${history}`, () => Response.json({ threshold: "completion", revision: otherRevision }));
+  fireEvent.change(select, { target: { value: "completion" } });
+  await waitFor(() => expect(!select.disabled && select.value === "completion").toBe(true));
+  expect(view.sent(`PUT ${history}`)).toEqual([
+    { threshold: "completion", revision },
+    { threshold: "completion", revision },
+  ]);
+  expect(view.screen.queryByRole("alert")).toBeNull();
 });
 
-test("an expired workshop session requests sign-in instead of showing recording policy", async () => {
+test("losing policy access during a save removes Print history but leaves Fleet display usable", async () => {
+  const view = mount({
+    [`GET ${display}`]: () => Response.json(layout),
+    [`GET ${history}`]: () => Response.json({ threshold: "first_flow", revision }),
+  });
+  view.route(`PUT ${history}`, () => {
+    view.route(`GET ${history}`, () => status(403));
+    return status(403);
+  });
+  const select = await view.screen.findByRole<HTMLSelectElement>("combobox", thresholdControl);
+  fireEvent.change(select, { target: { value: "acceptance" } });
+  await waitFor(() => expect(view.screen.queryByRole("region", historyCard) === null).toBe(true));
+  expect(view.sent(`PUT ${history}`)).toEqual([{ threshold: "acceptance", revision }]);
+  await view.screen.findByRole("button", { name: "Default view: Cards" });
+});
+
+test("an expired workshop session requests sign-in with the exact current bookmark", async () => {
   const pending = Promise.withResolvers<Response>();
   const view = mount({ [`GET ${history}`]: () => pending.promise });
-  const location = view.document.defaultView?.location;
-  if (!location) throw new Error("Fixture must own a location");
-  using assign = spyOn(location, "assign").mockImplementation(() => {});
+  const frame = view.document.defaultView;
+  if (!frame) throw new Error("Fixture must own a location");
+  frame.history.replaceState(null, "", "about:/settings?category=printers#history");
+  using assign = spyOn(frame.location, "assign").mockImplementation(() => {});
   pending.resolve(status(401));
-  await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
-  expect(view.screen.queryByRole("region", { name: "Print history" })).toBeNull();
+  await waitFor(() => expect(assign.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dprinters%23history"]]));
+  expect(view.screen.queryByRole("region", historyCard)).toBeNull();
 });
 
-test("the recording card distinguishes a pending or malformed result from a saved threshold", async () => {
+test.each([
+  ["a failed read", () => status(503)],
+  ["an unknown threshold", () => Response.json({ threshold: "heating", revision })],
+  ["a malformed revision", () => Response.json({ threshold: "first_flow", revision: "not-a-revision" })],
+])("Print history offers retry instead of an editable default after %s", async (_, failure) => {
   const pending = Promise.withResolvers<Response>();
   const view = mount({ [`GET ${history}`]: () => pending.promise });
-  const card = within(await view.screen.findByRole("region", { name: "Print history" }));
-  expect(card.getByRole("status").textContent).toBe("Loading the recording threshold…");
-  pending.resolve(Response.json({ threshold: "first_flow", revision: "not-a-revision" }));
+  const card = within(await view.screen.findByRole("region", historyCard));
+  await card.findByRole("status");
+  expect(card.queryByRole("combobox")).toBeNull();
+  pending.resolve(failure());
   expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
   expect(card.queryByRole("combobox")).toBeNull();
-  view.route(`GET ${history}`, () => Response.json({ threshold: "first_flow", revision }));
+  view.route(`GET ${history}`, () => Response.json({ threshold: "acceptance", revision: otherRevision }));
   fireEvent.click(card.getByRole("button", { name: "Try again" }));
-  await card.findByRole("combobox", { name: "Record a print at" });
+  expect((await card.findByRole<HTMLSelectElement>("combobox", thresholdControl)).value).toBe("acceptance");
+  expect(view.sent(`PUT ${history}`)).toEqual([]);
 });
+
+test("a member can read Fleet display without reading or seeing Print history", async () => {
+  const view = mount({ [`GET ${display}`]: () => Response.json(layout) }, { session: member });
+  await view.screen.findByRole("button", { name: "Default view: Cards" });
+  expect(view.screen.queryByRole("region", historyCard)).toBeNull();
+  expect(view.sent(`GET ${history}`)).toEqual([]);
+  expect(view.sent(`PUT ${history}`)).toEqual([]);
+});
+
+test.each([403, 404])(
+  "a %i recording policy is omitted instead of keeping the contribution available",
+  async (code) => {
+    const view = mount({ [`GET ${history}`]: () => status(code) });
+    await waitFor(() => expect(view.availability.at(-1)).toBe(false));
+    expect(view.screen.queryByRole("region", historyCard)).toBeNull();
+    expect(view.screen.queryByRole("alert")).toBeNull();
+    // The release may still advertise overlays; the recording policy does not decide sidebar membership.
+    expect(view.screen.getByRole("link", { name: "Open streaming overlays" }).getAttribute("href")).toBe(
+      "/settings?category=printers&view=overlays",
+    );
+  },
+);
 
 test("settings links use the ingress path and preserve modified navigation", async () => {
   const ingressPath = "/api/hassio_ingress/fixture";

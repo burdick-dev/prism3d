@@ -55,7 +55,7 @@ async fn signed_out(db: &common::Database, admin: &App) -> App {
         .await
         .unwrap();
     let options = common::Options {
-        cameras: admin.state.cameras.clone(),
+        cameras: admin.state.printer.cameras().clone(),
         providers: vec![common::test_provider()],
         ..common::Options::default()
     };

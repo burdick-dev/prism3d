@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::permissions::hold_observed_print;
+use crate::permissions::{Action, Job, hold};
 use prism3d_identity::cookie::{Session, Way};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -50,11 +50,12 @@ async fn a_caller_expiring_while_waiting_for_the_profile_cannot_operate() {
         version: 0,
         exp,
     };
-    let decision = tokio::spawn(async move {
-        hold_observed_print(&mut operation, &caller, Uuid::new_v4())
-            .await
-            .unwrap()
-    });
+    let action = Action::Operate {
+        printer: Uuid::new_v4(),
+        job: Job::Observed,
+    };
+    let decision =
+        tokio::spawn(async move { hold(&mut operation, &caller, action).await.unwrap() });
     tokio::time::timeout(
         Duration::from_secs(2),
         wait_for_lock(&mut grant_change, pid),

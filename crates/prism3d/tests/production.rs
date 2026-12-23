@@ -31,11 +31,15 @@ fn headers(cookie: String) -> HeaderMap {
 }
 
 async fn serve(db: &Database) -> App {
+    serve_with(db, common::Options::default()).await
+}
+
+async fn serve_with(db: &Database, options: common::Options) -> App {
     common::serve_with(
         &db.pool,
         common::Options {
             providers: vec![common::test_provider()],
-            ..Default::default()
+            ..options
         },
     )
     .await
@@ -43,8 +47,12 @@ async fn serve(db: &Database) -> App {
 
 impl Workshop {
     async fn new() -> Self {
+        Self::with_options(common::Options::default()).await
+    }
+
+    async fn with_options(options: common::Options) -> Self {
         let db = common::database().await;
-        let app = serve(&db).await;
+        let app = serve_with(&db, options).await;
         let provider = common::test_provider().id;
         let owner = common::add_profile(&db.pool, "Submitter").await;
         let member = headers(common::profile_cookie(&db.pool, provider, owner).await);

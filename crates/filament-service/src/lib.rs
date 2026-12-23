@@ -84,12 +84,15 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use place_climate::Sources;
+
 pub use catalog::{CatalogRefused, check as check_catalog};
 pub use failure::Failure;
 pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::{MIGRATION_HISTORY, migrate, migrate_home_assistant, migrate_standalone};
 pub use mode::Mode;
-pub use standalone::{LocalConfig, permissions_command};
+pub use prism3d_host::LocalConfig;
+pub use standalone::permissions_command;
 pub use start_error::StartError;
 
 /// What every request handler shares.
@@ -169,17 +172,15 @@ impl Settings {
 }
 
 /// `prism3d`'s first migration created the tables this service's migrations change (ADR 0015), so
-/// the service waits for `prism3d` by refusing to start, and is restarted, until they exist.
-async fn workshop_tables_exist(pool: &PgPool) -> Result<(), String> {
+/// bundled Filament refuses to start until the workshop schema is prepared.
+async fn workshop_tables_exist(pool: &PgPool) -> Result<(), StartError> {
     let spools: Option<String> = sqlx::query_scalar("select to_regclass('spools')::text")
         .fetch_one(pool)
         .await
-        .map_err(|error| format!("database check failed: {error}"))?;
+        .map_err(StartError::WorkshopSchemaCheck)?;
     match spools {
         Some(_) => Ok(()),
-        None => {
-            Err("the spool tables do not exist yet: prism3d creates them, so start it first".into())
-        }
+        None => Err(StartError::MissingWorkshopSchema),
     }
 }
 
@@ -283,7 +284,7 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
     let settings = Settings::from_lookup(&lookup)?;
     let (listener, router) = match settings.mode {
         Mode::Bundled => start(&settings).await?,
-        Mode::Standalone => start_standalone(&settings, standalone::configuration(lookup)?).await?,
+        Mode::Standalone => start_standalone(&settings, LocalConfig::read(lookup)?).await?,
         Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
     };
     serve(listener, router).await
@@ -312,7 +313,7 @@ pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str)
     app(state, web_root, None)
 }
 
-fn private_routes(state: &AppState) -> Router<AppState> {
+fn private_routes(state: &AppState, sources: Sources) -> Router<AppState> {
     let inventory = Router::new()
         .merge(automatic::routes())
         .merge(catalog::routes())
@@ -322,7 +323,7 @@ fn private_routes(state: &AppState) -> Router<AppState> {
         .merge(invoice_review::routes())
         .merge(purchases::routes())
         .merge(labels::routes())
-        .merge(place_climate::routes())
+        .merge(place_climate::routes(sources))
         .merge(spools::routes());
     let inventory = if state.mode.has_printers() {
         inventory
@@ -343,7 +344,8 @@ fn private_routes(state: &AppState) -> Router<AppState> {
 }
 
 fn app(state: AppState, web_root: &Path, host: Option<standalone::LocalHost>) -> Router {
-    let private = private_routes(&state);
+    let sources = Sources::from_host_database(state.pool.clone());
+    let private = private_routes(&state, sources);
     let clients =
         api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));
     let public = api_token::routes().merge(public_api::routes());

@@ -7,16 +7,16 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
-use prism3d_identity::Host;
-use prism3d_identity::error::{ApiResult, internal};
 use serde::Deserialize;
 use serde::Serialize;
 
 use super::profile_preferences::ScopedPreference;
 use super::profile_preferences::SignedInProfile;
 use super::profile_preferences::save_response;
+use crate::app::AppState;
+use crate::error::{ApiResult, internal};
 
-pub(super) fn routes() -> Router<Host> {
+pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/printers/display-preference", get(read).put(save))
 }
 
@@ -34,7 +34,7 @@ struct Preference {
     default_view: FleetView,
 }
 
-async fn read(State(state): State<Host>, profile: SignedInProfile) -> ApiResult {
+async fn read(State(state): State<AppState>, profile: SignedInProfile) -> ApiResult {
     let view = store::read(&state.pool, profile.0)
         .await
         .map_err(internal("read fleet display preference"))?;
@@ -42,7 +42,7 @@ async fn read(State(state): State<Host>, profile: SignedInProfile) -> ApiResult 
 }
 
 async fn save(
-    State(state): State<Host>,
+    State(state): State<AppState>,
     profile: SignedInProfile,
     Json(input): Json<ScopedPreference<Preference>>,
 ) -> ApiResult<StatusCode> {

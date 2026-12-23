@@ -41,11 +41,14 @@ describe("which series a panel shows", () => {
 
 describe("times along a graph", () => {
   const hour = 60 * 60;
-  test("a day or less by the clock, two days by day and clock, and longer by day", () => {
-    const at = 1_700_000_000;
-    expect(tick(at, 24 * hour)).toMatch(/^\d\d:\d\d$/);
-    expect(tick(at, 48 * hour)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
-    expect(tick(at, 7 * 24 * hour)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
+  test.each([
+    [24 * hour, "08:05"],
+    [24 * hour + 1, "Tue 08:05"],
+    [48 * hour, "Tue 08:05"],
+    [48 * hour + 1, "Tue"],
+  ])("a span of %d seconds labels a Tuesday sample as %s", (span, label) => {
+    const at = new Date(2026, 11, 8, 8, 5).getTime() / 1000;
+    expect(tick(at, span)).toBe(label);
   });
 
   test("a stretch with no readings runs from the reading before it to the one after, or to the end", () => {

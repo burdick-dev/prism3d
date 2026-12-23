@@ -81,14 +81,17 @@ describe("a panel's history", () => {
   });
 
   test("a graph longer than a day labels its axis and samples by day", async () => {
-    const base = history();
-    const week = 7 * 24 * 60 * 60;
-    card(() => ({ ...base, from: base.to - week, job_started: null }), { job_state: "standby" });
+    const from = new Date(2026, 11, 8, 10).getTime() / 1000;
+    const to = new Date(2026, 11, 15, 10).getTime() / 1000;
+    const at = new Date(2026, 11, 14, 9, 5).getTime() / 1000;
+    card(() => history({ from, to, job_started: null, points: [{ at, value: 60, target: 60 }] }), {
+      job_state: "standby",
+    });
     const panel = await open(/^Bed/, "Bed");
-    const days = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/;
-    expect(panel.getAllByText(days).length).toBe(2);
-    const first = within(panel.getByRole("table")).getAllByRole("rowheader")[0];
-    expect(first?.textContent).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
+    expect(panel.getByText("Tue", { exact: true })).toBeTruthy();
+    expect(panel.getByText("Fri", { exact: true })).toBeTruthy();
+    const samples = within(panel.getByRole("table"));
+    expect(samples.getAllByRole("rowheader").map((sample) => sample.textContent)).toEqual(["Mon 09:05"]);
   });
 
   test("pointing at the graph shows the reading and target at that time", async () => {

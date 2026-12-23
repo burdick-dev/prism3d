@@ -262,9 +262,7 @@ async fn connect(w: &Workshop, printer: Uuid) -> Arc<Device> {
     .execute(&w.db.pool)
     .await
     .unwrap();
-    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
-        .await
-        .unwrap();
+    w.app.state.printer.resume().await.unwrap();
     device
 }
 
@@ -318,11 +316,9 @@ async fn lost_receipt_stays_unresolved_across_restart_even_when_bytes_match() {
     let job = reserve(&w, printer, original()).await;
     *device.reply.lock().unwrap() = Reply::Lost;
     assert!(matches!(stage(&w, job).await, Err(Error::Unverified)));
-    w.app.state.sessions.stop(printer);
+    w.app.state.printer.sessions().stop(printer);
     w.app = serve(&w.db).await;
-    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
-        .await
-        .unwrap();
+    w.app.state.printer.resume().await.unwrap();
     assert!(matches!(
         stage(&w, job).await,
         Err(Error::ReconciliationRequired)
@@ -337,11 +333,9 @@ async fn confirmed_upload_rechecks_exact_bytes_after_restart_without_another_wri
     let device = connect(&w, printer).await;
     let job = reserve(&w, printer, original()).await;
     assert_eq!(stage(&w, job).await.unwrap(), Staged::Uploaded);
-    w.app.state.sessions.stop(printer);
+    w.app.state.printer.sessions().stop(printer);
     w.app = serve(&w.db).await;
-    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
-        .await
-        .unwrap();
+    w.app.state.printer.resume().await.unwrap();
     assert_eq!(stage(&w, job).await.unwrap(), Staged::Present);
     for changed in [
         Bytes::from_static(b"untrusted"),
@@ -422,7 +416,7 @@ async fn invalid_or_unavailable_inputs_do_not_reach_the_device() {
     ));
     *device.reply.lock().unwrap() = Reply::Busy;
     assert!(matches!(stage(&w, job).await, Err(Error::Conflict)));
-    w.app.state.sessions.stop(printer);
+    w.app.state.printer.sessions().stop(printer);
     assert!(matches!(stage(&w, job).await, Err(Error::Unavailable)));
     sqlx::query("update printers set connection_revision=gen_random_uuid() where id=$1")
         .bind(printer)
@@ -580,15 +574,13 @@ async fn a_failed_receipt_commit_leaves_the_job_blocked() {
     .unwrap();
     *device.reply.lock().unwrap() = Reply::Started;
     assert!(matches!(stage(&w, job).await, Err(Error::Database(_))));
-    w.app.state.sessions.stop(printer);
+    w.app.state.printer.sessions().stop(printer);
     sqlx::query("drop trigger fail_receipt on production_jobs")
         .execute(&w.db.pool)
         .await
         .unwrap();
     w.app = serve(&w.db).await;
-    prism3d::resume(&w.db.pool, &w.app.state.http, &w.app.state.sessions)
-        .await
-        .unwrap();
+    w.app.state.printer.resume().await.unwrap();
     assert!(matches!(
         stage(&w, job).await,
         Err(Error::ReconciliationRequired)

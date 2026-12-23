@@ -94,20 +94,19 @@ A top-level file in `web/src` that this table does not name goes with the one ap
 
 The server is grouped by domain, and each module has one job.
 
-`host/service` reads the bundle's existing deployment configuration and mounts the shell, shared Settings routes and proxy session checks using `prism3d-identity`. It has no dependency on printers: the bundle contributes app routes and the no-build workshop fallback, which reads printer records only after the Host admits the request. The `prism3d` binary still runs the shared migrations and starts the same workers in the same order. Printer handlers still use the existing session/grant checks, and standalone Filament still mounts identity directly. This is the bundle's internal wiring seam, not the caller or configuration contract from [#535](https://github.com/burdick-dev/prism3d/issues/535).
+`host/service` owns the shell, shared settings, session checks and the adapters for the versioned Host contracts. Its sign-in implementation (`prism3d-identity`) is not linked into `printer-service`. The release supplies installed app routes; the no-build workshop fallback is a Printer route, which only runs after Host admits the page.
 
-`apps/printers/service` (`printer-service`) loads the printer filament catalog and owns the reported slot and nozzle types it enriches. The bundle still selects the catalog path at startup and shares the loaded catalog between the fleet list and its change feed. The library does not select a database or admit those requests. It also owns the fleet display and camera preference routes, which use the existing `prism3d-identity` state and require a current profile independently of the equipment guard.
+`apps/printers/service` (`printer-service`) initializes the catalog and change feed, resumes the one session registry and owns the equipment routes and workers. Tests can start it with explicit identity, source configuration and provider ports and a disposable database, without a Host listener, Settings, or another app. The Production queue contributes a transfer continuation (authorization and durable receipts); only the printer session can perform the device I/O.
 
-The live printer runtime stays in `prism3d` for now. Its per-printer sessions still exchange staging and transfer results with the Production queue, and the bundle still owns the existing grant checks for equipment requests and long-lived streams.
+The bundle still uses the existing shared Postgres schema. Until its owners have separate stores, the release's compatibility adapters keep the existing same-transaction grant and configuration fences. Host v1 admission is not such a fence, nor is a decision cached in a stream; the current identity must be rechecked. Filament and Printers read the configured source through Host v1 without the Settings screens. Existing Caddy routing and private listeners are unchanged.
 
 | Module | Owns |
 | --- | --- |
-| `prism3d::app` | Bundle state, app route registration and the equipment route guard. No domain logic. |
+| `prism3d::app` | Release state and app route registration. No domain logic. |
 | `error` | `ApiError`. A handler returns it instead of building a status, and every 500 is logged where it is created. |
 | `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
 | `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
-| `printer_service` | The printer filament catalog and material readings; profile-scoped fleet display and camera preferences. |
-| `prism3d::printers` | The printer runtime: protocols, sessions, readings, and the equipment API. |
+| `printer_service` | Equipment route admission, printer protocols, sessions, cameras, readings and history; catalog enrichment and profile-scoped fleet and camera preferences. |
 | `production` | Grouped plate requests, queue progress and job reservations. No printer connections, machine history writes or direct access to Projects storage. |
 
 Inside `printers`:

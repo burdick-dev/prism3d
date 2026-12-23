@@ -17,7 +17,8 @@ use super::{AppState, Profile, accounts, check};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, MAX_PRINTERS, Printer, PrinterPage};
 use crate::prusa::store::{self, Accounts, Action, STALE, fleet};
-use crate::sign_in::permissions::{self, Access};
+use crate::sign_in::permissions::Access;
+use printer_service::permissions::Action as Permission;
 
 pub(super) fn routes(base: &str) -> Router<AppState> {
     Router::new()
@@ -141,7 +142,9 @@ impl Target {
 }
 
 async fn personal_access(state: &AppState, headers: &HeaderMap) -> ApiResult<(Uuid, bool)> {
-    match permissions::current(state, headers)
+    match state
+        .identity
+        .current(headers)
         .await
         .map_err(internal("read Prusa camera permissions"))?
     {
@@ -199,7 +202,8 @@ async fn edit(
     let access = accounts(&state, profile, false).await?;
     let mut tx = access.write().await?;
     if edit.buddy_camera.is_some()
-        && !permissions::recheck(&state, &headers, &mut tx, permissions::Action::Administer)
+        && !state
+            .recheck(&headers, &mut tx, Permission::Administer)
             .await
             .map_err(internal("authorize Prusa camera edit"))?
     {

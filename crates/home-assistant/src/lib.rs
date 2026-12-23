@@ -1,13 +1,11 @@
 //! One Home Assistant host per installation (ADR 0011). Printer controls
 //! remain in Prism3D. Filament owns the bindings, never a second connection.
 
-pub mod client;
 mod climate_readings;
-pub mod devices;
-pub mod http;
+mod http;
 mod monitor;
 mod observations;
-pub mod store;
+mod store;
 
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -15,6 +13,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
+use prism3d_home_assistant_protocol::{client, devices};
 use prism3d_identity::ingress::{Ingress, VerifiedUser};
 use prism3d_identity::sign_in::permissions::{self, Access, Action};
 use prism3d_identity::{Host, error};
@@ -23,6 +22,8 @@ use sqlx::PgPool;
 use error::{ApiError, ApiResult, internal};
 pub use monitor::HomeAssistantMonitor;
 pub use observations::{SensorReading, current_readings};
+pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
+pub use store::{SavedConnection, load as load_manual_connection};
 
 #[derive(Clone)]
 struct Manual {

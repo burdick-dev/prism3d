@@ -1,5 +1,6 @@
 //! One source per installation. Only manually configured hosts persist a token.
 
+use prism3d_home_assistant_protocol::client::{self, Connect, Error, Socket};
 use prism3d_identity::ingress::Ingress;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -35,6 +36,18 @@ impl Connection {
         match &self.auth {
             Auth::Manual(token) => Some(token),
             Auth::Supervisor(_) => None,
+        }
+    }
+}
+
+impl Connect for Connection {
+    async fn socket(&self) -> Result<Socket, Error> {
+        match &self.auth {
+            Auth::Manual(token) => client::connect_manual(&self.url, token).await,
+            Auth::Supervisor(ingress) => ingress
+                .core_socket()
+                .await
+                .map_err(|_status| Error::Unreachable),
         }
     }
 }

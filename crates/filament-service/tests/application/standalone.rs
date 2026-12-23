@@ -8,6 +8,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use filament_service::{Mode, Settings, StartError, start_with_identity};
+use prism3d_host::StartupError;
 use prism3d_identity::{Secrets, cookie, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
 use serde_json::{Value, json};
@@ -31,7 +32,7 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
     for key in [None, Some(STANDARD.encode([0; 31])), Some("bad".into())] {
         assert!(matches!(
             run(key, None, None, false).await,
-            Err(StartError::SessionKey)
+            Err(StartError::Host(StartupError::SessionKey))
         ));
     }
     let key = Some(STANDARD.encode([0; 32]));
@@ -42,10 +43,19 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
         false,
     )
     .await;
-    assert!(matches!(error, Err(StartError::Providers(_))));
+    assert!(matches!(
+        error,
+        Err(StartError::Host(StartupError::ProvidersFile(_)))
+    ));
     for (file, replace) in [(Some("/nonexistent/settings-key"), false), (None, true)] {
         let error = run(key.clone(), None, file, replace).await;
-        assert!(matches!(error, Err(StartError::SettingsKey(_))), "{file:?}");
+        assert!(
+            matches!(
+                error,
+                Err(StartError::Host(StartupError::SettingsKeyFile(_)))
+            ),
+            "{file:?}"
+        );
     }
     assert!(matches!(
         run(key, None, None, false).await,

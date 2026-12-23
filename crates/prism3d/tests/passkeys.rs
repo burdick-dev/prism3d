@@ -325,7 +325,7 @@ async fn removing_a_passkey_ends_the_sessions_it_signed_in() {
 async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
-    assert!(app.state.providers.is_empty());
+    assert!(app.host.providers.is_empty());
     let anonymous = common::client()
         .get(format!("{}/api/people", app.url))
         .send()
@@ -448,7 +448,7 @@ async fn removing_someone_withdraws_the_invites_they_made() {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert("cookie", ada.parse().unwrap());
     prism3d::permissions::change(
-        &app.state,
+        &app.host,
         &headers,
         grace_id,
         0,

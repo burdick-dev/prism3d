@@ -5,6 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use prism3d_contracts::host::configuration_v1::SourceError;
 use serde_json::json;
 
 #[derive(Debug)]
@@ -22,6 +23,8 @@ pub enum Failure {
     Conflict(String),
     /// 409 with a code telling Settings to reload the Home Assistant picker.
     HomeAssistantSourceChanged,
+    /// The Host could not prove which Home Assistant source currently applies.
+    HomeAssistantSourceUnavailable,
     /// What the request names does not exist. 404, with words the app can show.
     NotFound(String),
     /// The database failed. 500; the details go to the log, not the caller.
@@ -40,6 +43,16 @@ impl From<filament::catalog::Error> for Failure {
 impl From<sqlx::Error> for Failure {
     fn from(error: sqlx::Error) -> Self {
         Self::Database(error)
+    }
+}
+
+impl From<SourceError> for Failure {
+    fn from(error: SourceError) -> Self {
+        match error {
+            SourceError::Forbidden => Self::Forbidden,
+            SourceError::Unavailable => Self::HomeAssistantSourceUnavailable,
+            SourceError::Changed => Self::HomeAssistantSourceChanged,
+        }
     }
 }
 
@@ -63,6 +76,16 @@ impl IntoResponse for Failure {
                     Json(json!({
                         "error": "The Home Assistant connection changed. Choose a device again.",
                         "code": "home_assistant_source_changed"
+                    })),
+                )
+                    .into_response();
+            }
+            Self::HomeAssistantSourceUnavailable => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "error": "The Home Assistant source is temporarily unavailable.",
+                        "code": "home_assistant_source_unavailable"
                     })),
                 )
                     .into_response();

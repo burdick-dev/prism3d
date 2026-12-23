@@ -367,7 +367,7 @@ async fn a_restarted_service_carries_on_with_the_job_it_left_open() {
         &[("bracket.gcode", Some("7"), false, &["started"])],
     )
     .await;
-    app.state.sessions.stop(id);
+    app.state.printer.sessions().stop(id);
 
     let restarted = Sessions::new(Duration::from_millis(50));
     prism3d::resume(&db.pool, &reqwest::Client::new(), &restarted)

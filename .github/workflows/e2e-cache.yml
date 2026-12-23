@@ -13,6 +13,8 @@ on:
       - host/service/**
       - apps/printers/service/**
       - storage/service/**
+      - shared/http/**
+      - shared/home-assistant/**
 
 permissions:
   contents: read

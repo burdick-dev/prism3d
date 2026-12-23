@@ -15,6 +15,20 @@ services:
       timeout: 5s
       retries: 20
 
+  # Prepare the shared workshop schema without starting the host or owning printer connections.
+  workshop-schema:
+    networks: [database]
+    build:
+      context: .
+      target: prism3d
+    entrypoint: [prism3d, migrate]
+    environment:
+      DATABASE_URL: &database postgres://prism3d@postgres/prism3d
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # The only published port. Helm ships the same policy.
   proxy:
     image: caddy:2-alpine
@@ -44,17 +58,12 @@ services:
         FILAMENT_CATALOG_REFERENCE: ${FILAMENT_CATALOG_REFERENCE:-}
     environment:
       FILAMENT_MODE: bundled
-      DATABASE_URL: &database postgres://prism3d@postgres/prism3d
+      DATABASE_URL: *database
       # The address labels' QR codes open (ADR 0017); the same as prism3d's.
       PRISM3D_PUBLIC_URL: &origin ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
-    # prism3d's first migration creates the spool tables this service's migrations change, and
-    # prism3d is healthy only once it has migrated. Started alone, this service refuses to start
-    # until those tables exist, and is restarted.
     depends_on:
-      postgres:
-        condition: service_healthy
-      prism3d:
-        condition: service_healthy
+      workshop-schema:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]
       interval: 2s
@@ -241,8 +250,8 @@ services:
       - prism3d_settings:/var/lib/prism3d/settings
       - project_staging:/run/project-staging:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      workshop-schema:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 2s

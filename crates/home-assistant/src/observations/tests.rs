@@ -24,16 +24,44 @@ async fn receive(peer: &mut Peer) -> Value {
     serde_json::from_str(frame.to_text().unwrap()).unwrap()
 }
 
+async fn authenticate(listener: &TcpListener) -> Peer {
+    let mut peer = accept_async(listener.accept().await.unwrap().0)
+        .await
+        .unwrap();
+    send(&mut peer, json!({"type":"auth_required"})).await;
+    assert_eq!(receive(&mut peer).await["type"], "auth");
+    send(&mut peer, json!({"type":"auth_ok"})).await;
+    peer
+}
+
+pub(super) async fn sample(registry: Value, states: Value) -> crate::devices::DeviceReadings {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connection = Connection::manual(url, "fixture".to_owned());
+    let serve = async {
+        let mut peer = authenticate(&listener).await;
+        for (kind, result) in [
+            ("config/entity_registry/list_for_display", registry),
+            ("get_states", states),
+        ] {
+            let request = receive(&mut peer).await;
+            assert_eq!(request["type"], kind);
+            send(
+                &mut peer,
+                json!({"id":request["id"],"type":"result","success":true,"result":result}),
+            )
+            .await;
+        }
+    };
+    let (readings, ()) = tokio::join!(crate::client::device_readings(&connection), serve);
+    readings.unwrap()
+}
+
 async fn subscribe(listener: &TcpListener, success: bool) -> (Result<Subscription, Error>, Peer) {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let connection = Connection::manual(url, "fixture".to_owned());
     let serve = async {
-        let mut peer = accept_async(listener.accept().await.unwrap().0)
-            .await
-            .unwrap();
-        send(&mut peer, json!({"type":"auth_required"})).await;
-        assert_eq!(receive(&mut peer).await["type"], "auth");
-        send(&mut peer, json!({"type":"auth_ok"})).await;
+        let mut peer = authenticate(listener).await;
         assert_eq!(
             receive(&mut peer).await,
             json!({"id":1,"type":"subscribe_events","event_type":"state_changed"})

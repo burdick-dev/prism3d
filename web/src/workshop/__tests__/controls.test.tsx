@@ -48,10 +48,13 @@ describe("controlling a printer", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Stop" }));
     const dialog = screen.getByRole("alertdialog", { name: "Stop the print on U1?" });
-    expect(dialog.textContent).toContain("bracket.gcode stops now and cannot be resumed.");
-    await user.click(within(dialog).getByRole("button", { name: "Keep printing" }));
+    const keep = within(dialog).getByRole("button", { name: "Keep printing" });
+    expect(document.activeElement).toBe(keep);
+    expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+    await user.keyboard("{Enter}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(api.sent("POST", "/api/printers/1/controls")).toEqual([]);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Pause" }).disabled).toBe(false);
   });
 
   test("a confirmed stop shows Stopped, not Failed, and the controls go away", async () => {

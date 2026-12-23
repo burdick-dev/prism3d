@@ -354,7 +354,7 @@ async fn member_cookie(app: &App, provider: Uuid) -> String {
 
 async fn linked(app: &App, provider: Uuid, profile: Uuid) -> String {
     let issuer = app
-        .state
+        .host
         .providers
         .iter()
         .find(|p| p.id == provider)
@@ -992,7 +992,7 @@ async fn an_oauth_sign_in_sets_a_session() {
     let oauth_id = workshop.listed("<Forge>").id;
     link(&db.pool, &format!("{}/oauth/user", workshop.issuer), "7").await;
     // Exercise both browser requests without sending the login state or cookie over HTTP.
-    let router = prism3d::router(workshop.app.state.clone());
+    let router = workshop.app.router();
     let start = Request::get(format!("/login/start?provider={oauth_id}"))
         .body(Body::empty())
         .unwrap();

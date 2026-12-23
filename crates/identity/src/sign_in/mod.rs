@@ -41,7 +41,10 @@ pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
 pub use session::admitted;
-pub use session::{Target, allow_public_api, authorize, current_profile, current_session};
+pub use session::{
+    Target, admit_access, allow_public_api, authorize, checked_session, current_profile,
+    current_session,
+};
 pub use token_fault::log_id_token_refusal;
 
 /// Run once on the migrated local host, before serving. A provider removed

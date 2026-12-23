@@ -3,12 +3,9 @@ use prism3d_identity::{error, sign_in};
 use sqlx::PgPool;
 
 mod app;
-mod home_assistant;
-mod jpeg;
-mod numbers;
 #[cfg(test)]
 mod permission_tests;
-mod printers;
+mod printer_ports;
 pub mod production;
 pub mod prusa;
 
@@ -17,13 +14,17 @@ pub use ai::Reach as AiReach;
 pub use ai::SettingsKey;
 pub use app::AppState;
 pub use app::router;
-pub use home_assistant::HomeAssistantMonitor;
+pub use printer_ports::printer_ports;
+use printer_service as printers;
+use printer_service::jpeg;
+use printer_service::numbers;
 pub use printers::BambuTrust;
 pub use printers::Cameras;
 pub use printers::Changes;
 pub use printers::Sessions;
 pub use printers::resume;
 pub use printers::run_timelapses;
+pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_host::web_root;
 pub use sign_in::Provider;
 pub use sign_in::Secrets;

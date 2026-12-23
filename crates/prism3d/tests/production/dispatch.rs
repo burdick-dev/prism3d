@@ -189,12 +189,10 @@ async fn delayed_history_after_session_restart_needs_the_right_size_and_time() {
     *f.device.history.lock().unwrap() = Some(json!({"count":0,"jobs":[]}));
     f.consume(&ticket).await.unwrap();
     let time = f.attempted_at().await + 0.01;
-    f.w.app.state.sessions.stop(f.job.printer_id);
+    f.w.app.state.printer.sessions().stop(f.job.printer_id);
     f.w.app = serve(&f.w.db).await;
     f.observe("000001", time - 60.0, u1::GCODE.len());
-    prism3d::resume(&f.w.db.pool, &f.w.app.state.http, &f.w.app.state.sessions)
-        .await
-        .unwrap();
+    f.w.app.state.printer.resume().await.unwrap();
     let id = f.wait_for_job("000001", false).await;
     f.assert_unlinked(id).await;
     f.observe("000001", time, 1);
@@ -230,7 +228,7 @@ async fn interrupted_session_after_sending_retains_a_live_hold_without_replay() 
     *f.device.start_reply.lock().unwrap() = StartReply::Pause;
     let interrupt = async {
         f.device.starting.notified().await;
-        f.w.app.state.sessions.stop(f.job.printer_id);
+        f.w.app.state.printer.sessions().stop(f.job.printer_id);
     };
     let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::join!(f.consume(&ticket), interrupt)

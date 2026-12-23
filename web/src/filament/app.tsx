@@ -41,7 +41,7 @@ export function FilamentRoot() {
           </Suspense>
         </Shell>
       ) : (
-        <FilamentApp />
+        <FilamentScreen />
       )}
     </WorkshopAccess>
   );
@@ -106,7 +106,6 @@ function useInventoryRedirect(path: string, search: string) {
 
 /** The filament app at /filament (ADR 0008): your spools, the catalog, each filament's page and places. */
 export function FilamentApp() {
-  const product = useFilamentCapabilities().product;
   const { path, search } = usePlace();
   useArrivals(path);
   const redirecting = useInventoryRedirect(path, search);
@@ -124,9 +123,14 @@ export function FilamentApp() {
       : pageAt(path, search);
   useTopOn(page.key);
   useEffect(() => startChanges(), []);
+  return <div className="filament">{redirecting ? null : page.view}</div>;
+}
+
+function FilamentScreen() {
+  const { product } = useFilamentCapabilities();
   return (
     <Shell current="Filament" product={product}>
-      <div className="filament">{redirecting ? null : page.view}</div>
+      <FilamentApp />
     </Shell>
   );
 }

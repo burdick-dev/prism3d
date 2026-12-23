@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi } from "../../__tests__/fake-api";
 import { setReleaseFixture } from "../../__tests__/release-fixture";
-import { ProjectsApp } from "../app";
+import { ProjectsRoute } from "../../lit-slice/projects-route";
 import { project } from "./directory-fixtures";
 import { settings, settingsPath } from "./fixtures";
 
@@ -15,7 +15,7 @@ function open(path: string, standalone = false) {
   if (standalone) setReleaseFixture(["projects", "settings"]);
   window.history.replaceState(null, "", path);
   const user = userEvent.setup();
-  render(<ProjectsApp standalone={standalone} />);
+  render(<ProjectsRoute standalone={standalone} />);
   return user;
 }
 

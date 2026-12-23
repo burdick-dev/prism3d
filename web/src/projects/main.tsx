@@ -6,7 +6,7 @@ import { appHref, appPath } from "../app-path";
 import { startAppearance } from "../appearance";
 import favicon from "../brand/favicon.svg";
 import { initializeLitSlice } from "../lit-slice/document";
-import { ProjectsApp } from "./app";
+import { ProjectsRoute } from "../lit-slice/projects-route";
 import "@fontsource-variable/figtree";
 import "../tokens.css";
 import "../styles.css";
@@ -24,7 +24,7 @@ else
   createRoot(root).render(
     <StrictMode>
       <WorkshopAccess requireProfile>
-        <ProjectsApp standalone={standalone} />
+        <ProjectsRoute standalone={standalone} />
       </WorkshopAccess>
     </StrictMode>,
   );

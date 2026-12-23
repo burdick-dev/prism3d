@@ -37,7 +37,7 @@ describe("the filament catalog", () => {
     expect(within(item).getByText("55° · 6 h")).toBeTruthy();
     expect(within(item).getByText("+20")).toBeTruthy();
     expect(within(item).getByText("You own 3 spools")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Filament", current: "page" }).getAttribute("href")).toBe("/filament");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   });
 
   test("searching and filtering keep their choices in the address and ask the service", async () => {

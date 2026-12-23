@@ -217,7 +217,7 @@ test("a direct project address shows its saved file, revision download, and attr
   openPage(`${projectPath}/`);
   expect(await screen.findByRole("heading", { name: "Desk bracket" })).toBeTruthy();
   expect(projectNav().getByRole("link", { name: "Projects", current: "page" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   expect(screen.getByText("desk-bracket.3mf")).toBeTruthy();
   const files = within(screen.getByRole("region", { name: "Files" }));
   expect(files.getByText("Revision 1", { exact: false })).toBeTruthy();

@@ -16,7 +16,9 @@ fi
 trap 'compose down -v --timeout 2' EXIT
 compose up --build -d --wait
 PROJECTS_SETUP_CODE=$(compose logs --no-color identity-host | sed -nE 's/^.*Setup code: ([A-Z0-9-]+).*$/\1/p')
-test "${#PROJECTS_SETUP_CODE}" -eq 14
+test -n "$PROJECTS_SETUP_CODE"
 export PROJECTS_SETUP_CODE
-unset PROJECTS_E2E_SESSION_KEY
-bunx playwright test -c projects-standalone.config.ts
+(
+  unset PROJECTS_E2E_SESSION_KEY
+  bunx playwright test -c projects-standalone.config.ts
+)

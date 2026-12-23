@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { Shell } from "../shell";
 import { PageHeader } from "../ui";
 import { Discover } from "./discover";
 import { ImportPage } from "./library/import-page";
@@ -21,19 +20,24 @@ function Visit({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-export function ProjectsApp({ standalone = false }: { standalone?: boolean }) {
+export function ProjectsApp({
+  standalone = false,
+  frame = (_destination, content) => content,
+}: {
+  standalone?: boolean;
+  frame?: (destination: "Library" | "Workspace", content: ReactNode) => ReactNode;
+}) {
   const location = useProjectsLocation();
   const workspace = inWorkspace(location.path);
   const destination = workspace ? "Workspace" : "Library";
   useEffect(() => {
     document.title = `${destination} · ${standalone ? "Projects" : "Prism3D"}`;
   }, [destination, standalone]);
-  return (
-    <Shell current={destination} product={standalone ? "projects" : "prism3d"}>
-      <Visit key={destination}>
-        <div className="projects">{workspace ? <WorkspaceRoute {...location} /> : <LibraryRoute {...location} />}</div>
-      </Visit>
-    </Shell>
+  return frame(
+    destination,
+    <Visit key={destination}>
+      <div className="projects">{workspace ? <WorkspaceRoute {...location} /> : <LibraryRoute {...location} />}</div>
+    </Visit>,
   );
 }
 

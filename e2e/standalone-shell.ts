@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { bambuOrderEmail } from "./invoice-files";
 import { absentSensorRoute, assistant } from "./place-sensors";
 import { releaseManifest } from "./release-document";
 
@@ -79,10 +79,7 @@ async function phoneImport(page: Page) {
 export async function vendorInvoice(page: Page, prefix = "") {
   await page.goto(`${prefix}/filament/invoice`);
   await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
-  const email = await readFile(
-    new URL("../crates/filament/tests/fixtures/invoices/bambu-us-order.eml", import.meta.url),
-  );
-  await page.getByLabel("Choose file").setInputFiles({ name: "order.eml", mimeType: "message/rfc822", buffer: email });
+  await page.getByLabel("Choose file").setInputFiles(await bambuOrderEmail());
   await expect(page.getByRole("heading", { name: "Bambu Lab parser · No AI · order.eml" })).toBeVisible();
   await page.getByRole("link", { name: "Cancel" }).click();
 }

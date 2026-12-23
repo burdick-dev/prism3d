@@ -14,9 +14,10 @@
     "allowImportingTsExtensions": true,
     "types": ["node", "bun"],
     "paths": {
+      "@prism3d/shared/runtime": ["../shared/web/src/runtime/index.ts"],
       "lit": ["../shared/web/node_modules/lit"],
       "vite": ["../shared/web/node_modules/vite/dist/node/index"]
     }
   },
-  "include": ["*.ts", "benchmarks/*.ts", "fixtures/viewport/**/*.ts"]
+  "include": ["*.ts", "apps/**/*.ts", "benchmarks/*.ts", "contracts/**/*.ts", "fixtures/viewport/**/*.ts"]
 }

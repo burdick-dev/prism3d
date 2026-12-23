@@ -1,12 +1,14 @@
 """Decide which suites a pull request needs from the files it changed."""
 
 import fnmatch
+import json
 import os
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.ci.browser_apps import browser_apps, published_uses
 from tools.ci.pr_merge import tested_merge
 from tools.process import exit_status, output
 
@@ -75,13 +77,18 @@ def select(changed: Sequence[str]) -> Selection:
 
 
 def write_selection(env: Mapping[str, str]) -> None:
-    """Compare the tested merge with its base parent and write `rust` and `web` to GITHUB_OUTPUT."""
+    """Compare the tested merge with its base parent and write the selected suites."""
     merge = tested_merge(env)
     command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
-    selection = select(output(command).split("\0"))
+    changed = list(filter(None, output(command).split("\0")))
+    selection = select(changed)
+    browser_paths = [path for path in changed if not matches(path, DOCUMENTATION)]
+    apps = browser_apps(browser_paths, published_uses(Path.cwd())) if browser_paths or not changed else []
     with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
         outputs.write(f"rust={str(selection.rust).lower()}\nweb={str(selection.web).lower()}\n")
+        outputs.write(f"browser-apps={json.dumps(apps, separators=(',', ':'))}\n")
     print(f"Rust build required: {selection.rust}\nWeb tests required: {selection.web}")
+    print(f"Isolated browser suites: {apps}")
 
 
 def main(argv: Sequence[str]) -> int:

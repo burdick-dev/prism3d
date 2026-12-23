@@ -114,7 +114,8 @@ The checks are:
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from `web/`, `bun test src` with coverage and `bun run build` (type-checks and builds all three apps); from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The fixture suite rejects broken builds and verifies that a second app publishes two independent entries and can be selected in the bare host without bundling the sample
-- `e2e`: [temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
+- `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose
+- `e2e`: the [packaged sandbox is temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
@@ -126,6 +127,12 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
 In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
+
+The isolated browser matrix runs one selected app per runner. Implementation changes select the app itself.
+A changed browser manifest, conformance case or stand-in also selects its declared consumers. Versioned in-process
+ports use the owner and reader map in `tools/ci/browser_apps.py`; shared inputs and unclassified contracts
+select all browser apps. An empty selection is an expected skip; a selected matrix must succeed. Service jobs and
+coverage keep their existing requirements. The browser matrix does not produce or replace LCOV.
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
@@ -219,7 +226,7 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 ## Plate checks
 
-Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. The [local Printers owner sandbox](#temporary-local-only-e2e) runs `e2e/printers-plate-check.owner.browser.ts` for keyboard and pointer calibration, saving, comparison and deletion. Its moving test pattern exercises the actual relay, not real-world detection accuracy.
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
 
@@ -229,7 +236,7 @@ With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --t
 
 The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
-Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check) with `PRISM3D_E2E_USB_PATTERN=true` for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The regular scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+Run `printers-timelapses.owner.browser.ts` in the [local Printers owner sandbox](#temporary-local-only-e2e) for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
 
 ## Streaming overlay checks
 
@@ -237,7 +244,7 @@ Run `e2e/timelapses.spec.ts` in the [USB test-pattern sandbox](#usb-camera-check
 
 ## USB camera check
 
-`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The regular browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, run this from the repository root:
+`cargo test --locked -p prism3d --test camera usb::` uses a simulated device, not the host's cameras. The isolated Printers browser suite exercises the picker, disconnection and missing-device states. To exercise actual capture and playback with **no USB device**, run this from the repository root:
 
 ```sh
 python3 -m tools.e2e.sandbox usb usb-camera.spec.ts
@@ -249,7 +256,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted PR E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host browser fixture. Its main-branch cache warm-up is paused too. The other checks and coverage gates still run as configured.
+During the refactor, [#573](https://github.com/burdick-dev/prism3d/issues/573) tracks the exception to hosted packaged E2E. In [#654](https://github.com/burdick-dev/prism3d/pull/654), the sandbox image build took 14m22s of the 18m25s E2E job even with cache. The entire PR sandbox job is paused, including the bundled browser suite, standalone and Supervisor ingress suites, package recovery and the bare-host sample fixture. Its main-branch cache warm-up is paused too. The isolated `app-browser` matrix does not build or start those packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -265,9 +272,57 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | Package install, upgrade or restore | `python3 -m tools.packaging.recovery` |
 | Bare-host browser fixture | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.config.ts)` |
 
+Run the isolated suites separately. Install frozen dependencies from the root and install Chromium as above:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+
+bun run --cwd apps/filament/web build
+(cd e2e && PRISM3D_BROWSER_APP=filament bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='filament-*')
+
+bun run --cwd apps/printers/web build
+(cd e2e && PRISM3D_BROWSER_APP=printers bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='printers-*')
+
+bun run --cwd apps/projects/web build
+(cd e2e && PRISM3D_BROWSER_APP=projects bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='projects-*')
+
+bun run --cwd apps/settings/web build
+(cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='*-settings-stand-in')
+```
+
+The conformance runs above use the same browser assertions for owner builds and stand-ins. To also use actual
+owner HTTP responses and native event streams in a fresh packaged sandbox:
+
+```sh
+bun install --frozen-lockfile
+PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
+  --project=filament-owner --project=printers-owner
+```
+
+For real single-owner persistence and generated files, use the standalone sandboxes. These local-only runs
+exercise each shipping app and its actual API with disposable state, not the fixture HTTP in the hosted browser
+matrix. They reuse the regular runner's verified sandbox setup and cleanup:
+
+```sh
+sh e2e/run-standalone.sh --config owner.config.ts
+sh e2e/run-projects-standalone.sh --config owner.config.ts
+
+bun install --frozen-lockfile
+bun install --cwd web --frozen-lockfile
+bun run --cwd apps/printers/web build
+bun run --cwd apps/settings/web build
+(cd web && bun run vite build -c vite.printers-only.config.ts)
+PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist/printers-only" python3 -m tools.e2e.sandbox printers
+```
+
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.
 
-When affected-app CI lanes are ready, restore required hosted E2E and its cache warm-up together: replace the pause in `repo.yml` with change-based selection, match the gate and its tests to that selection, and remove the pause in `e2e-cache.yml`. Verify on a hosted PR that applicable E2E runs and a failed or unexpectedly skipped E2E blocks `Repository`. Complete the [#573 restoration check](https://github.com/burdick-dev/prism3d/issues/573) before collecting release parity evidence for [#544](https://github.com/burdick-dev/prism3d/issues/544) or [#536](https://github.com/burdick-dev/prism3d/issues/536). Keep the planned mandatory, automatic parallel SQLite and PostgreSQL E2E runs; both engines must pass when selected.
+The lightweight app lanes do not end the packaged E2E pause. When [#573](https://github.com/burdick-dev/prism3d/issues/573) restores required hosted packaged E2E, restore its cache warm-up at the same time: replace the pause in `repo.yml` with change-based selection, match the gate and its tests, and remove the pause in `e2e-cache.yml`. Verify on a hosted PR that applicable packaged E2E runs and a failed or unexpectedly skipped job blocks `Repository`. Complete that restoration before collecting release parity evidence for [#544](https://github.com/burdick-dev/prism3d/issues/544) or [#536](https://github.com/burdick-dev/prism3d/issues/536). Keep the planned mandatory, automatic parallel SQLite and PostgreSQL E2E runs; both engines must pass when selected.
 
 ## E2E build cache
 

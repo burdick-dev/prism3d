@@ -1,0 +1,8 @@
+{
+  "id": "filament",
+  "routes": [],
+  "sidebar": [],
+  "settingsSections": ["filament-settings"],
+  "elements": [{ "tag": "filament-spool" }, { "tag": "filament-settings" }],
+  "uses": []
+}

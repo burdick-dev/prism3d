@@ -50,7 +50,7 @@ async function fill(user: ReturnType<typeof userEvent.setup>, name = " Workshop 
   return key;
 }
 
-test("only the Connect model prefills; preview shows shared labels and requires explicit consent", async () => {
+test("only the Connect model prefills; review hides the API key and requires consent to share", async () => {
   const { api, user, linked } = open();
   const model = screen.getByRole("combobox", { name: "Model" });
   expect(model).toHaveProperty("value", coreOneModel.id);
@@ -64,21 +64,26 @@ test("only the Connect model prefills; preview shows shared labels and requires 
   const url = window.location.href;
   await user.click(button("Review sharing"));
   const review = screen.getByRole("dialog", { name: "Share with the workshop?" });
+  // The payload proves what is sent, not whether the audience and private scope were disclosed first.
   expect(review.textContent).toMatch(/guests in open workshops/i);
   expect(review.textContent).toMatch(/Prusa Connect account.*Buddy3D.*private/);
   expect(review.textContent?.includes(key)).toBe(false);
-  expect(
-    within(review)
-      .getAllByRole("definition")
-      .map((detail) => detail.textContent),
-  ).toEqual(["Workshop XL", xl.name, "Lab"]);
+  const preview = within(review);
+  expect(preview.getAllByRole("term").map((term) => term.textContent)).toEqual(["Name", "Model", "Location"]);
+  expect(preview.getAllByRole("definition").map((detail) => detail.textContent)).toEqual([
+    "Workshop XL",
+    xl.name,
+    "Lab",
+  ]);
   expect(screen.queryByLabelText("PrusaLink API key")).toBeNull();
-  expect(screen.getByText("Workshop XL")).toBeTruthy();
-  expect(screen.getByText("Lab")).toBeTruthy();
-  expect(screen.getByText(xl.name)).toBeTruthy();
+  expect(consent()).toHaveProperty("checked", false);
   expect(connect()).toHaveProperty("disabled", true);
+  await user.click(connect());
+  expect(api.sent("POST", path)).toEqual([]);
   await user.click(consent());
-  expect(api.sent("POST", path)).toHaveLength(0);
+  expect(consent()).toHaveProperty("checked", true);
+  expect(connect()).toHaveProperty("disabled", false);
+  expect(api.sent("POST", path)).toEqual([]);
 
   api.route(post, { status: 201, body: { id: "local" } });
   await user.click(connect());
@@ -86,7 +91,9 @@ test("only the Connect model prefills; preview shows shared labels and requires 
   const request = nth(api.sent("POST", path), 0);
   expect(request.query).toBe("");
   expect(request.headers.get("Content-Type")).toBe("application/json");
-  const { token, ...body } = request.body as Record<string, unknown>;
+  if (!request.body || typeof request.body !== "object" || !("token" in request.body))
+    throw new Error("The local connection request must send an API key");
+  const { token, ...body } = request.body;
   expect(token === key).toBe(true);
   expect(body).toEqual({
     ...target,

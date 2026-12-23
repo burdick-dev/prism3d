@@ -78,18 +78,32 @@ describe("the people section", () => {
     expect(api.sent("DELETE", "/api/people/invites/i1")).toHaveLength(1);
   });
 
-  test("asks before removing someone, and removes them", async () => {
+  test("explains loss of access and removes only the confirmed person", async () => {
     const api = workshop();
-    changes(api, "DELETE /api/people/grace", { status: 204 }, { you: "ada", people: [ada], invites: [] });
+    const path = "/api/people/grace";
+    changes(api, `DELETE ${path}`, { status: 204 }, { you: "ada", people: [ada], invites: [] });
     render(<People />);
     await screen.findByText("Grace");
-    fireEvent.click(nth(screen.getAllByRole("button", { name: "Remove" }), 1));
-    const dialog = screen.getByRole("alertdialog", { name: "Remove Grace?" });
-    expect(dialog.textContent).toContain("new invite code");
-    expect(api.sent("DELETE", "/api/people/grace")).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    const remove = nth(screen.getAllByRole("button", { name: "Remove" }), 1);
+    const confirmation = () =>
+      within(
+        screen.getByRole("alertdialog", {
+          name: "Remove Grace?",
+          description: "Grace is signed out at once, and can come back only with a new invite code.",
+        }),
+      );
+    fireEvent.click(remove);
+    expect(api.sent("DELETE", path)).toEqual([]);
+    fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText("Grace")).toBeTruthy();
+    expect(api.sent("DELETE", path)).toEqual([]);
+    fireEvent.click(remove);
+    fireEvent.click(confirmation().getByRole("button", { name: "Remove" }));
     await waitForElementToBeRemoved(() => screen.queryByText("Grace"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText("Ada")).toBeTruthy();
+    expect(api.sent("DELETE", "/api/people/ada")).toEqual([]);
   });
 
   test("explains why the only profile stays", async () => {

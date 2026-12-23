@@ -17,6 +17,8 @@ test("a custom Moonraker HTTP address can be a JPEG feed without an obvious file
   await user.type(primary(), url);
   await user.selectOptions(format(), "snapshot");
   expect(screen.queryByLabelText(/Snapshot URL/)).toBeNull();
+  expect(screen.getByRole("option", { name: "JPEG snapshots" })).toHaveProperty("selected", true);
+  // Saving the format alone cannot prove that viewers' access to finish photos was disclosed.
   expect(screen.getByText(/Anyone in this workshop/).textContent).toContain("finish photos");
   await user.click(button("Connect"));
   await screen.findByRole("heading", { name: "Printers" });
@@ -80,7 +82,7 @@ test("replacing a camera starts with auto and explicitly clears the old still ad
   const { user, save } = await edit({ camera, camera_config: custom });
   await user.type(primary(), "http://other.example/view");
   expect(format()).toHaveProperty("value", "auto");
-  expect(still().placeholder).not.toContain(snapshot);
+  expect(still().placeholder).toBe("https://camera.local/snapshot.jpg");
   expect(screen.getByText(/clears the saved snapshot URL/)).toBeTruthy();
   await user.clear(primary());
   expect(format()).toHaveProperty("value", "mjpeg");
@@ -174,7 +176,7 @@ test("a standalone still is not also a custom live URL and can be forgotten inde
     camera_config: { custom: false, kind: "auto", snapshot },
   });
   expect(screen.queryByText("Forget the saved camera")).toBeNull();
-  expect(primary().placeholder).not.toContain(snapshot);
+  expect(primary().placeholder).toBe("rtsp://camera.local/live");
   expect(still().placeholder).toBe(snapshot);
   await user.click(button("Forget the saved snapshot URL"));
   await user.click(button("Keep it"));
@@ -199,7 +201,7 @@ test("automatic and pinned cameras accept their own still, not a draft carried o
   await user.type(still(), `${snapshot}/discard`);
   await user.click(source("A specific camera"));
   expect(still().value).toBe("");
-  expect(still().placeholder).not.toContain(snapshot);
+  expect(still().placeholder).toBe("https://camera.local/snapshot.jpg");
   expect(screen.getByText(/clears the saved snapshot URL/)).toBeTruthy();
   await user.type(still(), `${snapshot}/new`);
   expect(await save()).toMatchObject({ camera_source: "uid:front", snapshot_url: `${snapshot}/new` });

@@ -1,4 +1,24 @@
+import { expect, spyOn } from "bun:test";
 import type { DiscoverSettings } from "../data/api";
+
+export const knownSaveId = "00122334-4556-4768-b98a-9bacbdcedfe0";
+
+/** Fix only the entropy. The real generator must set the version and variant bits. */
+export async function withSaveIdEntropy(submit: () => void | Promise<void>) {
+  const sample = [0x00, 0x12, 0x23, 0x34, 0x45, 0x56, 0xb7, 0x68, 0x79, 0x8a, 0x9b, 0xac, 0xbd, 0xce, 0xdf, 0xe0];
+  const random = spyOn(crypto, "getRandomValues").mockImplementationOnce((bytes: unknown) => {
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    const entropy = bytes as Uint8Array;
+    expect(entropy).toHaveLength(sample.length);
+    entropy.set(sample);
+    return entropy;
+  });
+  try {
+    await submit();
+  } finally {
+    random.mockRestore();
+  }
+}
 
 export const settingsPath = "/api/projects/discover/settings";
 export const searchPath = "/api/projects/discover/search";

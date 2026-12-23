@@ -56,7 +56,7 @@ pub(super) async fn receive(mut body: Multipart) -> Result<(Plan, Sources), ApiE
 fn size(file: &File) -> Result<u64, ApiError> {
     file.metadata()
         .map(|m| m.len())
-        .map_err(|_| ApiError::local("size grouped upload"))
+        .map_err(ApiError::local_cause("size grouped upload"))
 }
 
 fn mismatch() -> ApiError {
@@ -70,7 +70,7 @@ impl Source {
             .rewind()
             .and_then(|()| io::copy(&mut Reader(&mut self.file), &mut hash))
             .and_then(|_| self.file.rewind())
-            .map_err(|_| ApiError::local("fingerprint grouped upload"))?;
+            .map_err(ApiError::local_cause("fingerprint grouped upload"))?;
         Ok((&self.name, hex::encode(hash.finalize())))
     }
 }
@@ -80,7 +80,7 @@ impl Sources {
         if key == "bundle" {
             return self.add_bundle(source);
         }
-        let id = Uuid::parse_str(key).map_err(|_| mismatch())?;
+        let id = Uuid::parse_str(key).map_err(|_parse_error| mismatch())?;
         if self.loose.len() >= MAX_FILES || self.loose.insert(id, source).is_some() {
             return Err(mismatch());
         }
@@ -104,7 +104,7 @@ impl Sources {
         }
         let bundle = self.bundle.as_mut().map(Source::digest).transpose()?;
         let bytes = serde_json::to_vec(&("grouped:v1", plan, loose, &bundle))
-            .map_err(|_| ApiError::internal("encode grouped intent"))?;
+            .map_err(ApiError::internal_cause("encode grouped intent"))?;
         Ok(Identified {
             intent: Sha256::digest(bytes).into(),
             bundle_sha256: bundle.map(|(_, sha)| sha),

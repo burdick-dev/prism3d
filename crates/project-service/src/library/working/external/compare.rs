@@ -57,7 +57,8 @@ impl Tracked {
             file_id: Some(self.file_id),
             revision_id: Some(self.revision_id),
             revision_number: Some(self.revision_number),
-            size: self.size as u64,
+            // Sizes are stored from `u64` values that fit; a damaged negative row reads as empty.
+            size: u64::try_from(self.size).unwrap_or_default(),
             sha256: Some(self.sha256.clone()),
             model_id: self.model_id,
         }
@@ -90,7 +91,7 @@ impl Tracked {
     }
 
     fn observed(&self, item: &Observed) -> Option<Change> {
-        if item.sha256.as_ref() == Some(&self.sha256) && item.size == self.size as u64 {
+        if item.sha256.as_ref() == Some(&self.sha256) && u64::try_from(self.size) == Ok(item.size) {
             return None;
         }
         let mut change = self.change(self.edit_kind(item));

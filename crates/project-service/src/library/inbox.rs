@@ -52,7 +52,8 @@ impl Folder {
 impl Inboxes {
     pub(crate) fn parse(raw: &str, storage: &BTreeMap<String, PathBuf>) -> Result<Self, String> {
         const INVALID: &str = "PROJECT_INBOXES must map names to separate absolute directories with explicit workshop or profile access";
-        let folders: BTreeMap<String, Folder> = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        let folders: BTreeMap<String, Folder> =
+            serde_json::from_str(raw).map_err(|_parse_error| INVALID)?;
         let mut roots: Vec<_> = storage.values().map(PathBuf::as_path).collect();
         for (name, folder) in &folders {
             if !folder.valid(name, &roots) {
@@ -90,7 +91,7 @@ pub(super) async fn list(
     profile: Profile,
     query: Result<Query<Request>, QueryRejection>,
 ) -> Result<Json<files::Listing>, ApiError> {
-    let Query(request) = query.map_err(|_| ApiError::invalid("Choose an Inbox."))?;
+    let Query(request) = query.map_err(|_rejection| ApiError::invalid("Choose an Inbox."))?;
     let path = state
         .inboxes
         .root(profile, &request.name)

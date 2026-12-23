@@ -74,7 +74,10 @@ fn new_object_id(tag: &Tag<'_>, objects: &Objects) -> Parsed<u32> {
 }
 
 fn object_id(tag: &Tag<'_>, name: &str) -> Parsed<u32> {
-    let id = tag.required(name)?.parse().map_err(|_| Invalid)?;
+    let id = tag
+        .required(name)?
+        .parse()
+        .map_err(|_parse_error| Invalid)?;
     if id == 0 {
         return Err(Invalid);
     }
@@ -97,7 +100,10 @@ fn mesh(xml: &mut Xml<'_>, vertices: &mut usize, triangles: &mut usize) -> Parse
         *triangles = triangles.checked_sub(1).ok_or(Invalid)?;
         tag.check("triangle", &["v1", "v2", "v3", "pid", "p1", "p2", "p3"])?;
         let point = |name| -> Parsed<Point> {
-            let index: usize = tag.required(name)?.parse().map_err(|_| Invalid)?;
+            let index: usize = tag
+                .required(name)?
+                .parse()
+                .map_err(|_parse_error| Invalid)?;
             points.get(index).copied().ok_or(Invalid)
         };
         faces.push(checked([point("v1")?, point("v2")?, point("v3")?])?);

@@ -217,7 +217,7 @@ async fn legacy_reviews_do_not_block_edits_exports_or_restores_or_leak_private_e
     assert_eq!(credit["method"], "device");
     assert!(credit["acquired_at"].is_string());
     assert!(revision.get("permissions").is_none());
-    assert!(!history.to_string().contains(PRIVATE));
+    assert!(!history.to_string().contains(PRIVATE)); // allow-text-assert: private review evidence
     case.save(
         upload(
             Uuid::new_v4(),
@@ -243,14 +243,14 @@ async fn legacy_reviews_do_not_block_edits_exports_or_restores_or_leak_private_e
     let snapshot = response_json(case.api.get(&path, Some(reader)).await, 200).await;
     assert_eq!(snapshot["dependencies"][0]["attribution"], *credit);
     assert!(snapshot.get("zip_export").is_none() && snapshot.get("restore").is_none());
-    assert!(!snapshot.to_string().contains(PRIVATE));
+    assert!(!snapshot.to_string().contains(PRIVATE)); // allow-text-assert: private review evidence
     let response = case
         .api
         .get(&format!("{path}/download"), Some(reader))
         .await;
     let (manifest, _) = snapshot_export::unpack(response).await;
     assert_eq!(manifest["dependencies"][0]["attribution"], *credit);
-    assert!(!manifest.to_string().contains(PRIVATE));
+    assert!(!manifest.to_string().contains(PRIVATE)); // allow-text-assert: private review evidence
     let request = case.json_request(writer, Method::POST, &format!("snapshots/{id}/restore"),
         json!({"request_id":Uuid::new_v4(),"location_revision":case.imported["location_revision"],"title":"Copy"}));
     let copy = response_json(request.send().await.unwrap(), 201).await;

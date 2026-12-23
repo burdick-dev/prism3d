@@ -15,6 +15,7 @@ mod original;
 mod policies;
 mod presentation;
 mod settings;
+mod slots;
 mod snapshots;
 mod storage;
 mod store;
@@ -23,6 +24,7 @@ mod worker;
 mod working;
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,16 +88,7 @@ struct Import {
 
 impl Library {
     fn begin_transfer(&self) -> Result<Lease, ApiError> {
-        self.slots
-            .clone()
-            .try_acquire_owned()
-            .map(Arc::new)
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Project transfers are busy. Try again shortly.",
-                )
-            })
+        slots::take(&self.slots, TRANSFERS_BUSY)
     }
 }
 
@@ -257,7 +250,7 @@ async fn detail(
     profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Project>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let project = store::get(&state.pool, profile.0, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -273,7 +266,7 @@ async fn with_codec<T: Send + 'static>(
     let task = worker::run(lease, "process project file", job);
     tokio::time::timeout(upload::UPLOAD_TIMEOUT, task)
         .await
-        .map_err(|_| {
+        .map_err(|_elapsed| {
             ApiError(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "File processing timed out.",
@@ -307,6 +300,7 @@ fn is_credential_free_web_url(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+#[derive(Debug, PartialEq)]
 struct ApiError(StatusCode, &'static str);
 
 impl ApiError {
@@ -327,28 +321,58 @@ impl ApiError {
 
     fn storage(operation: &'static str) -> Self {
         tracing::warn!(operation, "Projects storage unavailable");
-        Self(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Project storage is unavailable. Check the storage location and try again.",
-        )
+        STORAGE_UNAVAILABLE
     }
 
     fn local(operation: &'static str) -> Self {
         tracing::warn!(operation, "Projects temporary file unavailable");
-        Self(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Project file processing is unavailable. Check server temporary storage and try again.",
-        )
+        PROCESSING_UNAVAILABLE
     }
 
     fn internal(operation: &'static str) -> Self {
         tracing::error!(operation, "Projects Library failed");
-        Self(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not complete the Library request.",
-        )
+        REQUEST_FAILED
+    }
+
+    // The `_cause` forms give the same answers and keep the cause in the log, never in the answer.
+    fn storage_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
+        move |cause| {
+            tracing::warn!(operation, %cause, "Projects storage unavailable");
+            STORAGE_UNAVAILABLE
+        }
+    }
+
+    fn local_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
+        move |cause| {
+            tracing::warn!(operation, %cause, "Projects temporary file unavailable");
+            PROCESSING_UNAVAILABLE
+        }
+    }
+
+    fn internal_cause<E: Display>(operation: &'static str) -> impl FnOnce(E) -> Self {
+        move |cause| {
+            tracing::error!(operation, %cause, "Projects Library failed");
+            REQUEST_FAILED
+        }
     }
 }
+
+const TRANSFERS_BUSY: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Project transfers are busy. Try again shortly.",
+);
+const STORAGE_UNAVAILABLE: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Project storage is unavailable. Check the storage location and try again.",
+);
+const PROCESSING_UNAVAILABLE: ApiError = ApiError(
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Project file processing is unavailable. Check server temporary storage and try again.",
+);
+const REQUEST_FAILED: ApiError = ApiError(
+    StatusCode::INTERNAL_SERVER_ERROR,
+    "Could not complete the Library request.",
+);
 
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
@@ -365,3 +389,6 @@ impl IntoResponse for ApiError {
         crate::json_error(self.0, self.1)
     }
 }
+
+#[cfg(test)]
+mod tests;

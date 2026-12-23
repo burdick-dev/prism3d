@@ -71,13 +71,13 @@ impl Tag<'_> {
         // quick-xml checks for duplicate attributes by scanning earlier ones.
         // Cap the list before doing any attribute lookups.
         for (index, attr) in self.0.attributes().enumerate() {
-            let attr = attr.map_err(|_| Invalid)?;
+            let attr = attr.map_err(|_xml_error| Invalid)?;
             if index >= 16 {
                 return Err(Invalid);
             }
             check_attribute(attr.key.0, &attr.value, fields)?;
             attr.normalized_value(XmlVersion::Implicit1_0)
-                .map_err(|_| Invalid)?;
+                .map_err(|_xml_error| Invalid)?;
         }
         Ok(())
     }
@@ -106,10 +106,10 @@ fn check_attribute(key: &str, value: &str, fields: &[&str]) -> Parsed<()> {
 }
 
 fn check_declaration(decl: &BytesDecl<'_>) -> Parsed<()> {
-    if decl.len() > 256 || decl.version().map_err(|_| Invalid)? != "1.0" {
+    if decl.len() > 256 || decl.version().map_err(|_xml_error| Invalid)? != "1.0" {
         return Err(Invalid);
     }
-    let encoding = decl.encoding().transpose().map_err(|_| Invalid)?;
+    let encoding = decl.encoding().transpose().map_err(|_xml_error| Invalid)?;
     if encoding.is_some_and(|value| !value.eq_ignore_ascii_case("utf-8")) {
         return Err(Invalid);
     }
@@ -135,7 +135,7 @@ impl<'a> Xml<'a> {
     fn next(&mut self) -> Parsed<Event<'a>> {
         loop {
             self.remaining = self.remaining.checked_sub(1).ok_or(Invalid)?;
-            match self.reader.read_event().map_err(|_| Invalid)? {
+            match self.reader.read_event().map_err(|_xml_error| Invalid)? {
                 Event::Comment(_) => {}
                 Event::Text(text) if text.trim().is_empty() => {}
                 event => return Ok(event),
@@ -183,7 +183,9 @@ impl<'a> Xml<'a> {
                 Event::Text(_) | Event::CData(_) => {}
                 Event::GeneralRef(r)
                     if resolve_xml_entity(&r).is_some()
-                        || r.resolve_char_ref().map_err(|_| Invalid)?.is_some() => {}
+                        || r.resolve_char_ref()
+                            .map_err(|_xml_error| Invalid)?
+                            .is_some() => {}
                 Event::End(_) => return Ok(()),
                 _ => return Err(Invalid),
             }

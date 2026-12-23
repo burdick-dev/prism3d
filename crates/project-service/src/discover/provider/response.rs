@@ -37,7 +37,8 @@ pub(super) fn normalize(
     page: u8,
     engines: Option<&EngineSelection<'_>>,
 ) -> Result<SearchResults, Failure> {
-    let body: Value = serde_json::from_slice(bytes).map_err(|_| Failure::UnexpectedReply)?;
+    let body: Value =
+        serde_json::from_slice(bytes).map_err(|_malformed_reply| Failure::UnexpectedReply)?;
     if !body["error"].is_null() {
         return Err(Failure::UnexpectedReply);
     }

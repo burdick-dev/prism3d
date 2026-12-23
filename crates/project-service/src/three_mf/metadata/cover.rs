@@ -99,7 +99,8 @@ fn decodes(mut decoder: impl ImageDecoder) -> bool {
         return false;
     }
     let size = decoder.total_bytes();
-    size <= MAX_RASTER_ALLOC && decoder.read_image(&mut vec![0; size as usize]).is_ok()
+    size <= MAX_RASTER_ALLOC
+        && usize::try_from(size).is_ok_and(|bytes| decoder.read_image(&mut vec![0; bytes]).is_ok())
 }
 
 fn valid_pixel_count((width, height): (u32, u32)) -> bool {

@@ -60,7 +60,7 @@ fn package_plates(package: &StagedPackage) -> Result<Vec<Plate>, ApiError> {
             .ok_or_else(unsupported)?;
         let gzip = package
             .open_blob(part.digest())
-            .map_err(|_| ApiError::local("open staged toolpath"))?;
+            .map_err(ApiError::local_cause("open staged toolpath"))?;
         plates.push(scan_plate(gzip, part.size(), number)?);
     }
     if plates.is_empty() {
@@ -93,7 +93,7 @@ fn checked_text(line: &[u8]) -> Result<&str, ApiError> {
     }
     std::str::from_utf8(line)
         .map(str::trim)
-        .map_err(|_| unsupported())
+        .map_err(|_utf8_error| unsupported())
 }
 
 fn generator_comment(text: &str) -> Option<String> {
@@ -142,7 +142,7 @@ fn scan(input: impl Read, number: Option<u32>) -> Result<Plate, ApiError> {
             .by_ref()
             .take(MAX_LINE + 1)
             .read_until(b'\n', &mut line)
-            .map_err(|_| ApiError::local("read staged toolpath"))?;
+            .map_err(ApiError::local_cause("read staged toolpath"))?;
         if size == 0 {
             break;
         }

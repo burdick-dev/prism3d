@@ -33,7 +33,7 @@ impl Derivation {
             bytes.extend_from_slice(&chunk);
         }
         let inputs: Self = serde_json::from_slice(&bytes)
-            .map_err(|_| ApiError::invalid("Provide valid revision inputs."))?;
+            .map_err(|_parse_error| ApiError::invalid("Provide valid revision inputs."))?;
         inputs.validate()
     }
 
@@ -172,11 +172,12 @@ pub(in crate::library) async fn record_inputs(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Derivation>, JsonRejection>,
 ) -> Result<Json<Derivation>, ApiError> {
-    let Path((project, revision)) = path.map_err(|_| ApiError::not_found())?;
+    let Path((project, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
     // Serialize graph changes on this project. Two simultaneous updates
     // must not both pass a cycle check against the same old graph.
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let Json(request) = body.map_err(|_| ApiError::invalid("Provide valid revision inputs."))?;
+    let Json(request) =
+        body.map_err(|_rejection| ApiError::invalid("Provide valid revision inputs."))?;
     let inputs = request.validate()?;
     let output: Saved = sqlx::query_as(
         "select r.file_id, r.id as revision_id from project_file_revisions r

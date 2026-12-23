@@ -328,6 +328,27 @@ async fn mixed_inputs_can_start_from_a_bundled_profile_and_require_exact_coverag
 }
 
 #[tokio::test]
+async fn a_grouped_request_that_is_not_a_multipart_selection_is_a_bad_request() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let writer = Uuid::new_v4();
+    let p = plan(local::location(&api, writer).await);
+    let json = api
+        .client
+        .post(format!("{}/grouped", api.endpoint))
+        .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Upload", "1")
+        .header("X-Prism3D-Import-Scope", writer.to_string())
+        .json(&p)
+        .send()
+        .await
+        .unwrap();
+    response_json(json, 400).await;
+    let list = response_json(api.get("", Some(writer)).await, 200).await;
+    assert_eq!(list["projects"], json!([]));
+}
+
+#[tokio::test]
 async fn a_malformed_plan_never_falls_back_to_single_file_intake() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
@@ -462,7 +483,7 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let (relay, task, putting, resume) =
         settings::gated_relay(storage.server.endpoint.clone(), move |request| {
             request.method() == reqwest::Method::PUT
-                && request.uri().path().contains("/parts/sha256/")
+                && addresses_part(request.uri().path())
                 && !request.uri().path().ends_with(&initial)
         })
         .await;

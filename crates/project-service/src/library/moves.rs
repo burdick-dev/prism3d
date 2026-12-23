@@ -31,7 +31,7 @@ pub(super) async fn move_project(
     path: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<Move>, JsonRejection>,
 ) -> Result<Json<store::Project>, ApiError> {
-    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(request) =
         body.map_err(|error| ApiError(error.status(), "Send valid project move JSON."))?;
     let mut project = store::get(&state.pool, profile.0, id)
@@ -44,7 +44,7 @@ pub(super) async fn move_project(
         let transfer = request.transfer(&mut tx, &state, profile.0, id, lease.clone());
         tokio::time::timeout(STORAGE_TIMEOUT, transfer)
             .await
-            .map_err(|_| ApiError::storage("time out moving project"))??;
+            .map_err(|_elapsed| ApiError::storage("time out moving project"))??;
         super::working::commit(&state, tx, id, Some(lease), None).await?;
         project = store::get(&state.pool, profile.0, id)
             .await?
@@ -177,11 +177,11 @@ async fn verified_parts(
 ) -> Result<TempDir, ApiError> {
     let directory = backend.fetch(&manifest, limits).await?;
     with_codec(lease.clone(), move || {
-        let output = tempfile::tempfile().map_err(|_| ApiError::local("create move spool"))?;
+        let output = tempfile::tempfile().map_err(ApiError::local_cause("create move spool"))?;
         three_mf::rebuild(&manifest, output, |key| {
             storage::open_fetched(&directory, key)
         })
-        .map_err(|_| ApiError::storage("verify moved package"))?;
+        .map_err(ApiError::storage_cause("verify moved package"))?;
         Ok(directory)
     })
     .await

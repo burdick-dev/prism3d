@@ -47,10 +47,10 @@ async fn run<T: Send + 'static>(
 ) -> Result<T, ApiError> {
     let permit = workers
         .try_acquire()
-        .map_err(|_| ApiError::storage(operation))?;
+        .map_err(|_no_permits| ApiError::storage(operation))?;
     super::worker::run(permit, operation, job)
         .await?
-        .map_err(|_| ApiError::storage(operation))
+        .map_err(ApiError::storage_cause(operation))
 }
 
 #[derive(Clone)]

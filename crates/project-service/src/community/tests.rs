@@ -249,7 +249,7 @@ async fn verified_grant_is_private_encrypted_and_disconnected_without_touching_s
             .iter()
             .all(|p| p["has_api_key"] == false)
     );
-    assert!(!settings.to_string().contains(TOKEN));
+    assert!(!settings.to_string().contains(TOKEN)); // allow-text-assert: the account token is a secret
     let independent = Uuid::new_v4().as_bytes().to_vec();
     sqlx::query(
         "insert into discover_credentials(profile_id,provider,credential) values ($1,'brave',$2)",

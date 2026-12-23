@@ -30,12 +30,7 @@ pub(super) async fn assert_bytes(api: &Api, profile: Uuid, project: &Value, byte
     assert_eq!(headers["cache-control"], "private, no-store");
     assert_eq!(headers["x-content-type-options"], "nosniff");
     assert_eq!(response.content_length(), Some(bytes.len() as u64));
-    assert!(
-        headers["content-disposition"]
-            .to_str()
-            .unwrap()
-            .contains("filename*=UTF-8''caf%C3%A9%20print.3mf")
-    );
+    assert_eq!(attachment_name(&response), "café print.3mf");
     assert_eq!(response.bytes().await.unwrap(), bytes);
 }
 

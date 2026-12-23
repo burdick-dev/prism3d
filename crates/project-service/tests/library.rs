@@ -439,13 +439,51 @@ async fn assert_hidden_from_admin(api: &Api, profile: Uuid, path: &str) {
     assert_eq!(response.status(), 404);
 }
 
+/// The file name a download offers, decoded from its `Content-Disposition`.
+fn attachment_name(response: &Response) -> String {
+    let header = response.headers()["content-disposition"].to_str().unwrap();
+    let (kind, fields) = header.split_once("; ").unwrap();
+    assert_eq!(kind, "attachment");
+    let fields: BTreeMap<_, _> = fields
+        .split("; ")
+        .map(|field| field.split_once('=').unwrap())
+        .collect();
+    let (charset, encoded) = fields["filename*"].split_once("''").unwrap();
+    assert_eq!(charset, "UTF-8");
+    percent_encoding::percent_decode_str(encoded)
+        .decode_utf8()
+        .unwrap()
+        .into_owned()
+}
+
+/// A stored path's top folder and its file extension.
+fn folder_and_extension(path: &str) -> (&str, &str) {
+    let (folder, rest) = path.split_once('/').unwrap();
+    let (_, extension) = rest.rsplit_once('.').unwrap();
+    (folder, extension)
+}
+
+/// Whether a request path or object key addresses an immutable part.
+fn addresses_part(path: &str) -> bool {
+    let segments: Vec<_> = path.split('/').collect();
+    segments.windows(2).any(|pair| pair == ["parts", "sha256"])
+}
+
+/// Whether a reported time is the instant Postgres stored for a row.
+async fn is_stored_time(pool: &PgPool, stored: &'static str, id: Uuid, reported: &Value) -> bool {
+    sqlx::query_scalar(stored)
+        .bind(id)
+        .bind(reported.as_str().unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 async fn assert_roundtrip(response: Response) {
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-type"], "model/3mf");
     assert_eq!(response.headers()["cache-control"], "private, no-store");
-    let attachment = response.headers()["content-disposition"].to_str().unwrap();
-    assert!(attachment.starts_with("attachment; "));
-    assert!(attachment.contains("filename*=UTF-8''caf%C3%A9%20print.3mf"));
+    assert_eq!(attachment_name(&response), "café print.3mf");
     let mut zip = ZipArchive::new(Cursor::new(response.bytes().await.unwrap())).unwrap();
     let mut parts = BTreeMap::new();
     for index in 0..zip.len() {

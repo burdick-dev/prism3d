@@ -98,9 +98,10 @@ mod tests {
             .unwrap();
         let mut file = File::open(scratch.path()).await.unwrap();
         file.write_all(b"x").await.unwrap();
-        let ApiError(status, message) = probe(file).await.unwrap_err();
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert!(message.contains("temporary storage"));
+        assert_eq!(
+            probe(file).await.err(),
+            Some(crate::library::PROCESSING_UNAVAILABLE)
+        );
     }
 
     #[test]

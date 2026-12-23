@@ -3,13 +3,16 @@
 
 mod root;
 mod store;
+mod writes;
+
+pub use writes::LocalWrites;
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 
-use prism3d_contracts::storage::objects_v1::LocationId;
+use prism3d_contracts::storage::objects_v1::{LocationId, OwnerAccess};
 use sqlx::{PgPool, SqlitePool, migrate::MigrateError};
 use uuid::Uuid;
 
@@ -68,6 +71,12 @@ impl From<OpenRootError> for RegistryError {
 }
 
 impl LocalRegistry {
+    /// Bind an internal write handle to one release-supplied owner verifier.
+    #[must_use]
+    pub fn writes(&self, access: OwnerAccess) -> LocalWrites<'_> {
+        LocalWrites::new(self, access)
+    }
+
     /// Apply only Storage's SQLite migrations to its private, local database.
     ///
     /// # Errors

@@ -1,6 +1,7 @@
 import { html } from "lit";
 import { banner, speed } from "./controls";
 import type { Clip, Seconds } from "./library";
+import { videoSource } from "./video-sources";
 
 export interface Trim {
   readonly start: Seconds;
@@ -37,7 +38,7 @@ export class Player {
 
   render(clip: Clip, url: string, trim?: Trim, controls?: unknown) {
     return html`<div class="printers-timelapses-card printers-timelapses-player">
-      <video class="printers-timelapses-video" aria-label=${clip.name} data-tl-source=${url}
+      <video class="printers-timelapses-video" aria-label=${clip.name} ${videoSource(url)}
         controls .muted=${true} playsinline preload="metadata"
         @loadedmetadata=${(event: Event) => {
           const video = media(event);

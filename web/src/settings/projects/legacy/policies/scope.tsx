@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { useAccess } from "../../access";
-import { Banner, Button, Select } from "../../ui";
-import type { Project, StorageLocation } from "../data/library-api";
-import type { PolicyTarget } from "../data/revision-policies";
-import { useLibrary } from "../data/use-library";
+import { useAccess } from "../../../../access";
+import { Banner, Button, Select } from "../../../../ui";
+import type { StorageLocation } from "../../storage/requests";
+import { type PolicyProject, type PolicyTarget, usePolicyProjects } from "./data";
 
 const projectScope = "project";
 
@@ -11,8 +10,8 @@ export function usePolicyScope() {
   const admin = useAccess().role === "admin";
   const [scope, setScope] = useState(admin ? "" : projectScope);
   const [id, setProject] = useState("");
-  const projects = useLibrary({ enabled: scope === projectScope });
-  const writable = projects.isSuccess ? projects.data.projects.filter(({ can_move }) => can_move) : [];
+  const projects = usePolicyProjects(scope === projectScope);
+  const writable = projects.isSuccess ? projects.data.filter(({ can_move }) => can_move) : [];
   const project = writable.find((project) => project.id === id);
 
   function selectScope(next: string) {
@@ -23,7 +22,7 @@ export function usePolicyScope() {
   return { scope, selectScope, setProject, projects, writable, project, target: policyTarget(scope, project) };
 }
 
-function policyTarget(scope: string, project?: Project): PolicyTarget | null {
+function policyTarget(scope: string, project?: PolicyProject): PolicyTarget | null {
   if (scope === projectScope) return project ? { scope, id: project.id } : null;
   return scope ? { scope: "location", id: scope } : { scope: "workshop" };
 }

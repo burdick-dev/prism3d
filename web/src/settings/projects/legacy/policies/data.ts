@@ -1,10 +1,10 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
-import type { ProjectFile } from "./file-api";
-import { isNonEmptyString, LibraryReadError, projectApi } from "./library-api";
-import { saveTimeoutMs } from "./upload";
 
-export type FileKind = ProjectFile["kind"];
+const libraryPath = "/api/projects/library";
+// Preserve the legacy editor's write deadline.
+const saveTimeoutMs = 330_000;
+
 export const kinds = {
   source: "Source (CAD)",
   exchange: "Exchange (STEP, IGES)",
@@ -14,7 +14,8 @@ export const kinds = {
   document: "Document",
   image: "Image",
   other: "Other",
-} satisfies Record<FileKind, string>;
+};
+export type FileKind = keyof typeof kinds;
 export const captures = {
   manual: "Manual review",
   every: "Every settled edit",
@@ -44,6 +45,13 @@ export type PolicyTarget = { scope: "workshop" } | { scope: "location" | "projec
 
 export const limits = { minutes: 1440, amount: 10000 };
 
+export function hasChoice<Choices extends Record<string, string>>(
+  choices: Choices,
+  value: string,
+): value is keyof Choices & string {
+  return Object.hasOwn(choices, value);
+}
+
 export function validNumber(field: keyof typeof limits, value: number) {
   return Number.isInteger(value) && value >= 1 && value <= limits[field];
 }
@@ -71,13 +79,20 @@ function validEntry(entry: Policies["policies"][FileKind]) {
   );
 }
 
+export class PolicyRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Library request failed (${status})`);
+  }
+}
+
 async function request(path: string, options: RequestInit): Promise<Policies> {
   const response = await fetch(path, options);
-  if (response.status !== 200) throw new LibraryReadError(response.status);
+  if (response.status !== 200) throw new PolicyRequestError(response.status);
   const data: Policies = await response.json();
   if (
-    !isNonEmptyString(data?.revision) ||
-    !Object.keys(kinds).every((kind) => validEntry(data.policies?.[kind as FileKind]))
+    typeof data?.revision !== "string" ||
+    data.revision.length === 0 ||
+    !Object.keys(kinds).every((kind) => hasChoice(kinds, kind) && validEntry(data.policies?.[kind]))
   ) {
     throw new Error("Invalid revision policies.");
   }
@@ -85,7 +100,7 @@ async function request(path: string, options: RequestInit): Promise<Policies> {
 }
 
 function policyPath(target: PolicyTarget) {
-  if (target.scope === "project") return `${projectApi(target.id)}/revision-policies`;
+  if (target.scope === "project") return `${libraryPath}/${encodeURIComponent(target.id)}/revision-policies`;
   const root = "/api/projects/revision-policies";
   return target.scope === "location" ? `${root}/locations/${encodeURIComponent(target.id)}` : root;
 }
@@ -118,4 +133,46 @@ export function useRevisionPolicies(target: PolicyTarget | null) {
     onSuccess: (saved) => client.setQueryData(queryKey, saved),
   });
   return { query, save };
+}
+
+export type PolicyProject = { id: string; title: string; can_move: boolean };
+
+function hasPolicyProject(value: unknown): value is PolicyProject {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "title" in value &&
+    typeof value.title === "string" &&
+    "can_move" in value &&
+    typeof value.can_move === "boolean"
+  );
+}
+
+// The policy picker needs only the label, target and permission, not Library's intake metadata.
+async function readPolicyProjects(signal: AbortSignal): Promise<PolicyProject[]> {
+  const response = await fetch(libraryPath, { signal });
+  if (!response.ok) throw new PolicyRequestError(response.status);
+  const reply: unknown = await response.json();
+  if (
+    typeof reply !== "object" ||
+    reply === null ||
+    !("projects" in reply) ||
+    !Array.isArray(reply.projects) ||
+    !reply.projects.every(hasPolicyProject)
+  ) {
+    throw new Error("Invalid project list.");
+  }
+  return reply.projects;
+}
+
+export function usePolicyProjects(enabled: boolean) {
+  return useQuery({
+    queryKey: ["library"],
+    queryFn: ({ signal }) => readPolicyProjects(signal),
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 }

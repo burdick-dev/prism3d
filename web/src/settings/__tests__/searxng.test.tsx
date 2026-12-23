@@ -3,8 +3,8 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeApi } from "../../__tests__/fake-api";
 import { nth } from "../../__tests__/items";
-import { enginesPath, settings, settingsPath, testPath } from "../../projects/__tests__/fixtures";
 import { Settings } from "../settings";
+import { enginesPath, settings, settingsPath, testPath } from "./projects-fixtures";
 
 const example = "One engine";
 const other = "Another engine";

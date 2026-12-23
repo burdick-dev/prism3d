@@ -1,29 +1,8 @@
-import type { DiscoverSettings, SearchProviderInfo, SearxngEngines } from "./api";
-import { engineSetupIssue, missingEngines } from "./searxng";
+import { canUseProvider, providerName } from "../../settings/projects/legacy/providers";
+import type { DiscoverSettings, SearxngEngines } from "./api";
+import { engineSetupIssue } from "./searxng";
 
-const names = new Map([
-  ["searxng", "SearXNG"],
-  ["brave", "Brave Search"],
-  ["tavily", "Tavily"],
-  ["serper", "Serper"],
-]);
-
-export function providerName(id: string) {
-  return names.get(id) ?? "Saved search provider";
-}
-
-export function canUseProvider(
-  settings: DiscoverSettings,
-  provider: SearchProviderInfo,
-  catalog?: SearxngEngines | null,
-): boolean {
-  if (provider.id === "searxng") {
-    return Boolean(catalog?.selected.length && missingEngines(catalog).length === 0);
-  }
-  return (
-    settings.credentials_available && provider.has_api_key && !provider.key_needs_replacement && !provider.key_refused
-  );
-}
+export { providerName } from "../../settings/projects/legacy/providers";
 
 /** Preserve the service's order when no preference was saved. */
 export function availableProviders(settings: DiscoverSettings, catalog?: SearxngEngines | null) {

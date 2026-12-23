@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { nth } from "../../../__tests__/items";
-import { settings, settingsPath } from "../../../projects/__tests__/fixtures";
 import { homeAssistantApi } from "../../__tests__/home-assistant-fixtures";
+import { settings, settingsPath } from "../../__tests__/projects-fixtures";
 import { Settings } from "../../settings";
 
 const path = "/api/projects/community-accounts/myminifactory";

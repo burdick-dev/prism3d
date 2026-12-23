@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Banner, Button, Select } from "../../ui";
-import { LibraryReadError, type StorageLocation } from "../data/library-api";
+import { Banner, Button, Select } from "../../../../ui";
+import type { StorageLocation } from "../../storage/requests";
 import {
   type FileKind,
+  hasChoice,
   kinds,
   type Policy,
+  PolicyRequestError,
   type PolicyTarget,
   policyProblem,
   useRevisionPolicies,
-} from "../data/revision-policies";
+} from "./data";
 import { PolicyFields } from "./fields";
 import { PolicyScope, usePolicyScope } from "./scope";
 import "./editor.css";
@@ -32,7 +34,7 @@ function useEditor(target: PolicyTarget | null) {
   const inherited = scope !== entry?.source;
   const policy = draft ?? entry?.policy;
   const problem = policyProblem(policy);
-  const status = save.error instanceof LibraryReadError ? save.error.status : undefined;
+  const status = save.error instanceof PolicyRequestError ? save.error.status : undefined;
   const stale = status === 409;
   const controls = policyControls(save.isPending || stale, inherited, problem);
   const writing = useRef(false);
@@ -157,8 +159,10 @@ function FileKindSelection({ editor }: { editor: State }) {
       value={kind}
       disabled={!scope || disabled}
       onChange={(event) => {
+        const next = event.currentTarget.value;
+        if (!hasChoice(kinds, next)) return;
         edit();
-        setKind(event.currentTarget.value as FileKind);
+        setKind(next);
       }}
     >
       {Object.entries(kinds).map(([value, label]) => (

@@ -1,10 +1,7 @@
+import { missingEngines } from "../../settings/projects/legacy/providers";
 import type { SearxngEngines, SearxngSearchIssue } from "./api";
 
 export type SearxngSetupIssue = Exclude<SearxngSearchIssue, "searxng_engines_changed">;
-
-export function missingEngines({ available, selected }: SearxngEngines) {
-  return available ? selected.filter((name) => !available.includes(name)) : [];
-}
 
 export function engineSetupIssue(catalog: SearxngEngines | null | undefined): SearxngSetupIssue | undefined {
   if (!catalog) return;

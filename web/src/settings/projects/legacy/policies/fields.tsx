@@ -1,5 +1,5 @@
-import { Field, Select } from "../../ui";
-import { captures, displays, limits, type Policy, retentions, validNumber } from "../data/revision-policies";
+import { Field, Select } from "../../../../ui";
+import { captures, displays, hasChoice, limits, type Policy, retentions, validNumber } from "./data";
 
 type Props = { policy: Policy; edit: (next: Policy) => void; disabled: boolean };
 
@@ -56,14 +56,20 @@ export function PolicyFields({ policy, edit, disabled }: Props) {
         <Select
           label="Capture"
           value={capture}
-          onChange={(event) => change({ capture: event.currentTarget.value as Policy["capture"] })}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (hasChoice(captures, value)) change({ capture: value });
+          }}
         >
           {options(captures)}
         </Select>
         <Select
           label="History display"
           value={presentation}
-          onChange={(event) => change({ presentation: event.currentTarget.value as Policy["presentation"] })}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (hasChoice(displays, value)) change({ presentation: value });
+          }}
         >
           {options(displays)}
         </Select>
@@ -78,7 +84,10 @@ export function PolicyFields({ policy, edit, disabled }: Props) {
         <Select
           label="Retention"
           value={retention}
-          onChange={(event) => change({ retention: event.currentTarget.value as Policy["retention"] })}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (hasChoice(retentions, value)) change({ retention: value });
+          }}
         >
           {options(retentions)}
         </Select>

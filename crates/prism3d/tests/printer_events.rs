@@ -99,7 +99,7 @@ async fn guest_snapshots_and_events_both_hide_connection_details() {
     for printer in [&event, &list[0]] {
         assert_eq!(printer["name"], "Voron");
         assert_eq!(printer["address"], "");
-        assert!(!printer.to_string().contains(&address));
+        assert!(!printer.to_string().contains(&address)); // allow-text-assert: proves the printer's address is absent from what a guest is sent
     }
 }
 

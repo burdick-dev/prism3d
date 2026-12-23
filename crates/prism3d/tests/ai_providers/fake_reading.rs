@@ -27,20 +27,40 @@ pub fn routes() -> Router {
         .route("/v1/chat/completions", post(completions))
 }
 
+/// What a request carried for the model to read.
+enum Sent {
+    /// Text, as its first line.
+    Text(String),
+    /// A file, as its media type.
+    File(String),
+    Nothing,
+}
+
+impl Sent {
+    /// What was sent, as the seller names it: `text:` and its first line, or a media type.
+    fn seller(&self) -> String {
+        match self {
+            Self::Text(line) => format!("text:{line}"),
+            Self::File(media_type) => media_type.clone(),
+            Self::Nothing => "nothing".to_string(),
+        }
+    }
+}
+
 /// What the model found in `sent`, as text in the invoice schema.
-fn found(model: &str, sent: &str) -> Result<String, Response> {
+fn found(model: &str, sent: &Sent) -> Result<String, Response> {
     let line = json!({ "name": "PolyTerra PLA", "detail": null, "sku": null, "quantity": 2,
         "total": 39.98, "gift": false, "filament": { "brand": "Polymaker",
         "product": "PolyTerra PLA", "color": "Charcoal Black", "code": null,
         "bought_as": "spool", "net_grams": 1000, "pack": null, "bundle": false } });
     let found = |purchase: bool, lines: Value| {
-        json!({ "purchase": purchase, "seller": sent, "order_number": "PM-1",
+        json!({ "purchase": purchase, "seller": sent.seller(), "order_number": "PM-1",
                 "order_date": "2026-12-01", "invoice_date": null, "currency": "USD",
                 "lines": lines })
         .to_string()
     };
     match model {
-        "blind" if !sent.starts_with("text") => Err((
+        "blind" if !matches!(sent, Sent::Text(_)) => Err((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": { "message": "This model does not support image input." } })),
         )
@@ -53,12 +73,12 @@ fn found(model: &str, sent: &str) -> Result<String, Response> {
     }
 }
 
-/// What a request was sent, as the seller names it: `text:` and its first line, or a media type.
-fn sent(text: Option<&str>, media_type: Option<&str>) -> String {
+/// What a request was sent: its text if it has any, or else its file's media type.
+fn sent(text: Option<&str>, media_type: Option<&str>) -> Sent {
     match (text, media_type) {
-        (Some(text), _) => format!("text:{}", text.lines().next().unwrap_or_default()),
-        (None, Some(media_type)) => media_type.to_string(),
-        (None, None) => "nothing".to_string(),
+        (Some(text), _) => Sent::Text(text.lines().next().unwrap_or_default().to_string()),
+        (None, Some(media_type)) => Sent::File(media_type.to_string()),
+        (None, None) => Sent::Nothing,
     }
 }
 

@@ -34,8 +34,6 @@ async fn a_finished_sign_in_connects_chatgpt_for_that_profile_alone() {
     assert_eq!(connected["has_key"], true);
     assert_eq!(connected["shared"], false);
     assert_eq!(workshop.listed(&ada).await, vec![connected.clone()]);
-    let sealed = workshop.sealed().await;
-    assert!(!String::from_utf8_lossy(&sealed).contains("access-first"));
 
     let (status, offered) = workshop.models(&ada, &connected["id"]).await;
     assert_eq!(status, StatusCode::OK);
@@ -55,6 +53,15 @@ async fn a_finished_sign_in_connects_chatgpt_for_that_profile_alone() {
         pair(&later, "ext_agent_host_id"),
         pair(&first, "ext_agent_host_id")
     );
+}
+
+#[tokio::test]
+async fn a_saved_sign_in_does_not_hold_its_access_token_in_the_clear() {
+    let (_db, workshop, ada) = crate::signed_in().await;
+    workshop.connected(&ada, "first").await;
+    let sealed = workshop.sealed().await;
+    assert!(!sealed.is_empty());
+    assert!(!String::from_utf8_lossy(&sealed).contains("access-first")); // allow-text-assert: proves the access token is absent from what is stored
 }
 
 #[tokio::test]

@@ -33,6 +33,12 @@ pub(super) async fn serve(router: axum::Router) -> (std::net::SocketAddr, UdpSoc
     panic!("no shared TCP/UDP fixture port");
 }
 
+/// The name and value of an SDP attribute line, which is `a=name` or `a=name:value`.
+fn attribute(line: &str) -> Option<(&str, &str)> {
+    let attribute = line.strip_prefix("a=")?.trim_end();
+    Some(attribute.split_once(':').unwrap_or((attribute, "")))
+}
+
 pub(super) struct Camera {
     pc: RTCPeerConnection,
     sender: RTCRtpSenderId,
@@ -108,8 +114,9 @@ impl Camera {
         // rtc emits both RTP and RTCP components even with rtcp-mux.
         let sdp = self.pc.local_description().unwrap().sdp;
         sdp.split_inclusive('\n')
-            .filter(|line| {
-                !line.starts_with("a=candidate:") || line.split_whitespace().nth(1) == Some("1")
+            .filter(|line| match attribute(line) {
+                Some(("candidate", candidate)) => candidate.split_whitespace().nth(1) == Some("1"),
+                _ => true,
             })
             .collect()
     }
@@ -122,7 +129,8 @@ impl Camera {
         }
         sdp.split_inclusive('\n')
             .filter(|line| {
-                !line.starts_with("a=candidate:") && !line.starts_with("a=end-of-candidates")
+                attribute(line)
+                    .is_none_or(|(name, _)| name != "candidate" && name != "end-of-candidates")
             })
             .collect()
     }

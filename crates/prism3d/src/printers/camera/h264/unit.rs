@@ -103,8 +103,8 @@ impl Unit {
         if self.data.len() + nal.len() + 4 > LARGEST_FRAME {
             return Err(Failure::Unsupported);
         }
-        self.data
-            .extend_from_slice(&(nal.len() as u32).to_be_bytes());
+        let length = u32::try_from(nal.len()).map_err(|_too_long| Failure::Unsupported)?;
+        self.data.extend_from_slice(&length.to_be_bytes());
         self.data.extend_from_slice(nal);
         Ok(())
     }

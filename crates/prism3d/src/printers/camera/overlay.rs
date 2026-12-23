@@ -19,6 +19,7 @@ use super::source::Source;
 use super::{Kind, Purpose, http, of_printer};
 use crate::app::AppState;
 use crate::error::{ApiResult, internal};
+use crate::numbers;
 use crate::printers::{Printer, overlays};
 
 const RECHECK: Duration = Duration::from_secs(2);
@@ -161,7 +162,7 @@ async fn serve(state: AppState, mut socket: WebSocket, rate: Rate, options: Opti
         if !matches!(timeout(RECHECK, check).await, Ok(Ok(true))) {
             return;
         }
-        let remaining = grant.expires_at - Utc::now().timestamp_millis() as f64 / 1000.;
+        let remaining = grant.expires_at - numbers::float(Utc::now().timestamp_millis()) / 1000.;
         if remaining <= 0. {
             return;
         }

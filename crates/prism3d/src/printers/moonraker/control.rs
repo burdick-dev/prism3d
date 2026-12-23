@@ -81,7 +81,7 @@ async fn post(http: &reqwest::Client, url: &str, token: Option<&str>) -> Result<
     let response = with_key(http.post(url), token)
         .send()
         .await
-        .map_err(|_| ControlError::Unreachable)?;
+        .or(Err(ControlError::Unreachable))?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         400..=499 => Err(ControlError::Refused),
@@ -121,10 +121,10 @@ async fn print_stats(
     request(http, &url, token)
         .send()
         .await
-        .map_err(|_| ControlError::Unreachable)?
+        .or(Err(ControlError::Unreachable))?
         .json()
         .await
-        .map_err(|_| ControlError::Unreachable)
+        .map_err(|_unreadable| ControlError::Unreachable)
 }
 
 async fn ensure_idle(
@@ -151,10 +151,10 @@ async fn find_light(
     let listed: Value = request(http, &format!("{address}/printer/objects/list"), token)
         .send()
         .await
-        .map_err(|_| ControlError::Unreachable)?
+        .or(Err(ControlError::Unreachable))?
         .json()
         .await
-        .map_err(|_| ControlError::Unreachable)?;
+        .map_err(|_unreadable| ControlError::Unreachable)?;
     let objects: Vec<&str> = listed
         .pointer("/result/objects")
         .and_then(Value::as_array)
@@ -288,19 +288,19 @@ mod tests {
             }),
             "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 X-10 F6000\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
-        assert!(
+        assert_eq!(
             motion(&Control::Jog {
                 axis: Axis::Z,
                 distance: 1.0
-            })
-            .contains("G1 Z1 F600")
+            }),
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 Z1 F600\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
-        assert!(
+        assert_eq!(
             motion(&Control::Jog {
                 axis: Axis::E,
                 distance: 50.0
-            })
-            .contains("G1 E50 F300")
+            }),
+            "SAVE_GCODE_STATE NAME=prism3d_jog\nG91\nG1 E50 F300\nRESTORE_GCODE_STATE NAME=prism3d_jog"
         );
         assert_eq!(motion(&Control::Home), "G28");
     }

@@ -277,7 +277,9 @@ fn code(value: u32) -> String {
 
 /// Client correlation range, distinct from the "0" used by ordinary controls.
 fn sequence() -> u32 {
-    1_000_000_000 + (Uuid::new_v4().as_u128() as u32 % 1_000_000_000)
+    // The first field of a random UUID is 32 random bits.
+    let (random, ..) = Uuid::new_v4().as_fields();
+    1_000_000_000 + random % 1_000_000_000
 }
 
 #[cfg(test)]

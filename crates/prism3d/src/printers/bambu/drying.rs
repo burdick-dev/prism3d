@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use super::ams;
 use super::device::number;
+use crate::numbers;
 use crate::printers::status::UnitDrying;
 
 /// Each AMS that dries, with what it reports about drying.
@@ -99,7 +100,8 @@ fn set_temperature(reporter: &Value) -> Option<i32> {
         .and_then(number)?;
     (1.0..=200.0)
         .contains(&celsius)
-        .then(|| celsius.round() as i32)
+        .then(|| numbers::truncated(celsius.round()))
+        .flatten()
 }
 
 #[cfg(test)]

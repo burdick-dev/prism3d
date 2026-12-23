@@ -6,6 +6,7 @@ use super::MOST_POINTS;
 use super::Point;
 use super::Stats;
 use super::View;
+use crate::numbers;
 
 /// What a graph gets: the samples with their gaps, averaged down, and stats from all of them.
 /// Samples that stopped well before now end in a gap, as the printer is not being read.
@@ -29,7 +30,7 @@ pub(super) fn shape(raw: Vec<Point>, from: i64, to: i64, job_started: Option<i64
 fn stats(points: &[Point]) -> Option<Stats> {
     let values: Vec<f64> = points.iter().filter_map(|point| point.value).collect();
     let now = *values.last()?;
-    let count = values.len() as f64;
+    let count = numbers::count(values.len());
     Some(Stats {
         now,
         avg: values.iter().sum::<f64>() / count,
@@ -44,12 +45,14 @@ fn average(points: &[Point], from: i64, to: i64) -> Vec<Point> {
     if points.len() <= MOST_POINTS {
         return points.to_vec();
     }
-    let width = ((to - from) as f64 / MOST_POINTS as f64).max(1.0);
+    let width = (numbers::float(to - from) / numbers::count(MOST_POINTS)).max(1.0);
+    let last = i64::try_from(MOST_POINTS - 1).unwrap_or(i64::MAX);
     let mut out: Vec<Point> = Vec::new();
     let mut bucket: Vec<&Point> = Vec::new();
     let mut index = None;
     for point in points {
-        let this = (((point.at - from) as f64 / width) as i64).min(MOST_POINTS as i64 - 1);
+        let stretch = numbers::float(point.at - from) / width;
+        let this = numbers::truncated::<i64>(stretch).map_or(last, |this| this.min(last));
         if point.value.is_none() || index.is_some_and(|index| index != this) {
             if !bucket.is_empty() {
                 out.push(merge(&bucket));
@@ -75,7 +78,7 @@ fn merge(bucket: &[&Point]) -> Point {
     let values: Vec<f64> = bucket.iter().filter_map(|point| point.value).collect();
     Point {
         at: bucket.last().map_or(0, |point| point.at),
-        value: Some(values.iter().sum::<f64>() / values.len().max(1) as f64),
+        value: Some(values.iter().sum::<f64>() / numbers::count(values.len().max(1))),
         target: bucket.iter().rev().find_map(|point| point.target),
     }
 }

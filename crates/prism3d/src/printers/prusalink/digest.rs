@@ -17,7 +17,11 @@ pub async fn send(
 ) -> Result<Response, ()> {
     let url = format!("{}{path}", target.address);
     let Some(password) = target.secret else {
-        return http.request(method, url).send().await.map_err(|_| ());
+        return http
+            .request(method, url)
+            .send()
+            .await
+            .map_err(|_transport| ());
     };
     // reqwest does not strip X-Api-Key on redirects. Keep both attempts direct.
     let direct = super::direct_client().ok_or(())?;
@@ -25,7 +29,7 @@ pub async fn send(
     if !requires_digest(target) {
         request = request.header("X-Api-Key", password);
     }
-    let first = request.send().await.map_err(|_| ())?;
+    let first = request.send().await.map_err(|_transport| ())?;
     respond(first, method, target, path).await
 }
 
@@ -53,7 +57,7 @@ pub(super) async fn respond(
         .header(AUTHORIZATION, answer)
         .send()
         .await
-        .map_err(|_| ())
+        .map_err(|_transport| ())
 }
 
 fn answer(

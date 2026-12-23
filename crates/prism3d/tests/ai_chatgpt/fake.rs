@@ -1,7 +1,11 @@
 //! OpenAI's accounts service and models list as a ChatGPT plan reaches them, in their documented
-//! shapes, so no test signs in to ChatGPT (ADR 0027). Each sign-in's code names how it goes: a code
-//! with `short` expires at once, `revoked` can't be refreshed, `plan-free` lacks the plan scope,
-//! `limit` and `unshared` are refused by the models list, and `wrong-nonce` is for another sign-in.
+//! shapes, so no test signs in to ChatGPT (ADR 0027). Each sign-in's code names how it goes, and a
+//! code named here goes no other way: `short` expires at once, as do `short-paused`, whose refresh
+//! waits to be resumed, `short-revoked`, which can't be refreshed, and `short-broken`, whose
+//! refresh fails; `plan-free` lacks the plan scope, `limit` and `unshared` are refused by the
+//! models list, `wrong-nonce` is for another sign-in, `denied` and `moved` are never redeemed, and
+//! `stuck` can't be revoked. Any other code is a sign-in that goes well. The models list and the
+//! model answer only an access token this service issued.
 //! A plan's model reads a file in a stream; the model `spent` has used up the plan's usage.
 
 use std::collections::HashMap;
@@ -35,6 +39,8 @@ use serde_json::json;
 use sha2::Digest;
 
 pub const CLIENT_ID: &str = "oaiapp_test";
+/// The client ids a sign-in is redeemed with: the one kept, and one a second first sign-in is given.
+const CLIENT_IDS: [&str; 2] = [CLIENT_ID, "oaiapp_other"];
 const PLAN_SCOPE: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 
@@ -54,6 +60,8 @@ pub struct Accounts {
     pub resume: Arc<tokio::sync::Notify>,
     pub reads: Arc<AtomicUsize>,
     revoked: Arc<Mutex<Vec<String>>>,
+    /// The access tokens issued, which alone the models list and the model answer.
+    issued: Arc<Mutex<Vec<String>>>,
     /// Whether discovery names a revocation endpoint on another host, which is never reached.
     pub elsewhere: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -78,6 +86,20 @@ impl Accounts {
 
     pub fn refreshes(&self) -> usize {
         self.refreshes.load(Ordering::SeqCst)
+    }
+
+    /// Issues an access token, which the models list and the model then answer.
+    fn issue(&self, token: String) -> String {
+        self.issued.lock().expect("issued").push(token.clone());
+        token
+    }
+
+    /// The access token a request carries, if this service issued it.
+    fn bearer(&self, headers: &HeaderMap) -> Option<String> {
+        let sent = headers.get("authorization")?.to_str().ok()?;
+        let token = sent.strip_prefix("Bearer ")?;
+        let issued = self.issued.lock().expect("issued");
+        issued.iter().find(|issued| *issued == token).cloned()
     }
 }
 
@@ -161,11 +183,11 @@ struct RevokeForm {
     client_id: String,
 }
 
-/// Revokes a refresh token; one with `stuck` in it can't be.
+/// Revokes a refresh token; the `stuck` sign-in's can't be.
 async fn revoke(State(accounts): State<Accounts>, Form(form): Form<RevokeForm>) -> StatusCode {
     assert_eq!(form.token_type_hint, "refresh_token");
     assert_eq!(form.client_id, CLIENT_ID);
-    if form.token.contains("stuck") {
+    if form.token == "refresh-stuck" {
         return StatusCode::INTERNAL_SERVER_ERROR;
     }
     accounts.revoked.lock().expect("revoked").push(form.token);
@@ -189,7 +211,7 @@ fn refused(error: &str) -> Response {
 
 async fn token(State(accounts): State<Accounts>, Form(form): Form<TokenForm>) -> Response {
     assert_eq!(form.resource, "https://api.openai.com/v1");
-    assert!(form.client_id.starts_with("oaiapp_"));
+    assert!(CLIENT_IDS.contains(&form.client_id.as_str()));
     match form.grant_type.as_str() {
         "authorization_code" => redeem(&accounts, &form),
         "refresh_token" => refresh(&accounts, &form).await,
@@ -215,11 +237,11 @@ fn redeem(accounts: &Accounts, form: &TokenForm) -> Response {
 
 /// How a code that never reaches its sign-in is answered.
 fn refused_code(code: &str) -> Option<Response> {
-    if code.contains("moved") {
+    if code == "moved" {
         let to = [(axum::http::header::LOCATION, "/api/accounts/oauth/token")];
         return Some((StatusCode::TEMPORARY_REDIRECT, to).into_response());
     }
-    code.contains("denied").then(|| refused("invalid_client"))
+    (code == "denied").then(|| refused("invalid_client"))
 }
 
 /// The sign-in `code` was approved for, taken once, if the verifier matches its challenge.
@@ -232,17 +254,18 @@ fn verified(accounts: &Accounts, form: &TokenForm, code: &str) -> Option<Started
 
 /// The tokens a redeemed code is answered with.
 fn issued(accounts: &Accounts, form: &TokenForm, code: &str, started: &Started) -> Response {
-    let nonce = match code.contains("wrong-nonce") {
+    let nonce = match code == "wrong-nonce" {
         true => format!("{}-other", started.nonce),
         false => started.nonce.clone(),
     };
-    let scope = match code.contains("plan-free") {
+    let scope = match code == "plan-free" {
         true => "openid profile email offline_access",
         false => PLAN_SCOPE,
     };
-    let expires_in = if code.contains("short") { 0 } else { 3600 };
+    let short = ["short", "short-paused", "short-revoked", "short-broken"];
+    let expires_in = if short.contains(&code) { 0 } else { 3600 };
     Json(json!({
-        "access_token": format!("access-{code}"),
+        "access_token": accounts.issue(format!("access-{code}")),
         "refresh_token": format!("refresh-{code}"),
         "id_token": id_token(&accounts.base, &form.client_id, &nonce),
         "token_type": "Bearer",
@@ -256,19 +279,20 @@ fn issued(accounts: &Accounts, form: &TokenForm, code: &str, started: &Started) 
 async fn refresh(accounts: &Accounts, form: &TokenForm) -> Response {
     accounts.refreshes.fetch_add(1, Ordering::SeqCst);
     let refresh_token = form.refresh_token.as_deref().expect("a refresh token");
-    if refresh_token.contains("paused") {
+    if refresh_token == "refresh-short-paused" {
         accounts.refreshing.notify_one();
         accounts.resume.notified().await;
     } else {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     }
-    if refresh_token.contains("revoked") {
+    if refresh_token == "refresh-short-revoked" {
         return refused("refresh_token_reused");
     }
-    if refresh_token.contains("broken") {
+    if refresh_token == "refresh-short-broken" {
         return refused("server_error");
     }
-    Json(json!({ "access_token": "access-renewed", "expires_in": 3600, "token_type": "Bearer" }))
+    let renewed = accounts.issue("access-renewed".to_string());
+    Json(json!({ "access_token": renewed, "expires_in": 3600, "token_type": "Bearer" }))
         .into_response()
 }
 
@@ -287,12 +311,10 @@ fn id_token(issuer: &str, client_id: &str, nonce: &str) -> String {
 }
 
 /// The models a ChatGPT plan lists, or why it refuses.
-async fn models(headers: HeaderMap) -> Response {
-    let bearer = headers
-        .get("authorization")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or("");
+async fn models(State(accounts): State<Accounts>, headers: HeaderMap) -> Response {
+    let Some(bearer) = accounts.bearer(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
     let refusal = |status: StatusCode, code: &str| {
         (
             status,
@@ -300,20 +322,17 @@ async fn models(headers: HeaderMap) -> Response {
         )
             .into_response()
     };
-    if bearer.contains("limit") {
+    if bearer == "access-limit" {
         return refusal(
             StatusCode::TOO_MANY_REQUESTS,
             "subscription_sharing_usage_limit_exceeded",
         );
     }
-    if bearer.contains("unshared") {
+    if bearer == "access-unshared" {
         return refusal(
             StatusCode::FORBIDDEN,
             "subscription_sharing_user_not_eligible",
         );
-    }
-    if !bearer.starts_with("access-") {
-        return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(json!({ "models": [
         { "slug": "gpt-5.5", "display_name": "GPT-5.5", "visibility": "list" },
@@ -330,11 +349,7 @@ async fn responses(
     Json(body): Json<Value>,
 ) -> Response {
     accounts.reads.fetch_add(1, Ordering::SeqCst);
-    let bearer = headers
-        .get("authorization")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    if !bearer.starts_with("Bearer access-") {
+    if accounts.bearer(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     assert_eq!(

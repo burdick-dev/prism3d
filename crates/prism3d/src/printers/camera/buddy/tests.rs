@@ -109,6 +109,11 @@ async fn an_unreachable_camera_returns_only_the_shared_failure_code() {
     assert_eq!(bytes.as_ref(), br#"{"error":"unreachable"}"#);
 }
 
+/// An RTSP request line's method, address and version.
+fn request_line(line: &str) -> Vec<&str> {
+    line.split(' ').collect()
+}
+
 /// One anonymous RTSP session, with no second connection for snapshots.
 async fn live(listener: TcpListener) {
     let url = format!("rtsp://{}/live", listener.local_addr().unwrap());
@@ -117,9 +122,13 @@ async fn live(listener: TcpListener) {
     let mut lines = BufReader::new(reader).lines();
     let frames = h264::frames();
     let session = "Session: 5052;timeout=60".to_string();
-    for method in ["DESCRIBE", "SETUP", "PLAY"] {
+    for (method, address) in [
+        ("DESCRIBE", url.clone()),
+        ("SETUP", format!("{url}/trackID=0")),
+        ("PLAY", url.clone()),
+    ] {
         let request = lines.next_line().await.unwrap().unwrap();
-        assert!(request.starts_with(&format!("{method} {url}")), "{request}");
+        assert_eq!(request_line(&request), [method, &address, "RTSP/1.0"]);
         let mut cseq = None;
         while let Some(line) = lines.next_line().await.unwrap() {
             if line.is_empty() {
@@ -161,7 +170,7 @@ async fn live(listener: TcpListener) {
     }
     tokio::select! {
         () = stream_clip(&mut writer, &frames) => {},
-        last = lines.next_line() => assert!(last.unwrap().is_none_or(|line| line.starts_with("TEARDOWN "))),
+        last = lines.next_line() => assert!(last.unwrap().is_none_or(|line| request_line(&line)[0] == "TEARDOWN")),
     }
 }
 
@@ -234,7 +243,14 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let ws = websocket(cameras.clone(), id, url.clone(), allowed.clone()).await;
     let (mut socket, _) = tokio_tungstenite::connect_async(&ws).await.unwrap();
     let codec = read_message(&mut socket).await;
-    assert!(matches!(codec, Message::Text(text) if text.contains("avc1.42")));
+    let Message::Text(codec) = codec else {
+        panic!("expected the codec first");
+    };
+    let codec: serde_json::Value = serde_json::from_str(&codec).unwrap();
+    assert_eq!(
+        codec,
+        serde_json::json!({"codec": "avc1.42C00A", "width": 64, "height": 48})
+    );
     let init = read_message(&mut socket).await;
     assert!(matches!(init, Message::Binary(data) if &data[4..8] == b"ftyp"));
     let Message::Binary(first) = read_message(&mut socket).await else {

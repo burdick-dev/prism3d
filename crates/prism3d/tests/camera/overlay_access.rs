@@ -367,7 +367,7 @@ async fn closed(mut socket: Socket, was_live: bool) {
             | Some(Ok(Message::Close(_)))
             | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))) => return,
             Some(Ok(Message::Binary(_))) => assert!(was_live, "unauthorized camera frame"),
-            Some(Ok(Message::Text(text))) => assert!(text.contains("error")),
+            Some(Ok(Message::Text(text))) => assert!(is_error(&text), "{text}"),
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
             other => panic!("unexpected WebSocket result: {other:?}"),
         }
@@ -441,7 +441,7 @@ async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
         panic!("expected the H.264 codec first");
     };
     let codec: Value = serde_json::from_str(&codec).unwrap();
-    assert!(codec["codec"].as_str().unwrap().starts_with("avc1.42"));
+    assert_eq!(codec["codec"], CODEC);
     assert_eq!(first_box(&next(&mut socket).await), "ftyp");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
     revoke(&admin, &link).await;

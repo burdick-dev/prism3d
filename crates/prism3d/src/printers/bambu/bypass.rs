@@ -69,7 +69,7 @@ pub(super) fn spool_in_bypass(print: &Value, number: usize) -> Option<Slot> {
     if !(1..=9).contains(&number) || !loaded_from_bypass(print, number) {
         return None;
     }
-    let id = 256 - number as i64;
+    let id = 256 - i64::try_from(number).ok()?;
     let entry = print
         .get("vir_slot")?
         .as_array()?

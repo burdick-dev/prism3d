@@ -23,7 +23,7 @@ impl Sessions {
     pub(crate) fn bed_changes(&self, id: Uuid) -> Result<tokio::sync::watch::Receiver<()>, Error> {
         self.tasks
             .lock()
-            .map_err(|_| Error::Unavailable)?
+            .or(Err(Error::Unavailable))?
             .get(&id)
             .map(|h| h.bed_changes.subscribe())
             .ok_or(Error::Unavailable)
@@ -33,13 +33,13 @@ impl Sessions {
         let (reply, answer) = oneshot::channel();
         self.tasks
             .lock()
-            .map_err(|_| Error::Unavailable)?
+            .or(Err(Error::Unavailable))?
             .get(&id)
             .ok_or(Error::Unavailable)?
             .transfers
             .try_send(Command { transfer, reply })
-            .map_err(|_| Error::Unavailable)?;
-        answer.await.map_err(|_| Error::Unverified)?
+            .or(Err(Error::Unavailable))?;
+        answer.await.map_err(|_closed| Error::Unverified)?
     }
 }
 
@@ -132,13 +132,13 @@ impl Command {
         };
         let verified = timeout_at(deadline, self.probe(pool, &device, slice.as_ref()))
             .await
-            .map_err(|_| Error::Unavailable)??;
+            .map_err(|_elapsed| Error::Unavailable)??;
         if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
         let (guard, id, fresh) = timeout_at(deadline, transfer.reserve(pool))
             .await
-            .map_err(|_| Error::Unverified)??;
+            .map_err(|_elapsed| Error::Unverified)??;
         if self.reply.is_closed() {
             return Err(Error::Conflict);
         }
@@ -152,7 +152,7 @@ impl Command {
             let upload = device.upload(id, transfer.bytes.clone(), &transfer.checksum);
             let result = timeout_at(deadline, upload)
                 .await
-                .map_err(|_| Error::Unverified)?;
+                .or(Err(Error::Unverified))?;
             if matches!(result, Err(Error::UnexpectedPrint)) {
                 transfer
                     .record_receipt(guard, Receipt::UnexpectedPrint)
@@ -163,7 +163,7 @@ impl Command {
         }
         timeout_at(deadline, device.verify(id, &transfer.bytes))
             .await
-            .map_err(|_| Error::Unverified)??;
+            .map_err(|_elapsed| Error::Unverified)??;
         if !fresh {
             return Ok(Staged::Present);
         }

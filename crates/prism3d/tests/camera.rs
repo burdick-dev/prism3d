@@ -58,6 +58,9 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use uuid::Uuid;
 
 const SIGN_IN: &str = "maker:s3cret";
+/// What a browser's MediaSource is told the clip is: `avc1.` and then the profile, constraint
+/// and level bytes of the fixture's SPS, which are `42 c0 0a`.
+const CODEC: &str = "avc1.42C00A";
 /// A Bambu printer's LAN access code, and how its camera is signed in to with it.
 const ACCESS_CODE: &str = "1234abcd";
 const BAMBU_SIGN_IN: &str = "bblp:1234abcd";
@@ -210,12 +213,18 @@ async fn requests(reader: impl tokio::io::AsyncRead + Unpin, sender: mpsc::Sende
             method: lines[0].split(' ').next().unwrap().to_string(),
             cseq: header("CSeq").unwrap_or_default(),
             signed_in: header("Authorization").is_some_and(|given| expected.contains(&given)),
-            secure: lines[0].contains(" rtsps://"),
+            secure: scheme(&lines[0]) == "rtsps",
         };
         if sender.send(request).await.is_err() {
             return;
         }
     }
+}
+
+/// The scheme of the address in a request line, which is a method, an address and a version.
+fn scheme(request_line: &str) -> String {
+    let address = request_line.split(' ').nth(1).unwrap_or_default();
+    url::Url::parse(address).map_or_else(|_| String::new(), |url| url.scheme().to_string())
 }
 
 /// Answers one client: Basic sign-in for DESCRIBE, then the clip on a loop at ten frames a second.
@@ -360,11 +369,16 @@ fn first_box(message: &Message) -> String {
     String::from_utf8(bytes[4..8].to_vec()).unwrap()
 }
 
+/// Whether a text message is the stream's error, `{"error": code}`, and not its codec.
+fn is_error(text: &str) -> bool {
+    serde_json::from_str::<Value>(text).is_ok_and(|message| message.get("error").is_some())
+}
+
 /// The first error the stream sends, after whatever came before it.
 async fn first_error(socket: &mut Socket) -> String {
     loop {
         if let Message::Text(text) = next(socket).await
-            && text.contains("error")
+            && is_error(&text)
         {
             return text.to_string();
         }
@@ -403,7 +417,7 @@ async fn the_card_sees_the_camera_kind_and_address_but_never_its_password() {
         printer["camera"],
         json!({"kind": "rtsp", "shown": "rtsp://192.168.1.20:554/stream1"})
     );
-    assert!(!printer.to_string().contains("s3cret"));
+    assert!(!printer.to_string().contains("s3cret")); // allow-text-assert: proves the camera's password is absent from the listing
 
     // Left empty, the camera is kept; forgotten, it is gone.
     assert_eq!(edit(&app, id, json!({"camera": ""})).await.status(), 204);
@@ -439,14 +453,7 @@ async fn an_rtsp_camera_arrives_as_its_codec_an_init_segment_and_then_fragments(
         panic!("the codec comes first");
     };
     let codec: Value = serde_json::from_str(&codec).unwrap();
-    assert!(
-        codec["codec"].as_str().unwrap().starts_with("avc1.42"),
-        "{codec}"
-    );
-    assert_eq!(
-        (codec["width"].clone(), codec["height"].clone()),
-        (json!(64), json!(48))
-    );
+    assert_eq!(codec, json!({"codec": CODEC, "width": 64, "height": 48}));
     assert_eq!(first_box(&next(&mut socket).await), "ftyp");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
@@ -727,8 +734,53 @@ async fn an_address_that_gives_a_single_picture_is_not_a_stream_prism3d_shows() 
 
 /// Everything this test binary logs. One subscriber for the whole binary, because tracing caches
 /// whether a log line is wanted across threads, which a subscriber held by one test can miss.
+/// What the tests' subscriber saw: the formatted lines, and each event as its level and fields.
 #[derive(Clone, Default)]
-struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>, Events);
+
+/// One logged event. A field holds what the log would print for it.
+#[derive(Clone)]
+struct Event {
+    level: tracing::Level,
+    fields: std::collections::BTreeMap<&'static str, String>,
+}
+
+#[derive(Clone, Default)]
+struct Events(Arc<std::sync::Mutex<Vec<Event>>>);
+
+impl Log {
+    fn events(&self) -> Vec<Event> {
+        self.1.0.lock().unwrap().clone()
+    }
+}
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Events {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _context: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(Event {
+            level: *event.metadata().level(),
+            fields: fields.0,
+        });
+    }
+}
+
+#[derive(Default)]
+struct Fields(std::collections::BTreeMap<&'static str, String>);
+
+impl tracing::field::Visit for Fields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.0.insert(field.name(), format!("{value:?}"));
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        self.0.insert(field.name(), value.to_string());
+    }
+}
 
 impl std::io::Write for Log {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -756,6 +808,7 @@ fn camera_log() -> &'static Log {
                     .with_writer(move || writer.clone())
                     .with_ansi(false),
             )
+            .with(log.1.clone())
             .init();
         log
     })
@@ -772,25 +825,29 @@ async fn a_failed_camera_is_logged_with_why_but_not_its_password() {
     )
     .await;
     // Another fake may have used this port before we bound it. Only read new warnings.
-    let start = log.0.lock().unwrap().len();
+    let start = log.events().len();
     assert_eq!(image(&app, id).await.1, json!({"error": "page"}));
-    let logged = String::from_utf8(log.0.lock().unwrap()[start..].to_vec()).unwrap();
-    let expected = format!(
-        "camera=http://camera.invalid:{}/webcam/webrtc",
+    let shown = format!(
+        "http://camera.invalid:{}/webcam/webrtc",
         camera.split_once(':').unwrap().1
     );
-    let line = logged
-        .lines()
-        .find(|line| {
-            line.contains("camera could not be watched")
-                && line.split_whitespace().any(|field| field == expected)
-        })
-        .unwrap_or_else(|| panic!("the failure is logged: {logged}"));
-    assert!(line.contains("no stream beside it"), "{line}");
-    assert!(
-        !line.contains("s3cret") && !line.contains("maker") && !line.contains("hidden"),
-        "{line}"
+    let events = log.events();
+    let event = events[start..]
+        .iter()
+        .find(|event| event.fields.get("camera") == Some(&shown))
+        .expect("the failure is logged with the camera's address");
+    assert_eq!(event.level, tracing::Level::WARN);
+    assert_eq!(event.fields["failure"], "page");
+    assert_eq!(
+        event.fields.keys().copied().collect::<Vec<_>>(),
+        ["camera", "detail", "failure", "message"]
     );
+    for said in event.fields.values() {
+        let secret = ["s3cret", "maker", "hidden"]
+            .into_iter()
+            .find(|secret| said.contains(secret)); // allow-text-assert: proves the camera's secrets are absent from the logged event
+        assert_eq!(secret, None, "{said}");
+    }
 }
 
 /// The app with one Bambu printer of `model`, whose camera it reaches on `camera_port`.
@@ -829,7 +886,8 @@ async fn a_bambu_printer_is_watched_through_its_own_camera_over_tls() {
     let Message::Text(codec) = next(&mut socket).await else {
         panic!("the codec comes first");
     };
-    assert!(codec.contains("avc1.42"), "{codec}");
+    let codec: Value = serde_json::from_str(&codec).unwrap();
+    assert_eq!(codec, json!({"codec": CODEC, "width": 64, "height": 48}));
     assert_eq!(first_box(&next(&mut socket).await), "ftyp");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
 }

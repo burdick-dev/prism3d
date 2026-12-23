@@ -67,11 +67,14 @@ pub async fn probe(
     let response = request(http, &format!("{address}/server/info"), None)
         .send()
         .await
-        .map_err(|_| ProbeError::Unreachable)?;
+        .map_err(|_transport| ProbeError::Unreachable)?;
     if !response.status().is_success() {
         return Err(ProbeError::Unreachable);
     }
-    let body: serde_json::Value = response.json().await.map_err(|_| ProbeError::Unreachable)?;
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_unreadable| ProbeError::Unreachable)?;
     let Some(result) = body.get("result") else {
         return Err(ProbeError::Unreachable);
     };
@@ -94,7 +97,7 @@ pub async fn probe(
     )
     .send()
     .await
-    .map_err(|_| ProbeError::Unreachable)?;
+    .or(Err(ProbeError::Unreachable))?;
     if protected.status().is_success() {
         return Ok(());
     }
@@ -153,11 +156,11 @@ async fn status(
     )
     .send()
     .await
-    .map_err(|_| ())?;
+    .map_err(|_transport| ())?;
     if !response.status().is_success() {
         return Err(());
     }
-    let body: QueryResponse = response.json().await.map_err(|_| ())?;
+    let body: QueryResponse = response.json().await.map_err(|_unreadable| ())?;
     let stats = body.result.status.print_stats;
     let progress = body
         .result

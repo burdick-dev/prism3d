@@ -1,14 +1,18 @@
 //! A fixed grid bounds the work independent of the camera resolution. Only cell
 //! centres inside the clockwise, convex plate outline contribute to a verdict.
-use image::RgbImage;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::Reference;
 use crate::error::{ApiError, ApiResult};
+use crate::numbers;
 
-const WIDTH: usize = 160;
-const HEIGHT: usize = 100;
+const COLUMNS: u16 = 160;
+const ROWS: u16 = 100;
+// `From` cannot be called in a constant, and a `u16` always fits a `usize`.
+const WIDTH: usize = COLUMNS as usize;
+const HEIGHT: usize = ROWS as usize;
 type Point = [f64; 2];
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -31,16 +35,25 @@ impl Area {
     }
 
     fn cells(self) -> Vec<usize> {
-        (0..WIDTH * HEIGHT)
-            .filter(|&i| {
-                let point = [
-                    ((i % WIDTH) as f64 + 0.5) / WIDTH as f64,
-                    ((i / WIDTH) as f64 + 0.5) / HEIGHT as f64,
-                ];
-                (0..4).all(|j| cross(self.0[j], self.0[(j + 1) % 4], point) > 0.)
-            })
+        centres()
+            .enumerate()
+            .filter(|&(_, point)| (0..4).all(|j| cross(self.0[j], self.0[(j + 1) % 4], point) > 0.))
+            .map(|(i, _)| i)
             .collect()
     }
+}
+
+/// Each cell's centre as a fraction of the grid, in the order cells are numbered: along a row,
+/// then down.
+fn centres() -> impl Iterator<Item = Point> {
+    (0..ROWS).flat_map(|row| {
+        (0..COLUMNS).map(move |column| {
+            [
+                (f64::from(column) + 0.5) / f64::from(COLUMNS),
+                (f64::from(row) + 0.5) / f64::from(ROWS),
+            ]
+        })
+    })
 }
 
 /// Evidence about a single image, never authority to clear or start a job.
@@ -77,7 +90,8 @@ impl ResultView {
 
 struct Grid {
     aspect: f64,
-    pixels: RgbImage,
+    /// Each cell's colour, in the order cells are numbered.
+    pixels: Vec<[i16; 3]>,
 }
 
 impl Grid {
@@ -86,15 +100,16 @@ impl Grid {
         Some(Self {
             aspect: f64::from(image.width()) / f64::from(image.height()),
             pixels: image
-                .thumbnail_exact(WIDTH as u32, HEIGHT as u32)
-                .into_rgb8(),
+                .thumbnail_exact(u32::from(COLUMNS), u32::from(ROWS))
+                .into_rgb8()
+                .pixels()
+                .map(|pixel| pixel.0.map(i16::from))
+                .collect(),
         })
     }
 
     fn rgb(&self, i: usize) -> [i16; 3] {
-        self.pixels[((i % WIDTH) as u32, (i / WIDTH) as u32)]
-            .0
-            .map(i16::from)
+        self.pixels[i]
     }
 
     fn light(&self, i: usize) -> i16 {
@@ -178,7 +193,7 @@ pub(super) fn assess(bytes: &[u8], references: &[Reference], area: Area) -> Resu
     let Some((id, Difference { marks, .. })) = best else {
         return ResultView::unable(reason);
     };
-    let ratio = marks.len() as f64 / cells.len() as f64;
+    let ratio = numbers::count(marks.len()) / numbers::count(cells.len());
     let verdict = if ratio > 0.24 {
         PlateAdvisory::Alignment
     } else if !marks.is_empty() {

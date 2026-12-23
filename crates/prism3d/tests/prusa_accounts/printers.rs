@@ -28,7 +28,7 @@ async fn disconnect_while_prusa_is_replying_discards_the_printer_list() {
     };
     let (reply, ()) = tokio::join!(listing, disconnect);
     assert_eq!(reply.status(), StatusCode::CONFLICT);
-    assert!(!reply.text().await.unwrap().contains("Private printer"));
+    assert!(!reply.text().await.unwrap().contains("Private printer")); // allow-text-assert: the list is absent
     assert!(workshop.status(ada).await.connections.is_empty());
 }
 
@@ -98,6 +98,26 @@ async fn the_wrong_identity_never_reads_printers_or_inherits_the_previous_connec
         .await;
     assert!(workshop.prusa.calls().listed.is_empty());
     assert_eq!(workshop.only_account(ada).await.status, "expired");
+}
+
+#[tokio::test]
+async fn a_listing_that_is_not_the_json_it_claims_to_be_fails_and_keeps_the_account() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db.pool).await;
+    let ada = common::add_profile(&db.pool, "Ada").await;
+    let saved = workshop.connect(ada, "Home", "home").await;
+    workshop
+        .prusa
+        .offer_printers(json!({"structuredContent":{"items":[]}}));
+    workshop.prusa.garble_next_listing();
+    workshop
+        .action(ada, "printers", &saved, StatusCode::BAD_GATEWAY)
+        .await;
+    assert_eq!(workshop.only_account(ada).await, saved);
+    // The next listing is read, so the failure was the garbled answer.
+    workshop
+        .action(ada, "printers", &saved, StatusCode::OK)
+        .await;
 }
 
 #[tokio::test]

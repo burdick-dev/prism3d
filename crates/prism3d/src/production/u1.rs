@@ -70,7 +70,7 @@ impl Slice {
         if bytes.len() > super::transfer::MAX_GCODE {
             return Err(Blocker::Profile);
         }
-        let text = std::str::from_utf8(bytes).map_err(|_| Blocker::Profile)?;
+        let text = std::str::from_utf8(bytes).map_err(|_not_utf8| Blocker::Profile)?;
         let mut config = Config::default();
         let mut path = Toolpath::default();
         for line in text.lines() {

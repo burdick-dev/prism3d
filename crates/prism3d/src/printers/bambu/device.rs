@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::fans;
 use super::nozzle;
 use super::stage;
+use crate::numbers;
 
 use crate::printers::status::Details;
 
@@ -34,7 +35,7 @@ pub(super) fn details(print: &Value) -> Details {
             .get(key)
             .and_then(number)
             .filter(|value| *value >= 0.0)
-            .map(|value| value as u32)
+            .and_then(numbers::truncated::<u32>)
     };
     Details {
         layer: count("layer_num"),

@@ -55,8 +55,8 @@ pub(super) async fn add(
     headers: HeaderMap,
     request: Result<Json<Body>, JsonRejection>,
 ) -> ApiResult {
-    let Json(body) =
-        request.map_err(|_| ApiError::Refused("Check the PrusaLink connection details."))?;
+    let Json(body) = request
+        .map_err(|_rejection| ApiError::Refused("Check the PrusaLink connection details."))?;
     if !body.share_with_workshop {
         return Err(ApiError::Refused(
             "Confirm sharing this printer with the workshop.",
@@ -64,7 +64,7 @@ pub(super) async fn add(
     }
     let address = Protocol::PrusaLink
         .normalize_address(&body.address)
-        .map_err(|_| ApiError::Refused("Enter the PrusaLink host or IP address."))?;
+        .map_err(|_invalid| ApiError::Refused("Enter the PrusaLink host or IP address."))?;
     let local = NewPrinter::prusalink(
         &address,
         &body.token,

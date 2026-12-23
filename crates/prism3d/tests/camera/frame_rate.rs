@@ -117,7 +117,7 @@ async fn one_rtsp_connection_serves_capped_jpegs_and_full_rate_fmp4() {
             panic!("expected the H.264 codec first");
         };
         let codec: Value = serde_json::from_str(&codec).unwrap();
-        assert!(codec["codec"].as_str().unwrap().starts_with("avc1.42"));
+        assert_eq!(codec["codec"], CODEC);
         assert_eq!(first_box(&next(&mut full).await), "ftyp");
         for _ in 0..12 {
             assert_eq!(first_box(&next(&mut full).await), "moof");

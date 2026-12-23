@@ -56,7 +56,7 @@ pub(super) async fn switch(
         ),
     )
     .await
-    .map_err(|_| SETUP_TIMEOUT)??;
+    .map_err(|_elapsed| SETUP_TIMEOUT)??;
 
     // Both states control the outlet directly, independent of the printer connection.
     let dispatch_by = Instant::now() + SETUP_WAIT;
@@ -67,7 +67,7 @@ pub(super) async fn switch(
         {
             return Err(BINDING_CHANGED);
         }
-        if !target.verify_owner().await.map_err(|_| VERIFY_FAILED)? {
+        if !target.verify_owner().await.or(Err(VERIFY_FAILED))? {
             return Err(SWITCH_UNAVAILABLE);
         }
         // An outlet has no atomic "only if idle" command. The route requires
@@ -86,14 +86,16 @@ pub(super) async fn switch(
         Ok(())
     })
     .await
-    .map_err(|_| SETUP_TIMEOUT)??;
+    .map_err(|_elapsed| SETUP_TIMEOUT)??;
 
     let sent = tokio::select! {
         biased;
         () = sleep_until(dispatch_by) => return Err(COMMAND_UNCONFIRMED),
-        result = target.dispatch(request.state) => result.map_err(|_| COMMAND_UNCONFIRMED)?,
+        result = target.dispatch(request.state) => result.map_err(|_home_assistant_error| COMMAND_UNCONFIRMED)?,
     };
-    sent.confirm().await.map_err(|_| COMMAND_UNCONFIRMED)?;
+    sent.confirm()
+        .await
+        .map_err(|_home_assistant_error| COMMAND_UNCONFIRMED)?;
     // The DB transaction holds both locks through acknowledgement and releases on cancellation.
     Ok(StatusCode::NO_CONTENT)
 }
@@ -115,13 +117,13 @@ async fn preflight(
         Ok((saved, binding))
     })
     .await
-    .map_err(|_| SETUP_TIMEOUT)??;
+    .map_err(|_elapsed| SETUP_TIMEOUT)??;
     let entity = binding.plug_state.ok_or(ApiError::Conflict(
         "This printer has no linked Home Assistant power switch.",
     ))?;
     let target = VerifiedSwitch::find(&saved.credentials, &binding.device_id, entity)
         .await
-        .map_err(|_| VERIFY_FAILED)?
+        .or(Err(VERIFY_FAILED))?
         .ok_or(SWITCH_UNAVAILABLE)?;
     Ok((saved, target))
 }

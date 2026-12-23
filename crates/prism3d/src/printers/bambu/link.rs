@@ -81,13 +81,13 @@ impl Link {
         let (client, mut events) = AsyncClient::new(options, 16);
         tokio::time::timeout(CONNECT_TIMEOUT, connected(&mut events))
             .await
-            .map_err(|_| LinkError::Unreachable)??;
+            .map_err(|_elapsed| LinkError::Unreachable)??;
         let link = Self::reading(client, serial, events, record, conclusive_seen);
         let topic = format!("device/{serial}/report");
         link.client
             .subscribe(topic, QoS::AtMostOnce)
             .await
-            .map_err(|_| LinkError::Unreachable)?;
+            .or(Err(LinkError::Unreachable))?;
         link.pushall().await.map_err(|()| LinkError::Unreachable)?;
         Ok(link)
     }
@@ -185,7 +185,7 @@ impl Link {
         self.client
             .publish(topic, QoS::AtMostOnce, false, request.to_string())
             .await
-            .map_err(|_| ())
+            .map_err(|_client_error| ())
     }
 
     /// Decide and queue a control against the same report, without yielding to the reader.
@@ -202,7 +202,8 @@ impl Link {
             return Err(ControlError::Unreachable);
         }
         let request = prepare(&reports.data, reports.observation)?;
-        self.enqueue(request).map_err(|_| ControlError::Unreachable)
+        self.enqueue(request)
+            .map_err(|_unreachable| ControlError::Unreachable)
     }
 
     fn enqueue(&self, request: Value) -> Result<(), Error> {
@@ -213,7 +214,7 @@ impl Link {
                 false,
                 request.to_string(),
             )
-            .map_err(|_| Error::Unreachable)
+            .map_err(|_client_error| Error::Unreachable)
     }
 
     fn recovery_ready(&self, reports: &Reports, max_age: Duration) -> bool {

@@ -76,8 +76,8 @@ async fn the_secret_is_returned_once_and_only_its_digest_is_saved() {
     assert_ne!(id, other_id);
     assert!(secret != other_secret);
     let list = tokens(&app).await;
-    assert!(!list.to_string().contains(&secret));
-    assert!(!list.to_string().contains(&other_secret));
+    assert!(!list.to_string().contains(&secret)); // allow-text-assert: proves the token's secret is absent from the listing
+    assert!(!list.to_string().contains(&other_secret)); // allow-text-assert: proves the token's secret is absent from the listing
     assert_eq!(
         list,
         json!([
@@ -183,7 +183,7 @@ async fn invalid_scopes_labels_and_lifetimes_are_refused_without_echoing_input()
         body[field] = invalid;
         let response = client.post(&url).json(&body).send().await.unwrap();
         assert_eq!(response.status(), 422, "{field}");
-        assert!(!response.text().await.unwrap().contains("private-input"));
+        assert!(!response.text().await.unwrap().contains("private-input")); // allow-text-assert: proves the refused input is absent from the answer
     }
     let invalid = client
         .delete(format!("{url}/private-input"))

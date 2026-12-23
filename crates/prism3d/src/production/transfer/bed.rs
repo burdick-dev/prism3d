@@ -234,6 +234,7 @@ impl BedReview {
     }
 
     async fn save(&self, tx: &mut PgTransaction<'_>, artifact: Uuid) -> Result<(), Error> {
+        let tool = i16::try_from(self.tool).map_err(|_no_such_tool| Error::Unsupported)?;
         // The caller holds the job row, serializing this with answers and
         // other reviews. Supersession must never erase who cleared a bed.
         sqlx::query(
@@ -261,7 +262,7 @@ impl BedReview {
         .bind(self.caller.profile_id)
         .bind(self.caller.version)
         .bind(&self.input.requirements)
-        .bind(self.tool as i16)
+        .bind(tool)
         .bind(self.surface)
         .execute(&mut **tx)
         .await?;

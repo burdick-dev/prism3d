@@ -39,12 +39,11 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
     let (db, app) = common::serve_with_database().await;
     let empty = fetch(app.url.clone(), None).await;
     assert_eq!(empty.status(), 200);
-    assert!(
-        empty
-            .text()
-            .await
-            .unwrap()
-            .contains("No printers connected.")
+    let empty = Page::parse(&empty.text().await.unwrap());
+    assert_eq!(printer_cards(&empty), []);
+    assert_eq!(
+        workshop_notes(&empty).last(),
+        Some(&"No printers connected.")
     );
 
     sqlx::query(
@@ -60,19 +59,30 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
     .unwrap();
     let page = fetch(app.url.clone(), None).await;
     assert_eq!(page.status(), 200);
-    let html = page.text().await.unwrap();
-    assert!(html.contains("A &amp; B"));
-    assert!(html.contains("connected · &lt;img src=&quot;plate&quot;&gt;.gcode (printing)"));
-    assert!(!html.contains("<img"));
-    assert!(html.contains("Reserve"));
-    assert!(html.contains("unknown · No job"));
-    assert!(!html.contains("No printers connected."));
+    let page = Page::parse(&page.text().await.unwrap());
+    assert_eq!(
+        printer_cards(&page),
+        [
+            ("A & B", r#"connected · <img src="plate">.gcode (printing)"#),
+            ("Reserve", "unknown · No job"),
+        ]
+    );
+    assert!(page.named("img").is_empty(), "a job's name is never markup");
+    assert_eq!(
+        workshop_notes(&page).len(),
+        1,
+        "only the note about the web app"
+    );
 
     require_sign_in(&db.pool).await;
     let locked = fetch(app.url, None).await;
     assert_eq!(locked.status(), 303);
     assert_eq!(location(&locked), "/login?next=/");
-    assert!(!locked.text().await.unwrap().contains("Reserve"));
+    assert_eq!(
+        locked.text().await.unwrap(),
+        "",
+        "nothing is served before sign-in"
+    );
 }
 
 #[tokio::test]

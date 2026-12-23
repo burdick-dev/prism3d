@@ -102,6 +102,16 @@ impl Workshop {
     }
 }
 
+/// Every text a queue row tells, however deeply a list or an object nests it.
+fn texts(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(text) => vec![text],
+        Value::Array(items) => items.iter().flat_map(texts).collect(),
+        Value::Object(fields) => fields.values().flat_map(texts).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
+    }
+}
+
 fn plate(copies: i32) -> Plate {
     Plate {
         id: Uuid::new_v4(),
@@ -525,7 +535,8 @@ async fn only_explicit_replacements_reuse_failed_cancelled_or_rejected_slots() {
         let row = &w.queue().await[0];
         assert_eq!(row["remaining"], 1);
         assert_eq!(row["needs_replacement"], 1);
-        assert!(!row.to_string().contains("warped"));
+        // A row tells numbers, flags and ids, so it has nowhere to carry the reason given.
+        assert!(texts(row).iter().all(|text| Uuid::parse_str(text).is_ok()));
         assert!(matches!(
             w.reserve(job(&p, printer)).await,
             Err(Error::Conflict)

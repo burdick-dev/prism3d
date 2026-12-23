@@ -54,9 +54,9 @@ impl Sessions {
         commands
             .send(commands::Command::Recovery(Command { intent, reply }))
             .await
-            .map_err(|_| Error::Unreachable)?;
+            .map_err(|_closed| Error::Unreachable)?;
         // Dropping the request after the session received it is not proof it wasn't sent.
-        answer.await.map_err(|_| Error::Unreachable)?
+        answer.await.map_err(|_closed| Error::Unreachable)?
     }
 }
 

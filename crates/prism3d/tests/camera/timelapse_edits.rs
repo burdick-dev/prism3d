@@ -206,7 +206,7 @@ async fn rejects_missing_duplicate_and_invalid_controls_without_echoing_them() {
             .await
             .unwrap();
         assert_eq!(response.status(), 422, "{name}: {invalid}");
-        assert!(!response.text().await.unwrap().contains("private"));
+        assert!(!response.text().await.unwrap().contains("private")); // allow-text-assert: proves the refused input is absent from the answer
     }
     assert_eq!(render_id(&db, id).await, None);
 }

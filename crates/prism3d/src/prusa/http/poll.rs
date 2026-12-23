@@ -47,7 +47,7 @@ impl Poll<'_> {
         // A false result skips one detail; losing the session stops the whole probe.
         self.authorize(account.profile)
             .await
-            .map_err(|_| Failure::Unavailable)?;
+            .map_err(|_api_error| Failure::Unavailable)?;
         Ok(eligible)
     }
 }

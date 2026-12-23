@@ -7,6 +7,7 @@ use super::bypass;
 use super::device::hex_color;
 use super::device::number;
 use super::positions::externals;
+use crate::numbers;
 use crate::printers::status::Filament;
 use crate::printers::status::Slot;
 use crate::printers::status::SlotTag;
@@ -94,7 +95,10 @@ pub(super) fn names(units: &[Value]) -> Vec<String> {
 /// The unit's id, such as 0 for the first AMS or 128 for the first AMS HT.
 pub(super) fn unit_id(unit: &Value) -> Option<i32> {
     let id = unit.get("id").and_then(number)?;
-    (0.0..=255.0).contains(&id).then_some(id as i32)
+    (0.0..=255.0)
+        .contains(&id)
+        .then(|| numbers::truncated(id))
+        .flatten()
 }
 
 /// The unit's serial number, when it reports one that is not blank.
@@ -116,7 +120,10 @@ pub(super) fn info(unit: &Value) -> Option<u64> {
 /// Bits 0 to 3 of the unit's `info`, or its id when `info` is missing.
 pub(super) fn kind(unit: &Value) -> &'static str {
     let info = info(unit);
-    let id = unit.get("id").and_then(number).map(|id| id as u64);
+    let id = unit
+        .get("id")
+        .and_then(number)
+        .and_then(numbers::truncated::<u64>);
     match (info.map(|info| info & 0xF), id) {
         (Some(2 | 5), _) => "AMS lite",
         (Some(3), _) => "AMS 2 Pro",
@@ -128,7 +135,11 @@ pub(super) fn kind(unit: &Value) -> &'static str {
 
 pub(super) fn tray_number(tray: &Value) -> Option<usize> {
     let id = tray.get("id").and_then(number)?;
-    (0.0..64.0).contains(&id).then(|| id as usize + 1)
+    let index = (0.0..64.0)
+        .contains(&id)
+        .then(|| numbers::truncated::<usize>(id))
+        .flatten()?;
+    Some(index + 1)
 }
 
 /// The external spools, empty ones included as Places lists them, each with the holder it is on.
@@ -248,6 +259,14 @@ fn tag(tray: &Value) -> Option<SlotTag> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_tray_is_numbered_from_one_and_only_within_the_trays_a_unit_can_report() {
+        assert_eq!(tray_number(&json!({"id": "3"})), Some(4));
+        assert_eq!(tray_number(&json!({"id": "63"})), Some(64));
+        assert_eq!(tray_number(&json!({"id": "64"})), None);
+        assert_eq!(tray_number(&json!({"id": "-1"})), None);
+    }
 
     #[test]
     fn units_carry_their_kind_humidity_and_temperature_and_slots_name_their_unit() {

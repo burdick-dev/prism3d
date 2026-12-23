@@ -70,10 +70,7 @@ impl Sampled {
     async fn fresh(&mut self) -> Result<bytes::Bytes, Failure> {
         loop {
             // A deadline alone must never repeat the last frame on a slow camera.
-            self.latest
-                .changed()
-                .await
-                .map_err(|_| Failure::Unreachable)?;
+            self.latest.changed().await.or(Err(Failure::Unreachable))?;
             // Never delay a disconnect. At the deadline take the newest available picture.
             if self.due > Instant::now() {
                 tokio::select! {

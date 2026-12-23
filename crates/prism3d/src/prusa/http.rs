@@ -218,7 +218,7 @@ async fn callback(
     // Never reflect query data, provider messages or arbitrary return URLs.
     let mut destination = Destination::General;
     let outcome = async {
-        let Query(reply) = params.map_err(|_| ApiError::Refused("Invalid callback."))?;
+        let Query(reply) = params.map_err(|_rejection| ApiError::Refused("Invalid callback."))?;
         let access = accounts(&state, profile, false).await?;
         let attempt = access.claim(reply.state.clone()).await?;
         destination = attempt.destination;

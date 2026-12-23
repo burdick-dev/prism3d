@@ -31,9 +31,32 @@ fn only_the_selected_input_is_opened() {
             .collect();
         assert_eq!(args.iter().filter(|&&arg| arg == "-i").count(), 1);
         assert!(args.windows(source.len()).any(|args| args == source));
-        assert!(!args.contains(&"-video_size"));
-        assert!(!args.contains(&"-input_format"));
-        assert!(args.ends_with(&["-f", "image2pipe", "pipe:1"]));
+        // Nothing but the source follows the shared options, so no capture size or format is forced.
+        let (before, after) = args.split_at(5);
+        assert_eq!(
+            before,
+            ["-nostdin", "-loglevel", "error", "-filter_threads", "1"]
+        );
+        assert_eq!(after[..source.len()], *source);
+        assert_eq!(
+            after[source.len()..],
+            [
+                "-an",
+                "-sn",
+                "-dn",
+                "-vf",
+                FILTER,
+                "-c:v",
+                "mjpeg",
+                "-threads",
+                "1",
+                "-q:v",
+                "5",
+                "-f",
+                "image2pipe",
+                "pipe:1"
+            ]
+        );
     }
 }
 

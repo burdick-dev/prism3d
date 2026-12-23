@@ -93,9 +93,7 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
                     if !key_accepted(&state, &headers) {
                         return axum::http::StatusCode::UNAUTHORIZED.into_response();
                     }
-                    if uri.query().unwrap_or("").contains("extruder")
-                        && !state.heaters.load(Ordering::Relaxed)
-                    {
+                    if asks_for(&uri, "extruder") && !state.heaters.load(Ordering::Relaxed) {
                         return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
                     }
                     let mut status = query_status(state.printing);
@@ -107,6 +105,12 @@ fn moonraker_router(state: Moonraker) -> axum::Router {
             ),
         )
         .with_state(state)
+}
+
+/// Whether an object query names `object` among the objects it asks for.
+fn asks_for(uri: &Uri, object: &str) -> bool {
+    url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .any(|(name, _)| name == object)
 }
 
 /// What the fake answers to every object query: the job, the heaters, the slots, and the
@@ -224,22 +228,41 @@ fn snapmaker(address: &str) -> Value {
     json!({ "name": "Snapmaker", "address": address, "token": "printer-secret", "model": "snapmaker-u1" })
 }
 
-/// Waits until the printer list shows the fake's job, and checks it never shows the key.
-async fn wait_for_job(app: &App, cookie: &str) {
-    let mut saw_job = false;
+/// The printer called Snapmaker in a printer list.
+fn snapmaker_in(list: &str) -> Option<Value> {
+    let printers: Vec<Value> = serde_json::from_str(list).ok()?;
+    printers
+        .into_iter()
+        .find(|printer| printer["name"] == "Snapmaker")
+}
+
+/// Whether the printer shows the fake's job: its file, and the printing toolhead at 210 degrees.
+fn shows_job(printer: &Value) -> bool {
+    let hot = |toolhead: &Value| toolhead["temperature"] == 210.0;
+    printer["job_name"] == "bracket.gcode"
+        && printer["toolheads"]
+            .as_array()
+            .is_some_and(|toolheads| toolheads.iter().any(hot))
+}
+
+/// Waits until the printer list shows the fake's job, and gives every list read on the way.
+async fn lists_until_job(app: &App, cookie: &str) -> Vec<String> {
+    let mut lists = Vec::new();
     for _ in 0..20 {
-        let printers = list_printers(app, cookie).await;
-        assert!(!printers.contains("printer-secret"));
-        if printers.contains("bracket.gcode")
-            && printers.contains("Snapmaker")
-            && printers.contains("210")
-        {
-            saw_job = true;
-            break;
+        let list = list_printers(app, cookie).await;
+        let seen = snapmaker_in(&list).is_some_and(|printer| shows_job(&printer));
+        lists.push(list);
+        if seen {
+            return lists;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(saw_job);
+    panic!("the printer list never showed the job: {lists:?}");
+}
+
+/// Waits until the printer list shows the fake's job.
+async fn wait_for_job(app: &App, cookie: &str) {
+    lists_until_job(app, cookie).await;
 }
 
 #[tokio::test]
@@ -296,6 +319,31 @@ async fn an_unreachable_printer_is_reported_and_not_saved() {
     assert_eq!(
         json_rejected.text().await.unwrap(),
         "{\"error\":\"unreachable\"}"
+    );
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
+async fn an_address_that_is_not_a_printer_host_is_refused_and_not_saved() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let refused = add_printer(&app, &cookie, &snapmaker("ftp://printer.local")).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(refused.json::<Value>().await.unwrap()["error"], "address");
+    assert_eq!(printers_with_address(&db.pool).await, 0);
+}
+
+#[tokio::test]
+async fn a_printer_that_answers_with_something_other_than_json_is_unreachable() {
+    let db = common::database().await;
+    let (app, cookie) = signed_in_app(&db).await;
+    let page = axum::Router::new().route("/server/info", get(|| async { "<html></html>" }));
+    let address = common::serve_fake(page).await;
+    let refused = add_printer(&app, &cookie, &snapmaker(&address)).await;
+    assert_eq!(refused.status(), 422);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap()["error"],
+        "unreachable"
     );
     assert_eq!(printers_with_address(&db.pool).await, 0);
 }
@@ -384,7 +432,9 @@ async fn a_saved_printer_reports_its_job_without_showing_its_key() {
     let (app, cookie) = signed_in_app(&db).await;
     let saved = add_printer(&app, &cookie, &snapmaker(&moonraker.address)).await;
     assert_eq!(saved.status(), 201);
-    wait_for_job(&app, &cookie).await;
+    for list in lists_until_job(&app, &cookie).await {
+        assert!(!list.contains("printer-secret")); // allow-text-assert: proves the printer's key is absent from the listing
+    }
 }
 
 #[tokio::test]
@@ -465,11 +515,11 @@ async fn a_printer_keeps_its_last_readings_when_its_heaters_stop_answering() {
     wait_for_job(&app, &cookie).await;
     moonraker.heaters.store(false, Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let kept = list_printers(&app, &cookie).await;
-    assert!(kept.contains("210"));
-    assert!(kept.contains("60"));
-    assert!(kept.contains("\"chamber_temp\":35.0"));
-    assert!(kept.contains("PETG"));
+    let kept = snapmaker_in(&list_printers(&app, &cookie).await).unwrap();
+    assert_eq!(kept["toolheads"][1]["temperature"], 210.0);
+    assert_eq!(kept["bed_temp"], 60.0);
+    assert_eq!(kept["chamber_temp"], 35.0);
+    assert_eq!(kept["slots"][1]["material"], "PETG");
 }
 
 #[tokio::test]
@@ -499,9 +549,8 @@ async fn a_failed_printer_query_is_not_an_empty_workshop() {
             .await
             .unwrap();
         assert_eq!(response.status(), 500, "{path}");
-        let body = response.text().await.unwrap();
-        assert!(!body.contains("No printers connected"));
-        assert!(!body.contains("address_moved"));
+        // An internal failure answers with no body: neither the empty workshop nor the database's words.
+        assert_eq!(response.text().await.unwrap(), "", "{path}");
     }
 }
 
@@ -571,8 +620,9 @@ async fn a_saved_key_is_reported_but_never_listed() {
         .text()
         .await
         .unwrap();
-    assert!(listed.contains("\"has_token\":true"));
-    assert!(!listed.contains("printer-secret"));
+    let printers: Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(printers[0]["has_token"], true);
+    assert!(!listed.contains("printer-secret")); // allow-text-assert: proves the printer's key is absent from the listing
 }
 
 #[tokio::test]
@@ -634,6 +684,21 @@ async fn a_new_address_is_tested_and_a_refusal_changes_nothing() {
     let moved = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(moved.status(), 422);
     assert_eq!(moved.text().await.unwrap(), "{\"error\":\"unreachable\"}");
+    let address: String = sqlx::query_scalar("select address from printers where id = $1")
+        .bind(id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(address, format!("http://{moonraker}"));
+}
+
+#[tokio::test]
+async fn an_edit_to_an_address_that_is_not_a_printer_host_is_refused_and_changes_nothing() {
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let moved = edit(&app, id, &edit_body("Bench", "ftp://printer.local")).await;
+    assert_eq!(moved.status(), 422);
+    assert_eq!(moved.json::<Value>().await.unwrap()["error"], "address");
     let address: String = sqlx::query_scalar("select address from printers where id = $1")
         .bind(id)
         .fetch_one(&db.pool)

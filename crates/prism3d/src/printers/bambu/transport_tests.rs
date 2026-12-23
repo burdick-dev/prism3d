@@ -226,13 +226,15 @@ async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewa
     .unwrap();
 }
 
+/// The module the FTPS warning is logged from.
+const FTPS_TARGET: &str = "prism3d::printers::bambu::ftps";
+
 struct FtpsWarning(Arc<AtomicBool>);
 
 impl<S: tracing::Subscriber> Layer<S> for FtpsWarning {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() != tracing::Level::WARN || !metadata.target().ends_with("bambu::ftps")
-        {
+        if *metadata.level() != tracing::Level::WARN || metadata.target() != FTPS_TARGET {
             return;
         }
         event.record(

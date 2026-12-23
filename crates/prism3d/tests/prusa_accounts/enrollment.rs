@@ -56,7 +56,7 @@ impl Workshop {
             "hardware",
             "organization_id",
         ] {
-            assert!(!json.to_string().contains(secret));
+            assert!(!json.to_string().contains(secret)); // allow-text-assert: no secret is listed
         }
         assert_eq!(self.prusa.calls(), before);
         json["printers"].as_array().unwrap().clone()
@@ -577,15 +577,39 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
         .execute(&db.pool)
         .await
         .unwrap();
-    let next = tokio::time::timeout(std::time::Duration::from_secs(4), stream.chunk())
+    let next = tokio::time::timeout(std::time::Duration::from_secs(4), whole_events(&mut stream))
         .await
-        .unwrap()
-        .unwrap()
         .unwrap();
     let event = std::str::from_utf8(&next).unwrap();
-    assert!(event.contains("Public"), "{event}");
-    assert!(!event.contains("Studio private") && !event.contains(id));
-    assert!(!event.contains("fixture-build"));
+    let told = event_payloads(event);
+    let [printer] = &told[..] else {
+        panic!("expected one event, found {event}");
+    };
+    assert_eq!(
+        (&printer["id"], &printer["name"]),
+        (&json!(shared), &json!("Public"))
+    );
+    assert!(!event.contains("Studio private") && !event.contains(id)); // allow-text-assert: the name is absent
+    assert!(!event.contains("fixture-build")); // allow-text-assert: its firmware is absent
+}
+
+/// What a stream sends next, read until a blank line ends its last event, since one read may
+/// stop part-way through an event.
+async fn whole_events(stream: &mut reqwest::Response) -> Vec<u8> {
+    let mut sent = Vec::new();
+    while !sent.ends_with(b"\n\n") {
+        let chunk = stream.chunk().await.unwrap();
+        sent.extend_from_slice(&chunk.expect("the stream stays open"));
+    }
+    sent
+}
+
+/// The JSON payload of every event in what a stream sent.
+fn event_payloads(sent: &str) -> Vec<Value> {
+    sent.lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).expect("event payload JSON"))
+        .collect()
 }
 
 async fn assert_no_accounting(pool: &sqlx::PgPool) {

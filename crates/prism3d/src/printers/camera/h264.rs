@@ -181,7 +181,8 @@ impl Stream {
             return Ok(false);
         }
         if let Some(last) = self.last.replace(timestamp) {
-            self.elapsed += i64::from(timestamp.wrapping_sub(last) as i32);
+            // Read the difference as signed, so a timestamp that steps back counts back.
+            self.elapsed += i64::from(timestamp.wrapping_sub(last).cast_signed());
         }
         let sent = self
             .output
@@ -190,7 +191,7 @@ impl Stream {
         if self.changed {
             let video =
                 parameters_from_sps_and_pps(&self.sps, &self.pps, FrameFormat::MP4.h26x_framing)
-                    .map_err(|_| Failure::Unsupported)?;
+                    .map_err(|_unsupported_parameters| Failure::Unsupported)?;
             self.output
                 .announce(feed, Some(ParametersRef::Video(&video)), TIMESCALE)
                 .map_err(|e| e.failure)?;

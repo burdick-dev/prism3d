@@ -126,7 +126,7 @@ impl Accounts<'_> {
             .key
             .open_bytes(&self.context("attempt", &hash), &sealed)
             .ok_or(STALE)?;
-        let consent: Consent = serde_json::from_slice(&bytes).map_err(|_| STALE)?;
+        let consent: Consent = serde_json::from_slice(&bytes).map_err(|_malformed| STALE)?;
         Ok(Claimed {
             pending: Pending {
                 registration: self.app.clone(),

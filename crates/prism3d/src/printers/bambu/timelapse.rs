@@ -71,7 +71,7 @@ pub async fn fetch(
     let path = format!("{DIRECTORY}/{}", recording.name);
     timeout(DOWNLOAD_TIMEOUT, files.download(&path, recording.size))
         .await
-        .map_err(|_| "timeout")?
+        .map_err(|_elapsed| "timeout")?
         .ok_or("download_failed")
 }
 
@@ -94,7 +94,7 @@ async fn snapshot(
         Ok((files, parse(format, &text)?))
     })
     .await
-    .map_err(|_| "timeout")?
+    .map_err(|_elapsed| "timeout")?
 }
 
 /// Timestamp-style AVI and MP4 basenames only. No paths, control characters or extra suffixes.
@@ -209,7 +209,7 @@ fn regular_file(
     let bytes = size.filter(|s| decimal(s)).ok_or(INVALID_LIST)?;
     Ok(Some(Recording {
         name: name.to_owned(),
-        size: bytes.parse().map_err(|_| INVALID_LIST)?,
+        size: bytes.parse().map_err(|_invalid| INVALID_LIST)?,
         modified,
     }))
 }

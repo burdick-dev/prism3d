@@ -1,20 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in";
 
-test("the packaged Production queue is read-only and requires a Workshop session", async ({ page, request }) => {
-  const path = "/api/production/queue";
-  const unsigned = await request.get(path, { headers: { "X-Prism3D-Role": "admin" } });
-  expect(unsigned.status()).toBe(401);
-
-  await signIn(page);
-  const queue = await page.request.get(path);
-  expect(queue.status()).toBe(200);
-  expect(queue.headers()["cache-control"]).toBe("private, no-store");
-  expect(await queue.json()).toEqual([]);
-  expect((await page.request.post(path)).status()).toBe(405);
-  expect((await page.request.post("/api/production/start")).status()).toBe(404);
-});
-
 test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
   await signIn(page);
   const pageResponse = await page.goto("/filament/catalog");

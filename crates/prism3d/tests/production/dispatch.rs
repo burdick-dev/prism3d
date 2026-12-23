@@ -62,21 +62,20 @@ impl Fixture {
         assert!(unlinked);
     }
 
-    async fn wait_for_job(&self, native: &str, linked: bool) -> Uuid {
-        tokio::time::timeout(Duration::from_secs(8), self.find_job(native, linked))
+    async fn wait_for_job(&self, native: &str) -> Uuid {
+        tokio::time::timeout(Duration::from_secs(8), self.find_job(native))
             .await
             .expect("matching observed job")
     }
 
-    async fn find_job(&self, native: &str, linked: bool) -> Uuid {
+    async fn find_job(&self, native: &str) -> Uuid {
         loop {
             let id = sqlx::query_scalar(
                 "select id from jobs where printer_id=$1 and printer_job_id=$2
-                     and ended_at is null and (dispatch_review_id is not null)=$3",
+                     and ended_at is null",
             )
             .bind(self.job.printer_id)
             .bind(native)
-            .bind(linked)
             .fetch_optional(&self.w.db.pool)
             .await
             .unwrap();
@@ -130,75 +129,16 @@ async fn the_hold_is_live_and_the_marker_committed_before_the_only_post() {
 }
 
 #[tokio::test]
-async fn only_a_fresh_matching_native_job_links_and_a_reprint_is_external() {
-    let (f, ticket) = Fixture::authorized().await;
-    f.consume(&ticket).await.unwrap();
-    let time = f.attempted_at().await + 0.01;
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("select count(*) from jobs")
-            .fetch_one(&f.w.db.pool)
-            .await
-            .unwrap(),
-        0
-    );
-    f.observe("00002B", time, u1::GCODE.len());
-    let observed = f.wait_for_job("00002B", true).await;
-    let exact: bool = sqlx::query_scalar(
-        "select artifact_id=$2 and production_job_id=$3 and operator_id=$4 and printer_id=$5
-                and request_id=$6 and submission_id is not null and recording_threshold='first_flow'
-         from recorded_prints where id=$1",
-    )
-    .bind(observed)
-    .bind(f.artifact)
-    .bind(f.job.id)
-    .bind(f.w.owner)
-    .bind(f.job.printer_id)
-    .bind(f.job.request_id)
-    .fetch_one(&f.w.db.pool)
-    .await
-    .unwrap();
-    assert!(exact);
-    f.observe("00002C", time + 1.0, u1::GCODE.len());
-    let external = f.wait_for_job("00002C", false).await;
-    assert_ne!(observed, external);
-    let unowned: bool = sqlx::query_scalar(
-        "select production_job_id is null and artifact_id is null and operator_id is null
-         from recorded_prints where id=$1",
-    )
-    .bind(external)
-    .fetch_one(&f.w.db.pool)
-    .await
-    .unwrap();
-    assert!(unowned);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "select count(*) from jobs where dispatch_review_id is not null"
-        )
-        .fetch_one(&f.w.db.pool)
-        .await
-        .unwrap(),
-        1
-    );
-    assert_eq!(f.w.queue().await[0]["completed"], 0);
-    f.device.assert_transfers(1);
-}
-
-#[tokio::test]
-async fn delayed_history_after_session_restart_needs_the_right_size_and_time() {
+async fn old_acknowledgement_does_not_claim_a_print_after_machines_restarts() {
     let (mut f, ticket) = Fixture::authorized().await;
     *f.device.history.lock().unwrap() = Some(json!({"count":0,"jobs":[]}));
     f.consume(&ticket).await.unwrap();
     let time = f.attempted_at().await + 0.01;
     f.w.app.state.printer.sessions().stop(f.job.printer_id);
     f.w.app = serve(&f.w.db).await;
-    f.observe("000001", time - 60.0, u1::GCODE.len());
-    f.w.app.state.printer.resume().await.unwrap();
-    let id = f.wait_for_job("000001", false).await;
-    f.assert_unlinked(id).await;
-    f.observe("000001", time, 1);
-    f.assert_unlinked(id).await;
     f.observe("000001", time, u1::GCODE.len());
-    assert_eq!(id, f.wait_for_job("000001", true).await);
+    f.w.app.state.printer.resume().await.unwrap();
+    f.assert_unlinked(f.wait_for_job("000001").await).await;
     assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
 }
 
@@ -216,8 +156,7 @@ async fn a_redirect_or_lost_reply_cannot_establish_ownership_even_with_matching_
         Err(Error::StartAttempted)
     ));
     f.observe("00002B", f.attempted_at().await + 0.01, u1::GCODE.len());
-    f.assert_unlinked(f.wait_for_job("00002B", false).await)
-        .await;
+    f.assert_unlinked(f.wait_for_job("00002B").await).await;
     assert_eq!(f.device.starts.load(Ordering::SeqCst), 1);
     f.device.assert_transfers(1);
 }

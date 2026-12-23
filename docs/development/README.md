@@ -74,7 +74,7 @@ The printer session snapshots the policy when it opens an observed job. Changing
 | `first_flow` (default) | Moonraker reports a positive numeric `print_stats.filament_used` for the job. Heating, file progress, elapsed time and planned amounts never qualify. Bambu and PrusaLink do not yet supply this evidence; use another threshold to record those jobs. |
 | `completion` | The printer reports successful completion, not cancellation, error, disappearance or replacement. |
 
-Migration `0060_print_recording.sql` separates the `recorded_prints` history view from the operational `jobs` and `job_events` journal. Use the view's `id` for the physical job. An interrupted print that crossed the threshold stays recorded; a cancellation before it remains an attempt only. Existing observations without a policy are not backfilled. A verified dispatch link can arrive later without adding another print. Never infer a project or operator from a filename. The policy does not control filament settlement, issue a start, release storage or count fulfilled plates. Retention delivery is separate.
+The `recorded_prints` view reports physical print history from the Machines-owned `jobs` journal. Use the view's `id` for the physical job. An interrupted print that crossed the threshold stays recorded; a cancellation before it remains an attempt only. Existing observations without a policy are not backfilled. The view does not expose Production, project, or operator associations. The policy does not control filament settlement, issue a start, release storage or count fulfilled plates. Retention delivery is separate.
 
 Run `cargo test -p prism3d --test jobs recording::` with disposable PostgreSQL and the loopback printer.
 

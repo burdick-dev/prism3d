@@ -74,7 +74,7 @@ async function newDevice(browser: Browser) {
   return { context, page };
 }
 
-test("suspension cuts off the same Member session across Workshop services", async ({ page, browser }) => {
+test("suspension cuts off the same Member session across all three services", async ({ page, browser }) => {
   await signIn(page);
   const invite = await page.request.post("/api/people/invites");
   expect(invite.status()).toBe(201);
@@ -89,7 +89,7 @@ test("suspension cuts off the same Member session across Workshop services", asy
   const { profile, version, role } = await (await member.get("/api/session/permissions")).json();
   expect(role).toBe("member");
   const headers = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": profile };
-  const reads = ["/api/printers", "/api/filament/spools", "/api/projects/library", "/api/production/queue"];
+  const reads = ["/api/printers", "/api/filament/spools", "/api/projects/library"];
   for (const path of reads) {
     const response = await member.get(path, { headers });
     expect(response.status()).toBe(200);

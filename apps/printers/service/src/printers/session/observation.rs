@@ -4,9 +4,8 @@ use sqlx::PgPool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
-use super::{Command, Jobs, Live, PrinterStatus, Session, Sessions};
+use super::{Command, Jobs, PrinterStatus, Session, Sessions};
 use crate::printers::finish_photo::Candidate;
-use crate::printers::job_records;
 use crate::printers::protocol::{BambuObservation, RecordBambuMode};
 use crate::printers::store::{self, Connection};
 use crate::printers::usage::OccupancyStamps;
@@ -68,17 +67,6 @@ impl Session {
                 job,
                 calibration,
             );
-        }
-        self.correlate().await;
-    }
-
-    async fn correlate(&self) {
-        if self.printer.model.is_snapmaker_u1()
-            && let Live::Moonraker(live) = &self.live
-            && let Some(evidence) = live.dispatch_evidence()
-            && let Err(error) = job_records::correlate(&self.pool, &self.printer, evidence).await
-        {
-            tracing::warn!(printer = %self.id, %error, "printer job correlation failed");
         }
     }
 }

@@ -76,6 +76,15 @@ function isOwnerRead(owner: AppOwner, path: string) {
   return path === "/api/filament/events" || /^\/api\/filament\/spools\/[A-Z0-9]+$/.test(path);
 }
 
+function serveNetworkFixture(request: Request, prefix: string, path: string) {
+  let fixture = fixtures.get(prefix);
+  if (!fixture) {
+    fixture = networkFixture();
+    fixtures.set(prefix, fixture);
+  }
+  return fixture(request, path);
+}
+
 async function fetchFixture(request: Request) {
   const url = new URL(request.url);
   if (url.pathname === "/health") return new Response("ready");
@@ -92,13 +101,12 @@ async function fetchFixture(request: Request) {
     return documentResponse(owner, kind, prefix, withFilament, upstream);
   }
   const path = `/${api.join("/")}`;
-  if (upstream && isOwnerRead(owner, path)) return forwardRead(request, path);
-  let fixture = fixtures.get(prefix);
-  if (!fixture) {
-    fixture = networkFixture();
-    fixtures.set(prefix, fixture);
+  if (upstream) {
+    if (isOwnerRead(owner, path)) return forwardRead(request, path);
+    // The Printers placement may use the peer stand-in, but a real-owner read must never fall back to fixture data.
+    if (owner !== "printers" || !path.startsWith("/api/filament/")) return new Response(null, { status: 404 });
   }
-  return fixture(request, path);
+  return serveNetworkFixture(request, prefix, path);
 }
 
 await build({

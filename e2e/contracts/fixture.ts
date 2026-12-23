@@ -5,7 +5,6 @@ import { browserOrigin, ownerApiOrigin } from "./settings";
 export type ContractHost = {
   readonly page: Page;
   readonly prefix: string;
-  readonly ownerOrigin: string | undefined;
   open(withFilament?: boolean): Promise<void>;
   write(path: string, data: object): ReturnType<Page["request"]["post"]>;
 };
@@ -76,8 +75,13 @@ export const test = playwright.extend<{ host: ContractHost }>({
     await use({
       page,
       prefix,
-      ownerOrigin,
       async open(withFilament = false) {
+        if (withFilament) {
+          info.annotations.push({
+            type: "peer publication",
+            description: "Filament stand-in element and HTTP fixture",
+          });
+        }
         const query = withFilament ? "?with-filament" : "";
         await page.goto(`${prefix}${query}`);
         await page.waitForFunction(() => "contractHost" in window);

@@ -620,6 +620,37 @@ async fn deployment_nomination_does_not_turn_a_fresh_member_into_an_admin() {
 }
 
 #[tokio::test]
+async fn deployment_nomination_records_the_selection_without_granting_access() {
+    let host = test_support::host_database().await;
+    let profile = common::add_profile(&host.pool, "Mira").await;
+    sqlx::query("insert into workshop_admin_bootstrap (roster) values ('{}')")
+        .execute(&host.pool)
+        .await
+        .unwrap();
+    let nominated = command(&host.pool, &["nominate", &profile.to_string()]).await;
+    assert_eq!(nominated.status.code(), Some(0));
+    let (saved, roster): (Uuid, Vec<Uuid>) =
+        sqlx::query_as("select nominee, roster from workshop_admin_bootstrap")
+            .fetch_one(&host.pool)
+            .await
+            .unwrap();
+    assert_eq!((saved, roster), (profile, vec![profile]));
+    assert!(admins(&host.pool).await.is_empty());
+}
+
+#[tokio::test]
+async fn deployment_permissions_does_not_guess_an_unknown_command() {
+    let host = test_support::host_database().await;
+    let rejected = command(&host.pool, &["recover"]).await;
+    assert_eq!(rejected.status.code(), Some(1));
+    let codes: i64 = sqlx::query_scalar("select count(*) from join_codes")
+        .fetch_one(&host.pool)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+}
+
+#[tokio::test]
 async fn deployment_recovery_only_creates_a_new_admin_once() {
     let db = common::database().await;
     assert!(

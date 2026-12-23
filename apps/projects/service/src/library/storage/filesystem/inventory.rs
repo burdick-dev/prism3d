@@ -89,7 +89,13 @@ fn check_inspection<T>(
     let manifest = project.check_manifest(expected)?;
     let result = read(&project, directory)?;
     // The open project may no longer be reachable by its old name.
-    let reached = workspace.open(WorkspaceMode::Existing)?;
+    let reached = workspace
+        .open(WorkspaceMode::Existing)
+        .map_err(|error| match error {
+            // Losing the destination during I/O is unavailability, not a user edit.
+            OpenWorkspaceError::Root(cause) => io::Error::other(cause),
+            OpenWorkspaceError::Directory(cause) => cause,
+        })?;
     same_workspace(&opened, &reached)?;
     let current = InventoryDirectory(reached.child(name, WorkspaceMode::Existing)?);
     unchanged(&before, &current.0.metadata()?)?;
@@ -320,6 +326,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_storage_root_lost_during_inspection_is_unavailable_not_an_external_edit() {
+        use axum::http::StatusCode;
+        const DIRECTORY: &str = "Projects/Desk bracket [a2bc1234abcd]";
+        let (temp, workspace) = fixture().await;
+        let path = temp.path().canonicalize().unwrap();
+        let project = path.join(DIRECTORY);
+        let receipt = br#"{"project_id":"3670468d-10b1-443d-9ade-3829a18e3cdb","generation":1}"#;
+        tokio::fs::create_dir_all(&project).await.unwrap();
+        tokio::fs::write(project.join(MANIFEST), receipt)
+            .await
+            .unwrap();
+        let marker = path.join(read_only::MARKER);
+        let moved = marker.with_extension("offline");
+        let lost = inspect(workspace.clone(), DIRECTORY, receipt, {
+            let marker = marker.clone();
+            let moved = moved.clone();
+            move |_, _| std::fs::rename(marker, moved)
+        })
+        .await;
+        assert_eq!(lost.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+        tokio::fs::rename(moved, marker).await.unwrap();
+        verify_manifest(workspace, DIRECTORY, receipt)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn cancelled_scan_stops_hashing_and_releases_its_worker() {
         static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
         let (started, ready) = tokio::sync::oneshot::channel();
@@ -327,7 +360,11 @@ mod tests {
         let (finished, result) = tokio::sync::oneshot::channel();
         let (temp, workspace) = fixture().await;
         let scan = tokio::spawn(run(&WORKERS, "scan", move || {
-            let dir = InventoryDirectory(workspace.open(WorkspaceMode::Create)?);
+            let dir = InventoryDirectory(
+                workspace
+                    .open(WorkspaceMode::Create)
+                    .map_err(io::Error::other)?,
+            );
             std::fs::write(temp.path().join("Projects/model.step"), [1; 4096])?;
             let before = dir.0.stat("model.step")?;
             started.send(()).unwrap();

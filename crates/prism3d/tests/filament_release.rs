@@ -84,10 +84,12 @@ async fn next_reset(stream: &mut Response) {
                 .unwrap()
                 .expect("Machines stream closed");
             chunks.extend_from_slice(&chunk);
-            if chunks
-                .windows(b"event: reset".len())
-                .any(|line| line == b"event: reset")
-            {
+            let text = String::from_utf8_lossy(&chunks);
+            if text.split("\n\n").any(|frame| {
+                frame
+                    .lines()
+                    .any(|field| field.strip_prefix("event: ") == Some("reset"))
+            }) {
                 return;
             }
         }

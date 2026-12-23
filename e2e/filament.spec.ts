@@ -528,8 +528,14 @@ test("Link an RFID tag stays open while a link is on its way", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
 
+  const refused = page.waitForResponse(
+    (response) => response.url().endsWith("/rfid-tag") && response.request().method() === "POST",
+  );
   release();
-  await expect(dialog.getByText(/^The printer report changed\./)).toBeVisible();
+  const response = await refused;
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "stale_placement_review" });
+  await expect(dialog.getByRole("alert")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });

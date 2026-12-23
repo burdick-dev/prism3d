@@ -136,3 +136,34 @@ pub async fn recent(
     }
     Ok(grouped)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_prints_preserve_each_owner_outcome() {
+        let mut job = JobSummary {
+            id: Uuid::new_v4().into(),
+            name: None,
+            machine_name_at_start: None,
+            started_at: Utc::now(),
+            ended_at: None,
+            state: JobState::Printing,
+            reported_progress: None,
+        };
+        for (state, label) in [
+            (JobState::Printing, "printing"),
+            (JobState::Paused, "paused"),
+            (JobState::Finished, "finished"),
+            (JobState::Stopped, "stopped"),
+            (JobState::Failed, "failed"),
+            (JobState::EndedWithoutOutcome, "ended"),
+        ] {
+            job.state = state;
+            let shown = display(&job);
+            assert_eq!(shown["id"], Uuid::from(job.id).to_string());
+            assert_eq!(shown["state"], label);
+        }
+    }
+}

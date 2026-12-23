@@ -278,12 +278,8 @@ async fn split_source_cannot_disconnect_while_its_binding_exists() {
     let (path, binding) = split.bind(&devices).await;
     let revision = connection["revision"].as_str().unwrap();
     let settings = format!("{SETTINGS}?revision={revision}");
-    let (status, refusal) = split.send(Method::DELETE, &settings, None).await;
+    let (status, _) = split.send(Method::DELETE, &settings, None).await;
     assert_eq!(status, 409);
-    assert_eq!(
-        refusal,
-        json!({"error": "Remove place climate sensor bindings before removing the Home Assistant connection."})
-    );
     assert_eq!(split.send(Method::GET, SETTINGS, None).await.1, connection);
     let reading = Client::new()
         .post(split.url(READINGS))

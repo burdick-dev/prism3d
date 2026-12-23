@@ -42,9 +42,11 @@ for (const width of [390, 1356]) {
     });
     await signIn(page);
     const card = page.getByRole("article", { name: printer.name });
+    const connections = card.locator("button.connection-pill");
     const pill = card.getByRole("button", { name: "Moonraker · on your network" });
     await expect(card.getByText("Firmware 2.0.0")).toBeVisible();
-    await expect(card).not.toContainText(/cloud|synced/i);
+    await expect(connections).toHaveCount(1);
+    await expect(pill).toBeVisible();
     const tiles = card.getByRole("list", { name: "Nozzle diameters" }).getByRole("listitem");
     await expect(tiles).toHaveCount(4);
     const size = (tile: number) => tiles.nth(tile).getByRole("strong");
@@ -53,8 +55,15 @@ for (const width of [390, 1356]) {
     await expect(size(3)).toHaveCount(0);
     await pill.click();
     const panel = page.getByRole("dialog", { name: "Connection" });
-    await expect(panel.getByText("Cloud mode", { exact: true })).toBeVisible();
-    await expect(panel).toContainText("does not show whether");
+    const details = await panel
+      .getByRole("term")
+      .evaluateAll((terms) => terms.map((term) => [term.textContent, term.nextElementSibling?.textContent]));
+    expect(details).toEqual([
+      ["Moonraker on your network", "Connected"],
+      ["Firmware", "2.0.0"],
+      ["Nozzles", "T1 0.4 mm · T2 0.4 mm · T3 0.6 mm"],
+      ["Mode set on the printer", "Cloud mode"],
+    ]);
     await panel.getByRole("button", { name: "Close" }).click();
     await expect(pill).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

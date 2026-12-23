@@ -159,7 +159,8 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   // The graph shows what the printer service has read since it started watching the printer.
   const history = setter.getByRole("region", { name: "History" });
   await expect(history.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
-  await expect(history.getByRole("term").first()).toHaveText("Now");
+  const latest = history.getByRole("definition").first();
+  await expect.poll(async () => Number.parseFloat((await latest.textContent()) ?? "")).toBe(25);
   await expect(history.locator("path.reading, circle.lone").first()).toBeVisible();
   // Set temperature is folded under it. Its refusal reads as a note, not as another tile.
   // Opening the fold shows the setter straight away, with no second Set temperature row.

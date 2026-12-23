@@ -83,7 +83,7 @@ function viewportRatio(code: Locator): Promise<number> {
 
 test("an account the workshop does not know is asked for an invite code", async ({ page }) => {
   await page.goto("/login?error=unknown");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "unknown");
   const code = page.getByRole("textbox", { name: "Invite code" });
   await expect(code).toBeVisible();
   await expect(page.getByRole("button", { name: "Join with Sandbox" })).toBeVisible();

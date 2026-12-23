@@ -20,6 +20,8 @@ use prism3d_contracts::recovery_v1::RecoveryWindow;
 use prism3d_host::{HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration};
 use sqlx::PgPool;
 
+use super::RunError;
+
 pub fn database_url() -> Option<String> {
     configured("PRISM3D_FILAMENT_DATABASE_URL")
 }
@@ -63,11 +65,11 @@ pub async fn configure(
     host: &Host,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
-) -> Result<(Router, HomeAssistantMonitor), String> {
+) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let Some(inventory) = inventory else {
         let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
             .await
-            .map_err(|_error| "Home Assistant settings could not be loaded")?;
+            .map_err(|_error| RunError::HomeAssistantSettings)?;
         return Ok((Router::new(), monitor));
     };
     mount(inventory, host, identity, printer).await
@@ -78,7 +80,7 @@ async fn mount(
     host: &Host,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
-) -> Result<(Router, HomeAssistantMonitor), String> {
+) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let settings = Settings::from_lookup(|name| match name {
         "DATABASE_URL" => Some(database_url.clone()),
         "PRISM3D_PUBLIC_URL" => Some(host.public_url.clone()),
@@ -121,7 +123,7 @@ async fn mount(
         bindings,
     )
     .await
-    .map_err(|error| format!("Home Assistant settings could not be loaded: {error}"))?;
+    .map_err(|_error| RunError::HomeAssistantSettings)?;
     let router = filament_service::mount(
         &settings,
         pool.clone(),

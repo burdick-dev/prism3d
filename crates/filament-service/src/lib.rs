@@ -96,7 +96,7 @@ pub use migrations::{
 };
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
-pub use standalone::permissions_command;
+pub use standalone::{PermissionsError, permissions_command};
 pub use start_error::StartError;
 use startup::prepare;
 pub use startup::{

@@ -12,6 +12,20 @@ use tracing_subscriber::util::SubscriberInitExt;
 mod filament_mount;
 mod server;
 
+#[derive(Debug, thiserror::Error)]
+enum RunError {
+    #[error("Home Assistant settings could not be loaded")]
+    HomeAssistantSettings,
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<String> for RunError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::registry()
@@ -27,17 +41,21 @@ async fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [] => run().await,
-        [command] if command == "migrate" => migration_command().await,
+        [command] if command == "migrate" => migration_command().await.map_err(RunError::Other),
         [command, path] if command == "check-filament-catalog" => {
             let result = filament_service::check_catalog(std::path::Path::new(path));
             result
                 .map(|summary| tracing::info!("{summary}"))
-                .map_err(|error| error.to_string())
+                .map_err(|error| RunError::Other(error.to_string()))
         }
-        _ => permissions_command(&args).await,
+        _ => permissions_command(&args).await.map_err(RunError::Other),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error @ RunError::HomeAssistantSettings) => {
+            tracing::error!(code = %"home_assistant_settings_unavailable", "{error}");
+            ExitCode::from(1)
+        }
         Err(message) => {
             tracing::error!("{message}");
             ExitCode::from(1)
@@ -48,7 +66,7 @@ async fn main() -> ExitCode {
 /// Where the image puts the filament catalog it builds; `PRISM3D_FILAMENTS` overrides it.
 const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 /// Migrates, resumes printer sessions, then serves.
-async fn run() -> Result<(), String> {
+async fn run() -> Result<(), RunError> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
     let filament_url = filament_mount::database_url();
     let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
@@ -104,7 +122,9 @@ async fn run() -> Result<(), String> {
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
     let router = prism3d::router(host, &web_root, settings, state).merge(filament_routes);
-    server::serve(listener, proxy, router).await
+    server::serve(listener, proxy, router)
+        .await
+        .map_err(RunError::Other)
 }
 
 async fn initialize_printers(

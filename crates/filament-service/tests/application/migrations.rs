@@ -464,13 +464,17 @@ async fn home_assistant_rejects_other_hosts_and_local_recovery() {
             .args(["permissions", action])
             .env("DATABASE_URL", &app.url)
             .env("FILAMENT_MODE", "standalone")
+            .env_remove("RUST_LOG")
+            .env("NO_COLOR", "1")
             .output()
             .unwrap();
-        assert!(!result.status.success());
-        assert!(
-            String::from_utf8_lossy(&result.stdout)
-                .contains("Start standalone Filament on its own database first")
-        );
+        assert_eq!(result.status.code(), Some(1), "{action}");
+        let logs = String::from_utf8_lossy(&result.stdout);
+        let codes: Vec<_> = logs
+            .lines()
+            .filter_map(|line| line.rsplit_once(" code=").map(|(_, code)| code))
+            .collect();
+        assert_eq!(codes, ["not_standalone_database"], "{action}: {logs}");
     }
     assert_eq!(history(pool).await, before);
     migrate_home_assistant(pool).await.expect("restart App");

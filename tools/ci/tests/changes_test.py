@@ -51,6 +51,7 @@ class Changes(unittest.TestCase):
         for path in (
             "crates/prism3d/src/app.rs",
             "apps/printers/service/src/profile_preferences.rs",
+            "apps/projects/service/src/library/artifacts.rs",
             "Cargo.lock",
             "tools/ci/gate.py",
             "Dockerfile",

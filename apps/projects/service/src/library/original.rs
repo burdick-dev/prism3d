@@ -193,15 +193,22 @@ impl Original {
         if self.size == 0 || i64::try_from(self.size).is_err() {
             return Err(ApiError::storage("check original size"));
         }
-        backend
-            .fetch_blobs(
+        tokio::time::timeout(
+            STORAGE_TIMEOUT,
+            backend.fetch_blobs(
                 iter::once(self.sha256),
                 storage::compressed_limit(self.size, 1),
-            )
-            .await
+            ),
+        )
+        .await
+        .map_err(|_elapsed| ApiError::storage("time out reading original"))?
     }
 
-    async fn verify(&self, backend: &Backend, lease: &Lease) -> Result<TempDir, ApiError> {
+    pub(super) async fn verify(
+        &self,
+        backend: &Backend,
+        lease: &Lease,
+    ) -> Result<TempDir, ApiError> {
         let spool = self.fetch(backend).await?;
         let original = self.clone();
         with_codec(lease.clone(), move || {
@@ -236,9 +243,7 @@ pub(super) async fn download(
     backend: &Backend,
     lease: &Lease,
 ) -> Result<(File, u64), ApiError> {
-    let spool = tokio::time::timeout(STORAGE_TIMEOUT, original.fetch(backend))
-        .await
-        .map_err(|_elapsed| ApiError::storage("time out reading original"))??;
+    let spool = original.fetch(backend).await?;
     with_codec(lease.clone(), move || {
         let mut output =
             tempfile::tempfile().map_err(ApiError::local_cause("create original spool"))?;

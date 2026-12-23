@@ -11,6 +11,7 @@ pub mod three_mf;
 mod vault;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path, Request, State};
@@ -20,6 +21,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use prism3d_contracts::host::identity_v1::Identity;
+use prism3d_contracts::projects::protected_input_v1::{ProjectsAccess, ProjectsHistory};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -28,7 +31,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 pub use config::Config;
-pub use library::{Cleanup, accounting};
+pub use library::{Cleanup, LooseInput, accounting};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 
@@ -68,8 +71,24 @@ pub async fn start_configured(
 /// Keep production operations off the HTTP listener, even behind the proxy.
 pub struct Staging {
     router: Router,
+    library: library::Library,
     /// Run once in the background for as long as the service is up.
     pub cleanup: Cleanup,
+}
+
+impl Staging {
+    /// Bind v1 preparation to the registered workflow and the Projects
+    /// audience of Host Identity. The release supplies externally verified
+    /// Projects history; it must not bind against an unreconciled restore.
+    #[must_use]
+    pub fn loose_input(
+        &self,
+        access: ProjectsAccess,
+        identity: Arc<dyn Identity>,
+        history: ProjectsHistory,
+    ) -> LooseInput {
+        LooseInput::new(self.library.clone(), access, identity, history)
+    }
 }
 
 #[cfg(unix)]
@@ -159,9 +178,11 @@ pub async fn start_with_staging(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     let mut config = config;
-    let (library, private, cleanup) = library::routes(pool.clone(), &config);
+    let local = library::Library::new(pool.clone(), &config);
+    let (library, private, cleanup) = library::routes(local.clone());
     let staging = Staging {
         router: private,
+        library: local,
         cleanup,
     };
     let router = router

@@ -12,7 +12,7 @@ class MigrationNumbers(unittest.TestCase):
         self.root = Path(directory.name)
 
     def add(self, service: str, filename: str) -> Path:
-        path = self.root / "crates" / service / "migrations" / filename
+        path = self.root / service / "migrations" / filename
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         return path
@@ -22,21 +22,21 @@ class MigrationNumbers(unittest.TestCase):
             check_repository(self.root)
 
     def test_independent_services_can_reuse_numbers(self) -> None:
-        for service in ("prism3d", "filament-service", "project-service"):
+        for service in ("crates/prism3d", "crates/filament-service", "apps/projects/service"):
             self.add(service, "0001_initial.sql")
-        self.add("filament-service", "standalone/0000_baseline.sql")
-        self.add("project-service", "README.md")
+        self.add("crates/filament-service", "standalone/0000_baseline.sql")
+        self.add("apps/projects/service", "README.md")
         self.assertEqual(check_repository(self.root), [])
 
     def test_sql_without_a_number_is_not_silently_ignored(self) -> None:
-        unnumbered = self.add("project-service", "missing_number.sql")
+        unnumbered = self.add("apps/projects/service", "missing_number.sql")
         self.assertEqual(check_repository(self.root), [Unnumbered(unnumbered)])
 
     def test_every_conflicting_path_is_reported_and_renumbering_clears_it(self) -> None:
-        shipped = self.add("prism3d", "0043_accounts.sql")
-        new = self.add("prism3d", "43_controls.sql")
-        standalone = self.add("filament-service", "standalone/0033_local_identity.sql")
-        shared = self.add("filament-service", "0033_inventory.sql")
+        shipped = self.add("crates/prism3d", "0043_accounts.sql")
+        new = self.add("crates/prism3d", "43_controls.sql")
+        standalone = self.add("crates/filament-service", "standalone/0033_local_identity.sql")
+        shared = self.add("crates/filament-service", "0033_inventory.sql")
         self.assertEqual(
             check_repository(self.root),
             [Duplicate(33, (shared, standalone)), Duplicate(43, (shipped, new))],

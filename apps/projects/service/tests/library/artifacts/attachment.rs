@@ -163,6 +163,7 @@ async fn a_confirmed_plate_starts_one_sliced_history_with_private_provenance() {
     assert_eq!(attached["kind"], "sliced");
     assert_eq!(attached["model_id"], plan["model_id"]);
     let root = &attached["revisions"][0];
+    assert_eq!(root["origin"], "local_upload");
     assert_eq!(root["source_artifact_id"], source["id"]);
     assert_eq!(root["sha256"], source["original"]["sha256"]);
     assert_eq!(root["attribution"]["method"], "device");

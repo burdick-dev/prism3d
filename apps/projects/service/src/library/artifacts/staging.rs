@@ -31,11 +31,7 @@ struct Selection {
 impl Selection {
     async fn inspected(&self, state: &Library, profile: Profile) -> Result<Artifact, ApiError> {
         let record = records::get(&state.pool, profile.0, self.artifact).await?;
-        if record.kind != "gcode"
-            || record.plates.len() != 1
-            || record.plates[0].number.is_some()
-            || !(1..=64 * 1024 * 1024).contains(&record.original.size)
-        {
+        if record.loose_gcode_size().is_none() {
             return Err(ApiError::invalid(
                 "Expected a single loose G-code plate up to 64 MiB.",
             ));

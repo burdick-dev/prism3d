@@ -239,6 +239,7 @@ async fn zip_preserves_each_representation_and_two_separate_print_profiles() {
         let file = revisions::file(&history, &entry["file_id"]);
         assert_eq!(file["model_id"], history["models"][0]["id"]);
         assert_eq!(file["revisions"][0]["id"], entry["revision_id"]);
+        assert_eq!(file["revisions"][0]["origin"], "local_upload");
     }
     response_json(
         send(&api, writer, bundle(&plan, b"truncated".to_vec())).await,
@@ -404,6 +405,7 @@ async fn existing_project_checks_generation_model_and_parent_then_publishes_once
     assert_eq!(after["generation"], 2);
     assert_eq!(after["files"].as_array().unwrap().len(), 3);
     let updated = revisions::file(&after, &saved["entries"][2]["file_id"]);
+    assert_eq!(updated["revisions"][1]["origin"], "parent");
     assert_eq!(updated["revisions"][1]["parent_revision_id"], *parent);
     assert_eq!(
         updated["revisions"][1]["id"],

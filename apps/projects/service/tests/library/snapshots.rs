@@ -215,6 +215,7 @@ async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() 
     assert_eq!(restored[1]["file_name"], "selected.3mf");
     assert_eq!(restored[1]["parent_revision_id"], restored[0]["id"]);
     assert_eq!(restored[0]["origin"], "manual_import");
+    assert_eq!(restored[1]["origin"], "parent");
     let mut changed = request.clone();
     changed["location_revision"] = json!(Uuid::new_v4());
     post(&case, &path, &changed, 409).await;

@@ -51,6 +51,7 @@ async fn a_reviewed_inbox_and_device_group_replays_without_reopening_or_exposing
         let entry = &saved["entries"][i];
         let file = revisions::file(&history, &entry["file_id"]);
         let rev = &file["revisions"][0];
+        assert_eq!(rev["origin"], "local_upload");
         assert_eq!(rev["attribution"]["method"], method);
         assert_eq!(
             rev["attribution"]["user"],

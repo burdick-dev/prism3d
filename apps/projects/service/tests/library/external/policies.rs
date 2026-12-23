@@ -166,6 +166,7 @@ async fn automatic_edits_require_a_current_policy_and_leave_untracked_files_for_
     case.reject(&save).await;
     let history = case.files(case.writer).await;
     let revisions = &file(&history, &base["file_id"])["revisions"];
+    assert_eq!(revisions[1]["origin"], "external");
     assert_eq!(revisions[1]["automatic"], true);
     assert_eq!(revisions[1]["session"], 1);
     assert_external_revision(

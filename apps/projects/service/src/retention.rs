@@ -195,6 +195,7 @@ impl Reference {
         let (project, revision, artifact) = self.target.ids();
         sqlx::query_scalar(
             "select state from project_production_references where id=$1 and profile_id=$2
+             and input_id is null
              and project_id is not distinct from $3 and revision_id is not distinct from $4
              and artifact_id is not distinct from $5
              and plate_number is not distinct from $6 for update",

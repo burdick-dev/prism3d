@@ -135,7 +135,11 @@ class FileFloors(unittest.TestCase):
         self.assertEqual(changed_sources(f"A\0{PATH}\0M\0{WEB}\0", IGNORE), [ADDED, Change(WEB, WEB)])
 
     def test_a_rust_move_to_a_service_preserves_its_whole_file_gate(self) -> None:
-        for new in ("apps/printers/service/src/camera_preferences/store.rs", "storage/service/src/lib.rs"):
+        for new in (
+            "apps/printers/service/src/camera_preferences/store.rs",
+            "apps/projects/service/src/library/artifacts.rs",
+            "storage/service/src/lib.rs",
+        ):
             with self.subTest(path=new):
                 changes = changed_sources(f"R100\0{PATH}\0{new}\0", IGNORE)
                 self.assertEqual(changes, [Change(new, PATH)])
@@ -144,7 +148,12 @@ class FileFloors(unittest.TestCase):
     def test_the_codecov_rust_flag_keeps_service_sources_not_web_sources(self) -> None:
         paths = [path if "*" in path else f"{path}**" for path in CODECOV["flags"]["rust"]["paths"]]
         flagged = [glob_pattern(path) for path in paths]
-        for path in ("apps/printers/service/src/display_preference/store.rs", "storage/service/src/lib.rs"):
+        for path in (
+            "apps/printers/service/src/display_preference/store.rs",
+            "apps/projects/service/src/lib.rs",
+            "apps/projects/service/src/library/artifacts.rs",
+            "storage/service/src/lib.rs",
+        ):
             self.assertTrue(any(pattern.fullmatch(path) for pattern in flagged))
         self.assertFalse(any(pattern.fullmatch("apps/printers/web/src/record.ts") for pattern in flagged))
 
@@ -180,6 +189,7 @@ class FileFloors(unittest.TestCase):
             "storage/service/tests/filesystem.rs",
             "apps/printers/service/tests/preferences.rs",
             "apps/printers/service/src/preferences/tests.rs",
+            "apps/projects/service/tests/library/artifacts/protected_input.rs",
             "web/src/__tests__/helpers.ts",
             "web/src/feature.test.ts",
             "web/src/test/fixtures.tsx",

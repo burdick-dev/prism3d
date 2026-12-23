@@ -1,6 +1,7 @@
 //! A deliberate device upload, independent of Library membership and print jobs.
 mod inspect;
 pub(super) mod lifecycle;
+pub(in crate::library) mod protected_input;
 mod records;
 pub(super) mod staging;
 

@@ -1,7 +1,9 @@
+use std::num::NonZeroU64;
+
 use axum::http::StatusCode;
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{PgExecutor, PgPool, PgTransaction};
+use sqlx::{PgExecutor, PgTransaction};
 use uuid::Uuid;
 
 use super::inspect::Plate;
@@ -21,7 +23,25 @@ pub(in crate::library) struct Artifact {
     pub(super) plates: Json<Vec<Plate>>,
 }
 
-pub(super) async fn get(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Artifact, ApiError> {
+impl Artifact {
+    pub(super) fn loose_gcode_size(&self) -> Option<NonZeroU64> {
+        let [plate] = self.plates.as_slice() else {
+            return None;
+        };
+        if self.kind == "gcode" && plate.number.is_none() && self.original.size <= 64 * 1024 * 1024
+        {
+            NonZeroU64::new(self.original.size)
+        } else {
+            None
+        }
+    }
+}
+
+pub(super) async fn get(
+    db: impl PgExecutor<'_>,
+    profile: Uuid,
+    id: Uuid,
+) -> Result<Artifact, ApiError> {
     sqlx::query_as(
         "select id, profile_id, location_id, origin, scope, kind, original, plates
          from project_artifacts where profile_id=$1 and id=$2 and exists (
@@ -29,9 +49,26 @@ pub(super) async fn get(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Artifa
     )
     .bind(profile)
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?
     .ok_or(ApiError(StatusCode::NOT_FOUND, "Artifact not found."))
+}
+
+pub(super) async fn lock_owned(
+    tx: &mut PgTransaction<'_>,
+    profile: Uuid,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    // Serialize v1 acquisitions with each other and with discard/reclamation.
+    // Leave the tombstone visible to its owner for an exact hold retry.
+    Ok(sqlx::query(
+        "select id from project_artifacts where profile_id=$1 and id=$2 for no key update",
+    )
+    .bind(profile)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
 }
 
 #[derive(sqlx::FromRow)]

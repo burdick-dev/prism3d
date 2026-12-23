@@ -56,7 +56,7 @@ use std::time::Duration;
 use aws_sdk_s3::Client as S3;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
-use project_service::{Cleanup, Config, start_with_staging};
+use project_service::{Cleanup, Config, Staging, start_with_staging};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
@@ -227,6 +227,7 @@ struct Api {
     postgres: Arc<test_support::Postgres>,
     router: axum::Router,
     cleanup: Cleanup,
+    staging: Staging,
     server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
     endpoint: String,
     client: Client,
@@ -246,6 +247,7 @@ impl Api {
             postgres,
             router: router.clone(),
             cleanup: staging.cleanup.clone(),
+            staging,
             endpoint: format!(
                 "http://{}/api/projects/library",
                 listener.local_addr().unwrap()

@@ -49,7 +49,7 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # project-service, which these tests depend on.
 html5ever = "0.40"
 jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
-project-service = { path = "../project-service" }
+project-service = { path = "../../apps/projects/service" }
 tower = { version = "0.5", features = ["util"] }
 test-support = { path = "../test-support" }
 # A software passkey for tests: real P-256 keys and signatures.

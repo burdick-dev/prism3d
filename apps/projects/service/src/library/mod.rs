@@ -41,6 +41,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use uuid::Uuid;
 
+pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
 pub(crate) use inbox::Inboxes;
 pub(crate) use settings::{StorageKey, register_deployment};
@@ -57,7 +58,7 @@ const CONCURRENT_COVERS: usize = 8;
 const STORAGE_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
-struct Library {
+pub(crate) struct Library {
     pool: PgPool,
     storage: Storage,
     storage_key: Option<StorageKey>,
@@ -87,6 +88,23 @@ struct Import {
 }
 
 impl Library {
+    pub(crate) fn new(pool: PgPool, config: &crate::Config) -> Self {
+        Self {
+            pool,
+            storage: config.storage.clone(),
+            storage_key: config.storage_key.clone(),
+            storage_roots: Arc::new(config.storage_roots.clone()),
+            support_folders: Arc::new(config.support_folders.clone()),
+            inboxes: config.inboxes.clone(),
+            slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
+            // Opening a detail page must not consume upload/download capacity.
+            scan_slots: Arc::new(Semaphore::new(2)),
+            cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
+            backfills: Backfills::default(),
+            limits: Limits::default(),
+        }
+    }
+
     fn begin_transfer(&self) -> Result<Lease, ApiError> {
         slots::take(&self.slots, TRANSFERS_BUSY)
     }
@@ -187,21 +205,7 @@ fn public_routes() -> Router<Library> {
         .layer(axum::middleware::from_fn(crate::no_store))
 }
 
-pub(crate) fn routes(pool: PgPool, config: &crate::Config) -> (Router, Router, Cleanup) {
-    let library = Library {
-        pool,
-        storage: config.storage.clone(),
-        storage_key: config.storage_key.clone(),
-        storage_roots: Arc::new(config.storage_roots.clone()),
-        support_folders: Arc::new(config.support_folders.clone()),
-        inboxes: config.inboxes.clone(),
-        slots: Arc::new(Semaphore::new(CONCURRENT_TRANSFERS)),
-        // Opening a detail page must not consume upload/download capacity.
-        scan_slots: Arc::new(Semaphore::new(2)),
-        cover_slots: Arc::new(Semaphore::new(CONCURRENT_COVERS)),
-        backfills: Backfills::default(),
-        limits: Limits::default(),
-    };
+pub(crate) fn routes(library: Library) -> (Router, Router, Cleanup) {
     let staging = artifacts::staging::routes().with_state(library.clone());
     let cleanup = Cleanup::new(library.clone());
     (public_routes().with_state(library), staging, cleanup)

@@ -42,7 +42,7 @@ def check_numbers(migrations: Path) -> list[Unnumbered | Duplicate]:
 
 def check_repository(root: Path) -> list[Unnumbered | Duplicate]:
     """Check every service's history under the repository root. Each service numbers its own."""
-    histories = sorted((root / "crates").glob("*/migrations"))
+    histories = sorted([*root.glob("crates/*/migrations"), *root.glob("apps/*/service/migrations")])
     if not histories:
         raise NoHistoriesError
     return [problem for migrations in histories for problem in check_numbers(migrations)]

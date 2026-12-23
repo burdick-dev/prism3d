@@ -4,6 +4,8 @@ mod attachment;
 mod cleanup;
 #[path = "artifacts/lifecycle.rs"]
 mod lifecycle;
+#[path = "artifacts/protected_input.rs"]
+mod protected_input;
 #[path = "artifacts/protection.rs"]
 mod protection;
 #[path = "artifacts/recovery.rs"]

@@ -58,16 +58,15 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | `crates/ai` | `host/service` | part of `prism3d-host` |
 | `crates/filament-service` | `apps/filament/service` | `filament-service` |
 | `crates/filament` | `shared/filament` | `filament` |
-| `crates/project-service`, excluding the two extractions below | `apps/projects/service` | `project-service` |
-| `crates/project-service`: reusable location management and filesystem and S3 operations in `library/settings` and `library/storage` | `storage/service` | Storage library |
-| `crates/project-service`: plate preparation identified in [#568](https://github.com/burdick-dev/prism3d/issues/568) | `apps/production/service` | same Production library |
+| `apps/projects/service` | `apps/projects/service` | `project-service` |
+| `apps/projects/service`: reusable location management and filesystem and S3 operations in `library/settings` and `library/storage` | `storage/service` | Storage library |
 | `crates/test-support` | `shared/test-support` | `test-support` |
 | `crates/contracts`: what one service offers another, and the stand-ins tests use for it | `shared/contracts` | `prism3d-contracts` |
 
 - Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
 - The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.
 - Production runs inside the full bundle. [#569](https://github.com/burdick-dev/prism3d/issues/569) names its Cargo member and implements its [module boundary](../adr/0010-running-services.md#the-services).
-- `designs` in `crates/project-service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)).
+- `designs` in `apps/projects/service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)). Artifact inspection and the protected-input adapter are also Projects responsibilities: they identify and retain existing inputs, not prepare plates.
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 
 ### Where today's web folders go

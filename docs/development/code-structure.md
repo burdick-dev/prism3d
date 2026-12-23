@@ -42,7 +42,7 @@ shared/                              code more than one app uses
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
 - `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
-- `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/apps/` runs each app in isolation; the bundled scenarios cover what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
+- `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/apps/` runs each app in isolation, `*.owner.browser.ts` checks real single-owner packages locally, and the bundled scenarios cover what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
 
 Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 

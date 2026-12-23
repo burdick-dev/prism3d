@@ -15,6 +15,7 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
 | Web screens and elements | `bun run test:elements` from the repository root for Lit; `bun test src` from `web/` for the remaining legacy screens |
 | Browser behavior owned by one app | The app's Playwright suite in `e2e/apps/` |
+| One app's browser behavior that needs real persisted state, device simulations or generated files | The app's local standalone `*.owner.browser.ts` suite against its actual API |
 | A publication used by another app | The shared owner/stand-in Playwright conformance suite |
 | Installed apps, shell navigation, shared admission, and real cross-app handoffs | Bundled Playwright in `e2e/` |
 | Build, CI and release tooling | Its own tests under `tools/` ([tooling languages](ci.md#tooling-languages)) |
@@ -71,6 +72,11 @@ HTTP boundary with deterministic fixtures. If the app consumes another owner's p
 the published contract, not that owner's app. Check the same outcomes against the stand-in and the real published
 implementation. When an assertion depends on the real owner's response or event, exercise that boundary against a
 disposable owner as well; a fixture cannot attest to the server's behavior.
+
+Use the local standalone owner sandbox for browser scenarios whose assertions require production storage or media.
+It starts the owner and its platform dependencies, with a verified test profile and no peer app service. Use these
+runs to preserve assertions on stored state, exact bytes, actual media or a real owner event. The lightweight hosted
+app jobs intentionally do not start these packages.
 
 Reject an isolated browser test that replaces the app under test, calls through the release proxy, mounts the
 shell or Settings, uses a live external service, or treats a private API fixture as conformance. Reject a new

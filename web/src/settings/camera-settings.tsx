@@ -8,8 +8,8 @@ import {
   cameraSnapshotIntervals,
   saveCameraPreferences,
   useCameraPreferences,
-} from "../workshop/data/camera-preferences";
-import { workshopClient } from "../workshop/data/query";
+} from "./legacy-printers/camera-preferences";
+import { workshopClient } from "./legacy-printers/query";
 import { useSectionAvailability } from "./availability";
 import { SettingsHeading } from "./heading";
 import "./printer-settings.css";

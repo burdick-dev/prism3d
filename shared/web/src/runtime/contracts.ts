@@ -17,7 +17,7 @@ export interface RequestContext {
   readonly session: Session;
   readonly signal: AbortSignal;
   /** Same-origin, owner-relative request. App definitions interpret status codes and bodies. */
-  readonly request: (path: string, init?: Omit<RequestInit, "signal" | "credentials">) => Promise<Response>;
+  readonly request: (path: string, init?: Omit<RequestInit, "credentials">) => Promise<Response>;
 }
 
 export type FetchApi = (url: string, init: RequestInit) => Promise<Response>;

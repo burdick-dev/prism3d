@@ -1,0 +1,198 @@
+printers-camera .printers-camera-tile:is(:fullscreen, [data-camera-fullscreen]) {
+  --camera-tile-size: 100%;
+  --camera-tile-aspect: auto;
+  --camera-tile-border: 0;
+  --camera-tile-radius: 0;
+  --camera-tile-fit: contain;
+}
+
+printers-camera[presentation="tile"] .printers-camera-feed {
+  width: var(--camera-tile-size, auto);
+  height: var(--camera-tile-size, auto);
+  aspect-ratio: var(--camera-tile-aspect, var(--camera-ratio, 16 / 9));
+  border: var(--camera-tile-border, 1px solid var(--line));
+  border-radius: var(--camera-tile-radius, 0.875rem);
+}
+
+printers-camera[presentation="tile"] .printers-camera-media-frame {
+  object-fit: var(--camera-tile-fit, cover);
+}
+
+/* Row actions align with the text; tile actions sit above the feed. */
+printers-camera .printers-camera-tile-actions:not([data-row]) {
+  position: absolute;
+  inset: 0.6875rem 0.6875rem auto auto;
+  z-index: 2;
+}
+
+printers-camera .printers-camera-tile-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+printers-camera .printers-camera-tile-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  min-width: 2rem;
+  min-height: 2rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+}
+
+printers-camera .printers-camera-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--camera-tile-icon-bg, var(--surface));
+}
+
+printers-camera .printers-camera-tile-action:is(:hover, [aria-pressed="true"]) {
+  --camera-tile-icon-bg: var(--sunken);
+}
+
+printers-camera .printers-camera-tile-action:disabled {
+  opacity: 0.55;
+}
+
+printers-camera .printers-camera-tile-action:focus-visible,
+printers-camera .printers-camera-notice:focus-visible,
+printers-camera .printers-camera-play-button:focus-visible {
+  outline: 2px solid var(--status-printing);
+  outline-offset: 2px;
+}
+
+printers-camera .printers-camera-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3.625rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+printers-camera .printers-camera-row-name {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font: var(--type-body-strong);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+printers-camera .printers-camera-row-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--camera-state-color, var(--status-offline));
+}
+
+printers-camera .printers-camera-identity[data-state="printing"],
+printers-camera .printers-camera-row-dot[data-state="printing"] {
+  --camera-state-color: var(--status-printing);
+}
+
+printers-camera .printers-camera-identity[data-state="paused"],
+printers-camera .printers-camera-row-dot[data-state="paused"] {
+  --camera-state-color: var(--status-paused);
+}
+
+printers-camera .printers-camera-identity[data-state="finished"],
+printers-camera .printers-camera-row-dot[data-state="finished"] {
+  --camera-state-color: var(--status-finished);
+}
+
+printers-camera .printers-camera-identity[data-state="failed"],
+printers-camera .printers-camera-row-dot:is([data-state="failed"], [data-state="stopped"]) {
+  --camera-state-color: var(--status-failed);
+}
+
+printers-camera .printers-camera-row-status {
+  flex: 1;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+printers-camera .printers-camera-row[data-snapshot] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0.25rem;
+}
+
+printers-camera .printers-camera-tile-actions[data-row] {
+  margin-inline-start: auto;
+}
+
+printers-camera .printers-camera-no-camera-label {
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-camera .printers-camera-notice {
+  width: max-content;
+  padding: 0.25rem 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  color: white;
+  background: #b42318;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+printers-camera .printers-camera-feed:has(.printers-camera-notice) {
+  --camera-age-top: 5rem;
+}
+
+@media (width < 720px), (pointer: coarse) {
+  printers-camera .printers-camera-tile-action,
+  printers-camera .printers-camera-notice {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  printers-camera .printers-camera-notice {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+
+  printers-camera .printers-camera-notice::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0.625rem 0;
+    border-radius: inherit;
+    background: #b42318;
+    content: "";
+  }
+
+  printers-camera .printers-camera-tile-actions:not([data-row]) {
+    inset: 0.25rem 0.25rem auto auto;
+    gap: 0;
+  }
+
+  printers-camera .printers-camera-tile-actions[data-row] {
+    gap: 0.25rem;
+  }
+
+  printers-camera .printers-camera-feed:has(.printers-camera-notice) {
+    --camera-age-top: 5.5rem;
+  }
+}

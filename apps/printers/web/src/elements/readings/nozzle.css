@@ -1,0 +1,208 @@
+printers-readings .printers-readings-nozzles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(2.8rem, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+printers-readings .printers-readings-nozzle-anchor {
+  position: relative;
+  display: block;
+}
+
+printers-readings .printers-readings-nozzle {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.45rem 0.3rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+printers-readings .printers-readings-nozzle.active {
+  border: 1.5px solid var(--accent);
+}
+
+printers-readings .printers-readings-nozzle:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--accent);
+}
+
+printers-readings .printers-readings-nozzle-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+printers-readings .printers-readings-nozzle-size {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+printers-readings .printers-readings-nozzle-color {
+  width: 1.6rem;
+  height: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+printers-readings .printers-readings-nozzle-color.unloaded {
+  border-style: dashed;
+}
+
+/* Padding bridges the visible gap above or below the trigger for the pointer. */
+printers-readings .printers-readings-nozzle-popover {
+  position: absolute;
+  z-index: 10;
+  bottom: 100%;
+  left: 50%;
+  width: min(17rem, 80vw);
+  padding-bottom: 0.5rem;
+  transform: translateX(calc(-50% + var(--shift, 0px)));
+}
+
+printers-readings .printers-readings-nozzle-below {
+  top: 100%;
+  bottom: auto;
+  padding-top: 0.5rem;
+  padding-bottom: 0;
+}
+
+printers-readings .printers-readings-nozzle-details {
+  max-height: min(24rem, 70vh, calc(var(--room, 100vh) - 0.5rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+printers-readings .printers-readings-nozzle-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+printers-readings .printers-readings-nozzle-title {
+  flex: 1;
+  margin: 0;
+  color: inherit;
+  font-size: 1rem;
+}
+
+printers-readings .printers-readings-nozzle-title.in-use {
+  color: var(--accent);
+}
+
+printers-readings .printers-readings-nozzle-badge {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+printers-readings .printers-readings-nozzle-badge.in-use {
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+printers-readings .printers-readings-nozzle-facts {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem 0.9rem;
+}
+
+printers-readings .printers-readings-nozzle-fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+printers-readings .printers-readings-nozzle-term {
+  color: var(--muted);
+}
+
+printers-readings .printers-readings-nozzle-data {
+  margin: 0;
+  font-weight: 500;
+}
+
+printers-readings .printers-readings-nozzle-data.serial {
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+printers-readings .printers-readings-nozzle-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  vertical-align: -0.05rem;
+  border: 1px solid var(--line);
+  border-radius: 0.2rem;
+}
+
+printers-readings .printers-readings-nozzle-empty {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+printers-readings .printers-readings-u1-nozzles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+printers-readings .printers-readings-u1-size {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  padding: 0.55rem;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+
+printers-readings .printers-readings-u1-label {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-readings .printers-readings-u1-value {
+  font: var(--type-body-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+@container card (width < 350px) {
+  printers-readings .printers-readings-u1-size {
+    padding-inline: 0.3rem;
+  }
+}

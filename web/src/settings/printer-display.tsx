@@ -6,7 +6,7 @@ import {
   fleetLayouts,
   saveFleetPreference,
   useFleetPreference,
-} from "../workshop/data/fleet-preference";
+} from "./legacy-printers/fleet-preference";
 import { useSectionAvailability } from "./availability";
 import { SettingsHeading } from "./heading";
 import { SettingsDialog } from "./settings-dialog";

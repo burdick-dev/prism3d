@@ -1,21 +1,22 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { printerFixture } from "../../../fleet-data/__tests__/printer-fixture";
+import { noDetails } from "../../../fleet-data/details";
+import type { Printer } from "../../../fleet-data/printers";
 import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
-import type { OverlayPrinter } from "../../../settings/overlay-api";
 import { element } from "../streaming-overlays";
 
 const path = "/api/printers/overlay-tokens";
 const fleetRoute = "GET /api/printers/";
-const printer: OverlayPrinter = {
+const printer = printerFixture({
   id: "one",
   name: "Bench One",
-  model: { name: "XL" },
   camera: { kind: "mjpeg", shown: "Studio camera" },
   overlay_revision: ["connection", "camera", "still", "discovery"],
   job_state: "printing",
   job_name: "/private/gadget.3mf",
   job_progress: 0.62,
-};
+});
 const fleet = () => Response.json([printer]);
 const saved = {
   id: "token-one",
@@ -163,7 +164,7 @@ test("keyboard moves to tokens; a confirmed revocation may be retried on failure
 
 test("private Buddy cameras cannot enter the preview or confirmed sharing scope", async () => {
   const view = mount({
-    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "mjpeg", buddy: { printerId: "private" } } }]),
+    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "mjpeg", shown: "Private", buddy: { printerId: "private", cameraId: "private-camera" } } }]),
   });
   const video = await view.screen.findByRole<HTMLInputElement>("checkbox", { name: "Include camera video" });
   expect(video.checked).toBe(false);
@@ -346,7 +347,7 @@ test("a denied clipboard write focuses and selects the issued URL", async () => 
   }
 });
 
-function previewFixture(printers: OverlayPrinter[] = [printer]) {
+function previewFixture(printers: Printer[] = [printer]) {
   const view = mount({ [fleetRoute]: () => Response.json(printers) });
   // Happy DOM does not load images; deliver load and error events explicitly on the preview surface.
   const base = view.document.createElement("base");
@@ -428,7 +429,7 @@ test("a video-only source stops preview when hidden and requires a shared detail
 
 test("the issued URL preserves the output controls without starting the camera preview", async () => {
   const view = mount({
-    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "rtsp" } }]),
+    [fleetRoute]: () => Response.json([{ ...printer, camera: { kind: "rtsp", shown: "Fixture" } }]),
     [`POST ${path}`]: created,
   });
   const fps = await view.screen.findByRole("combobox", { name: "Frame rate" });
@@ -463,10 +464,10 @@ test("the preview shows a paused job's estimated remaining time and active tool 
       job_state: "paused",
       job_progress: 0.5,
       print_duration: 3900,
-      details: { layer: 5, total_layers: 20 },
+      details: { ...noDetails, layer: 5, total_layers: 20 },
       toolheads: [
-        { active: false, temperature: 190 },
-        { active: true, temperature: 224.5 },
+        { label: "T0", active: false, temperature: 190, target: 200 },
+        { label: "T1", active: true, temperature: 224.5, target: 225 },
       ],
       nozzle_temp: 199,
     },
@@ -482,7 +483,7 @@ test("the preview shows a paused job's estimated remaining time and active tool 
 
 test("switching between preparing, offline and idle printers does not show stale job progress", async () => {
   const view = previewFixture([
-    { ...printer, details: { preparing: true } },
+    { ...printer, details: { ...noDetails, preparing: "Heating" } },
     { ...printer, id: "two", name: "Bench Two", status: "unavailable" },
     { ...printer, id: "three", name: "Bench Three", job_state: "complete", plate_cleared: true },
   ]);

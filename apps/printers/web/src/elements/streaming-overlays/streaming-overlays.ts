@@ -1,6 +1,8 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing, type PropertyValues } from "lit";
-import { OverlayError, type OverlayPrinter, overlayPrinters } from "../../settings/overlay-api";
+import type { Printer } from "../../fleet-data/printers";
+import { FleetReadError, printersResource } from "../../fleet-data/resources";
+import { OverlayError, type OverlayPrinter } from "../../settings/overlay-api";
 import { defaultOverlay, type OverlayOptions } from "../../settings/overlay-options";
 import { answer, banner, SettingsElement } from "../../settings/view";
 import { controls } from "./controls";
@@ -17,7 +19,7 @@ function hasSharedCamera({ camera }: OverlayPrinter) {
 }
 
 class PrintersStreamingOverlays extends SettingsElement {
-  private readonly fleet = new ResourceController<OverlayPrinter[]>(this);
+  private readonly fleet = new ResourceController<Printer[]>(this);
   private readonly links = new LinkPanel(this, {
     uid: this.uid,
     runtime: () => this.runtime,
@@ -62,7 +64,7 @@ class PrintersStreamingOverlays extends SettingsElement {
   private watchFleet(active: boolean) {
     if (active === this.subscribed) return;
     this.subscribed = active;
-    this.fleet.use(active ? this.runtime : undefined, active ? overlayPrinters : undefined);
+    this.fleet.use(active ? this.runtime : undefined, active ? printersResource : undefined);
   }
 
   private updatePreviewSource() {
@@ -80,7 +82,7 @@ class PrintersStreamingOverlays extends SettingsElement {
   }
 
   private checkAuth(error: unknown) {
-    if (!(error instanceof OverlayError) || error.status !== 401 || this.authReported) return;
+    if (!(error instanceof OverlayError || error instanceof FleetReadError) || error.status !== 401 || this.authReported) return;
     this.authReported = true;
     this.signIn();
   }

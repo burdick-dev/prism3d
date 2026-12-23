@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { App } from "../App";
 import { AccessContext } from "../access";
+import { setLitSession } from "../lit-slice/document";
 import { render, screen } from "./as-admin";
 import { fakeApi } from "./fake-api";
 
@@ -37,8 +38,10 @@ describe("the app", () => {
   test("a member cannot open recordings or capture settings via a direct link", async () => {
     window.history.replaceState(null, "", "/timelapses?view=settings");
     fakeApi({ "GET /api/printers": { body: [] }, "GET /api/printer-models": { body: [] } });
+    const access = { role: "member", profile: "Member", version: 1, printer_ids: null } as const;
+    setLitSession({ epoch: 1, access });
     render(
-      <AccessContext value={{ role: "member", profile: "Member", version: 1, printer_ids: null }}>
+      <AccessContext value={access}>
         <App />
       </AccessContext>,
     );

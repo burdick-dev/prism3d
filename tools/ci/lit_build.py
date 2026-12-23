@@ -151,8 +151,8 @@ def gates(record: str, manifest: str, config: str) -> list[Gate]:
         Gate(
             "unsupported Lit subpath",
             {
-                RECORD: 'import { until } from "lit/directives/until.js";\n'
-                + edited(RECORD, record, "Loading record…", '${until(Promise.resolve("Loading record…"))}')
+                RECORD: 'import { classMap } from "lit/directives/class-map.js";\n'
+                + edited(RECORD, record, "Loading record…", '<span class=${classMap({ loading: true })}>Loading record…</span>')
             },
             command=APP_BUILD,
         ),

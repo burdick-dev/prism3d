@@ -1,5 +1,6 @@
 import type { FetchApi } from "../../../shared/web/src/runtime";
 import { appHref, appPath, appRequest, isIngress, reportIngressDenial } from "../app-path";
+import { loginPath } from "../sign-in/flow";
 
 function logicalAddress(address: string) {
   const prefix = appHref("/").slice(0, -1);
@@ -10,11 +11,21 @@ function logicalAddress(address: string) {
 
 /** Keep the same profile precondition and access-loss handling as the existing document. */
 export const releaseFetch: FetchApi = async (address, init) => {
-  const response = await appRequest(logicalAddress(address), init);
+  const logical = logicalAddress(address);
+  const response = await appRequest(logical, init);
   if (init.signal?.aborted || reportIngressDenial(response)) return response;
+  if (response.status === 401 && appPath() === "/" && lostWorkshopAccess(logical, init.method)) {
+    const { pathname, search, hash } = window.location;
+    window.location.assign(loginPath(pathname + search + hash));
+  }
   if (!isIngress() && response.status === 401 && appPath() === "/settings") {
     // A section can refuse an operation even when the workshop session is current.
     window.dispatchEvent(new Event("prism3d:refresh-access"));
   }
   return response;
 };
+
+function lostWorkshopAccess(path: string, method?: string) {
+  return path === "/api/printers" || (method !== undefined &&
+    (method === "DELETE" || method === "POST") && /^\/api\/printers\/[^/]+\/(?:controls|plate-cleared)$/.test(path));
+}

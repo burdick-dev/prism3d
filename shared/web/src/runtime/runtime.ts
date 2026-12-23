@@ -169,8 +169,9 @@ export class BrowserRuntime {
       session: lifetime.session,
       signal,
       request: (path, init) => {
-        signal.throwIfAborted();
-        return request(apiUrl(base, path), { cache: "no-store", ...init, signal, credentials: "same-origin" });
+        const pending = init?.signal ? AbortSignal.any([signal, init.signal]) : signal;
+        pending.throwIfAborted();
+        return request(apiUrl(base, path), { cache: "no-store", ...init, signal: pending, credentials: "same-origin" });
       },
     };
   }

@@ -29,7 +29,9 @@ function text(value: unknown) {
 /** Verify this browser can only seed the named, newly created local Compose project. */
 export async function enrollWorkshop(page: Page, baseURL: string) {
   const project = process.env["COMPOSE_PROJECT_NAME"] ?? "";
-  if (!/^prism3d-552-[a-z0-9-]+$/.test(project)) throw new Error("Name the disposable project prism3d-552-<run>.");
+  if (!/^prism3d-(552|556)-[a-z0-9-]+$/.test(project)) {
+    throw new Error("Name the disposable project prism3d-552-<run> or prism3d-556-<run>.");
+  }
   const code = process.env["WORKSHOP_BENCH_SETUP_CODE"] ?? localSetupCode(project, baseURL);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");

@@ -1,29 +1,28 @@
 import { expect, test } from "bun:test";
 import type { RequestContext } from "@prism3d/shared/runtime";
-import { type OverlayPrinter, overlayPrinters } from "../overlay-api";
+import { printerFixture } from "../../fleet-data/__tests__/printer-fixture";
+import { noDetails } from "../../fleet-data/details";
+import { printersResource } from "../../fleet-data/resources";
 
-const atlas = {
-  id: "atlas",
-  name: "Atlas",
-  model: { name: "XL" },
+const atlas = printerFixture({
   toolheads: [
-    { active: true, temperature: 218 },
-    { active: false, temperature: null },
+    { label: "T0", active: true, temperature: 218, target: 220 },
+    { label: "T1", active: false, temperature: null, target: null },
   ],
   chamber_temp: null,
-  details: { preparing: "heating", layer: null, total_layers: 100 },
+  details: { ...noDetails, preparing: "heating", layer: null, total_layers: 100 },
   camera: {
     kind: "rtsp",
     shown: "Bench camera",
     mjpeg_fallback: true,
     revision: "camera",
-    orientation: { rotation: 90, flip_horizontal: false, flip_vertical: false, revision: "discovery" },
+    orientation: { rotation: 90, flip_horizontal: false, flip_vertical: false, revision: "discovery", aspect_ratio: null },
   },
   overlay_revision: ["connection", "camera", "still", "discovery"],
-} satisfies OverlayPrinter;
+});
 
 function notice(type: "printer" | "removed", value: unknown) {
-  return overlayPrinters.updates?.[type]?.(new MessageEvent(type, { data: JSON.stringify(value) }));
+  return printersResource.updates?.[type]?.(new MessageEvent(type, { data: JSON.stringify(value) }));
 }
 
 test("the overlay reads the Printers collection root and keeps camera revision and orientation", async () => {
@@ -36,8 +35,8 @@ test("the overlay reads the Printers collection root and keeps camera revision a
       return Response.json([atlas]);
     },
   };
-  expect(await overlayPrinters.read(context)).toEqual([atlas]);
-  expect(overlayPrinters.owner.id).toBe("printers");
+  expect(await printersResource.read(context)).toEqual([atlas]);
+  expect(printersResource.owner.id).toBe("printers");
   expect(paths).toEqual([""]);
 });
 

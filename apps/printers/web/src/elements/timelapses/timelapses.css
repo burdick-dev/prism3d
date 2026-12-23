@@ -1,0 +1,300 @@
+printers-timelapses {
+  display: block;
+  min-width: 0;
+}
+
+printers-timelapses .printers-timelapses-page {
+  container: timelapses / inline-size;
+  max-width: 72rem;
+  color: var(--ink);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+  accent-color: var(--status-finished);
+}
+
+printers-timelapses .printers-timelapses-page:focus {
+  outline: none;
+}
+
+printers-timelapses .printers-timelapses-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+printers-timelapses .printers-timelapses-title {
+  margin: 0;
+  font: var(--type-page-title);
+}
+
+printers-timelapses .printers-timelapses-subtitle {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+printers-timelapses .printers-timelapses-muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+printers-timelapses .printers-timelapses-error,
+printers-timelapses .printers-timelapses-banner {
+  margin: 0;
+  color: var(--danger);
+}
+
+printers-timelapses .printers-timelapses-banner {
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--danger-bg);
+}
+
+printers-timelapses .printers-timelapses-card,
+printers-timelapses .printers-timelapses-empty {
+  box-sizing: border-box;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+printers-timelapses .printers-timelapses-empty {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 32rem;
+  padding-bottom: 1.9rem;
+}
+
+printers-timelapses .printers-timelapses-actions,
+printers-timelapses .printers-timelapses-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+printers-timelapses .printers-timelapses-row {
+  justify-content: space-between;
+}
+
+printers-timelapses .printers-timelapses-button,
+printers-timelapses .printers-timelapses-select {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  padding: 0.55rem 1.375rem;
+  font: var(--type-body-strong);
+  font-weight: 600;
+  min-height: 2.5rem;
+  max-width: 100%;
+}
+
+printers-timelapses .printers-timelapses-button {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+printers-timelapses .printers-timelapses-secondary,
+printers-timelapses .printers-timelapses-select,
+printers-timelapses .printers-timelapses-chip[aria-pressed="false"] {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+printers-timelapses .printers-timelapses-select {
+  padding-inline: 0.75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+printers-timelapses .printers-timelapses-button:enabled,
+printers-timelapses .printers-timelapses-link,
+printers-timelapses .printers-timelapses-select:enabled {
+  cursor: pointer;
+}
+
+printers-timelapses .printers-timelapses-link {
+  text-decoration: none;
+}
+
+printers-timelapses button.printers-timelapses-link,
+printers-timelapses .printers-timelapses-danger-link {
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 0.85rem;
+  justify-self: start;
+  text-decoration: underline;
+}
+
+printers-timelapses .printers-timelapses-danger-link {
+  color: var(--danger);
+}
+
+printers-timelapses .printers-timelapses-danger {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+printers-timelapses .printers-timelapses-button:disabled,
+printers-timelapses .printers-timelapses-select:disabled {
+  color: var(--muted);
+  background: var(--sunken);
+}
+
+printers-timelapses .printers-timelapses-secondary:not(:disabled):hover,
+printers-timelapses .printers-timelapses-chip[aria-pressed="false"]:hover {
+  background: var(--sunken);
+}
+
+printers-timelapses .printers-timelapses-back,
+printers-timelapses .printers-timelapses-back-link {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+printers-timelapses .printers-timelapses-back {
+  display: flex;
+  gap: 0.625rem;
+  margin: 0 0 0.875rem;
+}
+
+printers-timelapses a.printers-timelapses-back:hover,
+printers-timelapses button.printers-timelapses-back:hover,
+printers-timelapses .printers-timelapses-back-link:hover,
+printers-timelapses button.printers-timelapses-link:hover {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+printers-timelapses .printers-timelapses-chips {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 1.25rem;
+}
+
+printers-timelapses .printers-timelapses-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+printers-timelapses .printers-timelapses-recording {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.625rem;
+}
+
+printers-timelapses .printers-timelapses-thumbnail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 0.5rem;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 0.5rem;
+  background: var(--scrim);
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+printers-timelapses .printers-timelapses-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--scrim);
+  border-radius: 0.5rem;
+}
+
+printers-timelapses .printers-timelapses-thumbnail-video {
+  object-fit: cover;
+}
+
+printers-timelapses .printers-timelapses-thumbnail-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  place-self: center;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--scrim);
+  color: var(--on-scrim);
+}
+
+printers-timelapses .printers-timelapses-source {
+  font: var(--type-secondary);
+  font-weight: 600;
+  color: var(--status-finished);
+}
+
+printers-timelapses .printers-timelapses-pending {
+  grid-column: 1 / -1;
+}
+
+printers-timelapses .printers-timelapses-settings,
+printers-timelapses .printers-timelapses-render {
+  max-width: 43rem;
+}
+
+printers-timelapses .printers-timelapses-settings,
+printers-timelapses .printers-timelapses-progress {
+  display: grid;
+  gap: 1rem;
+}
+
+printers-timelapses .printers-timelapses-mode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 600;
+}
+
+printers-timelapses .printers-timelapses-progress {
+  padding-block: 1.25rem 0.5rem;
+}
+
+printers-timelapses .printers-timelapses-progress-meter {
+  width: 100%;
+  height: 0.875rem;
+}
+
+@container timelapses (width < 32rem) {
+  printers-timelapses .printers-timelapses-heading {
+    align-items: start;
+    flex-direction: column;
+    margin-bottom: 1rem;
+  }
+
+  printers-timelapses .printers-timelapses-button {
+    padding-inline: 1rem;
+  }
+
+  printers-timelapses .printers-timelapses-mode {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  }
+}

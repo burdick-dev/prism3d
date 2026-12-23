@@ -1,21 +1,7 @@
 import { type RefObject, useLayoutEffect } from "react";
+import { pack, type Slot } from "../../shared/web/src/masonry";
 
-/** Where a card sits: its column, from 0, and its top, in pixels from the top of the list. */
-export type Slot = { column: number; top: number };
-
-/**
- * Puts each card, in list order, at the bottom of the shortest column, the leftmost when two are
- * equal, so no column leaves a gap under a shorter card. `gap` is the space between cards.
- */
-export function pack(heights: number[], columns: number, gap: number): Slot[] {
-  const bottoms: number[] = Array.from({ length: Math.max(1, columns) }, () => 0);
-  return heights.map((height) => {
-    const column = bottoms.indexOf(Math.min(...bottoms));
-    const top = bottoms[column] ?? 0;
-    bottoms[column] = top + height + gap;
-    return { column, top };
-  });
-}
+export { pack };
 
 /**
  * Packs a grid's children into masonry columns, packing again when any card or the grid changes

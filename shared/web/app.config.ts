@@ -48,6 +48,19 @@ function reachesOtherElement(bundle: BundleGraph, entry: string, otherFolders: r
 const bundledLit = /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//;
 const bundledRuntime = /\/(?:shared\/web\/src\/runtime|node_modules\/@tanstack\/query-core)\//;
 
+// Only named exports supplied by host/web/lit.ts resolve through the existing Lit import-map entry.
+const hostLitPaths = {
+  "lit/async-directive.js": "lit",
+  "lit/directives/cache.js": "lit",
+  "lit/directives/guard.js": "lit",
+  "lit/directives/keyed.js": "lit",
+  "lit/directives/live.js": "lit",
+  "lit/directives/ref.js": "lit",
+  "lit/directives/repeat.js": "lit",
+  "lit/directives/style-map.js": "lit",
+  "lit/directives/until.js": "lit",
+};
+
 function requireExternalSharedModules(bundle: BundleGraph) {
   for (const output of Object.values(bundle)) {
     if (output?.type !== "chunk") continue;
@@ -121,8 +134,8 @@ export function elementApp(root: string, source: unknown): UserConfig {
         fileName: (_format, tag) => `elements/${tag}.js`,
       },
       rolldownOptions: {
-        external: ["lit", "@prism3d/shared/runtime"],
-        output: { assetFileNames: "elements/[name][extname]" },
+        external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime"],
+        output: { assetFileNames: "elements/[name][extname]", paths: hostLitPaths },
       },
     },
   };

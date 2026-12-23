@@ -1,0 +1,7 @@
+printers-workshop {
+  display: block;
+}
+
+printers-workshop > .printers-workshop-view {
+  min-width: 0;
+}

@@ -1,0 +1,70 @@
+printers-plate-check .printers-plate-check-photo,
+printers-plate-check .printers-plate-check-placeholder {
+  position: relative;
+  width: 100%;
+  border-radius: 0.5rem;
+  background: var(--scrim);
+  color: var(--on-scrim);
+  --plate-outline: color-mix(in srgb, var(--family-green), var(--on-scrim) 50%);
+}
+
+printers-plate-check .printers-plate-check-placeholder {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 8 / 5;
+  text-align: center;
+  padding: 1rem;
+}
+
+printers-plate-check .printers-plate-check-image {
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+}
+
+printers-plate-check .printers-plate-check-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+printers-plate-check .printers-plate-check-outline {
+  fill: none;
+  stroke: var(--plate-outline);
+  stroke-width: 2px;
+}
+
+printers-plate-check .printers-plate-check-mask {
+  fill: color-mix(in srgb, var(--family-orange), var(--light-on) 40%);
+  fill-opacity: 0.82;
+}
+
+printers-plate-check .printers-plate-check-corner {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--plate-outline);
+  color: var(--scrim);
+  font: inherit;
+  font-weight: 700;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+printers-plate-check .printers-plate-check-corner:active {
+  cursor: grabbing;
+}
+
+printers-plate-check .printers-plate-check-corner:focus-visible {
+  outline: 2px solid var(--scrim);
+  box-shadow: 0 0 0 4px var(--on-scrim);
+  z-index: 1;
+}

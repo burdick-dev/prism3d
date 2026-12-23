@@ -30,12 +30,16 @@ const { notifyManager } = await import("@tanstack/react-query");
 // a microtask leaves the app's timers the test's alone.
 notifyManager.setScheduler(queueMicrotask);
 const { queryClient } = await import("../filament/data/query");
-const { workshopClient } = await import("../workshop/data/query");
+const { workshopClient } = await import("../settings/legacy-printers/query");
 const { initializeLitSlice, placePublished, setLitSession } = await import("../lit-slice/document");
 const { appHref } = await import("../app-path");
 
 const publications: Readonly<Record<string, () => Promise<unknown>>> = {
+  "@prism3d/printers/workshop": () => import("../../../apps/printers/web/src/elements/workshop/workshop"),
+  "@prism3d/printers/fleet": () => import("../../../apps/printers/web/src/elements/fleet/fleet"),
   "@prism3d/printers/card": () => import("../../../apps/printers/web/src/elements/card/card"),
+  "@prism3d/printers/timelapses": () => import("../../../apps/printers/web/src/elements/timelapses/timelapses"),
+  "@prism3d/printers/plate-check": () => import("../../../apps/printers/web/src/elements/plate-check/plate-check"),
   "@prism3d/filament/spool": () => import("../../../apps/filament/web/src/elements/spool/spool"),
   "@prism3d/settings/page": () => import("../../../apps/settings/web/src/elements/page/page"),
   "@prism3d/printers/settings": () => import("../../../apps/printers/web/src/elements/settings/settings"),
@@ -72,7 +76,6 @@ initializeLitSlice({
     return load();
   },
 });
-await placePublished("printers", "printers-card");
 await placePublished("filament", "filament-spool");
 
 // Even a plain printer card can look up a holder. Unconfigured reads must stay off the network.

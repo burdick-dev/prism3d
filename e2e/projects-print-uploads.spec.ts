@@ -8,6 +8,13 @@ async function fits(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+async function listedUploads(page: Page): Promise<unknown> {
+  const response = await page.request.get("/api/projects/artifacts");
+  await expect(response).toBeOK();
+  const { artifacts } = await response.json();
+  return artifacts;
+}
+
 test("a sliced file can be uploaded, discarded, recovered and pinned from Workspace", async ({ page }) => {
   const name = `bracket-plate-${Date.now()}.gcode`;
   await signIn(page);
@@ -18,10 +25,15 @@ test("a sliced file can be uploaded, discarded, recovered and pinned from Worksp
   await page.getByRole("button", { name: "Upload a file" }).click();
   await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(toolpath) });
   await expect(page.getByText(`Uploaded ${name}.`)).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("Not used yet");
+  const upload = page.getByRole("region", { name: "Uploads" }).getByRole("link", { name, exact: true });
+  await expect(upload).toBeVisible();
+  const original = expect.objectContaining({ file_name: name });
+  expect(await listedUploads(page)).toContainEqual(
+    expect.objectContaining({ original, state: "unused", reasons: [], removes_at: expect.any(String) }),
+  );
   await page.screenshot({ path: "test-results/print-uploads-list.png" });
 
-  await page.getByRole("link", { name, exact: true }).click();
+  await upload.click();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Discard this upload?" })).toBeFocused();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
@@ -36,10 +48,13 @@ test("a sliced file can be uploaded, discarded, recovered and pinned from Worksp
   await expect(page.getByText("Recovered", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/print-uploads-phone.png" });
   await page.getByRole("button", { name: "Pin", exact: true }).click();
-  await expect(page.getByText("Pinned · Won't expire")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unpin", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Print uploads" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("Pinned");
+  await expect(upload).toBeVisible();
+  expect(await listedUploads(page)).toContainEqual(
+    expect.objectContaining({ original, state: "kept", reasons: ["pinned"], removes_at: null }),
+  );
   await fits(page);
 });

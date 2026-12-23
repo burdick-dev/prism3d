@@ -149,7 +149,6 @@ export type Filters = {
   brand: string | null;
   color: Family | null;
   trait: string | null;
-  owned: boolean;
 };
 
 /** Cards on a page; the service gives this many unless asked for another number. */
@@ -166,7 +165,6 @@ export function filtersFrom(search: string): Filters {
     brand: params.get("brand"),
     color: families.find((family) => family === color) ?? null,
     trait: params.get("trait"),
-    owned: params.get("owned") === "true",
   };
 }
 
@@ -180,7 +178,6 @@ export function searchOf(filters: Filters, offset = 0): string {
   if (filters.brand) params.set("brand", filters.brand);
   if (filters.color) params.set("color", filters.color);
   if (filters.trait) params.set("trait", filters.trait);
-  if (filters.owned) params.set("owned", "true");
   if (offset > 0) params.set("offset", String(offset));
   const text = params.toString();
   return text ? `?${text}` : "";

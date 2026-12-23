@@ -158,7 +158,7 @@ async fn configured_runtime(pool: &PgPool) -> Runtime {
 }
 
 #[tokio::test]
-async fn a_filament_revision_invalidates_the_open_workshop_change_stream() {
+async fn a_filament_revision_notifies_the_workshop_without_resetting_the_fleet() {
     let fixture = test_support::postgres().await;
     crate::migrate(&fixture.pool).await.unwrap();
     let runtime = configured_runtime(&fixture.pool).await;
@@ -171,7 +171,7 @@ async fn a_filament_revision_invalidates_the_open_workshop_change_stream() {
     let frame = tokio::time::timeout(Duration::from_secs(5), first_workshop_event(&mut stream))
         .await
         .unwrap();
-    assert_eq!(frame, "event: reset\ndata: {}");
+    assert_eq!(frame, "event: filament\ndata: {}");
     server.abort();
 }
 

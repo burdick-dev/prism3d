@@ -1,0 +1,4 @@
+project-fixture-layout > article {
+  display: grid;
+  justify-items: start;
+}

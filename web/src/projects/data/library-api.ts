@@ -74,10 +74,10 @@ export function discoveryDetails(result: SearchResult): ProjectDiscovery {
 
 /** Unlike an interrupted save, a rejected import can be edited before resubmitting. */
 export class ImportRejected extends Error {}
-
 export class InvalidFile extends ImportRejected {}
-
 export class DestinationConflict extends ImportRejected {}
+/** The move may have run, but the client did not receive confirmation. */
+export class MoveUnconfirmed extends Error {}
 
 export class LibraryReadError extends Error {
   constructor(readonly status: number) {
@@ -152,11 +152,12 @@ export async function moveProject({ id, source_id, location_id, location_revisio
     body: JSON.stringify({ source_id, location_id, location_revision }),
     signal: AbortSignal.timeout(saveTimeoutMs),
   }).catch(() => {
-    throw new Error(fallback);
+    throw new MoveUnconfirmed(fallback);
   });
   const reply = await projectReply(response);
-  if (response.status !== 200) throw new Error(errorMessage(reply?.error, fallback));
-  if (!confirmsMove(reply, id, location_id)) throw new Error(fallback);
+  if (!response.ok) throw new Error(errorMessage(reply?.error, fallback));
+  if (response.status !== 200) throw new MoveUnconfirmed(errorMessage(reply?.error, fallback));
+  if (!confirmsMove(reply, id, location_id)) throw new MoveUnconfirmed(fallback);
   return presentProject(reply);
 }
 

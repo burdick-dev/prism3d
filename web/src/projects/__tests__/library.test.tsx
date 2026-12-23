@@ -304,7 +304,7 @@ test("move confirms the original and selected locations, retries failed verifica
   await user.selectOptions(to, archive.id);
   expect(api.sent("POST", movePath)).toHaveLength(0);
   await user.click(confirm);
-  expect((await dialog.findByRole("alert")).textContent).toBe("Verification failed.");
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("move_request_failed");
   expect(dialog.getByText(workshop.name)).toBeTruthy();
   const pending = Promise.withResolvers<{ body: typeof moved }>();
   api.route(`POST ${movePath}`, () => pending.promise);
@@ -410,7 +410,7 @@ test.each([
   const dialog = within(await screen.findByRole("dialog"));
   await user.selectOptions(await dialog.findByRole("combobox", { name: "To" }), archive.id);
   await user.click(dialog.getByRole("button", { name: "Move project" }));
-  expect((await dialog.findByRole("alert")).textContent).toMatch(/could not move/i);
+  expect((await dialog.findByRole("alert")).getAttribute("data-error")).toBe("move_unconfirmed");
   expect(dialog.getByText(workshop.name)).toBeTruthy();
   expect(dialog.getByRole("button", { name: "Retry move" })).toBeTruthy();
 });

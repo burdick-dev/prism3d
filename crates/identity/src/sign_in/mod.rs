@@ -27,6 +27,7 @@ mod relying_party;
 mod rules;
 mod session;
 mod settings_api;
+mod token_fault;
 
 pub use cookie::Session as AuthenticatedSession;
 pub use cookie::code_challenge;
@@ -44,6 +45,7 @@ pub use session::{
     Target, admit_access, allow_public_api, authorize, checked_session, current_profile,
     current_session,
 };
+pub use token_fault::log_id_token_refusal;
 
 /// Run once on the migrated local host, before serving. A provider removed
 /// from the deployment must not revive old sessions if later restored. Keep

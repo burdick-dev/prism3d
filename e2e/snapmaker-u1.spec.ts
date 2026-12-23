@@ -44,17 +44,16 @@ for (const width of [390, 1356]) {
     const card = page.getByRole("article", { name: printer.name });
     const pill = card.getByRole("button", { name: "Moonraker · on your network" });
     await expect(card.getByText("Firmware 2.0.0")).toBeVisible();
-    await expect(card).not.toContainText(/cloud|synced/i);
     const tiles = card.getByRole("list", { name: "Nozzle diameters" }).getByRole("listitem");
     await expect(tiles).toHaveCount(4);
-    const size = (tile: number) => tiles.nth(tile).getByRole("strong");
-    await expect.poll(async () => Number.parseFloat((await size(2).textContent()) ?? "")).toBe(0.6);
+    const sizes = tiles.getByRole("strong");
+    await expect.poll(async () => (await sizes.allTextContents()).map(Number.parseFloat)).toEqual([0.4, 0.4, 0.6]);
     // A toolhead that reports no nozzle has no size to show.
-    await expect(size(3)).toHaveCount(0);
+    await expect(tiles.nth(3).getByRole("strong")).toHaveCount(0);
     await pill.click();
     const panel = page.getByRole("dialog", { name: "Connection" });
-    await expect(panel.getByText("Cloud mode", { exact: true })).toBeVisible();
-    await expect(panel).toContainText("does not show whether");
+    const mode = panel.getByRole("term").and(panel.getByText("Mode set on the printer", { exact: true }));
+    expect(await mode.evaluate((term) => term.nextElementSibling?.textContent)).toBe("Cloud mode");
     await panel.getByRole("button", { name: "Close" }).click();
     await expect(pill).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

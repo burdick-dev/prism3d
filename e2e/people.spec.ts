@@ -4,17 +4,21 @@ import { signIn } from "./sign-in";
 const peoplePath = "/api/people";
 const invitesPath = `${peoplePath}/invites`;
 type InviteRef = { id: string };
-type Roster = { invites: InviteRef[] };
+type Roster = { you: string | null; people: unknown[]; invites: InviteRef[] };
 
 test("the person who set the workshop up invites someone, then withdraws the invite", async ({ page }) => {
   await signIn(page);
   // In a short window, inserting the invite and its code can put the result below the fold.
   await page.setViewportSize({ width: 1280, height: 200 });
-  await page.goto("/settings");
+  const [listed] = await Promise.all([page.waitForResponse(responseTo("GET", peoplePath)), page.goto("/settings")]);
+  expect(listed.status()).toBe(200);
+  const { you, people: members } = (await listed.json()) as Roster;
+  expect(typeof you).toBe("string");
+  expect(members).toContainEqual(expect.objectContaining({ id: you, name: "Ada", sign_ins: ["Sandbox"] }));
   const people = page.locator("section.people");
-  const me = people.getByRole("article").filter({ hasText: "· You" });
-  await expect(me).toContainText("Ada");
-  await expect(me).toContainText("Signs in with Sandbox");
+  const ownActions = people.getByRole("article").filter({ has: page.getByRole("button", { name: "Add a device" }) });
+  await expect(ownActions).toHaveCount(1);
+  await expect(ownActions).toHaveAccessibleName("Ada");
 
   // Reproduce an invite made by another browser since this one loaded the roster.
   const other = await page.request.post(invitesPath);

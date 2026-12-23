@@ -67,12 +67,15 @@ mod tests {
             log_id_token_refusal(&error, "ID token rejected");
         });
         let fields = fields.0.lock().unwrap();
-        let details: Vec<_> = fields
+        let mut captured: Vec<_> = fields
             .iter()
-            .filter(|(key, _)| key != "message")
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
-        assert_eq!(details, [("fault", "malformed")]);
+        captured.sort_unstable();
+        assert_eq!(
+            captured,
+            [("fault", "malformed"), ("message", "ID token rejected")]
+        );
     }
 
     #[test]

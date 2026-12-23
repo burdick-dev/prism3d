@@ -160,3 +160,55 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     assert_eq!(stock["places"][0]["name"], "Fixture shelf");
     stop(&mut restarted).await;
 }
+
+#[tokio::test]
+async fn a_shared_workshop_is_refused_before_startup_changes_either_store() {
+    let (legacy, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
+    sqlx::migrate!("./migration-history")
+        .run_to(1, &legacy.pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into spools (id, remaining_weight_grams) values (gen_random_uuid(), 417)")
+        .execute(&legacy.pool)
+        .await
+        .unwrap();
+    let prior = shared_workshop(&legacy.pool).await;
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    for arguments in [vec!["migrate"], vec![]] {
+        let output = tokio::time::timeout(
+            Duration::from_secs(15),
+            workshop_command(&legacy.url, &filament.url, &socket)
+                .args(arguments)
+                .output(),
+        )
+        .await
+        .expect("a legacy release must not start serving")
+        .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("legacy shared workshop database")
+        ); // allow-text-assert: operator diagnostic disambiguates the refused layout
+    }
+    assert!(!socket.exists());
+    assert_eq!(shared_workshop(&legacy.pool).await, prior);
+    let untouched: bool = sqlx::query_scalar(
+        "select not exists (select from pg_tables where schemaname = current_schema())",
+    )
+    .fetch_one(&filament.pool)
+    .await
+    .unwrap();
+    assert!(untouched);
+}
+
+async fn shared_workshop(pool: &PgPool) -> (i32, Vec<(i64, Vec<u8>)>) {
+    let grams = sqlx::query_scalar("select remaining_weight_grams::int from spools")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let history = sqlx::query_as("select version, checksum from _sqlx_migrations order by version")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    (grams, history)
+}

@@ -7,7 +7,7 @@ use prism3d_contracts::machines::usage_v1::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::machines::CatchUpError;
+use crate::machines::{CatchUpError, invalid_evidence};
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Payload {
@@ -71,13 +71,13 @@ impl Payload {
             machine_id: self.machine.into(),
             job_id: job.into(),
             position: prism3d_contracts::machines::Position {
-                holder: holder.try_into().map_err(|_| CatchUpError::Conflict)?,
+                holder: holder.try_into().map_err(invalid_evidence)?,
                 unit_serial: self
                     .serial
                     .as_deref()
                     .map(TryInto::try_into)
                     .transpose()
-                    .map_err(|_| CatchUpError::Conflict)?,
+                    .map_err(invalid_evidence)?,
                 slot: u32::try_from(position)
                     .ok()
                     .and_then(NonZeroU32::new)
@@ -92,8 +92,8 @@ impl Payload {
                 .percentages
                 .map(|(start, latest)| {
                     Ok::<_, CatchUpError>(Percentages {
-                        at_start: start.try_into().map_err(|_| CatchUpError::Conflict)?,
-                        latest: latest.try_into().map_err(|_| CatchUpError::Conflict)?,
+                        at_start: start.try_into().map_err(invalid_evidence)?,
+                        latest: latest.try_into().map_err(invalid_evidence)?,
                     })
                 })
                 .transpose()?,
@@ -101,7 +101,7 @@ impl Payload {
                 .planned
                 .map(TryInto::try_into)
                 .transpose()
-                .map_err(|_| CatchUpError::Conflict)?,
+                .map_err(invalid_evidence)?,
             outcome: match self.outcome {
                 Outcome::InProgress => UsageOutcome::InProgress,
                 Outcome::Finished => UsageOutcome::Finished,

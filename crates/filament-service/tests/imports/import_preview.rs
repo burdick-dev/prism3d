@@ -94,6 +94,7 @@ async fn workshop(service: &Service) -> String {
         .execute(&service.machines_pool)
         .await
         .expect("printer");
+    service.get("/api/filament/places").await;
     let (status, body) = service
         .post(
             "/api/filament/reusable-spools",

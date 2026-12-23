@@ -74,7 +74,8 @@ struct EntryEvidence<'a> {
 
 impl<'a> EntryEvidence<'a> {
     fn new(source: FeedId, fact: &'a AmsDryingInterval) -> Result<Self, CatchUpError> {
-        let participation = Participation::from_ams(fact).map_err(|_| CatchUpError::Conflict)?;
+        let participation =
+            Participation::from_ams(fact).map_err(crate::machines::invalid_evidence)?;
         let (duration, ended, interrupted) = match participation.end {
             ParticipationEnd::Ongoing => (None, None, None),
             ParticipationEnd::CompletedAt(at) => {

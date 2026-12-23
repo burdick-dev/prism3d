@@ -51,8 +51,9 @@ const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 async fn run() -> Result<(), String> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
     let filament_url = filament_mount::database_url();
-    let proxy = server::Proxy::bind(filament_mount::proxy_socket(filament_url.is_some())?).await?;
-    let pool = migrate_workshop(&config.database_url).await?;
+    let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
+    let (pool, inventory) = prepare_databases(&config.database_url, filament_url).await?;
+    let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
     let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
@@ -76,7 +77,7 @@ async fn run() -> Result<(), String> {
     let identity = Arc::new(LocalIdentity::new(host.clone()));
     let printer = initialize_printers(&pool, &identity).await?;
     let (filament_routes, home_assistant) =
-        filament_mount::configure(filament_url, &host, &identity, &printer).await?;
+        filament_mount::configure(inventory, &host, &identity, &printer).await?;
     let settings_key = settings_key.map(Arc::new);
     let settings = prism3d_host::settings_routes(
         &host,
@@ -127,11 +128,22 @@ async fn initialize_printers(
 /// One-shot bootstrap. No sign-in, equipment or HTTP listener.
 async fn migration_command() -> Result<(), String> {
     let database_url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
-    migrate_workshop(&database_url).await?.close().await;
-    if let Some(url) = filament_mount::database_url() {
-        filament_mount::migrate(&url).await?.close().await;
-    }
+    prepare_databases(&database_url, filament_mount::database_url()).await?;
     Ok(())
+}
+
+async fn prepare_databases(
+    database_url: &str,
+    filament_url: Option<String>,
+) -> Result<(sqlx::PgPool, Option<filament_mount::Inventory>), String> {
+    // A legacy shared estate must fail before we initialize a second database,
+    // write setup state, or open an ingress listener.
+    let pool = migrate_workshop(database_url).await?;
+    let inventory = match filament_url {
+        Some(url) => Some(filament_mount::Inventory::prepare(url).await?),
+        None => None,
+    };
+    Ok((pool, inventory))
 }
 
 async fn migrate_workshop(database_url: &str) -> Result<sqlx::PgPool, String> {

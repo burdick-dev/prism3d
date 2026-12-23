@@ -304,17 +304,15 @@ pub(crate) async fn commit_placement(
     // both resources until PostgreSQL has resolved the transaction.
     tokio::spawn(async move {
         if let Err(error) = hold.check_deadline(Instant::now()) {
-            tx.rollback()
-                .await
-                .map_err(|_| PlacementError::Unavailable)?;
+            tx.rollback().await.map_err(placement_io)?;
             return Err(error);
         }
-        let outcome = tx.commit().await.map_err(|_| PlacementError::Unavailable);
+        let outcome = tx.commit().await.map_err(placement_io);
         drop(hold);
         outcome
     })
     .await
-    .map_err(|_| PlacementError::Unavailable)?
+    .map_err(placement_io)?
 }
 
 pub(crate) async fn rollback_placement(
@@ -322,12 +320,17 @@ pub(crate) async fn rollback_placement(
     hold: PlacementHold,
 ) -> Result<(), PlacementError> {
     tokio::spawn(async move {
-        let outcome = tx.rollback().await.map_err(|_| PlacementError::Unavailable);
+        let outcome = tx.rollback().await.map_err(placement_io);
         drop(hold);
         outcome
     })
     .await
-    .map_err(|_| PlacementError::Unavailable)?
+    .map_err(placement_io)?
+}
+
+fn placement_io(error: impl std::fmt::Display) -> PlacementError {
+    tracing::warn!(%error, "could not finish the Filament placement transaction");
+    PlacementError::Unavailable
 }
 
 pub(crate) fn wired<'a>(

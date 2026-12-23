@@ -221,9 +221,22 @@ telemetry. Neither the collector nor its destination is a sign-in service.
 ## Upgrade and restore
 
 The old workshop package used one shared database with a Filament sidecar.
-Its shared dump is not a backup of either new database. Do not point both
-URLs at it or restore it into either new database as-is. Keep the original
-database and its backup; use a new disposable workshop for a clean install.
+There is no in-place upgrade from that pre-Milestone 1 layout. Keep the
+original database or volume, its backup, and the matching deployment files
+and images. Do not reset that workshop, point both URLs at its database, or
+restore its shared dump into either new owner store. Use a different Compose
+project or Helm release with two fresh databases to evaluate this release.
+
+With the **same** Compose project, the new files still point the Workshop
+at `postgres_data`. Compose can create the new empty `filament_data` volume
+and start PostgreSQL, but `workshop-schema` checks the Workshop history
+first. It rejects legacy history before initializing Filament's schema,
+changing inventory, or opening a listener. With Helm, the current chart
+requires both URLs in the auth Secret. If both are configured, its
+`workshop-schema` job checks them in the same order; a refused job must not
+be worked around by replacing the stored database or rerunning migrations
+with blank history. The instructions below apply only to compatible,
+separately backed-up databases.
 
 1. Record the current revision, image digests, profile files and origin.
    Stop writes, including background workers, before backup. Keep Postgres

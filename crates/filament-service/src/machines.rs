@@ -50,6 +50,11 @@ pub enum CatchUpError {
     HistoryUnverifiable,
 }
 
+pub(crate) fn invalid_evidence(error: impl std::fmt::Debug) -> CatchUpError {
+    tracing::debug!(?error, "invalid retained Machines evidence");
+    CatchUpError::Conflict
+}
+
 impl Machines {
     /// Register the three existing Machines interfaces without sharing its store.
     pub fn new(

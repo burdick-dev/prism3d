@@ -77,17 +77,13 @@ impl SelectedSlot {
         Ok(PlacementTarget {
             machine: self.printer_id.into(),
             position: Position {
-                holder: self
-                    .holder
-                    .as_str()
-                    .try_into()
-                    .map_err(|_| PlacementError::Unavailable)?,
+                holder: self.holder.as_str().try_into().map_err(invalid_target)?,
                 unit_serial: self
                     .unit_serial
                     .as_deref()
                     .map(TryInto::try_into)
                     .transpose()
-                    .map_err(|_| PlacementError::Unavailable)?,
+                    .map_err(invalid_target)?,
                 slot: u32::try_from(self.position)
                     .ok()
                     .and_then(NonZeroU32::new)
@@ -99,4 +95,9 @@ impl SelectedSlot {
     pub(crate) fn inventory_position(&self) -> Option<i32> {
         self.unit_id.map(|_| self.position)
     }
+}
+
+fn invalid_target(error: impl std::fmt::Debug) -> PlacementError {
+    tracing::debug!(?error, "invalid position in the Filament projection");
+    PlacementError::Unavailable
 }

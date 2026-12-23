@@ -94,7 +94,7 @@ impl Print {
             self.grams.map(mass).transpose()?,
             mass(self.taken)?,
         )
-        .map_err(|_| CatchUpError::Conflict)
+        .map_err(crate::machines::invalid_evidence)
     }
 }
 
@@ -127,7 +127,7 @@ pub(crate) async fn apply(
         let revision = prior
             .attribution()?
             .check_revision(source, fact)
-            .map_err(|_| CatchUpError::Conflict)?;
+            .map_err(crate::machines::invalid_evidence)?;
         if revision != RevisionDecision::Apply {
             return Ok(());
         }
@@ -183,15 +183,15 @@ async fn evidence(tx: &mut Change<'_>, fact: &UsageRevision) -> Result<Evidence,
 pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, CatchUpError> {
     // Each newly arrived historical observation queues only the relevant waiters.
     // A mismatch is exhausted on this attempt, without endlessly scanning it.
-    const BATCH: usize = 256;
+    const BATCH: u16 = 256;
     let pending: Vec<Print> = sqlx::query_as(
         "select p.* from filament_usage_reconcile q join spool_prints p using (usage_source, usage_fact)
          order by p.created_at, p.job_id, p.holder, p.position limit $1",
     )
-    .bind(i64::try_from(BATCH).map_err(|_| CatchUpError::Conflict)?)
+    .bind(i64::from(BATCH))
     .fetch_all(&mut **tx)
     .await?;
-    let more = pending.len() == BATCH;
+    let more = pending.len() == usize::from(BATCH);
     for row in pending {
         let old = row.attribution()?;
         if matches!(
@@ -256,7 +256,7 @@ async fn revise_charge(
     let before = if let Some(old) = old.filter(|row| row.spool_id.is_some()) {
         old.charge(spool_id, basis)?
     } else {
-        Charge::new(spool_id, basis, None, Mass(0)).map_err(|_| CatchUpError::Conflict)?
+        Charge::new(spool_id, basis, None, Mass(0)).map_err(crate::machines::invalid_evidence)?
     };
     let change = before.revise(reported(fact, basis)?, mass(remaining)?);
     let delta = match change.delta {

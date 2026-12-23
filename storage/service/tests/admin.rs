@@ -11,7 +11,8 @@ use prism3d_contracts::host::identity_v1::{
     Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
     IdentityError, bind_caller_audience,
 };
-use prism3d_storage::registry::AdminError;
+use prism3d_contracts::storage::objects_v1::{Content, WriteRequest, WriteStatus, bind_owner};
+use prism3d_storage::registry::{AdminError, RegistryError};
 use tokio::fs;
 use uuid::Uuid;
 
@@ -53,6 +54,86 @@ async fn admin_enrollment_uses_a_deployment_root_key_not_a_path() {
             admin.register_local(&caller, ROOT, "Already bound").await,
             Err(AdminError::Conflict)
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn removal_preserves_bootstrap_and_requires_the_current_revision() {
+    on_both_engines(async |fixture| {
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let registry = fixture.connect().await;
+        let admin = registry.admin(&host);
+        let installation = registry.installation().await.unwrap();
+        let bootstrap = registry
+            .initialize_fresh_local(installation.initial, ROOT, "Bootstrap")
+            .await
+            .unwrap();
+        assert_eq!(
+            admin.remove_empty(&caller, bootstrap).await,
+            Err(AdminError::Conflict)
+        );
+        // Failed removal must not clear the persisted enrollment intent.
+        assert!(
+            registry
+                .initialize_fresh_local(installation.initial, ROOT, "Bootstrap")
+                .await
+                .is_ok()
+        );
+
+        let disposable = registry.register(OTHER, "Archive").await.unwrap();
+        let id = disposable.id;
+        let marker = fixture.path(OTHER).join(".prism3d-storage");
+        let before = fs::read(&marker).await.unwrap();
+        let current = registry
+            .rename(id, disposable.revision, "Archive renamed")
+            .await
+            .unwrap();
+        assert_eq!(
+            admin.remove_empty(&caller, disposable).await,
+            Err(AdminError::Conflict)
+        );
+        admin.remove_empty(&caller, current).await.unwrap();
+        assert!(matches!(
+            registry.location(id).await,
+            Err(RegistryError::Missing)
+        ));
+        assert_eq!(fs::read(marker).await.unwrap(), before);
+        assert_eq!(
+            admin.register_local(&caller, OTHER, "Replacement").await,
+            Err(AdminError::Conflict)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_authorized_removal_does_not_forget_a_location_with_an_unpublished_reservation() {
+    on_both_engines(async |fixture| {
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let registry = fixture.connect().await;
+        let location = registry.register(ROOT, "Library").await.unwrap();
+        let id = location.id;
+        let (owner, access) = bind_owner(Uuid::new_v4().into());
+        let request = WriteRequest {
+            id: Uuid::new_v4().into(),
+            location: id,
+            content: Content {
+                bytes: 1,
+                sha256: [1; 32],
+            },
+        };
+        assert_eq!(
+            registry.objects(access).reserve(&owner, request).await,
+            Ok(WriteStatus::Reserved)
+        );
+        assert_eq!(
+            registry.admin(&host).remove_empty(&caller, location).await,
+            Err(AdminError::Conflict)
+        );
+        assert_eq!(registry.location(id).await.unwrap().id, id);
     })
     .await;
 }

@@ -185,7 +185,14 @@ test("a filesystem becomes the default, then an explicit move enables external e
   await page.getByRole("button", { name: "Move project" }).click();
   const move = page.getByRole("dialog", { name: "Move project?" });
   await move.getByRole("combobox", { name: "To" }).selectOption(archiveId);
-  await move.getByRole("button", { name: "Move project" }).click();
+  const movePath = `/api/projects/library/${projectIdOf(page)}/move`;
+  const [switched] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.request().method() === "POST" && new URL(response.url()).pathname === movePath,
+    ),
+    move.getByRole("button", { name: "Move project" }).click(),
+  ]);
+  expect(switched.status()).toBe(200);
   await expect(move).toBeHidden();
   await expect(page.getByText("Design Archive", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(detail);

@@ -22,7 +22,15 @@ test("a sliced file can be uploaded, discarded, recovered and pinned from Worksp
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Upload a file" }).click();
-  await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(toolpath) });
+  const file = await chooser;
+  const [stored] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname === "/api/projects/artifacts",
+    ),
+    file.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(toolpath) }),
+  ]);
+  expect(stored.status()).toBe(201);
   await expect(page.getByText(`Uploaded ${name}.`)).toBeVisible();
   const upload = page.getByRole("region", { name: "Uploads" }).getByRole("link", { name, exact: true });
   await expect(upload).toBeVisible();

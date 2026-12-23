@@ -50,7 +50,14 @@ export async function importClip(page: Page, filename: string, title: string) {
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   await page.getByLabel("Project name", { exact: true }).fill(title);
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);
-  await page.getByRole("button", { name: "Save project", exact: true }).click();
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname === "/api/projects/library",
+    ),
+    page.getByRole("button", { name: "Save project", exact: true }).click(),
+  ]);
+  expect(saved.status()).toBe(201);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   return clip;
 }

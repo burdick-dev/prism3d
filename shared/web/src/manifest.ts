@@ -26,6 +26,8 @@ export interface PublishedApp extends AppManifest {
 }
 
 type ManifestProblem =
+  | { readonly code: "invalid-shape" }
+  | { readonly code: "empty-declaration"; readonly id: string }
   | { readonly code: "duplicate"; readonly field: string; readonly value: string }
   | { readonly code: "unpublished-route-tag"; readonly path: string; readonly tag: string }
   | { readonly code: "bad-assets"; readonly id: string };
@@ -131,7 +133,7 @@ function validateNavigation(routes: readonly Route[], sidebar: readonly Destinat
 
 function publishedTags({ id, elements, routes }: AppManifest) {
   if (elements.length === 0 && !routes.some((route) => "legacy" in route)) {
-    throw new Error(`App ${id} publishes no elements or legacy routes`);
+    throw new ManifestError({ code: "empty-declaration", id });
   }
   const tags = unique(
     elements.map(({ tag }) => tag),
@@ -142,7 +144,7 @@ function publishedTags({ id, elements, routes }: AppManifest) {
 }
 
 export function readAppManifest(value: unknown): AppManifest {
-  if (!manifestShape(value)) throw new Error("Invalid app manifest shape");
+  if (!manifestShape(value)) throw new ManifestError({ code: "invalid-shape" });
   const { id, routes, sidebar, settingsSections, uses } = value;
   if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
   const tags = publishedTags(value);

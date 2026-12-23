@@ -16,6 +16,7 @@ function readBootstrap(html: Document) {
   const importMap: ReleaseDocument["importMap"] = JSON.parse(first?.textContent ?? "");
   const manifest: ReleaseDocument["manifest"] = JSON.parse(html.getElementById(releaseManifestId)?.textContent ?? "");
   const entry = html.querySelector('script[type="module"][src]')?.getAttribute("src");
+  if (!entry?.trim()) throw new Error("Release document has no module entry");
   return { importMap, manifest, entry };
 }
 

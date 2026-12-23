@@ -125,12 +125,12 @@ test("a legacy destination belongs to its app without claiming an element public
 
 test("a destination cannot claim both a legacy screen and a published tag", () => {
   const manifest = { ...declaration(), routes: [{ path: "/fixture", element: "fixture-record", legacy: true }] };
-  expect(() => readAppManifest(manifest)).toThrow(new Error("Invalid app manifest shape"));
+  expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "invalid-shape" });
 });
 
 test("an app without pages or elements has no manifest to install", () => {
   const manifest = { ...declaration(), routes: [], elements: [], sidebar: [] };
-  expect(() => readAppManifest(manifest)).toThrow(new Error("App fixture publishes no elements or legacy routes"));
+  expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "empty-declaration", id: "fixture" });
 });
 
 test("a published stylesheet must be an asset relative to the owning build", () => {

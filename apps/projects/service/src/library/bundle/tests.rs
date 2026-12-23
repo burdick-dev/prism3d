@@ -3,7 +3,10 @@ use std::fs::File;
 use std::io::{Cursor, Read, Seek, Write};
 
 use axum::http::StatusCode;
-use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+use zip::{
+    CompressionMethod, ZipWriter,
+    write::{FullFileOptions, SimpleFileOptions},
+};
 
 use super::unpack;
 use crate::three_mf::Limits;
@@ -80,7 +83,10 @@ fn an_unsafe_final_path_invalidates_the_whole_bundle_including_directories() {
         "name./file.stl",
         "name:stream.stl",
         "NUL.stl",
+        "COM9.stl",
+        "LPT1.stl",
         "x\u{202e}lts.stl",
+        "drawing\u{2066}.step",
         "a∕b.stl",
         "a／b.stl",
         "．．/file.stl",
@@ -135,6 +141,27 @@ fn central_header(bytes: &[u8]) -> usize {
         .windows(4)
         .position(|sig| sig == b"PK\x01\x02")
         .unwrap()
+}
+
+#[test]
+fn an_unrecognized_vendor_field_does_not_discard_the_original_member() {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut options = FullFileOptions::default();
+    options
+        .add_extra_field(0xf00d, b"vendor metadata", false)
+        .unwrap();
+    zip.start_file("plain.stl", options).unwrap();
+    zip.write_all(b"mesh").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let mut members = open(&bytes, Limits::default()).unwrap();
+    let mut original = Vec::new();
+    members
+        .remove("plain.stl")
+        .unwrap()
+        .read_to_end(&mut original)
+        .unwrap();
+    assert_eq!(original, b"mesh");
+    assert!(members.is_empty());
 }
 
 #[test]

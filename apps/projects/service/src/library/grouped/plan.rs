@@ -28,6 +28,34 @@ enum Basis {
     Reviewed,
 }
 
+// Old v1 receipt hashes include these fields in declaration order, including
+// omitted uses serialized as null. Neither grouped intake nor a revision
+// start treats this retired declaration as evidence or authorization.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LegacyPermission {
+    basis: String,
+    evidence: Option<Evidence>,
+    uses: Uses,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Evidence {
+    granted_by: String,
+    reference: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Uses {
+    managed_storage: Option<String>,
+    editable_copy: Option<String>,
+    zip_export: Option<String>,
+    restore: Option<String>,
+    remix: Option<String>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Destination {
@@ -60,7 +88,7 @@ pub(super) struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<Claims>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    permission: Option<super::legacy::Permission>,
+    permission: Option<LegacyPermission>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inbox: Option<InboxSelection>,
 }

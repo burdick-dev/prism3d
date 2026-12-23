@@ -45,7 +45,7 @@ pub(super) struct Selection {
     location_id: Uuid,
     destination: Destination,
     #[serde(skip_serializing_if = "Option::is_none")]
-    permission: Option<super::legacy::Permission>,
+    permission: Option<plan::LegacyPermission>,
 }
 
 struct Request {

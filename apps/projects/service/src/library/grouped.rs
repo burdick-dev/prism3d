@@ -3,7 +3,6 @@
 mod from_artifact;
 mod from_revision;
 mod input;
-mod legacy;
 mod plan;
 mod publish;
 

@@ -1,5 +1,6 @@
 import socket
 import unittest
+from unittest.mock import patch
 
 from tools.e2e.sandbox import SUITES, main, project_name, published, setup_code, take_turn, unused_ports
 from tools.process import ToolError
@@ -82,3 +83,8 @@ class Arguments(unittest.TestCase):
         for argv in ([], ["workshop"]):
             with self.subTest(argv=argv):
                 self.assertEqual(main(argv), 2)
+
+    def test_printers_without_a_built_document_fails_before_starting_tools(self) -> None:
+        with patch.dict("os.environ", {"PRISM3D_E2E_PRINTERS_DIST": ""}), patch("tools.e2e.sandbox.run") as run:
+            self.assertEqual(main(["printers"]), 1)
+        run.assert_not_called()

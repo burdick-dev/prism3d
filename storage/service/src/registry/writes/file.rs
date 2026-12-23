@@ -39,7 +39,10 @@ pub(super) async fn available(root: File) -> Result<i64, StorageError> {
             .f_bavail
             .checked_mul(stat.f_frsize)
             .ok_or(StorageError::Unavailable)?;
-        i64::try_from(free.saturating_sub(HEADROOM)).map_err(|_| StorageError::Unavailable)
+        let Ok(available) = i64::try_from(free.saturating_sub(HEADROOM)) else {
+            return Err(StorageError::Unavailable);
+        };
+        Ok(available)
     })
     .await
 }

@@ -43,7 +43,9 @@ impl<'a> LocalWrites<'a> {
         if let Some(write) = store.write(owner, request.id).await? {
             return retry(&write, request);
         }
-        let bytes = i64::try_from(request.content.bytes).map_err(|_| StorageError::Capacity)?;
+        let Ok(bytes) = i64::try_from(request.content.bytes) else {
+            return Err(StorageError::Capacity);
+        };
         let available = file::available(self.open(request.location).await?).await?;
         // Even an empty file consumes space in the managed root.
         let charge = bytes.max(file::MIN_CHARGE);

@@ -1,4 +1,22 @@
-import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { noChange, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { AsyncDirective, directive, type ElementPart } from "lit/async-directive.js";
+
+/** The URL each rendered video should play. Kept out of the DOM so page markup cannot choose it. */
+const rendered = new WeakMap<Element, string>();
+
+class VideoSource extends AsyncDirective {
+  render(_url: string) {
+    return noChange;
+  }
+
+  override update({ element }: ElementPart, [url]: [string]) {
+    rendered.set(element, url);
+    return this.render(url);
+  }
+}
+
+/** Names the URL that `VideoSources` loads into this `<video>`. */
+export const videoSource = directive(VideoSource);
 
 function stop(video: HTMLVideoElement) {
   if (!video.hasAttribute("src")) return;
@@ -44,13 +62,13 @@ export class VideoSources implements ReactiveController {
   hostUpdated() {
     const videos = new Set(this.host.querySelectorAll<HTMLVideoElement>(".printers-timelapses-video"));
     for (const [video, url] of this.sources) {
-      if (videos.has(video) && video.getAttribute("data-tl-source") === url) continue;
+      if (videos.has(video) && rendered.get(video) === url) continue;
       this.observer?.unobserve(video);
       this.sources.delete(video);
       stop(video);
     }
     for (const video of videos) {
-      const url = video.getAttribute("data-tl-source");
+      const url = rendered.get(video);
       if (url && !this.sources.has(video)) this.add(video, url);
     }
   }

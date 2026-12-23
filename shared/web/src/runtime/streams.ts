@@ -10,6 +10,7 @@ export interface ChangeSource {
 }
 export type OpenChanges = (url: string) => ChangeSource | undefined;
 export type RetryStream = (reconnect: () => void) => () => void;
+type NoticeListener = (notice: MessageEvent<unknown>) => void;
 
 export const openEventSource: OpenChanges = (url) =>
   typeof EventSource === "undefined" ? undefined : new EventSource(url);
@@ -24,6 +25,7 @@ interface Stream {
   cancelRetry: (() => void) | undefined;
   readonly url: string;
   readonly events: NonNullable<DataOwner["changes"]>["events"];
+  readonly subscribers: Map<string, Set<NoticeListener>>;
   users: number;
   open: boolean;
 }
@@ -45,6 +47,7 @@ export class OwnerStreams {
         cancelRetry: undefined,
         url: apiUrl(base, changes.path),
         events: changes.events,
+        subscribers: new Map(),
         users: 0,
         open: false,
       };
@@ -66,6 +69,24 @@ export class OwnerStreams {
     return this.#streams.get(owner)?.open === true;
   }
 
+  subscribe(id: string, types: readonly string[], receive: NoticeListener) {
+    const stream = this.#streams.get(id);
+    if (!stream) throw new Error(`No change stream acquired for ${id}`);
+    for (const type of types) {
+      let subscribers = stream.subscribers.get(type);
+      if (!subscribers) {
+        subscribers = new Set();
+        stream.subscribers.set(type, subscribers);
+        if (stream.source && !Object.hasOwn(stream.events, type))
+          this.#listenForNotice(id, stream, stream.source, type);
+      }
+      subscribers.add(receive);
+    }
+    return () => {
+      for (const type of types) stream.subscribers.get(type)?.delete(receive);
+    };
+  }
+
   #markOld(owner: string) {
     void this.client.invalidateQueries({ queryKey: [owner], refetchType: "none" });
   }
@@ -75,11 +96,7 @@ export class OwnerStreams {
     if (!source) return;
     stream.source = source;
 
-    const listen = (type: string, handle: EventListener) => {
-      source.addEventListener(type, (event) => {
-        if (this.#streams.get(id) === stream && stream.source === source) handle(event);
-      });
-    };
+    const listen = (type: string, handle: EventListener) => this.#on(id, stream, source, type, handle);
     const readOwner = () => refresh(this.client, { queryKey: [id] });
     listen("open", () => {
       stream.open = true;
@@ -87,13 +104,25 @@ export class OwnerStreams {
     });
     listen("error", () => this.#onError(id, stream, source));
     listen("reset", readOwner);
-    for (const [type, decode] of Object.entries(stream.events)) {
-      listen(type, (event) => {
-        if (!(event instanceof MessageEvent)) return;
-        const keys = decode(event);
-        if (keys.length) refresh(this.client, affected(id, keys));
-      });
-    }
+    const notices = new Set([...Object.keys(stream.events), ...stream.subscribers.keys()]);
+    for (const type of notices) this.#listenForNotice(id, stream, source, type);
+  }
+
+  #on(id: string, stream: Stream, source: ChangeSource, type: string, handle: EventListener) {
+    source.addEventListener(type, (event) => {
+      if (this.#streams.get(id) === stream && stream.source === source) handle(event);
+    });
+  }
+
+  #listenForNotice(id: string, stream: Stream, source: ChangeSource, type: string) {
+    this.#on(id, stream, source, type, (event) => {
+      if (!(event instanceof MessageEvent)) return;
+      if (Object.hasOwn(stream.events, type)) {
+        const keys = stream.events[type]?.(event);
+        if (keys?.length) refresh(this.client, affected(id, keys));
+      }
+      for (const receive of [...(stream.subscribers.get(type) ?? [])]) receive(event);
+    });
   }
 
   #onError(id: string, stream: Stream, source: ChangeSource) {

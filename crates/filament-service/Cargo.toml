@@ -36,6 +36,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2"
 urlencoding = "2"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+prism3d-storage = { path = "../../storage/service", default-features = false }
+
 [dev-dependencies]
 printer-service = { path = "../../apps/printers/service" }
 prism3d-ai = { path = "../ai" }

@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { mountSignIn } from "../../host/web/src/sign-in/mount";
 import { App } from "./App";
 import { WorkshopAccess } from "./access";
 import { startAppearance } from "./appearance";
@@ -14,16 +15,16 @@ if (!overlay) startAppearance();
 const root = document.getElementById("root");
 if (!root) throw new Error("missing root");
 initializeLitSlice();
-createRoot(root).render(
-  <StrictMode>
-    {overlay ? (
-      <OverlaySource />
-    ) : window.location.pathname === "/login" ? (
-      <App />
-    ) : (
-      <WorkshopAccess requireProfile={window.location.pathname === "/settings"}>
-        <App />
-      </WorkshopAccess>
-    )}
-  </StrictMode>,
-);
+if (window.location.pathname === "/login") mountSignIn(root);
+else
+  createRoot(root).render(
+    <StrictMode>
+      {overlay ? (
+        <OverlaySource />
+      ) : (
+        <WorkshopAccess requireProfile={window.location.pathname === "/settings"}>
+          <App />
+        </WorkshopAccess>
+      )}
+    </StrictMode>,
+  );

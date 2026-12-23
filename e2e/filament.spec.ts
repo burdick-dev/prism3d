@@ -39,11 +39,18 @@ test("the bundled Filament API answers a signed-in person and refuses anyone els
 // The image carries the whole published filament catalog, and every answer credits it.
 test("the catalog lists the Open Filament Database and opens a filament", async ({ page }) => {
   await signIn(page);
-  const overview = await (await page.request.get("/api/filament/catalog")).json();
+  const catalog = await page.request.get("/api/filament/catalog");
+  await expect(catalog).toBeOK();
+  const overview = await catalog.json();
   expect(overview.filament_count).toBeGreaterThan(1000);
   expect(overview.brand_count).toBeGreaterThan(100);
-  expect(overview.attribution).toContain("Open Filament Database");
   expect(overview.materials[0].name).toBe("PLA");
+  await page.goto("/filament/catalog");
+  const credit = page.locator("footer.attribution").getByRole("link", { name: "https://openfilamentdatabase.org" });
+  await expect(credit).toBeVisible();
+  const href = await credit.getAttribute("href");
+  const source = new URL(required(href ?? undefined, "the catalog source URL"));
+  expect(source.origin).toBe("https://openfilamentdatabase.org");
 
   const search = await page.request.get("/api/filament/catalog/filaments", {
     params: { q: "bambu basic", material: "PLA", limit: "5" },

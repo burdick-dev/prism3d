@@ -71,6 +71,8 @@ pub struct BundlePorts {
     pub sources: Sources,
     pub machines: Option<Arc<Machines>>,
     pub material_wakes: watch::Receiver<()>,
+    /// The document selected by the release profile, within Filament's web root.
+    pub document: &'static str,
 }
 
 /// Mount Filament in the workshop release. No listener or Host is created here.
@@ -92,7 +94,7 @@ pub async fn mount(
     Ok(app(
         state,
         &settings.web_root,
-        Admission::Bundled(ports.host, ports.identity),
+        Admission::Bundled(ports.host, ports.identity, ports.document),
         ports.sources,
     ))
 }

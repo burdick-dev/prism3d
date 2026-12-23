@@ -99,6 +99,7 @@ impl Split {
                 sources,
                 machines: None,
                 material_wakes,
+                document: "index.html",
             },
         )
         .await

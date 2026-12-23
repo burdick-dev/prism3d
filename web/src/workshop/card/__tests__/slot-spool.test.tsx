@@ -52,13 +52,16 @@ async function open(slot: Slot, unitId?: number, overrides: Partial<Printer> = {
 
 test("without Filament, a printer still reports its filament but cannot look up a spool", async () => {
   const api = fakeApi();
-  await inComposition({ installed: [{ id: "printers", apiBase: "/api/printers/" }], elements: [] }, async () => {
-    const shown = await open(orange, 0);
-    await shown.findByRole("status", { name: "Filament not installed" });
-    expect(shown.getByRole("heading", { name: "Orange" })).toBe(shown.getByRole("heading", { level: 4 }));
-    expect(shown.queryByRole("link", { name: /spool/i })).toBeNull();
-    expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
-  });
+  await inComposition(
+    { apps: [{ id: "printers", apiBase: "/api/printers/", sidebar: [], settingsSections: [], elements: [] }] },
+    async () => {
+      const shown = await open(orange, 0);
+      await shown.findByRole("status", { name: "Filament not installed" });
+      expect(shown.getByRole("heading", { name: "Orange" })).toBe(shown.getByRole("heading", { level: 4 }));
+      expect(shown.queryByRole("link", { name: /spool/i })).toBeNull();
+      expect(api.sent("GET", "/api/filament/printer-slot")).toEqual([]);
+    },
+  );
 });
 
 describe("the spool in a slot", () => {

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { absentSensorRoute, assistant } from "./place-sensors";
+import { releaseManifest } from "./release-document";
 
 const desktop = { width: 1280, height: 900 };
 const phone = { width: 390, height: 844 };
@@ -24,6 +25,7 @@ export function watchAbsentServices(page: Page) {
 
 export async function guestNavigation(page: Page) {
   await expect(page).toHaveTitle("Filament by Prism3D");
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "settings"]);
   const deepLink = "/settings?category=filament";
   const settings = await page.request.get(deepLink, { maxRedirects: 0 });
   expect(settings.status()).toBe(303);

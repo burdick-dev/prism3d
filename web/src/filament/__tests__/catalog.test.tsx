@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { GlobalWindow } from "happy-dom";
 import { act, render, screen, waitFor, within } from "../../__tests__/as-member";
 import { fakeApi, type Sent } from "../../__tests__/fake-api";
+import { FilamentScreen } from "../../lit-slice/filament-route";
 import { FilamentApp } from "../app";
 import { FilamentHost, selfHosted } from "../host";
 import { card, overview, page } from "./fixtures";
@@ -37,7 +38,7 @@ describe("the filament catalog", () => {
     expect(within(item).getByText("55° · 6 h")).toBeTruthy();
     expect(within(item).getByText("+20")).toBeTruthy();
     expect(within(item).getByText("You own 3 spools")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Filament", current: "page" }).getAttribute("href")).toBe("/filament");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   });
 
   test("searching and filtering keep their choices in the address and ask the service", async () => {
@@ -177,7 +178,7 @@ describe("when the catalog has nothing to show", () => {
     fakeApi({ "GET /api/filament/catalog": { body: overview }, [SEARCH]: { body: page([], 0) } });
     guest(
       <FilamentHost value={selfHosted}>
-        <FilamentApp />
+        <FilamentScreen />
       </FilamentHost>,
     );
     await screen.findByText("No filament matches. Try fewer filters.");

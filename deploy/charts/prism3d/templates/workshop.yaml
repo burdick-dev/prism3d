@@ -1,3 +1,4 @@
+{{- $projectsProfile := ternary "with_projects" "without_projects" .Values.projects.enabled -}}
 {{- if and .Values.workflow (not .Values.projects.enabled) }}
 {{- fail "workflow requires projects.enabled" }}
 {{- end }}
@@ -71,6 +72,8 @@ spec:
               value: "127.0.0.1:8082"
             - name: PRISM3D_FILAMENT_PROXY_SOCKET
               value: /run/prism3d/ingress/workshop.sock
+            - name: PROJECTS_PROFILE
+              value: {{ $projectsProfile | quote }}
             - name: PRISM3D_SESSION_KEY
               valueFrom:
                 secretKeyRef:
@@ -134,7 +137,7 @@ spec:
             - name: PROJECTS_UPSTREAM
               value: "127.0.0.1:8084"
             - name: PROJECTS_PROFILE
-              value: {{ ternary "with_projects" "without_projects" .Values.projects.enabled | quote }}
+              value: {{ $projectsProfile | quote }}
             - name: WORKFLOW_PROFILE
               value: {{ ternary "with_workflow" "without_workflow" .Values.workflow | quote }}
           readinessProbe:

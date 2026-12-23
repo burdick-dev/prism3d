@@ -16,6 +16,7 @@ pub mod admission;
 mod config;
 mod identity;
 mod pages;
+mod release;
 /// Postgres implementation of the Host's configured source contract.
 pub mod source_configuration;
 
@@ -29,7 +30,18 @@ pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
+pub use release::workshop_document;
 pub use source_configuration::PostgresSourceConfiguration;
+
+/// Serve the current release's Settings document only to a verified profile.
+pub fn settings_document<S>(host: Host) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route("/settings", get(pages::settings))
+        .with_state(host)
+}
 
 /// Mount the local Host's shared AI and Home Assistant settings routes.
 pub fn settings_routes(
@@ -74,8 +86,15 @@ pub fn bundle_routes<S>(
 where
     S: Clone + Send + Sync + 'static,
 {
+    let app_documents = if printer_fallback.is_some() {
+        release::WorkshopProfile::configured().pages(web_root)
+    } else {
+        Router::new()
+    };
     pages::routes(host.clone(), printer_fallback)
+        .merge(settings_document(host.clone()))
         .merge(app_routes)
+        .merge(app_documents)
         // The same URL can return different data after a grant or session change.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,

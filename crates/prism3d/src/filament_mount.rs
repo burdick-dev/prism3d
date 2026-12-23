@@ -105,6 +105,7 @@ pub async fn mount(
             sources,
             machines: Some(Arc::new(machines)),
             material_wakes: printer.sessions().material_wakes(),
+            document: prism3d_host::workshop_document(),
         },
     )
     .await

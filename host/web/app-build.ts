@@ -1,17 +1,34 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { isAppId, readPublishedApp } from "../../shared/web/src/manifest.ts";
+import { isAppId, readAppManifest, readPublishedApp } from "../../shared/web/src/manifest.ts";
+
+function appDirectory(id: string) {
+  if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
+  return resolve(import.meta.dirname, "../../apps", id, "web");
+}
+
+function readManifest(id: string, path: string) {
+  const published: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const manifest = readPublishedApp(published);
+  if (manifest.id !== id) throw new Error(`Expected manifest for app ${id}, found ${manifest.id}`);
+  return manifest;
+}
+
+export function readReleaseApp(id: string) {
+  const declared: unknown = JSON.parse(readFileSync(resolve(appDirectory(id), "manifest.json"), "utf8"));
+  const manifest = readAppManifest(declared);
+  if (manifest.id !== id) throw new Error(`Expected manifest for app ${id}, found ${manifest.id}`);
+  if (manifest.elements.length) return readAppBuild(id);
+  return { manifest: { ...manifest, elements: [] }, artifacts: null };
+}
 
 export function readAppBuild(id: string) {
-  if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
-  const artifacts = resolve(import.meta.dirname, "../../apps", id, "web/dist");
+  const artifacts = resolve(appDirectory(id), "dist");
   const path = resolve(artifacts, "manifest.json");
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Missing ${path}; run bun run --cwd apps/${id}/web build from the repository root`);
   }
-  const published: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const manifest = readPublishedApp(published);
-  if (manifest.id !== id) throw new Error(`Expected manifest for app ${id}, found ${manifest.id}`);
+  const manifest = readManifest(id, path);
   for (const { script, stylesheet } of manifest.elements) {
     for (const asset of [script, stylesheet]) {
       if (!statSync(resolve(artifacts, asset), { throwIfNoEntry: false })?.isFile()) {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { publishedUrl, releaseManifest } from "./release-document";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
-import { workshopPlacement } from "./workshop-placements";
 import { addSlotPrinter, addSlotSpool, openSlotDetails, slotSpoolColor, slotWeight } from "./workshop-spool";
 
 test("a person signs in", async ({ page }) => {
@@ -159,7 +159,8 @@ test("a heater's panel opens beside its tile, stays inside the window, and is a 
   // The graph shows what the printer service has read since it started watching the printer.
   const history = setter.getByRole("region", { name: "History" });
   await expect(history.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
-  await expect(history.getByRole("term").first()).toHaveText("Now");
+  const latest = history.getByRole("definition").first();
+  await expect.poll(async () => Number.parseFloat((await latest.textContent()) ?? "")).toBe(25);
   await expect(history.locator("path.reading, circle.lone").first()).toBeVisible();
   // Set temperature is folded under it. Its refusal reads as a note, not as another tile.
   // Opening the fold shows the setter straight away, with no second Set temperature row.
@@ -532,16 +533,20 @@ test("an open printer slot shows its Filament spool, live weight, and link to th
   await openSpool.click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
+  await expect(inventory).toHaveAttribute("href", "/filament");
+  await expect(inventory).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
 });
 
 test("a printer card remains usable when Filament cannot load and shows the spool after reload", async ({ page }) => {
   await signIn(page);
   const name = "Spool publication U1";
   const { path } = await addSlotSpool(page, await addSlotPrinter(page, name));
-  const { installed, filamentAsset } = await workshopPlacement(page);
-  expect(new Set(installed).has("filament")).toBe(true);
-  if (!filamentAsset) throw new Error("The installed Filament app did not publish its spool element");
-  const publication = new URL(filamentAsset, page.url());
+  const { apps } = await releaseManifest(page);
+  expect(apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "settings"]);
+  const publication = new URL(await publishedUrl(page, "@prism3d/filament/spool"), page.url());
   expect(publication.origin).toBe(new URL(page.url()).origin);
 
   // Fail only the registered module's publication, not any service endpoint.

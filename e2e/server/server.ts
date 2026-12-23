@@ -137,7 +137,6 @@ const server = createServer(
       return HttpResponse.json({
         result: {
           status: {
-            print_stats: { info: { current_layer: printer === printers["layer-fixture"] ? layer : null } },
             extruder: { temperature: 25, target: 0 },
             extruder1: { temperature: 26, target: 0 },
             extruder2: { temperature: 27, target: 0 },
@@ -159,7 +158,12 @@ const server = createServer(
     return HttpResponse.json({
       result: {
         status: {
-          print_stats: { state: printer.job, filename: printer.file ?? "bracket.gcode", print_duration: 600 },
+          print_stats: {
+            state: printer.job,
+            filename: printer.file ?? "bracket.gcode",
+            print_duration: 600,
+            info: { current_layer: printer === printers["layer-fixture"] ? layer : null },
+          },
           virtual_sdcard: { progress: 0.4 },
         },
       },

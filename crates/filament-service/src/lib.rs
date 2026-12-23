@@ -173,7 +173,7 @@ fn private_routes(state: &AppState, sources: Sources) -> Router<AppState> {
 }
 
 enum Admission {
-    Bundled(Host, Arc<LocalIdentity>),
+    Bundled(Host, Arc<LocalIdentity>, &'static str),
     Standalone(standalone::LocalHost),
     Fixture,
 }
@@ -187,13 +187,13 @@ fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> R
         Admission::Standalone(host) => {
             standalone::routes(host, private, clients, public, state.clone())
         }
-        Admission::Bundled(host, identity) => bundled::routes(
+        Admission::Bundled(host, identity, document) => bundled::routes(
             host,
             identity,
             private,
             clients,
             public,
-            web::bundled(web_root, state.clone()),
+            web::bundle_document(web_root, state.clone(), document),
         ),
         Admission::Fixture => private
             .merge(clients)

@@ -1,0 +1,148 @@
+settings-page .settings-page-people-you {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+settings-page .settings-page-people-code {
+  margin-top: 0.8rem;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+settings-page .settings-page-people-code-value {
+  overflow-wrap: anywhere;
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+settings-page .settings-page-people-actions {
+  margin-top: 0.8rem;
+}
+
+settings-page .settings-page-people-invite[aria-disabled="true"] {
+  background: var(--sunken);
+  color: var(--muted);
+  cursor: default;
+}
+
+settings-page .settings-page-people-rows {
+  gap: 0;
+}
+
+settings-page .settings-page-people-row {
+  flex-wrap: wrap;
+  padding: 0.75rem 0;
+  border: 0;
+  border-radius: 0;
+}
+
+settings-page .settings-page-people-divider {
+  border-top: 1px solid var(--line);
+}
+
+settings-page .settings-page-people-role {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  border-radius: 1rem;
+  background: var(--sunken);
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+settings-page .settings-page-people-editor {
+  display: grid;
+  gap: 0.75rem;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+settings-page .settings-page-people-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+settings-page .settings-page-people-passkeys {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.6rem;
+}
+
+settings-page .settings-page-people-passkey {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+settings-page .settings-page-people-passkey-detail {
+  color: var(--muted);
+}
+
+settings-page .settings-page-people-rename {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  padding: 0;
+}
+
+settings-page .settings-page-people-rename-label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+settings-page .settings-page-people-confirm,
+settings-page .settings-page-network-confirm {
+  width: min(28.75rem, calc(100% - 2rem));
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+
+settings-page .settings-page-people-confirm::backdrop,
+settings-page .settings-page-network-confirm::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+settings-page .settings-page-people-confirm-body,
+settings-page .settings-page-network-confirm-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.75rem;
+}
+
+settings-page .settings-page-people-confirm-title,
+settings-page .settings-page-network-confirm-title {
+  font-size: 1.35rem;
+  font-weight: 620;
+}
+
+settings-page .settings-page-people-confirm-detail,
+settings-page .settings-page-network-confirm-detail {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+settings-page .settings-page-people-confirm-actions,
+settings-page .settings-page-network-confirm-actions {
+  justify-content: flex-end;
+  margin-top: 0.2rem;
+}

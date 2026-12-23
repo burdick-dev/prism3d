@@ -1,0 +1,113 @@
+projects-settings .projects-settings-storage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+  container: project-storage / inline-size;
+}
+
+projects-settings .projects-settings-storage-intro {
+  margin-top: 0.75rem;
+}
+
+projects-settings .projects-settings-storage-heading {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+projects-settings .projects-settings-storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+projects-settings .projects-settings-storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 0.8fr 1fr 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+projects-settings .projects-settings-storage-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+projects-settings .projects-settings-storage-name {
+  font: var(--type-card-title);
+}
+
+projects-settings .projects-settings-storage-hint {
+  font: var(--type-secondary);
+}
+
+@container project-storage (width < 36rem) {
+  projects-settings .projects-settings-storage-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+
+  projects-settings .projects-settings-storage-manage {
+    justify-self: end;
+  }
+}
+
+projects-settings .projects-settings-storage-dialog {
+  width: min(39.25rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  font: var(--type-body);
+}
+
+projects-settings .projects-settings-storage-form {
+  display: grid;
+  border: 0;
+  padding: 0;
+  max-width: none;
+  gap: 1rem;
+}
+
+projects-settings .projects-settings-storage-instruction {
+  margin: 0;
+}
+
+projects-settings .projects-settings-storage-rename {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+projects-settings .projects-settings-storage-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+projects-settings .projects-settings-storage-folder {
+  display: grid;
+  color: var(--ink);
+  font: var(--type-body-strong);
+  gap: 0.4rem;
+}
+
+projects-settings .projects-settings-storage-select {
+  min-width: 0;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  color: var(--ink);
+  font: var(--type-body);
+  border: 1px solid var(--field);
+  border-radius: 0.5rem;
+  background: var(--bg);
+}

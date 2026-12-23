@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { DropZone } from "../../drop-zone";
-import { settingsPath } from "../../settings/paths";
+import { settingsPath } from "../../settings-link";
 import type { InvoiceProblem } from "../data/invoice";
 import { useInvoiceModelChosen } from "../data/invoice-models";
 import { mySpoolsAddress } from "../data/remembered-search";

@@ -1,0 +1,160 @@
+printers-connected-account {
+  display: grid;
+  gap: 0.75rem;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+printers-connected-account:empty,
+printers-connected-account[hidden] {
+  display: none;
+}
+
+printers-connected-account .printers-connected-account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0 0;
+  gap: 0.75rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+printers-connected-account .printers-connected-account-dialog {
+  width: min(40.375rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+  font: var(--type-body);
+}
+
+printers-connected-account .printers-connected-account-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+printers-connected-account .printers-connected-account-dialog-body,
+printers-connected-account .printers-connected-account-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+printers-connected-account .printers-connected-account-dialog-body {
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+printers-connected-account .printers-connected-account-dialog-title {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+printers-connected-account .printers-connected-account-form {
+  max-width: none;
+  padding: 0;
+  border: 0;
+}
+
+printers-connected-account .printers-connected-account-field {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+printers-connected-account .printers-connected-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+printers-connected-account .printers-connected-account-summary {
+  margin: 0;
+  border-radius: 0.625rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+}
+
+printers-connected-account .printers-connected-account-subject {
+  font: var(--type-label);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+printers-connected-account .printers-connected-account-detail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+}
+
+printers-connected-account .printers-connected-account-subject:not(:first-child) {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+printers-connected-account .printers-connected-account-status::before {
+  display: inline-block;
+  content: "";
+  border-radius: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  background: var(--status-finished);
+}
+
+printers-connected-account .printers-connected-account-status.check-failed::before {
+  background: var(--status-failed);
+}
+
+printers-connected-account .printers-connected-account-status.check-pending::before {
+  background: var(--muted);
+}
+
+printers-connected-account .printers-connected-account-flow,
+printers-connected-account .printers-connected-account-printers {
+  display: grid;
+  gap: 0.875rem;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+
+printers-connected-account .printers-connected-account-printer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 4rem;
+  padding: 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+printers-connected-account .printers-connected-account-small {
+  display: block;
+  margin-top: 0.25rem;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-connected-account .printers-connected-account-done {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.55rem 0.9rem;
+  text-decoration: none;
+}

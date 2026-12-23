@@ -1,7 +1,7 @@
 # The one way in (ADR 0008, ADR 0015). Compose publishes only this port.
 {
-	admin off
-	auto_https off
+        admin off
+        auto_https off
 }
 
 (with_projects) {
@@ -10,76 +10,100 @@
         }
 }
 
+(with_projects_document) {
+        reverse_proxy {$PROJECTS_UPSTREAM:projects:8080} {
+                header_up -Cookie
+                @entry {
+                        status 200
+                        header X-Prism3D-Document projects
+                        header Content-Type text/html*
+                }
+                handle_response @entry {
+                        rewrite * /_prism3d/release/projects
+                        reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
+                }
+        }
+}
+
+(without_projects_document) {
+        import without_projects
+}
+
 (without_projects) {
-	respond 404
+        respond 404
 }
 
 (with_workflow) {
-	reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
+        reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
 }
 
 (without_workflow) {
-	respond 404
+        respond 404
 }
 
 :8080 {
-	# Only the Projects auth subrequest may supply forwarded human identity.
-	request_header -X-Prism3D-Role
-	request_header -X-Prism3D-Profile
-	# Prism3D authenticates the mounted Filament routes in-process. Only this
-	# private socket lets Caddy assert the peer and its reported forwarding chain.
-	# Prism3D follows that chain only past proxies trusted in Settings (ADR 0025).
-	@filament path /filament /filament/* /api/filament/* /spoolman/*
-	handle @filament {
-		reverse_proxy unix//run/prism3d/ingress/workshop.sock {
-			header_up X-Prism3D-Client-Address {remote_host}
-			header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
-		}
-	}
+        # Only the Projects auth subrequest may supply forwarded human identity.
+        request_header -X-Prism3D-Role
+        request_header -X-Prism3D-Profile
+        # Only an admitted Projects response may select the internal release document.
+        handle /_prism3d/release/* {
+                respond 404
+        }
 
-	# Projects requires a valid Prism3D profile even when the workshop is open.
-	# Drop the caller's profile header before copying the session check's trusted profile.
-	# Keep the explicit order: Caddy otherwise runs forward_auth first.
-	@projectsApp path /library /library/* /workspace /workspace/* /projects /projects/*
-	handle @projectsApp {
+        # Prism3D authenticates the mounted Filament routes in-process. Only this
+        # private socket lets Caddy assert the peer and its reported forwarding chain.
+        # Prism3D follows that chain only past proxies trusted in Settings (ADR 0025).
+        @filament path /filament /filament/* /api/filament/* /spoolman/*
+        handle @filament {
+                reverse_proxy unix//run/prism3d/ingress/workshop.sock {
+                        header_up X-Prism3D-Client-Address {remote_host}
+                        header_up X-Prism3D-Forwarded-For {http.request.header.X-Forwarded-For}
+                }
+        }
+
+        # Projects requires a valid Prism3D profile even when the workshop is open.
+        # Drop the caller's profile header before copying the session check's trusted profile.
+        # Keep the explicit order: Caddy otherwise runs forward_auth first.
+        @projectsApp path /library /library/* /workspace /workspace/* /projects /projects/*
+        handle @projectsApp {
                 route {
                         request_header -X-Prism3D-Profile
                         forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-	                        uri /api/session/profile
-	                        copy_headers X-Prism3D-Profile X-Prism3D-Role
-	                        @refused status 401
-	                        handle_response @refused {
-	                                redir * /login/return{http.request.uri} 302
-	                        }
-	                }
-	                import {$PROJECTS_PROFILE:with_projects}
-	        }
-	}
+                                uri /api/session/profile
+                                copy_headers X-Prism3D-Profile X-Prism3D-Role
+                                @refused status 401
+                                handle_response @refused {
+                                        redir * /login/return{http.request.uri} 302
+                                }
+                        }
+                        import {$PROJECTS_PROFILE:with_projects}_document
+                }
+        }
 
-	@projectsApi path /api/projects /api/projects/*
-	handle @projectsApi {
+        @projectsApi path /api/projects /api/projects/*
+        handle @projectsApi {
                 route {
-	                request_header -X-Prism3D-Profile
-	                forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-	                        uri /api/session/profile
-	                        copy_headers X-Prism3D-Profile X-Prism3D-Role
-	                }
-	                import {$PROJECTS_PROFILE:with_projects}
-	        }
-	}
+                        request_header -X-Prism3D-Profile
+                        forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
+                                uri /api/session/profile
+                                copy_headers X-Prism3D-Profile X-Prism3D-Role
+                        }
+                        import {$PROJECTS_PROFILE:with_projects}
+                }
+        }
 
-	handle /api/production/* {
-		import {$WORKFLOW_PROFILE:with_workflow}
-	}
+        handle /api/production/* {
+                import {$WORKFLOW_PROFILE:with_workflow}
+        }
 
-	handle {
-		reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
-	}
+        handle {
+                reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
+        }
 
-	# The Projects link stays visible even when its upstream is unavailable.
-	# Only change the response for the Projects app, not the API or other apps.
-	handle_errors 502 {
-	        @projectsPage path /library /library/* /workspace /workspace/* /projects /projects/*
-	        respond @projectsPage "Projects is unavailable. Ask the workshop administrator to check that the Projects service is running." 503
-	}
+        # The Projects link stays visible even when its upstream is unavailable.
+        # Only change the response for the Projects app, not the API or other apps.
+        handle_errors 502 {
+                @projectsPage path /library /library/* /workspace /workspace/* /projects /projects/*
+                respond @projectsPage "Projects is unavailable. Ask the workshop administrator to check that the Projects service is running." 503
+        }
 }

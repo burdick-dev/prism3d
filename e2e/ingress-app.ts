@@ -11,6 +11,8 @@ import {
   noOverflow,
   withDryer,
 } from "./place-sensors";
+import { publishedUrl, releaseManifest } from "./release-document";
+import { remainingWeight } from "./spool-reading";
 import { invoiceFlow } from "./standalone-ai";
 import { vendorInvoice } from "./standalone-shell";
 
@@ -469,6 +471,30 @@ test("manual stock, scanned returns and vendor invoices need no AI", async ({ pa
   await page.reload();
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   await vendorInvoice(page, member.prefix);
+  await check();
+});
+
+test("an ingress spool deep link loads the standalone publication and frame under its prefix", async ({ page }) => {
+  const member = await session(page.request, "member");
+  const check = await guardIngress(page, member);
+  const code = await addSpool(member, "Ochre");
+  const spoolScript = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith("/elements/filament-spool.js"),
+  );
+  await page.goto(`${member.prefix}/filament/spools/${code}`);
+  const reading = remainingWeight(page.getByRole("region", { name: "Weight", exact: true }));
+  await expect(reading).toHaveAttribute("value", "1000");
+  const path = `${member.prefix}/filament/assets/apps/filament/elements/filament-spool.js`;
+  expect(await publishedUrl(page, "@prism3d/filament/spool")).toBe(path);
+  const response = await spoolScript;
+  expect(new URL(response.url()).pathname).toBe(path);
+  expect(response.status()).toBe(200);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "settings"]);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
+  await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament`);
+  await expect(inventory).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link")).toHaveCount(1);
   await check();
 });
 

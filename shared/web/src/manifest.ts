@@ -1,9 +1,6 @@
-interface Route {
-  readonly path: string;
-  readonly element: string;
-}
+type Route = { readonly path: string; readonly element: string } | { readonly path: string; readonly legacy: true };
 
-interface Destination {
+export interface Destination {
   readonly path: string;
   readonly label: string;
 }
@@ -29,6 +26,8 @@ export interface PublishedApp extends AppManifest {
 }
 
 type ManifestProblem =
+  | { readonly code: "invalid-shape" }
+  | { readonly code: "empty-declaration"; readonly id: string }
   | { readonly code: "duplicate"; readonly field: string; readonly value: string }
   | { readonly code: "unpublished-route-tag"; readonly path: string; readonly tag: string }
   | { readonly code: "bad-assets"; readonly id: string };
@@ -59,8 +58,8 @@ function path(value: unknown): value is string {
 
 function route(value: unknown): value is Route {
   if (!object(value)) return false;
-  const { path: routePath, element } = value;
-  return path(routePath) && text(element);
+  const { path: routePath, element, legacy } = value;
+  return path(routePath) && (legacy === true ? element === undefined : legacy === undefined && text(element));
 }
 
 function destination(value: unknown): value is Destination {
@@ -123,7 +122,7 @@ function validateNavigation(routes: readonly Route[], sidebar: readonly Destinat
     "sidebar route",
   );
   for (const route of routes) {
-    if (!tags.has(route.element)) {
+    if ("element" in route && !tags.has(route.element)) {
       throw new ManifestError({ code: "unpublished-route-tag", path: route.path, tag: route.element });
     }
   }
@@ -132,18 +131,25 @@ function validateNavigation(routes: readonly Route[], sidebar: readonly Destinat
   }
 }
 
-export function readAppManifest(value: unknown): AppManifest {
-  if (!manifestShape(value)) throw new Error("Invalid app manifest shape");
-  const { id, routes, sidebar, settingsSections, elements, uses } = value;
-  if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
-  if (elements.length === 0) throw new Error(`App ${id} publishes no elements`);
+function publishedTags({ id, elements, routes }: AppManifest) {
+  if (elements.length === 0 && !routes.some((route) => "legacy" in route)) {
+    throw new ManifestError({ code: "empty-declaration", id });
+  }
   const tags = unique(
     elements.map(({ tag }) => tag),
     "element tag",
   );
+  for (const tag of tags) elementJob(id, tag);
+  return tags;
+}
+
+export function readAppManifest(value: unknown): AppManifest {
+  if (!manifestShape(value)) throw new ManifestError({ code: "invalid-shape" });
+  const { id, routes, sidebar, settingsSections, uses } = value;
+  if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
+  const tags = publishedTags(value);
   unique(settingsSections, "Settings section");
   unique(uses, "app dependency");
-  for (const tag of tags) elementJob(id, tag);
   validateNavigation(routes, sidebar, tags);
   for (const use of uses) {
     if (use === id || !isAppId(use)) throw new Error(`Invalid app dependency of ${id}: ${use}`);

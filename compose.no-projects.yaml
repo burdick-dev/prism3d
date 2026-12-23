@@ -5,12 +5,14 @@ services:
   rustfs: !reset null
   searxng: !reset null
   prism3d:
+    environment:
+      PROJECTS_PROFILE: &projects_profile without_projects
     volumes: !override
       - prism3d_settings:/var/lib/prism3d/settings
       - workshop_ingress:/run/prism3d/ingress
   proxy:
     environment:
-      PROJECTS_PROFILE: without_projects
+      PROJECTS_PROFILE: *projects_profile
       WORKFLOW_PROFILE: without_workflow
 
 networks:

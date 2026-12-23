@@ -90,6 +90,7 @@ class FetchCatalog(unittest.TestCase):
         pin.write_text(f"# The pin.\nFROM {pinned}\n")
         env = {
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
+            "TMPDIR": str(self.root),
             "ORAS_LOG": str(self.log),
             "ORAS_REGISTRY": str(self.registry),
         }

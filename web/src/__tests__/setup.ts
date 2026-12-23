@@ -1,6 +1,7 @@
 // Gives `bun test` a browser DOM, and resets it and the fake API after every test.
 import { afterEach, beforeEach } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { setReleaseFixture } from "./release-fixture";
 
 GlobalRegistrator.register({
   url: "http://localhost/",
@@ -31,28 +32,45 @@ notifyManager.setScheduler(queueMicrotask);
 const { queryClient } = await import("../filament/data/query");
 const { workshopClient } = await import("../workshop/data/query");
 const { initializeLitSlice, placePublished, setLitSession } = await import("../lit-slice/document");
+const { appHref } = await import("../app-path");
+
+const publications: Readonly<Record<string, () => Promise<unknown>>> = {
+  "@prism3d/printers/card": () => import("../../../apps/printers/web/src/elements/card/card"),
+  "@prism3d/filament/spool": () => import("../../../apps/filament/web/src/elements/spool/spool"),
+  "@prism3d/settings/page": () => import("../../../apps/settings/web/src/elements/page/page"),
+  "@prism3d/printers/settings": () => import("../../../apps/printers/web/src/elements/settings/settings"),
+  "@prism3d/printers/streaming-overlays": () =>
+    import("../../../apps/printers/web/src/elements/streaming-overlays/streaming-overlays"),
+  "@prism3d/printers/connected-account": () =>
+    import("../../../apps/printers/web/src/elements/connected-account/connected-account"),
+  "@prism3d/filament/settings": () => import("../../../apps/filament/web/src/elements/settings/settings"),
+  "@prism3d/projects/settings": () => import("../../../apps/projects/web/src/elements/settings/settings"),
+  "@prism3d/projects/connected-account": () =>
+    import("../../../apps/projects/web/src/elements/connected-account/connected-account"),
+};
 
 // Bun's DOM has no import map. Resolve the test document's publications to the real entry modules.
-const outlets = document.createElement("script");
-outlets.id = "prism3d-placements";
-outlets.type = "application/json";
-outlets.textContent = JSON.stringify({
-  installed: [
-    { id: "filament", apiBase: "/api/filament/" },
-    { id: "printers", apiBase: "/api/printers/" },
-  ],
-  elements: [
-    { owner: "printers", tag: "printers-card", module: "@prism3d/printers/card", stylesheet: "/lit-test.css" },
-    { owner: "filament", tag: "filament-spool", module: "@prism3d/filament/spool", stylesheet: "/lit-test.css" },
-  ],
-});
-document.head.append(outlets);
+setReleaseFixture();
 initializeLitSlice({
-  runtime: () => import("../../../shared/web/src/runtime"),
-  element: (name) =>
-    name === "@prism3d/printers/card"
-      ? import("../../../apps/printers/web/src/elements/card/card")
-      : import("../../../apps/filament/web/src/elements/spool/spool"),
+  async runtime() {
+    const runtime = await import("../../../shared/web/src/runtime");
+    return {
+      ...runtime,
+      installRuntime: (document, options) =>
+        runtime.installRuntime(document, {
+          ...options,
+          // Component scenarios reuse this DOM, unlike a real release which
+          // installs one runtime per prefixed document. Translate the fixture's
+          // current prefix at the fake transport boundary.
+          fetch: (path, init) => (options.fetch ?? fetch)(appHref(path), init),
+        }),
+    };
+  },
+  element: (name) => {
+    const load = publications[name];
+    if (!load) throw new Error(`No test publication for ${name}`);
+    return load();
+  },
 });
 await placePublished("printers", "printers-card");
 await placePublished("filament", "filament-spool");
@@ -65,6 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setReleaseFixture();
   setLitSession(null);
   resetFakeApi();
   window.history.replaceState(null, "", "/");

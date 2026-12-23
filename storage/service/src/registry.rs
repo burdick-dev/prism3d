@@ -1,10 +1,14 @@
-//! Storage's internal local registry. Only trusted service composition uses it;
-//! it does not admit users or owners and must not be exposed as an API.
+//! Storage's internal registry and its in-process capabilities.
 
+mod admin;
+mod bucket_admin;
+mod buckets;
 mod root;
 mod store;
 mod writes;
 
+pub use admin::{Admin, AdminError};
+pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
 pub use writes::LocalObjects;
 
 use std::collections::BTreeMap;
@@ -28,6 +32,7 @@ pub struct LocalRegistry {
     store: Store,
     roots: BTreeMap<String, PathBuf>,
     readers: writes::Readers,
+    s3: Option<S3Deployment>,
 }
 
 /// Metadata for a rename, not proof of root availability or permission to use it.
@@ -92,6 +97,7 @@ impl LocalRegistry {
             store: Store::Sqlite(pool),
             roots,
             readers: writes::Readers::default(),
+            s3: None,
         })
     }
 
@@ -109,7 +115,15 @@ impl LocalRegistry {
             store: Store::Postgres(pool),
             roots,
             readers: writes::Readers::default(),
+            s3: None,
         })
+    }
+
+    /// Attach only the S3 namespaces covered by trusted deployment custody.
+    #[must_use]
+    pub fn with_s3(mut self, deployment: S3Deployment) -> Self {
+        self.s3 = Some(deployment);
+        self
     }
 
     /// Register a new, existing empty directory by its deployment root key.
@@ -129,6 +143,9 @@ impl LocalRegistry {
             revision: Uuid::new_v4(),
             root_key: root_key.into(),
             marker: Uuid::new_v4(),
+            bucket_binding: None,
+            bucket_credentials: None,
+            bucket_ready: false,
         };
         self.store.register(binding, path).await
     }
@@ -166,6 +183,13 @@ impl LocalRegistry {
     /// is `WrongRoot`. This method never initializes a directory.
     pub async fn open(&self, id: LocationId) -> Result<File, RegistryError> {
         let binding = self.store.binding(id).await?;
+        if binding.bucket_binding.is_some() {
+            return Err(RegistryError::Conflict);
+        }
+        self.open_local(&binding).await
+    }
+
+    async fn open_local(&self, binding: &Binding) -> Result<File, RegistryError> {
         let path = self.path(&binding.root_key)?;
         root::open(path, RootMarkerId(binding.marker)).await
     }

@@ -1,26 +1,27 @@
 //! Owner-scoped local objects on the verified registry.
 
+mod destination;
 mod file;
+mod port;
 mod publication;
 mod reader;
+mod remote;
 
 pub(super) use reader::Readers;
 
 use std::fmt::Display;
-use std::fs::File;
 
 use prism3d_contracts::storage::objects_v1::{
-    ByteStream, LocationId, OwnerAccess, OwnerGrant, OwnerId, StorageError, WriteId, WriteRequest,
-    WriteStatus,
+    ByteStream, OwnerAccess, OwnerGrant, OwnerId, StorageError, WriteId, WriteRequest, WriteStatus,
 };
 
-use super::store::{State, Write};
+use super::store::{Disposition, State, Write};
 use super::{LocalRegistry, RegistryError};
 
 /// Storage-internal lifecycle bound to one registered owner's verifier.
 ///
-/// This is not a complete `ManagedObjects` port: it does not abandon
-/// reservations, reclaim bytes or handle divergent restore.
+/// This local adapter is not wired to any release. It does not reclaim bytes
+/// or handle divergent restore.
 pub struct LocalObjects<'a> {
     registry: &'a LocalRegistry,
     access: OwnerAccess,
@@ -50,13 +51,14 @@ impl<'a> LocalObjects<'a> {
         let Ok(bytes) = i64::try_from(request.content.bytes) else {
             return Err(StorageError::Capacity);
         };
-        let available = file::available(self.open(request.location).await?).await?;
+        let budget = self
+            .destination(request.location)
+            .await?
+            .budget(request.content.bytes)
+            .await?;
         // Even an empty file consumes space in the managed root.
         let charge = bytes.max(file::MIN_CHARGE);
-        if store
-            .reserve(owner, request, bytes, charge, available)
-            .await?
-        {
+        if store.reserve(owner, request, bytes, charge, budget).await? {
             return Ok(WriteStatus::Reserved);
         }
         // Another transaction bound the ID between lookup and insert.
@@ -82,6 +84,37 @@ impl<'a> LocalObjects<'a> {
         progress(&self.find(owner, id).await?)
     }
 
+    /// Record that this write will not publish, without dropping its charge or bytes.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unauthorized grants, unknown writes, and writes that already
+    /// published. Retry after `Uncertain` using the original write ID.
+    pub async fn abandon(&self, grant: &OwnerGrant, id: WriteId) -> Result<(), StorageError> {
+        let owner = self.access.authorize(grant)?;
+        let write = self.find(owner, id).await?;
+        match write.disposition {
+            Disposition::Abandoned => return Ok(()),
+            Disposition::Published => return Err(StorageError::Conflict),
+            Disposition::Pending => (),
+        }
+        let store = &self.registry.store;
+        if store.abandon(&write).await? {
+            return Ok(());
+        }
+        // A competing terminal decision may have won. In particular, the
+        // tombstone is not permission to release a completed publication.
+        match store
+            .write(owner, id)
+            .await?
+            .map(|current| current.disposition)
+        {
+            Some(Disposition::Abandoned) => Ok(()),
+            Some(Disposition::Published) => Err(StorageError::Conflict),
+            Some(Disposition::Pending) | None => Err(StorageError::Uncertain),
+        }
+    }
+
     /// Copy the complete stream to a private candidate under the bound root.
     ///
     /// # Errors
@@ -98,11 +131,11 @@ impl<'a> LocalObjects<'a> {
     ) -> Result<(), StorageError> {
         let owner = self.access.authorize(grant)?;
         let write = self.find(owner, id).await?;
-        if write.state != State::Reserved {
+        if write.disposition != Disposition::Pending || write.state != State::Reserved {
             return Err(StorageError::Conflict);
         }
-        let root = self.open(write.location()).await?;
-        let bytes = u64::try_from(write.bytes).map_err(uncertain)?;
+        let destination = self.destination(write.location()).await?;
+        let reference = write.reference()?;
         let store = &self.registry.store;
         if !store
             .transition(&write, &[State::Reserved], State::Staging, None)
@@ -112,7 +145,7 @@ impl<'a> LocalObjects<'a> {
         }
         // Cancellation can leave a worker running or a complete file without a
         // receipt. The durable claim fences every retry in either case.
-        let staged = file::stage(root, write.object(), bytes, source).await?;
+        let staged = destination.stage(reference, source).await?;
         let (state, stamp, result) = match &staged {
             file::Stage::Complete(stamp) => (State::Staged, Some(stamp.as_slice()), Ok(())),
             file::Stage::Discarded(error) => (State::Reserved, None, Err(*error)),
@@ -135,17 +168,18 @@ impl<'a> LocalObjects<'a> {
     pub async fn verify(&self, grant: &OwnerGrant, id: WriteId) -> Result<(), StorageError> {
         let owner = self.access.authorize(grant)?;
         let write = self.find(owner, id).await?;
+        if write.disposition != Disposition::Pending {
+            return Err(StorageError::Conflict);
+        }
         let stamp = match write.state {
             State::Reserved => return Err(StorageError::Conflict),
             State::Staging => return Err(StorageError::Uncertain),
-            State::Staged | State::Verified => {
-                write.stamp.as_deref().ok_or(StorageError::Uncertain)?
-            }
+            State::Staged | State::Verified => saved_stamp(&write)?,
         };
-        let root = self.open(write.location()).await?;
-        let bytes = u64::try_from(write.bytes).map_err(uncertain)?;
-        let found = file::verify(root, write.object(), bytes).await?;
-        if write.sha256 != found.sha256 {
+        let reference = write.reference()?;
+        let destination = self.destination(write.location()).await?;
+        let found = destination.verify(reference, stamp).await?;
+        if reference.content.sha256 != found.sha256 {
             return Err(StorageError::Unverified);
         }
         if found.stamp != stamp {
@@ -158,7 +192,7 @@ impl<'a> LocalObjects<'a> {
                 &write,
                 &[State::Staged, State::Verified],
                 State::Verified,
-                Some(stamp),
+                Some(&stamp),
             )
             .await?
         {
@@ -174,21 +208,26 @@ impl<'a> LocalObjects<'a> {
             .await?
             .ok_or(StorageError::Missing)
     }
+}
 
-    async fn open(&self, location: LocationId) -> Result<File, StorageError> {
-        self.registry.open(location).await.map_err(|error| {
-            tracing::warn!(%error, "cannot open write destination");
-            match error {
-                RegistryError::Missing => StorageError::Missing,
-                RegistryError::WrongRoot(_) => StorageError::WrongRoot,
-                RegistryError::Unavailable(_) | RegistryError::Worker(_) => {
-                    StorageError::Unavailable
-                }
-                RegistryError::InvalidName
-                | RegistryError::Conflict
-                | RegistryError::Database(_) => StorageError::Uncertain,
-            }
-        })
+fn saved_stamp(write: &Write) -> Result<file::Stamp, StorageError> {
+    write
+        .stamp
+        .as_deref()
+        .ok_or(StorageError::Uncertain)?
+        .try_into()
+        .map_err(uncertain)
+}
+
+fn local_error(error: RegistryError) -> StorageError {
+    tracing::warn!(%error, "cannot open storage destination");
+    match error {
+        RegistryError::Missing => StorageError::Missing,
+        RegistryError::WrongRoot(_) => StorageError::WrongRoot,
+        RegistryError::Unavailable(_) | RegistryError::Worker(_) => StorageError::Unavailable,
+        RegistryError::InvalidName | RegistryError::Conflict | RegistryError::Database(_) => {
+            StorageError::Uncertain
+        }
     }
 }
 
@@ -200,8 +239,10 @@ fn retry(write: &Write, request: WriteRequest) -> Result<WriteStatus, StorageErr
 }
 
 fn progress(write: &Write) -> Result<WriteStatus, StorageError> {
-    if write.published {
-        return Ok(WriteStatus::Published(write.reference()?));
+    match write.disposition {
+        Disposition::Published => return Ok(WriteStatus::Published(write.reference()?)),
+        Disposition::Abandoned => return Ok(WriteStatus::Abandoned),
+        Disposition::Pending => (),
     }
     match write.state {
         State::Reserved => Ok(WriteStatus::Reserved),

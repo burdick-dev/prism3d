@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
@@ -9,6 +8,7 @@ use prism3d_contracts::storage::objects_v1::{
 };
 use tokio::task::JoinHandle;
 
+use super::destination::{Candidate, Destination};
 use super::{file, uncertain};
 
 const READ_CHUNK: usize = 16 * 1024;
@@ -54,9 +54,7 @@ impl Drop for ReaderPin {
 }
 
 struct Opened {
-    file: File,
-    bytes: u64,
-    stamp: file::Stamp,
+    candidate: Candidate,
     _pin: ReaderPin,
 }
 
@@ -72,26 +70,18 @@ impl RangeReader {
     pub(super) async fn open(
         readers: &Readers,
         owner: OwnerId,
-        root: File,
+        destination: Destination,
         reference: ObjectRef,
         range: ByteRange,
         stamp: file::Stamp,
     ) -> Result<Self, StorageError> {
         let pin = readers.pin(ReaderKey(owner, reference.object))?;
-        let bytes = reference.content.bytes;
-        let opened = file::blocking(move || {
-            // Cancellation while opening must not end the in-flight pin.
-            let file = file::candidate(&root, reference.object, bytes, stamp)?;
-            Ok(Opened {
-                file,
-                bytes,
-                stamp,
-                _pin: pin,
-            })
-        })
-        .await?;
+        let (candidate, pin) = destination.readable(reference, stamp, pin).await?;
         Ok(Self {
-            opened: Arc::new(opened),
+            opened: Arc::new(Opened {
+                candidate,
+                _pin: pin,
+            }),
             range,
             job: None,
         })
@@ -148,12 +138,17 @@ impl Drop for RangeReader {
 fn read_chunk(opened: &Opened, offset: u64, count: usize) -> Result<Vec<u8>, StorageError> {
     let mut bytes = vec![0; count];
     opened
+        .candidate
         .file
         .read_exact_at(&mut bytes, offset)
         .map_err(read_error)?;
     // Check before disclosing the buffer, even if the requested prefix fit
     // after a truncation or mutation elsewhere in the file.
-    file::confirm(&opened.file, opened.bytes, opened.stamp)?;
+    file::confirm(
+        &opened.candidate.file,
+        opened.candidate.bytes,
+        opened.candidate.stamp,
+    )?;
     Ok(bytes)
 }
 
@@ -215,9 +210,16 @@ mod tests {
             offset: 1,
             length: 7,
         };
-        let reader = RangeReader::open(readers, owner, root, reference, range, stamp)
-            .await
-            .unwrap();
+        let reader = RangeReader::open(
+            readers,
+            owner,
+            Destination::Local(root),
+            reference,
+            range,
+            stamp,
+        )
+        .await
+        .unwrap();
         (temp, reader)
     }
 

@@ -1,8 +1,12 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
+#[path = "writes/abandon.rs"]
+mod abandon;
 mod common;
 #[path = "writes/publication.rs"]
 mod publication;
+#[path = "writes/s3.rs"]
+mod s3;
 
 use std::fs;
 use std::path::{Path, PathBuf};

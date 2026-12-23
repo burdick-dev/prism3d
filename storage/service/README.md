@@ -1,6 +1,7 @@
-# Storage local registry and objects
+# Managed Storage locations and objects
 
-`registry::LocalRegistry` is an in-process slice of [#616][issue]. Its SQLx
+`registry::LocalRegistry` is the in-process Storage owner from [#616][issue].
+Its SQLx
 migrations under `migrations/sqlite/` and `migrations/postgres/` keep the same
 Storage-owned history on fresh databases. Use a dedicated PostgreSQL database or
 a private SQLite file on local persistent storage, not inside a managed root.
@@ -74,14 +75,59 @@ it denies new readers but does not stop already admitted readers or remove bytes
 This protection is process-local; it does not fence other processes or authorize
 physical reclaim. The same private-root requirement applies after publication.
 
-This is not a complete `ManagedObjects` implementation. Abandon, unresolved-stage
-recovery, restore reconciliation, physical reclaim, snapshots, S3 and release
-wiring remain out of scope. Projects still uses its existing storage.
+Abandon records the owner's decision not to publish. It can win while staging is
+still running, so an abandoned write keeps its charge and possible candidate.
+It does not authorize cleanup or substitute for reconciling an ambiguous attempt.
+
+## Administration and fresh S3 enrollment
+
+Trusted composition binds `Admin` to the current Host Identity interface.
+Checking `Administer` precedes destination validation, lookup and probing, and
+paths, bytes and stored credentials are not returned. Host supplies a
+point-in-time decision, not a permission lease through I/O or commit. An Admin
+request is never an owner grant.
+
+Local persistent storage needs only a deployment-configured private directory and
+a Storage database outside the managed roots. An installation can additionally
+configure an explicit S3 endpoint, region, fresh dedicated bucket, byte budget,
+custody provider and external deployment key. Admin selects the approved slot;
+arbitrary endpoint URLs and ambient credentials are not part of the Admin API.
+Enrollment claims the name and address in the registry before conditionally
+creating a marker in an empty bucket. An existing marker is never adopted, and
+an unconfirmed enrollment stays unavailable for objects. A rename changes only
+the display name and edit revision. Rotation must verify the same marker with
+the proposed pair and compare the edit revision. The deployment key encrypts
+saved credential pairs and binds them to their location and marker.
+
+**The deployment must exclude bucket deletion, replacement, endpoint retargeting,
+and outside writes during Storage operation, including unacknowledged backend
+I/O.** An address fingerprint witnesses configuration, and the remote marker
+witnesses enrollment. Neither is a request-scoped pin or proof against a cloned
+marker. Do not enable a provider or deployment that cannot establish that
+exclusion through `BucketCustody`; absence of custody and known ambiguous
+restore fail closed. Use TLS outside a trusted private network. Storage only
+uses `ListBucket`, `GetObject` and `PutObject`; deployment manages the bucket
+lifecycle separately.
+
+S3 stages one private candidate per write with conditional no-overwrite uploads.
+It does not serve `Range` responses directly. It retrieves and hashes a bounded
+private whole-object copy before publication or opening a reader, then serves
+only the requested logical bytes from that descriptor. The current adapter
+allows at most 64 MiB per remote object and four concurrent scratch copies per
+registry; larger or more numerous operations are refused, not streamed without
+verification. A provider or bucket failure never falls back to local storage.
+The S3 budget comes from trusted deployment configuration because the S3 API
+does not report free space. Charges are not refunded by logical release or
+abandon.
+
+`LocalRegistry::objects` implements the v1 `ManagedObjects` port. This adapter
+is not wired to a release. Existing Projects root and bucket adoption, physical
+reclaim, cross-process reader fencing, and restore/snapshot coordination are
+separate. Projects still uses its existing storage.
 
 From the repository root, run `cargo test --locked -p prism3d-storage` with
-Docker available. The registry and write tests run the same scenarios against
-fresh file-backed SQLite databases and fresh PostgreSQL databases in the
-disposable Testcontainers harness.
+Docker available. The same owner scenarios exercise fresh file-backed SQLite
+and PostgreSQL, using disposable directories and RustFS buckets.
 
 [issue]: https://github.com/burdick-dev/prism3d/issues/616
 [v1]: ../../docs/development/storage-objects-v1.md

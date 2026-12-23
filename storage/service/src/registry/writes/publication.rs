@@ -3,8 +3,8 @@ use prism3d_contracts::storage::objects_v1::{
 };
 
 use super::reader::RangeReader;
-use super::{LocalObjects, file, uncertain};
-use crate::registry::store::{State, Write};
+use super::{LocalObjects, saved_stamp};
+use crate::registry::store::{Disposition, State, Write};
 
 impl LocalObjects<'_> {
     /// Commit a readable local version or return the original historical receipt.
@@ -21,17 +21,18 @@ impl LocalObjects<'_> {
         let owner = self.access.authorize(grant)?;
         let write = self.find(owner, id).await?;
         let reference = write.reference()?;
-        if write.published {
-            return Ok(reference);
+        match write.disposition {
+            Disposition::Published => return Ok(reference),
+            Disposition::Abandoned => return Err(StorageError::Conflict),
+            Disposition::Pending => (),
         }
         require_verified(write.state)?;
         let stamp = saved_stamp(&write)?;
-        let root = self.open(write.location()).await?;
-        let opened = file::blocking(move || {
-            let file = file::candidate(&root, reference.object, reference.content.bytes, stamp)?;
-            Ok((root, file))
-        })
-        .await?;
+        let opened = self
+            .destination(write.location())
+            .await?
+            .readable(reference, stamp, ())
+            .await?;
         // No filesystem rename or second version: this update is the only
         // publication point. Keep the checked descriptor through the decision.
         let published = self.registry.store.publish(&write).await?;
@@ -39,11 +40,17 @@ impl LocalObjects<'_> {
         if published {
             return Ok(reference);
         }
-        let observed = self.find(owner, id).await?;
-        if observed.published && observed.reference()? == reference {
-            return Ok(reference);
+        let observed = self
+            .registry
+            .store
+            .write(owner, id)
+            .await?
+            .ok_or(StorageError::Uncertain)?;
+        match observed.disposition {
+            Disposition::Published if observed.reference()? == reference => Ok(reference),
+            Disposition::Abandoned => Err(StorageError::Conflict),
+            Disposition::Published | Disposition::Pending => Err(StorageError::Uncertain),
         }
-        Err(StorageError::Uncertain)
     }
 
     /// Open exactly the selected logical range of a live owner reference.
@@ -63,10 +70,17 @@ impl LocalObjects<'_> {
         if !range.fits(reference.content.bytes) {
             return Err(StorageError::InvalidRange);
         }
-        let root = self.open(write.location()).await?;
+        let destination = self.destination(write.location()).await?;
         let stamp = saved_stamp(&write)?;
-        let reader =
-            RangeReader::open(&self.registry.readers, owner, root, reference, range, stamp).await?;
+        let reader = RangeReader::open(
+            &self.registry.readers,
+            owner,
+            destination,
+            reference,
+            range,
+            stamp,
+        )
+        .await?;
         self.admit_reader(owner, reference, reader).await
     }
 
@@ -137,15 +151,6 @@ fn match_reference(write: &Write, reference: ObjectRef) -> Result<(), StorageErr
     Ok(())
 }
 
-fn saved_stamp(write: &Write) -> Result<file::Stamp, StorageError> {
-    write
-        .stamp
-        .as_deref()
-        .ok_or(StorageError::Uncertain)?
-        .try_into()
-        .map_err(uncertain)
-}
-
 fn require_verified(state: State) -> Result<(), StorageError> {
     match state {
         State::Verified => Ok(()),
@@ -205,7 +210,7 @@ mod tests {
         objects.stage(&grant, intent.id, &mut Empty).await.unwrap();
         objects.verify(&grant, intent.id).await.unwrap();
         let reference = objects.publish(&grant, intent.id).await.unwrap();
-        let descriptor = objects.open(location).await.unwrap();
+        let destination = objects.destination(location).await.unwrap();
         let stamp = saved_stamp(&objects.find(owner, intent.id).await.unwrap()).unwrap();
         let range = ByteRange {
             offset: 0,
@@ -214,7 +219,7 @@ mod tests {
         let reader = RangeReader::open(
             &registry.readers,
             owner,
-            descriptor,
+            destination,
             reference,
             range,
             stamp,

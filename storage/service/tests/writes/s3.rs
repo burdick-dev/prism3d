@@ -1,0 +1,408 @@
+#[path = "../common/rustfs.rs"]
+mod rustfs;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use aws_sdk_s3::Client;
+use aws_sdk_s3::config::{
+    BehaviorVersion, Credentials, Region, RequestChecksumCalculation, ResponseChecksumValidation,
+};
+use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
+use prism3d_contracts::host::identity_v1::{
+    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    bind_caller_audience,
+};
+use prism3d_contracts::storage::objects_v1::{
+    ByteRange, ManagedObjects, ReleaseRequest, StorageError, WriteStatus, bind_owner,
+};
+use prism3d_storage::registry::{
+    AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment,
+};
+use uuid::Uuid;
+
+use super::{BYTES, Slice, on_both_engines, request};
+use rustfs::Rustfs;
+
+const DEPLOYMENT_SLOT: &str = "s3-dedicated";
+const DEPLOYMENT_KEY: [u8; 32] = [41; 32];
+const TEST_BUDGET: u64 = 8192;
+const REGION: &str = "us-east-1";
+
+struct Host(CallerAudience);
+
+impl Identity for Host {
+    fn admit<'a>(
+        &'a self,
+        _: &'a Caller,
+        _: AdmissionTarget,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+        Box::pin(async { Err(IdentityError::Forbidden) })
+    }
+
+    fn authorize<'a>(
+        &'a self,
+        caller: &'a Caller,
+        action: Action,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+        Box::pin(async move {
+            assert_eq!(action, Action::Administer);
+            Ok(Admission::Profile(*self.0.evidence(caller)?))
+        })
+    }
+}
+
+#[derive(Default)]
+struct Custody(AtomicBool);
+
+impl BucketCustody for Custody {
+    fn check(&self) -> Result<(), StorageError> {
+        if self.0.load(Ordering::Acquire) {
+            return Err(StorageError::Uncertain);
+        }
+        Ok(())
+    }
+}
+
+struct BucketFixture {
+    server: Arc<Rustfs>,
+    name: String,
+    control: Client,
+    custody: Arc<Custody>,
+}
+
+impl BucketFixture {
+    async fn fresh() -> Self {
+        let server = Rustfs::shared().await;
+        let name = format!("owner-{}", Uuid::new_v4().simple());
+        let http = aws_smithy_http_client::Builder::new()
+            .tls_provider(Provider::Rustls(CryptoMode::AwsLc))
+            .build_https();
+        let control = Client::from_conf(
+            aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .http_client(http)
+                .endpoint_url(&server.endpoint)
+                .region(Region::new(REGION))
+                .force_path_style(true)
+                .credentials_provider(Credentials::new(
+                    &server.access,
+                    &server.secret,
+                    None,
+                    None,
+                    "fixture",
+                ))
+                .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
+                .response_checksum_validation(ResponseChecksumValidation::WhenRequired)
+                .build(),
+        );
+        // Only the test deployment provisions or mutates the bucket.
+        control.create_bucket().bucket(&name).send().await.unwrap();
+        Self {
+            server,
+            name,
+            control,
+            custody: Arc::new(Custody::default()),
+        }
+    }
+
+    fn deployment(&self, key: [u8; 32], bucket: &str) -> S3Deployment {
+        let protected = ProtectedBucket::new(
+            &self.server.endpoint,
+            REGION,
+            bucket,
+            TEST_BUDGET,
+            self.custody.clone(),
+        )
+        .unwrap();
+        S3Deployment::new(key, [(DEPLOYMENT_SLOT.into(), protected)].into())
+    }
+
+    fn credentials(&self) -> BucketCredentials {
+        BucketCredentials::new(self.server.access.clone(), self.server.secret.clone()).unwrap()
+    }
+
+    async fn mutate(&self, key: &str, content: &'static [u8]) {
+        self.control
+            .put_object()
+            .bucket(&self.name)
+            .key(key)
+            .body(aws_sdk_s3::primitives::ByteStream::from_static(content))
+            .send()
+            .await
+            .unwrap();
+    }
+
+    async fn object_key(&self) -> String {
+        let list = self
+            .control
+            .list_objects_v2()
+            .bucket(&self.name)
+            .prefix("objects/")
+            .send()
+            .await
+            .unwrap();
+        let [only] = list.contents() else {
+            panic!("exactly one immutable candidate was expected")
+        };
+        only.key().unwrap().to_owned()
+    }
+}
+
+#[tokio::test]
+async fn owner_lifecycle_uses_one_enrolled_bucket_and_verified_private_reads() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let admin = registry.admin(&host);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let (foreign, _) = bind_caller_audience();
+        let outsider = foreign.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        assert_eq!(
+            admin
+                .enroll_bucket(&outsider, "unknown", "", s3.credentials())
+                .await,
+            Err(AdminError::Forbidden)
+        );
+        let location = admin
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Dedicated", s3.credentials())
+            .await
+            .unwrap();
+        admin.probe_bucket(&caller, location.id).await.unwrap();
+        let owner = Uuid::new_v4().into();
+        let (grant, access) = bind_owner(owner);
+        let (denied, _) = bind_owner(owner);
+        let objects: &dyn ManagedObjects = &registry.objects(access);
+        let exact = request(location.id, BYTES);
+        objects.reserve(&grant, exact).await.unwrap();
+        objects
+            .stage(&grant, exact.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        objects.verify(&grant, exact.id).await.unwrap();
+        let reference = objects.publish(&grant, exact.id).await.unwrap();
+        let range = ByteRange {
+            offset: 4,
+            length: 5,
+        };
+        assert_eq!(
+            objects.open_range(&denied, reference, range).await.err(),
+            Some(StorageError::Forbidden)
+        );
+        let mut reader = objects.open_range(&grant, reference, range).await.unwrap();
+        let release = ReleaseRequest {
+            id: Uuid::new_v4().into(),
+            reference,
+        };
+        objects.release(&grant, release).await.unwrap();
+        assert_eq!(
+            objects.open_range(&grant, reference, range).await.err(),
+            Some(StorageError::Missing)
+        );
+        let mut delivered = [0; 5];
+        assert_eq!(reader.read(&mut delivered).await.unwrap(), 5);
+        assert_eq!(&delivered, &BYTES[4..9]);
+        assert_eq!(reader.read(&mut delivered).await.unwrap(), 0);
+        assert_eq!(objects.publish(&grant, exact.id).await.unwrap(), reference);
+        assert_eq!(
+            objects.write_status(&grant, exact.id).await.unwrap(),
+            WriteStatus::Published(reference)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rotation_requires_the_same_marker_and_saved_credentials_need_the_external_key() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let admin = registry.admin(&host);
+        let first = admin
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Original", s3.credentials())
+            .await
+            .unwrap();
+        let renamed = admin
+            .rename_location(&caller, first.id, first.revision, "Renamed")
+            .await
+            .unwrap();
+        let rotated = admin
+            .rotate_bucket(&caller, renamed.id, renamed.revision, s3.credentials())
+            .await
+            .unwrap();
+        assert_eq!(rotated.name, "Renamed");
+        assert_eq!(rotated.id, first.id);
+        assert_ne!(rotated.revision, renamed.revision);
+        let invalid_credentials =
+            BucketCredentials::new("another-access-key".into(), "not-the-secret".into()).unwrap();
+        assert_eq!(
+            admin
+                .rotate_bucket(&caller, rotated.id, rotated.revision, invalid_credentials)
+                .await,
+            Err(StorageError::Unavailable.into())
+        );
+        admin.probe_bucket(&caller, rotated.id).await.unwrap();
+        assert_eq!(registry.location(rotated.id).await.unwrap(), rotated);
+        assert_eq!(
+            admin
+                .rotate_bucket(&caller, first.id, first.revision, s3.credentials())
+                .await,
+            Err(AdminError::Conflict)
+        );
+
+        let no_key = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment([17; 32], &s3.name));
+        assert_eq!(
+            no_key.admin(&host).probe_bucket(&caller, first.id).await,
+            Err(StorageError::Unavailable.into())
+        );
+        let remapped = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, "replacement"));
+        assert_eq!(
+            remapped.admin(&host).probe_bucket(&caller, first.id).await,
+            Err(StorageError::WrongRoot.into())
+        );
+        s3.mutate(".prism3d-storage-v1", b"not the saved namespace")
+            .await;
+        assert_eq!(
+            admin
+                .rotate_bucket(&caller, first.id, rotated.revision, s3.credentials())
+                .await,
+            Err(StorageError::WrongRoot.into())
+        );
+        assert_eq!(registry.location(first.id).await.unwrap(), rotated);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn first_publication_rechecks_bytes_and_known_ambiguous_custody_fails_closed() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let admin = registry.admin(&host);
+        let location = admin
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Immutables", s3.credentials())
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let exact = request(location.id, BYTES);
+        objects.reserve(&grant, exact).await.unwrap();
+        objects
+            .stage(&grant, exact.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        objects.verify(&grant, exact.id).await.unwrap();
+        let key = s3.object_key().await;
+        s3.mutate(&key, &[b'!'; BYTES.len()]).await;
+        assert_eq!(
+            objects.publish(&grant, exact.id).await,
+            Err(StorageError::Unverified)
+        );
+        assert_eq!(
+            objects.write_status(&grant, exact.id).await.unwrap(),
+            WriteStatus::Verified
+        );
+
+        s3.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            admin.probe_bucket(&caller, location.id).await,
+            Err(StorageError::Uncertain.into())
+        );
+        assert_eq!(
+            objects.publish(&grant, exact.id).await,
+            Err(StorageError::Uncertain)
+        );
+        assert_eq!(
+            objects.reserve(&grant, request(location.id, b"")).await,
+            Err(StorageError::Uncertain)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn bucket_reservations_are_bounded_and_short_uploads_do_not_publish_or_consume_another_charge()
+ {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name));
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
+            Uuid::new_v4(),
+        ));
+        let location = registry
+            .admin(&host)
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Limited", s3.credentials())
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let exact = request(location.id, BYTES);
+        let mut large = request(location.id, b"");
+        large.content.bytes = 128 * 1024 * 1024;
+        assert_eq!(
+            objects.reserve(&grant, large).await,
+            Err(StorageError::Capacity)
+        );
+        objects.reserve(&grant, exact).await.unwrap();
+        assert_eq!(
+            objects.stage(&grant, exact.id, &mut Slice(b"short")).await,
+            Err(StorageError::Unverified)
+        );
+        assert_eq!(
+            objects.reserve(&grant, exact).await.unwrap(),
+            WriteStatus::Reserved
+        );
+        let second = request(location.id, b"");
+        objects.reserve(&grant, second).await.unwrap();
+        assert_eq!(
+            objects.reserve(&grant, request(location.id, b"")).await,
+            Err(StorageError::Capacity)
+        );
+        objects
+            .stage(&grant, exact.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        objects.verify(&grant, exact.id).await.unwrap();
+        assert_eq!(
+            objects.publish(&grant, exact.id).await.unwrap().content,
+            exact.content
+        );
+    })
+    .await;
+}

@@ -8,6 +8,8 @@
 
 #[cfg(feature = "registry")]
 pub mod registry;
+#[cfg(feature = "registry")]
+pub(crate) mod s3;
 
 use std::ffi::OsStr;
 use std::fs::File;

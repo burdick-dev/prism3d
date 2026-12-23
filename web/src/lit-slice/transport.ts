@@ -26,10 +26,9 @@ export const releaseFetch: FetchApi = async (address, init) => {
 };
 
 function lostWorkshopAccess(path: string, method?: string) {
+  if (path === "/api/printers") return true;
+  if (method !== "DELETE" && method !== "POST") return false;
   return (
-    path === "/api/printers" ||
-    (method !== undefined &&
-      (method === "DELETE" || method === "POST") &&
-      /^\/api\/printers\/[^/]+\/(?:controls|plate-cleared)$/.test(path))
+    /^\/api\/printers\/[^/]+(?:\/(?:controls|plate-cleared))?$/.test(path) && path !== "/api/printers/prusa-connect"
   );
 }

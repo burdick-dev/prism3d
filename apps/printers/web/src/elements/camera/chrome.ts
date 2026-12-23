@@ -11,9 +11,15 @@ import { bambuControls } from "../../fleet-data/printers";
 type Act = (action: CameraAction) => void;
 type FullScreen = (event: MouseEvent) => void;
 
-function iconButton(icon: Parameters<typeof feedIcon>[0], label: string, click: FullScreen, disabled = false) {
+function iconButton(
+  icon: Parameters<typeof feedIcon>[0],
+  label: string,
+  click: FullScreen,
+  disabled = false,
+  focusTarget?: CameraAction,
+) {
   return html`<button type="button" class="printers-camera-feed-button" aria-label=${label} title=${label}
-    ?disabled=${disabled} @click=${click}>${feedIcon(icon)}</button>`;
+    data-camera-focus=${focusTarget ?? nothing} ?disabled=${disabled} @click=${click}>${feedIcon(icon)}</button>`;
 }
 
 function screenButton(screen: CameraScreen, toggle: FullScreen) {
@@ -111,7 +117,7 @@ export function floatingControls(input: {
   return html`<div class="printers-camera-floating-controls">
     ${iconButton("zoomIn", "Zoom in", input.zoom.zoomIn, !input.canZoom || !input.zoom.canZoomIn)}
     ${screenButton(input.screen, input.toggle)}
-    ${iconButton("close", "Close", () => input.action("dock"))}
+    ${iconButton("close", "Close", () => input.action("dock"), false, "dock")}
   </div>`;
 }
 

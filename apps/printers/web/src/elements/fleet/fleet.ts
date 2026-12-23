@@ -125,6 +125,7 @@ class PrintersFleet extends LitElement {
     this.cameras.release(true);
     this.demand?.stop();
     this.personal.use(undefined, undefined);
+    this.requestUpdate();
   };
 
   restored = (event: PageTransitionEvent) => {
@@ -241,7 +242,7 @@ class PrintersFleet extends LitElement {
         { host: this, visit: this.visit, results, layout, links, access, cloudAvailable, playback, interval, maxFps },
         { hasPrinters: fleet.length > 0, loading, hidden, change: this.change, add: this.add },
       )}
-      ${floatingCamera(this, floating, maxFps)}`;
+      ${floatingCamera(this, floating, maxFps, this.cameras.focusFloating)}`;
   }
 }
 

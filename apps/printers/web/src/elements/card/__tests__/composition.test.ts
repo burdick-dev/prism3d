@@ -8,6 +8,14 @@ afterEach(cleanCardFixtures);
 
 const MENU = "Actions for Atlas";
 
+test("the open-frame catalog model uses its own drawing without changing the accessible printer name", async () => {
+  const printer = printerFixture();
+  const { screen } = mount({ ...printer, model: { ...printer.model, drawing: "open-frame" } });
+  const card = await screen.findByRole("article", { name: printer.name });
+  expect(card.querySelector("svg[data-drawing]")?.getAttribute("data-drawing")).toBe("open-frame");
+  expect(within(card).queryByRole("img")).toBeNull();
+});
+
 test("Escape closes a card's menu and restores focus to the trigger", async () => {
   const view = mount(printerFixture());
   const trigger = await view.click(MENU);

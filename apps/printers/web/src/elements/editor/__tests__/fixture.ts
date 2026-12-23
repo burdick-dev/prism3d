@@ -1,4 +1,4 @@
-import { afterEach, expect } from "bun:test";
+import { expect } from "bun:test";
 import { type BrowserRuntime, installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { LitElement } from "lit";
@@ -67,7 +67,7 @@ const fixtures = new Set<{
 }>();
 type Route = (init: RequestInit) => Response | Promise<Response>;
 
-afterEach(async () => {
+export async function cleanEditorFixtures() {
   for (const { runtime, frame, control } of fixtures) {
     const children = Array.from(control.querySelectorAll("*")).filter(
       (node): node is LitElement => node instanceof LitElement,
@@ -79,7 +79,7 @@ afterEach(async () => {
     frame.remove();
   }
   fixtures.clear();
-});
+}
 
 async function settleUpdates(element: LitElement) {
   while (!(await element.updateComplete)) {
@@ -126,7 +126,7 @@ export function mount({
       ...routes,
     }),
   );
-  const calls: { target: string; body: unknown }[] = [];
+  const calls: { target: string; body: unknown; url: URL; headers: Headers }[] = [];
   const streams: TestStream[] = [];
   const runtime = installRuntime(doc, {
     ...(placeElement && { placeElement }),
@@ -137,7 +137,7 @@ export function mount({
     fetch: async (url, init) => {
       const target = `${init.method ?? "GET"} ${url}`;
       const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
-      calls.push({ target, body });
+      calls.push({ target, body, url: new URL(url, "http://localhost"), headers: new Headers(init.headers) });
       return responses.get(target)?.(init) ?? status(404);
     },
     openChanges: () => {
@@ -163,6 +163,7 @@ export function mount({
     doc,
     screen: within(control),
     route: (target: string, handler: Route) => responses.set(target, handler),
+    requests: (target: string) => calls.filter((call) => call.target === target),
     sent: (target: string) => calls.filter((call) => call.target === target).map(({ body }) => body),
     update: (printer: Printer) => {
       for (const stream of streams)

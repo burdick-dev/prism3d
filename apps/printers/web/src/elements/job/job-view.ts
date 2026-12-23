@@ -52,11 +52,7 @@ export function jobHeadline(headline: JobDisplay["headline"]) {
     case "cloud":
       return cloudEstimate(headline.left, headline.end);
     case "unknown-finish":
-      return html`<p class="printers-job-detail">finish time not reported</p>`;
-    default: {
-      const unreachable: never = headline;
-      return unreachable;
-    }
+      return html`<p class="printers-job-detail" data-estimate="not-reported">finish time not reported</p>`;
   }
 }
 
@@ -68,7 +64,7 @@ function headlineLine(title: string, time: string | undefined) {
 }
 
 function cloudEstimate(left: number | null, end: string | null) {
-  return html`<p class="prusa-estimate printers-job-headline printers-job-cloud-estimate">
+  return html`<p class="prusa-estimate printers-job-headline printers-job-cloud-estimate" data-estimate="prusa">
     ${left != null ? html`<strong class="printers-job-headline-title">${snapshotTimeLeft(left)}</strong>` : nothing}
     ${
       end

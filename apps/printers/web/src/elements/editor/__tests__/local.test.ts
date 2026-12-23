@@ -1,6 +1,22 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { choose, click, closed, deferred, enter, error, local, member, mount, prusa, status, submit } from "./fixture";
+import {
+  choose,
+  cleanEditorFixtures,
+  click,
+  closed,
+  deferred,
+  enter,
+  error,
+  local,
+  member,
+  mount,
+  prusa,
+  status,
+  submit,
+} from "./fixture";
+
+afterEach(cleanEditorFixtures);
 
 const create = "POST /api/printers/";
 const edit = `POST /api/printers/${local.id}`;

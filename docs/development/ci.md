@@ -208,13 +208,13 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 
 ## Plate checks
 
-Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. Run `cd web && bun test src/workshop/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
+Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. In the [USB test-pattern sandbox](#usb-camera-check), run `e2e/plate-check.spec.ts` with `PRISM3D_E2E_USB_PATTERN=true` for keyboard and pointer calibration, saving, comparison and deletion. The moving test pattern exercises the relay, not real-world detection accuracy.
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
 
 ## Timelapse checks
 
-With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun test src/timelapses` from `web/` covers the user controls.
+With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun run test:elements apps/printers/web/src/elements/timelapses` from the root covers the user controls.
 
 The `prism3d` and `interfaces` PR coverage shards and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 

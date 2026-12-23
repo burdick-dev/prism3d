@@ -22,12 +22,23 @@ function cards(grid: Element) {
   return Array.from(grid.children).filter((child): child is HTMLElement => child instanceof HTMLElement);
 }
 
+type ResizeEntries = readonly Pick<ResizeObserverEntry, "target">[];
+type SizeObserver = Pick<ResizeObserver, "observe" | "unobserve" | "disconnect">;
+type WatchSize = (changed: (entries: ResizeEntries) => void) => SizeObserver | undefined;
+
+const watchSize: WatchSize = (changed) =>
+  typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(changed);
+
 /** Observe the direct children, including publications that arrive after the fleet is placed. */
 export class Masonry {
-  private resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(this.onResize.bind(this));
+  private readonly resize;
   private membership =
     typeof MutationObserver === "undefined" ? undefined : new MutationObserver(this.onChildren.bind(this));
   private readonly grids = new Map<HTMLElement, ReadonlySet<HTMLElement>>();
+
+  constructor(observeSize: WatchSize = watchSize) {
+    this.resize = observeSize(this.onResize.bind(this));
+  }
 
   use(fleet: HTMLElement) {
     const visible = new Set(fleet.querySelectorAll<HTMLElement>(".printers-fleet-cards, .printers-fleet-camera-grid"));
@@ -70,7 +81,7 @@ export class Masonry {
     }
   }
 
-  private onResize(entries: ResizeObserverEntry[]) {
+  private onResize(entries: ResizeEntries) {
     const grids = new Set<HTMLElement>();
     for (const { target } of entries) {
       const grid = target.matches(".printers-fleet-cards, .printers-fleet-camera-grid") ? target : target.parentElement;

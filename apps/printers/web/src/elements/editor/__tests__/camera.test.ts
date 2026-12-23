@@ -1,7 +1,23 @@
-import { expect, spyOn, test } from "bun:test";
-import { fireEvent, waitFor } from "@testing-library/dom";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { Printer } from "../../../fleet-data/printers";
-import { bambu, click, closed, deferred, enter, error, local, mount, status, submit, type View } from "./fixture";
+import {
+  bambu,
+  cleanEditorFixtures,
+  click,
+  closed,
+  deferred,
+  enter,
+  error,
+  local,
+  mount,
+  prusa,
+  status,
+  submit,
+  type View,
+} from "./fixture";
+
+afterEach(cleanEditorFixtures);
 
 const testCamera = "POST /api/printers/camera/test";
 const image = (kind = "mjpeg") => Response.json({ kind, width: 1280, height: 720, bytes: 4900, elapsed_ms: 201 });
@@ -263,12 +279,55 @@ test("a missing saved USB device stays selected; a failed refresh can recover wi
   expect(view.screen.queryByRole("button", { name: "Test camera" })).toBeNull();
 });
 
-test("an empty USB list never silently selects a device", async () => {
-  const view = mount({ routes: { "GET /api/printers/usb-cameras": () => Response.json({ devices: [] }) } });
+test("USB inventory starts only on selection and a refresh still requires explicitly choosing a device", async () => {
+  const inventory = "GET /api/printers/usb-cameras";
+  const create = "POST /api/printers/";
+  const front = { id: "fixture-front", name: "Front USB" };
+  const initial = deferred<Response>();
+  const view = mount({
+    routes: {
+      [inventory]: (init) => (init.cache === "no-store" ? initial.promise : Response.json({ devices: [front] })),
+      [create]: () => status(201),
+    },
+  });
+  await view.screen.findByRole("radio", { name: "Automatic" });
+  expect(view.screen.queryByRole("combobox", { name: "USB device" })).toBeNull();
+  expect(view.requests(inventory)).toEqual([]);
   await click(view, "USB camera", "radio");
-  await waitFor(() => expect(view.screen.queryByRole("status")).toBeNull());
-  expect(view.screen.getByRole("combobox", { name: "USB device" })).toHaveProperty("value", "");
+  const refresh = view.screen.getByRole("button", { name: "Refresh" });
+  expect(refresh).toHaveProperty("disabled", true);
+  initial.resolve(Response.json({ devices: [] }));
+  await waitFor(() => expect(refresh).toHaveProperty("disabled", false), { container: view.control });
+  const device = view.screen.getByRole<HTMLSelectElement>("combobox", { name: "USB device" });
+  const choices = within(device);
+  const values = () => choices.getAllByRole<HTMLOptionElement>("option").map((option) => option.value);
+  expect(values()).toEqual([""]);
+  expect(choices.getByRole<HTMLOptionElement>("option", { name: "Choose a camera" }).disabled).toBe(true);
+  // Host enumeration and the save payload do not disclose who can see the USB images.
+  expect(view.screen.getByText(/images from USB cameras.*finish photos/i)).toBeInstanceOf(HTMLParagraphElement);
+  view.route(inventory, () => Response.json({ devices: [front] }));
+  await click(view, "Refresh");
+  expect((await choices.findByRole<HTMLOptionElement>("option", { name: front.name })).value).toBe(front.id);
+  expect(values()).toEqual(["", front.id]);
+  expect(device.value).toBe("");
+  expect(device.required).toBe(true);
+  enter(view, "Printer name", "Fixture");
+  enter(view, "Address", "printer.invalid");
+  await submit(view, "Connect");
+  expect(view.sent(create)).toEqual([]);
   expect(view.screen.queryByRole("button", { name: "Test camera" })).toBeNull();
+  fireEvent.change(device, { target: { value: front.id } });
+  await view.control.updateComplete;
+  enter(view, "Snapshot URL (optional)", "https://camera.invalid/photo");
+  expect(view.screen.queryByRole("button", { name: "Show preview" })).toBeNull();
+  await submit(view, "Connect");
+  await closed(view);
+  expect(view.sent(create)).toEqual([
+    expect.objectContaining({
+      camera_source: "usb:fixture-front",
+      snapshot_url: "https://camera.invalid/photo",
+    }),
+  ]);
 });
 
 test("a missing saved discovered camera is kept while unavailable discovery rows cannot be picked", async () => {
@@ -379,4 +438,104 @@ test("an unavailable camera publication fails within the form without disabling 
   await error(view, "camera_preview");
   await submit(view, "Save changes");
   await closed(view);
+});
+
+test("PrusaLink discloses that Buddy3D is shared and saves the camera separately from the printer address", async () => {
+  const address = "printer.invalid";
+  const camera = "rtsp://camera.invalid/live";
+  const view = mount(editCamera({ ...local, model: prusa, address, camera: null }, { [edit]: () => status(204) }));
+  const group = within(await view.screen.findByRole("group", { name: "Camera" }));
+  // The saved addresses alone do not disclose the feed's workshop visibility.
+  expect(group.getByText(/This feed is shared with the workshop/)).toBeInstanceOf(HTMLParagraphElement);
+  expect(group.getByRole("radio", { name: "Camera URL" })).toHaveProperty("checked", true);
+  expect(group.getByRole("textbox", { name: "Camera URL (optional)" })).toHaveProperty("value", "");
+  enter(view, "Camera URL (optional)", camera);
+  await submit(view, "Save changes");
+  await closed(view);
+  const [request] = view.sent(edit);
+  expect(request).toEqual(expect.objectContaining({ address, camera }));
+  expect(request).not.toHaveProperty("camera_source");
+});
+
+test("an explicitly selected HTTP JPEG feed hides the redundant still and discloses finish photos", async () => {
+  const camera = "https://camera.invalid/view";
+  const create = "POST /api/printers/";
+  const view = mount({ routes: { [create]: () => status(201) } });
+  await click(view, "Custom URL", "radio");
+  enter(view, "Printer name", "Fixture");
+  enter(view, "Address", "printer.invalid");
+  enter(view, "Camera URL", camera);
+  await view.control.updateComplete;
+  const format = view.screen.getByRole("combobox", { name: "Camera format" });
+  fireEvent.change(format, { target: { value: "snapshot" } });
+  await view.control.updateComplete;
+  expect(view.screen.getByRole("option", { name: "JPEG snapshots" })).toHaveProperty("selected", true);
+  expect(view.screen.queryByRole("textbox", { name: "Snapshot URL (optional)" })).toBeNull();
+  expect(view.screen.getByText(/may be shared as finish photos/)).toBeInstanceOf(HTMLParagraphElement);
+  await submit(view, "Connect");
+  await closed(view);
+  const [request] = view.sent(create);
+  expect(request).toEqual(expect.objectContaining({ camera, camera_kind: "snapshot" }));
+  expect(request).not.toHaveProperty("snapshot_url");
+});
+
+test("replacing a saved camera starts with Auto and the default still placeholder, but clearing restores the saved ones", async () => {
+  const snapshot = "https://saved.invalid";
+  const printer: Printer = {
+    ...local,
+    camera: { kind: "mjpeg", shown: "https://camera.invalid" },
+    camera_config: { custom: true, kind: "mjpeg", snapshot },
+  };
+  const view = mount(editCamera(printer));
+  await view.screen.findByRole("combobox", { name: "Camera format" });
+  enter(view, "Camera URL (optional)", "http://other.invalid/view");
+  await view.control.updateComplete;
+  expect(view.screen.getByRole("combobox", { name: "Camera format" })).toHaveProperty("value", "auto");
+  expect(view.screen.getByRole("textbox", { name: "Snapshot URL (optional)" })).toHaveProperty(
+    "placeholder",
+    "https://camera.local/snapshot.jpg",
+  );
+  enter(view, "Camera URL (optional)", "");
+  await view.control.updateComplete;
+  expect(view.screen.getByRole("combobox", { name: "Camera format" })).toHaveProperty("value", "mjpeg");
+  expect(view.screen.getByRole("textbox", { name: "Snapshot URL (optional)" })).toHaveProperty("placeholder", snapshot);
+});
+
+test("a standalone still is not also a custom live URL", async () => {
+  const snapshot = "https://saved.invalid";
+  const printer: Printer = {
+    ...local,
+    model: prusa,
+    camera: { kind: "snapshot", shown: snapshot },
+    camera_config: { custom: false, kind: "auto", snapshot },
+  };
+  const view = mount(editCamera(printer));
+  const camera = await view.screen.findByRole("textbox", { name: "Camera URL (optional)" });
+  expect(view.screen.queryByRole("button", { name: "Forget the saved camera" })).toBeNull();
+  expect(camera).toHaveProperty("placeholder", "rtsp://camera.local/live");
+  expect(view.screen.getByRole("textbox", { name: "Snapshot URL (optional)" })).toHaveProperty("placeholder", snapshot);
+});
+
+test("pinning a discovered camera discards the automatic still draft and uses a new independent still", async () => {
+  const printer: Printer = {
+    ...local,
+    camera_choices: discovered,
+    camera_config: { custom: false, kind: "auto", snapshot: "https://saved.invalid" },
+  };
+  const view = mount(editCamera(printer, { [edit]: () => status(204) }));
+  await view.screen.findByRole("textbox", { name: "Snapshot URL (optional)" });
+  enter(view, "Snapshot URL (optional)", "https://discard.invalid/photo");
+  await click(view, "A specific camera", "radio");
+  const still = view.screen.getByRole("textbox", { name: "Snapshot URL (optional)" });
+  expect(still).toHaveProperty("value", "");
+  expect(still).toHaveProperty("placeholder", "https://camera.local/snapshot.jpg");
+  expect(view.screen.getByText("Changing the camera clears the saved snapshot URL.")).toBeInstanceOf(
+    HTMLParagraphElement,
+  );
+  enter(view, "Snapshot URL (optional)", "https://new.invalid/photo");
+  await submit(view, "Save changes");
+  await closed(view);
+  expect(view.sent(edit)).toEqual([
+    expect.objectContaining({ camera_source: "uid:front", snapshot_url: "https://new.invalid/photo" }),
+  ]);
 });

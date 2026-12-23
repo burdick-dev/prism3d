@@ -53,6 +53,7 @@ ignore:
   - "shared/*/tests/**"
   - "web/src/**/*.test.ts"
   - "web/src/**/*.test.tsx"
+  - "web/src/workshop/fixtures.ts"
   - "web/src/test/**"
   - "web/src/main.tsx"
   - "apps/*/web/**/__tests__/**"

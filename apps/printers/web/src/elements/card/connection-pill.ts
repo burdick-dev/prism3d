@@ -113,7 +113,7 @@ export class ConnectionPill implements ReactiveController {
     this.shown?.close();
     this.shown = undefined;
     if (restoreFocus) this.trigger.value?.focus({ preventScroll: true });
-    this.host.requestUpdate();
+    if (this.host.isConnected) this.host.requestUpdate();
   }
 
   private bind() {

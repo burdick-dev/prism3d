@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import type { Printer } from "../../../fleet-data/printers";
 import {
   bambu,
   choose,
+  cleanEditorFixtures,
   click,
   closed,
   deferred,
@@ -15,6 +16,8 @@ import {
   submit,
   type View,
 } from "./fixture";
+
+afterEach(cleanEditorFixtures);
 
 const create = "POST /api/printers/";
 const checkNew = "POST /api/printers/bambu-check";

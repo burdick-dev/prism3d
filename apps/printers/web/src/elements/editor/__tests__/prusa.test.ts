@@ -1,7 +1,8 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { PrusaPrinter } from "../../../fleet-data/prusa-fleet";
 import {
+  cleanEditorFixtures,
   click,
   closed,
   deferred,
@@ -15,6 +16,8 @@ import {
   submit,
   type View,
 } from "./fixture";
+
+afterEach(cleanEditorFixtures);
 
 const accounts = "GET /api/connected-accounts/prusa";
 const discover = "POST /api/connected-accounts/prusa/printers";
@@ -353,12 +356,13 @@ function sharing(printer = snapshot, routes = {}) {
   return mount({ mode: "link", printer: fleetId(printer), routes: { [personal]: () => found(printer), ...routes } });
 }
 
-async function reviewSharing(view: View) {
+async function reviewSharing(view: View, location = "") {
   await view.screen.findByRole("dialog", { name: "Add PrusaLink" });
   await view.screen.findByRole("combobox", { name: "Model" });
   enter(view, "Address", "prusa.invalid");
   enter(view, "PrusaLink API key", "made-up-fixture-key");
   enter(view, "Shared name", "Shared XL");
+  if (location) enter(view, "Shared location (optional)", location);
   await submit(view, "Review sharing");
 }
 
@@ -368,29 +372,54 @@ test("only the model prefills; sharing needs consent and never exposes private d
   await waitFor(() => expect(view.screen.getByRole("combobox", { name: "Model" })).toHaveProperty("value", prusa.id));
   expect(view.screen.getByLabelText("Shared name")).toHaveProperty("value", "");
   expect(view.screen.getByLabelText("Shared location (optional)")).toHaveProperty("value", "");
-  await reviewSharing(view);
+  const before = view.win.location.href;
+  await reviewSharing(view, "  Lab  ");
   const preview = await view.screen.findByRole("dialog", { name: "Share with the workshop?" });
+  const dialog = within(preview);
+  // The request cannot prove that the sharing audience and private scope were disclosed first.
+  expect(dialog.getByText(/including guests in open workshops/)).toBeInstanceOf(HTMLParagraphElement);
+  expect(dialog.getByText("Your Prusa Connect account and any Buddy3D camera feed stay private.")).toBeInstanceOf(
+    HTMLParagraphElement,
+  );
+  expect(dialog.getAllByRole("term").map((term) => term.textContent)).toEqual(["Name", "Model", "Location"]);
+  expect(dialog.getAllByRole("definition").map((value) => value.textContent)).toEqual(["Shared XL", prusa.name, "Lab"]);
   expect(preview.textContent?.includes("Private XL")).toBe(false);
   expect(preview.textContent?.includes("Private room")).toBe(false);
   expect(preview.textContent?.includes("Garage Prusa")).toBe(false);
   expect(preview.textContent?.includes("made-up-fixture-key")).toBe(false);
-  expect(view.screen.getByRole("button", { name: "Connect and share" })).toHaveProperty("disabled", true);
+  expect(dialog.queryByLabelText("PrusaLink API key")).toBeNull();
+  const consent = dialog.getByRole("checkbox", { name: "Share this printer with the workshop" });
+  const shareButton = dialog.getByRole("button", { name: "Connect and share" });
+  expect(consent).toHaveProperty("checked", false);
+  expect(shareButton).toHaveProperty("disabled", true);
+  if (!(shareButton instanceof HTMLButtonElement)) throw new Error("Expected native share button");
+  shareButton.click();
+  expect(view.sent(share)).toEqual([]);
   await click(view, "Share this printer with the workshop", "checkbox");
+  expect(consent).toHaveProperty("checked", true);
+  expect(shareButton).toHaveProperty("disabled", false);
+  expect(view.sent(share)).toEqual([]);
   await click(view, "Connect and share");
   await closed(view);
-  expect(view.sent(share)).toEqual([
-    {
-      id: snapshot.id,
-      account_id: snapshot.account_id,
-      revision: snapshot.revision,
-      name: "Shared XL",
-      location: null,
-      address: "prusa.invalid",
-      token: "made-up-fixture-key",
-      model: prusa.id,
-      share_with_workshop: true,
-    },
-  ]);
+  expect(view.win.location.href).toBe(before);
+  const [request, duplicate] = view.requests(share);
+  expect(duplicate).toBeUndefined();
+  if (!request?.body || typeof request.body !== "object" || !("token" in request.body))
+    throw new Error("The local connection request must send an API key");
+  expect(request.url.search).toBe("");
+  expect(request.headers.get("Content-Type")).toBe("application/json");
+  const { token, ...body } = request.body;
+  expect(token === "made-up-fixture-key").toBe(true);
+  expect(body).toEqual({
+    id: snapshot.id,
+    account_id: snapshot.account_id,
+    revision: snapshot.revision,
+    name: "Shared XL",
+    location: "Lab",
+    address: "prusa.invalid",
+    model: prusa.id,
+    share_with_workshop: true,
+  });
 });
 
 test("unknown Connect model never guesses from its private display name", async () => {
@@ -498,6 +527,7 @@ test("a failed or malformed sharing reply withdraws consent and explicit confirm
   await click(view, "Share this printer with the workshop", "checkbox");
   await click(view, "Connect and share");
   await closed(view);
+  expect(view.sent(share).at(-1)).toEqual(expect.objectContaining({ location: null }));
 });
 
 test("a different binding discards draft credentials and a late success cannot close the new dialog", async () => {

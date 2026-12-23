@@ -56,10 +56,6 @@ function scheduledPlayback(printer: FleetPrinter, options: PlaybackOptions): Cam
       return options.isPlayed(printer.id) ? "live" : "pause";
     case "limited":
       return null;
-    default: {
-      const mode: never = options.preferences.liveFeeds;
-      return mode;
-    }
   }
 }
 

@@ -1,6 +1,5 @@
 import { type BrowserRuntime, type FetchApi, installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, within } from "@testing-library/dom";
-import { LitElement } from "lit";
 import manifest from "../../../../manifest.json";
 import type { FleetPrinter } from "../../../fleet-data/fleet-printer";
 import { element } from "../card";
@@ -16,11 +15,10 @@ export function member(printers: readonly string[] | null): Session {
 const frames = new Map<HTMLIFrameElement, BrowserRuntime>();
 export async function cleanCardFixtures() {
   for (const [frame, runtime] of frames) {
-    const body = frame.contentDocument?.body;
-    const elements = Array.from(body?.querySelectorAll("*") ?? []).filter((node): node is LitElement => node instanceof LitElement);
-    body?.replaceChildren();
+    frame.contentDocument?.body.replaceChildren();
     runtime.setSession(null);
-    await Promise.all(elements.map((node) => node.updateComplete));
+    // Let queued disconnect updates settle before Happy DOM destroys their document.
+    await settle();
     frame.remove();
   }
   frames.clear();

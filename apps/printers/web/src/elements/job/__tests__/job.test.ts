@@ -207,6 +207,18 @@ describe("the plate image", () => {
     expect(doc.activeElement).toBe(thumb);
   });
 
+  test("cancel from the browser closes the plate view and restores the thumbnail focus", async () => {
+    const { doc, screen, click } = await mount(printer({ job_state: "printing", plate_image: "fixture" }));
+    const opener = screen.getByRole("button", { name: "Plate image for Bracket, larger" });
+    await click("Plate image for Bracket, larger");
+    const dialog = screen.getByRole("dialog", { name: "Plate image for Bracket" });
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(dialog.hasAttribute("open")).toBe(false);
+    expect(doc.activeElement).toBe(opener);
+  });
+
   test.each<Partial<Printer>>([
     { job_state: "printing", plate_image: null },
     { job_state: "complete", plate_cleared: true, plate_image: "f00d" },
@@ -283,4 +295,12 @@ test("a linked Prusa estimate supplements the local job and keeps its saved fini
   expect(summary.getByText("<1 m left").tagName).toBe("STRONG");
   expect(summary.getByRole("time").getAttribute("datetime")).toBe(end);
   expect(summary.getByText("Estimated total 1 h").tagName).toBe("P");
+  job.link = { ...link, extra: link.extra && { ...link.extra, estimatedEnd: null } };
+  await job.updateComplete;
+  expect(summary.queryByRole("time")).toBeNull();
+  expect(summary.getByText("<1 m left").tagName).toBe("STRONG");
+  job.link = { ...link, extra: undefined };
+  await job.updateComplete;
+  expect(summary.queryByRole("time")).toBeNull();
+  expect(summary.getByText("finish time not reported").getAttribute("data-estimate")).toBe("not-reported");
 });

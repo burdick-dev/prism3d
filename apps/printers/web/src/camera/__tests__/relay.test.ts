@@ -58,6 +58,19 @@ test("limited Buddy3D uses the private ingress relay and preserves its reported 
 });
 
 test.each([
+  ["webrtc", 5, "ws://localhost/ingress/api/printers/atlas/camera/stream?fps=5"],
+  ["usb", 0, "ws://localhost/ingress/api/printers/atlas/camera/stream"],
+] as const)("the %s player opens the full owner relay URL at the requested frame rate", (kind, fps, expected) => {
+  const view = relay();
+  const stop = startRelay({ ...view, path: cameraPath("atlas"), kind, fps }, () => {}, view.browser);
+  try {
+    expect(view.sockets[0]?.url.href).toBe(expected);
+  } finally {
+    stop();
+  }
+});
+
+test.each([
   ["liveview", "liveview"],
   ["page", "page"],
   ["unsupported", "unsupported"],

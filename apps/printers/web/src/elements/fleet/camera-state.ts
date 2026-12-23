@@ -1,5 +1,5 @@
 import type { BrowserRuntime, ReadValue } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { CameraLights } from "../../camera/lights";
 import { watchCameraViewport } from "../../camera/viewport";
 import { canOperate } from "../../fleet-data/access";
@@ -64,6 +64,8 @@ export class CameraState {
   private viewport: (() => void) | undefined;
   private canFloat = false;
   private lights: CameraLights | undefined;
+  private pendingFloatingFocus: FleetVisit["floating"];
+  private focusFrame: number | undefined;
 
   constructor(
     private readonly host: HTMLElement,
@@ -94,6 +96,7 @@ export class CameraState {
 
   disconnect() {
     this.viewport?.();
+    this.cancelFocus();
     this.release();
     this.lights = undefined;
   }
@@ -125,8 +128,10 @@ export class CameraState {
       case "float":
         if (this.canFloat && (layout === "cameras" || visit.open.has(id))) {
           if (layout === "cameras") visit.played.add(id);
-          visit.floating = { id, layout };
-          this.focus(id, "dock");
+          this.cancelFocus();
+          const target = { id, layout };
+          visit.floating = target;
+          this.pendingFloatingFocus = target;
         }
         break;
       case "dock":
@@ -173,24 +178,56 @@ export class CameraState {
   }
 
   private focus(id: string, action: string) {
-    this.host.ownerDocument.defaultView?.requestAnimationFrame(() => {
+    this.cancelFocus();
+    this.focusFrame = this.host.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      this.focusFrame = undefined;
       const card = Array.from(this.host.querySelectorAll<HTMLElement>("printers-card")).find(
         (node) => node.getAttribute("printer-id") === id,
       );
-      const viewer = this.host.querySelector<HTMLElement>(".printers-fleet-floating");
-      const root = action === "dock" ? viewer : card;
-      const focus = root?.querySelector<HTMLElement>(`[data-camera-focus="${action}"]`);
-      (focus ?? this.host.querySelector<HTMLElement>('[data-fleet-layout="cameras"]'))?.focus({ preventScroll: true });
+      this.focusIn(card, action);
     });
+  }
+
+  private cancelFocus() {
+    this.pendingFloatingFocus = undefined;
+    if (this.focusFrame !== undefined) this.host.ownerDocument.defaultView?.cancelAnimationFrame(this.focusFrame);
+    this.focusFrame = undefined;
+  }
+
+  focusFloating = (node: HTMLElement) => {
+    const target = this.pendingFloatingFocus;
+    if (!target || node.getAttribute("printer-id") !== target.id || !(node instanceof LitElement)) return;
+    // Publications configure the element before insertion; its controls exist after the first update.
+    void node.updateComplete.then(
+      () => {
+        if (this.pendingFloatingFocus !== target) return;
+        this.pendingFloatingFocus = undefined;
+        if (node.isConnected && this.visit().floating === target) this.focusIn(node, "dock");
+      },
+      () => {
+        if (this.pendingFloatingFocus === target) this.pendingFloatingFocus = undefined;
+      },
+    );
+  };
+
+  private focusIn(root: HTMLElement | undefined, action: string) {
+    const focus = root?.querySelector<HTMLElement>(`[data-camera-focus="${action}"]`);
+    (focus ?? this.host.querySelector<HTMLElement>('[data-fleet-layout="cameras"]'))?.focus({ preventScroll: true });
   }
 }
 
-export function floatingCamera(host: HTMLElement, printer: FleetPrinter | undefined, maxFps: number | null) {
+export function floatingCamera(
+  host: HTMLElement,
+  printer: FleetPrinter | undefined,
+  maxFps: number | null,
+  attached: (node: HTMLElement) => void,
+) {
   return printer
     ? html`<div class="printers-fleet-floating">
     ${publication(host, "printers-camera", {
       attributes: { "printer-id": printer.id, presentation: "floating" },
       properties: { printer, playback: "live", maxFps },
+      attached,
     })}
   </div>`
     : nothing;

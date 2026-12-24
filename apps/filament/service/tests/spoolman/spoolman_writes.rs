@@ -17,6 +17,7 @@ use support::spoolman::red;
 use support::spoolman::remaining;
 use support::spoolman::send;
 use support::spoolman::shelf;
+use uuid::Uuid;
 
 /// Spoolman's id of a spool of red, and its code.
 async fn spool(service: &Service) -> (i64, String) {
@@ -58,15 +59,15 @@ async fn a_spool_is_added_like_the_one_its_filament_is_shown_from() {
     assert_eq!(public["purchase"]["lot"], "52342");
     assert_eq!(public["notes"], "Second roll");
     assert_eq!(public["amount"]["remaining"]["value"], 950.0);
-    let color: Option<String> =
-        sqlx::query_scalar("select catalog_id::text from spools where code = $1")
-            .bind(&code)
-            .fetch_one(&service.pool)
-            .await
-            .expect("color");
+    let color: Option<Uuid> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select catalog_id from spools where code = $1").bind(&code),
+        fetch_one
+    )
+    .expect("color");
     assert_eq!(
-        color.as_deref(),
-        Some(support::BASIC_RED),
+        color,
+        Some(Uuid::parse_str(support::BASIC_RED).expect("fixture color")),
         "linked to the same color"
     );
 }

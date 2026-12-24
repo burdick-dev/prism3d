@@ -4,6 +4,7 @@ mod observed;
 
 use super::*;
 use chrono::{DateTime, Utc};
+use filament_service::Database;
 use uuid::Uuid;
 
 const ASSISTED: &str = "/api/filament/assisted-drying";
@@ -34,20 +35,51 @@ impl Dryer {
 
     // Move the active timer and its participants together, before replaying any readings.
     async fn backdate(&self, id: Uuid, start: i64, spools: u64) {
-        let updated = sqlx::query(
-            "with timer as (
-                 update dryer_sessions set started_at = $2
-                 where id = $1 and active and ended_at is null returning id
-             )
-             update assisted_visits set arrived_at = $2
-             where session_id in (select id from timer) and left_at is null",
-        )
-        .bind(id)
-        .bind(self.at(start))
-        .execute(&self.service.pool)
-        .await
-        .unwrap();
-        assert_eq!(updated.rows_affected(), spools);
+        let start = self.at(start);
+        let updated = match &self.service.pool {
+            Database::Postgres(pool) => sqlx::query(
+                "with timer as (
+                     update dryer_sessions set started_at = $2
+                     where id = $1 and active and ended_at is null returning id
+                 )
+                 update assisted_visits set arrived_at = $2
+                 where session_id in (select id from timer) and left_at is null",
+            )
+            .bind(id)
+            .bind(start)
+            .execute(pool)
+            .await
+            .unwrap()
+            .rows_affected(),
+            Database::Sqlite(pool) => {
+                // SQLite cannot put an UPDATE inside the CTE.
+                let start = fixture::sqlite_time(start);
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+                let timer = sqlx::query(
+                    "update dryer_sessions set started_at = $2
+                     where id = $1 and active and ended_at is null",
+                )
+                .bind(id)
+                .bind(&start)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+                assert_eq!(timer.rows_affected(), 1);
+
+                let visits = sqlx::query(
+                    "update assisted_visits set arrived_at = $2
+                     where session_id = $1 and left_at is null",
+                )
+                .bind(id)
+                .bind(&start)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
+                visits.rows_affected()
+            }
+        };
+        assert_eq!(updated, spools);
     }
 
     async fn only_session(&self, id: Uuid, status: &str) -> Value {
@@ -74,10 +106,19 @@ impl Dryer {
     }
 
     async fn database_time(&self) -> DateTime<Utc> {
-        sqlx::query_scalar("select clock_timestamp()")
-            .fetch_one(&self.service.pool)
-            .await
-            .unwrap()
+        match &self.service.pool {
+            Database::Postgres(pool) => {
+                sqlx::query_scalar("select clock_timestamp()")
+                    .fetch_one(pool)
+                    .await
+            }
+            Database::Sqlite(pool) => {
+                sqlx::query_scalar("select strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')")
+                    .fetch_one(pool)
+                    .await
+            }
+        }
+        .expect("database time")
     }
 
     async fn finish_plan(&self, member: &Client, active: &Value) -> Value {

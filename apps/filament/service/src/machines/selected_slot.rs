@@ -1,3 +1,4 @@
+use crate::database::{Pool, Read, query_pool, query_read};
 use std::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
@@ -5,11 +6,7 @@ use prism3d_contracts::machines::{
     Position,
     readiness_v1::{PlacementError, PlacementTarget},
 };
-use sea_query::{
-    BinOper, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
+use sea_query::{BinOper, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 /// Exact Filament-local selector associated with a Machines display slot.
@@ -52,7 +49,7 @@ fn select_slot() -> SelectStatement {
 
 impl SelectedSlot {
     pub(crate) async fn by_code(
-        db: impl PgExecutor<'_>,
+        db: Read<'_, '_>,
         code: &str,
         position: Option<i32>,
     ) -> Result<Option<Self>, sqlx::Error> {
@@ -61,17 +58,18 @@ impl SelectedSlot {
         let slot = unit
             .is_not_null()
             .and(Expr::col(("d", "position")).eq(position));
-        let (sql, args) = select_slot()
-            .and_where(Expr::col(("p", "code")).eq(code))
-            .and_where(holder.or(slot))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(db)
-            .await
+        query_read!(
+            db,
+            select_slot()
+                .and_where(Expr::col(("p", "code")).eq(code))
+                .and_where(holder.or(slot)),
+            query_as_with,
+            fetch_optional
+        )
     }
 
     pub(crate) async fn by_slot(
-        db: impl PgExecutor<'_>,
+        db: Read<'_, '_>,
         machine: Uuid,
         unit: Option<i32>,
         slot: Option<i32>,
@@ -86,26 +84,29 @@ impl SelectedSlot {
                     .eq(Func::coalesce([Expr::val(holder), Expr::val("external")])),
             )
             .and(position.eq(1_i32));
-        let (sql, args) = select_slot()
-            .and_where(Expr::col(("d", "printer_id")).eq(machine))
-            .and_where(
-                Expr::col(("d", "unit_id")).binary(BinOper::Custom("IS NOT DISTINCT FROM"), unit),
-            )
-            .and_where(ams.or(external))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(db)
-            .await
+        query_read!(
+            db,
+            select_slot()
+                .and_where(Expr::col(("d", "printer_id")).eq(machine))
+                .and_where(
+                    Expr::col(("d", "unit_id"))
+                        .binary(BinOper::Custom("IS NOT DISTINCT FROM"), unit),
+                )
+                .and_where(ams.or(external)),
+            query_as_with,
+            fetch_optional
+        )
     }
 
-    pub(crate) async fn all(db: &PgPool) -> Result<Vec<Self>, sqlx::Error> {
-        let (sql, args) = select_slot()
-            .order_by(("d", "place_id"), Order::Asc)
-            .order_by(("d", "position"), Order::Asc)
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(db)
-            .await
+    pub(crate) async fn all(db: &Pool) -> Result<Vec<Self>, sqlx::Error> {
+        query_pool!(
+            db,
+            select_slot()
+                .order_by(("d", "place_id"), Order::Asc)
+                .order_by(("d", "position"), Order::Asc),
+            query_as_with,
+            fetch_all
+        )
     }
 
     pub(super) fn target(&self) -> Result<PlacementTarget, PlacementError> {

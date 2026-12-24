@@ -40,6 +40,7 @@ impl Evidence {
 
 #[derive(sqlx::FromRow, PartialEq)]
 struct Recorded {
+    #[sqlx(try_from = "crate::database::Stored<Decimal>")]
     revision: Decimal,
     machine: Uuid,
     holder: String,
@@ -106,7 +107,7 @@ pub(super) async fn apply(
         store::advance_revision(tx, key, next.revision).await?;
         return Ok(());
     }
-    let active = active_place(&mut **tx, fact.machine, &fact.position).await?;
+    let active = active_place(tx, fact.machine, &fact.position).await?;
     let place = match active {
         Some(place) => Some(place),
         None => store::historical_place(tx, next.serial.as_deref()).await?,

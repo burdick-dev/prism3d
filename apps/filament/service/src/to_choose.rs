@@ -2,6 +2,7 @@
 //! it likely is, as the invoice review found them. Choosing one links the spool
 //! (`POST /api/filament/spools/link`); the rest of the spool stays as it is.
 
+use crate::database::{Pool, query_pool};
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
@@ -11,10 +12,9 @@ use filament::catalog::Catalog;
 use filament::catalog::ColorChoice;
 use filament::spool::ToChoose;
 use filament::spool_code::SpoolCode;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Query};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgPool, types::Json as Stored};
+use sqlx::types::Json as Stored;
 
 use crate::AppState;
 use crate::Failure;
@@ -60,16 +60,14 @@ pub async fn choices(
     .into_response())
 }
 
-async fn stored_choices(
-    pool: &PgPool,
-    code: &str,
-) -> sqlx::Result<Option<Option<Stored<ToChoose>>>> {
-    let (sql, args) = Query::select()
-        .column("to_choose")
-        .from("spools")
-        .and_where(Expr::col("code").eq(code))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+async fn stored_choices(pool: &Pool, code: &str) -> sqlx::Result<Option<Option<Stored<ToChoose>>>> {
+    query_pool!(
+        pool,
+        Query::select()
+            .column("to_choose")
+            .from("spools")
+            .and_where(Expr::col("code").eq(code)),
+        query_scalar_with,
+        fetch_optional
+    )
 }

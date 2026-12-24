@@ -1,4 +1,4 @@
-//! Custom spools and Edit details (#123), against a disposable Postgres: a spool the catalog does
+//! Custom spools and Edit details (#123): a spool the catalog does
 //! not have is added from a catalog filament, another spool or nothing, always with its own copy
 //! and no link; a spool's own values are set and cleared, and each change goes into its history.
 
@@ -28,13 +28,13 @@ fn custom(from: Value, values: Value) -> Value {
 
 /// The link and copy stored on spool `code`.
 async fn stored(service: &Service, code: &str) -> (Option<String>, Value) {
-    let (link, copy): (Option<String>, Option<Value>) =
-        sqlx::query_as("select catalog_id::text, details from spools where code = $1")
-            .bind(code)
-            .fetch_one(&service.pool)
-            .await
-            .expect("spool");
-    (link, copy.unwrap_or(Value::Null))
+    let (link, copy): (Option<uuid::Uuid>, Option<Value>) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as("select catalog_id, details from spools where code = $1").bind(code),
+        fetch_one
+    )
+    .expect("spool");
+    (link.map(|id| id.to_string()), copy.unwrap_or(Value::Null))
 }
 
 async fn patch(service: &Service, code: &str, changes: Value) -> (u16, Value) {
@@ -209,16 +209,20 @@ async fn a_spool_without_a_link_is_never_stored_without_its_values() {
     two["count"] = json!(2);
     let (status, _) = service.post("/api/filament/spools", two).await;
     assert_eq!(status, 201);
-    let bare: i64 = sqlx::query_scalar(
-        "select count(*) from spools where catalog_id is null and details is null",
+    let bare: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select count(*) from spools where catalog_id is null and details is null"
+        ),
+        fetch_one
     )
-    .fetch_one(&service.pool)
-    .await
     .expect("count");
-    let custom: i64 = sqlx::query_scalar("select count(*) from spools where catalog_id is null")
-        .fetch_one(&service.pool)
-        .await
-        .expect("count");
+    let custom: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spools where catalog_id is null"),
+        fetch_one
+    )
+    .expect("count");
     assert_eq!((bare, custom), (0, 2));
 }
 
@@ -374,11 +378,13 @@ async fn edit_details_refuses_what_a_spool_cannot_hold() {
     );
 
     // An edit stored before a schema change that no longer fits shows the copy, not a failure.
-    sqlx::query("update spools set details_edited = '{\"flow_ratio\": 0.98}' where code = $1")
-        .bind(&code)
-        .execute(&service.pool)
-        .await
-        .expect("stale edit");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set details_edited = '{\"flow_ratio\": 0.98}' where code = $1")
+            .bind(&code),
+        execute
+    )
+    .expect("stale edit");
     let stale = service
         .get(&format!("/api/filament/spools/{code}/details"))
         .await;
@@ -392,11 +398,12 @@ async fn edit_details_refuses_what_a_spool_cannot_hold() {
         .send(Method::GET, "/api/filament/spools/999/details", None)
         .await;
     assert_eq!(status, 404);
-    sqlx::query("update spools set details = null where code = $1")
-        .bind(&code)
-        .execute(&service.pool)
-        .await
-        .expect("no copy");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set details = null where code = $1").bind(&code),
+        execute
+    )
+    .expect("no copy");
     assert_eq!(
         patch(&service, &code, json!({ "brand": "Acme" })).await.0,
         409

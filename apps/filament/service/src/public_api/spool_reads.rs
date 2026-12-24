@@ -1,12 +1,12 @@
 //! What the public API reads about spools (ADR 0021): each spool's row, its tags and its last
 //! drying run, from one snapshot. [`super::spools`] shapes them as the contract's `Spool`.
 
+use crate::database::Pool;
 use std::collections::HashMap;
 
 use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
-use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -86,9 +86,8 @@ struct Related<T> {
 }
 
 /// The spools with these codes, in the order of `codes`, from one snapshot.
-pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    crate::database::read_snapshot(&mut tx).await?;
+pub async fn read(pool: &Pool, codes: &[String]) -> Result<Vec<Read>, sqlx::Error> {
+    let mut tx = pool.read().await?;
     let rows = store::rows(&mut tx, codes).await?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let tags = store::tags(&mut tx, &ids).await?;

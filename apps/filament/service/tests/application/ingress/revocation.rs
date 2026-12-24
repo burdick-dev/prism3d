@@ -43,10 +43,14 @@ async fn a_provider_edit_or_removal_cannot_outlive_admin_authority() -> sqlx::Re
 }
 
 #[tokio::test]
-async fn a_client_registration_waiting_on_storage_cannot_issue_a_secret_after_revocation()
+async fn postgres_client_registration_waiting_on_storage_cannot_issue_a_secret_after_revocation()
 -> sqlx::Result<()> {
     let app = app().await;
-    let mut lock = app.db.pool.begin().await?;
+    // Only Postgres can confirm that the request is waiting on this table lock.
+    let filament_service::Database::Postgres(pool) = &app.db.pool else {
+        return Ok(());
+    };
+    let mut lock = pool.begin().await?;
     sqlx::query("lock table api_clients in share mode")
         .execute(&mut *lock)
         .await?;
@@ -56,7 +60,7 @@ async fn a_client_registration_waiting_on_storage_cannot_issue_a_secret_after_re
     let response = revoke_while_blocked(&app, lock, request).await;
     assert_eq!(response.status(), 403);
     let count: i64 = sqlx::query_scalar("select count(*) from api_clients")
-        .fetch_one(&app.db.pool)
+        .fetch_one(pool)
         .await?;
     assert_eq!(count, 0);
     Ok(())

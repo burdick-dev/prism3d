@@ -302,14 +302,16 @@ async fn a_used_spool_is_deleted_only_by_naming_a_replacement() {
     let service = service().await;
     let printed = spool(&service).await;
     let replacement = spool(&service).await;
-    sqlx::query(
-        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, settled) \
-         select $1, 'ams:0', 1, id, 140, 140, true from spools where code = $2",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, settled) \
+             select $1, 'ams:0', 1, id, 140, 140, true from spools where code = $2",
+        )
+        .bind(Uuid::new_v4())
+        .bind(&printed),
+        execute
     )
-    .bind(Uuid::new_v4())
-    .bind(&printed)
-    .execute(&service.pool)
-    .await
     .expect("print");
     let writer = public::client(&service, &["spools:read", "spools:write"]).await;
     let keeper = public::client(

@@ -73,12 +73,30 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
 | Production `store::contains_foreign_relations` | Check PostgreSQL's catalogs and schema ownership before SQLx migrations. |
 
-The SQLite owner ports supply and test the corresponding dialect expressions
-and transaction behavior. In particular, PostgreSQL binds UTC timestamps with
-its native timestamp codec. A SQLite port must prove fixed UTC storage and
-chronological ordering as well as round-tripping the instant. The separate
-read-only Filament catalog and the reviewed `.sql` migrations are not owner
-runtime queries.
+### Filament on SQLite
+
+The owner seam selects a concrete SQLx pool and uses the matching SeaQuery
+builder at execution. Ordinary statements are shared. PostgreSQL keeps its
+native locks, timestamp and numeric codecs, and existing migration checksum.
+SQLite takes the writer reservation before checking write preconditions and
+uses a deferred transaction for read snapshots. A PostgreSQL write CTE can
+become ordered reads and writes on that same SQLite transaction, never
+independent requests to the pool. Occupancy ties, ordered batches, and the
+`places:` notice on actual changes are kept.
+
+SQLite stores UUIDs as BLOBs, UTC times as fixed six-digit fractional text,
+and JSON as text. Its exact Machines revision numbers remain decimal text;
+inventory weights use the same three-decimal scale at the store boundary.
+SQLite's CIDR predicates compare normalized, big-endian inclusive bounds of
+one address family, with triggers checking both network lists during writes.
+The SQLite change relay drains only committed invalidations into the existing
+in-process feed. It is not a durable event consumer; on backlog overflow or
+recovery after an unavailable store, connected readers re-read on `reset`.
+PostgreSQL still uses `LISTEN` and its existing notifications.
+
+The SQLite owner suites check ordering and round-trip instants, including
+records sharing one millisecond. Opening the separate read-only catalog and
+applying the reviewed `.sql` migrations are not owner runtime queries.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
 calls to the direct SQLx query APIs, including ordinary qualified calls inside

@@ -1,5 +1,5 @@
 //! Reading your spools back through the API: the list grouped by filament, and one spool by its
-//! code, against a disposable Postgres and the test catalog.
+//! code, against a disposable owner database and the test catalog.
 
 use crate::support::{self, Service};
 use reqwest::Method;
@@ -32,23 +32,30 @@ async fn place(service: &Service, kind: &str, name: &str) -> String {
             .await;
         return slot["place"]["code"].as_str().unwrap().to_string();
     }
-    sqlx::query_scalar(
-        "insert into places (id, kind, name, column_count, row_count) values \
-         (gen_random_uuid(), $1, $2, case when $1 in ('shelf', 'cabinet') then 1 end, \
-          case when $1 in ('shelf', 'cabinet') then 1 end) returning code",
-    )
-    .bind(kind)
-    .bind(name)
-    .fetch_one(&service.pool)
-    .await
-    .expect("place")
+    let mut form = json!({ "kind": kind, "name": name });
+    if matches!(kind, "shelf" | "cabinet") {
+        form["columns"] = json!(1);
+        form["rows"] = json!(1);
+    }
+    let (status, place) = service.post("/api/filament/places", form).await;
+    assert_eq!(status, 201, "{place}");
+    place["code"].as_str().expect("place code").to_owned()
 }
 
-async fn sql(service: &Service, statement: &'static str) {
-    sqlx::query(statement)
-        .execute(&service.pool)
-        .await
-        .expect("statement");
+async fn use_up(service: &Service, number: i64) {
+    let at = chrono::DateTime::parse_from_rfc3339("2026-12-13T12:00:00Z")
+        .unwrap()
+        .to_utc();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set remaining_weight_grams = 0, archived_at = $2 where number = $1",
+        )
+        .bind(number)
+        .bind(time(at)),
+        execute
+    )
+    .expect("use up spool");
 }
 
 fn spool(color: &str, place: Option<String>) -> Value {
@@ -79,16 +86,13 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
         .await;
     service.add(spool(BASIC_RED, Some(dryer))).await;
     service.add(spool(BASIC_RED, None)).await;
-    sql(
-        &service,
-        "update spools set remaining_weight_grams = 200 where number = 3",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set remaining_weight_grams = 200 where number = 3"),
+        execute
     )
-    .await;
-    sql(
-        &service,
-        "update spools set remaining_weight_grams = 0, archived_at = now() where number = 4",
-    )
-    .await;
+    .expect("set the remaining weight");
+    use_up(&service, 4).await;
 
     let (status, shelf) = service
         .send(Method::GET, "/api/filament/spools", None)
@@ -132,14 +136,20 @@ async fn my_spools_are_grouped_by_filament_and_counted() {
 async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable() {
     // Such as a spool added from a newer catalog before a rollback (ADR 0018).
     let service = service().await;
-    let lacking = "9f1c0d6e-0001-4000-8000-0000000000ff";
-    sql(
-        &service,
-        "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
-         bought_as) values (gen_random_uuid(), '9f1c0d6e-0001-4000-8000-0000000000ff', \
-         1000, 1000, 'spool')",
+    let lacking = "9f1c0d6e-0001-4000-8000-0000000000ff"
+        .parse::<uuid::Uuid>()
+        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spools (id, code, catalog_id, starting_weight_grams, remaining_weight_grams, \
+             bought_as) values ($1, 'XYZ22', $2, 1000, 1000, 'spool')",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(lacking),
+        execute
     )
-    .await;
+    .expect("spool from a newer catalog");
 
     let shelf = service.get("/api/filament/spools").await;
     assert_eq!(shelf["groups"][0]["filament"], Value::Null);
@@ -163,10 +173,12 @@ async fn a_spool_whose_color_the_catalog_lacks_keeps_it_and_shows_it_unavailable
     assert_eq!(status, 404);
 
     // Nothing rewrote or dropped its reference.
-    let kept: String = sqlx::query_scalar("select catalog_id::text from spools where number = 1")
-        .fetch_one(&service.pool)
-        .await
-        .expect("spool");
+    let kept: uuid::Uuid = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select catalog_id from spools where number = 1"),
+        fetch_one
+    )
+    .expect("spool");
     assert_eq!(kept, lacking);
 }
 
@@ -250,11 +262,7 @@ async fn one_spool_opens_by_its_code_with_everything_bought() {
 async fn a_used_up_spool_still_opens_and_an_unknown_code_does_not() {
     let service = service().await;
     service.add(spool(BASIC_RED, None)).await;
-    sql(
-        &service,
-        "update spools set remaining_weight_grams = 0, archived_at = now() where number = 1",
-    )
-    .await;
+    use_up(&service, 1).await;
 
     let first = format!("/api/filament/spools/{}", service.code(1).await);
     let (status, one) = service.send(Method::GET, &first, None).await;

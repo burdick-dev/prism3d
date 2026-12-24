@@ -1,12 +1,11 @@
 //! In-process owner interfaces. These adapters never open the Machines database.
 
+use crate::database::{Pool, query_pool, query_tx};
 use std::sync::Arc;
 
 use filament::catalog::Catalog;
 use prism3d_contracts::{filament::stock_v1::StockMatchAccess, host::identity_v1::Identity};
-use sea_query::{Func, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use sea_query::Query;
 use uuid::Uuid;
 
 use crate::machines::Machines;
@@ -18,7 +17,7 @@ mod stock_errors;
 
 /// The existing Filament owner ports, composed with Host authority and optional Machines.
 pub struct Owner {
-    pool: PgPool,
+    pool: Pool,
     catalog: Arc<Catalog>,
     identity: Arc<dyn Identity>,
     machines: Option<Arc<Machines>>,
@@ -29,7 +28,7 @@ impl Owner {
     /// `machines` may be omitted in standalone Filament. `stock_access` is only
     /// needed when the release installs the optional Production match port.
     pub fn new(
-        pool: PgPool,
+        pool: Pool,
         catalog: Arc<Catalog>,
         identity: Arc<dyn Identity>,
         machines: Option<Arc<Machines>>,
@@ -64,10 +63,10 @@ pub enum InventoryChange {
 }
 
 #[derive(Clone)]
-pub struct ChangesReader(PgPool);
+pub struct ChangesReader(Pool);
 
 impl ChangesReader {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: Pool) -> Self {
         Self(pool)
     }
 
@@ -76,13 +75,14 @@ impl ChangesReader {
     /// # Errors
     /// An unavailable owner cannot establish a watermark.
     pub async fn current(&self) -> Result<InventoryRevision, sqlx::Error> {
-        let (sql, args) = Query::select()
-            .columns(["source", "generation", "revision"])
-            .from("filament_inventory_history")
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_one(&self.0)
-            .await
+        query_pool!(
+            &self.0,
+            Query::select()
+                .columns(["source", "generation", "revision"])
+                .from("filament_inventory_history"),
+            query_as_with,
+            fetch_one
+        )
     }
 
     /// Recover after startup, missed notices, lag, or an externally identified restore.
@@ -114,16 +114,17 @@ impl ChangesReader {
 ///
 /// # Errors
 /// The restore cannot be made available if its generation cannot be fenced.
-pub async fn fence_divergent_restore(pool: &PgPool) -> Result<(), sqlx::Error> {
+pub async fn fence_divergent_restore(pool: &Pool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::print_usage::lock(&mut tx).await?;
-    let (sql, args) = Query::update()
-        .table("filament_inventory_history")
-        .value("generation", Func::cust("gen_random_uuid"))
-        .value("receipts_fenced", true)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+    query_tx!(
+        &mut tx,
+        Query::update()
+            .table("filament_inventory_history")
+            .value("generation", Uuid::new_v4())
+            .value("receipts_fenced", true),
+        query_with,
+        execute
+    )?;
     tx.commit().await
 }

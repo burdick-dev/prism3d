@@ -134,12 +134,11 @@ async fn occupancy_revisions_cannot_change_their_subject_or_advance_on_conflict(
         ..observation.clone()
     });
     fixture.receiver().catch_up(pool).await.unwrap();
-    let read = || {
-        sqlx::query_as::<_, (i64, i64)>(
-            "select position, (select revision::bigint from filament_occupancy_evidence)
+    let read = || async {
+        crate::owner_sql!(pool, sqlx::query_as::<_, (i64, i64)>(
+            "select position, (select cast(revision as bigint) from filament_occupancy_evidence)
              from filament_machines_checkpoints where feed = 'materials'",
-        )
-        .fetch_one(pool)
+        ), fetch_one)
     };
     assert_eq!(read().await.unwrap(), (2, 2));
     fixture.source.occupancy(OccupancyRevision {
@@ -339,11 +338,13 @@ async fn expired_history_keeps_the_last_checkpoint_instead_of_resuming_from_the_
         ))
     ));
     assert_eq!(weight(db, stock).await, Some(960_000));
-    let checkpoint: i64 = sqlx::query_scalar(
-        "select position from filament_machines_checkpoints where feed = 'usage'",
+    let checkpoint: i64 = crate::owner_sql!(
+        db,
+        sqlx::query_scalar(
+            "select position from filament_machines_checkpoints where feed = 'usage'",
+        ),
+        fetch_one
     )
-    .fetch_one(db)
-    .await
     .unwrap();
     assert_eq!(checkpoint, 1);
 }

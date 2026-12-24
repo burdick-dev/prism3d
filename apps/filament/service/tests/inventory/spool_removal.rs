@@ -3,6 +3,7 @@
 
 use crate::support;
 
+use chrono::{TimeZone, Utc};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -33,16 +34,20 @@ fn at(code: &str, then: &str) -> String {
 /// accounting stores it.
 async fn printed(service: &Service, code: &str, grams: f64, taken: f64) -> Uuid {
     let job = Uuid::new_v4();
-    sqlx::query(
-        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, settled) \
-         select $1, 'ams:0', 1, id, $3, $4, true from spools where code = $2",
+    let at = Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "insert into spool_prints (job_id, holder, position, spool_id, grams, taken, settled, created_at) \
+             select $1, 'ams:0', 1, id, $3, $4, true, $5 from spools where code = $2",
+        )
+        .bind(job)
+        .bind(code)
+        .bind(grams)
+        .bind(taken)
+        .bind(time(at)),
+        execute
     )
-    .bind(job)
-    .bind(code)
-    .bind(grams)
-    .bind(taken)
-    .execute(&service.pool)
-    .await
     .expect("print");
     job
 }
@@ -51,28 +56,38 @@ async fn printed(service: &Service, code: &str, grams: f64, taken: f64) -> Uuid 
 async fn dried(service: &Service, code: &str) -> Uuid {
     let entry = Uuid::new_v4();
     let dryer = Uuid::new_v4();
-    sqlx::query("insert into places (id, kind, name) values ($1, 'dryer', 'Sunlu')")
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name) values ($1, 'SUN', 'dryer', 'Sunlu')"
+        )
+        .bind(dryer),
+        execute
+    )
+    .expect("dryer");
+    let at = Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "insert into drying_entries (id, place_id, place_kind, started_at, duration_seconds, \
+             temperature_celsius) values ($1, $2, 'dryer', $3, 3600, 50)",
+        )
+        .bind(entry)
         .bind(dryer)
-        .execute(&service.pool)
-        .await
-        .expect("dryer");
-    sqlx::query(
-        "insert into drying_entries (id, place_id, place_kind, started_at, duration_seconds, \
-         temperature_celsius) values ($1, $2, 'dryer', now(), 3600, 50)",
+        .bind(time(at)),
+        execute
     )
-    .bind(entry)
-    .bind(dryer)
-    .execute(&service.pool)
-    .await
     .expect("drying");
-    sqlx::query(
-        "insert into drying_entry_spools (drying_entry_id, spool_id) \
-         select $1, id from spools where code = $2",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into drying_entry_spools (drying_entry_id, spool_id) \
+             select $1, id from spools where code = $2",
+        )
+        .bind(entry)
+        .bind(code),
+        execute
     )
-    .bind(entry)
-    .bind(code)
-    .execute(&service.pool)
-    .await
     .expect("dried spool");
     entry
 }
@@ -202,26 +217,34 @@ async fn deleting_with_a_replacement_moves_its_prints_drying_and_tags_and_takes_
         Some(1),
         "its NFC tag moves too"
     );
-    let (charged, taken, net): (Uuid, f64, f64) = sqlx::query_as(
-        "select s.id, p.taken::float8, p.charged_net_grams::float8 from spool_prints p \
-         join spools s on s.id = p.spool_id where p.job_id = $1",
+    assert_transferred_records(&service, &replacement, job, run).await;
+}
+
+async fn assert_transferred_records(service: &Service, replacement: &str, job: Uuid, run: Uuid) {
+    let (charged, taken, net): (Uuid, f64, f64) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select s.id, cast(p.taken as double precision), cast(p.charged_net_grams as double precision) \
+             from spool_prints p join spools s on s.id = p.spool_id where p.job_id = $1",
+        )
+        .bind(job),
+        fetch_one
     )
-    .bind(job)
-    .fetch_one(&service.pool)
-    .await
     .expect("the print");
-    let replaced: Uuid = sqlx::query_scalar("select id from spools where code = $1")
-        .bind(&replacement)
-        .fetch_one(&service.pool)
-        .await
-        .expect("replacement");
+    let replaced: Uuid = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select id from spools where code = $1").bind(replacement),
+        fetch_one
+    )
+    .expect("replacement");
     assert_eq!((charged, taken, net), (replaced, 140.0, 1000.0));
-    let dried: Uuid =
+    let dried: Uuid = crate::owner_sql!(
+        &service.pool,
         sqlx::query_scalar("select spool_id from drying_entry_spools where drying_entry_id = $1")
-            .bind(run)
-            .fetch_one(&service.pool)
-            .await
-            .expect("the run");
+            .bind(run),
+        fetch_one
+    )
+    .expect("the run");
     assert_eq!(dried, replaced);
 }
 
@@ -240,11 +263,15 @@ async fn a_replacement_charges_its_remaining_grams_to_the_oldest_print_first() {
     let other = spool(&service, None).await;
     let newer = printed(&service, &first, 50.0, 50.0).await;
     let older = printed(&service, &first, 80.0, 80.0).await;
-    sqlx::query("update spool_prints set created_at = now() - interval '1 day' where job_id = $1")
-        .bind(older)
-        .execute(&service.pool)
-        .await
-        .expect("older print happened first, even though it was recorded later");
+    let earlier = Utc.with_ymd_and_hms(2026, 12, 12, 12, 0, 0).unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query("update spool_prints set created_at = $2 where job_id = $1")
+            .bind(older)
+            .bind(time(earlier)),
+        execute
+    )
+    .expect("older print happened first, even though it was recorded later");
     printed(&service, &second, 70.0, 70.0).await;
 
     let path = at(&first, &format!("?replacement={short}"));
@@ -252,13 +279,16 @@ async fn a_replacement_charges_its_remaining_grams_to_the_oldest_print_first() {
     assert_eq!(status, 204);
     let left = service.get(&at(&short, "")).await;
     assert_eq!(left["remaining_grams"], 0.0, "down to 0 g, no further");
-    let taken: Vec<(Uuid, f64)> = sqlx::query_as(
-        "select p.job_id, p.taken::float8 from spool_prints p join spools s on s.id = p.spool_id \
-         where s.code = $1 order by p.created_at",
+    let taken: Vec<(Uuid, f64)> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select p.job_id, cast(p.taken as double precision) \
+             from spool_prints p join spools s on s.id = p.spool_id \
+             where s.code = $1 order by p.created_at",
+        )
+        .bind(&short),
+        fetch_all
     )
-    .bind(&short)
-    .fetch_all(&service.pool)
-    .await
     .expect("taken");
     assert_eq!(taken, [(older, 80.0), (newer, 20.0)]);
 

@@ -8,7 +8,7 @@ use axum::{
     http::HeaderMap,
     middleware::{self, Next},
 };
-use filament_service::{Settings, machines::Machines, place_climate::Sources};
+use filament_service::{Database, Settings, machines::Machines, place_climate::Sources};
 use printer_service::{
     MaterialsPort, PlacementPort, UsageFeed,
     permissions::{Access, Authority, Decision, GrantHold},
@@ -84,7 +84,7 @@ impl Workshop {
         self.wakes.send_replace(());
     }
 
-    pub(super) async fn catch_up(&self, filament: &PgPool) {
+    pub(super) async fn catch_up(&self, filament: &Database) {
         self.machines.catch_up(filament).await.expect("catch up");
     }
 

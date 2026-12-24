@@ -3,6 +3,7 @@
 //! filament asked for: linked to its catalog color, keeping its edited values, or, for a custom
 //! filament, starting from its values. So the new spool shows the same filament.
 
+use crate::database::{Pool, query_pool};
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::extract::State;
@@ -16,11 +17,9 @@ use filament::spool::Custom;
 use filament::spool::NewSpools;
 use filament::spool::Start;
 use filament::spool_code::SpoolCode;
-use sea_query::{BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{BinOper, Expr, ExprTrait, Order, Query};
 use serde_json::Value;
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::about::place_named;
@@ -105,25 +104,29 @@ pub fn either() -> Response {
 
 /// The spool the filament `number` is shown from, with the values that make it: one in use
 /// first, then the newest. `None` when no spool shows it.
-async fn shown_from(pool: &PgPool, number: i64) -> Result<Option<(Value, Read)>, sqlx::Error> {
+async fn shown_from(pool: &Pool, number: i64) -> Result<Option<(Value, Read)>, sqlx::Error> {
     let Some((_, key)) = numbers::filament(pool, number).await? else {
         return Ok(None);
     };
-    let (sql, args) = Query::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("catalog_id").cast_as("text").binary(
-            BinOper::Custom("IS NOT DISTINCT FROM"),
-            key["color_id"].as_str(),
-        ))
-        .and_where(Expr::col("on_order").not())
-        .order_by_expr(Expr::col("removed_at").is_not_null(), Order::Asc)
-        .order_by_expr(Expr::col("archived_at").is_not_null(), Order::Asc)
-        .order_by("number", Order::Desc)
-        .build_sqlx(PostgresQueryBuilder);
-    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+    let codes: Vec<String> = query_pool!(
+        pool,
+        Query::select()
+            .column("code")
+            .from("spools")
+            .and_where(
+                crate::database::expressions::uuid_text(pool.engine(), Expr::col("catalog_id"))
+                    .binary(
+                        BinOper::Custom("IS NOT DISTINCT FROM"),
+                        key["color_id"].as_str(),
+                    )
+            )
+            .and_where(Expr::col("on_order").not())
+            .order_by_expr(Expr::col("removed_at").is_not_null(), Order::Asc)
+            .order_by_expr(Expr::col("archived_at").is_not_null(), Order::Asc)
+            .order_by("number", Order::Desc),
+        query_scalar_with,
+        fetch_all
+    )?;
     let reads = spool_reads::read(pool, &codes).await?;
     let like = reads
         .into_iter()
@@ -232,14 +235,15 @@ pub async fn add(State(state): State<AppState>, body: Bytes) -> Result<Response,
     {
         return answered(failure);
     }
-    let (sql, args) = Query::select()
-        .column("number")
-        .from("spools")
-        .and_where(Expr::col("id").eq(added.id))
-        .build_sqlx(PostgresQueryBuilder);
-    let number: i64 = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&state.pool)
-        .await?;
+    let number: i64 = query_pool!(
+        &state.pool,
+        Query::select()
+            .column("number")
+            .from("spools")
+            .and_where(Expr::col("id").eq(added.id)),
+        query_scalar_with,
+        fetch_one
+    )?;
     shown(&state, number).await
 }
 
@@ -253,14 +257,15 @@ pub async fn delete(
         Ok(number) => number,
         Err(refused) => return Ok(refused),
     };
-    let (sql, args) = Query::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("number").eq(number))
-        .build_sqlx(PostgresQueryBuilder);
-    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&state.pool)
-        .await?;
+    let code: Option<String> = query_pool!(
+        &state.pool,
+        Query::select()
+            .column("code")
+            .from("spools")
+            .and_where(Expr::col("number").eq(number)),
+        query_scalar_with,
+        fetch_optional
+    )?;
     let Some(code) = code else {
         let said = format!("No spool with ID {number} found.");
         return Ok(message(StatusCode::NOT_FOUND, &said));

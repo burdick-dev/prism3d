@@ -1,9 +1,17 @@
 # Filament service migrations
 
-All releases run `filament_service::migrate` against the database configured
-by `PRISM3D_FILAMENT_DATABASE_URL`. SQLx records only Filament's migrations in
-that database's `_sqlx_migrations`. The Host uses `DATABASE_URL` and migrates
-sign-in, personal AI settings and Home Assistant source configuration separately.
+Bundled, standalone, and Supervisor ingress use the same Filament owner
+startup and migration rules. `PRISM3D_FILAMENT_DATABASE_URL` selects PostgreSQL
+when set to a URL. Without it, Filament opens `filament.sqlite3` in its working
+directory; set `PRISM3D_FILAMENT_SQLITE_PATH` to use another file. A failure to
+open or migrate the selected backend stops startup instead of trying the other.
+The workshop's explicit empty-URL omission profile still skips Filament.
+
+SQLite uses WAL on a local persistent filesystem with one owning process.
+SQLx records only Filament's migrations in that database's `_sqlx_migrations`.
+The Host still uses PostgreSQL through `DATABASE_URL` for sign-in, personal AI
+settings and Home Assistant source configuration. The read-only catalog is a
+separate database and does not determine the owner engine.
 
 The baseline creates inventory, places, labels and tags, integration clients,
 the drying detector and its history, and Filament's Machines projections and
@@ -12,9 +20,12 @@ records held by other owners, not foreign keys. The place sensor projection
 keeps only measurements for the bindings Filament owns. It has no Host
 credential or source table.
 
-This is a fresh baseline, not an upgrade path from a pre-split installation.
-Start with an empty database. After the baseline has shipped, add numbered
-migrations instead of editing applied ones. See [ADR 0007](../../../docs/adr/0007-schema-migrations.md).
+The [PostgreSQL](postgres/0001_filament.sql) and [SQLite](sqlite/0001_filament.sql)
+histories use the same migration versions. The PostgreSQL baseline keeps its
+original bytes and checksum. The new SQLite baseline requires an empty file,
+not a prior database or an import from PostgreSQL. Add a numbered migration in
+both histories rather than editing an applied migration. See
+[ADR 0007](../../../../docs/adr/0007-schema-migrations.md).
 
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament

@@ -11,6 +11,8 @@ use support::public;
 use support::public::PREFIX;
 use support::service;
 
+use super::api_clients::expire_tokens;
+
 const SEARCH: &str = "/catalog/filaments";
 const FILAMENT: &str = "/catalog/filaments/{filament_id}";
 const COLOR: &str = "/catalog/colors/{color_id}";
@@ -53,10 +55,7 @@ async fn only_a_live_token_with_catalog_read_reads_the_catalog() {
 
     let (status, _) = public::get(&service, Some(&reader.token), SEARCH, SEARCH).await;
     assert_eq!(status, 200);
-    sqlx::query("update api_tokens set expires_at = now() - interval '1 second'")
-        .execute(&service.pool)
-        .await
-        .expect("expire");
+    expire_tokens(&service).await;
     let (status, _) = public::get(&service, Some(&reader.token), SEARCH, SEARCH).await;
     assert_eq!(status, 401, "an expired token is refused");
 

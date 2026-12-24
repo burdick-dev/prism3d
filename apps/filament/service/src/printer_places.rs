@@ -1,13 +1,13 @@
 //! Reconcile Filament places and screen-only slot display from the Machines snapshot.
 
+use crate::database::Transaction;
 use prism3d_contracts::machines::materials_v1::{
     CurrentMachine, FdmHolder, HolderKind, HolderPresence, ReportedSlot, SlotReport,
 };
 use serde::Serialize;
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-type Tx<'a> = Transaction<'a, Postgres>;
+type Tx<'a> = Transaction<'a>;
 
 mod store;
 
@@ -190,13 +190,13 @@ pub(crate) fn number(value: u32) -> Result<i32, sqlx::Error> {
 
 macro_rules! attached {
     () => {
-        "(p.kind = 'ams' and exists (select from filament_slot_display d where d.place_id = p.id))"
+        "(p.kind = 'ams' and exists (select 1 from filament_slot_display d where d.place_id = p.id))"
     };
 }
 pub(crate) use attached;
 
 macro_rules! current_holder {
-    () => { "(p.kind = 'external' and exists (select from filament_slot_display d where d.place_id = p.id))" };
+    () => { "(p.kind = 'external' and exists (select 1 from filament_slot_display d where d.place_id = p.id))" };
 }
 pub(crate) use current_holder;
 

@@ -200,11 +200,12 @@ async fn a_holder_without_a_sensor_does_not_report_empty_or_eject_its_spool() ->
     .execute(&service.machines_pool)
     .await?;
     service.catch_up_materials().await;
-    let recorded: String =
+    let recorded: String = crate::owner_sql!(
+        &service.pool,
         sqlx::query_scalar("select state from filament_occupancy_evidence where fact = $1")
-            .bind(fact)
-            .fetch_one(&service.pool)
-            .await?;
+            .bind(fact),
+        fetch_one
+    )?;
     assert_eq!(recorded, "unreported");
     let places = service.get("/api/filament/places").await;
     assert_eq!(places["places"][0]["readings"], json!([]));

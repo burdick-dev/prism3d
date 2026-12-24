@@ -1,8 +1,7 @@
+use crate::database::{Pool, query_pool, query_tx};
 use rust_decimal::Decimal;
-use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::history::Change;
@@ -36,35 +35,37 @@ fn projection() -> [Expr; 3] {
     ]
 }
 
-pub(super) async fn list(pool: &PgPool) -> sqlx::Result<Vec<ReusableSpool>> {
-    let (sql, args) = Query::select()
-        .exprs(projection())
-        .from(HOLDERS)
-        .order_by_expr(Func::lower(Expr::col("name")).into(), Order::Asc)
-        .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(Uuid, String, f64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+pub(super) async fn list(pool: &Pool) -> sqlx::Result<Vec<ReusableSpool>> {
+    let rows: Vec<(Uuid, String, f64)> = query_pool!(
+        pool,
+        Query::select()
+            .exprs(projection())
+            .from(HOLDERS)
+            .order_by_expr(Func::lower(Expr::col("name")).into(), Order::Asc)
+            .order_by("id", Order::Asc),
+        query_as_with,
+        fetch_all
+    )?;
     Ok(rows.into_iter().map(ReusableSpool::from).collect())
 }
 
 pub(super) async fn add(
-    pool: &PgPool,
+    pool: &Pool,
     id: Uuid,
     name: String,
     empty: Decimal,
 ) -> sqlx::Result<ReusableSpool> {
-    let (sql, args) = Query::insert()
-        .into_table(HOLDERS)
-        .columns(["id", "name", EMPTY_WEIGHT])
-        .values([Expr::val(id), Expr::val(name), Expr::val(empty)])
-        .expect("each reusable spool column has one value")
-        .returning(Query::returning().exprs(projection()))
-        .build_sqlx(PostgresQueryBuilder);
-    let row: (Uuid, String, f64) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await?;
+    let row: (Uuid, String, f64) = query_pool!(
+        pool,
+        Query::insert()
+            .into_table(HOLDERS)
+            .columns(["id", "name", EMPTY_WEIGHT])
+            .values([Expr::val(id), Expr::val(name), Expr::val(empty)])
+            .expect("each reusable spool column has one value")
+            .returning(Query::returning().exprs(projection())),
+        query_as_with,
+        fetch_one
+    )?;
     Ok(ReusableSpool::from(row))
 }
 
@@ -72,14 +73,16 @@ pub(super) async fn find(
     change: &mut Change<'_>,
     id: Uuid,
 ) -> sqlx::Result<Option<(String, Decimal)>> {
-    let (sql, args) = Query::select()
-        .columns(["name", EMPTY_WEIGHT])
-        .from(HOLDERS)
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **change)
-        .await
+    let row: Option<(String, crate::database::Stored<Decimal>)> = query_tx!(
+        &mut *change,
+        Query::select()
+            .columns(["name", EMPTY_WEIGHT])
+            .from(HOLDERS)
+            .and_where(Expr::col("id").eq(id)),
+        query_as_with,
+        fetch_optional
+    )?;
+    Ok(row.map(|(name, grams)| (name, grams.0)))
 }
 
 pub(super) async fn set_holder(
@@ -87,14 +90,15 @@ pub(super) async fn set_holder(
     spool: Uuid,
     holder: Uuid,
 ) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
-        .table("spools")
-        .value("own_spool_weight_grams", Expr::null())
-        .value("reusable_spool_type_id", holder)
-        .and_where(Expr::col("id").eq(spool))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::update()
+            .table("spools")
+            .value("own_spool_weight_grams", Expr::null())
+            .value("reusable_spool_type_id", holder)
+            .and_where(Expr::col("id").eq(spool)),
+        query_with,
+        execute
+    )?;
     Ok(())
 }

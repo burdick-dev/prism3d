@@ -1,11 +1,9 @@
 //! Each stay in a dryer is one run on that spool's history, even if it left and came back.
 
+use crate::database::{Engine, Transaction, query_tx};
 use sea_query::{
-    Asterisk, CommonTableExpression, Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query,
-    WithClause,
+    Asterisk, CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, WithClause,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 use super::Span;
@@ -13,19 +11,32 @@ use super::Span;
 /// Rebuild the history in the same transaction that completes or corrects the session.
 /// Deleting an entry also deletes its spool link. An empty session has no entries.
 pub(super) async fn replace(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     session: Uuid,
     place: Uuid,
     spans: &[Span],
 ) -> sqlx::Result<()> {
-    let (sql, args) = Query::delete()
-        .from_table("drying_entries")
-        .and_where(Expr::col("automatic_session_id").eq(session))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *db)
-        .await?;
+    query_tx!(
+        db,
+        Query::delete()
+            .from_table("drying_entries")
+            .and_where(Expr::col("automatic_session_id").eq(session)),
+        query_with,
+        execute
+    )?;
 
+    match db.engine() {
+        Engine::Postgres => replace_postgres(db, session, place, spans).await,
+        Engine::Sqlite => replace_sqlite(db, session, place, spans).await,
+    }
+}
+
+async fn replace_postgres(
+    db: &mut Transaction<'_>,
+    session: Uuid,
+    place: Uuid,
+    spans: &[Span],
+) -> sqlx::Result<()> {
     let links = Query::select()
         .columns([("added", "id"), ("stays", "spool_id")])
         .from("added")
@@ -35,22 +46,82 @@ pub(super) async fn replace(
             Expr::col(("stays", "id")).equals(("added", "id")),
         )
         .take();
-    let (sql, args) = Query::insert()
-        .with_cte(
-            WithClause::new()
-                .cte(stays(spans))
-                .cte(added(session, place))
-                .to_owned(),
-        )
-        .into_table("drying_entry_spools")
-        .columns(["drying_entry_id", "spool_id"])
-        .select_from(links)
-        .expect("the entry and spool selections match the link columns")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+    query_tx!(
+        db,
+        Query::insert()
+            .with_cte(
+                WithClause::new()
+                    .cte(stays(spans))
+                    .cte(added(session, place))
+                    .to_owned(),
+            )
+            .into_table("drying_entry_spools")
+            .columns(["drying_entry_id", "spool_id"])
+            .select_from(links)
+            .expect("the entry and spool selections match the link columns"),
+        query_with,
+        execute
+    )?;
     Ok(())
+}
+
+async fn replace_sqlite(
+    db: &mut Transaction<'_>,
+    session: Uuid,
+    place: Uuid,
+    spans: &[Span],
+) -> sqlx::Result<()> {
+    // SQLite cannot put INSERT … RETURNING in a CTE. Bind the same id to
+    // the entry and its link, with both writes in the caller's transaction.
+    for span in spans {
+        let id = Uuid::new_v4();
+        query_tx!(
+            db,
+            Query::insert()
+                .into_table("drying_entries")
+                .columns([
+                    "id",
+                    "automatic_session_id",
+                    "place_id",
+                    "started_at",
+                    "automatic_end",
+                    "duration_seconds"
+                ])
+                .values_panic([
+                    id.into(),
+                    session.into(),
+                    place.into(),
+                    span.started_at.into(),
+                    span.ended_at.into(),
+                    elapsed_seconds(span).into(),
+                ]),
+            query_with,
+            execute
+        )?;
+        query_tx!(
+            db,
+            Query::insert()
+                .into_table("drying_entry_spools")
+                .columns(["drying_entry_id", "spool_id"])
+                .values_panic([id.into(), span.spool_id.into()]),
+            query_with,
+            execute
+        )?;
+    }
+    Ok(())
+}
+
+fn elapsed_seconds(span: &Span) -> i64 {
+    // Match PostgreSQL's nearest-second rounding on stored microseconds, not
+    // SQLite's millisecond-resolution date arithmetic.
+    const MICROS_PER_SECOND: i64 = 1_000_000;
+    let seconds = span.ended_at.timestamp() - span.started_at.timestamp();
+    let fractional_micros = i64::from(span.ended_at.timestamp_subsec_micros())
+        - i64::from(span.started_at.timestamp_subsec_micros());
+    std::cmp::max(
+        seconds + (fractional_micros + MICROS_PER_SECOND / 2).div_euclid(MICROS_PER_SECOND),
+        1,
+    )
 }
 
 fn stays(spans: &[Span]) -> CommonTableExpression {

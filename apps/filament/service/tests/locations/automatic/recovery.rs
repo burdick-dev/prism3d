@@ -6,10 +6,12 @@ async fn replacing_the_meter_interrupts_recording_and_preserves_the_original_sou
     let spool = dryer.spool(Some(&dryer.code)).await;
     dryer.enable().await;
     let pool = &dryer.service.pool;
-    let original: uuid::Uuid = sqlx::query_scalar("select revision from place_climate_bindings")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let original: uuid::Uuid = crate::owner_sql!(
+        pool,
+        sqlx::query_scalar("select revision from place_climate_bindings"),
+        fetch_one
+    )
+    .unwrap();
     dryer.publish(&[Watts(-55, 63.), Watts(-45, 59.)]).await;
     let active = dryer.wait_for("active").await;
     assert_eq!(active["watts"], 59.);
@@ -20,10 +22,12 @@ async fn replacing_the_meter_interrupts_recording_and_preserves_the_original_sou
     assert_eq!(review["id"], active["id"]);
     assert_eq!(review["reason"], "interrupted");
     assert_eq!(review["last_reading"], json!(dryer.at(-45)));
-    let preserved: uuid::Uuid = sqlx::query_scalar("select meter_revision from dryer_sessions")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let preserved: uuid::Uuid = crate::owner_sql!(
+        pool,
+        sqlx::query_scalar("select meter_revision from dryer_sessions"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(preserved, original);
     assert!(dryer.history(&spool).await.is_empty());
 }

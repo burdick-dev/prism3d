@@ -30,7 +30,7 @@ impl UsageLedger for Owner {
             let mut tx = self.pool.begin().await.map_err(database)?;
             print_usage::lock(&mut tx).await.map_err(database)?;
             check_history(&mut tx).await?;
-            let attribution = print_usage::find(&mut *tx, key)
+            let attribution = print_usage::find(&mut tx, key)
                 .await
                 .map_err(database)?
                 .map(|row| row.attribution().map_err(accounting))
@@ -108,7 +108,7 @@ fn intent(action: LedgerAction) -> Value {
 async fn apply(tx: &mut Change<'_>, action: LedgerAction) -> Result<LedgerReceipt, LedgerError> {
     match action {
         LedgerAction::Resolve(resolve) => {
-            let row = print_usage::find(&mut **tx, resolve.key)
+            let row = print_usage::find(tx, resolve.key)
                 .await
                 .map_err(database)?
                 .ok_or(LedgerError::Missing)?;

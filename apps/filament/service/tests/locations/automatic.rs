@@ -65,11 +65,13 @@ impl Dryer {
 
     async fn wait_for_background_recording(&self) {
         tokio::time::timeout(Duration::from_secs(10), async {
-            while !sqlx::query_scalar::<_, bool>(
-                "select exists (select from drying_entries where duration_seconds is not null)",
+            while !crate::owner_sql!(
+                &self.service.pool,
+                sqlx::query_scalar::<_, bool>(
+                    "select exists (select 1 from drying_entries where duration_seconds is not null)",
+                ),
+                fetch_one
             )
-            .fetch_one(&self.service.pool)
-            .await
             .unwrap()
             {
                 tokio::time::sleep(Duration::from_millis(50)).await;

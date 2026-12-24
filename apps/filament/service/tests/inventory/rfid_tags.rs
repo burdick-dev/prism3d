@@ -43,10 +43,12 @@ fn new_spool(tag: Value) -> Value {
 }
 
 async fn count(service: &Service) -> i64 {
-    sqlx::query_scalar("select count(*) from spools")
-        .fetch_one(&service.pool)
-        .await
-        .expect("count")
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spools"),
+        fetch_one
+    )
+    .expect("count")
 }
 
 async fn review_tag_slot(service: &Service, tag: &Value) -> Option<String> {
@@ -317,11 +319,15 @@ async fn linking_the_current_occupant_resolves_legacy_duplicate_placements() {
     let ams = &places["places"][0]["code"];
     let first = spool(&service, BASIC_RED).await;
     let second = spool(&service, JADE_WHITE).await;
-    sqlx::query("update spools set place_id = (select id from places where code=$1), position=3")
-        .bind(ams.as_str())
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "update spools set place_id = (select id from places where code=$1), position=3"
+        )
+        .bind(ams.as_str()),
+        execute
+    )
+    .unwrap();
     let (status, linked) = link(&service, &first, in_ams(TAG, 3)).await;
     assert_eq!(status, 200, "{linked}");
     assert_eq!(kinds(&linked), ["added", "tag_added"]);

@@ -1,9 +1,5 @@
-use sea_query::{
-    BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query, SelectStatement,
-    extension::postgres::PgFunc,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use crate::database::{Pool, expressions::in_array, query_pool, query_tx};
+use sea_query::{BinOper, Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::BySlot;
@@ -23,30 +19,34 @@ pub(super) async fn lock_occupants(
     place: Uuid,
     position: Option<i32>,
 ) -> sqlx::Result<Vec<Uuid>> {
-    let (sql, args) = active_occupants()
-        .column("id")
-        .and_where(Expr::col("place_id").eq(place))
-        .and_where(Expr::col("position").binary(BinOper::Custom("IS NOT DISTINCT FROM"), position))
-        .order_by("number", Order::Asc)
-        .lock_exclusive()
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await
+    query_tx!(
+        &mut *tx,
+        active_occupants()
+            .column("id")
+            .and_where(Expr::col("place_id").eq(place))
+            .and_where(
+                Expr::col("position").binary(BinOper::Custom("IS NOT DISTINCT FROM"), position)
+            )
+            .order_by("number", Order::Asc)
+            .lock_exclusive(),
+        query_scalar_with,
+        fetch_all
+    )
 }
 
-pub(super) async fn preview_occupants(db: &PgPool, places: Vec<Uuid>) -> sqlx::Result<BySlot> {
-    let (sql, args) = active_occupants()
-        .columns(["place_id", "position"])
-        .expr(Expr::cust("array_agg(id order by number)"))
-        .and_where(Expr::col("place_id").eq(PgFunc::any(places)))
-        .group_by_columns(["place_id", "position"])
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(Uuid, Option<i32>, Vec<Uuid>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(place, position, spools)| ((place, position), spools))
-        .collect())
+pub(super) async fn preview_occupants(db: &Pool, places: Vec<Uuid>) -> sqlx::Result<BySlot> {
+    let rows: Vec<(Uuid, Option<i32>, Uuid)> = query_pool!(
+        db,
+        active_occupants()
+            .columns(["place_id", "position", "id"])
+            .and_where(in_array(db.engine(), Expr::col("place_id"), places))
+            .order_by("number", Order::Asc),
+        query_as_with,
+        fetch_all
+    )?;
+    let mut by_slot = BySlot::new();
+    for (place, position, spool) in rows {
+        by_slot.entry((place, position)).or_default().push(spool);
+    }
+    Ok(by_slot)
 }

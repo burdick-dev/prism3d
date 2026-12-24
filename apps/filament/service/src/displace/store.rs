@@ -3,13 +3,20 @@ use sea_query::{
 };
 use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use crate::{history::Change, printer_places::current_holder};
+use crate::{
+    database::{Engine, Pool, Transaction, now, query_pool, query_tx},
+    history::{self, Change},
+};
 
 /// A position may be empty, so locking just the occupant would not serialize assignments.
 pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> sqlx::Result<()> {
+    // BEGIN IMMEDIATE already fences an empty SQLite position.
+    let Transaction::Postgres(change) = change else {
+        return Ok(());
+    };
     let key = Func::cust("hashtextextended")
         .arg(Func::cast_as(Expr::val(place), "text"))
         .arg(0_i64);
@@ -27,22 +34,27 @@ pub(super) async fn occupants(
     place: Uuid,
     position: Option<i32>,
 ) -> sqlx::Result<Vec<String>> {
-    let (sql, args) = Query::select()
+    let mut statement = Query::select();
+    statement
         .column("code")
         .from("spools")
-        .and_where(Expr::col("place_id").eq(place))
-        .and_where(Expr::col("position").binary(BinOper::Custom("IS NOT DISTINCT FROM"), position))
-        .and_where(Expr::col("archived_at").is_null())
-        .order_by("number", Order::Asc)
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **change)
-        .await
+        .and_where(in_position(place, position))
+        .order_by("number", Order::Asc);
+    if change.engine() == Engine::Postgres {
+        statement.lock(LockType::Update);
+    }
+    query_tx!(change, statement, query_scalar_with, fetch_all)
+}
+
+fn in_position(place: Uuid, position: Option<i32>) -> Expr {
+    Expr::col("place_id")
+        .eq(place)
+        .and(Expr::col("position").binary(BinOper::Custom("IS NOT DISTINCT FROM"), position))
+        .and(Expr::col("archived_at").is_null())
 }
 
 pub(super) async fn is_machine_target(
-    pool: &PgPool,
+    pool: &Pool,
     code: &str,
     position: Option<i32>,
 ) -> sqlx::Result<bool> {
@@ -56,12 +68,8 @@ pub(super) async fn is_machine_target(
                 .and(Expr::val(position.is_some()))),
         )
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(target))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
+    let statement = Query::select().expr(Expr::exists(target)).take();
+    query_pool!(pool, statement, query_scalar_with, fetch_one)
 }
 
 pub(super) async fn transfer_candidate(
@@ -70,7 +78,8 @@ pub(super) async fn transfer_candidate(
     code: &str,
     source: &str,
 ) -> sqlx::Result<Option<Uuid>> {
-    let (sql, args) = Query::select()
+    let mut statement = Query::select();
+    statement
         .column(("s", "id"))
         .from_as("spools", "s")
         .join_as(
@@ -88,28 +97,33 @@ pub(super) async fn transfer_candidate(
                 .and(Expr::col(("target", "kind")).eq("external")),
         )
         .and_where(Expr::col(("s", "code")).eq(code))
-        .and_where(Expr::col(("source", "code")).eq(source))
-        .lock_with_tables(LockType::Update, ["s"])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **change)
-        .await
+        .and_where(Expr::col(("source", "code")).eq(source));
+    if change.engine() == Engine::Postgres {
+        statement.lock_with_tables(LockType::Update, ["s"]);
+    }
+    query_tx!(change, statement, query_scalar_with, fetch_optional)
 }
 
 pub(super) async fn current_external_holder(
     change: &mut Change<'_>,
     place: Uuid,
 ) -> sqlx::Result<Option<Uuid>> {
-    let (sql, args) = Query::select()
+    let displayed = Query::select()
+        .expr(Expr::val(1_i32))
+        .from_as("filament_slot_display", "d")
+        .and_where(Expr::col(("d", "place_id")).equals(("p", "id")))
+        .take();
+    let mut statement = Query::select();
+    statement
         .column(("p", "id"))
         .from_as("places", "p")
         .and_where(Expr::col(("p", "id")).eq(place))
-        .and_where(Expr::cust(current_holder!()))
-        .lock_with_tables(LockType::KeyShare, ["p"])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **change)
-        .await
+        .and_where(Expr::col(("p", "kind")).eq("external"))
+        .and_where(Expr::exists(displayed));
+    if change.engine() == Engine::Postgres {
+        statement.lock_with_tables(LockType::KeyShare, ["p"]);
+    }
+    query_tx!(change, statement, query_scalar_with, fetch_optional)
 }
 
 /// PostgreSQL's data-modifying CTE records history from exactly the spools it moved.
@@ -120,6 +134,24 @@ pub(super) async fn move_occupants_to_holding(
     keep: Uuid,
     detail: Value,
 ) -> sqlx::Result<()> {
+    let Transaction::Postgres(pg) = change else {
+        let statement = Query::update()
+            .table("spools")
+            .value("place_id", None::<Uuid>)
+            .value("spot_column", None::<i32>)
+            .value("spot_row", None::<i32>)
+            .value("position", None::<i32>)
+            .value("placed_at", now(Engine::Sqlite))
+            .and_where(in_position(place, position))
+            .and_where(Expr::col("id").ne(keep))
+            .returning_col("id")
+            .take();
+        let moved: Vec<Uuid> = query_tx!(change, statement, query_scalar_with, fetch_all)?;
+        for spool in moved {
+            history::record(change, spool, "moved", detail.clone()).await?;
+        }
+        return Ok(());
+    };
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with gone as (update spools set place_id = null, spot_column = null, spot_row = null, \
@@ -133,7 +165,7 @@ pub(super) async fn move_occupants_to_holding(
     .bind(position)
     .bind(keep)
     .bind(detail)
-    .execute(&mut **change)
+    .execute(&mut **pg)
     .await?;
     Ok(())
 }

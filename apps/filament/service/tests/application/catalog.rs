@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use filament::catalog::{Error, Unreadable};
-use filament_service::CatalogRefused;
-use filament_service::Settings;
+use filament_service::{CatalogRefused, Settings};
 use serde_json::Value;
+
+use crate::support::{OwnerDatabase, settings};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)
@@ -25,18 +26,6 @@ fn test_catalog() -> PathBuf {
     test_support::catalog().to_path_buf()
 }
 
-fn settings(database_url: &str, catalog: PathBuf) -> Settings {
-    Settings {
-        mode: filament_service::Mode::Bundled,
-        database_url: database_url.to_string(),
-        public_url: "https://prism3d.example".into(),
-        bind: "127.0.0.1:0".parse().expect("address"),
-        catalog,
-        web_root: "/nonexistent/web".into(),
-        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
-    }
-}
-
 async fn get(address: &str, path: &str) -> (u16, Value) {
     let response = reqwest::Client::new()
         .get(format!("http://{address}{path}"))
@@ -51,9 +40,9 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
 
 #[tokio::test]
 async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
-    let postgres = test_support::postgres().await;
+    let inventory = OwnerDatabase::fresh().await;
     let catalog = test_catalog();
-    let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
+    let (listener, router) = filament_service::start(&settings(&inventory, catalog))
         .await
         .expect("start");
     let address = listener.local_addr().expect("address").to_string();
@@ -130,9 +119,9 @@ async fn it_answers_the_catalog_page_and_a_filament_page_with_the_credit() {
 
 #[tokio::test]
 async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_catalog() {
-    let postgres = test_support::postgres().await;
+    let inventory = OwnerDatabase::fresh().await;
     let catalog = test_catalog();
-    let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
+    let (listener, router) = filament_service::start(&settings(&inventory, catalog))
         .await
         .expect("start");
     let address = listener.local_addr().expect("address").to_string();
@@ -156,9 +145,9 @@ async fn a_makers_data_sheet_wins_the_values_it_has_and_each_result_names_its_ca
 
 #[tokio::test]
 async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_taken_for() {
-    let postgres = test_support::postgres().await;
+    let inventory = OwnerDatabase::fresh().await;
     let catalog = test_catalog();
-    let (listener, router) = filament_service::start(&settings(&postgres.url, catalog))
+    let (listener, router) = filament_service::start(&settings(&inventory, catalog))
         .await
         .expect("start");
     let address = listener.local_addr().expect("address").to_string();
@@ -194,8 +183,8 @@ async fn a_filament_page_carries_its_types_defaults_each_naming_the_type_it_was_
 
 #[tokio::test]
 async fn a_search_too_long_to_answer_cheaply_is_refused_with_words_to_show() {
-    let postgres = test_support::postgres().await;
-    let (listener, router) = filament_service::start(&settings(&postgres.url, test_catalog()))
+    let inventory = OwnerDatabase::fresh().await;
+    let (listener, router) = filament_service::start(&settings(&inventory, test_catalog()))
         .await
         .expect("start");
     let address = listener.local_addr().expect("address").to_string();
@@ -233,7 +222,14 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
         ),
     ];
     for (catalog, expected) in unreadable {
-        let refused = filament_service::start(&settings("not a database url", catalog)).await;
+        let mut settings = Settings::from_lookup(|name| match name {
+            "PRISM3D_FILAMENT_DATABASE_URL" => Some("not a database url".into()),
+            "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
+            _ => None,
+        })
+        .unwrap();
+        settings.catalog = catalog;
+        let refused = filament_service::start(&settings).await;
         let message = refused.expect_err("refused").to_string();
         assert!(message.starts_with(expected), "{message}");
     }
@@ -275,8 +271,8 @@ async fn a_catalog_query_failure_refuses_the_image_build_but_is_private_over_htt
         String::from_utf8_lossy(&check.stdout)
     );
 
-    let postgres = test_support::postgres().await;
-    let (listener, router) = filament_service::start(&settings(&postgres.url, folder.0.clone()))
+    let inventory = OwnerDatabase::fresh().await;
+    let (listener, router) = filament_service::start(&settings(&inventory, folder.0.clone()))
         .await
         .expect("start");
     let address = listener.local_addr().expect("address").to_string();

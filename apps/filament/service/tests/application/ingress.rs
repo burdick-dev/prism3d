@@ -21,7 +21,8 @@ mod automatic;
 mod climate;
 mod revocation;
 
-use crate::sensors::Sensors;
+use super::migrations::relation_exists;
+use crate::{sensors::Sensors, support::OwnerDatabase};
 
 const MEMBER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ADMIN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -38,10 +39,23 @@ const INDEX: &str =
 const DOCUMENT: &str = r#"<html data-filament-host="home-assistant" data-ingress-path="/api/hassio_ingress/Test-491"><script src="/api/hassio_ingress/Test-491/filament/assets/main.js"></script></html>"#;
 
 async fn listen(router: Router) -> String {
+    listen_owned(router).await.0
+}
+
+type Server = tokio::task::JoinHandle<Result<(), filament_service::StartError>>;
+
+async fn listen_owned(router: Router) -> (String, Server) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(serve(listener, router));
-    format!("http://{addr}")
+    (
+        format!("http://{addr}"),
+        tokio::spawn(serve(listener, router)),
+    )
+}
+
+async fn stop(server: Server) {
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
 }
 
 async fn supervisor(active: Arc<AtomicBool>, sensors: Sensors) -> Ingress {
@@ -114,28 +128,32 @@ async fn body(request: RequestBuilder, status: u16) -> Value {
 }
 
 struct App {
-    db: test_support::Postgres,
+    db: OwnerDatabase,
     host: test_support::Postgres,
     sensors: Sensors,
     active: Arc<AtomicBool>,
     machines: Router,
     router: Router,
     url: String,
+    server: Server,
 }
 
 async fn app() -> App {
-    let (db, host) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let (db, host) = tokio::join!(OwnerDatabase::fresh(), test_support::postgres());
+    app_on(db, host).await
+}
+
+async fn app_on(db: OwnerDatabase, host: test_support::Postgres) -> App {
     let root = super::web::build();
     std::fs::write(root.join("index.html"), INDEX).unwrap();
     std::fs::write(root.join("key"), "ef".repeat(32)).unwrap();
     let settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("home-assistant".into()),
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
         "FILAMENT_WEB_ROOT" => Some(root.display().to_string()),
         "FILAMENT_CATALOG" => Some(test_support::catalog().display().to_string()),
-        _ => None,
+        _ => db.setting(name),
     })
     .unwrap();
     let active = Arc::new(AtomicBool::new(true));
@@ -152,7 +170,7 @@ async fn app() -> App {
     std::fs::remove_dir_all(root).unwrap();
     let (listener, router) = app.ingress;
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(serve(listener, from_supervisor(router.clone())));
+    let server = tokio::spawn(serve(listener, from_supervisor(router.clone())));
     App {
         db,
         host,
@@ -161,18 +179,18 @@ async fn app() -> App {
         machines: app.integrations.unwrap().1,
         router,
         url,
+        server,
     }
 }
 
 #[tokio::test]
 async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
-    let (db, host) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let (db, host) = tokio::join!(OwnerDatabase::fresh(), test_support::postgres());
     let settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("home-assistant".into()),
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
-        _ => None,
+        _ => db.setting(name),
     })
     .unwrap();
     let offline = Router::new().route("/info", get(|| async { StatusCode::SERVICE_UNAVAILABLE }));
@@ -201,9 +219,8 @@ async fn a_supervisor_host_never_qualifies_for_local_sign_in_or_admin_recovery()
     let app = app().await;
     let mut settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("standalone".into()),
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(app.db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
-        _ => None,
+        _ => app.db.setting(name),
     })
     .unwrap();
     settings.bind.set_port(0);
@@ -260,13 +277,8 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
         .await
         .unwrap();
     assert_eq!(identities, [uuid::Uuid::parse_str(MEMBER).unwrap()]);
-    let (no_profiles, no_host_source): (bool, bool) = sqlx::query_as(
-        "select to_regclass('profiles') is null, to_regclass('home_assistant_connection') is null",
-    )
-    .fetch_one(&app.db.pool)
-    .await
-    .unwrap();
-    assert_eq!((no_profiles, no_host_source), (true, true));
+    assert!(!relation_exists(&app.db.pool, "profiles").await);
+    assert!(!relation_exists(&app.db.pool, "home_assistant_connection").await);
     let spools = format!("{url}/api/filament/spools");
     expect(member.get(&spools), 200).await;
     expect(member.get(format!("{url}/api/filament/events")), 200).await;
@@ -291,9 +303,8 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
 async fn integrations_never_use_supervisor_or_user_headers_as_client_authority() {
     let app = app().await;
     let admin = browser(ADMIN);
-    let machine = app.machines;
-    let proxy = listen(from_supervisor(machine.clone())).await;
-    let direct = listen(machine).await;
+    let (proxy, proxy_server) = listen_owned(from_supervisor(app.machines.clone())).await;
+    let (direct, direct_server) = listen_owned(app.machines.clone()).await;
     let spoolman = "/spoolman/api/v1/info";
     let spools = format!("{direct}/api/filament/v1/spools");
     expect(admin.get(format!("{direct}{PERMISSIONS}")), 404).await;
@@ -325,6 +336,13 @@ async fn integrations_never_use_supervisor_or_user_headers_as_client_authority()
         .post(format!("{}{CLIENTS}", app.url))
         .json(&json!({"name":"Scale","scopes":["spools:read"]}));
     let client = body(register, 201).await;
+    tokio::join!(stop(proxy_server), stop(direct_server), stop(app.server));
+    let app = app_on(app.db, app.host).await;
+    let direct = listen(app.machines).await;
+    let spools = format!("{direct}/api/filament/v1/spools");
+    expect(admin.get(&spools), 401).await;
+    // Both the network grant and the client credentials belong to the reopened inventory.
+    expect(admin.get(format!("{direct}{spoolman}")), 200).await;
     let token = body(
         admin
             .post(format!("{direct}/api/filament/v1/token"))

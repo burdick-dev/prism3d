@@ -19,6 +19,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
+use chrono::{DateTime, Utc};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -157,10 +158,13 @@ async fn entries(service: &Service) -> Vec<String> {
 /// Asks the service to read the tailnet again, as Settings opening does once it was last asked
 /// over half a minute ago.
 async fn read_again(service: &Service) {
-    sqlx::query("update tailscale_connection set tried_at = now() - interval '1 minute'")
-        .execute(&service.pool)
-        .await
-        .expect("age the read");
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query("update tailscale_connection set tried_at = $1")
+            .bind(time(DateTime::<Utc>::UNIX_EPOCH)),
+        execute
+    )
+    .expect("age the read");
     service.get(TAILSCALE).await;
 }
 
@@ -192,10 +196,12 @@ async fn standalone_rechecks_the_admin_after_the_tailnet_lookup() {
     .expect("the lookup must not hold the Admin grant");
     assert_eq!(response.unwrap().status(), 403);
     assert_eq!(service.get(TAILSCALE).await, json!({ "connection": null }));
-    let devices: i64 = sqlx::query_scalar("select count(*) from tailnet_devices")
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
+    let devices: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from tailnet_devices"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(devices, 0);
 
     let (status, body) = save(&service, json!({ "secret": TOKEN })).await;

@@ -2,6 +2,7 @@
 //! RFID identifies a spool, not its material, color or weight. A disagreement is shown to the
 //! person, not used to change the spool's own values (ADR 0019).
 
+use crate::database::Pool;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -12,7 +13,6 @@ use filament::catalog::distance;
 use filament::catalog::is_support;
 use filament::catalog::material_name;
 use serde::Serialize;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::Failure;
@@ -80,7 +80,7 @@ struct Row {
 /// Use one snapshot for readings, mismatches and notes. The place and position are physical,
 /// not the printer's display order or the tool currently feeding the job.
 pub async fn by_place(
-    pool: &PgPool,
+    pool: &Pool,
     catalog: &Catalog,
 ) -> Result<HashMap<Uuid, PrinterSlots>, Failure> {
     let rows = store::rows(pool).await?;

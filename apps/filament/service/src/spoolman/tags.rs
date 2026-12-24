@@ -3,6 +3,7 @@
 //! keeps a UID: without separators, in capitals. A Bambu Lab RFID tag is linked by the printer
 //! that reads it. Any tag but the spool's own label can be taken off.
 
+use crate::database::{expressions, query_pool};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -11,11 +12,9 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::import::plan::tag_key;
-use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 use serde_json::Value;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 
 use super::form::Fields;
 use super::form::answered;
@@ -83,14 +82,15 @@ pub async fn link(
         Err(Failure::Conflict(text)) => return taken(&state, &uid, &text).await,
         Err(failure) => return answered(failure),
     };
-    let (sql, args) = Query::select()
-        .column("created_at")
-        .from("spool_tags")
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let added: chrono::DateTime<chrono::Utc> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&state.pool)
-        .await?;
+    let added: chrono::DateTime<chrono::Utc> = query_pool!(
+        &state.pool,
+        Query::select()
+            .column("created_at")
+            .from("spool_tags")
+            .and_where(Expr::col("id").eq(id)),
+        query_scalar_with,
+        fetch_one
+    )?;
     let tag = json!({ "uid": uid, "format": "nfc", "added": time(added) });
     Ok((StatusCode::CREATED, Json(tag)).into_response())
 }
@@ -98,30 +98,25 @@ pub async fn link(
 /// A tag that can't be linked: on another spool, named with its number as Spoolman names it, or
 /// a spool that is used up.
 async fn taken(state: &AppState, uid: &str, text: &str) -> Result<Response, Failure> {
-    let normalized = Func::upper(
-        Func::cust("regexp_replace")
-            .arg(Expr::col(("t", "value")))
-            .arg("[^A-Za-z0-9]")
-            .arg("")
-            .arg("g"),
-    );
-    let (sql, args) = Query::select()
-        .column(("s", "number"))
-        .from_as("spool_tags", "t")
-        .join_as(
-            JoinType::InnerJoin,
-            "spools",
-            "s",
-            Expr::col(("s", "id")).equals(("t", "spool_id")),
-        )
-        .and_where(Expr::col(("t", "kind")).eq("nfc"))
-        .and_where(Expr::col(("t", "released_at")).is_null())
-        .and_where(normalized.eq(tag_key(uid)))
-        .limit(1)
-        .build_sqlx(PostgresQueryBuilder);
-    let holder: Option<i64> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&state.pool)
-        .await?;
+    let normalized = expressions::tag_key(state.pool.engine(), Expr::col(("t", "value")));
+    let holder: Option<i64> = query_pool!(
+        &state.pool,
+        Query::select()
+            .column(("s", "number"))
+            .from_as("spool_tags", "t")
+            .join_as(
+                JoinType::InnerJoin,
+                "spools",
+                "s",
+                Expr::col(("s", "id")).equals(("t", "spool_id")),
+            )
+            .and_where(Expr::col(("t", "kind")).eq("nfc"))
+            .and_where(Expr::col(("t", "released_at")).is_null())
+            .and_where(normalized.eq(tag_key(uid)))
+            .limit(1),
+        query_scalar_with,
+        fetch_optional
+    )?;
     let mut answer = json!({ "message": text });
     if let Some(holder) = holder {
         answer["spool_id"] = json!(holder);

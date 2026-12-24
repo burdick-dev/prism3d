@@ -73,10 +73,12 @@ async fn visitors_browse_but_only_members_change_inventory() {
     ] {
         assert_eq!(attempt.json(&body).send().await.unwrap().status(), 403);
     }
-    let count: i64 = sqlx::query_scalar("select count(*) from places where name='Studio'")
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
+    let count: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from places where name='Studio'"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(count, 0);
     assert_eq!(
         member
@@ -161,11 +163,19 @@ async fn check_monitoring(service: Service, guest: Client) {
     ordered["on_order"] = json!(true);
     service.add(ordered).await;
     let spent = service.add(form).await;
-    sqlx::query("update spools set archived_at=now(), remaining_weight_grams=0 where code=$1")
+    let at = chrono::DateTime::parse_from_rfc3339("2026-12-13T12:00:00Z")
+        .unwrap()
+        .to_utc();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set archived_at = $2, remaining_weight_grams = 0 where code = $1",
+        )
         .bind(spent)
-        .execute(&service.pool)
-        .await
-        .unwrap();
+        .bind(time(at)),
+        execute
+    )
+    .unwrap();
     check_guest_responses(&service, &guest, &code).await;
     for suffix in ["details", "deleting", "link", "choices"] {
         let url = service.url(&format!("/api/filament/spools/{code}/{suffix}"));

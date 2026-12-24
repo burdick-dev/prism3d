@@ -1,4 +1,4 @@
-//! Reviewing a purchase from its invoice or order email (ADR 0026), against a disposable Postgres:
+//! Reviewing a purchase from its invoice or order email (ADR 0026):
 //! the service reads the file, matches its lines, notes spools already added from the same order,
 //! and stores nothing. The order email is invented, laid out as Bambu Lab's US store's.
 
@@ -34,10 +34,12 @@ async fn review(service: &Service, file: &[u8]) -> (u16, Value) {
 }
 
 async fn spools(service: &Service) -> i64 {
-    sqlx::query_scalar("select count(*) from spools")
-        .fetch_one(&service.pool)
-        .await
-        .expect("count")
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spools"),
+        fetch_one
+    )
+    .expect("count")
 }
 
 #[tokio::test]
@@ -87,15 +89,22 @@ async fn an_order_already_added_is_noted_with_when_and_how_many() {
             .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill" }))
             .await;
     }
-    sqlx::query("update spools set seller = 'bambu lab ', order_number = 'us000000000000000001'")
-        .execute(&service.pool)
-        .await
-        .expect("bought under the order");
+    let added_at = chrono::DateTime::parse_from_rfc3339("2026-12-13T12:00:00Z")
+        .unwrap()
+        .to_utc();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set seller = 'bambu lab ', order_number = 'us000000000000000001', created_at = $1",
+        )
+        .bind(time(added_at)),
+        execute
+    )
+    .expect("bought under the order");
     let (status, body) = review(&service, EMAIL).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["repeat"]["spools"], 2);
-    let today = chrono::Utc::now().date_naive().to_string();
-    assert_eq!(body["repeat"]["added_on"], json!(today));
+    assert_eq!(body["repeat"]["added_on"], "2026-12-13");
 }
 
 #[tokio::test]

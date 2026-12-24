@@ -155,6 +155,22 @@ class OwnerPlan(unittest.TestCase):
                 ],
             )
 
+    def test_filament_runs_the_same_targets_on_both_engines_before_export(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
+            patch("tools.ci.rust_owners.output", side_effect=["", "/toolchain/lib"]),
+            patch("tools.ci.rust_owners.run") as command,
+            patch("tools.ci.rust_owners.build_tests", return_value=["filament-binary"]) as build,
+            patch("tools.ci.rust_owners.export_maps") as maps,
+        ):
+            root = Path(tmp)
+            test_owner("filament", root)
+            calls = command.call_args_list
+            self.assertEqual([call.args[0] for call in calls], [build.call_args.args[0]] * 2)
+            self.assertEqual([call.kwargs["env"]["FILAMENT_TEST_ENGINE"] for call in calls], ["postgres", "sqlite"])
+            self.assertEqual(maps.call_count, 1)
+
 
 def json_lines(messages: list[dict[str, Any]]) -> bytes:
     return "\n".join(map(json.dumps, messages)).encode()

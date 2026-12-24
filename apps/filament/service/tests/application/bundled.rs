@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::{Extension, Router};
-use filament_service::{BundlePorts, Mode, ProxyIngress, Settings, Sources};
+use filament_service::{BundlePorts, ProxyIngress, Sources};
 use prism3d_contracts::host::configuration_v1::bind_source_configuration;
 use prism3d_host::{Host, LocalIdentity, PostgresSourceConfiguration, Product};
 use prism3d_identity::{
@@ -14,6 +14,8 @@ use reqwest::{Client, StatusCode};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use uuid::Uuid;
+
+use crate::support::{OwnerDatabase, settings};
 
 const DOCUMENT: &str = "without-projects.html";
 const API: &str = "/api/filament";
@@ -28,7 +30,7 @@ async fn listen(router: Router) -> String {
 
 struct Bundle {
     _workshop: test_support::Postgres,
-    _inventory: test_support::Postgres,
+    inventory: OwnerDatabase,
     _web: tempfile::TempDir,
     host: Host,
     direct: String,
@@ -38,8 +40,8 @@ struct Bundle {
 impl Bundle {
     async fn start() -> Self {
         let (workshop, inventory) =
-            tokio::join!(test_support::host_database(), test_support::postgres());
-        filament_service::migrate(&inventory.pool).await.unwrap();
+            tokio::join!(test_support::host_database(), OwnerDatabase::fresh());
+        inventory.pool.migrate().await.unwrap();
         let web = tempfile::tempdir().unwrap();
         tokio::fs::write(web.path().join(DOCUMENT), "<title>Reduced Filament</title>")
             .await
@@ -54,15 +56,9 @@ impl Bundle {
             web_index: None,
         };
         let (grant, access) = bind_source_configuration();
-        let settings = Settings {
-            mode: Mode::Bundled,
-            database_url: inventory.url.clone(),
-            public_url: host.public_url.clone(),
-            bind: ([127, 0, 0, 1], 0).into(),
-            catalog: "/nonexistent/catalog".into(),
-            web_root: web.path().into(),
-            tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
-        };
+        let mut settings = settings(&inventory, "/nonexistent/catalog".into());
+        settings.public_url.clone_from(&host.public_url);
+        settings.web_root = web.path().into();
         let (router, _changes) = filament_service::mount(
             &settings,
             inventory.pool.clone(),
@@ -84,7 +80,7 @@ impl Bundle {
         let proxy = listen(router.layer(Extension(ProxyIngress))).await;
         Self {
             _workshop: workshop,
-            _inventory: inventory,
+            inventory,
             _web: web,
             host,
             direct,
@@ -213,8 +209,13 @@ async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable
 #[tokio::test]
 async fn the_direct_listener_cannot_assert_the_trusted_proxy_address() {
     let bundle = Bundle::start().await;
-    sqlx::query("insert into spoolman_addresses (id, network, name) values (gen_random_uuid(), '192.0.2.4', 'fixture')")
-        .execute(&bundle._inventory.pool).await.unwrap();
+    crate::owner_sql!(
+        &bundle.inventory.pool,
+        sqlx::query("insert into spoolman_addresses (id, network, name) values ($1, '192.0.2.4/32', 'fixture')")
+            .bind(Uuid::new_v4()),
+        execute
+    )
+    .unwrap();
     let caller = Client::new();
     let request = |origin: &str| {
         caller

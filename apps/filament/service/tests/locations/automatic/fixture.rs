@@ -1,4 +1,5 @@
-use chrono::{DateTime, TimeDelta, Timelike, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Timelike, Utc};
+use filament_service::Database;
 use reqwest::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,6 +23,10 @@ pub(super) struct Dryer {
 
 pub(super) fn config() -> Value {
     json!({"start_watts":40.0, "standby_watts":3.0, "start_seconds":10, "stop_seconds":20})
+}
+
+pub(super) fn sqlite_time(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Micros, true)
 }
 
 impl Dryer {
@@ -93,11 +98,12 @@ impl Dryer {
             "update dryer_settings set enabled_at = $1",
             "update dryer_visits set arrived_at = $1",
         ] {
-            sqlx::query(query)
-                .bind(self.at(-300))
-                .execute(&self.service.pool)
-                .await
-                .unwrap();
+            crate::owner_sql!(
+                &self.service.pool,
+                |time| sqlx::query(sqlx::AssertSqlSafe(query)).bind(time(self.at(-300))),
+                execute
+            )
+            .unwrap();
         }
     }
 
@@ -111,37 +117,47 @@ impl Dryer {
             .fetch_one(&self.service.host_pool)
             .await
             .unwrap();
-        let mut tx = self.service.pool.begin().await.unwrap();
-        for sample in samples {
-            let (at, role, value, unit) = match *sample {
-                Sample::Watts(at, w) => (at, "power", Some(w), Some("W")),
-                Sample::Kwh(at, kwh) => (at, "energy", Some(kwh), Some("kWh")),
-                Sample::Temperature(at, t, unit) => (at, "temperature", Some(t), Some(unit)),
-                Sample::Unavailable(at) => (at, "power", None, None),
-            };
-            let written = sqlx::query(
-                "insert into place_sensor_observations
-                     (place_id, revision, role, entity_id, source_id, value, unit, observed_at)
-                 select b.place_id, b.revision, $1,
-                        case $1 when 'power' then b.power when 'energy' then b.energy
-                                when 'temperature' then b.temperature end,
-                        b.source_id, $2, $3, $4
-                 from place_climate_bindings b
-                 join places p on p.id=b.place_id where p.code=$5 and b.source_id=$6
-                 on conflict (place_id, role) do update set
-                     value=excluded.value, unit=excluded.unit, observed_at=excluded.observed_at",
-            )
-            .bind(role)
-            .bind(value)
-            .bind(unit)
-            .bind(self.at(at))
-            .bind(&self.code)
-            .bind(source)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-            assert_eq!(written.rows_affected(), 1);
+        macro_rules! replay {
+            ($begin:expr, $time:expr) => {{
+                let mut tx = $begin.await.expect("begin trace replay");
+                for sample in samples {
+                    let (at, role, value, unit) = match *sample {
+                        Sample::Watts(at, w) => (at, "power", Some(w), Some("W")),
+                        Sample::Kwh(at, kwh) => (at, "energy", Some(kwh), Some("kWh")),
+                        Sample::Temperature(at, t, unit) => {
+                            (at, "temperature", Some(t), Some(unit))
+                        }
+                        Sample::Unavailable(at) => (at, "power", None, None),
+                    };
+                    let written = sqlx::query(
+                        "insert into place_sensor_observations
+                             (place_id, revision, role, entity_id, source_id, value, unit, observed_at)
+                         select b.place_id, b.revision, $1,
+                                case $1 when 'power' then b.power when 'energy' then b.energy
+                                        when 'temperature' then b.temperature end,
+                                b.source_id, $2, $3, $4
+                         from place_climate_bindings b
+                         join places p on p.id=b.place_id where p.code=$5 and b.source_id=$6
+                         on conflict (place_id, role) do update set
+                             value=excluded.value, unit=excluded.unit, observed_at=excluded.observed_at",
+                    )
+                    .bind(role)
+                    .bind(value)
+                    .bind(unit)
+                    .bind(($time)(self.at(at)))
+                    .bind(&self.code)
+                    .bind(source)
+                    .execute(&mut *tx)
+                    .await
+                    .expect("publish an observation");
+                    assert_eq!(written.rows_affected(), 1);
+                }
+                tx.commit().await.expect("commit trace replay");
+            }};
         }
-        tx.commit().await.unwrap();
+        match &self.service.pool {
+            Database::Postgres(pool) => replay!(pool.begin(), std::convert::identity),
+            Database::Sqlite(pool) => replay!(pool.begin_with("BEGIN IMMEDIATE"), sqlite_time),
+        }
     }
 }

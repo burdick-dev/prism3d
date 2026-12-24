@@ -2,6 +2,7 @@
 //! back into stock, add and take off its tags, move it and return it home. Each calls the same
 //! change the app's routes do and answers the spool as the contract gives it.
 
+use crate::database::query_pool;
 use std::collections::HashMap;
 
 use axum::Json;
@@ -18,11 +19,9 @@ use filament::place::Destination;
 use filament::spool_change::Weighing;
 use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query as SqlQuery};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Query as SqlQuery};
 use serde_json::Value;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Params;
@@ -135,15 +134,16 @@ pub async fn add_tag(
         return Err(Problem::invalid(errors));
     }
     let id = tags::add_nfc(&state, &code, value).await?;
-    let (sql, args) = SqlQuery::select()
-        .columns(["id", "kind", "value"])
-        .expr_as(Expr::col("created_at"), "added_at")
-        .from("spool_tags")
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let tag: Tag = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(&state.pool)
-        .await?;
+    let tag: Tag = query_pool!(
+        &state.pool,
+        SqlQuery::select()
+            .columns(["id", "kind", "value"])
+            .expr_as(Expr::col("created_at"), "added_at")
+            .from("spool_tags")
+            .and_where(Expr::col("id").eq(id)),
+        query_as_with,
+        fetch_one
+    )?;
     let answer =
         json!({ "id": tag.id, "kind": tag.kind, "value": tag.value, "added_at": tag.added_at });
     Ok((StatusCode::CREATED, Json(answer)).into_response())

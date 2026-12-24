@@ -11,11 +11,16 @@ use sea_query::{
     Query,
 };
 use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor};
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::{Payload, Print, grams};
-use crate::{history::Change, machines::Evidence, printer_places};
+use crate::{
+    database::{Engine, Stored, Transaction, query_tx},
+    history::Change,
+    machines::Evidence,
+    printer_places,
+};
 
 const PRINTS: &str = "spool_prints";
 const RECONCILE: &str = "filament_usage_reconcile";
@@ -37,6 +42,10 @@ const ATTRIBUTION: [&str; 11] = [
 
 /// Serialize receiver updates, deletion/replacement and human attribution.
 pub(crate) async fn lock(tx: &mut Change<'_>) -> sqlx::Result<()> {
+    // BEGIN IMMEDIATE already serializes SQLite usage changes.
+    let Transaction::Postgres(tx) = tx else {
+        return Ok(());
+    };
     let key = Func::cust("hashtext").arg("filament: print usage");
     let (sql, args) = Query::select()
         .expr(Func::cust("pg_advisory_xact_lock").arg(key))
@@ -48,13 +57,11 @@ pub(crate) async fn lock(tx: &mut Change<'_>) -> sqlx::Result<()> {
 }
 
 pub(crate) async fn history_verified(tx: &mut Change<'_>) -> sqlx::Result<bool> {
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .expr(Expr::col("receipts_fenced").not())
         .from("filament_inventory_history")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await
+        .take();
+    query_tx!(tx, statement, query_scalar_with, fetch_one)
 }
 
 fn usage_key(key: UsageKey) -> Expr {
@@ -63,15 +70,13 @@ fn usage_key(key: UsageKey) -> Expr {
         .and(Expr::col("usage_fact").eq(Uuid::from(key.fact)))
 }
 
-pub(crate) async fn find(db: impl PgExecutor<'_>, key: UsageKey) -> sqlx::Result<Option<Print>> {
-    let (sql, args) = Query::select()
+pub(crate) async fn find(tx: &mut Change<'_>, key: UsageKey) -> sqlx::Result<Option<Print>> {
+    let statement = Query::select()
         .column(Asterisk)
         .from(PRINTS)
         .and_where(usage_key(key))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .take();
+    query_tx!(tx, statement, query_as_with, fetch_optional)
 }
 
 pub(super) async fn find_for_job(
@@ -80,23 +85,21 @@ pub(super) async fn find_for_job(
     holder: &str,
     position: i32,
 ) -> sqlx::Result<Option<Print>> {
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column(Asterisk)
         .from(PRINTS)
         .and_where(Expr::col("job_id").eq(job))
         .and_where(Expr::col("holder").eq(holder))
         .and_where(Expr::col("position").eq(position))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await
+        .take();
+    query_tx!(tx, statement, query_as_with, fetch_optional)
 }
 
 pub(super) async fn pending_reconciliation(
     tx: &mut Change<'_>,
     batch: u16,
 ) -> sqlx::Result<Vec<Print>> {
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column(("p", Asterisk))
         .from_as(PRINTS, "p")
         .join_as(
@@ -112,20 +115,16 @@ pub(super) async fn pending_reconciliation(
                 .map(|column| (("p", column), Order::Asc)),
         )
         .limit(u64::from(batch))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await
+        .take();
+    query_tx!(tx, statement, query_as_with, fetch_all)
 }
 
 pub(super) async fn finish_reconciliation(tx: &mut Change<'_>, key: UsageKey) -> sqlx::Result<()> {
-    let (sql, args) = Query::delete()
+    let statement = Query::delete()
         .from_table(RECONCILE)
         .and_where(usage_key(key))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
     Ok(())
 }
 
@@ -138,16 +137,18 @@ pub(super) async fn lock_stock(
         .not()
         .and(Expr::col("removed_at").is_null())
         .and(Expr::col("archived_at").is_null());
-    let (sql, args) = Query::select()
+    let mut statement = Query::select();
+    statement
         .columns(["starting_weight_grams", REMAINING])
         .from("spools")
         .and_where(Expr::col("id").eq(spool))
-        .and_where(available.or(retained))
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await
+        .and_where(available.or(retained));
+    if tx.engine() == Engine::Postgres {
+        statement.lock(LockType::Update);
+    }
+    let weights: Option<(Stored<Decimal>, Stored<Decimal>)> =
+        query_tx!(tx, statement, query_as_with, fetch_optional)?;
+    Ok(weights.map(|(starting, remaining)| (starting.0, remaining.0)))
 }
 
 pub(super) async fn adjust_stock(
@@ -155,14 +156,18 @@ pub(super) async fn adjust_stock(
     spool: Uuid,
     delta: Decimal,
 ) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
+    let balance = Expr::col(REMAINING).add(delta);
+    let balance = match tx.engine() {
+        Engine::Postgres => balance,
+        // Match the PostgreSQL column's milligram precision after SQLite REAL arithmetic.
+        Engine::Sqlite => Func::cust("round").arg(balance).arg(3_i32).into(),
+    };
+    let statement = Query::update()
         .table("spools")
         .and_where(Expr::col("id").eq(spool))
-        .value(REMAINING, Expr::col(REMAINING).add(delta))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .value(REMAINING, balance)
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
     Ok(())
 }
 
@@ -175,7 +180,11 @@ pub(super) async fn save(
 ) -> sqlx::Result<()> {
     let payload = serde_json::to_value(Payload::from(fact))
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
-    let (sql, args) = Query::insert()
+    let revision = match tx.engine() {
+        Engine::Postgres => Func::cust("gen_random_uuid").into(),
+        Engine::Sqlite => Expr::val(Uuid::new_v4()),
+    };
+    let statement = Query::insert()
         .into_table(PRINTS)
         .columns(JOB_POSITION.into_iter().chain(ATTRIBUTION))
         .values([
@@ -189,7 +198,7 @@ pub(super) async fn save(
             Expr::val(Uuid::from(source)),
             Expr::val(Uuid::from(fact.fact_id)),
             Expr::val(payload),
-            Func::cust("gen_random_uuid").into(),
+            revision,
             Expr::val(evidence.gap()),
             Expr::val(fact.outcome != UsageOutcome::InProgress),
             Expr::val(fact.occupancy_observed_at),
@@ -200,9 +209,7 @@ pub(super) async fn save(
                 .update_columns(ATTRIBUTION)
                 .to_owned(),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use filament::details::{Details, guess_size};
+use filament_service::Database;
 use prism3d_contracts::{
     filament::stock_v1::{
         CatalogMatch, ColorId, FilamentId, Mass, Placement, SlotStock, SlotStockReader, Spot,
@@ -9,11 +10,10 @@ use prism3d_contracts::{
     host::identity_v1::bind_caller_audience,
     machines::materials_v1::{HolderPresence, SlotReport},
 };
-use rust_decimal::Decimal;
-use sqlx::{PgPool, types::Json};
+use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::{Fixture, Subject, at, known_tag, source};
+use super::{Fixture, Subject, at, known_tag, source, spool};
 
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const WHITE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
@@ -29,38 +29,14 @@ async fn registered_matching_returns_only_eligible_stock_in_inventory_order() {
     let archived = stocked(db, "750", RED).await;
     stocked(db, "599.999", RED).await;
     stocked(db, "900", WHITE).await;
-    let shelf: Uuid = sqlx::query_scalar(
-        "insert into places (id, kind, name, column_count, row_count)
-         values (gen_random_uuid(), 'shelf', 'Test shelf', 4, 4) returning id",
+    let shelf = put_on_shelf(db, storage).await;
+    crate::owner_sql!(
+        db,
+        sqlx::query("update spools set on_order = true where id = $1").bind(ordered),
+        execute
     )
-    .fetch_one(db)
-    .await
     .unwrap();
-    sqlx::query("update spools set place_id = $2, spot_column = 2, spot_row = 3 where id = $1")
-        .bind(storage)
-        .bind(shelf)
-        .execute(db)
-        .await
-        .unwrap();
-    sqlx::query("update spools set on_order = true where id = $1")
-        .bind(ordered)
-        .execute(db)
-        .await
-        .unwrap();
-    sqlx::query(
-        "update spools set archived_at = $2, archive_reason = 'Damaged' where id = any($1)",
-    )
-    .bind([archived, removed])
-    .bind(at(1))
-    .execute(db)
-    .await
-    .unwrap();
-    sqlx::query("update spools set removed_at = $2 where id = $1")
-        .bind(removed)
-        .bind(at(1))
-        .execute(db)
-        .await
-        .unwrap();
+    mark_archived_and_removed(db, archived, removed).await;
 
     let (grant, access) = bind_stock_match();
     let owner = fixture.owner_with_stock(None, Some(access));
@@ -101,6 +77,50 @@ async fn registered_matching_returns_only_eligible_stock_in_inventory_order() {
     assert_eq!(found[1].placement, None);
 }
 
+async fn put_on_shelf(db: &Database, spool: Uuid) -> Uuid {
+    let shelf = crate::owner_sql!(
+        db,
+        sqlx::query_scalar(
+            "insert into places (id, kind, name, column_count, row_count, code)
+             values ($1, 'shelf', 'Test shelf', 4, 4, 'SHF') returning id",
+        )
+        .bind(Uuid::new_v4()),
+        fetch_one
+    )
+    .unwrap();
+    crate::owner_sql!(
+        db,
+        sqlx::query("update spools set place_id = $2, spot_column = 2, spot_row = 3 where id = $1")
+            .bind(spool)
+            .bind(shelf),
+        execute
+    )
+    .unwrap();
+    shelf
+}
+
+async fn mark_archived_and_removed(db: &Database, archived: Uuid, removed: Uuid) {
+    crate::owner_sql!(
+        db,
+        |time| sqlx::query(
+            "update spools set archived_at = $3, archive_reason = 'Damaged' where id in ($1, $2)"
+        )
+        .bind(archived)
+        .bind(removed)
+        .bind(time(at(1))),
+        execute
+    )
+    .unwrap();
+    crate::owner_sql!(
+        db,
+        |time| sqlx::query("update spools set removed_at = $2 where id = $1")
+            .bind(removed)
+            .bind(time(at(1))),
+        execute
+    )
+    .unwrap();
+}
+
 #[tokio::test]
 async fn catalog_suggestion_tag_and_recorded_occupant_are_independent_slot_facts() {
     let fixture = Fixture::new().await;
@@ -125,12 +145,14 @@ async fn catalog_suggestion_tag_and_recorded_occupant_are_independent_slot_facts
     let before = owner.resolve_slot(&caller, &target).await.unwrap();
     let destination = before.place.unwrap();
     assert_eq!(destination.spot, Spot::Ams(target.position.slot));
-    sqlx::query("update spools set place_id = $2, position = 1 where id = $1")
-        .bind(occupant)
-        .bind(Uuid::from(destination.place))
-        .execute(db)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        db,
+        sqlx::query("update spools set place_id = $2, position = 1 where id = $1")
+            .bind(occupant)
+            .bind(Uuid::from(destination.place)),
+        execute
+    )
+    .unwrap();
 
     let slot = owner.resolve_slot(&caller, &target).await.unwrap();
     assert_eq!(slot.placed[0].spool, occupant.into());
@@ -204,26 +226,30 @@ async fn a_database_outage_is_not_an_empty_stock_result() {
         minimum: Mass(0),
         color: None,
     };
-    fixture.db.pool.close().await;
+    fixture.db.close().await;
     assert_eq!(
         owner.match_stock(&grant, &query).await,
         Err(StockReadError::Unavailable)
     );
 }
 
-async fn stocked(db: &PgPool, remaining: &str, color: &str) -> Uuid {
+async fn stocked(db: &Database, remaining: &str, color: &str) -> Uuid {
     let catalog = source::catalog();
     let (filament, color_snapshot) = catalog.color(color).unwrap().unwrap();
     let size = guess_size(&filament, &color_snapshot, None, 1000.0, false);
     let details = Details::copy(&filament, &color_snapshot, size, catalog.version());
-    sqlx::query_scalar(
-        "insert into spools (id, starting_weight_grams, remaining_weight_grams, bought_as, catalog_id, details)
-         values (gen_random_uuid(), 1000, $1, 'spool', $2, $3) returning id",
+    let id = spool(db, 1000).await;
+    crate::owner_sql!(
+        db,
+        sqlx::query_scalar(
+            "update spools set remaining_weight_grams = cast(cast($1 as text) as decimal),
+         catalog_id = $2, details = $3 where id = $4 returning id",
+        )
+        .bind(remaining)
+        .bind(Uuid::parse_str(color).unwrap())
+        .bind(Json(details))
+        .bind(id),
+        fetch_one
     )
-    .bind(remaining.parse::<Decimal>().unwrap())
-    .bind(Uuid::parse_str(color).unwrap())
-    .bind(Json(details))
-    .fetch_one(db)
-    .await
     .unwrap()
 }

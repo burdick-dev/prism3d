@@ -2,6 +2,7 @@
 //! and its file type, such as `/api/filament/labels/spools/K7Q2M.png`; the query names the choices,
 //! and `download` asks the browser to save the file instead of showing it.
 
+use crate::database::{Pool, query_pool};
 use axum::Router;
 use axum::extract::Path;
 use axum::extract::Query;
@@ -21,16 +22,13 @@ use filament::label::Undrawn;
 use filament::label::render;
 use filament::label::render_place;
 use filament::spool_code::SpoolCode;
-use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query as SqlQuery};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, JoinType, Query as SqlQuery};
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
-use crate::details::stored;
 use crate::places;
 
 pub fn routes() -> Router<AppState> {
@@ -118,24 +116,25 @@ pub(crate) async fn draw_color(
 /// The values of the spool with `code` and the name of its home, the place it lives, as the
 /// Places page names it; `None` when no spool has the code.
 async fn spool_facts(
-    pool: &PgPool,
+    pool: &Pool,
     code: &str,
 ) -> Result<Option<(sqlx::types::Json<Stored>, Option<String>)>, sqlx::Error> {
-    let (sql, args) = SqlQuery::select()
-        .expr(Expr::cust(stored!()))
-        .column(("p", "name"))
-        .from_as("spools", "s")
-        .join_as(
-            JoinType::LeftJoin,
-            "places",
-            "p",
-            Expr::col(("p", "id")).equals(("s", "home_place_id")),
-        )
-        .and_where(Expr::col(("s", "code")).eq(code))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+    query_pool!(
+        pool,
+        SqlQuery::select()
+            .expr(crate::database::expressions::stored_spool(pool.engine()))
+            .column(("p", "name"))
+            .from_as("spools", "s")
+            .join_as(
+                JoinType::LeftJoin,
+                "places",
+                "p",
+                Expr::col(("p", "id")).equals(("s", "home_place_id")),
+            )
+            .and_where(Expr::col(("s", "code")).eq(code)),
+        query_as_with,
+        fetch_optional
+    )
 }
 
 async fn spool(
@@ -173,7 +172,7 @@ pub(crate) async fn draw_spool(
 
 /// The name of the place with `id`, as the Places page names it, when a spool added to it makes
 /// it its home: a shelf or cabinet, as adding a spool decides. `None` for any other place.
-pub(crate) async fn home_name(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+pub(crate) async fn home_name(pool: &Pool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(place_facts(pool, id)
         .await?
         .filter(|(_, kind, _)| crate::spools::HOME_KINDS.contains(&kind.as_str()))
@@ -183,17 +182,18 @@ pub(crate) async fn home_name(pool: &PgPool, id: Uuid) -> Result<Option<String>,
 /// The code, the kind and the name, as its page heads it, of the place with `id`, or `None` when no
 /// place has it.
 async fn place_facts(
-    pool: &PgPool,
+    pool: &Pool,
     id: Uuid,
 ) -> Result<Option<(String, String, String)>, sqlx::Error> {
-    let (sql, args) = SqlQuery::select()
-        .columns(["code", "kind", "name"])
-        .from("filament_places")
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+    query_pool!(
+        pool,
+        SqlQuery::select()
+            .columns(["code", "kind", "name"])
+            .from("filament_places")
+            .and_where(Expr::col("id").eq(id)),
+        query_as_with,
+        fetch_optional
+    )
 }
 
 /// A place code, by the place's code. It has no choices; only `download` is read. Its QR code

@@ -83,7 +83,6 @@ use axum::http::header;
 use axum::routing::get;
 use filament::catalog::Catalog;
 use prism3d_host::{Host, LocalIdentity};
-use sqlx::PgPool;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use place_climate::Sources;
@@ -91,6 +90,7 @@ pub use place_climate::Sources;
 pub use bundled::ProxyIngress;
 pub use catalog::{CatalogRefused, check as check_catalog};
 pub use changes::Changes;
+pub use database::{Engine, Pool as Database, Transaction as DatabaseTransaction};
 pub use failure::Failure;
 pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::migrate;
@@ -99,15 +99,16 @@ pub use prism3d_host::LocalConfig;
 pub use standalone::{PermissionsError, permissions_command};
 pub use start_error::StartError;
 pub use startup::{
-    BundlePorts, DEFAULT_CATALOG, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT, Settings, mount, run,
-    serve, start, start_fixture_with_machines, start_standalone, start_with_identity,
+    BundlePorts, DEFAULT_CATALOG, DEFAULT_SQLITE_PATH, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT,
+    Settings, mount, open_database, run, serve, start, start_fixture_with_machines,
+    start_standalone, start_with_identity,
 };
 
 /// What every request handler shares.
 #[derive(Clone)]
 pub struct AppState {
     pub mode: Mode,
-    pub pool: PgPool,
+    pub pool: Database,
     pub catalog: Arc<Catalog>,
     /// Prism3D's address as people reach it, such as `https://prism3d.example`, for the links
     /// that labels' QR codes open (ADR 0017).
@@ -121,10 +122,15 @@ pub struct AppState {
 }
 
 /// The service's routes, with a change stream that nothing feeds: for a test of the routes alone.
-pub fn router(pool: PgPool, catalog: Catalog, web_root: &Path, public_url: &str) -> Router {
+pub fn router(
+    pool: impl Into<Database>,
+    catalog: Catalog,
+    web_root: &Path,
+    public_url: &str,
+) -> Router {
     let state = AppState {
         mode: Mode::Bundled,
-        pool,
+        pool: pool.into(),
         catalog: Arc::new(catalog),
         public_url: public_url.into(),
         changes: changes::Changes::default(),

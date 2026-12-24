@@ -71,8 +71,8 @@ pub async fn with_settings(
     api: &str,
     settings_key: Option<prism3d_ai::SettingsKey>,
 ) -> (Service, Person) {
-    let (postgres, host) = tokio::join!(test_support::postgres(), test_support::postgres());
-    let mut settings = super::settings(&postgres.url, test_support::catalog().to_path_buf());
+    let (database, host) = tokio::join!(super::OwnerDatabase::fresh(), test_support::postgres());
+    let mut settings = super::settings(&database, test_support::catalog().to_path_buf());
     settings.mode = filament_service::Mode::Standalone;
     settings.tailscale_api = api.to_string();
     let mut key = [0; 32];
@@ -89,7 +89,7 @@ pub async fn with_settings(
     let admin = Person::seed(&host.pool, key, "Ada", "admin").await;
     let member = Person::seed(&host.pool, key, "Grace", "member").await;
     (
-        super::serving(postgres, host, None, server, admin.client(0)),
+        super::serving(database, host, None, server, admin.client(0)),
         member,
     )
 }

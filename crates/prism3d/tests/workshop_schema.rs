@@ -33,9 +33,10 @@ async fn migrate(
     if let Some(db) = machines {
         command.env("PRISM3D_MACHINES_DATABASE_URL", &db.url);
     }
-    if let Some(db) = filament {
-        command.env("PRISM3D_FILAMENT_DATABASE_URL", &db.url);
-    }
+    command.env(
+        "PRISM3D_FILAMENT_DATABASE_URL",
+        filament.map_or("", |db| db.url.as_str()),
+    );
     if let Some((db, installed)) = production {
         command
             .env(

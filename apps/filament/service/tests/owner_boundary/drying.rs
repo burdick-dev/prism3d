@@ -1,5 +1,6 @@
 use std::num::NonZeroU64;
 
+use filament_service::Database;
 use prism3d_contracts::{
     filament::drying_v1::{
         DryingReadError, DryingReader, DryingResultId, DryingSource, DryingSubject, Participation,
@@ -9,23 +10,30 @@ use prism3d_contracts::{
     machines::materials_v1::{AmsDryingInterval, DryingState, MaterialFact, Occupancy},
     observations::measurements_v1::Finite,
 };
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Fixture, Subject, at, spool};
+use crate::owner_sql;
 
 #[tokio::test]
 async fn manual_drying_is_scoped_to_its_place_and_participants_with_no_measured_peak() {
     let fixture = Fixture::new().await;
     let db = &fixture.db.pool;
-    let dryer = place(db).await;
+    let dryer = place(db, "DRY").await;
     let participant = spool(db, 750).await;
     let other = spool(db, 750).await;
-    let id: Uuid = sqlx::query_scalar(
-        "insert into drying_entries(id, place_id, started_at, temperature_celsius, duration_seconds)
-         values (gen_random_uuid(), $1, $2, 48, 3600) returning id",
+    let insert = "insert into drying_entries
+        (id, place_id, started_at, temperature_celsius, duration_seconds)
+        values ($3, $1, $2, 48, 3600) returning id";
+    let id: Uuid = owner_sql!(
+        db,
+        |time| sqlx::query_scalar(insert)
+            .bind(dryer)
+            .bind(time(at(5)))
+            .bind(Uuid::new_v4()),
+        fetch_one
     )
-    .bind(dryer).bind(at(5)).fetch_one(db).await.unwrap();
+    .unwrap();
     associate(db, id, participant).await;
     let id = DryingResultId::Entry(id.into());
     let owner = fixture.owner(None);
@@ -76,24 +84,9 @@ async fn an_assisted_visit_uses_actual_participation_and_changes_revision_when_m
  {
     let fixture = Fixture::new().await;
     let db = &fixture.db.pool;
-    let dryer = place(db).await;
+    let dryer = place(db, "DRY").await;
     let participant = spool(db, 750).await;
-    let session: Uuid = sqlx::query_scalar(
-        "insert into dryer_sessions(id, place_id, started_at, ended_at, target_temperature_celsius,
-             target_seconds, peak_temperature_celsius, peak_watts, energy_kwh)
-         values (gen_random_uuid(), $1, $2, $3, 60, 7200, 52.5, 95, 0.15) returning id",
-    )
-    .bind(dryer)
-    .bind(at(0))
-    .bind(at(3600))
-    .fetch_one(db)
-    .await
-    .unwrap();
-    let entry: Uuid = sqlx::query_scalar(
-        "insert into drying_entries(id, place_id, started_at, duration_seconds, automatic_session_id, automatic_end)
-         values (gen_random_uuid(), $1, $2, 1800, $3, $4) returning id",
-    )
-    .bind(dryer).bind(at(60)).bind(session).bind(at(1860)).fetch_one(db).await.unwrap();
+    let (session, entry) = assisted_visit(db, dryer).await;
     associate(db, entry, participant).await;
     let id = DryingResultId::Entry(entry.into());
     let owner = fixture.owner(None);
@@ -117,8 +110,16 @@ async fn an_assisted_visit_uses_actual_participation_and_changes_revision_when_m
     assert_eq!(before.conditions.measured_peak_celsius, Finite::new(52.5));
     assert_eq!(before.conditions.measured_peak_watts, Finite::new(95.0));
     assert_eq!(before.conditions.measured_energy_kwh, Finite::new(0.15));
-    sqlx::query("update dryer_sessions set peak_temperature_celsius = 54, revision = gen_random_uuid() where id = $1")
-        .bind(session).execute(db).await.unwrap();
+    owner_sql!(
+        db,
+        sqlx::query(
+            "update dryer_sessions set peak_temperature_celsius = 54, revision = $2 where id = $1"
+        )
+        .bind(session)
+        .bind(Uuid::new_v4()),
+        execute
+    )
+    .unwrap();
     let after = owner.result(&caller, subject, id).await.unwrap().unwrap();
     assert_eq!(after.id, before.id);
     assert_ne!(after.revision, before.revision);
@@ -126,18 +127,58 @@ async fn an_assisted_visit_uses_actual_participation_and_changes_revision_when_m
     assert_eq!(after.conditions.measured_peak_celsius, Finite::new(54.0));
 }
 
+async fn assisted_visit(db: &Database, dryer: Uuid) -> (Uuid, Uuid) {
+    let insert_session = "insert into dryer_sessions
+        (id, place_id, started_at, ended_at, target_temperature_celsius,
+         target_seconds, peak_temperature_celsius, peak_watts, energy_kwh)
+        values ($4, $1, $2, $3, 60, 7200, 52.5, 95, 0.15) returning id";
+    let session = owner_sql!(
+        db,
+        |time| sqlx::query_scalar(insert_session)
+            .bind(dryer)
+            .bind(time(at(0)))
+            .bind(time(at(3600)))
+            .bind(Uuid::new_v4()),
+        fetch_one
+    )
+    .unwrap();
+    let insert_entry = "insert into drying_entries
+        (id, place_id, started_at, duration_seconds, automatic_session_id, automatic_end)
+        values ($5, $1, $2, 1800, $3, $4) returning id";
+    let entry = owner_sql!(
+        db,
+        |time| sqlx::query_scalar(insert_entry)
+            .bind(dryer)
+            .bind(time(at(60)))
+            .bind(session)
+            .bind(time(at(1860)))
+            .bind(Uuid::new_v4()),
+        fetch_one
+    )
+    .unwrap();
+    (session, entry)
+}
+
 #[tokio::test]
 async fn an_unassigned_automatic_session_is_a_place_review_without_any_spool_history() {
     let fixture = Fixture::new().await;
     let db = &fixture.db.pool;
-    let dryer = place(db).await;
-    let another_dryer = place(db).await;
+    let dryer = place(db, "DRY").await;
+    let another_dryer = place(db, "DR2").await;
     let participant = spool(db, 750).await;
-    let session: Uuid = sqlx::query_scalar(
-        "insert into dryer_sessions(id, place_id, detected_start, started_at, ended_at, peak_watts, reason)
-         values (gen_random_uuid(), $1, $2, $2, $3, 75, 'unassigned') returning id",
+    let insert = "insert into dryer_sessions
+        (id, place_id, detected_start, started_at, ended_at, peak_watts, reason)
+        values ($4, $1, $2, $2, $3, 75, 'unassigned') returning id";
+    let session: Uuid = owner_sql!(
+        db,
+        |time| sqlx::query_scalar(insert)
+            .bind(dryer)
+            .bind(time(at(0)))
+            .bind(time(at(3600)))
+            .bind(Uuid::new_v4()),
+        fetch_one
     )
-    .bind(dryer).bind(at(0)).bind(at(3600)).fetch_one(db).await.unwrap();
+    .unwrap();
     let owner = fixture.owner(None);
     let caller = fixture.caller();
     let id = DryingResultId::SessionReview(session.into());
@@ -172,17 +213,20 @@ async fn an_unassigned_automatic_session_is_a_place_review_without_any_spool_his
 async fn an_interrupted_assisted_review_does_not_invent_an_end_or_hide_missing_evidence() {
     let fixture = Fixture::new().await;
     let db = &fixture.db.pool;
-    let dryer = place(db).await;
-    let session: Uuid = sqlx::query_scalar(
-        "insert into dryer_sessions(id, place_id, started_at, last_reading, target_seconds,
+    let dryer = place(db, "DRY").await;
+    let session: Uuid = owner_sql!(
+        db,
+        |time| sqlx::query_scalar(
+            "insert into dryer_sessions(id, place_id, started_at, last_reading, target_seconds,
              target_temperature_celsius, reason)
-         values (gen_random_uuid(), $1, $2, $3, 7200, 55, 'interrupted') returning id",
+         values ($4, $1, $2, $3, 7200, 55, 'interrupted') returning id",
+        )
+        .bind(dryer)
+        .bind(time(at(0)))
+        .bind(time(at(90)))
+        .bind(Uuid::new_v4()),
+        fetch_one
     )
-    .bind(dryer)
-    .bind(at(0))
-    .bind(at(90))
-    .fetch_one(db)
-    .await
     .unwrap();
     let id = DryingResultId::SessionReview(session.into());
     let subject = DryingSubject::Place(dryer.into());
@@ -196,16 +240,17 @@ async fn an_interrupted_assisted_review_does_not_invent_an_end_or_hide_missing_e
     );
     assert_eq!(found.review, Some(ReviewReason::Interrupted));
     assert_eq!(found.conditions.target_seconds, NonZeroU64::new(7200));
-    sqlx::query("update dryer_sessions set last_reading = null where id = $1")
-        .bind(session)
-        .execute(db)
-        .await
-        .unwrap();
+    owner_sql!(
+        db,
+        sqlx::query("update dryer_sessions set last_reading = null where id = $1").bind(session),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         owner.result(&caller, subject, id).await,
         Err(DryingReadError::Unavailable)
     );
-    db.close().await;
+    fixture.db.close().await;
     assert_eq!(
         owner.result(&caller, subject, id).await,
         Err(DryingReadError::Unavailable)
@@ -238,12 +283,13 @@ async fn an_open_ams_interval_without_a_historical_occupant_is_visible_only_by_p
         .source
         .material(MaterialFact::AmsDrying(interval.clone()));
     fixture.receiver().catch_up(db).await.unwrap();
-    let (id, place): (Uuid, Uuid) =
+    let (id, place): (Uuid, Uuid) = owner_sql!(
+        db,
         sqlx::query_as("select id, place_id from drying_entries where ams_spot_id = $1")
-            .bind(Uuid::from(interval.id))
-            .fetch_one(db)
-            .await
-            .unwrap();
+            .bind(Uuid::from(interval.id)),
+        fetch_one
+    )
+    .unwrap();
     let id = DryingResultId::Entry(id.into());
     let owner = fixture.owner(None);
     let caller = fixture.caller();
@@ -266,16 +312,27 @@ async fn an_open_ams_interval_without_a_historical_occupant_is_visible_only_by_p
     );
 }
 
-async fn place(db: &PgPool) -> Uuid {
-    sqlx::query_scalar("insert into places (id, kind, name) values (gen_random_uuid(), 'dryer', 'Test dryer') returning id")
-        .fetch_one(db).await.unwrap()
+async fn place(db: &Database, code: &str) -> Uuid {
+    owner_sql!(
+        db,
+        sqlx::query_scalar(
+            "insert into places (id, kind, name, code)
+             values ($1, 'dryer', 'Test dryer', $2) returning id"
+        )
+        .bind(Uuid::new_v4())
+        .bind(code),
+        fetch_one
+    )
+    .unwrap()
 }
 
-async fn associate(db: &PgPool, entry: Uuid, spool: Uuid) {
-    sqlx::query("insert into drying_entry_spools (drying_entry_id, spool_id) values ($1, $2)")
-        .bind(entry)
-        .bind(spool)
-        .execute(db)
-        .await
-        .unwrap();
+async fn associate(db: &Database, entry: Uuid, spool: Uuid) {
+    owner_sql!(
+        db,
+        sqlx::query("insert into drying_entry_spools (drying_entry_id, spool_id) values ($1, $2)")
+            .bind(entry)
+            .bind(spool),
+        execute
+    )
+    .unwrap();
 }

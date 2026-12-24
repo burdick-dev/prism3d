@@ -2,6 +2,7 @@
 //! catalog color onto a new spool, and keeping linked spools' copies in step with the catalog the
 //! service loaded. Every list and page reads a spool's values from here, never from the catalog.
 
+use crate::database::Pool;
 use filament::catalog::Catalog;
 use filament::catalog::Entry;
 use filament::details::Details;
@@ -12,13 +13,12 @@ use filament::details::guess_size;
 use filament::spool::ToChoose;
 use serde::Deserialize;
 use serde::Serialize;
-use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 mod store;
 
-/// A spool's copy and the values edited on it, as a query selects them with [`stored`].
+/// A spool's copy and the values edited on it, as selected by the owner store.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Stored {
     #[serde(default)]
@@ -29,14 +29,6 @@ pub struct Stored {
     #[serde(default)]
     pub to_choose: Option<ToChoose>,
 }
-
-/// SQL for the column a query selects as [`Stored`], for a spool named `s`.
-macro_rules! stored {
-    () => {
-        "jsonb_build_object('copy', s.details, 'edited', s.details_edited, 'to_choose', s.to_choose)"
-    };
-}
-pub(crate) use stored;
 
 impl Stored {
     /// The spool's values, its edits in place of the copied ones; `None` while it has no copy,
@@ -66,7 +58,7 @@ impl Stored {
     }
 }
 
-/// The entry of a stored spool, for the readers that select [`stored`] as `details`.
+/// The entry of a stored spool, for the readers that select `details`.
 pub fn entry(stored: &Json<Stored>) -> Option<Entry> {
     stored.0.entry()
 }
@@ -94,7 +86,7 @@ pub fn copy(
 #[derive(sqlx::FromRow)]
 struct Linked {
     id: Uuid,
-    catalog_id: String,
+    catalog_id: Uuid,
     details: Option<Json<Details>>,
     starting: f64,
     bought_as: String,
@@ -112,7 +104,13 @@ impl Linked {
         let before = self.details.as_ref().map(|details| &details.0);
         let size = before.and_then(|details| details.size.key());
         let refill = self.bought_as == "refill";
-        let details = copy(catalog, &self.catalog_id, size, self.starting, refill)?;
+        let details = copy(
+            catalog,
+            &self.catalog_id.to_string(),
+            size,
+            self.starting,
+            refill,
+        )?;
         Ok(details.map(|details| {
             let fields = before
                 .map(|before| changed(before, &details))
@@ -135,7 +133,7 @@ const COPIES_PER_BATCH: usize = 256;
 /// it is, link and copy, as an older or empty catalog lacks colors a spool may have (ADR 0018).
 /// A changed copy records `details_updated` with the fields that changed; values edited on a
 /// spool are never touched. Answers how many copies were written.
-pub async fn refresh(pool: &PgPool, catalog: &Catalog) -> Result<usize, String> {
+pub async fn refresh(pool: &Pool, catalog: &Catalog) -> Result<usize, String> {
     let failed = |error: &dyn std::fmt::Display| format!("spool details refresh failed: {error}");
     let version = catalog.version();
     let mut transaction = pool.begin().await.map_err(|e| failed(&e))?;

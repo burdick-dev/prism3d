@@ -84,10 +84,12 @@ async fn meters_are_read_only_sensors_for_dryers() {
 }
 
 async fn observations(service: &Service) -> Vec<String> {
-    sqlx::query_scalar("select role from place_sensor_observations order by role")
-        .fetch_all(&service.pool)
-        .await
-        .unwrap()
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select role from place_sensor_observations order by role"),
+        fetch_all
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -101,17 +103,24 @@ async fn edits_and_removal_clear_only_the_affected_observations() {
     assert_eq!(climate.0, 200, "{climate:?}");
     assert_eq!(power.0, 200, "{power:?}");
     let (climate, power) = (climate.1, power.1);
-    sqlx::query(
-        "insert into place_sensor_observations (place_id, revision, role, entity_id, source_id)
-         select place_id, revision, role, entity_id, source_id
-         from place_climate_bindings b
-         cross join lateral (values ('humidity', b.humidity), ('temperature', b.temperature),
-                                    ('power', b.power), ('energy', b.energy)) s(role, entity_id)
-         where entity_id is not null",
+    let published = crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "with roles(role) as (values ('humidity'), ('temperature'), ('power'), ('energy')),
+             bound as (
+                 select place_id, revision, role, source_id,
+                        case role when 'humidity' then humidity when 'temperature' then temperature
+                                  when 'power' then power when 'energy' then energy end as entity_id
+                 from place_climate_bindings cross join roles
+             )
+             insert into place_sensor_observations (place_id, revision, role, entity_id, source_id)
+             select place_id, revision, role, entity_id, source_id
+             from bound where entity_id is not null",
+        ),
+        execute
     )
-    .execute(&service.pool)
-    .await
     .unwrap();
+    assert_eq!(published, 4);
     let revision = power["revision"].as_str().unwrap();
     let edit = format!("{dryer}?revision={revision}");
     let mut changed = meter();

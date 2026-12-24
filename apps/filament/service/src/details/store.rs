@@ -5,15 +5,23 @@ use sea_query::{
     extension::postgres::PgExpr,
 };
 use sea_query_sqlx::SqlxBinder;
+use serde_json::json;
 use sqlx::{AssertSqlSafe, types::Json};
 
 use super::{CopyUpdate, Linked};
-use crate::history::Change;
+use crate::{
+    database::{Engine, Transaction, query_tx},
+    history::{self, Change},
+};
 
 // The same key for every instance so simultaneous startups refresh in turn.
 const REFRESH_LOCK: i64 = 0x5350_4f4f_4c43_4f50;
 
 pub(super) async fn lock_refresh(change: &mut Change<'_>) -> sqlx::Result<()> {
+    // BEGIN IMMEDIATE already serializes SQLite refreshes.
+    let Transaction::Postgres(change) = change else {
+        return Ok(());
+    };
     let (sql, args) = Query::select()
         .expr(Func::cust("pg_advisory_xact_lock").arg(REFRESH_LOCK))
         .build_sqlx(PostgresQueryBuilder);
@@ -27,12 +35,22 @@ pub(super) async fn outdated_copies(
     change: &mut Change<'_>,
     version: Option<&str>,
 ) -> sqlx::Result<Vec<Linked>> {
-    let saved_version = Expr::col("details").cast_json_field("catalog_version");
-    let (sql, args) = Query::select()
-        .columns(["id", "details", "bought_as"])
-        .expr_as(Func::cast_as(Expr::col("catalog_id"), "text"), "catalog_id")
+    let engine = change.engine();
+    let (saved_version, real) = match engine {
+        Engine::Postgres => (
+            Expr::col("details").cast_json_field("catalog_version"),
+            "float8",
+        ),
+        Engine::Sqlite => (
+            Expr::cust("json_extract(details, '$.catalog_version')"),
+            "real",
+        ),
+    };
+    let mut statement = Query::select();
+    statement
+        .columns(["id", "catalog_id", "details", "bought_as"])
         .expr_as(
-            Func::cast_as(Expr::col("starting_weight_grams"), "float8"),
+            Func::cast_as(Expr::col("starting_weight_grams"), real),
             "starting",
         )
         .from("spools")
@@ -42,12 +60,11 @@ pub(super) async fn outdated_copies(
                 .is_null()
                 .or(saved_version.binary(BinOper::Custom("IS DISTINCT FROM"), version)),
         )
-        .order_by("number", Order::Asc)
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **change)
-        .await
+        .order_by("number", Order::Asc);
+    if engine == Engine::Postgres {
+        statement.lock(LockType::Update);
+    }
+    query_tx!(change, statement, query_as_with, fetch_all)
 }
 
 /// Keep the PostgreSQL recordset expansion and data-modifying CTE together: history is written
@@ -57,6 +74,9 @@ pub(super) async fn save_copies(
     version: Option<&str>,
     copies: &[CopyUpdate],
 ) -> sqlx::Result<()> {
+    let Transaction::Postgres(pg) = change else {
+        return save_sqlite_copies(change, version, copies).await;
+    };
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with refreshed as ( \
@@ -71,7 +91,38 @@ pub(super) async fn save_copies(
     )
     .bind(Json(copies))
     .bind(version)
-    .execute(&mut **change)
+    .execute(&mut **pg)
     .await?;
+    Ok(())
+}
+
+async fn save_sqlite_copies(
+    change: &mut Change<'_>,
+    version: Option<&str>,
+    copies: &[CopyUpdate],
+) -> sqlx::Result<()> {
+    // The locked selection supplied these copies in spool order. Write history
+    // only for a changed copy whose spool was actually updated.
+    for copy in copies {
+        let details = serde_json::to_value(&copy.details)
+            .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let statement = Query::update()
+            .table("spools")
+            .value("details", details)
+            .and_where(Expr::col("id").eq(copy.id))
+            .take();
+        let changed = query_tx!(change, statement, query_with, execute)?;
+        if let Some(fields) = &copy.fields
+            && changed.rows_affected() > 0
+        {
+            history::record(
+                change,
+                copy.id,
+                "details_updated",
+                json!({ "fields": fields, "catalog_version": version }),
+            )
+            .await?;
+        }
+    }
     Ok(())
 }

@@ -2,6 +2,7 @@
 //! and what was paid, where and when. How it was bought never changes. The fields that changed go
 //! into the spool's history, before and after.
 
+use crate::database::query_tx;
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
@@ -12,12 +13,10 @@ use filament::spool_change::CheckedEdit;
 use filament::spool_change::SpoolEdit;
 use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
-use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -31,13 +30,16 @@ use crate::history::record;
 #[derive(Debug, sqlx::FromRow)]
 struct Details {
     id: Uuid,
+    #[sqlx(try_from = "crate::database::Stored<Decimal>")]
     starting: Decimal,
+    #[sqlx(try_from = "crate::database::Stored<Option<Decimal>>")]
     own_spool: Option<Decimal>,
     /// A refill, or a spool on a reusable spool type, has no empty weight of its own.
     on_own_spool: bool,
     bought_on: Option<NaiveDate>,
     seller: Option<String>,
     order_number: Option<String>,
+    #[sqlx(try_from = "crate::database::Stored<Option<Decimal>>")]
     price: Option<Decimal>,
     currency: Option<String>,
     lot: Option<String>,
@@ -45,32 +47,33 @@ struct Details {
 }
 
 async fn details(change: &mut Change<'_>, code: &str) -> Result<Details, Failure> {
-    let (sql, args) = Query::select()
-        .columns([
-            "id",
-            "bought_on",
-            "seller",
-            "order_number",
-            "price",
-            "currency",
-            "lot",
-            "notes",
-        ])
-        .expr_as(Expr::col("starting_weight_grams"), "starting")
-        .expr_as(Expr::col("own_spool_weight_grams"), "own_spool")
-        .expr_as(
-            Expr::col("bought_as")
-                .ne("refill")
-                .and(Expr::col("reusable_spool_type_id").is_null()),
-            "on_own_spool",
-        )
-        .from("spools")
-        .and_where(Expr::col("code").eq(code))
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let found = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **change)
-        .await?;
+    let found = query_tx!(
+        &mut *change,
+        Query::select()
+            .columns([
+                "id",
+                "bought_on",
+                "seller",
+                "order_number",
+                "price",
+                "currency",
+                "lot",
+                "notes",
+            ])
+            .expr_as(Expr::col("starting_weight_grams"), "starting")
+            .expr_as(Expr::col("own_spool_weight_grams"), "own_spool")
+            .expr_as(
+                Expr::col("bought_as")
+                    .ne("refill")
+                    .and(Expr::col("reusable_spool_type_id").is_null()),
+                "on_own_spool",
+            )
+            .from("spools")
+            .and_where(Expr::col("code").eq(code))
+            .lock(LockType::Update),
+        query_as_with,
+        fetch_optional
+    )?;
     found.ok_or_else(no_spool)
 }
 
@@ -186,21 +189,22 @@ async fn save(
         Some(price) => (Some(price.amount), Some(price.currency.as_str())),
         None => (None, None),
     };
-    let (sql, args) = Query::update()
-        .table("spools")
-        .value("starting_weight_grams", edit.starting_weight_grams)
-        .value("own_spool_weight_grams", own_spool)
-        .value("bought_on", edit.bought_on)
-        .value("seller", edit.seller.as_deref())
-        .value("price", price)
-        .value("currency", currency)
-        .value("lot", edit.lot.as_deref())
-        .value("notes", edit.notes.as_deref())
-        .value("order_number", edit.order_number.as_deref())
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::update()
+            .table("spools")
+            .value("starting_weight_grams", edit.starting_weight_grams)
+            .value("own_spool_weight_grams", own_spool)
+            .value("bought_on", edit.bought_on)
+            .value("seller", edit.seller.as_deref())
+            .value("price", price)
+            .value("currency", currency)
+            .value("lot", edit.lot.as_deref())
+            .value("notes", edit.notes.as_deref())
+            .value("order_number", edit.order_number.as_deref())
+            .and_where(Expr::col("id").eq(id)),
+        query_with,
+        execute
+    )?;
     Ok(())
 }

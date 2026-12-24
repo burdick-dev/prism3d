@@ -45,16 +45,19 @@ async fn each_new_place_gets_its_own_code_of_the_codes_alphabet() {
     distinct.dedup();
     assert_eq!(distinct.len(), codes.len(), "no two places share a code");
 
-    let taken = sqlx::query("update places set code = $1 where code = $2")
-        .bind(&codes[0])
-        .bind(&codes[1])
-        .execute(&service.pool)
-        .await;
+    let taken = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update places set code = $1 where code = $2")
+            .bind(&codes[0])
+            .bind(&codes[1]),
+        execute
+    );
     assert!(taken.is_err(), "a code is one place's");
-    let misshapen = sqlx::query("update places set code = 'R0K' where code = $1")
-        .bind(&codes[0])
-        .execute(&service.pool)
-        .await;
+    let misshapen = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update places set code = 'R0K' where code = $1").bind(&codes[0]),
+        execute
+    );
     assert!(misshapen.is_err(), "0 is not in a code's alphabet");
 }
 
@@ -84,11 +87,12 @@ async fn a_place_is_named_by_its_code_and_read_by_it_in_any_case() {
         assert_eq!(one["place"]["code"], code.as_str());
         assert!(one["place"].get("id").is_none(), "{one}");
     }
-    let id: uuid::Uuid = sqlx::query_scalar("select id from places where code = $1")
-        .bind(&code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("id");
+    let id: uuid::Uuid = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select id from places where code = $1").bind(&code),
+        fetch_one
+    )
+    .expect("id");
     let (status, _) = service
         .send(
             reqwest::Method::GET,
@@ -113,17 +117,21 @@ async fn a_deleted_places_code_is_never_another_places() {
         .await;
     assert_eq!(status, 204, "{body}");
 
-    let reused = sqlx::query("update places set code = $1 where code = $2")
-        .bind(&deleted)
-        .bind(&kept)
-        .execute(&service.pool)
-        .await;
+    let reused = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update places set code = $1 where code = $2")
+            .bind(&deleted)
+            .bind(&kept),
+        execute
+    );
 
     assert!(reused.is_err(), "{deleted} was a deleted place's");
-    let retired: Vec<String> = sqlx::query_scalar("select code from retired_place_codes")
-        .fetch_all(&service.pool)
-        .await
-        .expect("retired");
+    let retired: Vec<String> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select code from retired_place_codes"),
+        fetch_all
+    )
+    .expect("retired");
     assert_eq!(retired, vec![deleted.clone()]);
     let (status, _) = service
         .send(

@@ -357,15 +357,24 @@ async fn a_list_is_newest_first_and_filtered_as_asked() {
     assert_eq!(read("?material=pla-cf".into()).await, [loose.as_str()]);
     assert!(read("?material=PETG".into()).await.is_empty());
 
-    let used = sqlx::query(
-        "with used as (insert into places (id, code, kind, name) \
-         values (gen_random_uuid(), 'UZD', 'used', 'Used up') returning id) \
-         update spools set place_id = (select id from used) where code = $1",
-    )
-    .bind(&finished)
-    .execute(&service.pool)
-    .await;
-    assert!(used.is_ok(), "{used:?}");
+    let used = uuid::Uuid::new_v4();
+    crate::owner_sql!(&service.pool, |pool| {
+        let mut change = pool.begin().await.expect("begin");
+        sqlx::query(
+            "insert into places (id, code, kind, name) values ($1, 'UZD', 'used', 'Used up')",
+        )
+        .bind(used)
+        .execute(&mut *change)
+        .await
+        .expect("used-up place");
+        sqlx::query("update spools set place_id = $1 where code = $2")
+            .bind(used)
+            .bind(&finished)
+            .execute(&mut *change)
+            .await
+            .expect("place the finished spool");
+        change.commit().await.expect("commit");
+    });
     assert!(
         read("?place=UZD".into()).await.is_empty(),
         "the used-up place is not a place"
@@ -419,11 +428,12 @@ async fn a_spool_without_a_copy_of_its_color_reads_what_is_known() {
     let reader = public::client(&service, &["spools:read"]).await;
     let rack = shelf(&service, "Shelf A").await;
     let code = red(&service, &rack).await;
-    let forgotten = sqlx::query("update spools set details = null where code = $1")
-        .bind(&code)
-        .execute(&service.pool)
-        .await;
-    assert!(forgotten.is_ok(), "{forgotten:?}");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set details = null where code = $1").bind(&code),
+        execute
+    )
+    .expect("clear the copied details");
 
     let path = format!("/spools/{code}");
     let (status, spool) = public::get(&service, Some(&reader.token), ONE, &path).await;

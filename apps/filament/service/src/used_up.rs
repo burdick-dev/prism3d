@@ -1,24 +1,22 @@
 //! The Used up list (#123 step 5.3): spools used up or archived, the most recent first. They keep
 //! their code and history; "Not used up after all" puts one back.
 
+use crate::database::{Pool, query_pool};
 use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Order, Query};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
-use crate::details::stored;
 use crate::my_spools::ColorName;
 use crate::my_spools::FilamentName;
 
@@ -55,33 +53,37 @@ struct UsedUp {
     order_number: Option<String>,
 }
 
-async fn rows(pool: &PgPool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
+async fn rows(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
     let private = |value: Expr| Expr::case(Expr::val(can_edit), value).finally(Expr::null());
-    let (sql, args) = Query::select()
-        .columns(["id", "code", "archived_at"])
-        .expr_as(Expr::cust(stored!()), "details")
-        .expr_as(
-            Expr::col("remaining_weight_grams").cast_as("float8"),
-            "remaining_grams",
-        )
-        .expr_as(
-            Expr::col("starting_weight_grams").cast_as("float8"),
-            "starting_grams",
-        )
-        .expr_as(private(Expr::col("price").cast_as("float8")), "price")
-        .expr_as(private(Expr::col("currency")), "currency")
-        .expr_as(private(Expr::col("archive_reason")), "reason")
-        .expr_as(private(Expr::col("seller")), "seller")
-        .expr_as(private(Expr::col("order_number")), "order_number")
-        .from_as("spools", "s")
-        .and_where(Expr::col("archived_at").is_not_null())
-        .and_where(Expr::col("removed_at").is_null())
-        .order_by("archived_at", Order::Desc)
-        .order_by("number", Order::Desc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+    query_pool!(
+        pool,
+        Query::select()
+            .columns(["id", "code", "archived_at"])
+            .expr_as(
+                crate::database::expressions::stored_spool(pool.engine()),
+                "details"
+            )
+            .expr_as(
+                Expr::col("remaining_weight_grams").cast_as("float8"),
+                "remaining_grams",
+            )
+            .expr_as(
+                Expr::col("starting_weight_grams").cast_as("float8"),
+                "starting_grams",
+            )
+            .expr_as(private(Expr::col("price").cast_as("float8")), "price")
+            .expr_as(private(Expr::col("currency")), "currency")
+            .expr_as(private(Expr::col("archive_reason")), "reason")
+            .expr_as(private(Expr::col("seller")), "seller")
+            .expr_as(private(Expr::col("order_number")), "order_number")
+            .from_as("spools", "s")
+            .and_where(Expr::col("archived_at").is_not_null())
+            .and_where(Expr::col("removed_at").is_null())
+            .order_by("archived_at", Order::Desc)
+            .order_by("number", Order::Desc),
+        query_as_with,
+        fetch_all
+    )
 }
 
 pub async fn list(

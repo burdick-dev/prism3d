@@ -4,6 +4,7 @@
 //! spool, and it is not a change to the spool: the spool's page lists it on its Drying card only.
 //! AMS reports and dryer sessions appear alongside them but cannot be edited here.
 
+use crate::database::{Pool, Transaction};
 mod selection;
 mod store;
 
@@ -23,8 +24,6 @@ use filament::spool_code::SpoolCode;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgConnection;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -32,6 +31,7 @@ use crate::Failure;
 use crate::details::Stored;
 use crate::number::whole;
 pub(crate) use selection::in_use;
+pub(super) use selection::{code_matches, sqlite_spools};
 
 pub(crate) const SESSION_CONFLICT: &str =
     "This run belongs to a dryer session. Correct the session instead.";
@@ -161,7 +161,7 @@ pub async fn edit(
 /// Corrects the run `id` to `timing`, and its notes when `notes` is given: `Some(None)` clears
 /// them. Only a person's run can be edited here.
 pub async fn correct(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     id: Uuid,
     timing: &Timing,
     notes: Option<Option<&str>>,
@@ -197,7 +197,7 @@ struct Session {
 #[derive(Debug, sqlx::FromRow)]
 struct RunRow {
     id: Uuid,
-    requested_spools: Vec<Uuid>,
+    requested_spools: sqlx::types::Json<Vec<Uuid>>,
     place_code: Option<String>,
     place_name: Option<String>,
     started_at: DateTime<Utc>,
@@ -209,8 +209,8 @@ struct RunRow {
     unit: Option<String>,
     #[sqlx(flatten)]
     session: Session,
-    codes: Vec<String>,
-    details: Vec<sqlx::types::Json<Stored>>,
+    codes: sqlx::types::Json<Vec<String>>,
+    details: sqlx::types::Json<Vec<Stored>>,
 }
 
 /// A spool in a run, as the run names it: "Cherry Red · M2FZC".
@@ -252,7 +252,7 @@ pub struct RunPlace {
 
 /// Each requested spool's runs, newest first. Each run still names all its spools.
 pub async fn runs(
-    connection: &mut PgConnection,
+    connection: &mut Transaction<'_>,
     spools: &[Uuid],
     mode: crate::Mode,
 ) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
@@ -275,15 +275,16 @@ pub async fn runs(
             session: row.session,
             spools: row
                 .codes
+                .0
                 .into_iter()
-                .zip(row.details)
+                .zip(row.details.0)
                 .map(|(code, details)| RunSpool {
                     code,
-                    color: details.0.entry().map(|entry| entry.color.name),
+                    color: details.entry().map(|entry| entry.color.name),
                 })
                 .collect(),
         };
-        let mut requested = row.requested_spools.into_iter().peekable();
+        let mut requested = row.requested_spools.0.into_iter().peekable();
         while let Some(spool) = requested.next() {
             let runs = grouped.entry(spool).or_default();
             if requested.peek().is_none() {
@@ -297,7 +298,7 @@ pub async fn runs(
 }
 
 /// When each dryer last started a run, for its card on Places and its own page.
-pub async fn last_dried(pool: &PgPool) -> Result<HashMap<Uuid, DateTime<Utc>>, sqlx::Error> {
+pub async fn last_dried(pool: &Pool) -> Result<HashMap<Uuid, DateTime<Utc>>, sqlx::Error> {
     Ok(store::last_dried(pool).await?.into_iter().collect())
 }
 
@@ -315,4 +316,56 @@ fn manual_and_assisted_durations_round_to_positive_seconds_within_the_same_limit
     ] {
         assert!(duration_seconds(temperature, hours).is_err());
     }
+}
+
+#[tokio::test]
+async fn sqlite_drying_history_names_every_participant_in_spool_order() {
+    let folder = tempfile::tempdir().unwrap();
+    let pool = Pool::connect(None, &folder.path().join("filament.sqlite"))
+        .await
+        .unwrap();
+    pool.migrate().await.unwrap();
+    let Pool::Sqlite(fixture) = &pool else {
+        unreachable!("only a SQLite path was configured");
+    };
+    let selected = Uuid::from_u128(2);
+    for (id, code) in [(Uuid::from_u128(1), "B2222"), (selected, "A2222")] {
+        sqlx::query(
+            "insert into spools (id, code, starting_weight_grams, remaining_weight_grams, bought_as)
+             values (?, ?, 1000, 1000, 'spool')",
+        )
+        .bind(id)
+        .bind(code)
+        .execute(fixture)
+        .await
+        .unwrap();
+    }
+    let started_at = DateTime::from_timestamp(1_700_000_000, 123_456_000).unwrap();
+    let timing = Timing {
+        temperature_celsius: 45,
+        hours: 0.5,
+        started_at,
+    };
+    let mut tx = pool.begin().await.unwrap();
+    let spools = in_use(&mut tx, &["A2222", "B2222"]).await.unwrap();
+    let id = store::insert(&mut tx, None, &timing, 1800, None)
+        .await
+        .unwrap();
+    store::link_spools(&mut tx, id, spools).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut snapshot = pool.read().await.unwrap();
+    let history = runs(&mut snapshot, &[selected], crate::Mode::Standalone)
+        .await
+        .unwrap();
+    assert_eq!(history.len(), 1);
+    let [run] = history[&selected].as_slice() else {
+        panic!("the selected spool should have one run");
+    };
+    assert_eq!(
+        (run.id, run.started_at, run.hours),
+        (id, started_at, Some(0.5))
+    );
+    let codes: Vec<_> = run.spools.iter().map(|spool| spool.code.as_str()).collect();
+    assert_eq!(codes, ["B2222", "A2222"]);
 }

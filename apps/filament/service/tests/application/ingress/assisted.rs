@@ -13,13 +13,18 @@ async fn dryer(app: &App, name: &str) -> String {
 }
 
 async fn roll(app: &App) -> String {
-    sqlx::query_scalar(
-        "insert into spools (id, remaining_weight_grams, starting_weight_grams, bought_as)
-         values (gen_random_uuid(), 500, 1000, 'spool') returning code",
+    let stock = body(
+        browser(MEMBER)
+            .post(format!("{}/api/filament/spools", app.url))
+            .json(&json!({
+                "color_id": crate::support::BASIC_RED,
+                "starting_weight_grams": 1000,
+                "bought_as": "spool",
+            })),
+        201,
     )
-    .fetch_one(&app.db.pool)
-    .await
-    .unwrap()
+    .await;
+    stock["spools"][0]["code"].as_str().unwrap().to_owned()
 }
 
 async fn session(app: &App, place: &str) -> Value {
@@ -77,26 +82,24 @@ async fn assisted_selection_tracks_departure_and_return_without_moving_stock() -
     let base = format!("{}/api/filament/assisted-drying/{place}", app.url);
     let member = browser(MEMBER);
     expect(member.post(&base).json(&plan), 201).await;
-    let count: i64 = sqlx::query_scalar("select count(*) from spools where place_id is not null")
-        .fetch_one(&app.db.pool)
-        .await?;
+    let count: i64 = crate::owner_sql!(
+        &app.db.pool,
+        sqlx::query_scalar("select count(*) from spools where place_id is not null"),
+        fetch_one
+    )?;
     assert_eq!(count, 0);
     // Both rolls arrive, but only the chosen spool belongs to the plan.
-    sqlx::query("update spools set place_id = (select id from places where code = $1)")
-        .bind(&place)
-        .execute(&app.db.pool)
-        .await?;
-    sqlx::query("update spools set place_id = null where code = $1")
-        .bind(&code)
-        .execute(&app.db.pool)
-        .await?;
-    sqlx::query(
-        "update spools set place_id = (select id from places where code = $1) where code = $2",
-    )
-    .bind(&place)
-    .bind(&code)
-    .execute(&app.db.pool)
-    .await?;
+    for (spool, destination) in [
+        (&other, Some(&place)),
+        (&code, Some(&place)),
+        (&code, None),
+        (&code, Some(&place)),
+    ] {
+        let request = member
+            .put(format!("{}/api/filament/spools/{spool}/place", app.url))
+            .json(&json!({"place": destination}));
+        assert_eq!(body(request, 200).await["code"], *spool);
+    }
     let active = session(&app, &place).await;
     let visits = active["spools"].as_array().unwrap();
     assert_eq!(visits.len(), 2);
@@ -110,10 +113,11 @@ async fn assisted_selection_tracks_departure_and_return_without_moving_stock() -
     let saved = session(&app, &place).await;
     assert_eq!(saved["spools"][0], visits[0]);
     assert_eq!(saved["spools"][1]["ended_at"], saved["ended_at"]);
-    let spools: Vec<String> =
-        sqlx::query_scalar("select code from spools join drying_entry_spools on spool_id = id")
-            .fetch_all(&app.db.pool)
-            .await?;
+    let spools: Vec<String> = crate::owner_sql!(
+        &app.db.pool,
+        sqlx::query_scalar("select code from spools join drying_entry_spools on spool_id = id"),
+        fetch_all
+    )?;
     assert!(!spools.contains(&other));
     assert_eq!(spools, [code.clone(), code]);
     Ok(())

@@ -1,7 +1,6 @@
+use crate::database::{Read, query_read, query_tx};
 use prism3d_contracts::machines::materials_v1::{Cursor, History, ReadError, VERSION};
-use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use uuid::Uuid;
 
 use crate::history::Change;
@@ -21,18 +20,16 @@ pub(super) fn validate(after: Option<Cursor>, next: Cursor, len: usize) -> Resul
     Ok(())
 }
 
-pub(super) async fn read(
-    db: impl PgExecutor<'_>,
-    feed: &str,
-) -> Result<Option<Cursor>, sqlx::Error> {
-    let (sql, args) = Query::select()
-        .columns(["source", "generation", "position"])
-        .from(CHECKPOINTS)
-        .and_where(Expr::col("feed").eq(feed))
-        .build_sqlx(PostgresQueryBuilder);
-    let row: Option<(Uuid, Uuid, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?;
+pub(super) async fn read(db: Read<'_, '_>, feed: &str) -> Result<Option<Cursor>, sqlx::Error> {
+    let row: Option<(Uuid, Uuid, i64)> = query_read!(
+        db,
+        Query::select()
+            .columns(["source", "generation", "position"])
+            .from(CHECKPOINTS)
+            .and_where(Expr::col("feed").eq(feed)),
+        query_as_with,
+        fetch_optional
+    )?;
     row.map(|(source, generation, position)| {
         Ok(Cursor {
             version: VERSION,
@@ -52,25 +49,26 @@ pub(super) async fn save(
     cursor: Cursor,
 ) -> Result<(), sqlx::Error> {
     let position = i64::try_from(cursor.position).map_err(invalid_position)?;
-    let (sql, args) = Query::insert()
-        .into_table(CHECKPOINTS)
-        .columns(["feed", "source", "generation", "position"])
-        .values([
-            Expr::val(feed),
-            Expr::val(Uuid::from(cursor.history.source)),
-            Expr::val(Uuid::from(cursor.history.generation)),
-            Expr::val(position),
-        ])
-        .expect("each checkpoint column has one value")
-        .on_conflict(
-            OnConflict::column("feed")
-                .update_column("position")
-                .to_owned(),
-        )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+    query_tx!(
+        &mut *tx,
+        Query::insert()
+            .into_table(CHECKPOINTS)
+            .columns(["feed", "source", "generation", "position"])
+            .values([
+                Expr::val(feed),
+                Expr::val(Uuid::from(cursor.history.source)),
+                Expr::val(Uuid::from(cursor.history.generation)),
+                Expr::val(position),
+            ])
+            .expect("each checkpoint column has one value")
+            .on_conflict(
+                OnConflict::column("feed")
+                    .update_column("position")
+                    .to_owned(),
+            ),
+        query_with,
+        execute
+    )?;
     Ok(())
 }
 

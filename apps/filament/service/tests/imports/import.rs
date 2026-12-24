@@ -1,19 +1,21 @@
-//! The import (#123, step 8) against a disposable Postgres: the preview's file sent again with
+//! The import (#123, step 8): the preview's file sent again with
 //! the person's choices stores every spool, shelf and reusable spool type in one transaction, or
 //! nothing. The files are small and invented.
 
 use crate::support;
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use filament::import::Source;
 use filament::import::read;
+use filament_service::Database;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
 use support::Service;
 use support::kinds;
 use support::service;
+use uuid::Uuid;
 
 const IMPORT: &str = "/api/filament/import";
 const PREVIEW: &str = "/api/filament/import/preview";
@@ -90,20 +92,22 @@ async fn rack_a(service: &Service) -> String {
 /// Rack A, and the printer H3C with its AMS. Answers the codes of Rack A and the AMS.
 async fn workshop(service: &Service) -> (String, String) {
     let rack = rack_a(service).await;
-    sqlx::query(
-        "insert into printers (id, name, model) values \
-         ('00000000-0000-0000-0000-000000000001', 'H3C', 'H3C')",
+    let printer = Uuid::from_u128(1);
+    sqlx::query("insert into printers (id, name, model) values ($1, 'H3C', 'H3C')")
+        .bind(printer)
+        .execute(&service.machines_pool)
+        .await
+        .expect("Machines printer");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name, printer_id, unit_id, position_count) \
+             values ($1, 'HAM', 'ams', 'H3C A', $2, 0, 4)",
+        )
+        .bind(Uuid::from_u128(10))
+        .bind(printer),
+        execute
     )
-    .execute(&service.machines_pool)
-    .await
-    .expect("Machines printer");
-    sqlx::query(
-        "insert into places (id, code, kind, name, printer_id, unit_id, position_count) values \
-         ('00000000-0000-0000-0000-00000000000a', 'HAM', 'ams', 'H3C A', \
-          '00000000-0000-0000-0000-000000000001', 0, 4)",
-    )
-    .execute(&service.pool)
-    .await
     .expect("Filament place");
     // Reading the places adds the printer's External holder now, before a test counts what is
     // stored, rather than whenever the service's background watch gets to it.
@@ -148,35 +152,82 @@ async fn import(service: &Service, file: &str, choices: Value) -> (u16, Value) {
     service.post(IMPORT, body).await
 }
 
+#[derive(serde::Serialize, sqlx::FromRow)]
+struct StoredSpool {
+    #[serde(skip)]
+    id: Uuid,
+    code: String,
+    link: Option<Uuid>,
+    place: Option<String>,
+    home: Option<String>,
+    starting: f64,
+    remaining: f64,
+    bought_as: String,
+    holder: Option<String>,
+    own_spool: Option<f64>,
+    price: Option<f64>,
+    currency: Option<String>,
+    seller: Option<String>,
+    notes: Option<String>,
+    archived: bool,
+    details: Option<Value>,
+    details_edited: Value,
+    source_id: Option<String>,
+    #[sqlx(skip)]
+    tags: Option<Vec<String>>,
+}
+
 /// Every spool, as the import stored it, in the order it was added.
 async fn spools(service: &Service) -> Vec<Value> {
-    sqlx::query_scalar(
-        "select to_jsonb(r) - 'number' from (select s.number, s.code, s.catalog_id::text as link, \
-         p.name as place, h.name as home, s.starting_weight_grams::float8 as starting, \
-         s.remaining_weight_grams::float8 as remaining, s.bought_as, r.name as holder, \
-         s.own_spool_weight_grams::float8 as own_spool, s.price::float8 as price, s.currency, \
-         s.seller, s.notes, s.archived_at is not null as archived, s.details, s.details_edited, \
-         (select array_agg(t.value) from spool_tags t where t.spool_id = s.id) as tags, \
-         (select i.source_id from spool_imports i where i.spool_id = s.id) as source_id \
-         from spools s left join places p on p.id = s.place_id \
-         left join places h on h.id = s.home_place_id \
-         left join reusable_spool_types r on r.id = s.reusable_spool_type_id) r \
-         order by r.number",
+    let spools: Vec<StoredSpool> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select s.id, s.code, s.catalog_id as link, p.name as place, h.name as home, \
+             cast(s.starting_weight_grams as double precision) as starting, \
+             cast(s.remaining_weight_grams as double precision) as remaining, \
+             s.bought_as, r.name as holder, \
+             cast(s.own_spool_weight_grams as double precision) as own_spool, \
+             cast(s.price as double precision) as price, s.currency, s.seller, s.notes, \
+             s.archived_at is not null as archived, s.details, s.details_edited, \
+             (select i.source_id from spool_imports i where i.spool_id = s.id) as source_id \
+             from spools s left join places p on p.id = s.place_id \
+             left join places h on h.id = s.home_place_id \
+             left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
+             order by s.number",
+        ),
+        fetch_all
     )
-    .fetch_all(&service.pool)
-    .await
-    .expect("spools")
+    .expect("spools");
+    let tags: Vec<(Uuid, String)> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as("select spool_id, value from spool_tags order by value"),
+        fetch_all
+    )
+    .expect("tags");
+    let mut tags_by_spool = HashMap::<Uuid, Vec<String>>::new();
+    for (spool, tag) in tags {
+        tags_by_spool.entry(spool).or_default().push(tag);
+    }
+    spools
+        .into_iter()
+        .map(|mut spool| {
+            spool.tags = tags_by_spool.remove(&spool.id);
+            json!(spool)
+        })
+        .collect()
 }
 
 /// How many rows the tables an import writes hold.
-async fn stored(service: &Service) -> Vec<i64> {
-    sqlx::query_scalar(
-        "select unnest(array[(select count(*) from spools), (select count(*) from places), \
-         (select count(*) from spool_imports), (select count(*) from reusable_spool_types), \
-         (select count(*) from spool_tags), (select count(*) from spool_events)])",
+async fn stored(service: &Service) -> (i64, i64, i64, i64, i64, i64) {
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select (select count(*) from spools), (select count(*) from places), \
+             (select count(*) from spool_imports), (select count(*) from reusable_spool_types), \
+             (select count(*) from spool_tags), (select count(*) from spool_events)",
+        ),
+        fetch_one
     )
-    .fetch_all(&service.pool)
-    .await
     .expect("counts")
 }
 
@@ -220,7 +271,7 @@ async fn linked_as_chosen(service: &Service, spools: &[Value]) {
     );
     assert_eq!(
         (&red["starting"], &red["remaining"]),
-        (&json!(1000), &json!(800))
+        (&json!(1000.0), &json!(800.0))
     );
     assert_eq!(
         red["details_edited"],
@@ -241,11 +292,11 @@ async fn linked_as_chosen(service: &Service, spools: &[Value]) {
     assert_eq!(used_up["archived"], true);
     assert_eq!(
         (&used_up["remaining"], &used_up["place"]),
-        (&json!(0), &Value::Null)
+        (&json!(0.0), &Value::Null)
     );
     assert_eq!(
         (&used_up["price"], &used_up["currency"]),
-        (&json!(18), &json!("USD"))
+        (&json!(18.0), &json!("USD"))
     );
     assert_eq!(used_up["tags"], Value::Null, "a used-up spool takes no tag");
     let history = service
@@ -273,7 +324,7 @@ fn custom_as_chosen(spools: &[Value]) {
     );
     assert_eq!(
         (&moss["price"], &moss["currency"]),
-        (&json!(20), &json!("EUR"))
+        (&json!(20.0), &json!("EUR"))
     );
     assert_eq!(moss["seller"], "shop.example");
     assert_eq!(
@@ -461,7 +512,7 @@ async fn importing_the_same_file_again_skips_what_it_added() {
     );
     assert_eq!(
         (&spools[0]["remaining"], &spools[0]["price"]),
-        (&json!(900), &json!(25))
+        (&json!(900.0), &json!(25.0))
     );
 
     let (status, again) = service.post(IMPORT, first).await;
@@ -571,7 +622,7 @@ async fn the_values_that_differ_are_the_ones_chosen_or_preselected_on_every_spoo
         assert_eq!(shown, expected, "{spool}");
         assert_eq!(
             (&spool["starting"], &spool["own_spool"]),
-            (&json!(1000), &json!(200))
+            (&json!(1000.0), &json!(200.0))
         );
     }
 }
@@ -674,7 +725,7 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
     assert_eq!(red["details"]["color"]["name"], "Red");
     assert_eq!(
         (&red["starting"], &red["remaining"]),
-        (&json!(1000), &json!(500))
+        (&json!(1000.0), &json!(500.0))
     );
     let placed: Vec<&Value> = spools[1..].iter().map(|spool| &spool["place"]).collect();
     assert_eq!(placed, [&Value::Null; 3]);
@@ -711,18 +762,7 @@ async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() 
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    // Another request links the tag to #1 between the import's reading and its writing.
-    for statement in [
-        "create function claim() returns trigger language plpgsql as $$ begin \
-         insert into spool_tags (id, spool_id, kind, value) select gen_random_uuid(), id, 'nfc', \
-         '04:AA' from spools where number = 1 on conflict do nothing; return new; end $$",
-        "create trigger claim after insert on spools for each row execute function claim()",
-    ] {
-        sqlx::query(statement)
-            .execute(&service.pool)
-            .await
-            .expect("trigger");
-    }
+    claim_tag_on_spool_insert(&service.pool).await;
     let before = stored(&service).await;
     let file = file_of(&[moss("t1", json!({ "other_tag_ids": "04:AA" }))]);
 
@@ -732,12 +772,47 @@ async fn a_tag_another_spool_takes_meanwhile_is_a_conflict_and_stores_nothing() 
     assert_eq!(stored(&service).await, before);
 }
 
+/// Claim the tag for spool 1 after the import has checked existing tags.
+async fn claim_tag_on_spool_insert(database: &Database) {
+    // Reuse spool 1's UUID as the new tag's ID: the keys belong to different tables.
+    match database {
+        Database::Postgres(pool) => {
+            sqlx::raw_sql(
+                "create function claim() returns trigger language plpgsql as $$ begin
+                     insert into spool_tags (id, spool_id, kind, value)
+                     select id, id, 'nfc', '04:AA' from spools where number = 1 on conflict do nothing;
+                     return new;
+                 end $$;
+                 create trigger claim after insert on spools for each row execute function claim()",
+            )
+            .execute(pool)
+            .await
+            .expect("install late NFC claim");
+        }
+        Database::Sqlite(pool) => {
+            sqlx::query(
+                "create trigger claim after insert on spools begin
+                     insert into spool_tags (id, spool_id, kind, value)
+                     select id, id, 'nfc', '04:AA' from spools where number = 1 on conflict do nothing;
+                 end",
+            )
+            .execute(pool)
+            .await
+            .expect("install late NFC claim");
+        }
+    }
+}
+
 #[tokio::test]
-async fn an_import_while_another_runs_is_refused_and_stores_nothing() {
+async fn an_import_refuses_an_occupied_postgres_advisory_lock_and_stores_nothing() {
     let service = service().await;
+    let Database::Postgres(pool) = &service.pool else {
+        eprintln!("Import contention probe needs PostgreSQL's import advisory lock");
+        return;
+    };
     let before = stored(&service).await;
     // Another import holds the lock every import takes until it finishes.
-    let mut running = service.pool.begin().await.expect("begin");
+    let mut running = pool.begin().await.expect("begin");
     sqlx::query("select pg_advisory_xact_lock(x'494d504f5254'::bigint)")
         .execute(&mut *running)
         .await
@@ -781,19 +856,21 @@ async fn one_tag_written_two_ways_in_a_file_goes_on_the_first_spool_only() {
     );
 }
 
-/// More NFC tags than Postgres has room to lock in one transaction by default.
+/// More NFC tags than Postgres can lock individually in one transaction by default.
 #[tokio::test]
-async fn an_import_with_thousands_of_new_tags_holds_one_lock_for_them() {
+async fn an_import_stores_thousands_of_new_tags_in_one_transaction() {
     let service = service().await;
     let tags: Vec<String> = (0..25_000).map(|n| format!("{n:08X}")).collect();
     let file = file_of(&[moss("t1", json!({ "other_tag_ids": tags.join(",") }))]);
 
     let (status, added) = import(&service, &file, json!({})).await;
     assert_eq!(status, 201, "{added}");
-    let linked: i64 = sqlx::query_scalar("select count(*) from spool_tags where kind = 'nfc'")
-        .fetch_one(&service.pool)
-        .await
-        .expect("count");
+    let linked: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spool_tags where kind = 'nfc'"),
+        fetch_one
+    )
+    .expect("count");
     assert_eq!(linked, 25_000);
 }
 
@@ -803,12 +880,15 @@ async fn an_rfid_tag_with_the_same_id_does_not_make_a_spool_already_here() {
     service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    sqlx::query(
-        "insert into spool_tags (id, spool_id, kind, value) select gen_random_uuid(), id, \
-         'bambu_rfid', '04AA' from spools where number = 1",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spool_tags (id, spool_id, kind, value) \
+             select $1, id, 'bambu_rfid', '04AA' from spools where number = 1",
+        )
+        .bind(Uuid::new_v4()),
+        execute
     )
-    .execute(&service.pool)
-    .await
     .expect("rfid tag");
     let file = file_of(&[moss("t1", json!({ "other_tag_ids": "04:AA" }))]);
 
@@ -878,10 +958,12 @@ async fn only_the_shelves_and_reusable_spools_a_spool_added_uses_are_added() {
         (&kept["place"], &kept["holder"]),
         (&json!("Attic"), &json!("Reusable spool 400 g"))
     );
-    let names: Vec<String> = sqlx::query_scalar("select name from places")
-        .fetch_all(&service.pool)
-        .await
-        .expect("places");
+    let names: Vec<String> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select name from places"),
+        fetch_all
+    )
+    .expect("places");
     assert_eq!(names, ["Attic"]);
 }
 

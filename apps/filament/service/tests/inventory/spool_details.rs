@@ -1,20 +1,22 @@
-//! Spools' own copies of the catalog (#123, custom spools), against a disposable Postgres: a new
+//! Spools' own copies of the catalog (#123, custom spools): a new
 //! spool is copied from its color in the size bought, spools already here are filled in at
 //! startup, a newer catalog updates linked spools but never a value edited on one, and every list
 //! reads the spool's values, not the catalog's.
 
 use crate::support;
 
-use filament_service::StartError;
+use filament_service::{Database, StartError};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
+use support::OwnerDatabase;
 use support::Service;
 use support::kinds;
 use support::service;
 use support::service_on;
 use support::start_again;
+use uuid::Uuid;
 
 /// OpenPrintTag's id for Basic Red.
 const RED_ALIAS: &str = "7a1d0c2e-0002-4000-8000-000000000001";
@@ -39,22 +41,24 @@ fn red(extra: Value) -> Value {
 
 /// The copy stored on spool `code`, and the values edited on it.
 async fn stored(service: &Service, code: &str) -> (Value, Value) {
-    let (copy, edited): (Option<Value>, Value) =
-        sqlx::query_as("select details, details_edited from spools where code = $1")
-            .bind(code)
-            .fetch_one(&service.pool)
-            .await
-            .expect("spool");
+    let (copy, edited): (Option<Value>, Value) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as("select details, details_edited from spools where code = $1").bind(code),
+        fetch_one
+    )
+    .expect("spool");
     (copy.unwrap_or(Value::Null), edited)
 }
 
 async fn edit(service: &Service, code: &str, edits: Value) {
-    sqlx::query("update spools set details_edited = $2 where code = $1")
-        .bind(code)
-        .bind(edits)
-        .execute(&service.pool)
-        .await
-        .expect("edit");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set details_edited = $2 where code = $1")
+            .bind(code)
+            .bind(edits),
+        execute
+    )
+    .expect("edit");
 }
 
 /// A catalog folder of the test catalog's schema with `rows`, at `version`.
@@ -229,30 +233,32 @@ async fn a_drying_run_names_its_spools_by_their_own_values() {
 
 #[tokio::test]
 async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts() {
-    let postgres = test_support::postgres().await;
-    filament_service::migrate(&postgres.pool)
-        .await
-        .expect("migrations");
-    for (color, grams, bought_as) in [
-        (Some(BASIC_RED), 1000, "spool"),
-        (Some(RED_ALIAS), 1000, "refill"),
-        (Some(BASIC_RED), 750, "spool"),
-        (Some(SILK_GOLD), 750, "cardboard"),
-        (Some(GONE), 1000, "spool"),
-        (None, 1000, "spool"),
+    let database = OwnerDatabase::fresh().await;
+    database.pool.migrate().await.expect("migrations");
+    for (code, color, grams, bought_as) in [
+        ("AA222", Some(BASIC_RED), 1000, "spool"),
+        ("AA223", Some(RED_ALIAS), 1000, "refill"),
+        ("AA224", Some(BASIC_RED), 750, "spool"),
+        ("AA225", Some(SILK_GOLD), 750, "cardboard"),
+        ("AA226", Some(GONE), 1000, "spool"),
+        ("AA227", None, 1000, "spool"),
     ] {
-        sqlx::query(
-            "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
-             bought_as) values (gen_random_uuid(), $1::uuid, $2, $2, $3)",
+        crate::owner_sql!(
+            &database.pool,
+            sqlx::query(
+                "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+                 bought_as, code) values ($1, $2, $3, $3, $4, $5)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(color.map(|color| color.parse::<Uuid>().unwrap()))
+            .bind(grams)
+            .bind(bought_as)
+            .bind(code),
+            execute
         )
-        .bind(color)
-        .bind(grams)
-        .bind(bought_as)
-        .execute(&postgres.pool)
-        .await
         .expect("spool");
     }
-    let service = service_on(postgres).await;
+    let service = service_on(database).await;
 
     let (red, _) = stored(&service, &service.code(1).await).await;
     assert_eq!(
@@ -276,12 +282,13 @@ async fn spools_already_here_are_copied_from_the_catalog_when_the_service_starts
     assert_eq!(gold["size"]["weight"], 1000.0, "Gold's only size");
     let (gone, _) = stored(&service, &service.code(5).await).await;
     assert_eq!(gone, Value::Null, "a color the catalog lacks keeps no copy");
-    let link: Option<String> =
-        sqlx::query_scalar("select catalog_id::text from spools where number = 5")
-            .fetch_one(&service.pool)
-            .await
-            .expect("spool");
-    assert_eq!(link.as_deref(), Some(GONE), "and keeps its link");
+    let link: Option<Uuid> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select catalog_id from spools where number = 5"),
+        fetch_one
+    )
+    .expect("spool");
+    assert_eq!(link, Some(GONE.parse().unwrap()), "and keeps its link");
     let (none, _) = stored(&service, &service.code(6).await).await;
     assert_eq!(none, Value::Null);
 
@@ -312,16 +319,7 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     let code = service.add(red(json!({}))).await;
     edit(&service, &code, json!({ "color.name": "Brick" })).await;
     // Enough older copies to span two batches, in addition to the original spool.
-    sqlx::query(
-        "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
-         bought_as, details) select gen_random_uuid(), catalog_id, starting_weight_grams, \
-         remaining_weight_grams, bought_as, details from spools cross join generate_series(1, 256) \
-         where code = $1",
-    )
-    .bind(&code)
-    .execute(&service.pool)
-    .await
-    .expect("older copies");
+    seed_older_copies(&service, &code).await;
     let gold = service.add(red(json!({ "color_id": SILK_GOLD }))).await;
 
     start_again(&service, newer_catalog()).await.unwrap();
@@ -350,12 +348,14 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
             "catalog_version": "2026.12.13.1",
         })
     );
-    let changed: i64 = sqlx::query_scalar(
-        "select count(distinct s.id) from spools s join spool_events e on e.spool_id = s.id \
-         where s.details->>'catalog_version' = '2026.12.13.1' and e.kind = 'details_updated'",
+    let changed: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select count(distinct s.id) from spools s join spool_events e on e.spool_id = s.id \
+             where s.details->>'catalog_version' = '2026.12.13.1' and e.kind = 'details_updated'",
+        ),
+        fetch_one
     )
-    .fetch_one(&service.pool)
-    .await
     .expect("updated spools");
     assert_eq!(changed, 257, "every changed copy was stored and recorded");
 
@@ -365,25 +365,53 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     assert_eq!(kinds(&gold), ["added"], "only the version changed");
 }
 
+async fn seed_older_copies(service: &Service, code: &str) {
+    let seed = match &service.pool {
+        Database::Postgres(_) => {
+            "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+             bought_as, details) select $1, catalog_id, starting_weight_grams, \
+             remaining_weight_grams, bought_as, details from spools where code = $2"
+        }
+        Database::Sqlite(_) => {
+            "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+             bought_as, details, code) select $1, catalog_id, starting_weight_grams, \
+             remaining_weight_grams, bought_as, details, (select code from available_spool_code) \
+             from spools where code = $2"
+        }
+    };
+    for _ in 0..256 {
+        crate::owner_sql!(
+            &service.pool,
+            sqlx::query(seed).bind(Uuid::new_v4()).bind(code),
+            execute
+        )
+        .expect("older copy");
+    }
+}
+
 #[tokio::test]
 async fn the_catalog_restart_refuses_an_unreadable_copy_and_can_retry_after_repair() {
     let service = service().await;
     let code = service.add(red(json!({}))).await;
     let catalog = newer_catalog();
-    sqlx::query("alter table spools rename column details to unavailable_details")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table spools rename column details to unavailable_details"),
+        execute
+    )
+    .unwrap();
 
     assert!(matches!(
         start_again(&service, catalog.clone()).await,
         Err(StartError::Refused(_))
     ));
 
-    sqlx::query("alter table spools rename column unavailable_details to details")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table spools rename column unavailable_details to details"),
+        execute
+    )
+    .unwrap();
     start_again(&service, catalog).await.unwrap();
     assert_eq!(
         stored(&service, &code).await.0["color"]["name"],
@@ -397,13 +425,7 @@ async fn the_catalog_restart_keeps_old_copies_if_their_history_cannot_be_written
     let code = service.add(red(json!({}))).await;
     let catalog = newer_catalog();
     let before = stored(&service, &code).await;
-    sqlx::query(
-        "alter table spool_events add constraint reject_catalog_history
-         check (kind <> 'details_updated') not valid",
-    )
-    .execute(&service.pool)
-    .await
-    .unwrap();
+    reject_catalog_history(&service.pool, true).await;
 
     assert!(matches!(
         start_again(&service, catalog.clone()).await,
@@ -411,14 +433,32 @@ async fn the_catalog_restart_keeps_old_copies_if_their_history_cannot_be_written
     ));
     assert_eq!(stored(&service, &code).await, before);
 
-    sqlx::query("alter table spool_events drop constraint reject_catalog_history")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    reject_catalog_history(&service.pool, false).await;
     start_again(&service, catalog).await.unwrap();
     let stored = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(stored["color"]["name"], "Signal Red");
     assert_eq!(kinds(&stored), ["added", "details_updated"]);
+}
+
+async fn reject_catalog_history(database: &Database, reject: bool) {
+    let statement = match (database, reject) {
+        (Database::Postgres(_), true) => {
+            "alter table spool_events add constraint reject_catalog_history
+             check (kind <> 'details_updated') not valid"
+        }
+        (Database::Postgres(_), false) => {
+            "alter table spool_events drop constraint reject_catalog_history"
+        }
+        // SQLite cannot add a CHECK to an existing table; reject the same insert via a trigger.
+        (Database::Sqlite(_), true) => {
+            "create trigger reject_catalog_history before insert on spool_events
+             when new.kind = 'details_updated'
+             begin select raise(abort, 'rejected catalog history'); end"
+        }
+        (Database::Sqlite(_), false) => "drop trigger reject_catalog_history",
+    };
+    crate::owner_sql!(database, sqlx::query(statement), execute)
+        .expect("change the catalog history failure fixture");
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@
 
 use crate::support;
 
+use chrono::{TimeDelta, TimeZone, Utc};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -38,23 +39,31 @@ async fn dryer(service: &Service) -> String {
 /// A run an AMS recorded for the spool `code`, as the AMS drying accounting writes one.
 async fn ams_run(service: &Service, code: &str) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into drying_entries (id, place_kind, started_at, ams_spot_id, temperature_celsius) \
-         values ($1, 'ams', '2026-12-12T07:30:00Z', gen_random_uuid(), 55)",
-    )
-    .bind(id)
-    .execute(&service.pool)
-    .await
-    .expect("ams run");
-    sqlx::query(
-        "insert into drying_entry_spools (drying_entry_id, spool_id) \
-         select $1, id from spools where code = $2",
-    )
-    .bind(id)
-    .bind(code)
-    .execute(&service.pool)
-    .await
-    .expect("ams run spool");
+    let spot = Uuid::new_v4();
+    let started = Utc.with_ymd_and_hms(2026, 12, 12, 7, 30, 0).unwrap();
+    crate::owner_sql!(&service.pool, |pool, time| {
+        let mut change = pool.begin().await.expect("begin");
+        sqlx::query(
+            "insert into drying_entries (id, place_kind, started_at, ams_spot_id, temperature_celsius) \
+             values ($1, 'ams', $2, $3, 55)",
+        )
+        .bind(id)
+        .bind(time(started))
+        .bind(spot)
+        .execute(&mut *change)
+        .await
+        .expect("ams run");
+        sqlx::query(
+            "insert into drying_entry_spools (drying_entry_id, spool_id) \
+             select $1, id from spools where code = $2",
+        )
+        .bind(id)
+        .bind(code)
+        .execute(&mut *change)
+        .await
+        .expect("ams run spool");
+        change.commit().await.expect("commit");
+    });
     id
 }
 
@@ -255,33 +264,59 @@ async fn metered_stay(
     peak: Option<f64>,
 ) -> Uuid {
     let place = dryer(service).await;
-    sqlx::query_scalar(
-        "with session as (
-            insert into dryer_sessions (id, place_id, detected_start, detected_end,
+    let session = Uuid::new_v4();
+    let stay = Uuid::new_v4();
+    let meter = Uuid::new_v4();
+    let ended = Utc.with_ymd_and_hms(2026, 12, 12, 8, 0, 0).unwrap();
+    let started = ended - TimeDelta::hours(1);
+    let arrived = ended - TimeDelta::minutes(10);
+    let (target_temperature, target_seconds) = targets.unzip();
+
+    crate::owner_sql!(&service.pool, |pool, time| {
+        let mut change = pool.begin().await.expect("begin");
+        sqlx::query(
+            "insert into dryer_sessions (id, place_id, detected_start, detected_end,
                 last_reading, started_at, ended_at, peak_watts, meter_revision,
                 target_temperature_celsius, target_seconds, peak_temperature_celsius)
-            select gen_random_uuid(), id, now() - interval '1 hour', now(), now(),
-                now() - interval '1 hour', now(), 45, gen_random_uuid(), $3, $4, $5
-            from places where code = $1
-            returning id, place_id, ended_at
-         ), stay as (
-            insert into drying_entries (id, automatic_session_id, place_id, started_at,
+             select $1, id, $3, $4, $4, $3, $4, 45, $5, $6, $7, $8
+             from places where code = $2",
+        )
+        .bind(session)
+        .bind(&place)
+        .bind(time(started))
+        .bind(time(ended))
+        .bind(meter)
+        .bind(target_temperature)
+        .bind(target_seconds)
+        .bind(peak)
+        .execute(&mut *change)
+        .await
+        .expect("dryer session");
+        sqlx::query(
+            "insert into drying_entries (id, automatic_session_id, place_id, started_at,
                 duration_seconds, automatic_end)
-            select gen_random_uuid(), id, place_id, ended_at - interval '10 minutes',
-                600, ended_at from session returning id
-         )
-         insert into drying_entry_spools (drying_entry_id, spool_id)
-         select stay.id, s.id from stay cross join spools s where s.code = $2
-         returning drying_entry_id",
-    )
-    .bind(place)
-    .bind(code)
-    .bind(targets.map(|(temperature, _)| temperature))
-    .bind(targets.map(|(_, seconds)| seconds))
-    .bind(peak)
-    .fetch_one(&service.pool)
-    .await
-    .unwrap()
+             select $1, id, place_id, $3, 600, ended_at
+             from dryer_sessions where id = $2",
+        )
+        .bind(stay)
+        .bind(session)
+        .bind(time(arrived))
+        .execute(&mut *change)
+        .await
+        .expect("stay");
+        let linked = sqlx::query(
+            "insert into drying_entry_spools (drying_entry_id, spool_id) \
+             select $1, id from spools where code = $2",
+        )
+        .bind(stay)
+        .bind(code)
+        .execute(&mut *change)
+        .await
+        .expect("stay spool");
+        assert_eq!(linked.rows_affected(), 1);
+        change.commit().await.expect("commit");
+    });
+    stay
 }
 
 #[tokio::test]

@@ -4,6 +4,7 @@ use crate::support;
 
 use std::time::Duration;
 
+use filament_service::Database;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -37,7 +38,11 @@ async fn set_source<'e>(executor: impl sqlx::PgExecutor<'e>, source: &str, sourc
 }
 
 async fn connected_service() -> Service {
-    let service = service().await;
+    connected_service_on(support::OwnerDatabase::fresh().await).await
+}
+
+async fn connected_service_on(database: support::OwnerDatabase) -> Service {
+    let service = support::service_on(database).await;
     set_source(&service.host_pool, SOURCE, SOURCE_ID).await;
     service
 }
@@ -425,13 +430,21 @@ async fn a_binding_waits_for_an_in_flight_connection_switch() {
 }
 
 #[tokio::test]
-async fn a_connection_switch_waits_for_a_binding_to_commit() {
-    let service = connected_service().await;
+async fn postgres_connection_switch_waits_for_a_binding_row_lock_to_be_released() {
+    // The test observes an existing binding's row lock via pg_blocking_pids.
+    // SQLite serializes owner writes with its database-wide writer lock instead.
+    let database = support::OwnerDatabase::fresh().await;
+    let Database::Postgres(pool) = &database.pool else {
+        eprintln!("Postgres-only: observing a binding row-lock wait with pg_blocking_pids");
+        return;
+    };
+    let pool = pool.clone();
+    let service = connected_service_on(database).await;
     let shelf = place(&service, "shelf").await;
     assert_eq!(put(&service, &shelf, device()).await.0, 200);
 
     // Delay the upsert after it has checked the source.
-    let mut hold_binding = service.pool.begin().await.expect("binding transaction");
+    let mut hold_binding = pool.begin().await.expect("binding transaction");
     let blocker: i32 = sqlx::query_scalar(
         "select pg_backend_pid() from place_climate_bindings \
          where place_id = (select id from places where code = $1) for update",
@@ -445,7 +458,7 @@ async fn a_connection_switch_waits_for_a_binding_to_commit() {
     tokio::pin!(save);
     tokio::select! {
         response = &mut save => panic!("save finished despite locked binding: {response:?}"),
-        _ = wait_until_blocked_by(&service.pool, blocker) => (),
+        _ = wait_until_blocked_by(&pool, blocker) => (),
     }
     let mut source_tx = service
         .host_pool
@@ -587,12 +600,15 @@ async fn deleting_a_place_removes_only_its_binding() {
 async fn a_missing_place_and_used_up_cannot_bind_sensors() {
     let service = connected_service().await;
     assert_eq!(put(&service, "OOO", device()).await.0, 404);
-    let used: String = sqlx::query_scalar(
-        "insert into places (id, kind, name) values (gen_random_uuid(), 'used', 'Used up') \
-         returning code",
+    let used: String = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "insert into places (id, code, kind, name) values ($1, 'UZD', 'used', 'Used up') \
+             returning code",
+        )
+        .bind(Uuid::new_v4()),
+        fetch_one
     )
-    .fetch_one(&service.pool)
-    .await
     .expect("used up");
     assert_eq!(put(&service, &used, device()).await.0, 422);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [] }));
@@ -608,25 +624,30 @@ async fn an_ams_and_an_external_holder_can_each_bind_external_climate() {
         .execute(&service.machines_pool)
         .await
         .unwrap();
-    let ams: String = sqlx::query_scalar(
-        "insert into places (id, kind, name, printer_id, unit_id, position_count) \
-         values ($1, 'ams', 'AMS A', $2, 0, 4) returning code",
+    let ams: String = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "insert into places (id, code, kind, name, printer_id, unit_id, position_count) \
+             values ($1, 'AMS', 'ams', 'AMS A', $2, 0, 4) returning code",
+        )
+        .bind(ams)
+        .bind(printer),
+        fetch_one
     )
-    .bind(ams)
-    .bind(printer)
-    .fetch_one(&service.pool)
-    .await
     .unwrap();
     // The service's own sync may add the printer's external holder first.
-    let holder: String = sqlx::query_scalar(
-        "insert into places (id, kind, name, printer_id, holder, label) \
-         values (gen_random_uuid(), 'external', 'External', $1, 'external', 'External') \
-         on conflict (printer_id, holder) where kind = 'external' \
-         do update set label = excluded.label returning code",
+    let holder: String = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "insert into places (id, code, kind, name, printer_id, holder, label) \
+             values ($1, 'EXT', 'external', 'External', $2, 'external', 'External') \
+             on conflict (printer_id, holder) where kind = 'external' \
+             do update set label = excluded.label returning code",
+        )
+        .bind(Uuid::new_v4())
+        .bind(printer),
+        fetch_one
     )
-    .bind(printer)
-    .fetch_one(&service.pool)
-    .await
     .unwrap();
     for code in [ams, holder] {
         let (status, binding) = put(&service, &code, device()).await;

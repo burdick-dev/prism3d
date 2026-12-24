@@ -3,7 +3,8 @@
 
 use crate::support;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeZone, Utc};
+use filament_service::Database;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -44,11 +45,12 @@ async fn weighing_takes_off_the_empty_spool_and_reaching_nothing_uses_it_up() {
     let archived: DateTime<Utc> =
         serde_json::from_value(spool["archived_at"].clone()).expect("archive time");
     assert_eq!(kinds(&spool), ["added", "weighed", "weighed", "used_up"]);
-    let released: Option<DateTime<Utc>> =
-        sqlx::query_scalar("select released_at from spool_tags where value = '04:A1:B2:C3'")
-            .fetch_one(&service.pool)
-            .await
-            .expect("tag");
+    let released: Option<DateTime<Utc>> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select released_at from spool_tags where value = '04:A1:B2:C3'"),
+        fetch_one
+    )
+    .expect("tag");
     assert_eq!(
         released,
         Some(archived),
@@ -69,37 +71,25 @@ async fn a_failed_history_write_rolls_back_the_weight_and_only_contention_invite
     let path = format!("/api/filament/spools/{code}");
     let weight = format!("{path}/weight");
 
-    // Abort after the weight update, without racing another transaction to cause a deadlock.
-    sqlx::raw_sql(
-        "create table history_failure (code text not null);
-         create function check_history() returns trigger language plpgsql as $$
-         declare failure text;
-         begin
-             select code into failure from history_failure;
-             if found then
-                 raise exception 'private database detail' using errcode = failure;
-             end if;
-             return new;
-         end; $$;
-         create trigger check_history before insert on spool_events
-             for each row execute function check_history();",
-    )
-    .execute(&service.pool)
-    .await
-    .expect("install history failure fixture");
+    install_history_failure(&service.pool).await;
 
     let retry = "Another change to the same spools was happening. Try again.";
     let internal = "The filament service could not reach its database.";
-    for (state, status, message) in [
-        ("40P01", 409, retry),
-        ("40001", 409, retry),
-        ("23505", 500, internal),
-    ] {
-        sqlx::query("insert into history_failure values ($1)")
-            .bind(state)
-            .execute(&service.pool)
-            .await
-            .unwrap();
+    let failures: &[(&str, u16, &str)] = match &service.pool {
+        Database::Postgres(_) => &[
+            ("40P01", 409, retry),
+            ("40001", 409, retry),
+            ("23505", 500, internal),
+        ],
+        Database::Sqlite(_) => &[("abort", 500, internal)],
+    };
+    for &(state, status, message) in failures {
+        crate::owner_sql!(
+            &service.pool,
+            sqlx::query("insert into history_failure values ($1)").bind(state),
+            execute
+        )
+        .unwrap();
         let response = service
             .post(&weight, json!({ "remaining_grams": 600 }))
             .await;
@@ -107,10 +97,12 @@ async fn a_failed_history_write_rolls_back_the_weight_and_only_contention_invite
         let unchanged = service.get(&path).await;
         assert_eq!(unchanged["remaining_grams"], 1000.0);
         assert_eq!(kinds(&unchanged), ["added"]);
-        sqlx::query("delete from history_failure")
-            .execute(&service.pool)
-            .await
-            .unwrap();
+        crate::owner_sql!(
+            &service.pool,
+            sqlx::query("delete from history_failure"),
+            execute
+        )
+        .unwrap();
     }
 
     let (status, spool) = service
@@ -119,6 +111,47 @@ async fn a_failed_history_write_rolls_back_the_weight_and_only_contention_invite
     assert_eq!(status, 200, "{spool}");
     assert_eq!(spool["remaining_grams"], 600.0);
     assert_eq!(kinds(&spool), ["added", "weighed"]);
+}
+
+async fn install_history_failure(database: &Database) {
+    crate::owner_sql!(
+        database,
+        sqlx::query("create table history_failure (code text not null)"),
+        execute
+    )
+    .unwrap();
+    // PostgreSQL can inject its retryable SQLSTATEs. SQLite's trigger injects only an
+    // ordinary write failure; a trigger cannot manufacture writer contention.
+    match database {
+        Database::Postgres(pool) => {
+            sqlx::raw_sql(
+                "create function check_history() returns trigger language plpgsql as $$
+                 declare failure text;
+                 begin
+                     select code into failure from history_failure;
+                     if found then
+                         raise exception 'private database detail' using errcode = failure;
+                     end if;
+                     return new;
+                 end; $$;
+                 create trigger check_history before insert on spool_events
+                     for each row execute function check_history();",
+            )
+            .execute(pool)
+            .await
+            .expect("install history failure fixture");
+        }
+        Database::Sqlite(pool) => {
+            sqlx::query(
+                "create trigger check_history before insert on spool_events
+                 when exists (select 1 from history_failure)
+                 begin select raise(abort, 'private database detail'); end",
+            )
+            .execute(pool)
+            .await
+            .expect("install history failure fixture");
+        }
+    }
 }
 
 #[tokio::test]
@@ -173,11 +206,12 @@ async fn a_used_up_spool_leaves_my_spools_and_comes_back_with_the_weight_given()
     assert_eq!(spool["remaining_grams"], 200.0);
     assert!(spool["archived_at"].is_null());
     assert_eq!(kinds(&spool), ["added", "used_up", "restored"]);
-    let linked: i64 =
-        sqlx::query_scalar("select count(*) from spool_tags where released_at is null")
-            .fetch_one(&service.pool)
-            .await
-            .expect("tags");
+    let linked: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spool_tags where released_at is null"),
+        fetch_one
+    )
+    .expect("tags");
     assert_eq!(linked, 0, "released tags stay released");
 }
 
@@ -429,37 +463,16 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
         .send(reqwest::Method::GET, &delete(&mistake), None)
         .await;
     assert_eq!(status, 404);
-    let left: i64 = sqlx::query_scalar("select count(*) from spool_events")
-        .fetch_one(&service.pool)
-        .await
-        .expect("events");
+    let left: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spool_events"),
+        fetch_one
+    )
+    .expect("events");
     assert_eq!(left, 1, "only the other spool's history is left");
 
-    let entry = Uuid::new_v4();
-    let dryer = Uuid::new_v4();
-    sqlx::query("insert into places (id, kind, name) values ($1, 'dryer', 'Sunlu')")
-        .bind(dryer)
-        .execute(&service.pool)
-        .await
-        .expect("dryer");
-    sqlx::query(
-        "insert into drying_entries (id, place_id, place_kind, started_at, duration_seconds, temperature_celsius) \
-         values ($1, $2, 'dryer', now(), 3600, 50)",
-    )
-    .bind(entry)
-    .bind(dryer)
-    .execute(&service.pool)
-    .await
-    .expect("drying");
-    sqlx::query(
-        "insert into drying_entry_spools (drying_entry_id, spool_id) \
-         select $1, id from spools where code = $2",
-    )
-    .bind(entry)
-    .bind(&used)
-    .execute(&service.pool)
-    .await
-    .expect("dried spool");
+    record_drying(&service, &used).await;
+
     let (status, _) = service
         .send(reqwest::Method::DELETE, &delete(&used), None)
         .await;
@@ -470,6 +483,44 @@ async fn deleting_removes_a_mistake_but_not_a_spool_that_was_used() {
     assert_eq!(status, 404);
 }
 
+async fn record_drying(service: &support::Service, code: &str) {
+    let entry = Uuid::new_v4();
+    let dryer = Uuid::new_v4();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name) values ($1, 'SUN', 'dryer', 'Sunlu')"
+        )
+        .bind(dryer),
+        execute
+    )
+    .expect("dryer");
+    let at = Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "insert into drying_entries (id, place_id, place_kind, started_at, duration_seconds, \
+             temperature_celsius) values ($1, $2, 'dryer', $3, 3600, 50)",
+        )
+        .bind(entry)
+        .bind(dryer)
+        .bind(time(at)),
+        execute
+    )
+    .expect("drying");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into drying_entry_spools (drying_entry_id, spool_id) \
+             select $1, id from spools where code = $2",
+        )
+        .bind(entry)
+        .bind(code),
+        execute
+    )
+    .expect("dried spool");
+}
+
 /// A print names the spool it charged. Deleting that spool would drop the print, and the job's
 /// usage would then be charged again to whichever spool sits in that spot.
 #[tokio::test]
@@ -477,26 +528,30 @@ async fn a_spool_with_a_print_is_not_deleted_and_its_print_stays() {
     let service = service().await;
     let printed = service.add(on_its_own_spool()).await;
     let path = format!("/api/filament/spools/{printed}");
-    sqlx::query(
-        "insert into spool_prints (job_id, holder, position, spool_id, grams, taken) \
-         select $1, 'ams:0', 1, id, 40, 40 from spools where code = $2",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spool_prints (job_id, holder, position, spool_id, grams, taken) \
+             select $1, 'ams:0', 1, id, 40, 40 from spools where code = $2",
+        )
+        .bind(Uuid::new_v4())
+        .bind(&printed),
+        execute
     )
-    .bind(Uuid::new_v4())
-    .bind(&printed)
-    .execute(&service.pool)
-    .await
     .expect("print");
 
     let (status, _) = service.send(reqwest::Method::DELETE, &path, None).await;
     assert_eq!(status, 409);
     let (status, _) = service.send(reqwest::Method::GET, &path, None).await;
     assert_eq!(status, 200);
-    let prints: i64 = sqlx::query_scalar(
-        "select count(*) from spool_prints p join spools s on s.id = p.spool_id where s.code = $1",
+    let prints: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select count(*) from spool_prints p join spools s on s.id = p.spool_id where s.code = $1",
+        )
+        .bind(&printed),
+        fetch_one
     )
-    .bind(&printed)
-    .fetch_one(&service.pool)
-    .await
     .expect("prints");
     assert_eq!(prints, 1, "the print still names its spool");
 }

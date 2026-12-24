@@ -1,4 +1,4 @@
-//! Spools on order (ADR 0026), against a disposable Postgres: a spool bought but not yet arrived
+//! Spools on order (ADR 0026): a spool bought but not yet arrived
 //! is listed on its own and nowhere in stock, takes no move, weighing, use or drying, and joins
 //! stock when it is received into a place, alone or with others from the order.
 

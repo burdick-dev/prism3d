@@ -582,13 +582,15 @@ async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() ->
     let moved = one(&service, &number).await;
     assert!(moved["place"].is_null(), "the later report moved it out");
     assert_eq!(moves(&moved), 2, "the older report first moved it in");
-    let applied: DateTime<Utc> = sqlx::query_scalar(
-        "select seen_at from printer_reports_applied \
-         where place_id = (select id from places where code = $1) and position = 1",
-    )
-    .bind(ams.as_str())
-    .fetch_one(&service.pool)
-    .await?;
+    let applied: DateTime<Utc> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select seen_at from printer_reports_applied
+             where place_id = (select id from places where code = $1) and position = 1"
+        )
+        .bind(ams.as_str()),
+        fetch_one
+    )?;
     assert_eq!(applied, newer);
     Ok(())
 }
@@ -658,53 +660,45 @@ async fn durable_reports_catch_up_without_a_wake_and_a_native_wake_applies_the_n
     let (service, ams) = h2d().await;
     let first = spool(&service, &ams, Some(3), None).await;
     let second = spool(&service, &ams, Some(2), None).await;
-    let mut moved = sqlx::postgres::PgListener::connect_with(&service.pool)
-        .await
-        .expect("listener");
-    moved.listen("filament_changes").await.expect("listen");
-
     publish(&service, location(H2D, None, 3), Presence::Empty).await;
     support::advance(POLL).await;
-    wait_for_removal(&service, &mut moved, &first, RECOVERY_DEADLINE).await;
+    wait_for_removal(&service, &first, RECOVERY_DEADLINE).await;
 
     publish(&service, location(H2D, None, 2), Presence::Empty).await;
     service.wake_materials();
-    wait_for_removal(&service, &mut moved, &second, WAKE_DEADLINE).await;
+    wait_for_removal(&service, &second, WAKE_DEADLINE).await;
 }
 
-async fn wait_for_removal(
-    service: &Service,
-    moved: &mut sqlx::postgres::PgListener,
-    code: &str,
-    limit: Duration,
-) {
-    let payload = format!("spools:{code}");
+async fn wait_for_removal(service: &Service, code: &str, limit: Duration) {
+    // Read committed placement directly; calling the inventory API could itself catch up.
     tokio::time::timeout(limit, async {
         loop {
-            if moved.recv().await.expect("Filament change").payload() == payload {
+            let place: Option<Uuid> = crate::owner_sql!(
+                &service.pool,
+                sqlx::query_scalar("select place_id from spools where code = $1").bind(code),
+                fetch_one
+            )
+            .expect("spool placement");
+            if place.is_none() {
                 break;
             }
+            tokio::task::yield_now().await;
         }
     })
     .await
     .expect("receiver did not commit the move");
-    let place: Option<Uuid> = sqlx::query_scalar("select place_id from spools where code = $1")
-        .bind(code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("spool placement");
-    assert_eq!(place, None);
 }
 
 #[tokio::test]
 async fn a_spool_whose_catalog_material_is_unknown_is_compared_by_color_alone() {
-    let catalog = std::env::temp_dir().join(format!("prism3d-no-material-{}", Uuid::new_v4()));
+    let folder = tempfile::tempdir().expect("disposable catalog");
+    let catalog = folder.path().to_owned();
     let rows = format!(
         "{}\nupdate filaments set material = null where id = 'bambu-pla-basic';",
         test_support::CATALOG_ROWS
     );
     test_support::write_catalog(&catalog, test_support::CATALOG_SCHEMA, &rows);
-    let service = support::service_with(test_support::postgres().await, catalog).await;
+    let service = support::service_with(support::OwnerDatabase::fresh().await, catalog).await;
     printer(&service, H2D, "H2D").await;
     workshop(&service, H2D).await;
     let ams = place(&places(&service).await, "H2D A")["code"].clone();
@@ -750,12 +744,14 @@ async fn a_mismatch_is_judged_by_the_spools_own_values() {
         json!([])
     );
 
-    sqlx::query(
-        "update spools set details_edited = '{\"color.hex\": \"#2050E0\"}' where code = $1",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "update spools set details_edited = '{\"color.hex\": \"#2050E0\"}' where code = $1"
+        )
+        .bind(&code),
+        execute
     )
-    .bind(&code)
-    .execute(&service.pool)
-    .await
     .expect("edit");
     assert_eq!(
         place(&places(&service).await, "H2D A")["reported"],

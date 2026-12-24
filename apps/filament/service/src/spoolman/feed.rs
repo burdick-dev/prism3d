@@ -35,7 +35,6 @@ use axum::response::Response;
 use chrono::Utc;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -47,6 +46,7 @@ use super::shape;
 use super::spools::shaped;
 use crate::AppState;
 use crate::changes;
+use crate::database::{Pool, query_pool};
 use crate::public_api::spool_reads;
 
 /// How often an open websocket's address is checked against the allowlist again.
@@ -161,7 +161,7 @@ async fn serve(
 }
 
 /// What the websocket has seen when it opens: every number given so far.
-async fn opened(pool: &PgPool) -> Option<Seen> {
+async fn opened(pool: &Pool) -> Option<Seen> {
     match numbers::latest(pool).await {
         Ok((filament, vendor)) => Some(Seen { filament, vendor }),
         Err(error) => {
@@ -201,7 +201,7 @@ async fn close(socket: &mut WebSocket) -> bool {
     false
 }
 
-async fn still_admitted(pool: &PgPool, admitted: Admitted) -> bool {
+async fn still_admitted(pool: &Pool, admitted: Admitted) -> bool {
     match addresses::covers(pool, admitted.caller).await {
         Ok(covered) => covered,
         Err(error) => {
@@ -216,7 +216,7 @@ async fn still_admitted(pool: &PgPool, admitted: Admitted) -> bool {
 /// spool not shown as a Spoolman spool sends none. `None` when the websocket can't tell what
 /// changed, or can't read it, and must close.
 async fn events(
-    pool: &PgPool,
+    pool: &Pool,
     message: Result<changes::Message, RecvError>,
     watched: Watched,
     seen: &mut Seen,
@@ -243,7 +243,7 @@ async fn events(
 }
 
 async fn read(
-    pool: &PgPool,
+    pool: &Pool,
     codes: &BTreeSet<String>,
     watched: Watched,
     seen: &mut Seen,
@@ -316,37 +316,31 @@ fn first_shown(
 
 /// Which of the spools have nothing in their history but being added, or nothing after being
 /// received (stored with the move that put it in a place): Spoolman never saw a spool on order.
-async fn only_added(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
-    use sea_query::extension::postgres::PgFunc;
-    use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
-    use sea_query_sqlx::SqlxBinder;
-    use sqlx::AssertSqlSafe;
+async fn only_added(pool: &Pool, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+    use sea_query::{Expr, ExprTrait, Query};
 
+    // A received event makes all history at that time or earlier invisible to Spoolman.
     let received = Query::select()
-        .expr(Func::max(Expr::col(("r", "created_at"))))
+        .expr(Expr::Constant(1.into()))
         .from_as("spool_events", "r")
         .and_where(Expr::col(("r", "spool_id")).equals(("s", "id")))
         .and_where(Expr::col(("r", "kind")).eq("received"))
+        .and_where(Expr::col(("r", "created_at")).gte(Expr::col(("e", "created_at"))))
         .take();
     let later = Query::select()
         .expr(Expr::Constant(1.into()))
         .from_as("spool_events", "e")
         .and_where(Expr::col(("e", "spool_id")).equals(("s", "id")))
         .and_where(Expr::col(("e", "kind")).ne("added"))
-        .and_where(Expr::col(("e", "created_at")).gt(Func::coalesce([
-            received.into(),
-            Expr::val("-infinity").cast_as("timestamptz"),
-        ])))
+        .and_where(Expr::not_exists(received))
         .take();
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column(("s", "id"))
         .from_as("spools", "s")
-        .and_where(Expr::col(("s", "id")).eq(PgFunc::any(ids.to_vec())))
+        .and_where(Expr::col(("s", "id")).is_in(ids.iter().copied()))
         .and_where(Expr::not_exists(later))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+        .take();
+    query_pool!(pool, statement, query_scalar_with, fetch_all)
 }
 
 /// One event in Spoolman's shape.

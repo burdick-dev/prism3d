@@ -1,12 +1,16 @@
-//! The filament service against a disposable Postgres and the fixture catalog, for the tests
-//! that change spools.
+//! The Filament service against a disposable owner database and the fixture catalog.
 
-use filament_service::Settings;
+use std::sync::Mutex;
+
+use filament_service::{Database, Settings};
 use serde_json::Value;
 use sqlx::PgPool;
 
+pub mod database;
 mod material_report;
 mod workshop;
+
+pub use database::OwnerDatabase;
 
 pub const BASIC_RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 
@@ -46,22 +50,29 @@ pub async fn advance(duration: std::time::Duration) {
 }
 
 pub struct Service {
-    _postgres: test_support::Postgres,
+    servers: Mutex<Vec<Server>>,
+    database: OwnerDatabase,
     _host: test_support::Postgres,
-    pub pool: PgPool,
+    pub pool: Database,
     /// Sign-in and shared configuration are never stored with inventory.
     pub host_pool: PgPool,
     /// Only the bundled fixture registers Machines.
     pub machines_pool: PgPool,
     workshop: Option<workshop::Workshop>,
-    #[allow(dead_code)]
-    url: String,
     address: String,
     client: reqwest::Client,
 }
 
+struct Server(tokio::task::JoinHandle<Result<(), filament_service::StartError>>);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub async fn service() -> Service {
-    service_on(test_support::postgres().await).await
+    service_on(OwnerDatabase::fresh().await).await
 }
 
 /// An open standalone installation. Service requests carry a local Admin session.
@@ -72,29 +83,26 @@ pub async fn standalone() -> Service {
 pub mod local;
 
 /// The service with an isolated workshop and a Filament database prepared by the test.
-pub async fn service_on(postgres: test_support::Postgres) -> Service {
-    service_with(postgres, test_support::catalog().to_path_buf()).await
+pub async fn service_on(database: OwnerDatabase) -> Service {
+    service_with(database, test_support::catalog().to_path_buf()).await
 }
 
 /// The service reading a catalog of the test's own, from `catalog`.
-pub async fn service_with(
-    postgres: test_support::Postgres,
-    catalog: std::path::PathBuf,
-) -> Service {
-    let settings = settings(&postgres.url, catalog);
-    started(postgres, settings).await
+pub async fn service_with(database: OwnerDatabase, catalog: std::path::PathBuf) -> Service {
+    let settings = settings(&database, catalog);
+    started(database, settings).await
 }
 
 /// The service asking the Tailscale API at `api`, such as a test's fake, instead of Tailscale's.
 #[allow(dead_code)]
 pub async fn service_asking_tailscale_at(api: &str) -> Service {
-    let postgres = test_support::postgres().await;
-    let mut settings = settings(&postgres.url, test_support::catalog().to_path_buf());
+    let database = OwnerDatabase::fresh().await;
+    let mut settings = settings(&database, test_support::catalog().to_path_buf());
     settings.tailscale_api = api.to_string();
-    started(postgres, settings).await
+    started(database, settings).await
 }
 
-async fn started(postgres: test_support::Postgres, settings: Settings) -> Service {
+async fn started(database: OwnerDatabase, settings: Settings) -> Service {
     let (host, machines) = tokio::join!(
         test_support::host_database(),
         test_support::machines_database()
@@ -102,7 +110,7 @@ async fn started(postgres: test_support::Postgres, settings: Settings) -> Servic
     let workshop = workshop::Workshop::new(&host.pool, machines);
     let server = workshop.start(&settings).await;
     serving(
-        postgres,
+        database,
         host,
         Some(workshop),
         server,
@@ -111,25 +119,25 @@ async fn started(postgres: test_support::Postgres, settings: Settings) -> Servic
 }
 
 fn serving(
-    postgres: test_support::Postgres,
+    database: OwnerDatabase,
     host: test_support::Postgres,
     workshop: Option<workshop::Workshop>,
     (listener, router): (tokio::net::TcpListener, axum::Router),
     client: reqwest::Client,
 ) -> Service {
     let address = listener.local_addr().expect("address").to_string();
-    tokio::spawn(filament_service::serve(listener, router));
+    let server = Server(tokio::spawn(filament_service::serve(listener, router)));
     // Standalone does not register Machines; its schema has no machine tables.
     let machines_pool = workshop
         .as_ref()
-        .map_or(&postgres.pool, |peer| peer.pool())
+        .map_or(&host.pool, |peer| peer.pool())
         .clone();
     Service {
-        pool: postgres.pool.clone(),
+        servers: Mutex::new(vec![server]),
+        pool: database.pool.clone(),
         host_pool: host.pool.clone(),
         machines_pool,
-        url: postgres.url.clone(),
-        _postgres: postgres,
+        database,
         _host: host,
         workshop,
         address,
@@ -137,22 +145,23 @@ fn serving(
     }
 }
 
-fn settings(url: &str, catalog: std::path::PathBuf) -> Settings {
-    Settings {
-        mode: filament_service::Mode::Bundled,
-        database_url: url.to_string(),
-        public_url: "https://prism3d.example".into(),
-        bind: "127.0.0.1:0".parse().expect("address"),
-        catalog,
-        web_root: "/nonexistent/web".into(),
-        tailscale_api: filament_service::DEFAULT_TAILSCALE_API.into(),
-    }
+pub fn settings(database: &OwnerDatabase, catalog: std::path::PathBuf) -> Settings {
+    let mut settings = Settings::from_lookup(|name| match name {
+        "FILAMENT_MODE" => Some("bundled".into()),
+        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
+        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
+        _ => database.setting(name),
+    })
+    .expect("test Filament settings");
+    settings.catalog = catalog;
+    settings.web_root = "/nonexistent/web".into();
+    settings
 }
 
 /// Starts a second worker on the same owner databases, as a restarted one would.
 #[allow(dead_code)]
 pub async fn service_on_shared(first: &Service) -> String {
-    let settings = settings(&first.url, test_support::catalog().to_path_buf());
+    let settings = settings(&first.database, test_support::catalog().to_path_buf());
     let (listener, router) = first
         .workshop
         .as_ref()
@@ -160,7 +169,13 @@ pub async fn service_on_shared(first: &Service) -> String {
         .start(&settings)
         .await;
     let address = listener.local_addr().expect("address").to_string();
-    tokio::spawn(filament_service::serve(listener, router));
+    first
+        .servers
+        .lock()
+        .expect("fixture servers")
+        .push(Server(tokio::spawn(filament_service::serve(
+            listener, router,
+        ))));
     address
 }
 
@@ -170,7 +185,7 @@ pub async fn start_again(
     first: &Service,
     catalog: std::path::PathBuf,
 ) -> Result<(), filament_service::StartError> {
-    filament_service::start(&settings(&first.url, catalog))
+    filament_service::start(&settings(&first.database, catalog))
         .await
         .map(drop)
 }
@@ -278,14 +293,17 @@ impl Service {
     /// the tag in a slot at that moment (`rfid_tags` tests).
     #[allow(dead_code)]
     pub async fn tag(&self, code: &str, tag: &str) {
-        sqlx::query(
-            "insert into spool_tags (id, spool_id, kind, value) \
-             select gen_random_uuid(), id, 'bambu_rfid', $2 from spools where code = $1",
+        crate::owner_sql!(
+            &self.pool,
+            sqlx::query(
+                "insert into spool_tags (id, spool_id, kind, value) \
+             select $3, id, 'bambu_rfid', $2 from spools where code = $1",
+            )
+            .bind(code)
+            .bind(tag)
+            .bind(uuid::Uuid::new_v4()),
+            execute
         )
-        .bind(code)
-        .bind(tag)
-        .execute(&self.pool)
-        .await
         .expect("tag");
     }
 
@@ -335,11 +353,12 @@ impl Service {
     /// The code of the spool added `nth`, from 1, for tests that add several in turn.
     #[allow(dead_code)]
     pub async fn code(&self, nth: i64) -> String {
-        sqlx::query_scalar("select code from spools where number = $1")
-            .bind(nth)
-            .fetch_one(&self.pool)
-            .await
-            .expect("code")
+        crate::owner_sql!(
+            &self.pool,
+            sqlx::query_scalar("select code from spools where number = $1").bind(nth),
+            fetch_one
+        )
+        .expect("code")
     }
 
     /// Adds one spool and answers its code.

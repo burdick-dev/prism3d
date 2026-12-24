@@ -51,11 +51,13 @@ fn slot(serial: Option<&str>, slot: i32) -> Location<'_> {
 /// Each AMS place as (name, serial, printer), by name.
 async fn units(service: &Service) -> Vec<(String, Option<String>, Uuid)> {
     service.catch_up_materials().await;
-    sqlx::query_as(
-        "select name, unit_serial, printer_id from places where kind = 'ams' order by name",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select name, unit_serial, printer_id from places where kind = 'ams' order by name"
+        ),
+        fetch_all
     )
-    .fetch_all(&service.pool)
-    .await
     .expect("units")
 }
 

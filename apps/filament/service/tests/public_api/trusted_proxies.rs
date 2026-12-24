@@ -4,6 +4,7 @@
 
 use crate::support;
 
+use filament_service::Database;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -196,12 +197,19 @@ async fn a_public_api_client_shows_where_it_last_called_from() {
         .expect("request");
     assert_eq!(response.status().as_u16(), 200);
 
-    let (last_address, called): (Option<String>, bool) = sqlx::query_as(
-        "select host(last_address), last_request_at is not null from api_clients where id = $1",
+    let statement = match &service.pool {
+        Database::Postgres(_) => {
+            "select host(last_address), last_request_at is not null from api_clients where id = $1"
+        }
+        Database::Sqlite(_) => {
+            "select last_address, last_request_at is not null from api_clients where id = $1"
+        }
+    };
+    let (last_address, called): (Option<String>, bool) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(statement).bind(uuid::Uuid::parse_str(&client.id).expect("id")),
+        fetch_one
     )
-    .bind(uuid::Uuid::parse_str(&client.id).expect("id"))
-    .fetch_one(&service.pool)
-    .await
     .expect("client");
     assert_eq!(last_address.as_deref(), Some("100.70.12.9"));
     assert!(called);
@@ -212,10 +220,12 @@ async fn a_public_api_request_is_served_when_its_caller_cannot_be_noted() {
     let service = service().await;
     let client = public::client(&service, &["spools:read"]).await;
     // Without the table the address walk reads, noting the caller fails after the token passed.
-    sqlx::query("alter table trusted_proxies rename to trusted_proxies_gone")
-        .execute(&service.pool)
-        .await
-        .expect("rename");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table trusted_proxies rename to trusted_proxies_gone"),
+        execute
+    )
+    .expect("rename");
 
     let response = reqwest::Client::new()
         .get(service.url(&format!("{}/spools", public::PREFIX)))
@@ -226,12 +236,13 @@ async fn a_public_api_request_is_served_when_its_caller_cannot_be_noted() {
         .expect("request");
     assert_eq!(response.status().as_u16(), 200);
 
-    let called: bool =
+    let called: bool = crate::owner_sql!(
+        &service.pool,
         sqlx::query_scalar("select last_request_at is not null from api_clients where id = $1")
-            .bind(uuid::Uuid::parse_str(&client.id).expect("id"))
-            .fetch_one(&service.pool)
-            .await
-            .expect("client");
+            .bind(uuid::Uuid::parse_str(&client.id).expect("id")),
+        fetch_one
+    )
+    .expect("client");
     assert!(!called);
 }
 

@@ -2,6 +2,7 @@
 //! with how many spools you own of each color. Every answer that shows catalog data carries the
 //! catalog's credit.
 
+use crate::database::{Pool, query_pool};
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -18,10 +19,8 @@ use filament::catalog::Catalog;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Unreadable;
-use sea_query::{Asterisk, Expr, ExprTrait, Func, PostgresQueryBuilder, Query as SqlQuery};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, Query as SqlQuery};
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::AppState;
 use crate::Failure;
@@ -82,22 +81,23 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Spools that are not archived or on order, by the catalog color they are.
-pub async fn owned(pool: &PgPool) -> Result<Owned, sqlx::Error> {
-    let (sql, args) = SqlQuery::select()
-        .expr(Expr::col("catalog_id").cast_as("text"))
-        .expr(Func::count(Expr::col(Asterisk)))
-        .from("spools")
-        .and_where(Expr::col("archived_at").is_null())
-        .and_where(Expr::col("on_order").not())
-        .and_where(Expr::col("catalog_id").is_not_null())
-        .group_by_columns(["catalog_id"])
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(String, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+pub async fn owned(pool: &Pool) -> Result<Owned, sqlx::Error> {
+    let rows: Vec<(uuid::Uuid, i64)> = query_pool!(
+        pool,
+        SqlQuery::select()
+            .column("catalog_id")
+            .expr(Func::count(Expr::col(Asterisk)))
+            .from("spools")
+            .and_where(Expr::col("archived_at").is_null())
+            .and_where(Expr::col("on_order").not())
+            .and_where(Expr::col("catalog_id").is_not_null())
+            .group_by_columns(["catalog_id"]),
+        query_as_with,
+        fetch_all
+    )?;
     Ok(rows
         .into_iter()
-        .map(|(color, count)| (color, usize::try_from(count).unwrap_or(0)))
+        .map(|(color, count)| (color.to_string(), usize::try_from(count).unwrap_or(0)))
         .collect())
 }
 

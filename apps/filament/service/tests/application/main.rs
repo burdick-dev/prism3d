@@ -8,4 +8,6 @@ mod migrations;
 mod sensors;
 mod service;
 mod standalone;
+#[path = "../support/mod.rs"]
+pub mod support;
 mod web;

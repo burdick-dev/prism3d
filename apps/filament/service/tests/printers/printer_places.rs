@@ -7,6 +7,7 @@ use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
+use support::OwnerDatabase;
 use support::Service;
 use support::service;
 use support::service_on;
@@ -598,35 +599,44 @@ async fn two_spools_put_in_one_slot_at_once_leave_one_there() {
 
 #[tokio::test]
 async fn an_external_holder_stays_visible_with_its_spools_until_they_are_moved() {
-    let postgres = test_support::postgres().await;
-    filament_service::migrate(&postgres.pool)
-        .await
-        .expect("inventory baseline");
+    let database = OwnerDatabase::fresh().await;
+    database.pool.migrate().await.expect("inventory baseline");
     let place = Uuid::from_u128(10);
-    for statement in [
-        "insert into places (id, kind, name, printer_id, holder, label) values \
-         ('00000000-0000-0000-0000-00000000000a', 'external', 'H2D', \
-          '00000000-0000-0000-0000-000000000001', 'external', 'External')",
-        "insert into spools (id, place_id, remaining_weight_grams, starting_weight_grams, \
-         catalog_id, bought_as) values (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', \
-         800, 1000, '0f6c2f6e-0001-4000-8000-000000000001', 'refill')",
-    ] {
-        sqlx::query(statement)
-            .execute(&postgres.pool)
-            .await
-            .expect(statement);
-    }
-    let service = service_on(postgres).await;
+    crate::owner_sql!(
+        &database.pool,
+        sqlx::query(
+            "insert into places (id, kind, name, printer_id, holder, label, code)
+             values ($1, 'external', 'H2D', $2, 'external', 'External', 'EX7')"
+        )
+        .bind(place)
+        .bind(H2D),
+        execute
+    )
+    .expect("legacy external holder");
+    crate::owner_sql!(
+        &database.pool,
+        sqlx::query(
+            "insert into spools (id, place_id, remaining_weight_grams, starting_weight_grams,
+             catalog_id, bought_as, code) values ($1, $2, 800, 1000, $3, 'refill', 'ST7K2')"
+        )
+        .bind(Uuid::new_v4())
+        .bind(place)
+        .bind(Uuid::parse_str(BASIC_RED).unwrap()),
+        execute
+    )
+    .expect("retained stock");
+    let service = service_on(database).await;
     printer(&service, H2D, "H2D", "H2D").await;
     external(&service, H2D, "external:255", "External right").await;
 
     let places = places(&service).await;
     let holder = named(&places, "H2D External");
-    let code: String = sqlx::query_scalar("select code from places where id = $1")
-        .bind(place)
-        .fetch_one(&service.pool)
-        .await
-        .expect("code");
+    let code: String = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select code from places where id = $1").bind(place),
+        fetch_one
+    )
+    .expect("code");
     assert_eq!(holder["code"], code.as_str(), "it is the same place");
     assert_eq!(holder["kind"], "external");
     assert_eq!(

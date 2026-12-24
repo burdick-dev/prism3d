@@ -1,3 +1,4 @@
+use filament_service::Database;
 use prism3d_contracts::{
     filament::ledger_v1::{
         CarryUsage, LedgerAction, LedgerCommand, LedgerError, LedgerReceipt, ReplaceSpool,
@@ -30,11 +31,7 @@ async fn a_missing_source_and_an_on_order_replacement_are_distinct_refusals() {
     let db = &fixture.db.pool;
     let stock = spool(db, 1000).await;
     let ordered = spool(db, 500).await;
-    sqlx::query("update spools set on_order = true where id = $1")
-        .bind(ordered)
-        .execute(db)
-        .await
-        .unwrap();
+    mark_ordered(db, ordered).await;
     let owner = fixture.owner(None);
     let caller = fixture.caller();
     assert_eq!(
@@ -58,11 +55,7 @@ async fn resolving_to_on_order_stock_keeps_the_review_valid_for_an_eligible_spoo
     let subject = Subject::new();
     let ordered = spool(db, 1000).await;
     let stocked = spool(db, 800).await;
-    sqlx::query("update spools set on_order = true where id = $1")
-        .bind(ordered)
-        .execute(db)
-        .await
-        .unwrap();
+    mark_ordered(db, ordered).await;
     let key = fixture.key(&subject);
     fixture.source.usage(subject.print(1, at(2), 76.0));
     fixture.receiver().catch_up(db).await.unwrap();
@@ -123,11 +116,20 @@ async fn an_invalid_saved_charge_fences_the_retry_without_changing_attribution_o
     assert_eq!(weight(db, target).await, Some(960_000));
 
     // Simulate an inconsistent restored receipt without rewriting the retained usage.
-    sqlx::query(
-        "update filament_ledger_receipts set receipt = jsonb_set(receipt, '{Resolved,deducted}', '90000')
-         where operation = $1",
+    let corruption = match db {
+        Database::Postgres(_) => {
+            "update filament_ledger_receipts set receipt = jsonb_set(receipt, '{Resolved,deducted}', '90000') where operation = $1"
+        }
+        Database::Sqlite(_) => {
+            "update filament_ledger_receipts set receipt = json_set(receipt, '$.Resolved.deducted', 90000) where operation = $1"
+        }
+    };
+    crate::owner_sql!(
+        db,
+        sqlx::query(corruption).bind(Uuid::from(command.id)),
+        execute
     )
-    .bind(Uuid::from(command.id)).execute(db).await.unwrap();
+    .unwrap();
     assert_eq!(
         owner.apply(&caller, command).await,
         Err(LedgerError::HistoryUnverifiable)
@@ -146,19 +148,23 @@ async fn unreadable_receipts_and_missing_history_are_not_permission_to_repeat_a_
     let caller = fixture.caller();
     let command = replacement(from, to);
     let receipt = owner.apply(&caller, command).await.unwrap();
-    sqlx::query("update filament_ledger_receipts set receipt = '{}' where operation = $1")
-        .bind(Uuid::from(command.id))
-        .execute(db)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        db,
+        sqlx::query("update filament_ledger_receipts set receipt = '{}' where operation = $1")
+            .bind(Uuid::from(command.id)),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         owner.apply(&caller, command).await,
         Err(LedgerError::HistoryUnverifiable)
     );
-    sqlx::query("delete from filament_inventory_history")
-        .execute(db)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        db,
+        sqlx::query("delete from filament_inventory_history"),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         owner.apply(&caller, command).await,
         Err(LedgerError::HistoryUnverifiable)
@@ -168,11 +174,20 @@ async fn unreadable_receipts_and_missing_history_are_not_permission_to_repeat_a_
     assert!(
         matches!(receipt, LedgerReceipt::Replaced { replacement, .. } if replacement == to.into())
     );
-    db.close().await;
+    fixture.db.close().await;
     assert_eq!(
         owner.apply(&caller, command).await,
         Err(LedgerError::Unavailable)
     );
+}
+
+async fn mark_ordered(db: &Database, spool: Uuid) {
+    crate::owner_sql!(
+        db,
+        sqlx::query("update spools set on_order = true where id = $1").bind(spool),
+        execute
+    )
+    .unwrap();
 }
 
 fn replacement(from: Uuid, to: Uuid) -> LedgerCommand {

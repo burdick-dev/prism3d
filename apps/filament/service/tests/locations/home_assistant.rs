@@ -2,6 +2,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+use filament_service::Database;
 use reqwest::{Client, Method};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -158,12 +159,8 @@ async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() 
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, link) = link(&service, &discovery).await;
-    let place: uuid::Uuid = sqlx::query_scalar("select id from places where code=$1")
-        .bind(link["place"].as_str().unwrap())
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
-    wait_for(&service, place, Some(0.0), Some(1.2)).await;
+    let place = place_id(&service.pool, link["place"].as_str().unwrap()).await;
+    wait_for(&service.pool, place, Some(0.0), Some(1.2)).await;
     sensors.paused.store(true, Ordering::SeqCst);
     let looking = service.fetch(DEVICES);
     tokio::pin!(looking);
@@ -175,11 +172,7 @@ async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() 
     sensors.resume.notify_one();
     assert_eq!(looking.await.status(), 409);
     assert_ne!(replacement["source_id"], link["source_id"]);
-    let count: i64 = sqlx::query_scalar("select count(*) from place_sensor_observations")
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 0);
+    assert!(readings(&service.pool, place).await.is_empty());
     assert_eq!(
         service
             .send(Method::PUT, &path, Some(sensors::binding(&discovery)))
@@ -205,41 +198,48 @@ async fn a_dryer_gets_updates_without_an_open_browser_and_forgets_removed_bindin
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, link) = link(&service, &discovery).await;
-    let place: uuid::Uuid = sqlx::query_scalar("select id from places where code=$1")
-        .bind(link["place"].as_str().unwrap())
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
+    let place = place_id(&service.pool, link["place"].as_str().unwrap()).await;
     for (state, expected) in [("0", Some(0.0)), ("42", Some(42.0)), ("unavailable", None)] {
         sensors.watts.send_replace(state);
-        wait_for(&service, place, expected, Some(1.2)).await;
+        wait_for(&service.pool, place, expected, Some(1.2)).await;
     }
     sensors.online.store(false, Ordering::SeqCst);
     sensors.watts.send_replace("59");
-    wait_for(&service, place, None, None).await;
+    wait_for(&service.pool, place, None, None).await;
     sensors.online.store(true, Ordering::SeqCst);
-    wait_for(&service, place, Some(59.0), Some(1.2)).await;
+    wait_for(&service.pool, place, Some(59.0), Some(1.2)).await;
     sensors.watts.send_replace("85");
-    wait_for(&service, place, Some(85.0), Some(1.2)).await;
+    wait_for(&service.pool, place, Some(85.0), Some(1.2)).await;
     let remove = format!("{path}?revision={}", link["revision"].as_str().unwrap());
     assert_eq!(service.send(Method::DELETE, &remove, None).await.0, 204);
     assert!(readings(&service.pool, place).await.is_empty());
 }
 
-async fn readings(pool: &sqlx::PgPool, place: uuid::Uuid) -> Vec<(String, Option<f64>)> {
-    sqlx::query_as("select role, value from place_sensor_observations where place_id = $1")
-        .bind(place)
-        .fetch_all(pool)
-        .await
-        .unwrap()
+async fn place_id(pool: &Database, code: &str) -> uuid::Uuid {
+    crate::owner_sql!(
+        pool,
+        sqlx::query_scalar("select id from places where code = $1").bind(code),
+        fetch_one
+    )
+    .unwrap()
 }
 
-async fn wait_for(service: &Service, place: uuid::Uuid, power: Option<f64>, energy: Option<f64>) {
+async fn readings(pool: &Database, place: uuid::Uuid) -> Vec<(String, Option<f64>)> {
+    crate::owner_sql!(
+        pool,
+        sqlx::query_as("select role, value from place_sensor_observations where place_id = $1")
+            .bind(place),
+        fetch_all
+    )
+    .unwrap()
+}
+
+async fn wait_for(pool: &Database, place: uuid::Uuid, power: Option<f64>, energy: Option<f64>) {
     tokio::time::timeout(Duration::from_secs(12), async {
         loop {
-            let readings = readings(&service.pool, place).await;
-            let value = |role| readings.iter().find(|r| r.0 == role).and_then(|r| r.1);
-            if value("power") == power && value("energy") == energy {
+            let readings = readings(pool, place).await;
+            let value = |role: &str| readings.iter().find(|r| r.0 == role).map(|r| r.1);
+            if value("power") == Some(power) && value("energy") == Some(energy) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

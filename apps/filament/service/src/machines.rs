@@ -1,11 +1,11 @@
 //! Read-only Machines ports received at release composition, with a durable Filament receiver.
 
+use crate::database::Pool;
 use std::{collections::HashMap, sync::Arc};
 
 use prism3d_contracts::machines::{
     JobId, materials_v1 as materials, readiness_v1 as placement, usage_v1 as usage,
 };
-use sqlx::PgPool;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -89,22 +89,22 @@ impl Machines {
     /// # Errors
     /// Returns a source or local failure. In particular, expired and divergent histories
     /// never reset to the retained floor or get reconstructed from today's display.
-    pub async fn catch_up(&self, pool: &PgPool) -> Result<(), CatchUpError> {
+    pub async fn catch_up(&self, pool: &Pool) -> Result<(), CatchUpError> {
         let _receiver = self.receiver.lock().await;
         self.catch_up_materials(pool, true).await?;
         while self.usage_page(pool).await? {}
         Ok(())
     }
 
-    async fn catch_up_materials(&self, pool: &PgPool, refresh: bool) -> Result<(), CatchUpError> {
+    async fn catch_up_materials(&self, pool: &Pool, refresh: bool) -> Result<(), CatchUpError> {
         if self.material_page(pool, refresh).await? {
             while self.material_page(pool, false).await? {}
         }
         Ok(())
     }
 
-    async fn material_page(&self, pool: &PgPool, refresh: bool) -> Result<bool, CatchUpError> {
-        let after = checkpoint::read(pool, "materials").await?;
+    async fn material_page(&self, pool: &Pool, refresh: bool) -> Result<bool, CatchUpError> {
+        let after = checkpoint::read(pool.into(), "materials").await?;
         let page = self
             .materials
             .read_changes(&self.materials_grant, after)
@@ -142,8 +142,8 @@ impl Machines {
         Ok(page.more())
     }
 
-    async fn usage_page(&self, pool: &PgPool) -> Result<bool, CatchUpError> {
-        let after = checkpoint::read(pool, "usage").await?;
+    async fn usage_page(&self, pool: &Pool) -> Result<bool, CatchUpError> {
+        let after = checkpoint::read(pool.into(), "usage").await?;
         let page = self
             .usage
             .read_changes(&self.usage_grant, after)
@@ -187,7 +187,7 @@ impl Machines {
 }
 
 async fn begin_page<'a>(
-    pool: &'a PgPool,
+    pool: &'a Pool,
     feed: &str,
     expected: Option<materials::Cursor>,
 ) -> Result<Change<'a>, CatchUpError> {
@@ -196,7 +196,7 @@ async fn begin_page<'a>(
     if !print_usage::history_verified(&mut tx).await? {
         return Err(CatchUpError::HistoryUnverifiable);
     }
-    if checkpoint::read(&mut *tx, feed).await? != expected {
+    if checkpoint::read((&mut tx).into(), feed).await? != expected {
         return Err(CatchUpError::Conflict);
     }
     Ok(tx)

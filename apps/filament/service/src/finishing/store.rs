@@ -1,9 +1,6 @@
+use crate::database::query_tx;
 use rust_decimal::Decimal;
-use sea_query::{
-    Expr, ExprTrait, Func, IntoTableRef, PostgresQueryBuilder, Query, UpdateStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::AssertSqlSafe;
+use sea_query::{Expr, ExprTrait, IntoTableRef, Query, UpdateStatement};
 use uuid::Uuid;
 
 use crate::history::Change;
@@ -16,17 +13,14 @@ fn spool(id: Uuid) -> UpdateStatement {
 }
 
 async fn update(change: &mut Change<'_>, query: &UpdateStatement) -> sqlx::Result<()> {
-    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(&mut *change, query, query_with, execute)?;
     Ok(())
 }
 
 pub(super) async fn use_up(change: &mut Change<'_>, id: Uuid) -> sqlx::Result<()> {
     let query = spool(id)
         .value("remaining_weight_grams", Expr::Constant(0.into()))
-        .value("archived_at", Func::cust("now"))
+        .value("archived_at", crate::database::now(change.engine()))
         .value("archive_reason", Expr::null())
         .take();
     update(change, &query).await
@@ -43,7 +37,7 @@ pub(super) async fn weigh(
 
 pub(super) async fn archive(change: &mut Change<'_>, id: Uuid, reason: &str) -> sqlx::Result<()> {
     let query = spool(id)
-        .value("archived_at", Func::cust("now"))
+        .value("archived_at", crate::database::now(change.engine()))
         .value("archive_reason", reason)
         .take();
     update(change, &query).await

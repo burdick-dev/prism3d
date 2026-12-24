@@ -3,6 +3,7 @@
 
 use crate::support;
 
+use filament_service::Database;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -309,14 +310,18 @@ async fn a_length_is_refused_for_a_spool_whose_density_is_not_known() {
     let client = public::client(&service, &["condition:write"]).await;
     let token = client.token.as_str();
     let code = spool(&service, Some(250)).await;
-    sqlx::query(
-        "update spools set details = jsonb_set(details, '{filament,density}', 'null') \
-         where code = $1",
-    )
-    .bind(&code)
-    .execute(&service.pool)
-    .await
-    .expect("no density");
+    let statement = match &service.pool {
+        Database::Postgres(_) => {
+            "update spools set details = jsonb_set(details, '{filament,density}', 'null') \
+             where code = $1"
+        }
+        Database::Sqlite(_) => {
+            "update spools set details = json_set(details, '$.filament.density', null) \
+             where code = $1"
+        }
+    };
+    crate::owner_sql!(&service.pool, sqlx::query(statement).bind(&code), execute)
+        .expect("no density");
     let length = json!({ "amount": { "value": 2, "unit": "m" } });
     let refused = post(&service, token, USAGE, &code, length).await;
     assert_eq!(refused.status, 409, "{}", refused.body);

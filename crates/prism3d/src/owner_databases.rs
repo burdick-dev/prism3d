@@ -27,10 +27,7 @@ pub(super) async fn prepare(host_url: &str) -> Result<Installed, RunError> {
     let queue_config = production_mount::Config::from_lookup(|name| env::var(name).ok())?;
     let host = open("Host", host_url, prism3d_host::migrate).await?;
     let machines = open("Machines", &machines_url, printer_service::migrate).await?;
-    let filament = match filament_mount::database_url() {
-        Some(url) => Some(filament_mount::Inventory::prepare(url).await?),
-        None => None,
-    };
+    let filament = filament_mount::Inventory::prepare().await?;
     let production = match queue_config {
         Some(config) => Some(config.prepare().await?),
         None => None,

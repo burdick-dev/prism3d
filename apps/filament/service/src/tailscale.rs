@@ -22,11 +22,11 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{PgConnection, PgPool};
 
 use crate::AppState;
 use crate::Failure;
 use crate::access::Admin;
+use crate::database::{Pool, Transaction};
 use api::Api;
 use api::Credential;
 use api::ReadFailure;
@@ -64,6 +64,7 @@ struct Offered {
     id: String,
     name: String,
     os: String,
+    #[sqlx(json)]
     addresses: Vec<String>,
     online: bool,
     last_seen: Option<DateTime<Utc>>,
@@ -144,7 +145,7 @@ async fn devices(State(state): State<AppState>) -> Result<Response, Failure> {
 }
 
 async fn record(
-    transaction: &mut PgConnection,
+    transaction: &mut Transaction<'_>,
     read: Result<Tailnet, ReadFailure>,
 ) -> Result<(), sqlx::Error> {
     match read {
@@ -153,7 +154,7 @@ async fn record(
     }
 }
 
-async fn refresh(pool: &PgPool, tailscale: &Api) -> Result<(), sqlx::Error> {
+async fn refresh(pool: &Pool, tailscale: &Api) -> Result<(), sqlx::Error> {
     if let Some(credential) = store::saved_credential(pool).await? {
         let read = tailscale.tailnet(&credential).await;
         let mut tx = pool.begin().await?;
@@ -164,7 +165,7 @@ async fn refresh(pool: &PgPool, tailscale: &Api) -> Result<(), sqlx::Error> {
 }
 
 /// Reads the tailnet every five minutes, whether or not anyone has Settings open.
-pub async fn watch(pool: PgPool, tailscale: Api) {
+pub async fn watch(pool: Pool, tailscale: Api) {
     let mut every = tokio::time::interval(EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {

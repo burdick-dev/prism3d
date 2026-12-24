@@ -47,7 +47,7 @@ impl Expected {
         to: &Destination,
         code: &str,
     ) -> Result<(), Failure> {
-        let place = places::known(&mut **change, &self.place).await?;
+        let place = places::known(&mut *change, &self.place).await?;
         lock(change, place).await?;
         if let Some(from) = &self.from_place {
             check_transfer(change, place, code, from).await?;

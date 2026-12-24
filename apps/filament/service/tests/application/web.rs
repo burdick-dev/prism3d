@@ -4,6 +4,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use filament::catalog::Catalog;
+use filament_service::Database;
 use sqlx::PgPool;
 
 /// The page of the build, marked for the bundled host as Vite writes it.
@@ -21,7 +22,7 @@ pub(super) fn build() -> PathBuf {
 async fn serve(web_root: &Path) -> String {
     let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").expect("lazy pool");
     let router = filament_service::router(
-        pool,
+        Database::Postgres(pool),
         Catalog::default(),
         web_root,
         "https://prism3d.example",

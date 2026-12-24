@@ -1,9 +1,11 @@
-//! Linking custom spools to the catalog (#123), against a disposable Postgres: a custom spool that
+//! Linking custom spools to the catalog (#123): a custom spool that
 //! matches a catalog color is suggested, with each value that differs; linking keeps the values
 //! the person chose and the ones only the spool has, and goes into its history.
 
 use crate::support;
 
+use chrono::{TimeZone, Utc};
+use filament_service::Database;
 use serde_json::Value;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -11,6 +13,7 @@ use support::BASIC_RED;
 use support::Service;
 use support::kinds;
 use support::service;
+use uuid::Uuid;
 
 /// A blank custom spool of Bambu Lab PLA Basic in Red, typed with its own hex, a bed of `bed` °C
 /// and a max flow the catalog lacks.
@@ -65,11 +68,13 @@ fn choices(suggestion: &Value, keep: impl Fn(&Value) -> &'static str) -> Value {
 }
 
 async fn edits_of(service: &Service, code: &str) -> (Option<String>, Value) {
-    sqlx::query_as("select catalog_id::text, details_edited from spools where code = $1")
-        .bind(code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("spool")
+    let (catalog, edits): (Option<Uuid>, Value) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as("select catalog_id, details_edited from spools where code = $1").bind(code),
+        fetch_one
+    )
+    .expect("spool");
+    (catalog.map(|id| id.to_string()), edits)
 }
 
 #[tokio::test]
@@ -192,6 +197,10 @@ async fn linking_keeps_the_chosen_values_and_those_only_the_spool_has() {
 #[tokio::test]
 async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result<()> {
     let service = service().await;
+    let Database::Postgres(pool) = &service.pool else {
+        eprintln!("Snapshot interleaving fixture needs PostgreSQL's table lock and wait events");
+        return Ok(());
+    };
     let first = service.add(red(60.0)).await;
     let second = service.add(red(55.0)).await;
     let suggestions = service.get("/api/filament/spools/links").await;
@@ -202,7 +211,7 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result
 
     // Pause the response while it reads recent prints, after the link commits and the response
     // has taken its snapshot. A concurrent edit can still commit while the reader waits.
-    let mut lock = service.pool.begin().await?;
+    let mut lock = pool.begin().await?;
     sqlx::query("lock table spool_prints in access exclusive mode")
         .execute(&mut *lock)
         .await?;
@@ -220,11 +229,13 @@ async fn all_linked_spools_are_answered_from_the_same_snapshot() -> sqlx::Result
     assert_eq!(update.rows_affected(), 1);
     sqlx::query(
         "with job as (insert into filament_job_display (id, name, started_at, state) \
-         values (gen_random_uuid(), 'Late print', now(), 'printing') returning id) \
+         values ($2, 'Late print', $3, 'printing') returning id) \
          insert into spool_prints (job_id, holder, position, spool_id, grams) \
          select job.id, 'ams:0', 1, s.id, 10 from job cross join spools s where s.code = $1",
     )
     .bind(&second)
+    .bind(Uuid::new_v4())
+    .bind(Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap())
     .execute(&mut *lock)
     .await?;
     lock.commit().await?;
@@ -334,24 +345,37 @@ async fn record_drying(service: &Service, codes: &[&str], notes: &str, day: &str
 }
 
 async fn seed_prints(service: &Service, first: &str, second: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "insert into filament_job_display (id, name, printer, started_at, state) \
-         select gen_random_uuid(), 'Part ' || n, 'Workshop', \
-              now() - (6 - n) * interval '1 day', 'printing' \
-         from generate_series(1, 5) n",
-    )
-    .execute(&service.pool)
-    .await?;
-    sqlx::query(
-        "insert into spool_prints (job_id, holder, position, spool_id, grams) \
-         select j.id, 'ams:0', slot.position, s.id, slot.grams from filament_job_display j \
-         cross join (values ($1::text, 1, 12), ($1, 2, 3), ($2, 3, 20)) slot(code, position, grams) \
-         join spools s on s.code = slot.code where slot.position < 3 or j.name = 'Part 1'",
-    )
-    .bind(first)
-    .bind(second)
-    .execute(&service.pool)
-    .await?;
+    for part in 1..=5 {
+        let job = Uuid::new_v4();
+        let started = Utc.with_ymd_and_hms(2026, 12, part, 12, 0, 0).unwrap();
+        crate::owner_sql!(
+            &service.pool,
+            |time| sqlx::query(
+                "insert into filament_job_display (id, name, printer, started_at, state) \
+                 values ($1, $2, 'Workshop', $3, 'printing')",
+            )
+            .bind(job)
+            .bind(format!("Part {part}"))
+            .bind(time(started)),
+            execute
+        )?;
+        let slots = [(1, first, 12), (2, first, 3), (3, second, 20)];
+        let count = if part == 1 { 3 } else { 2 };
+        for &(position, code, grams) in &slots[..count] {
+            crate::owner_sql!(
+                &service.pool,
+                sqlx::query(
+                    "insert into spool_prints (job_id, holder, position, spool_id, grams) \
+                     select $1, 'ams:0', $2, id, $3 from spools where code = $4",
+                )
+                .bind(job)
+                .bind(position)
+                .bind(grams)
+                .bind(code),
+                execute
+            )?;
+        }
+    }
     Ok(())
 }
 

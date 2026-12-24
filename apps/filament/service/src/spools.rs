@@ -1,6 +1,7 @@
 //! Adding spools (#10), and the routes that read them (#123 step 5.2). The filament service is
 //! the only writer of the spool tables.
 
+use crate::database::Transaction;
 use axum::Router;
 use axum::routing::delete;
 use axum::routing::get;
@@ -19,8 +20,6 @@ use filament::spool::ToChoose;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::Postgres;
-use sqlx::Transaction;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -187,7 +186,7 @@ async fn color_copy(
 
 /// Inserts the spools `ready` holds, each with its own code, in the caller's transaction.
 pub(crate) async fn insert_all(
-    transaction: &mut Transaction<'_, Postgres>,
+    transaction: &mut Transaction<'_>,
     ready: &Prepared,
 ) -> Result<Vec<Added>, Failure> {
     let spools = &ready.spools;
@@ -213,7 +212,7 @@ pub(crate) async fn insert_all(
 
 /// Refuses a place no place has, or a position that place does not have.
 async fn check_place(
-    transaction: &mut Transaction<'_, Postgres>,
+    transaction: &mut Transaction<'_>,
     spools: &Checked,
 ) -> Result<Option<(Uuid, String)>, Failure> {
     let Some(place) = &spools.place else {
@@ -240,7 +239,7 @@ async fn check_place(
 /// a spool whose filament is to be chosen has no copy; any other spool linked to no color has
 /// values to show.
 async fn insert(
-    transaction: &mut Transaction<'_, Postgres>,
+    transaction: &mut Transaction<'_>,
     spools: &Checked,
     link: Option<Uuid>,
     copy: Option<&Details>,
@@ -289,11 +288,23 @@ pub(crate) fn added(
 
 /// A number the columns cannot hold is the person's to fix, not a fault.
 pub(crate) fn too_large(error: sqlx::Error) -> Failure {
-    match &error {
-        sqlx::Error::Database(database) if database.code().as_deref() == Some("22003") => {
-            Failure::Refused("A weight or price is too large.".to_string())
-        }
-        _ => Failure::from(error),
+    if error.as_database_error().is_some_and(|db| {
+        db.code().as_deref() == Some("22003")
+            || (db.is_check_violation()
+                && matches!(
+                    db.message().strip_prefix("CHECK constraint failed: "),
+                    Some(
+                        "reusable_spool_types_empty_weight_grams_check"
+                            | "spools_own_spool_weight_nonnegative"
+                            | "spools_remaining_weight_nonnegative"
+                            | "spools_starting_weight_nonnegative"
+                            | "spools_price_nonnegative"
+                    )
+                ))
+    }) {
+        Failure::Refused("A weight or price is too large.".to_string())
+    } else {
+        error.into()
     }
 }
 

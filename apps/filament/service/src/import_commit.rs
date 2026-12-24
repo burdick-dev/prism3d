@@ -4,6 +4,7 @@
 //! place and reusable spool type in that transaction: all of them, or none. It never contacts a
 //! printer, and never adds a printer or an AMS or puts a spool into one.
 
+use crate::database::{Transaction, query_tx};
 use axum::Json;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -19,10 +20,8 @@ use filament::import::commit::Choices;
 use filament::import::commit::commit;
 use filament::import::plan::preview;
 use filament::import::read;
-use sea_query::{Func, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Func, Query};
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgConnection};
 
 use crate::AppState;
 use crate::Failure;
@@ -91,13 +90,17 @@ async fn apply(
 }
 
 /// Takes the import's lock for `transaction`, or refuses while another import holds it.
-async fn only_import(transaction: &mut PgConnection) -> Result<(), Failure> {
-    let (sql, args) = Query::select()
-        .expr(Func::cust("pg_try_advisory_xact_lock").arg(IMPORT_LOCK))
-        .build_sqlx(PostgresQueryBuilder);
-    let ours: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(transaction)
-        .await?;
+async fn only_import(transaction: &mut Transaction<'_>) -> Result<(), Failure> {
+    if transaction.engine() == crate::Engine::Sqlite {
+        // The immediate transaction already holds the only writer reservation.
+        return Ok(());
+    }
+    let ours: bool = query_tx!(
+        transaction,
+        Query::select().expr(Func::cust("pg_try_advisory_xact_lock").arg(IMPORT_LOCK)),
+        query_scalar_with,
+        fetch_one
+    )?;
     ours.then_some(()).ok_or_else(|| {
         Failure::Conflict("Another import is running. Try again when it finishes.".to_string())
     })

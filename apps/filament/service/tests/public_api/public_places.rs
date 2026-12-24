@@ -35,21 +35,28 @@ async fn ams(service: &Service) -> Uuid {
         .execute(&service.machines_pool)
         .await
         .expect("printer");
-    sqlx::query(
-        "insert into places (id, code, kind, name, printer_id, unit_id, position_count) \
-         values (gen_random_uuid(), 'AM2', 'ams', 'A', $1, 0, 4)",
+    let ams = Uuid::new_v4();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name, printer_id, unit_id, position_count) \
+             values ($1, 'AM2', 'ams', 'A', $2, 0, 4)",
+        )
+        .bind(ams)
+        .bind(printer),
+        execute
     )
-    .bind(printer)
-    .execute(&service.pool)
-    .await
     .expect("AMS");
-    let used = sqlx::query(
-        "insert into places (id, code, kind, name) values (gen_random_uuid(), 'UZD', 'used', \
-         'Used up')",
+    let used = Uuid::new_v4();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name) values ($1, 'UZD', 'used', 'Used up')"
+        )
+        .bind(used),
+        execute
     )
-    .execute(&service.pool)
-    .await;
-    assert!(used.is_ok(), "{used:?}");
+    .expect("used-up place");
     printer
 }
 

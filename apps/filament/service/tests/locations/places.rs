@@ -122,10 +122,12 @@ async fn deletion_preserves_stock_when_it_cannot_verify_latest_usage() {
         .execute(&service.machines_pool)
         .await
         .unwrap();
-    sqlx::query("alter table filament_machines_checkpoints rename to unavailable_checkpoints")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table filament_machines_checkpoints rename to unavailable_checkpoints"),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         service
             .send(Method::GET, "/api/filament/places", None)
@@ -134,10 +136,12 @@ async fn deletion_preserves_stock_when_it_cannot_verify_latest_usage() {
         500
     );
     assert_eq!(service.send(Method::DELETE, &url, None).await.0, 500);
-    sqlx::query("alter table unavailable_checkpoints rename to filament_machines_checkpoints")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table unavailable_checkpoints rename to filament_machines_checkpoints"),
+        execute
+    )
+    .unwrap();
     assert_eq!(service.get(&url).await["code"], code);
     assert_eq!(service.send(Method::DELETE, &url, None).await.0, 204);
 }
@@ -380,13 +384,16 @@ async fn a_place_is_deleted_only_once_empty_and_places_keep_your_order() {
 
 /// The place where finished spools go, with the code `UZD`.
 async fn used_up(service: &Service) {
-    let added = sqlx::query(
-        "insert into places (id, code, kind, name) values (gen_random_uuid(), 'UZD', 'used', \
-         'Used up')",
+    let added = crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into places (id, code, kind, name) values ($1, 'UZD', 'used', 'Used up')"
+        )
+        .bind(Uuid::new_v4()),
+        execute
     )
-    .execute(&service.pool)
-    .await;
-    assert!(added.is_ok(), "{added:?}");
+    .expect("add the used-up place");
+    assert_eq!(added, 1);
 }
 
 #[tokio::test]

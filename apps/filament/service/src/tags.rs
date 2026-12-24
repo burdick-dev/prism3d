@@ -3,17 +3,16 @@
 //! printer's slot (`rfid_tags`). Each change goes into the spool's history and answers with the
 //! spool.
 
+use crate::database::query_tx;
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
 use filament::spool_code::SpoolCode;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Query};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -84,13 +83,14 @@ async fn delete_tag(
     spool: Uuid,
     id: Uuid,
 ) -> sqlx::Result<Option<(String, String)>> {
-    let (sql, args) = Query::delete()
-        .from_table("spool_tags")
-        .and_where(Expr::col("id").eq(id))
-        .and_where(Expr::col("spool_id").eq(spool))
-        .returning(Query::returning().columns(["kind", "value"]))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **change)
-        .await
+    query_tx!(
+        &mut *change,
+        Query::delete()
+            .from_table("spool_tags")
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("spool_id").eq(spool))
+            .returning(Query::returning().columns(["kind", "value"])),
+        query_as_with,
+        fetch_optional
+    )
 }

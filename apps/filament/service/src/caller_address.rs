@@ -7,9 +7,9 @@
 use std::net::IpAddr;
 
 use axum::http::HeaderMap;
-use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::database::Pool;
 use crate::network;
 use crate::network::Network;
 use crate::trusted_proxies::store;
@@ -65,7 +65,7 @@ pub fn walk(peer: IpAddr, forwarded: Option<&str>, trusted: &[(Uuid, Network)]) 
 
 /// The address the request with `headers` came from, as the trusted proxies pass it on, noting
 /// when each proxy it passed through last did; `None` when it can't be told.
-pub async fn caller(pool: &PgPool, headers: &HeaderMap) -> Result<Option<IpAddr>, sqlx::Error> {
+pub async fn caller(pool: &Pool, headers: &HeaderMap) -> Result<Option<IpAddr>, sqlx::Error> {
     let Some(peer) = peer(headers) else {
         return Ok(None);
     };

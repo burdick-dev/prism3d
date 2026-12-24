@@ -1,4 +1,4 @@
-//! The import preview (#123, step 8) against a disposable Postgres: it compares a file with the
+//! The import preview (#123, step 8) compares a file with the
 //! places, printers, tags, spools and reusable spools you have, and stores nothing. The files
 //! are small and invented.
 
@@ -37,27 +37,31 @@ async fn red_spool(service: &Service, place: Option<&str>) -> String {
 }
 
 async fn imported(service: &Service, source: &str, source_id: &str, code: &str) {
-    sqlx::query(
-        "insert into spool_imports (source, source_id, spool_id) \
-         select $1, $2, id from spools where code = $3",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spool_imports (source, source_id, spool_id) \
+             select $1, $2, id from spools where code = $3",
+        )
+        .bind(source)
+        .bind(source_id)
+        .bind(code),
+        execute
     )
-    .bind(source)
-    .bind(source_id)
-    .bind(code)
-    .execute(&service.pool)
-    .await
     .expect("import record");
 }
 
 /// How many rows the tables an import would write hold.
-async fn stored(service: &Service) -> Vec<i64> {
-    sqlx::query_scalar(
-        "select unnest(array[(select count(*) from spools), (select count(*) from places), \
-         (select count(*) from spool_imports), (select count(*) from reusable_spool_types), \
-         (select count(*) from spool_tags)])",
+async fn stored(service: &Service) -> (i64, i64, i64, i64, i64) {
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select (select count(*) from spools), (select count(*) from places), \
+             (select count(*) from spool_imports), (select count(*) from reusable_spool_types), \
+             (select count(*) from spool_tags)",
+        ),
+        fetch_one
     )
-    .fetch_all(&service.pool)
-    .await
     .expect("counts")
 }
 
@@ -197,12 +201,14 @@ async fn an_app_and_its_id_for_a_spool_are_recorded_once() {
     let service = service().await;
     let code = red_spool(&service, None).await;
     imported(&service, "spoolman", "7", &code).await;
-    let again = sqlx::query(
-        "insert into spool_imports (source, source_id, spool_id) \
-         select 'spoolman', '7', id from spools where code = $1",
-    )
-    .bind(&code)
-    .execute(&service.pool)
-    .await;
+    let again = crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "insert into spool_imports (source, source_id, spool_id) \
+             select 'spoolman', '7', id from spools where code = $1",
+        )
+        .bind(&code),
+        execute
+    );
     assert!(again.is_err(), "the same app and id twice");
 }

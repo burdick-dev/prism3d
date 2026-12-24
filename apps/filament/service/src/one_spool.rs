@@ -171,8 +171,7 @@ pub async fn load(state: &AppState, code: &str) -> Result<Option<Spool>, Failure
 
 /// The existing spools with these codes, once each in the order they were added, from one snapshot.
 pub async fn load_many(state: &AppState, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
-    let mut tx = state.pool.begin().await?;
-    crate::database::read_snapshot(&mut tx).await?;
+    let mut tx = state.pool.read().await?;
     let rows = store::rows(&mut tx, codes).await?;
     if rows.is_empty() {
         return Ok(Vec::new());

@@ -1,6 +1,8 @@
 //! A caller of the Spoolman-compatible API (ADR 0014) on the allowlist, and its requests, each
 //! answer checked against `api/spoolman/spoolman.yaml` by [`super::contract`].
 
+use chrono::{DateTime, Utc};
+use filament_service::Database;
 use reqwest::{Method, Response, StatusCode, header::CONTENT_TYPE};
 use serde_json::Value;
 use serde_json::json;
@@ -12,6 +14,8 @@ use super::public;
 
 /// The printer's address, on the allowlist.
 pub const PRINTER: &str = "192.168.1.42";
+
+const CLOSED_AT: DateTime<Utc> = DateTime::<Utc>::UNIX_EPOCH;
 
 /// The service with the printer's address on the allowlist.
 pub async fn listed() -> Service {
@@ -46,11 +50,72 @@ pub async fn shelf(service: &Service, name: &str) -> String {
 
 /// The spool `code`'s number, its Spoolman id.
 pub async fn number(service: &Service, code: &str) -> i64 {
-    sqlx::query_scalar("select number from spools where code = $1")
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select number from spools where code = $1").bind(code),
+        fetch_one
+    )
+    .expect("number")
+}
+
+/// Sets a spool's copied density to a known number or JSON null.
+pub async fn set_copied_density(service: &Service, code: &str, density: Option<f64>) {
+    let statement = match &service.pool {
+        Database::Postgres(_) => {
+            "update spools set details = jsonb_set(details, '{filament,density}', $2) where code = $1"
+        }
+        Database::Sqlite(_) => {
+            "update spools set details = json_set(details, '$.filament.density', json($2)) where code = $1"
+        }
+    };
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(statement).bind(code).bind(json!(density)),
+        execute
+    )
+    .expect("set copied density");
+}
+
+/// Gives an otherwise unedited spool an overridden density.
+pub async fn edit_density(service: &Service, code: &str) {
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "update spools set details_edited = '{\"filament.density\": 1.3}' where code = $1"
+        )
+        .bind(code),
+        execute
+    )
+    .expect("override the density");
+}
+
+/// Puts a spool in the archived state with no remaining weight.
+pub async fn archive(service: &Service, code: &str) {
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set remaining_weight_grams = 0, archived_at = $2 where code = $1",
+        )
         .bind(code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("number")
+        .bind(time(CLOSED_AT)),
+        execute
+    )
+    .expect("archive the spool");
+}
+
+/// Puts a spool in the removed state with no remaining weight.
+pub async fn remove(service: &Service, code: &str) {
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set remaining_weight_grams = 0, archived_at = $2, removed_at = $2 \
+             where code = $1",
+        )
+        .bind(code)
+        .bind(time(CLOSED_AT)),
+        execute
+    )
+    .expect("remove the spool");
 }
 
 /// The path template in the contract that names `path`, such as `/setting/{key}` for

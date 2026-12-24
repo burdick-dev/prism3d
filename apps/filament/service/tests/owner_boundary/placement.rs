@@ -1,6 +1,6 @@
 use std::{num::NonZeroU32, sync::Arc, time::Instant};
 
-use filament_service::inventory::Owner;
+use filament_service::{Database, inventory::Owner};
 use prism3d_contracts::{
     filament::stock_v1::{
         ConfirmPlacement, MachinePlacementWriter, Placement, PlacementError, PlacementExpectation,
@@ -12,11 +12,11 @@ use prism3d_contracts::{
         readiness_v1::{self as review, PlacementReader},
     },
 };
-use sqlx::PgPool;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{Fixture, Subject, at, known_tag, source, spool};
+use crate::owner_sql;
 
 #[tokio::test]
 async fn confirming_a_reported_tag_replaces_the_occupant_and_keeps_its_home() {
@@ -25,13 +25,17 @@ async fn confirming_a_reported_tag_replaces_the_occupant_and_keeps_its_home() {
     let chosen = spool(db, 800).await;
     let displaced = spool(db, 600).await;
     let home = home(db).await;
-    sqlx::query("update spools set place_id = $2, position = 2, home_place_id = $3 where id = $1")
+    owner_sql!(
+        db,
+        sqlx::query(
+            "update spools set place_id = $2, position = 2, home_place_id = $3 where id = $1"
+        )
         .bind(displaced)
         .bind(Uuid::from(case.destination.place))
-        .bind(home)
-        .execute(db)
-        .await
-        .unwrap();
+        .bind(home),
+        execute
+    )
+    .unwrap();
 
     let command = case.command(
         chosen,
@@ -73,12 +77,14 @@ async fn the_review_cannot_overwrite_new_local_occupants_or_bypass_assignment_pe
     let chosen = spool(db, 800).await;
     let occupant = spool(db, 600).await;
     let command = case.command(chosen, &[], PlacementIntent::PlaceOnly);
-    sqlx::query("update spools set place_id = $2, position = 2 where id = $1")
-        .bind(occupant)
-        .bind(Uuid::from(case.destination.place))
-        .execute(db)
-        .await
-        .unwrap();
+    owner_sql!(
+        db,
+        sqlx::query("update spools set place_id = $2, position = 2 where id = $1")
+            .bind(occupant)
+            .bind(Uuid::from(case.destination.place)),
+        execute
+    )
+    .unwrap();
     assert_eq!(case.confirm(&command).await, Err(PlacementError::Changed));
     let updated = case.command(chosen, &[occupant], PlacementIntent::PlaceOnly);
     case.fixture.refuse_assignment(case.target.machine);
@@ -109,12 +115,14 @@ async fn a_transfer_checks_the_former_place_and_the_still_unreported_external_ho
     let db = &case.fixture.db.pool;
     let chosen = spool(db, 800).await;
     let former = home(db).await;
-    sqlx::query("update spools set place_id = $2 where id = $1")
-        .bind(chosen)
-        .bind(former)
-        .execute(db)
-        .await
-        .unwrap();
+    owner_sql!(
+        db,
+        sqlx::query("update spools set place_id = $2 where id = $1")
+            .bind(chosen)
+            .bind(former),
+        execute
+    )
+    .unwrap();
 
     let wrong = case.command(
         chosen,
@@ -158,11 +166,9 @@ async fn a_removed_candidate_or_already_claimed_tag_cannot_move_stock() {
     let tagged = spool(db, 600).await;
     let removed = spool(db, 400).await;
     known_tag(db, tagged, at(1)).await;
-    sqlx::query("update spools set archived_at = $2, removed_at = $2, remaining_weight_grams = 0 where id = $1")
+    owner_sql!(db, |time| sqlx::query("update spools set archived_at = $2, removed_at = $2, remaining_weight_grams = 0 where id = $1")
         .bind(removed)
-        .bind(at(1))
-        .execute(db)
-        .await
+        .bind(time(at(1))), execute)
         .unwrap();
     for (candidate, expected) in [
         (removed, PlacementError::Missing),
@@ -189,10 +195,7 @@ async fn a_failed_move_rolls_back_the_tag_link_and_can_be_retried() {
     let chosen = spool(db, 800).await;
     let command = case.command(chosen, &[], PlacementIntent::LinkTag(source::tag()));
     // Inject a failed history write after the tag link, on this fixture's database only.
-    sqlx::query("alter table spool_events add constraint reject_moves check (kind <> 'moved')")
-        .execute(db)
-        .await
-        .unwrap();
+    reject_moves(db, true).await;
     assert_eq!(
         case.confirm(&command).await,
         Err(PlacementError::Unavailable)
@@ -206,10 +209,7 @@ async fn a_failed_move_rolls_back_the_tag_link_and_can_be_retried() {
             .tagged,
         None
     );
-    sqlx::query("alter table spool_events drop constraint reject_moves")
-        .execute(db)
-        .await
-        .unwrap();
+    reject_moves(db, false).await;
     assert_eq!(
         case.confirm(&command).await,
         Ok(PlacementResult {
@@ -219,17 +219,34 @@ async fn a_failed_move_rolls_back_the_tag_link_and_can_be_retried() {
     );
 }
 
+async fn reject_moves(db: &Database, enabled: bool) {
+    let statement = match (db, enabled) {
+        (Database::Postgres(_), true) => {
+            "alter table spool_events add constraint reject_moves check (kind <> 'moved')"
+        }
+        (Database::Postgres(_), false) => "alter table spool_events drop constraint reject_moves",
+        (Database::Sqlite(_), true) => {
+            "create trigger reject_moves before insert on spool_events
+             when new.kind = 'moved' begin select raise(abort, 'injected move failure'); end"
+        }
+        (Database::Sqlite(_), false) => "drop trigger reject_moves",
+    };
+    owner_sql!(db, sqlx::query(statement), execute).unwrap();
+}
+
 #[tokio::test]
 async fn a_destination_whose_local_capacity_no_longer_fits_refuses_the_move() {
     let case = PlacementCase::ams().await;
     let db = &case.fixture.db.pool;
     let chosen = spool(db, 800).await;
     let command = case.command(chosen, &[], PlacementIntent::PlaceOnly);
-    sqlx::query("update places set position_count = 1 where id = $1")
-        .bind(Uuid::from(case.destination.place))
-        .execute(db)
-        .await
-        .unwrap();
+    owner_sql!(
+        db,
+        sqlx::query("update places set position_count = 1 where id = $1")
+            .bind(Uuid::from(case.destination.place)),
+        execute
+    )
+    .unwrap();
     assert_eq!(case.confirm(&command).await, Err(PlacementError::Refused));
     assert_eq!(location(db, chosen).await, (None, None));
 }
@@ -371,20 +388,24 @@ impl PlacementReader for PlacementPort {
     }
 }
 
-async fn location(db: &PgPool, spool: Uuid) -> (Option<Uuid>, Option<Uuid>) {
-    sqlx::query_as("select place_id, home_place_id from spools where id = $1")
-        .bind(spool)
-        .fetch_one(db)
-        .await
-        .unwrap()
+async fn location(db: &Database, spool: Uuid) -> (Option<Uuid>, Option<Uuid>) {
+    owner_sql!(
+        db,
+        sqlx::query_as("select place_id, home_place_id from spools where id = $1").bind(spool),
+        fetch_one
+    )
+    .unwrap()
 }
 
-async fn home(db: &PgPool) -> Uuid {
-    sqlx::query_scalar(
-        "insert into places (id, kind, name, column_count, row_count)
-         values (gen_random_uuid(), 'shelf', 'Test shelf', 1, 1) returning id",
+async fn home(db: &Database) -> Uuid {
+    owner_sql!(
+        db,
+        sqlx::query_scalar(
+            "insert into places (id, kind, name, column_count, row_count, code)
+             values ($1, 'shelf', 'Test shelf', 1, 1, 'HME') returning id",
+        )
+        .bind(Uuid::new_v4()),
+        fetch_one
     )
-    .fetch_one(db)
-    .await
     .unwrap()
 }

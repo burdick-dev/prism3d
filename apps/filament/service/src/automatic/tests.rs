@@ -4,6 +4,9 @@ use uuid::Uuid;
 
 use super::detector::{Detector, Sample};
 use super::{Config, Time, worker};
+use crate::database::Pool;
+
+mod sqlite;
 
 const CONFIG: Config = Config {
     start_watts: 20.0,
@@ -167,7 +170,7 @@ async fn publish(pool: &PgPool, at: Time, watts: f64) -> sqlx::Result<()> {
 }
 
 async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
-    let mut tx = pool.begin().await?;
+    let mut tx = Pool::from(pool.clone()).begin().await?;
     let state = worker::advance(&mut tx, place, Some(SOURCE.into())).await?;
     tx.commit().await?;
     Ok(state)

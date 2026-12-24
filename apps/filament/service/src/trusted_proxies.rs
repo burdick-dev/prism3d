@@ -143,7 +143,7 @@ async fn tailscale_serve(admin: Admin) -> Result<Response, Failure> {
     match added {
         Ok(mut added) => {
             tx.commit().await?;
-            // Postgres need not return the rows in the order it inserted them.
+            // Neither engine promises the order of RETURNING rows.
             added.sort_by_key(|proxy| proxy.network.contains(':'));
             Ok((StatusCode::CREATED, Json(json!({ "proxies": added }))).into_response())
         }

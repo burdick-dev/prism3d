@@ -1,6 +1,7 @@
-//! Adding spools through the API, against a disposable Postgres and the test catalog.
+//! Adding spools through the API, against a disposable owner database and the test catalog.
 
 use crate::support::{self, Service};
+use chrono::{TimeZone, Utc};
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -26,21 +27,23 @@ async fn get(service: &Service, path: &str) -> Value {
 
 /// Adds a shelf named `name` and answers its code.
 async fn place(service: &Service, name: &str) -> String {
-    sqlx::query_scalar(
-        "insert into places (id, kind, name, column_count, row_count) \
-         values (gen_random_uuid(), 'shelf', $1, 1, 1) returning code",
-    )
-    .bind(name)
-    .fetch_one(&service.pool)
-    .await
-    .expect("place")
+    let (status, shelf) = service
+        .post(
+            "/api/filament/places",
+            json!({ "kind": "shelf", "name": name, "columns": 1, "rows": 1 }),
+        )
+        .await;
+    assert_eq!(status, 201, "{shelf}");
+    shelf["code"].as_str().expect("shelf code").to_owned()
 }
 
 async fn spool_count(service: &Service) -> i64 {
-    sqlx::query_scalar("select count(*) from spools")
-        .fetch_one(&service.pool)
-        .await
-        .expect("count")
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from spools"),
+        fetch_one
+    )
+    .expect("count")
 }
 
 /// Five capital letters and digits, without 0, O, 1, I and L.
@@ -83,39 +86,7 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
         (found["code"].as_str(), found["order_number"].as_str()),
         (Some(code), Some("112-4471"))
     );
-
-    let stored: (
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<String>,
-    ) = sqlx::query_as(
-        "select remaining_weight_grams::text, starting_weight_grams::text, bought_as, \
-         own_spool_weight_grams::text, price::text || ' ' || currency, seller \
-         from spools where place_id = (select id from places where code = $1)",
-    )
-    .bind(shelf)
-    .fetch_one(&service.pool)
-    .await
-    .expect("stored");
-    assert_eq!(
-        stored,
-        (
-            "1000.000".to_string(),
-            "1000.000".to_string(),
-            "spool".to_string(),
-            Some("250.000".to_string()),
-            "24.99 USD".to_string(),
-            Some("Polymaker".to_string()),
-        )
-    );
-    let tag: String = sqlx::query_scalar("select value from spool_tags where kind = 'nfc'")
-        .fetch_one(&service.pool)
-        .await
-        .expect("tag");
-    assert_eq!(tag, "04:A2:5B:7C:91:3E:80");
+    assert_stored_purchase(&service, &shelf).await;
 
     // You own N spools, on the card and on the filament's colors; Only what I own keeps it.
     let page = get(&service, "/api/filament/catalog/filaments?owned=true").await;
@@ -124,6 +95,41 @@ async fn a_person_adds_a_spool_from_the_catalog_and_then_owns_it() {
     assert_eq!(page["filaments"][0]["owned"], 1);
     let detail = get(&service, "/api/filament/catalog/filaments/bambu-pla-basic").await;
     assert_eq!(detail["owned"], json!({ BASIC_RED: 1 }));
+}
+
+async fn assert_stored_purchase(service: &Service, shelf: &str) {
+    let stored: (f64, f64, String, Option<f64>, f64, String, Option<String>) = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_as(
+            "select cast(remaining_weight_grams as double precision), \
+             cast(starting_weight_grams as double precision), bought_as, \
+             cast(own_spool_weight_grams as double precision), \
+             cast(price as double precision), currency, seller \
+             from spools where place_id = (select id from places where code = $1)",
+        )
+        .bind(shelf),
+        fetch_one
+    )
+    .expect("stored");
+    assert_eq!(
+        stored,
+        (
+            1000.0,
+            1000.0,
+            "spool".to_string(),
+            Some(250.0),
+            24.99,
+            "USD".to_string(),
+            Some("Polymaker".to_string()),
+        )
+    );
+    let tag: String = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select value from spool_tags where kind = 'nfc'"),
+        fetch_one
+    )
+    .expect("tag");
+    assert_eq!(tag, "04:A2:5B:7C:91:3E:80");
 }
 
 #[tokio::test]
@@ -153,12 +159,14 @@ async fn adding_several_gives_each_its_own_code_and_a_refill_has_no_spool_of_its
         codes[0] != codes[1] && codes[1] != codes[2] && codes[0] != codes[2],
         "{codes:?}"
     );
-    let without_holder: i64 = sqlx::query_scalar(
-        "select count(*) from spools where bought_as = 'refill' \
-         and own_spool_weight_grams is null and reusable_spool_type_id is null",
+    let without_holder: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select count(*) from spools where bought_as = 'refill' \
+             and own_spool_weight_grams is null and reusable_spool_type_id is null",
+        ),
+        fetch_one
     )
-    .fetch_one(&service.pool)
-    .await
     .expect("count");
     assert_eq!(without_holder, 3);
     let page = get(&service, "/api/filament/catalog/filaments?q=basic").await;
@@ -250,29 +258,39 @@ async fn the_database_keeps_the_spool_rules_and_an_archived_spool_is_no_longer_o
         .expect("id")
         .parse()
         .expect("uuid");
-    let update = |sql: &'static str| sqlx::query(sql).bind(id).execute(&service.pool);
-
     // Archiving with filament left needs a reason; a refill has no spool of its own; how it was
     // bought is one of three.
+    let at = Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap();
     assert!(
-        update("update spools set archived_at = now() where id = $1")
-            .await
-            .is_err()
+        crate::owner_sql!(
+            &service.pool,
+            |time| sqlx::query("update spools set archived_at = $2 where id = $1")
+                .bind(id)
+                .bind(time(at)),
+            execute
+        )
+        .is_err()
     );
-    assert!(
-        update("update spools set bought_as = 'refill', own_spool_weight_grams = 1 where id = $1")
-            .await
-            .is_err()
-    );
-    assert!(
-        update("update spools set bought_as = 'box' where id = $1")
-            .await
-            .is_err()
-    );
+    for statement in [
+        "update spools set bought_as = 'refill', own_spool_weight_grams = 1 where id = $1",
+        "update spools set bought_as = 'box' where id = $1",
+    ] {
+        assert!(
+            crate::owner_sql!(&service.pool, sqlx::query(statement).bind(id), execute).is_err(),
+            "refused: {statement}"
+        );
+    }
 
-    update("update spools set archived_at = now(), archive_reason = 'Gave it away' where id = $1")
-        .await
-        .expect("archive");
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query(
+            "update spools set archived_at = $2, archive_reason = 'Gave it away' where id = $1",
+        )
+        .bind(id)
+        .bind(time(at)),
+        execute
+    )
+    .expect("archive");
     let page = get(&service, "/api/filament/catalog/filaments?owned=true").await;
     assert_eq!(page["total"], 0);
 }

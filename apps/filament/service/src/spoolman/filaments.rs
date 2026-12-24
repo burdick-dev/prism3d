@@ -4,6 +4,7 @@
 //! number still reads after no spool shows it. Creating, changing or deleting either is refused:
 //! they change with the spools in Prism3D.
 
+use crate::database::{Pool, query_pool};
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
@@ -11,10 +12,8 @@ use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Order, Query};
 use serde_json::Value;
-use sqlx::{AssertSqlSafe, PgPool};
 
 use super::Admitted;
 use super::feed;
@@ -31,7 +30,7 @@ use axum::Extension;
 
 /// The filament each of `keys` shows, numbered, with its vendor, in order; `None` where a number
 /// could not be found.
-pub async fn shaped(pool: &PgPool, keys: &[Value]) -> Result<Vec<Option<Value>>, sqlx::Error> {
+pub async fn shaped(pool: &Pool, keys: &[Value]) -> Result<Vec<Option<Value>>, sqlx::Error> {
     let brands: Vec<String> = keys
         .iter()
         .filter_map(|key| key["brand"].as_str().map(str::to_string))
@@ -54,17 +53,18 @@ pub async fn shaped(pool: &PgPool, keys: &[Value]) -> Result<Vec<Option<Value>>,
 }
 
 /// Every filament the spools that are not removed or on order show, each once, by number.
-async fn shown(pool: &PgPool) -> Result<Vec<Value>, sqlx::Error> {
-    let (sql, args) = Query::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("removed_at").is_null())
-        .and_where(Expr::col("on_order").not())
-        .order_by("number", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+async fn shown(pool: &Pool) -> Result<Vec<Value>, sqlx::Error> {
+    let codes: Vec<String> = query_pool!(
+        pool,
+        Query::select()
+            .column("code")
+            .from("spools")
+            .and_where(Expr::col("removed_at").is_null())
+            .and_where(Expr::col("on_order").not())
+            .order_by("number", Order::Asc),
+        query_scalar_with,
+        fetch_all
+    )?;
     let mut keys: Vec<Value> = Vec::new();
     for key in spool_reads::read(pool, &codes)
         .await?
@@ -151,7 +151,7 @@ pub async fn one(
 }
 
 /// The filament numbered `number`, shaped, if one was ever given it.
-pub async fn filament(pool: &PgPool, number: i64) -> Result<Option<Value>, sqlx::Error> {
+pub async fn filament(pool: &Pool, number: i64) -> Result<Option<Value>, sqlx::Error> {
     let Some((numbered, key)) = numbers::filament(pool, number).await? else {
         return Ok(None);
     };

@@ -8,7 +8,7 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use filament_service::{Mode, Settings, StartError, start_with_identity};
+use filament_service::{Database, Mode, Settings, StartError, start_with_identity};
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, states::RawKind,
 };
@@ -16,6 +16,9 @@ use prism3d_host::StartupError;
 use prism3d_identity::{Secrets, cookie, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
 use serde_json::{Value, json};
+
+use super::migrations::relation_exists;
+use crate::support::{self, OwnerDatabase};
 
 #[tokio::test]
 async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecting() {
@@ -186,8 +189,12 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
             .success()
     );
 
+    // The command takes a PostgreSQL Host URL, so a PostgreSQL inventory must be refused.
     let workshop = test_support::postgres().await;
-    filament_service::migrate(&workshop.pool).await.unwrap();
+    Database::Postgres(workshop.pool.clone())
+        .migrate()
+        .await
+        .unwrap();
     assert!(
         !command(&workshop.url, "standalone", "list")
             .status
@@ -282,9 +289,10 @@ async fn join(client: &Client, base: &str, code: &str) -> String {
 #[tokio::test]
 async fn the_sign_in_choices_never_carry_the_provider_secret() {
     let db = test_support::postgres().await;
-    let base = host(&db, session_key(), vec![provider().await]).await;
+    let inventory = OwnerDatabase::fresh().await;
+    let server = host(&db, &inventory, session_key(), vec![provider().await]).await;
     let choices: Value = Client::new()
-        .get(format!("{base}/api/sign-in"))
+        .get(format!("{}/api/sign-in", server.base))
         .send()
         .await
         .unwrap()
@@ -295,20 +303,15 @@ async fn the_sign_in_choices_never_carry_the_provider_secret() {
     assert!(!choices.to_string().contains("fixture")); // allow-text-assert: the secret "fixture" is absent
 }
 
-fn settings(db: &test_support::Postgres) -> Settings {
-    Settings::from_lookup(|name| match name {
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
-        "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
-        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
-        "FILAMENT_CATALOG" | "FILAMENT_WEB_ROOT" => Some("/nonexistent".into()),
-        _ => None,
-    })
-    .unwrap()
+fn settings(db: &OwnerDatabase) -> Settings {
+    let mut settings = support::settings(db, "/nonexistent".into());
+    settings.public_url = "http://localhost:18080".into();
+    settings
 }
 
 #[tokio::test]
 async fn standalone_waits_for_host_settings_before_initializing_inventory() {
-    let (host, inventory) = tokio::join!(test_support::host_database(), test_support::postgres());
+    let (host, inventory) = tokio::join!(test_support::host_database(), OwnerDatabase::fresh());
     sqlx::query("alter table home_assistant_connection rename to unavailable_source")
         .execute(&host.pool)
         .await
@@ -320,12 +323,7 @@ async fn standalone_waits_for_host_settings_before_initializing_inventory() {
         start_with_identity(&settings, &host.url, session_key(), vec![]).await,
         Err(StartError::Refused(_))
     ));
-    let untouched: bool =
-        sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is null")
-            .fetch_one(&inventory.pool)
-            .await
-            .unwrap();
-    assert!(untouched);
+    assert!(!relation_exists(&inventory.pool, "_sqlx_migrations").await);
 
     sqlx::query("alter table unavailable_source rename to home_assistant_connection")
         .execute(&host.pool)
@@ -338,13 +336,24 @@ async fn standalone_waits_for_host_settings_before_initializing_inventory() {
     );
 }
 
+struct RunningHost {
+    base: String,
+    server: tokio::task::JoinHandle<Result<(), StartError>>,
+}
+
+impl Drop for RunningHost {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
 async fn host(
     db: &test_support::Postgres,
+    inventory: &OwnerDatabase,
     key: cookie::SessionKey,
     providers: Vec<prism3d_identity::Provider>,
-) -> String {
-    let inventory = test_support::postgres().await;
-    let mut settings = settings(&inventory);
+) -> RunningHost {
+    let mut settings = settings(inventory);
     assert!(
         start_with_identity(&settings, &db.url, key, vec![])
             .await
@@ -355,8 +364,8 @@ async fn host(
         .await
         .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(filament_service::serve(listener, router));
-    base
+    let server = tokio::spawn(filament_service::serve(listener, router));
+    RunningHost { base, server }
 }
 
 fn session_key() -> cookie::SessionKey {
@@ -367,7 +376,7 @@ fn session_key() -> cookie::SessionKey {
 
 #[tokio::test]
 async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
-    let (db, inventory) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let (db, inventory) = tokio::join!(test_support::postgres(), OwnerDatabase::fresh());
     let mut settings = settings(&inventory);
     settings.mode = Mode::Standalone;
     settings.web_root = super::web::build();
@@ -442,11 +451,13 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
 #[tokio::test]
 async fn standalone_expired_admin_session_is_never_a_grant() {
     let db = test_support::postgres().await;
+    let inventory = OwnerDatabase::fresh().await;
     let key = session_key();
-    let base = host(&db, key, vec![provider().await]).await;
+    let server = host(&db, &inventory, key, vec![provider().await]).await;
+    let base = &server.base;
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
     let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
-    let live = join(&client, &base, &code).await;
+    let live = join(&client, base, &code).await;
     let (name, value) = live.split_once('=').unwrap();
     let mut expired = cookie::open_session(&key, value).unwrap();
     expired.exp = 0;
@@ -482,10 +493,13 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
 #[tokio::test]
 async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
     let db = test_support::postgres().await;
+    let inventory = OwnerDatabase::fresh().await;
     let providers = vec![provider().await];
-    let base = host(&db, session_key(), providers.clone()).await;
+    let key = session_key();
+    let mut server = host(&db, &inventory, key, providers.clone()).await;
+    let base = &server.base;
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
-    let root = client.get(&base).send().await.unwrap();
+    let root = client.get(base).send().await.unwrap();
     assert_eq!(root.headers()[header::LOCATION], "/filament");
     let count: i64 = sqlx::query_scalar("select count(*) from join_codes where kind='setup'")
         .fetch_one(&db.pool)
@@ -493,7 +507,7 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         .unwrap();
     assert_eq!(count, 1);
     let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
-    let session = join(&client, &base, &code).await;
+    let session = join(&client, base, &code).await;
     let policy = client
         .post(format!("{base}/api/sign-in-policy"))
         .header(header::COOKIE, &session)
@@ -502,6 +516,10 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         .await
         .unwrap();
     assert_eq!(policy.status(), 204);
+    server.server.abort();
+    assert!((&mut server.server).await.unwrap_err().is_cancelled());
+    let server = host(&db, &inventory, key, providers.clone()).await;
+    let base = &server.base;
     let page = || client.get(format!("{base}/filament/s/12?from=label&view=stock"));
     let denied = page().send().await.unwrap();
     assert_eq!(denied.status(), 303);

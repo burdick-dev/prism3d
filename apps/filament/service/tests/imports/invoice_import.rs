@@ -1,4 +1,4 @@
-//! Storing a purchase reviewed from its invoice (ADR 0026), against a disposable Postgres: every
+//! Storing a purchase reviewed from its invoice (ADR 0026): every
 //! spool the person kept is added with the order's details and its share of its line's total, in
 //! the place chosen or On order, and a purchase that fails adds none.
 

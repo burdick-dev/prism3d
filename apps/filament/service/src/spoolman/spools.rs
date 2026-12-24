@@ -2,6 +2,7 @@
 //! OctoPrint-Spoolman make to find a spool. They read the public API's spools, number each
 //! spool's filament and vendor, and answer as `api/spoolman/spoolman.yaml` describes.
 
+use crate::database::{Pool, query_pool};
 use std::collections::HashMap;
 
 use axum::Extension;
@@ -15,12 +16,9 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
-use sea_query::extension::postgres::PgFunc;
-use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query as SqlQuery, UnionType};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, Order, Query as SqlQuery, UnionType};
 use serde_json::Value;
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::Admitted;
@@ -79,17 +77,18 @@ pub async fn list(
             return Ok(invalid(loc, "bool_parsing", said, json!(given)));
         }
     };
-    let (sql, args) = SqlQuery::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("removed_at").is_null())
-        .and_where(Expr::col("on_order").not())
-        .and_where(Expr::val(archived).or(Expr::col("archived_at").is_null()))
-        .order_by("number", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&state.pool)
-        .await?;
+    let codes: Vec<String> = query_pool!(
+        &state.pool,
+        SqlQuery::select()
+            .column("code")
+            .from("spools")
+            .and_where(Expr::col("removed_at").is_null())
+            .and_where(Expr::col("on_order").not())
+            .and_where(Expr::val(archived).or(Expr::col("archived_at").is_null()))
+            .order_by("number", Order::Asc),
+        query_scalar_with,
+        fetch_all
+    )?;
     let reads = spool_reads::read(&state.pool, &codes).await?;
     let spools: Vec<Value> = shaped(&state.pool, &reads)
         .await?
@@ -119,20 +118,21 @@ pub fn number_in(id: &str, name: &str) -> Result<i64, Response> {
 /// not shown. A used-up or removed spool is shown too; a spool on order is not, until it is
 /// received.
 pub async fn found(
-    pool: &PgPool,
+    pool: &Pool,
     number: i64,
 ) -> Result<Result<(String, Value), Response>, sqlx::Error> {
     let not_found = |text: String| Err(message(StatusCode::NOT_FOUND, &text));
     let missing = || not_found(format!("No spool with ID {number} found."));
-    let (sql, args) = SqlQuery::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("number").eq(number))
-        .and_where(Expr::col("on_order").not())
-        .build_sqlx(PostgresQueryBuilder);
-    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?;
+    let code: Option<String> = query_pool!(
+        pool,
+        SqlQuery::select()
+            .column("code")
+            .from("spools")
+            .and_where(Expr::col("number").eq(number))
+            .and_where(Expr::col("on_order").not()),
+        query_scalar_with,
+        fetch_optional
+    )?;
     let Some(code) = code else {
         return Ok(missing());
     };
@@ -154,7 +154,7 @@ pub async fn found(
 /// The spool a path's `spool_id` names: its number, its code and how it is shown; or the answer
 /// to an id that is not a number or a spool that is not shown.
 pub async fn spool_at(
-    pool: &PgPool,
+    pool: &Pool,
     id: &str,
 ) -> Result<Result<(i64, String, Value), Response>, sqlx::Error> {
     let number = match number(id) {
@@ -189,7 +189,7 @@ pub async fn one(
 
 /// Each spool in Spoolman's shape, in order, or `None` for one whose diameter or density is not
 /// known and positive: Spoolman's clients need both.
-pub async fn shaped(pool: &PgPool, reads: &[Read]) -> Result<Vec<Option<Value>>, sqlx::Error> {
+pub async fn shaped(pool: &Pool, reads: &[Read]) -> Result<Vec<Option<Value>>, sqlx::Error> {
     let keys: Vec<Option<Value>> = reads.iter().map(shape::filament_key).collect();
     let known: Vec<Value> = keys.iter().flatten().cloned().collect();
     let mut filaments = filaments::shaped(pool, &known).await?.into_iter();
@@ -217,8 +217,9 @@ struct UsedRow {
 
 /// When each spool first and last had filament taken off it: by a print the printer service
 /// reported, a client's print, or a usage report.
-async fn used(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, Used>, sqlx::Error> {
-    let spools = Expr::col("spool_id").eq(PgFunc::any(ids.to_vec()));
+async fn used(pool: &Pool, ids: &[Uuid]) -> Result<HashMap<Uuid, Used>, sqlx::Error> {
+    let spools =
+        crate::database::expressions::in_array(pool.engine(), Expr::col("spool_id"), ids.to_vec());
     let positive = Expr::col("taken").gt(Expr::Constant(0.into()));
     let used_at = Func::coalesce([Expr::col("usage_at"), Expr::col("created_at")]);
     let sources = SqlQuery::select()
@@ -247,16 +248,17 @@ async fn used(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, Used>, sqlx::
                 .take(),
         )
         .take();
-    let (sql, args) = SqlQuery::select()
-        .column("spool_id")
-        .expr_as(Func::min(Expr::col("first_at")), "first")
-        .expr_as(Func::max(Expr::col("last_at")), "last")
-        .from_subquery(sources, "used")
-        .group_by_columns(["spool_id"])
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<UsedRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+    let rows: Vec<UsedRow> = query_pool!(
+        pool,
+        SqlQuery::select()
+            .column("spool_id")
+            .expr_as(Func::min(Expr::col("first_at")), "first")
+            .expr_as(Func::max(Expr::col("last_at")), "last")
+            .from_subquery(sources, "used")
+            .group_by_columns(["spool_id"]),
+        query_as_with,
+        fetch_all
+    )?;
     Ok(rows
         .into_iter()
         .map(|row| {

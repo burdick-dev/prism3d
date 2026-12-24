@@ -2,14 +2,13 @@
 //! first, with the name, printer and outcome as of the latest report. Bundled with Prism3D, the
 //! list also includes jobs from the printer service, with their progress and outcome.
 
+use crate::database::Transaction;
 use std::collections::HashMap;
 
 use chrono::DateTime;
 use chrono::Utc;
 use prism3d_contracts::machines::materials_v1::{JobState, JobSummary};
 use serde::Serialize;
-use sqlx::Postgres;
-use sqlx::Transaction;
 use uuid::Uuid;
 
 use crate::Mode;
@@ -43,7 +42,7 @@ struct SpoolPrint {
 }
 
 pub(crate) async fn save_summaries<'a>(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut Transaction<'_>,
     summaries: impl Iterator<Item = &'a JobSummary>,
 ) -> Result<(), sqlx::Error> {
     let jobs: Vec<_> = summaries.map(display).collect();
@@ -75,7 +74,7 @@ fn display(summary: &JobSummary) -> serde_json::Value {
 
 /// Each requested spool's latest prints, with the limit applied separately to each spool.
 pub async fn recent(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut Transaction<'_>,
     spools: &[Uuid],
     mode: Mode,
 ) -> Result<HashMap<Uuid, Vec<Print>>, sqlx::Error> {

@@ -2,15 +2,14 @@
 //! spools, Used up, search and every spool picker; its prints and its page stay, and its page
 //! offers to restore it. Restoring brings it back as used up.
 
+use crate::database::query_tx;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::http::Method;
 use axum::response::Response;
 use filament::spool_code::SpoolCode;
-use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Query};
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -52,16 +51,17 @@ pub async fn mark(state: &AppState, code: &str, removed: bool) -> Result<(), Fai
 }
 
 async fn set_removed(change: &mut Change<'_>, spool: Uuid, removed: bool) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
-        .table("spools")
-        .value(
-            "removed_at",
-            Expr::case(Expr::val(removed), Func::cust("now")),
-        )
-        .and_where(Expr::col("id").eq(spool))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::update()
+            .table("spools")
+            .value(
+                "removed_at",
+                Expr::case(Expr::val(removed), crate::database::now(change.engine())),
+            )
+            .and_where(Expr::col("id").eq(spool)),
+        query_with,
+        execute
+    )?;
     Ok(())
 }

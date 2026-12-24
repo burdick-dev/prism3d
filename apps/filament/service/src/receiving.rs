@@ -2,6 +2,7 @@
 //! which puts one or several of them in a place and so into stock. Until then a spool has no
 //! place, is matched to no AMS, and takes no usage, drying, move or weighing.
 
+use crate::database::{Pool, query_pool, query_tx};
 use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
@@ -10,19 +11,16 @@ use axum::response::Response;
 use chrono::NaiveDate;
 use filament::place::Destination;
 use filament::spool_code::SpoolCode;
-use sea_query::{Expr, ExprTrait, Func, NullOrdering, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, NullOrdering, Order, Query};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
-use crate::details::stored;
 use crate::history;
 use crate::history::Change;
 use crate::moving;
@@ -92,11 +90,14 @@ pub async fn list(
     Ok(Json(json!({ "spools": spools })).into_response())
 }
 
-async fn on_order(pool: &PgPool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
+async fn on_order(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
     let mut query = Query::select();
     query
         .columns([("s", "id"), ("s", "code")])
-        .expr_as(Expr::cust(stored!()), "details")
+        .expr_as(
+            crate::database::expressions::stored_spool(pool.engine()),
+            "details",
+        )
         .expr_as(
             Func::cast_as(Expr::col("starting_weight_grams"), "float8"),
             "starting_grams",
@@ -111,15 +112,16 @@ async fn on_order(pool: &PgPool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
     for field in ["currency", "bought_on", "seller", "order_number"] {
         query.expr_as(Expr::case(Expr::val(can_edit), Expr::col(field)), field);
     }
-    let (sql, args) = query
-        .from_as("spools", "s")
-        .and_where(Expr::col("on_order"))
-        .order_by_with_nulls(("s", "bought_on"), Order::Asc, NullOrdering::Last)
-        .order_by("number", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+    query_pool!(
+        pool,
+        query
+            .from_as("spools", "s")
+            .and_where(Expr::col("on_order"))
+            .order_by_with_nulls(("s", "bought_on"), Order::Asc, NullOrdering::Last)
+            .order_by("number", Order::Asc),
+        query_as_with,
+        fetch_all
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,13 +193,14 @@ async fn receive_one(change: &mut Change<'_>, code: &str, to: &Destination) -> R
 }
 
 async fn mark_received(change: &mut Change<'_>, id: Uuid) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
-        .table("spools")
-        .value("on_order", false)
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::update()
+            .table("spools")
+            .value("on_order", false)
+            .and_where(Expr::col("id").eq(id)),
+        query_with,
+        execute
+    )?;
     Ok(())
 }

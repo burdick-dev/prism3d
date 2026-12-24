@@ -8,13 +8,9 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::response::Response;
-use sea_query::{
-    Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query as SqlQuery,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query as SqlQuery};
 use serde_json::Value;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Params;
@@ -23,6 +19,7 @@ use super::problem::FieldError;
 use super::problem::Problem;
 use super::tagged;
 use crate::AppState;
+use crate::database::{expressions::place_name, query_pool};
 use crate::printer_places::shown_holder;
 
 const SCOPE: &str = "places:read";
@@ -84,24 +81,26 @@ async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Er
                     .is_in(["shelf", "cabinet", "dryer", "ams"])
                     .or(kind.eq("external").and(Expr::cust(shown_holder!()))),
             );
-        Func::cust("place_name")
-            .args([("p", "name"), ("p", "label"), ("pr", "name")].map(Expr::col))
-            .into()
+        place_name(
+            state.pool.engine(),
+            [("p", "name"), ("p", "label"), ("pr", "name")].map(Expr::col),
+        )
     } else {
         query
             .expr_as(Expr::null().cast_as("text"), "printer_name")
             .and_where(kind.is_in(["shelf", "cabinet", "dryer"]));
         Expr::col(("p", "name"))
     };
-    let (sql, args) = query
-        .expr_as(name.clone(), "name")
-        .order_by(("p", "position"), Order::Asc)
-        .order_by_expr(Func::lower(name).into(), Order::Asc)
-        .order_by(("p", "id"), Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&state.pool)
-        .await
+    query_pool!(
+        &state.pool,
+        query
+            .expr_as(name.clone(), "name")
+            .order_by(("p", "position"), Order::Asc)
+            .order_by_expr(Func::lower(name).into(), Order::Asc)
+            .order_by(("p", "id"), Order::Asc),
+        query_as_with,
+        fetch_all
+    )
 }
 
 /// Each place a client may name, as its code and name, in the workshop's order: the places the

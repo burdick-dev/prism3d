@@ -58,7 +58,7 @@ impl StockMatcher for Owner {
                 .as_ref()
                 .ok_or(StockReadError::Forbidden)?
                 .authorize(grant)?;
-            Ok(store::stock_rows(&self.pool, None)
+            Ok(store::stock_rows((&self.pool).into(), None)
                 .await?
                 .into_iter()
                 .filter(|spool| query.matches(spool))
@@ -82,11 +82,8 @@ impl Owner {
         let Some((kind, reported)) = current_target(&snapshot, target) else {
             return Ok(result);
         };
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        crate::database::read_snapshot(&mut tx)
-            .await
-            .map_err(unavailable)?;
-        let rel = active_place(&mut *tx, target.machine, &target.position)
+        let mut tx = self.pool.read().await.map_err(unavailable)?;
+        let rel = active_place(&mut tx, target.machine, &target.position)
             .await
             .map_err(unavailable)?;
         if let Some(place) = rel {
@@ -104,10 +101,10 @@ impl Owner {
                 place: place.into(),
                 spot,
             });
-            result.placed = store::stock_rows(&mut *tx, Some((place, position))).await?;
+            result.placed = store::stock_rows((&mut tx).into(), Some((place, position))).await?;
         }
         if let Some(reported) = reported {
-            result.tagged = store::tagged_stock(&mut *tx, reported).await?;
+            result.tagged = store::tagged_stock((&mut tx).into(), reported).await?;
             result.catalog_match = self.catalog_match(reported)?;
         }
         tx.commit().await.map_err(unavailable)?;
@@ -168,6 +165,7 @@ struct Row {
     id: Uuid,
     details: Json<Stored>,
     catalog_color: Option<String>,
+    #[sqlx(try_from = "crate::database::Stored<Decimal>")]
     weight: Decimal,
     place_id: Option<Uuid>,
     position: Option<i32>,

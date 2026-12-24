@@ -37,8 +37,11 @@ pub(crate) struct Print {
     holder: String,
     position: i32,
     spool_id: Option<Uuid>,
+    #[sqlx(try_from = "crate::database::Stored<Option<Decimal>>")]
     grams: Option<Decimal>,
+    #[sqlx(try_from = "crate::database::Stored<Decimal>")]
     taken: Decimal,
+    #[sqlx(try_from = "crate::database::Stored<Option<Decimal>>")]
     charged_net_grams: Option<Decimal>,
     usage_source: Option<Uuid>,
     usage_fact: Option<Uuid>,
@@ -94,7 +97,7 @@ pub(crate) async fn apply(
 ) -> Result<(), CatchUpError> {
     let spot = printer_places::number(fact.position.slot.get())?;
     let mut old = find(
-        &mut **tx,
+        tx,
         UsageKey {
             source,
             fact: fact.fact_id,
@@ -136,7 +139,7 @@ pub(crate) async fn resolve(
 ) -> Result<Attribution, CatchUpError> {
     let fact = row.attribution()?.evidence;
     apply_mapping(tx, key.source, &fact, Some(row), Evidence::Assigned(spool)).await?;
-    find(&mut **tx, key)
+    find(tx, key)
         .await?
         .ok_or(CatchUpError::Conflict)?
         .attribution()

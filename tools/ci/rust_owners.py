@@ -35,6 +35,9 @@ OWNER_PACKAGES = {
 # zero tests without this feature. It covers both SQLite and PostgreSQL.
 OWNER_FEATURES = {"storage": ("prism3d-storage/registry",)}
 
+# Run both engines through the same selected owner lane and coverage artifacts.
+FILAMENT_ENGINES = ("postgres", "sqlite")
+
 # Cargo's package id, target kinds and target name identify an executable.
 Target = tuple[str, tuple[str, ...], str]
 
@@ -158,7 +161,12 @@ def test_owner(owner: str, root: Path) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    run(command, env=env)
+    if owner == "filament":
+        for engine in FILAMENT_ENGINES:
+            print(f"Testing the Filament owner on {engine}", flush=True)
+            run(command, env={**env, "FILAMENT_TEST_ENGINE": engine})
+    else:
+        run(command, env=env)
     libdir = output(["rustc", "--print", "target-libdir"]).strip()
     cov = Path(libdir).parent / "bin/llvm-cov"
     export_maps(cov, binaries, directory)

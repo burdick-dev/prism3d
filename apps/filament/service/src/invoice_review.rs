@@ -4,6 +4,7 @@
 //! blocking thread and dropped with the request: it is never stored or logged. What a person's model
 //! found in a file, read by `prism3d` (ADR 0027), is reviewed the same way.
 
+use crate::database::{Transaction, query_tx};
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -30,11 +31,9 @@ use filament::invoice::ai::Found;
 use filament::invoice::ai::Nothing;
 use filament::invoice::read;
 use filament::invoice::review;
-use sea_query::{Asterisk, Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, Query};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{AssertSqlSafe, PgConnection};
 
 use crate::AppState;
 use crate::Failure;
@@ -116,7 +115,7 @@ async fn reviewed_invoice(state: &AppState, invoice: &Invoice) -> Result<Respons
     let review = review(invoice, &state.catalog).map_err(failed)?;
     let mut repeat = None;
     if let Some(number) = &review.order.order_number {
-        let mut connection = state.pool.acquire().await.map_err(failed)?;
+        let mut connection = state.pool.read().await.map_err(failed)?;
         repeat = earlier(&mut connection, &review.order.seller, number)
             .await
             .map_err(failed)?;
@@ -203,26 +202,29 @@ fn no_parser(kind: FileKind) -> Response {
 
 /// Spools in the library from `seller`'s order `number`, and when the first was added.
 async fn earlier(
-    connection: &mut PgConnection,
+    connection: &mut Transaction<'_>,
     seller: &str,
     number: &str,
 ) -> Result<Option<Repeat>, sqlx::Error> {
-    let trimmed = |value: Expr| Func::cust("btrim").arg(value);
-    let (sql, args) = Query::select()
-        .expr(Func::count(Expr::col(Asterisk)))
-        .expr(Func::min(Expr::col("created_at")))
-        .from("spools")
-        .and_where(Expr::col("removed_at").is_null())
-        .and_where(
-            Expr::from(Func::lower(trimmed(Expr::col("seller"))))
-                .eq(Func::lower(trimmed(Expr::val(seller)))),
-        )
-        .and_where(Expr::from(trimmed(Expr::col("order_number"))).eq(trimmed(Expr::val(number))))
-        .build_sqlx(PostgresQueryBuilder);
-    let (spools, first): (i64, Option<DateTime<Utc>>) =
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_one(connection)
-            .await?;
+    let engine = connection.engine();
+    let trimmed = |value: Expr| crate::database::expressions::trim_spaces(engine, value);
+    let (spools, first): (i64, Option<DateTime<Utc>>) = query_tx!(
+        connection,
+        Query::select()
+            .expr(Func::count(Expr::col(Asterisk)))
+            .expr(Func::min(Expr::col("created_at")))
+            .from("spools")
+            .and_where(Expr::col("removed_at").is_null())
+            .and_where(
+                Expr::from(Func::lower(trimmed(Expr::col("seller"))))
+                    .eq(Func::lower(trimmed(Expr::val(seller)))),
+            )
+            .and_where(
+                Expr::from(trimmed(Expr::col("order_number"))).eq(trimmed(Expr::val(number)))
+            ),
+        query_as_with,
+        fetch_one
+    )?;
     Ok(first.map(|first| Repeat {
         added_on: first.date_naive(),
         spools,

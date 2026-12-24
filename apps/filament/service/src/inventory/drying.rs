@@ -1,3 +1,4 @@
+use crate::database::query_pool;
 use std::{future::Future, num::NonZeroU64, pin::Pin};
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -11,9 +12,7 @@ use prism3d_contracts::{
     observations::measurements_v1::Finite,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
-use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::AssertSqlSafe;
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::Owner;
@@ -55,52 +54,53 @@ impl Owner {
             ),
             DryingSubject::Place(place) => Expr::col(("e", "place_id")).eq(Uuid::from(place)),
         };
-        let (sql, args) = Query::select()
-            .columns(
-                [
-                    "id",
-                    "result_revision",
-                    "place_id",
-                    "started_at",
-                    "duration_seconds",
-                    "temperature_celsius",
-                    "ams_spot_id",
-                    "ams_source",
-                    "ams_run",
-                    "ams_revision",
-                    "ams_ended_at",
-                    "ams_uncertain_after",
-                    "automatic_session_id",
-                    "automatic_end",
-                ]
-                .map(|column| ("e", column)),
-            )
-            .columns(
-                [
-                    "target_temperature_celsius",
-                    "target_seconds",
-                    "peak_temperature_celsius",
-                    "peak_watts",
-                    "energy_kwh",
-                ]
-                .map(|column| ("d", column)),
-            )
-            .expr_as(Expr::col(("d", "revision")), "session_revision")
-            .expr_as(Expr::not_exists(participants()), "unassigned")
-            .from_as("drying_entries", "e")
-            .join_as(
-                JoinType::LeftJoin,
-                "dryer_sessions",
-                "d",
-                Expr::col(("d", "id")).equals(("e", "automatic_session_id")),
-            )
-            .and_where(Expr::col(("e", "id")).eq(id))
-            .and_where(subject_match)
-            .build_sqlx(PostgresQueryBuilder);
-        let row: Option<Entry> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(unavailable)?;
+        let row: Option<Entry> = query_pool!(
+            &self.pool,
+            Query::select()
+                .columns(
+                    [
+                        "id",
+                        "result_revision",
+                        "place_id",
+                        "started_at",
+                        "duration_seconds",
+                        "temperature_celsius",
+                        "ams_spot_id",
+                        "ams_source",
+                        "ams_run",
+                        "ams_revision",
+                        "ams_ended_at",
+                        "ams_uncertain_after",
+                        "automatic_session_id",
+                        "automatic_end",
+                    ]
+                    .map(|column| ("e", column)),
+                )
+                .columns(
+                    [
+                        "target_temperature_celsius",
+                        "target_seconds",
+                        "peak_temperature_celsius",
+                        "peak_watts",
+                        "energy_kwh",
+                    ]
+                    .map(|column| ("d", column)),
+                )
+                .expr_as(Expr::col(("d", "revision")), "session_revision")
+                .expr_as(Expr::not_exists(participants()), "unassigned")
+                .from_as("drying_entries", "e")
+                .join_as(
+                    JoinType::LeftJoin,
+                    "dryer_sessions",
+                    "d",
+                    Expr::col(("d", "id")).equals(("e", "automatic_session_id")),
+                )
+                .and_where(Expr::col(("e", "id")).eq(id))
+                .and_where(subject_match),
+            query_as_with,
+            fetch_optional
+        )
+        .map_err(unavailable)?;
         row.map(Entry::result).transpose()
     }
 
@@ -109,30 +109,31 @@ impl Owner {
         place: Uuid,
         id: Uuid,
     ) -> Result<Option<DryingResult>, DryingReadError> {
-        let (sql, args) = Query::select()
-            .columns([
-                "id",
-                "revision",
-                "place_id",
-                "started_at",
-                "ended_at",
-                "last_reading",
-                "target_temperature_celsius",
-                "target_seconds",
-                "peak_temperature_celsius",
-                "peak_watts",
-                "energy_kwh",
-                "reason",
-            ])
-            .from("dryer_sessions")
-            .and_where(Expr::col("id").eq(id))
-            .and_where(Expr::col("place_id").eq(place))
-            .and_where(Expr::col("reason").is_not_null())
-            .build_sqlx(PostgresQueryBuilder);
-        let row: Option<SessionReview> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(unavailable)?;
+        let row: Option<SessionReview> = query_pool!(
+            &self.pool,
+            Query::select()
+                .columns([
+                    "id",
+                    "revision",
+                    "place_id",
+                    "started_at",
+                    "ended_at",
+                    "last_reading",
+                    "target_temperature_celsius",
+                    "target_seconds",
+                    "peak_temperature_celsius",
+                    "peak_watts",
+                    "energy_kwh",
+                    "reason",
+                ])
+                .from("dryer_sessions")
+                .and_where(Expr::col("id").eq(id))
+                .and_where(Expr::col("place_id").eq(place))
+                .and_where(Expr::col("reason").is_not_null()),
+            query_as_with,
+            fetch_optional
+        )
+        .map_err(unavailable)?;
         row.map(SessionReview::result).transpose()
     }
 }
@@ -156,6 +157,7 @@ struct Entry {
     ams_spot_id: Option<Uuid>,
     ams_source: Option<Uuid>,
     ams_run: Option<Uuid>,
+    #[sqlx(try_from = "crate::database::Stored<Option<Decimal>>")]
     ams_revision: Option<Decimal>,
     ams_ended_at: Option<DateTime<Utc>>,
     ams_uncertain_after: Option<DateTime<Utc>>,

@@ -32,6 +32,7 @@ use crate::network::store::{self as networks, List};
 
 mod store;
 
+pub(crate) use store::refresh_followed;
 pub use store::{admits, covers};
 
 pub fn routes() -> Router<AppState> {

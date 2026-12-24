@@ -14,22 +14,19 @@ use filament::details::Edits;
 use filament::details::differences;
 use filament::details::kept;
 use filament::spool_code::SpoolCode;
-use sea_query::extension::postgres::PgFunc;
-use sea_query::{Expr, ExprTrait, LockType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
+use crate::database::{Engine, Transaction, query_tx};
 use crate::details;
-use crate::details::stored;
-use crate::history::Change;
+use crate::history::{self, Change};
 use crate::link_suggest::Custom;
 use crate::link_suggest::catalog_copy;
 use crate::one_spool;
@@ -165,6 +162,9 @@ fn chosen(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, Failure
 /// Expand the PostgreSQL JSON recordset and write history from exactly the rows updated,
 /// in spool order, in the transaction holding the spools.
 async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Result<(), Failure> {
+    let Transaction::Postgres(pg) = change else {
+        return store_sqlite_links(change, color, links).await;
+    };
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with linked as ( \
@@ -178,9 +178,64 @@ async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Re
     )
     .bind(color)
     .bind(StoredJson(links))
-    .execute(&mut **change)
+    .execute(&mut **pg)
     .await?;
     Ok(())
+}
+
+async fn store_sqlite_links(
+    change: &mut Change<'_>,
+    color: Uuid,
+    links: &[Link],
+) -> Result<(), Failure> {
+    // The locked rows arrive in spool order; history follows only successful updates.
+    for link in links {
+        let details = serde_json::to_value(&link.details)
+            .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let edited = serde_json::to_value(&link.edited)
+            .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let statement = Query::update()
+            .table("spools")
+            .value("catalog_id", color)
+            .value("details", details)
+            .value("details_edited", edited)
+            .value("to_choose", None::<Value>)
+            .and_where(Expr::col("id").eq(link.id))
+            .take();
+        let updated = query_tx!(change, statement, query_with, execute)?;
+        if updated.rows_affected() > 0 {
+            history::record(change, link.id, "linked", link.event.clone()).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn lock_spools(change: &mut Change<'_>, codes: &[&str]) -> sqlx::Result<Vec<Locked>> {
+    let engine = change.engine();
+    let details = crate::database::expressions::stored_spool(engine);
+    let requested = crate::database::expressions::in_array(
+        engine,
+        Expr::col(("s", "code")),
+        codes.iter().map(ToString::to_string).collect(),
+    );
+    let mut statement = Query::select();
+    statement
+        .columns([("s", "id"), ("s", "code")])
+        .expr_as(details, "details")
+        .expr_as(Expr::col(("s", "catalog_id")).is_not_null(), "linked")
+        .expr_as(Expr::col(("s", "to_choose")).is_not_null(), "to_choose")
+        .expr_as(
+            Expr::col(("s", "starting_weight_grams")).cast_as("float8"),
+            "starting",
+        )
+        .column(("s", "bought_as"))
+        .from_as("spools", "s")
+        .and_where(requested)
+        .order_by(("s", "number"), Order::Asc);
+    if change.engine() == Engine::Postgres {
+        statement.lock(LockType::Update);
+    }
+    query_tx!(change, statement, query_as_with, fetch_all)
 }
 
 /// `POST /api/filament/spools/link`: links the custom spools `spools` to catalog color
@@ -199,31 +254,7 @@ pub async fn link(
     }
     let codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
     let mut change = state.pool.begin().await?;
-    let (sql, args) = Query::select()
-        .columns([("s", "id"), ("s", "code")])
-        .expr_as(Expr::cust(stored!()), "details")
-        .expr_as(Expr::col(("s", "catalog_id")).is_not_null(), "linked")
-        .expr_as(Expr::col(("s", "to_choose")).is_not_null(), "to_choose")
-        .expr_as(
-            Expr::col(("s", "starting_weight_grams")).cast_as("float8"),
-            "starting",
-        )
-        .column(("s", "bought_as"))
-        .from_as("spools", "s")
-        .and_where(
-            Expr::col(("s", "code")).eq(PgFunc::any(
-                codes
-                    .iter()
-                    .map(|&code| code.to_owned())
-                    .collect::<Vec<_>>(),
-            )),
-        )
-        .order_by(("s", "number"), Order::Asc)
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let locked: Vec<Locked> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *change)
-        .await?;
+    let locked = lock_spools(&mut change, &codes).await?;
     if let Some(missing) = form
         .spools
         .iter()

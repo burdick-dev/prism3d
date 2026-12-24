@@ -1,8 +1,5 @@
-use sea_query::{
-    BinOper, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
+use crate::database::{Engine, Pool, Read, expressions::place_name, query_pool, query_read};
+use sea_query::{BinOper, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{OnePlace, PlaceRow};
@@ -11,9 +8,11 @@ use crate::{
     printer_places::{attached, current_holder, shown_holder},
 };
 
-fn workshop(mut query: SelectStatement) -> SelectStatement {
-    let name = Func::cust("place_name")
-        .args([("p", "name"), ("p", "label"), ("pr", "name")].map(Expr::col));
+fn workshop(mut query: SelectStatement, engine: Engine) -> SelectStatement {
+    let name = place_name(
+        engine,
+        [("p", "name"), ("p", "label"), ("pr", "name")].map(Expr::col),
+    );
     query
         .expr_as(name.clone(), "name")
         .expr_as(Expr::col(("pr", "name")), "printer_name")
@@ -60,7 +59,7 @@ fn standalone(mut query: SelectStatement) -> SelectStatement {
 }
 
 /// An external holder is left out once its printer no longer reports it and nothing is in it.
-pub(super) async fn rows(pool: &PgPool, mode: Mode) -> sqlx::Result<Vec<PlaceRow>> {
+pub(super) async fn rows(pool: &Pool, mode: Mode) -> sqlx::Result<Vec<PlaceRow>> {
     let select = Query::select()
         .columns(
             [
@@ -82,44 +81,46 @@ pub(super) async fn rows(pool: &PgPool, mode: Mode) -> sqlx::Result<Vec<PlaceRow
         .order_by(("p", "position"), Order::Asc)
         .take();
     let mut select = if mode.has_printers() {
-        workshop(select)
+        workshop(select, pool.engine())
     } else {
         standalone(select)
     };
-    let (sql, args) = select
-        .order_by(("p", "id"), Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+    query_pool!(
+        pool,
+        select.order_by(("p", "id"), Order::Asc),
+        query_as_with,
+        fetch_all
+    )
 }
 
-pub(super) async fn id_of(executor: impl PgExecutor<'_>, code: &str) -> sqlx::Result<Option<Uuid>> {
-    let (sql, args) = Query::select()
-        .column("id")
-        .from("places")
-        .and_where(Expr::col("code").eq(code))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(executor)
-        .await
+pub(super) async fn id_of(executor: Read<'_, '_>, code: &str) -> sqlx::Result<Option<Uuid>> {
+    query_read!(
+        executor,
+        Query::select()
+            .column("id")
+            .from("places")
+            .and_where(Expr::col("code").eq(code)),
+        query_scalar_with,
+        fetch_optional
+    )
 }
 
-pub(super) async fn one(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<OnePlace>> {
-    let (sql, args) = Query::select()
-        .columns([
-            "id",
-            "code",
-            "name",
-            "kind",
-            "column_count",
-            "row_count",
-            "dehumidifier",
-        ])
-        .from("filament_places")
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+pub(super) async fn one(pool: &Pool, id: Uuid) -> sqlx::Result<Option<OnePlace>> {
+    query_pool!(
+        pool,
+        Query::select()
+            .columns([
+                "id",
+                "code",
+                "name",
+                "kind",
+                "column_count",
+                "row_count",
+                "dehumidifier",
+            ])
+            .from("filament_places")
+            .and_where(Expr::col("id").eq(id)),
+        query_as_with,
+        fetch_optional
+    )
 }

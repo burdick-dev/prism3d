@@ -184,12 +184,13 @@ async fn a_drying_fact_without_retained_occupancy_does_not_credit_a_placed_spool
     append(&service.machines_pool, &[spot.fact(1, None, Some(55))]).await;
 
     assert!(drying(&service, &here).await.is_empty());
-    let retained: i64 =
+    let retained: i64 = crate::owner_sql!(
+        &service.pool,
         sqlx::query_scalar("select count(*) from drying_entries where ams_spot_id = $1")
-            .bind(spot.id)
-            .fetch_one(&service.pool)
-            .await
-            .expect("retained interval");
+            .bind(spot.id),
+        fetch_one
+    )
+    .expect("retained interval");
     assert_eq!(
         retained, 1,
         "the interval arrived but cannot identify a spool"

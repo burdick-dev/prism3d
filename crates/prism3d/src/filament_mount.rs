@@ -4,7 +4,7 @@ use std::{env, num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::Router;
 use filament_service::{
-    BundlePorts, Changes, Settings,
+    BundlePorts, Changes, Database, Settings,
     inventory::{ChangesReader, InventoryChange},
     machines::Machines,
 };
@@ -24,15 +24,11 @@ use sqlx::PgPool;
 
 use super::RunError;
 
-pub fn database_url() -> Option<String> {
-    configured("PRISM3D_FILAMENT_DATABASE_URL")
-}
-
 pub fn proxy_socket(installed: bool) -> Result<Option<PathBuf>, String> {
     match configured("PRISM3D_FILAMENT_PROXY_SOCKET") {
         None => Ok(None),
         Some(path) if installed => Ok(Some(path.into())),
-        Some(_) => Err("the Filament proxy socket requires PRISM3D_FILAMENT_DATABASE_URL".into()),
+        Some(_) => Err("the Filament proxy socket requires an installed Filament owner".into()),
     }
 }
 
@@ -40,25 +36,26 @@ fn configured(key: &str) -> Option<String> {
     env::var(key).ok().filter(|value| !value.trim().is_empty())
 }
 
-pub async fn migrate(database_url: &str) -> Result<PgPool, String> {
-    let pool = PgPool::connect(database_url)
-        .await
-        .map_err(|error| format!("Filament database connection failed: {error}"))?;
-    filament_service::migrate(&pool)
-        .await
-        .map_err(|error| format!("Filament database migration failed: {error}"))?;
-    Ok(pool)
-}
-
 pub struct Inventory {
-    database_url: String,
-    pool: PgPool,
+    pool: Database,
 }
 
 impl Inventory {
-    pub async fn prepare(database_url: String) -> Result<Self, String> {
-        let pool = migrate(&database_url).await?;
-        Ok(Self { database_url, pool })
+    pub async fn prepare() -> Result<Option<Self>, String> {
+        let url = env::var("PRISM3D_FILAMENT_DATABASE_URL").ok();
+        // Existing omission overlays explicitly set an empty URL. An unset
+        // setting now installs the default SQLite owner.
+        if url.as_deref() == Some("") {
+            return Ok(None);
+        }
+        let path = env::var_os("PRISM3D_FILAMENT_SQLITE_PATH").map_or_else(
+            || PathBuf::from(filament_service::DEFAULT_SQLITE_PATH),
+            Into::into,
+        );
+        let pool = filament_service::open_database(url.as_deref().unwrap_or_default(), &path)
+            .await
+            .map_err(|error| format!("Filament {error}"))?;
+        Ok(Some(Self { pool }))
     }
 }
 
@@ -80,7 +77,7 @@ pub async fn configure(
 }
 
 async fn mount(
-    Inventory { database_url, pool }: Inventory,
+    Inventory { pool }: Inventory,
     host: &Host,
     machines_pool: &PgPool,
     identity: &Arc<LocalIdentity>,
@@ -88,7 +85,6 @@ async fn mount(
     workshop: WorkshopProfile,
 ) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let settings = Settings::from_lookup(|name| match name {
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(database_url.clone()),
         "PRISM3D_PUBLIC_URL" => Some(host.public_url.clone()),
         "FILAMENT_MODE" => Some("bundled".into()),
         "FILAMENT_BIND" => None,

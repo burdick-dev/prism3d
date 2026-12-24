@@ -6,6 +6,7 @@ use crate::support;
 
 use std::time::Duration;
 
+use filament_service::Database;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -103,7 +104,7 @@ impl Stream {
     /// Delivery can coalesce changes or send separate invalidations. The
     /// marker, not the number of invalidations, closes this report's window.
     async fn saw_position_change(&mut self, service: &Service) -> bool {
-        Self::mark_report(service).await;
+        Self::mark_end(service).await;
         let mut changed = false;
         while self.next_position_event().await == "places" {
             changed = true;
@@ -112,12 +113,22 @@ impl Stream {
     }
 
     // The stream groups notices by kind in sorted order. This marker follows
-    // every places notice committed before it, even within the same batch.
-    async fn mark_report(service: &Service) {
-        sqlx::query("select pg_notify('filament_changes', 'test-end:')")
-            .execute(&service.pool)
-            .await
-            .expect("mark the end of the report");
+    // earlier place and spool notices even if the relay gathers them in one batch.
+    async fn mark_end(service: &Service) {
+        match &service.pool {
+            Database::Postgres(pool) => {
+                sqlx::query("select pg_notify('filament_changes', 'test-end:')")
+                    .execute(pool)
+                    .await
+                    .expect("mark the end of the report");
+            }
+            Database::Sqlite(pool) => {
+                sqlx::query("insert into filament_notices (notice) values ('test-end:')")
+                    .execute(pool)
+                    .await
+                    .expect("mark the end of the report");
+            }
+        }
     }
 }
 
@@ -185,7 +196,7 @@ async fn climate_binding_notices_follow_committed_edits_without_binding_details(
             .await
             .expect("open inventory stream"),
     );
-    Stream::mark_report(&service).await;
+    Stream::mark_end(&service).await;
     stream.next_of("test-end").await;
 
     let path = format!("/api/filament/place-climate/{shelf}");
@@ -218,7 +229,7 @@ async fn climate_binding_notices_follow_committed_edits_without_binding_details(
         service.send(reqwest::Method::DELETE, &stale, None).await.0,
         409
     );
-    Stream::mark_report(&service).await;
+    Stream::mark_end(&service).await;
     assert_eq!(stream.next().await.0, "test-end");
     assert_eq!(bindings().await, attached);
 
@@ -254,7 +265,7 @@ async fn places_is_refreshed_when_a_report_changes_without_moving_a_spool() {
     service.catch_up_materials().await;
     service.get("/api/filament/places").await;
     let mut stream = Stream::open(&service).await;
-    Stream::mark_report(&service).await;
+    Stream::mark_end(&service).await;
     stream.next_of("test-end").await;
     service.reads(printer, "ams:0", 1, Some("AABB")).await;
     service.wake_materials();
@@ -278,29 +289,30 @@ async fn a_change_rolled_back_is_never_announced() {
     let code = add_spool(&service).await;
     stream.next_of("spools").await;
 
-    let mut change = service.pool.begin().await.expect("begin");
-    sqlx::query("update spools set seller = 'Store B' where code = $1")
-        .bind(&code)
-        .execute(&mut *change)
-        .await
-        .expect("update");
-    change.rollback().await.expect("rollback");
-    let shelf = add_shelf(&service, "Shelf A").await;
+    crate::owner_sql!(&service.pool, |pool| {
+        let mut change = pool.begin().await.expect("begin");
+        let updated = sqlx::query("update spools set seller = 'Store B' where code = $1")
+            .bind(&code)
+            .execute(&mut *change)
+            .await
+            .expect("update");
+        assert_eq!(updated.rows_affected(), 1);
+        change.rollback().await.expect("rollback");
+    });
+    Stream::mark_end(&service).await;
+    assert_eq!(stream.next().await.0, "test-end");
 
-    // The next event is the shelf's: the spool's change was never sent.
-    let (kind, data) = loop {
-        let (kind, data) = stream.next().await;
-        if kind != "reset" {
-            break (kind, data);
-        }
-    };
-    assert_eq!(kind, "places");
-    assert_eq!(ids(&data), [shelf.as_str()]);
+    let shelf = add_shelf(&service, "Shelf A").await;
+    assert_eq!(ids(&stream.next_of("places").await), [shelf.as_str()]);
 }
 
 #[tokio::test]
-async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() {
+async fn postgres_listener_loss_tells_every_stream_to_read_again() {
     let service = service().await;
+    // Only Postgres uses LISTEN on a dedicated server connection.
+    let Database::Postgres(pool) = &service.pool else {
+        return;
+    };
     let mut stream = Stream::open(&service).await;
     // The listener is up once a change reaches the stream.
     add_shelf(&service, "Shelf A").await;
@@ -311,7 +323,7 @@ async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() 
          where datname = current_database() \
          and query ilike 'listen%filament_changes%' and pid <> pg_backend_pid()",
     )
-    .fetch_all(&service.pool)
+    .fetch_all(pool)
     .await
     .expect("terminate");
     assert_eq!(ended, [true]);
@@ -346,11 +358,13 @@ async fn a_drying_run_moved_to_another_dryer_is_announced_on_both() {
     stream.naming("drying", &code).await;
     stream.naming("places", &first).await;
 
-    sqlx::query("update drying_entries set place_id = (select id from places where code = $1)")
-        .bind(&second)
-        .execute(&service.pool)
-        .await
-        .expect("move");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update drying_entries set place_id = (select id from places where code = $1)")
+            .bind(&second),
+        execute
+    )
+    .expect("move");
 
     // The event naming the new dryer names the old one too, so neither page keeps the old answer.
     let moved = stream.naming("places", &second).await;
@@ -375,16 +389,18 @@ async fn an_update_that_changes_nothing_is_never_announced() {
     let first = add_shelf(&service, "Shelf A").await;
     stream.naming("places", &first).await;
 
-    sqlx::query("update places set name = name where code = $1")
-        .bind(&first)
-        .execute(&service.pool)
-        .await
-        .expect("update");
-    let second = add_shelf(&service, "Shelf B").await;
+    let updated = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update places set name = name where code = $1").bind(&first),
+        execute
+    )
+    .expect("update");
+    assert_eq!(updated, 1);
+    Stream::mark_end(&service).await;
+    assert_eq!(stream.next().await.0, "test-end");
 
-    // The next places event is the new shelf's alone: rewriting a row as it was is no change.
-    let data = stream.next_of("places").await;
-    assert_eq!(ids(&data), [second.as_str()]);
+    let second = add_shelf(&service, "Shelf B").await;
+    assert_eq!(ids(&stream.next_of("places").await), [second.as_str()]);
 }
 
 #[tokio::test]
@@ -409,13 +425,12 @@ async fn a_spools_new_color_is_announced_to_the_spools_dried_with_it() {
     assert_eq!(status, 201, "{body}");
     stream.naming("drying", &other).await;
 
-    sqlx::query(
-        "update spools set details_edited = details_edited || '{\"color\": \"Teal\"}' \
-         where code = $1",
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set details_edited = '{\"color\": \"Teal\"}' where code = $1")
+            .bind(&edited),
+        execute
     )
-    .bind(&edited)
-    .execute(&service.pool)
-    .await
     .expect("color");
 
     // The other spool's run lists the edited spool's color, so its answer changed too.

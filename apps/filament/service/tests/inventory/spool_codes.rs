@@ -3,11 +3,13 @@
 
 use crate::support;
 
+use filament_service::Database;
 use serde_json::json;
-use sqlx::PgPool;
 use support::BASIC_RED;
+use support::OwnerDatabase;
 use support::service;
 use support::service_on;
+use uuid::Uuid;
 
 /// Five capital letters and digits, without 0, O, 1, I and L.
 fn is_code(code: &str) -> bool {
@@ -17,30 +19,41 @@ fn is_code(code: &str) -> bool {
             .all(|c| "ABCDEFGHJKMNPQRSTUVWXYZ23456789".contains(c))
 }
 
-async fn codes(pool: &PgPool) -> Vec<String> {
-    sqlx::query_scalar("select code from spools order by number")
-        .fetch_all(pool)
-        .await
-        .expect("codes")
+async fn codes(pool: &Database) -> Vec<String> {
+    crate::owner_sql!(
+        pool,
+        sqlx::query_scalar("select code from spools order by number"),
+        fetch_all
+    )
+    .expect("codes")
 }
 
 #[tokio::test]
 async fn stock_keeps_its_own_codes_and_new_spools_get_new_ones() {
-    let postgres = test_support::postgres().await;
-    filament_service::migrate(&postgres.pool)
-        .await
-        .expect("inventory baseline");
-    sqlx::query(
-        "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
-         bought_as) select gen_random_uuid(), $1::uuid, 1000, 1000, 'spool' \
-         from generate_series(1, 200)",
-    )
-    .bind(BASIC_RED)
-    .execute(&postgres.pool)
-    .await
-    .expect("spools");
-    let original = codes(&postgres.pool).await;
-    let service = service_on(postgres).await;
+    let database = OwnerDatabase::fresh().await;
+    database.pool.migrate().await.expect("inventory baseline");
+    let color = BASIC_RED.parse::<Uuid>().unwrap();
+    // The service is not running yet; assign each pre-existing spool its engine's generated code.
+    let seed = match &database.pool {
+        Database::Postgres(_) => {
+            "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+             bought_as) values ($1, $2, 1000, 1000, 'spool')"
+        }
+        Database::Sqlite(_) => {
+            "insert into spools (id, catalog_id, starting_weight_grams, remaining_weight_grams, \
+             bought_as, code) values ($1, $2, 1000, 1000, 'spool', (select code from available_spool_code))"
+        }
+    };
+    for _ in 0..200 {
+        crate::owner_sql!(
+            &database.pool,
+            sqlx::query(seed).bind(Uuid::new_v4()).bind(color),
+            execute
+        )
+        .expect("older spool");
+    }
+    let original = codes(&database.pool).await;
+    let service = service_on(database).await;
 
     let before = codes(&service.pool).await;
     assert_eq!(before, original);
@@ -56,11 +69,13 @@ async fn stock_keeps_its_own_codes_and_new_spools_get_new_ones() {
         .await;
     assert!(is_code(&added), "{added}");
     assert!(!before.contains(&added), "{added} is already a spool's");
-    let taken = sqlx::query("update spools set code = $1 where code = $2")
-        .bind(&before[0])
-        .bind(&added)
-        .execute(&service.pool)
-        .await;
+    let taken = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set code = $1 where code = $2")
+            .bind(&before[0])
+            .bind(&added),
+        execute
+    );
     assert!(taken.is_err(), "a code is one spool's");
 }
 
@@ -98,10 +113,11 @@ async fn no_code_is_only_digits_so_an_address_of_digits_is_always_a_number() {
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
 
-    let digits = sqlx::query("update spools set code = '22222' where code = $1")
-        .bind(&code)
-        .execute(&service.pool)
-        .await;
+    let digits = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set code = '22222' where code = $1").bind(&code),
+        execute
+    );
 
     assert!(digits.is_err(), "a code of only digits is refused");
     // So the API never reads digits as a code: an old page's numbered request finds nothing.
@@ -117,22 +133,27 @@ async fn a_deleted_spools_code_is_never_another_spools() {
     let kept = service
         .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool" }))
         .await;
-    sqlx::query("delete from spools where code = $1")
-        .bind(&deleted)
-        .execute(&service.pool)
-        .await
-        .expect("delete");
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("delete from spools where code = $1").bind(&deleted),
+        execute
+    )
+    .expect("delete");
 
-    let reused = sqlx::query("update spools set code = $1 where code = $2")
-        .bind(&deleted)
-        .bind(&kept)
-        .execute(&service.pool)
-        .await;
+    let reused = crate::owner_sql!(
+        &service.pool,
+        sqlx::query("update spools set code = $1 where code = $2")
+            .bind(&deleted)
+            .bind(&kept),
+        execute
+    );
 
     assert!(reused.is_err(), "{deleted} was a deleted spool's");
-    let retired: Vec<String> = sqlx::query_scalar("select code from retired_spool_codes")
-        .fetch_all(&service.pool)
-        .await
-        .expect("retired");
+    let retired: Vec<String> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select code from retired_spool_codes"),
+        fetch_all
+    )
+    .expect("retired");
     assert_eq!(retired, vec![deleted]);
 }

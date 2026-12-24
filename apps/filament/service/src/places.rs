@@ -2,6 +2,7 @@
 //! workshop's printers report are places, added here when Places is read; every read names an
 //! external holder after its printer as the printer is named now. Archived spools are left out.
 
+use crate::database::Read;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -267,15 +268,18 @@ pub fn no_place() -> Failure {
 
 /// The id of the place with `code`, in any case. The id stays inside the service: requests and
 /// answers name a place by its code (ADR 0021).
-pub async fn id_of(
-    executor: impl sqlx::PgExecutor<'_>,
+pub(crate) async fn id_of<'a, 't: 'a>(
+    executor: impl Into<Read<'a, 't>>,
     code: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
-    store::id_of(executor, &normal(code)).await
+    store::id_of(executor.into(), &normal(code)).await
 }
 
 /// The id of the place with `code`, or the refusal that no place has it.
-pub async fn known(executor: impl sqlx::PgExecutor<'_>, code: &str) -> Result<Uuid, Failure> {
+pub(crate) async fn known<'a, 't: 'a>(
+    executor: impl Into<Read<'a, 't>>,
+    code: &str,
+) -> Result<Uuid, Failure> {
     id_of(executor, code).await?.ok_or_else(no_place)
 }
 

@@ -1,15 +1,14 @@
 //! Record Machines' observed participation; an interrupted interval is not completion.
 
+use crate::database::{Stored, clock, query_tx};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     filament::drying_v1::{Participation, ParticipationEnd},
     machines::materials_v1::{AmsDryingInterval, FeedId},
 };
 use rust_decimal::Decimal;
-use sea_query::{Expr, ExprTrait, Func, OnConflict, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use serde_json::{Value, json};
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::{
@@ -22,7 +21,7 @@ use crate::{
 struct Existing {
     id: Uuid,
     ams_source: Option<Uuid>,
-    ams_revision: Option<Decimal>,
+    ams_revision: Stored<Option<Decimal>>,
     ams_evidence: Option<Value>,
 }
 
@@ -31,14 +30,15 @@ pub(crate) async fn apply(
     source: FeedId,
     fact: &AmsDryingInterval,
 ) -> Result<(), CatchUpError> {
-    let (sql, args) = Query::select()
-        .columns(["id", "ams_source", "ams_revision", "ams_evidence"])
-        .from("drying_entries")
-        .and_where(Expr::col("ams_spot_id").eq(Uuid::from(fact.id)))
-        .build_sqlx(PostgresQueryBuilder);
-    let old: Option<Existing> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let old: Option<Existing> = query_tx!(
+        tx,
+        Query::select()
+            .columns(["id", "ams_source", "ams_revision", "ams_evidence"])
+            .from("drying_entries")
+            .and_where(Expr::col("ams_spot_id").eq(Uuid::from(fact.id))),
+        query_as_with,
+        fetch_optional
+    )?;
     let input = EntryEvidence::new(source, fact)?;
     if let Some(old) = &old
         && !input.revises(old)?
@@ -56,22 +56,23 @@ pub(crate) async fn apply(
     let id = old.as_ref().map_or_else(Uuid::new_v4, |row| row.id);
     input.save(tx, id, place).await?;
     if let (None, Some(spool)) = (old, evidence.spool()) {
-        let (sql, args) = Query::insert()
-            .into_table("drying_entry_spools")
-            .columns(["drying_entry_id", "spool_id"])
-            .select_from(
-                Query::select()
-                    .expr(Expr::val(id))
-                    .column("id")
-                    .from("spools")
-                    .and_where(Expr::col("id").eq(spool))
-                    .take(),
-            )
-            .expect("the entry and spool selections match the link columns")
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+        query_tx!(
+            tx,
+            Query::insert()
+                .into_table("drying_entry_spools")
+                .columns(["drying_entry_id", "spool_id"])
+                .select_from(
+                    Query::select()
+                        .expr(Expr::val(id))
+                        .column("id")
+                        .from("spools")
+                        .and_where(Expr::col("id").eq(spool))
+                        .take(),
+                )
+                .expect("the entry and spool selections match the link columns"),
+            query_with,
+            execute
+        )?;
     }
     Ok(())
 }
@@ -142,7 +143,7 @@ impl<'a> EntryEvidence<'a> {
         {
             return Err(CatchUpError::Conflict);
         }
-        match old.ams_revision.map(|saved| self.revision.cmp(&saved)) {
+        match old.ams_revision.0.map(|saved| self.revision.cmp(&saved)) {
             None | Some(Ordering::Greater) => Ok(true),
             Some(Ordering::Less) => Ok(false),
             Some(Ordering::Equal) if old.ams_evidence.as_ref() == Some(&self.payload) => Ok(false),
@@ -167,57 +168,59 @@ impl<'a> EntryEvidence<'a> {
             "ams_uncertain_after",
             "ams_evidence",
         ];
-        let (sql, args) = Query::insert()
-            .into_table("drying_entries")
-            .columns([
-                "id",
-                "place_id",
-                "place_kind",
-                "started_at",
-                "temperature_celsius",
-                "duration_seconds",
-                "ams_spot_id",
-                "ams_unit_name",
-                "ams_source",
-                "ams_run",
-                "ams_revision",
-                "ams_ended_at",
-                "ams_uncertain_after",
-                "ams_evidence",
-            ])
-            .values_panic([
-                id.into(),
-                place.into(),
-                "ams".into(),
-                self.fact.present_from.into(),
-                self.set_point.into(),
-                self.duration.into(),
-                Uuid::from(self.fact.id).into(),
-                self.fact.unit_name.as_str().into(),
-                self.source.into(),
-                Uuid::from(self.fact.run).into(),
-                self.revision.into(),
-                self.ended.into(),
-                self.interrupted.into(),
-                self.payload.into(),
-            ])
-            .on_conflict(
-                OnConflict::column("id")
-                    .update_columns(REVISED)
-                    .value(
-                        "place_id",
-                        Func::coalesce([
-                            Expr::col(("drying_entries", "place_id")),
-                            Expr::col(("excluded", "place_id")),
-                        ]),
-                    )
-                    .value("updated_at", Func::cust("clock_timestamp"))
-                    .to_owned(),
-            )
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+        let clock = clock(tx.engine());
+        query_tx!(
+            tx,
+            Query::insert()
+                .into_table("drying_entries")
+                .columns([
+                    "id",
+                    "place_id",
+                    "place_kind",
+                    "started_at",
+                    "temperature_celsius",
+                    "duration_seconds",
+                    "ams_spot_id",
+                    "ams_unit_name",
+                    "ams_source",
+                    "ams_run",
+                    "ams_revision",
+                    "ams_ended_at",
+                    "ams_uncertain_after",
+                    "ams_evidence",
+                ])
+                .values_panic([
+                    id.into(),
+                    place.into(),
+                    "ams".into(),
+                    self.fact.present_from.into(),
+                    self.set_point.into(),
+                    self.duration.into(),
+                    Uuid::from(self.fact.id).into(),
+                    self.fact.unit_name.as_str().into(),
+                    self.source.into(),
+                    Uuid::from(self.fact.run).into(),
+                    self.revision.into(),
+                    self.ended.into(),
+                    self.interrupted.into(),
+                    self.payload.into(),
+                ])
+                .on_conflict(
+                    OnConflict::column("id")
+                        .update_columns(REVISED)
+                        .value(
+                            "place_id",
+                            Func::coalesce([
+                                Expr::col(("drying_entries", "place_id")),
+                                Expr::col(("excluded", "place_id")),
+                            ]),
+                        )
+                        .value("updated_at", clock)
+                        .to_owned(),
+                ),
+            query_with,
+            execute
+        )?;
         Ok(())
     }
 }

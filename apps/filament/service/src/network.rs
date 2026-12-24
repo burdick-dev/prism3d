@@ -1,18 +1,19 @@
 //! Addresses as the Spoolman-compatible API's allowlist and the trusted proxies read them (ADR 0014,
 //! ADR 0025): an entry, which is one address or a CIDR range, and an address a proxy reports.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use serde::Serialize;
-use sqlx::PgPool;
 use sqlx::postgres::PgRow;
+use sqlx::sqlite::SqliteRow;
 
 use crate::Failure;
 use crate::access::Admin;
+use crate::database::Pool;
 
 pub(crate) mod store;
 
@@ -20,6 +21,9 @@ use store::List;
 
 /// The longest name an entry may have.
 const NAME_LIMIT: usize = 80;
+
+/// SQLite's extended result code for `RAISE(ABORT, ...)` in an exclusion trigger.
+const SQLITE_CONSTRAINT_TRIGGER: &str = "1811";
 
 /// An entry and its name, trimmed, as a settings list takes them, or what is wrong with them.
 pub fn checked(network: &str, name: &str) -> Result<(String, String), Failure> {
@@ -95,9 +99,12 @@ impl From<Option<Overlap>> for InTheWay {
 
 /// The constraint that refused a write, if one did.
 pub fn refused_by(error: &sqlx::Error) -> Option<&str> {
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
+    let error = error.as_database_error()?;
+    // SQLite reports RAISE(ABORT, ...) as SQLITE_CONSTRAINT_TRIGGER and puts
+    // the exclusion's name in the message, not in a constraint field.
+    error.constraint().or_else(|| {
+        (error.code().as_deref() == Some(SQLITE_CONSTRAINT_TRIGGER)).then_some(error.message())
+    })
 }
 
 /// What to say when `constraint` refuses an entry: the entry in the way is looked up in `table`.
@@ -116,7 +123,11 @@ pub async fn add<T>(
     refusals: &[Refusal],
 ) -> Result<Response, Failure>
 where
-    T: for<'r> sqlx::FromRow<'r, PgRow> + Serialize + Send + Unpin,
+    T: for<'r> sqlx::FromRow<'r, PgRow>
+        + for<'r> sqlx::FromRow<'r, SqliteRow>
+        + Serialize
+        + Send
+        + Unpin,
 {
     let mut tx = admin.begin().await?;
     let added = store::insert::<T>(&mut tx, table, &network, &name).await;
@@ -135,7 +146,7 @@ where
 /// What to answer for `error`, from adding `networks`: the refusal of the constraint that kept
 /// them out, naming the entry in the way, or the error itself.
 pub async fn refused(
-    pool: &PgPool,
+    pool: &Pool,
     error: sqlx::Error,
     refusals: &[Refusal],
     networks: &[&str],
@@ -154,7 +165,7 @@ pub async fn refused(
     }
 }
 
-/// An entry read back from Postgres, `address/prefix`, to tell whether it covers an address.
+/// An entry read back from the owner store, `address/prefix`, to test whether it covers an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Network {
     address: IpAddr,
@@ -162,7 +173,7 @@ pub struct Network {
 }
 
 impl Network {
-    /// An entry as Postgres writes a `cidr`, or `None` when it is not one.
+    /// A stored CIDR, or `None` when it is not one.
     pub fn parse(text: &str) -> Option<Self> {
         let (address, prefix) = text.split_once('/')?;
         let address = address.parse::<IpAddr>().ok()?;
@@ -173,23 +184,31 @@ impl Network {
 
     /// Whether `address` is inside this entry. An address of the other family never is.
     pub fn covers(&self, address: IpAddr) -> bool {
-        let keep = |bits: u32, width: u32| -> u128 {
-            if bits == 0 {
-                0
-            } else {
-                (!0u128 << (width - bits)) & (!0u128 >> (128 - width))
+        let address = address.to_canonical();
+        let (first, last) = self.bounds();
+        first.is_ipv4() == address.is_ipv4() && (first..=last).contains(&address)
+    }
+
+    /// The inclusive range of this CIDR. Clearing host bits here mirrors PostgreSQL's `network()`.
+    fn bounds(self) -> (IpAddr, IpAddr) {
+        let prefix = u32::from(self.prefix);
+        match self.address {
+            IpAddr::V4(address) => {
+                let hosts = u32::MAX.checked_shr(prefix).unwrap_or(0);
+                let address = u32::from(address);
+                (
+                    Ipv4Addr::from(address & !hosts).into(),
+                    Ipv4Addr::from(address | hosts).into(),
+                )
             }
-        };
-        match (self.address, address.to_canonical()) {
-            (IpAddr::V4(ours), IpAddr::V4(theirs)) => {
-                let mask = keep(u32::from(self.prefix), 32);
-                u128::from(u32::from(ours)) & mask == u128::from(u32::from(theirs)) & mask
+            IpAddr::V6(address) => {
+                let hosts = u128::MAX.checked_shr(prefix).unwrap_or(0);
+                let address = u128::from(address);
+                (
+                    Ipv6Addr::from(address & !hosts).into(),
+                    Ipv6Addr::from(address | hosts).into(),
+                )
             }
-            (IpAddr::V6(ours), IpAddr::V6(theirs)) => {
-                let mask = keep(u32::from(self.prefix), 128);
-                u128::from(ours) & mask == u128::from(theirs) & mask
-            }
-            _ => false,
         }
     }
 }

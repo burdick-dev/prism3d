@@ -10,6 +10,7 @@
 //! A spool's address from before spools had codes, `/filament/spools/12` or a label's short link
 //! `/filament/s/12`, is sent on to its code's, so labels printed then still open the spool.
 
+use crate::database::query_pool;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,9 +25,7 @@ use axum::response::Redirect;
 use axum::response::Response;
 use axum::response::{Html, IntoResponse};
 use axum::routing::{MethodRouter, get, get_service};
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::AssertSqlSafe;
+use sea_query::{Expr, ExprTrait, Query};
 use tower_http::services::ServeFile;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -104,14 +103,15 @@ async fn numbered(
     let Some(number) = spool_number(request.uri().path()) else {
         return Ok(next.run(request).await);
     };
-    let (sql, args) = Query::select()
-        .column("code")
-        .from("spools")
-        .and_where(Expr::col("number").eq(number))
-        .build_sqlx(PostgresQueryBuilder);
-    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&state.pool)
-        .await?;
+    let code: Option<String> = query_pool!(
+        &state.pool,
+        Query::select()
+            .column("code")
+            .from("spools")
+            .and_where(Expr::col("number").eq(number)),
+        query_scalar_with,
+        fetch_optional
+    )?;
     let Some(code) = code else {
         return Ok(next.run(request).await);
     };

@@ -6,6 +6,7 @@ use crate::support;
 
 use std::time::Duration;
 
+use filament_service::Database;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use reqwest::Method;
@@ -63,19 +64,15 @@ async fn take(service: &Service, id: &str, body: &str) -> (u16, Value) {
 }
 
 async fn remaining(service: &Service, code: &str) -> f64 {
-    sqlx::query_scalar("select remaining_weight_grams::float8 from spools where code = $1")
-        .bind(code)
-        .fetch_one(&service.pool)
-        .await
-        .expect("remaining")
-}
-
-async fn sql(service: &Service, statement: &'static str, code: &str) {
-    sqlx::query(statement)
-        .bind(code)
-        .execute(&service.pool)
-        .await
-        .expect(statement);
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select cast(remaining_weight_grams as double precision) from spools where code = $1",
+        )
+        .bind(code),
+        fetch_one
+    )
+    .expect("remaining")
 }
 
 /// The websocket at `path`, opened from the printer with any `extra` headers.
@@ -169,13 +166,15 @@ async fn a_length_comes_off_the_spool_and_goes_into_its_history_every_time_it_is
     assert!(spool["first_used"].is_string(), "{spool}");
     assert!((remaining(&service, &code).await - (1000.0 - used)).abs() < 0.001);
 
-    let detail: Value = sqlx::query_scalar(
-        "select e.detail from spool_events e join spools s on s.id = e.spool_id \
-         where s.code = $1 and e.kind = 'usage_reported'",
+    let detail: Value = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar(
+            "select e.detail from spool_events e join spools s on s.id = e.spool_id \
+             where s.code = $1 and e.kind = 'usage_reported'",
+        )
+        .bind(&code),
+        fetch_one
     )
-    .bind(&code)
-    .fetch_one(&service.pool)
-    .await
     .expect("history");
     assert_eq!(detail["spoolman"], entry.as_str());
     assert_eq!(detail["client"], Value::Null);
@@ -196,12 +195,7 @@ async fn a_weight_never_leaves_less_than_nothing_and_a_used_up_spool_is_refused(
     assert_eq!(spool["remaining_weight"], 0.0);
     assert_eq!(remaining(&service, &code).await, 0.0);
 
-    sql(
-        &service,
-        "update spools set archived_at = now() where code = $1",
-        &code,
-    )
-    .await;
+    spoolman::archive(&service, &code).await;
     let (status, body) = take(&service, "1", r#"{"use_weight": 1}"#).await;
     assert_eq!(status, 409);
     assert_eq!(
@@ -215,13 +209,7 @@ async fn a_use_spoolman_would_refuse_is_refused_and_takes_nothing_off() {
     let (service, _) = listed().await;
     let code = red(&service).await;
     let unknown = red(&service).await;
-    sql(
-        &service,
-        "update spools set details = jsonb_set(details, '{filament,density}', 'null') \
-         where code = $1",
-        &unknown,
-    )
-    .await;
+    spoolman::set_copied_density(&service, &unknown, None).await;
 
     let refused = [
         ("1", r#"{"use_weight": 1, "use_length": 2}"#, 400),
@@ -271,13 +259,7 @@ async fn the_spool_websocket_sends_each_change_and_answers_text() {
     let second = red(&service).await;
     until(&mut socket, |message| about(message, "added", 2)).await;
 
-    sql(
-        &service,
-        "update spools set remaining_weight_grams = 0, archived_at = now(), removed_at = now() \
-         where code = $1",
-        &second,
-    )
-    .await;
+    spoolman::remove(&service, &second).await;
     until(&mut socket, |message| about(message, "deleted", 2)).await;
 }
 
@@ -388,10 +370,20 @@ async fn a_websocket_closes_when_any_spool_may_have_changed() {
     let mut socket = socket_every(&service).await;
 
     // What the change stream says when more spools changed at once than it names.
-    sqlx::query("select notify_filament_change('spools', null)")
-        .execute(&service.pool)
-        .await
-        .expect("notify");
+    match &service.pool {
+        Database::Postgres(pool) => {
+            sqlx::query("select notify_filament_change('spools', null)")
+                .execute(pool)
+                .await
+                .expect("notify");
+        }
+        Database::Sqlite(pool) => {
+            sqlx::query("insert into filament_notices (notice) values ('spools:')")
+                .execute(pool)
+                .await
+                .expect("notify");
+        }
+    }
     assert!(closes(&mut socket, Duration::from_secs(10)).await);
 }
 
@@ -444,12 +436,7 @@ async fn a_filament_first_shown_is_sent_as_added_and_the_root_sends_everything()
     let mut root = socket(&service, "/", &[]).await.expect("websocket");
 
     // A density of its own makes the spool show a filament of its own.
-    sql(
-        &service,
-        "update spools set details_edited = '{\"filament.density\": 1.3}' where code = $1",
-        &code,
-    )
-    .await;
+    spoolman::edit_density(&service, &code).await;
     let added = event_of(&mut filaments, "/filament", "filament").await;
     assert_eq!(added["type"], "added");
     assert_eq!(added["payload"]["density"], 1.3);

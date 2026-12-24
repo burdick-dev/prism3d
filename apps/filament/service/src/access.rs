@@ -15,8 +15,9 @@ use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::ingress::VerifiedUser;
 use prism3d_identity::sign_in::permissions::Action;
-use sqlx::{PgConnection, PgPool, PgTransaction};
+use sqlx::{PgPool, PgTransaction};
 
+use crate::database::{Pool, Transaction};
 use crate::{AppState, Failure, Mode};
 
 pub fn admin(headers: &HeaderMap) -> bool {
@@ -87,7 +88,7 @@ pub async fn administration(request: Request, next: Next) -> Result<Response, St
 /// Admission is not a write grant. Extract the proof before reading the body,
 /// but take no connection until the handler has finished any external work.
 pub struct Admin {
-    pub pool: PgPool,
+    pub pool: Pool,
     proof: Proof,
 }
 
@@ -213,12 +214,12 @@ impl Admin {
 }
 
 pub struct AdminTransaction {
-    tx: PgTransaction<'static>,
+    tx: Transaction<'static>,
     _host_guard: Option<PgTransaction<'static>>,
 }
 
 impl Deref for AdminTransaction {
-    type Target = PgConnection;
+    type Target = Transaction<'static>;
 
     fn deref(&self) -> &Self::Target {
         &self.tx

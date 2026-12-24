@@ -298,24 +298,34 @@ async fn a_resize_conflict_names_unmatched_spools_without_inventing_filament_nam
     .await;
     // The seller's name is all we have for the first spool. The others have no
     // catalog copy yet, or only a material without a brand, product or color name.
-    for (row, to_choose, details) in [
-        (2, Some(json!({ "name": "Ocean Blue" })), None),
-        (3, None, None),
-        (4, None, Some(json!({ "filament": { "material": "PLA" } }))),
+    for (row, code, to_choose, details) in [
+        (2, "RCK2A", Some(json!({ "name": "Ocean Blue" })), None),
+        (3, "RCK3A", None, None),
+        (
+            4,
+            "RCK4A",
+            None,
+            Some(json!({ "filament": { "material": "PLA" } })),
+        ),
     ] {
-        sqlx::query(
-            "insert into spools (id, place_id, spot_column, spot_row, remaining_weight_grams,
-                                 starting_weight_grams, bought_as, to_choose, details)
-             select gen_random_uuid(), id, 1, $2, 750, 1000, 'spool', $3, $4
-             from places where code = $1",
+        let added = crate::owner_sql!(
+            &service.pool,
+            sqlx::query(
+                "insert into spools (id, place_id, spot_column, spot_row, remaining_weight_grams,
+                                     starting_weight_grams, bought_as, to_choose, details, code)
+                 select $2, id, 1, $3, 750, 1000, 'spool', $4, $5, $6
+                 from places where code = $1",
+            )
+            .bind(&shelf)
+            .bind(uuid::Uuid::new_v4())
+            .bind(row)
+            .bind(to_choose)
+            .bind(details)
+            .bind(code),
+            execute
         )
-        .bind(&shelf)
-        .bind(row)
-        .bind(to_choose)
-        .bind(details)
-        .execute(&service.pool)
-        .await
         .expect("stock the shelf");
+        assert_eq!(added, 1);
     }
     let pending = service.code(1).await;
     let missing = service.code(2).await;

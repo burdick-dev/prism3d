@@ -2,6 +2,7 @@
 //! recording one and correcting one by JSON Merge Patch. Only a person's runs can be corrected
 //! here. Each calls the same change the app's routes do.
 
+use crate::database::Read;
 mod store;
 
 use std::collections::HashMap;
@@ -54,6 +55,7 @@ pub(super) struct Row {
     pub(super) place_name: Option<String>,
     pub(super) notes: Option<String>,
     pub(super) updated_at: DateTime<Utc>,
+    #[sqlx(json)]
     pub(super) spools: Vec<String>,
     /// How many runs the filter lets through, on every row of a page.
     pub(super) total: i64,
@@ -97,7 +99,7 @@ fn answer(row: &Row, units: Units) -> Value {
 }
 
 /// The run `id`, or a 404.
-async fn one_row(executor: impl sqlx::PgExecutor<'_>, id: Uuid) -> Result<Row, Problem> {
+async fn one_row(executor: Read<'_, '_>, id: Uuid) -> Result<Row, Problem> {
     let filter = Filter {
         id: Some(id),
         ..Filter::default()
@@ -117,7 +119,7 @@ async fn one_row(executor: impl sqlx::PgExecutor<'_>, id: Uuid) -> Result<Row, P
 
 /// The run `id` as the contract's `DryingRun`, in `units`, with its `ETag`.
 async fn answered(state: &AppState, id: Uuid, units: Units) -> Result<Response, Problem> {
-    let row = one_row(&state.pool, id).await?;
+    let row = one_row((&state.pool).into(), id).await?;
     Ok(tagged(&answer(&row, Units::default()), answer(&row, units)))
 }
 
@@ -160,7 +162,7 @@ pub async fn list(
 ) -> Result<Json<Value>, Problem> {
     caller.needs(READ)?;
     let (filter, page, units) = filter_of(&Params(params))?;
-    let shown = store::rows(&state.pool, &filter, page).await?;
+    let shown = store::rows((&state.pool).into(), &filter, page).await?;
     let total = shown.first().map_or(0, |row| row.total);
     let items: Vec<Value> = shown.iter().map(|row| answer(row, units)).collect();
     let next = page.next(items.len(), usize::try_from(total).unwrap_or(0));
@@ -216,7 +218,7 @@ pub async fn correct(
     // Held until the correction is stored, so the version checked is the one corrected. The run
     // is read on the same connection, so a correction never waits for a second one.
     store::lock(&mut change, id).await?;
-    let row = one_row(&mut *change, id).await?;
+    let row = one_row((&mut change).into(), id).await?;
     if !matches(&headers, &super::etag(&answer(&row, Units::default()))) {
         return Err(Problem::changed());
     }

@@ -1,3 +1,4 @@
+use crate::database::Pool;
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use axum::http::HeaderMap;
@@ -12,7 +13,6 @@ use prism3d_contracts::{
         },
     },
 };
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Machines, SelectedSlot, occupancy};
@@ -152,7 +152,7 @@ impl Machines {
 
     pub(crate) async fn screen_reviews(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         caller: &Caller,
         selected: &[SelectedSlot],
     ) -> Vec<Option<Uuid>> {
@@ -221,7 +221,7 @@ pub(crate) async fn lock_destination(
     position: Option<i32>,
 ) -> Result<Option<Vec<Uuid>>, sqlx::Error> {
     crate::displace::lock(tx, place).await?;
-    let mapped = occupancy::active_place(&mut **tx, target.machine, &target.position).await?;
+    let mapped = occupancy::active_place(tx, target.machine, &target.position).await?;
     if mapped != Some(place) {
         return Ok(None);
     }
@@ -230,7 +230,7 @@ pub(crate) async fn lock_destination(
 
 type BySlot = HashMap<(Uuid, Option<i32>), Vec<Uuid>>;
 
-async fn preview_occupants(db: &PgPool, selected: &[SelectedSlot]) -> Result<BySlot, sqlx::Error> {
+async fn preview_occupants(db: &Pool, selected: &[SelectedSlot]) -> Result<BySlot, sqlx::Error> {
     let places: Vec<_> = selected.iter().map(|slot| slot.place_id).collect();
     store::preview_occupants(db, places).await
 }
@@ -349,11 +349,11 @@ pub(crate) fn rejected(error: PlacementError) -> Failure {
 }
 
 pub(crate) async fn local_target(
-    pool: &PgPool,
+    pool: &Pool,
     code: &str,
     position: Option<i32>,
 ) -> Result<Option<SelectedSlot>, Failure> {
-    SelectedSlot::by_code(pool, &crate::places::normal(code), position)
+    SelectedSlot::by_code(pool.into(), &crate::places::normal(code), position)
         .await
         .map_err(Failure::from)
 }

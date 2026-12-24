@@ -15,7 +15,8 @@ use tokio::sync::watch;
 
 use crate::{
     Admission, AppState, LocalConfig, Mode, Sources, StartError, app, automatic, catalog, changes,
-    details, ingress, machines::Machines, migrate, place_climate::Sensors, standalone, tailscale,
+    database::Pool, details, ingress, machines::Machines, place_climate::Sensors, standalone,
+    tailscale,
 };
 
 /// Catalog from the selected release image, with its manifest and licenses.
@@ -24,6 +25,9 @@ pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
 /// Where the image puts the Filament web app build.
 pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
 
+/// SQLite owner database, relative to the service's working directory by default.
+pub const DEFAULT_SQLITE_PATH: &str = "filament.sqlite3";
+
 /// Where Tailscale's API is unless `TAILSCALE_API_URL` says otherwise (ADR 0025).
 pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
 
@@ -31,6 +35,7 @@ pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
 pub struct Settings {
     pub mode: Mode,
     pub database_url: String,
+    pub sqlite_path: PathBuf,
     pub public_url: String,
     pub bind: SocketAddr,
     pub catalog: PathBuf,
@@ -43,7 +48,9 @@ impl Settings {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let database_url = lookup("PRISM3D_FILAMENT_DATABASE_URL")
             .filter(|url| !url.is_empty())
-            .ok_or("PRISM3D_FILAMENT_DATABASE_URL is required")?;
+            .unwrap_or_default();
+        let sqlite_path = lookup("PRISM3D_FILAMENT_SQLITE_PATH")
+            .map_or_else(|| DEFAULT_SQLITE_PATH.into(), Into::into);
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .and_then(|url| public_origin(&url))
             .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
@@ -59,6 +66,7 @@ impl Settings {
         Ok(Self {
             mode,
             database_url,
+            sqlite_path,
             public_url,
             bind,
             catalog: lookup("FILAMENT_CATALOG").map_or_else(|| DEFAULT_CATALOG.into(), Into::into),
@@ -68,6 +76,26 @@ impl Settings {
                 .unwrap_or_else(|| DEFAULT_TAILSCALE_API.into()),
         })
     }
+
+    pub async fn open_database(&self) -> Result<Pool, StartError> {
+        open_database(&self.database_url, &self.sqlite_path).await
+    }
+}
+
+/// Open and migrate Filament without initializing Host or starting a listener.
+pub async fn open_database(
+    postgres_url: &str,
+    sqlite_path: &std::path::Path,
+) -> Result<Pool, StartError> {
+    let pool = Pool::connect(
+        (!postgres_url.is_empty()).then_some(postgres_url),
+        sqlite_path,
+    )
+    .await
+    .map_err(StartError::Database)?;
+    pool.migrate().await.map_err(StartError::Migration)?;
+    tracing::info!(engine = ?pool.engine(), "Filament owner database ready");
+    Ok(pool)
 }
 
 pub struct BundlePorts {
@@ -83,11 +111,12 @@ pub struct BundlePorts {
 /// Mount Filament in the workshop release. No listener or Host is created here.
 pub async fn mount(
     settings: &Settings,
-    pool: PgPool,
+    pool: impl Into<Pool>,
     ports: BundlePorts,
 ) -> Result<(Router, crate::Changes), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
-    let mut state = start_workers(settings, pool, catalog, Some(ports.identity.clone())).await?;
+    let mut state =
+        start_workers(settings, pool.into(), catalog, Some(ports.identity.clone())).await?;
     state.machines = ports.machines.clone();
     tokio::spawn(automatic::watch(state.pool.clone(), ports.sources.clone()));
     if let Some(machines) = ports.machines {
@@ -103,7 +132,7 @@ pub async fn mount(
     Ok((router, changes))
 }
 
-async fn catch_up(pool: PgPool, machines: Arc<Machines>, mut wakes: watch::Receiver<()>) {
+async fn catch_up(pool: Pool, machines: Arc<Machines>, mut wakes: watch::Receiver<()>) {
     let mut poll = tokio::time::interval(Duration::from_secs(2));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -250,7 +279,7 @@ pub(super) async fn prepare_host(
 
 pub(super) fn sensor_ports(
     host: &PgPool,
-    inventory: &PgPool,
+    inventory: &Pool,
 ) -> (Sources, Arc<Sensors>, SourceBindingsGrant) {
     let (grant, access) = bind_source_configuration();
     let sources = Sources::from_release(
@@ -267,10 +296,7 @@ pub(super) fn sensor_ports(
 
 pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .map_err(StartError::Database)?;
-    migrate(&pool).await.map_err(StartError::Migration)?;
+    let pool = settings.open_database().await?;
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(StartError::Bind)?;
@@ -280,7 +306,7 @@ pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppStat
 
 async fn start_workers(
     settings: &Settings,
-    pool: PgPool,
+    pool: Pool,
     catalog: filament::catalog::Catalog,
     identity: Option<Arc<LocalIdentity>>,
 ) -> Result<AppState, StartError> {
@@ -288,14 +314,9 @@ async fn start_workers(
     tracing::info!(refreshed, "spool details refreshed from the catalog");
     let tailscale = tailscale::api::Api::new(&settings.tailscale_api);
     let changes = changes::Changes::default();
-    // Neither worker nor request pool is held by the SSE listener.
-    let listener_pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .connect_lazy_with((*pool.connect_options()).clone());
-    let listening = changes::listen(&listener_pool)
+    changes::start(&pool, changes.clone())
         .await
         .map_err(StartError::Listening)?;
-    tokio::spawn(changes::watch(listener_pool, changes.clone(), listening));
     if settings.mode != Mode::HomeAssistant {
         tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
     }

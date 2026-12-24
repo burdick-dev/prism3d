@@ -65,7 +65,7 @@ pub(crate) async fn held_tag(
     state.reconcile_moves().await?;
     let slot = &tag.slot;
     let selected = SelectedSlot::by_slot(
-        &state.pool,
+        (&state.pool).into(),
         slot.printer,
         slot.unit_id,
         slot.slot,

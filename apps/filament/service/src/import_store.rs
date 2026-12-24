@@ -3,17 +3,16 @@
 //! `spool_imports` row that makes a later import of the same app's file skip it. A used-up spool
 //! is added used up, archived as Mark as used up leaves one.
 
+use crate::database::query_tx;
 use filament::import::Source;
 use filament::import::commit::Commit;
 use filament::import::commit::Holder;
 use filament::import::commit::NewSpool;
 use filament::import::commit::Target;
 use rust_decimal::Decimal;
-use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, Query};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::Failure;
@@ -100,29 +99,32 @@ async fn add_place(change: &mut Change<'_>, name: &str) -> Result<Uuid, sqlx::Er
         .expr(Expr::from(last).add(Expr::Constant(1.into())))
         .from("places")
         .take();
-    let (sql, args) = Query::insert()
-        .into_table("places")
-        .columns([
-            "id",
-            "kind",
-            "name",
-            "column_count",
-            "row_count",
-            "position",
-        ])
-        .values([
-            Expr::val(id),
-            Expr::val("shelf"),
-            Expr::val(name),
-            Expr::val(1),
-            Expr::val(1),
-            position.into(),
-        ])
-        .expect("each imported place column has one value")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::insert()
+            .into_table("places")
+            .columns([
+                "id",
+                "code",
+                "kind",
+                "name",
+                "column_count",
+                "row_count",
+                "position",
+            ])
+            .values([
+                Expr::val(id),
+                crate::database::place_code(change.engine()),
+                Expr::val("shelf"),
+                Expr::val(name),
+                Expr::val(1),
+                Expr::val(1),
+                position.into(),
+            ])
+            .expect("each imported place column has one value"),
+        query_with,
+        execute
+    )?;
     Ok(id)
 }
 
@@ -132,16 +134,17 @@ async fn add_reusable(
     grams: Decimal,
 ) -> Result<Uuid, Failure> {
     let id = Uuid::new_v4();
-    let (sql, args) = Query::insert()
-        .into_table("reusable_spool_types")
-        .columns(["id", "name", "empty_weight_grams"])
-        .values([Expr::val(id), Expr::val(name), Expr::val(grams)])
-        .expect("each imported holder column has one value")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await
-        .map_err(too_large)?;
+    query_tx!(
+        &mut *change,
+        Query::insert()
+            .into_table("reusable_spool_types")
+            .columns(["id", "name", "empty_weight_grams"])
+            .values([Expr::val(id), Expr::val(name), Expr::val(grams)])
+            .expect("each imported holder column has one value"),
+        query_with,
+        execute
+    )
+    .map_err(too_large)?;
     Ok(id)
 }
 
@@ -182,55 +185,62 @@ async fn insert(
     let place = spool.place.map(|target| made.place(target));
     let holder = spool.holder.map(|holder| made.holder(holder));
     let price = spool.price.as_ref();
-    let (sql, args) = Query::insert()
-        .into_table("spools")
-        .columns([
-            "id",
-            "catalog_id",
-            "place_id",
-            "home_place_id",
-            "starting_weight_grams",
-            "remaining_weight_grams",
-            "bought_as",
-            "own_spool_weight_grams",
-            "reusable_spool_type_id",
-            "price",
-            "currency",
-            "seller",
-            "bought_on",
-            "lot",
-            "notes",
-            "details",
-            "details_edited",
-            "archived_at",
-        ])
-        .values([
-            Expr::val(id),
-            Expr::val(spool.catalog_id),
-            Expr::val(place),
-            home_place_id(Expr::col("id").eq(place)),
-            Expr::val(spool.starting_grams),
-            Expr::val(spool.remaining_grams),
-            Expr::val(spool.bought_as.as_str()),
-            Expr::val(spool.own_spool_grams),
-            Expr::val(holder),
-            Expr::val(price.map(|price| price.amount)),
-            Expr::val(price.map(|price| price.currency.as_str())),
-            Expr::val(spool.seller.as_deref()),
-            Expr::val(spool.bought_on),
-            Expr::val(spool.lot.as_deref()),
-            Expr::val(spool.notes.as_deref()),
-            Expr::val(json_value(&spool.details)?),
-            Expr::val(json_value(&spool.edits)?),
-            Expr::case(Expr::val(spool.used_up), Func::cust("now")).into(),
-        ])
-        .expect("each imported spool column has one value")
-        .returning_col("code")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **change)
-        .await
-        .map_err(too_large)
+    query_tx!(
+        &mut *change,
+        Query::insert()
+            .into_table("spools")
+            .columns([
+                "id",
+                "code",
+                "catalog_id",
+                "place_id",
+                "home_place_id",
+                "starting_weight_grams",
+                "remaining_weight_grams",
+                "bought_as",
+                "own_spool_weight_grams",
+                "reusable_spool_type_id",
+                "price",
+                "currency",
+                "seller",
+                "bought_on",
+                "lot",
+                "notes",
+                "details",
+                "details_edited",
+                "archived_at",
+            ])
+            .values([
+                Expr::val(id),
+                crate::database::spool_code(change.engine()),
+                Expr::val(spool.catalog_id),
+                Expr::val(place),
+                home_place_id(Expr::col("id").eq(place)),
+                Expr::val(spool.starting_grams),
+                Expr::val(spool.remaining_grams),
+                Expr::val(spool.bought_as.as_str()),
+                Expr::val(spool.own_spool_grams),
+                Expr::val(holder),
+                Expr::val(price.map(|price| price.amount)),
+                Expr::val(price.map(|price| price.currency.as_str())),
+                Expr::val(spool.seller.as_deref()),
+                Expr::val(spool.bought_on),
+                Expr::val(spool.lot.as_deref()),
+                Expr::val(spool.notes.as_deref()),
+                Expr::val(json_value(&spool.details)?),
+                Expr::val(json_value(&spool.edits)?),
+                Expr::case(
+                    Expr::val(spool.used_up),
+                    crate::database::now(change.engine())
+                )
+                .into(),
+            ])
+            .expect("each imported spool column has one value")
+            .returning_col("code"),
+        query_scalar_with,
+        fetch_one
+    )
+    .map_err(too_large)
 }
 
 /// Records the app and the spool's id there. The reader refuses a file that repeats an id, and
@@ -241,18 +251,19 @@ async fn imported(
     source_id: &str,
     spool: Uuid,
 ) -> Result<(), sqlx::Error> {
-    let (sql, args) = Query::insert()
-        .into_table("spool_imports")
-        .columns(["source", "source_id", "spool_id"])
-        .values([
-            Expr::val(source_name(source)),
-            Expr::val(source_id),
-            Expr::val(spool),
-        ])
-        .expect("each spool import column has one value")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **change)
-        .await?;
+    query_tx!(
+        &mut *change,
+        Query::insert()
+            .into_table("spool_imports")
+            .columns(["source", "source_id", "spool_id"])
+            .values([
+                Expr::val(source_name(source)),
+                Expr::val(source_id),
+                Expr::val(spool),
+            ])
+            .expect("each spool import column has one value"),
+        query_with,
+        execute
+    )?;
     Ok(())
 }

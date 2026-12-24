@@ -4,6 +4,7 @@
 //! so the printer card can name it and the slot can be added as a spool when no spool has it.
 //! A slot with no tag shows the spool a person put in its place, `placed`.
 
+use crate::database::Pool;
 use std::sync::Arc;
 
 use axum::Router;
@@ -68,10 +69,7 @@ impl SlotPlace {
 
 /// The place a slot is: the AMS it is in, with its position, or the external holder it is on.
 /// A slot that names neither is on its printer's "External" holder.
-async fn slot_place(
-    pool: &sqlx::PgPool,
-    slot: &SelectedSlot,
-) -> Result<Option<SlotPlace>, sqlx::Error> {
+async fn slot_place(pool: &Pool, slot: &SelectedSlot) -> Result<Option<SlotPlace>, sqlx::Error> {
     let holder = store::slot_place(pool, slot.place_id).await?;
     Ok(holder.map(|(id, code, name)| SlotPlace {
         id,
@@ -106,6 +104,7 @@ fn named(spool: Tagged) -> serde_json::Value {
 struct Tagged {
     code: String,
     details: sqlx::types::Json<Stored>,
+    #[sqlx(try_from = "crate::database::Stored<Decimal>")]
     remaining_weight_grams: Decimal,
 }
 
@@ -172,7 +171,7 @@ async fn select(
         state.reconcile_moves().await?;
     }
     let selected = SelectedSlot::by_slot(
-        &state.pool,
+        (&state.pool).into(),
         printer,
         slot.unit_id,
         slot.slot,
@@ -186,7 +185,7 @@ async fn select(
     Ok((selected, facts))
 }
 
-async fn tagged(pool: &sqlx::PgPool, report: &Report) -> Result<Option<Tagged>, sqlx::Error> {
+async fn tagged(pool: &Pool, report: &Report) -> Result<Option<Tagged>, sqlx::Error> {
     match (report.tag_kind.as_deref(), report.tag.as_deref()) {
         (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
             store::tagged(pool, kind, tag.trim().to_ascii_uppercase()).await

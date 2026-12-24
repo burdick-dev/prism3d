@@ -1,13 +1,15 @@
 use super::*;
 
 /// A pool that never connects, and gives up at once: a read through it fails.
-fn unread() -> PgPool {
+fn unread() -> Pool {
     let nowhere = sqlx::postgres::PgConnectOptions::new()
         .host("127.0.0.1")
         .port(1);
-    sqlx::postgres::PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(200))
-        .connect_lazy_with(nowhere)
+    Pool::Postgres(
+        sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy_with(nowhere),
+    )
 }
 
 #[tokio::test]

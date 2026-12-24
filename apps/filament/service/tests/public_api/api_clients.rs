@@ -5,9 +5,11 @@
 
 use crate::support;
 
+use chrono::{DateTime, Utc};
 use reqwest::{Method, Response};
 use serde_json::Value;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use support::Service;
 use support::{local, public, service};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -104,13 +106,16 @@ async fn a_client_is_shown_its_secret_once_and_kept_only_as_a_hash() {
     let listed = &listed["clients"][0];
     assert_eq!(listed["id"], client["id"]);
     assert!(listed.get("secret").is_none(), "{listed}");
-    let hashed: bool =
-        sqlx::query_scalar("select secret_hash = sha256(convert_to($1, 'UTF8')) from api_clients")
-            .bind(secret)
-            .fetch_one(&service.pool)
-            .await
-            .expect("stored");
-    assert!(hashed, "only the secret's hash is stored");
+    let stored: Vec<u8> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select secret_hash from api_clients"),
+        fetch_one
+    )
+    .expect("stored");
+    assert!(
+        stored.as_slice() == Sha256::digest(secret.as_bytes()).as_slice(),
+        "only the secret's hash is stored"
+    );
 }
 
 #[tokio::test]
@@ -158,20 +163,24 @@ async fn a_client_gets_a_token_with_the_scopes_it_asks_for_or_all_it_has() {
     assert_eq!(narrowed["scope"], "condition:write");
     assert_ne!(narrowed["access_token"], access, "each token is new");
 
-    let kept: Vec<Vec<String>> =
-        sqlx::query_scalar("select scopes from api_tokens order by expires_at")
-            .fetch_all(&service.pool)
-            .await
-            .expect("tokens");
-    assert_eq!(kept.len(), 2);
-    let hashed: i64 = sqlx::query_scalar(
-        "select count(*) from api_tokens where token_hash = sha256(convert_to($1, 'UTF8'))",
+    let kept: Vec<Vec<u8>> = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select token_hash from api_tokens"),
+        fetch_all
     )
-    .bind(access)
-    .fetch_one(&service.pool)
-    .await
-    .expect("hashed");
-    assert_eq!(hashed, 1, "only the token's hash is stored");
+    .expect("tokens");
+    assert_eq!(kept.len(), 2);
+    for token in [
+        access,
+        narrowed["access_token"].as_str().expect("narrowed token"),
+    ] {
+        let hash = Sha256::digest(token.as_bytes());
+        assert!(
+            kept.iter()
+                .any(|stored| stored.as_slice() == hash.as_slice()),
+            "only the token's hash is stored"
+        );
+    }
     let listed = service.get(CLIENTS).await;
     assert!(listed["clients"][0]["last_token_at"].is_string());
 
@@ -269,10 +278,12 @@ async fn a_revoked_client_gets_no_token_and_its_tokens_end() {
     let path = format!("{CLIENTS}/{}", client["id"].as_str().expect("id"));
     let (status, _) = service.send(Method::DELETE, &path, None).await;
     assert_eq!(status, 204);
-    let tokens: i64 = sqlx::query_scalar("select count(*) from api_tokens")
-        .fetch_one(&service.pool)
-        .await
-        .expect("tokens");
+    let tokens: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from api_tokens"),
+        fetch_one
+    )
+    .expect("tokens");
     assert_eq!(tokens, 0);
     let (status, error) = refusal(token_for(&service, &client, &[]).await).await;
     assert_eq!((status, error.as_str()), (401, "invalid_client"));
@@ -354,10 +365,12 @@ async fn delayed_registration(service: &Service, cookie: String, change: impl Fu
     line.clear();
     stream.read_line(&mut line).await.unwrap();
     assert_eq!(status_of(&line), 403, "{line}");
-    let count: i64 = sqlx::query_scalar("select count(*) from api_clients")
-        .fetch_one(&service.pool)
-        .await
-        .unwrap();
+    let count: i64 = crate::owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select count(*) from api_clients"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(count, 0);
 }
 
@@ -406,6 +419,17 @@ async fn read_spools(service: &Service, token: &str) -> u16 {
         .0
 }
 
+/// Ages the existing tokens without waiting for the service's clock.
+pub(super) async fn expire_tokens(service: &Service) {
+    crate::owner_sql!(
+        &service.pool,
+        |time| sqlx::query("update api_tokens set expires_at = $1")
+            .bind(time(DateTime::<Utc>::UNIX_EPOCH)),
+        execute
+    )
+    .expect("expire tokens");
+}
+
 #[tokio::test]
 async fn standalone_tokens_are_scoped_independent_of_sessions_and_revocable() {
     let service = local::required().await;
@@ -435,10 +459,7 @@ async fn standalone_tokens_are_scoped_independent_of_sessions_and_revocable() {
 
     let fresh = reader_token(&service, &registered).await;
     assert_eq!(read_spools(&service, &fresh).await, 200);
-    sqlx::query("update api_tokens set expires_at=now()-interval '1 second'")
-        .execute(&service.pool)
-        .await
-        .unwrap();
+    expire_tokens(&service).await;
     assert_eq!(read_spools(&service, &fresh).await, 401);
     let current = reader_token(&service, &registered).await;
     assert_eq!(read_spools(&service, &current).await, 200);

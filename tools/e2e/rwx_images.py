@@ -70,10 +70,11 @@ def image_tasks() -> list[dict[str, object]]:
             "docker": True,
             "cache": False,
             "outputs": {"filesystem": False},
+            # Older Buildx versions ignore the digest template and print unordered annotations.
             "run": (
-                "docker buildx imagetools inspect rust:1-bookworm --format '{{.Manifest.Digest}}'"
-                ' > "$RWX_VALUES/rust"\n'
-                "docker buildx imagetools inspect oven/bun:1 --format '{{.Manifest.Digest}}' > \"$RWX_VALUES/bun\""
+                "set -eo pipefail\n"
+                'docker buildx imagetools inspect --raw rust:1-bookworm | sha256sum > "$RWX_VALUES/rust"\n'
+                'docker buildx imagetools inspect --raw oven/bun:1 | sha256sum > "$RWX_VALUES/bun"'
             ),
         }
     ]

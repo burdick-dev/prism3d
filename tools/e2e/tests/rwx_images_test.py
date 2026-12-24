@@ -1,5 +1,6 @@
 """Exercise the RWX image graph without storing or running any workshop containers."""
 
+import hashlib
 import os
 import tempfile
 import unittest
@@ -68,6 +69,17 @@ class ImageBuilds(unittest.TestCase):
         self.assertEqual(STAGES["mocks"], ["e2e/server"])
         for inputs in STAGES.values():
             self.assertTrue(set(inputs).isdisjoint({"e2e", "e2e/compose.yaml", "compose.yaml", "tools", ".git"}))
+
+    def test_builder_keys_hash_the_raw_manifest_and_fail_on_a_registry_error(self) -> None:
+        bases = next(task for task in image_tasks() if task["key"] == "image-bases")
+        # Use the image name as a different stand-in manifest for each base.
+        inspect = 'docker() { test "$4" = --raw || return 1; printf %s "$5"; }\n'
+        env = {**os.environ, "RWX_VALUES": str(self.root)}
+        run(["bash", "-c", inspect + str(bases["run"])], env=env)
+        for key, payload in (("rust", b"rust:1-bookworm"), ("bun", b"oven/bun:1")):
+            self.assertEqual((self.root / key).read_text().split()[0], hashlib.sha256(payload).hexdigest())
+        fail = "docker() { return 1; }\n"
+        self.assertNotEqual(run(["bash", "-c", fail + str(bases["run"])], env=env, check=False).returncode, 0)
 
     def test_only_binaries_depend_on_the_shared_cargo_build(self) -> None:
         tasks = {t["key"]: t for t in image_tasks()}

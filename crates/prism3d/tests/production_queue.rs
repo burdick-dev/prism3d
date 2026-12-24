@@ -200,11 +200,12 @@ async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
-async fn await_blocked_read(production: &PgPool) {
+async fn await_blocked_read(production: &PgPool, blocker: i32) {
     while !sqlx::query_scalar::<_, bool>(
         "select exists(select from pg_stat_activity where datname=current_database()
-         and wait_event_type='Lock' and query like '%from plate_requests r%')",
+         and wait_event_type='Lock' and $1 = any(pg_blocking_pids(pid)))",
     )
+    .bind(blocker)
     .fetch_one(production)
     .await
     .unwrap()
@@ -230,6 +231,10 @@ async fn revocation_while_the_queue_read_waits_prevents_disclosure() {
         .execute(&mut *gate)
         .await
         .unwrap();
+    let blocker: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *gate)
+        .await
+        .expect("the queue fixture's lock holder");
     let url = format!("{}/api/production/queue", app.url);
     let response = tokio::spawn(async move {
         common::client()
@@ -239,9 +244,12 @@ async fn revocation_while_the_queue_read_waits_prevents_disclosure() {
             .await
             .unwrap()
     });
-    tokio::time::timeout(Duration::from_secs(5), await_blocked_read(&production.pool))
-        .await
-        .expect("the queue read waited after authenticating the viewer");
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        await_blocked_read(&production.pool, blocker),
+    )
+    .await
+    .expect("the queue read waited after authenticating the viewer");
     sqlx::query("update profiles set access_version=access_version+1 where id=$1")
         .bind(Uuid::from(viewer.profile))
         .execute(&workshop.host_pool)

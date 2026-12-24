@@ -155,12 +155,8 @@ fn count_outcome(outcome: &'static str) -> FunctionCall {
 }
 
 fn claimed_printer_array(active: Expr) -> FunctionCall {
-    // SeaQuery has no ORDER BY argument for ARRAY_AGG. Keep the static marker
-    // while the bundled revocation fixture identifies this read in pg_stat_activity.
-    let ordered = Expr::cust_with_expr(
-        "$1 ORDER BY $1 /* from plate_requests r */",
-        Expr::col("printer_id"),
-    );
+    // SeaQuery has no ORDER BY argument for ARRAY_AGG.
+    let ordered = Expr::cust_with_expr("$1 ORDER BY $1", Expr::col("printer_id"));
     Func::coalesce([
         PgFunc::array_agg(ordered).filter(active).into(),
         Expr::val("{}").as_enum("uuid[]"),

@@ -14,12 +14,10 @@ use prism3d_contracts::machines::materials_v1::{
     MachinesMaterialsAccess, MaterialsReader, ReadError,
 };
 use prism3d_contracts::recovery_v1::RecoveryWindow;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-use crate::postgres::{read_snapshot, uuid};
+use crate::database::{Pool, Transaction, query_pool, query_tx};
 
 pub(super) use feed::{Fact, Location, Presence, append, lock_stream};
 pub(super) use occupancy::{
@@ -32,18 +30,16 @@ pub(super) use positions::slot_rows;
 /// Retire material evidence before a configured machine is removed or pointed
 /// at another device. Retired reports do not unload inventory or prove drying
 /// completion.
-pub(super) async fn retire(db: &mut sqlx::PgConnection, machine: Uuid) -> sqlx::Result<()> {
+pub(super) async fn retire(db: &mut Transaction<'_>, machine: Uuid) -> sqlx::Result<()> {
     lock_stream(db).await?;
     let before = slot_rows(db, Some(machine)).await?;
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("printer_positions")
         .value("attached", false)
         .and_where(Expr::col("printer_id").eq(machine))
         .and_where(Expr::col("attached"))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *db)
-        .await?;
+        .take();
+    query_tx!(&mut *db, update, query_with, execute)?;
     let after = slot_rows(db, Some(machine)).await?;
     publish_occupancy(db, &before, after, chrono::Utc::now()).await?;
     super::drying::retire(db, machine).await
@@ -51,12 +47,12 @@ pub(super) async fn retire(db: &mut sqlx::PgConnection, machine: Uuid) -> sqlx::
 
 /// A read-only adapter for the registered Filament material grant.
 pub struct MaterialsPort {
-    pool: PgPool,
+    pool: Pool,
     access: MachinesMaterialsAccess,
 }
 
 impl MaterialsPort {
-    pub fn new(pool: PgPool, access: MachinesMaterialsAccess) -> Self {
+    pub fn new(pool: Pool, access: MachinesMaterialsAccess) -> Self {
         Self { pool, access }
     }
 
@@ -70,16 +66,14 @@ impl MaterialsPort {
     /// The restore coordinator must rotate the generation before resuming a
     /// restored database on a divergent timeline, with owners quiesced.
     pub async fn fence_restored_history(&self, restored: History) -> Result<History, ReadError> {
-        let (sql, args) = Query::update()
+        let update = Query::update()
             .table(feed::STREAM)
-            .value("generation", uuid())
+            .value("generation", Uuid::new_v4())
             .and_where(Expr::col("source").eq(Uuid::from(restored.source)))
             .and_where(Expr::col("generation").eq(Uuid::from(restored.generation)))
             .returning_col("generation")
-            .build_sqlx(PostgresQueryBuilder);
-        let generation: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&self.pool)
-            .await
+            .take();
+        let generation: Uuid = query_pool!(&self.pool, update, query_scalar_with, fetch_optional)
             .map_err(unavailable)?
             .ok_or(ReadError::DifferentHistory)?;
         Ok(History {

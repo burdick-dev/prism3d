@@ -1,16 +1,16 @@
 //! What the workshop's open pages hear of printers (ADR 0020): each printer as it now is, when it
 //! changes, and the printers whose graphs have a new sample.
 //!
-//! Postgres triggers announce a committed change on `printer_changes`. A session announces a new
-//! plate image or finish photo itself, since those are kept in memory, not in a table. The
-//! watcher gathers what it hears for a moment, reads each changed printer once, and sends it to
-//! every open stream.
+//! PostgreSQL announces committed changes on `printer_changes`; SQLite
+//! readers follow a bounded journal written by equivalent owner triggers.
+//! A session announces new in-memory pictures directly. Both paths gather
+//! IDs, read each changed printer once, and broadcast to open streams.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::Catalog;
+use crate::{Catalog, database::Pool};
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 use sqlx::postgres::PgPoolOptions;
@@ -21,6 +21,8 @@ use uuid::Uuid;
 use super::Sessions;
 use super::store;
 use super::view::PrinterView;
+
+mod local;
 
 const CHANNEL: &str = "printer_changes";
 /// How long notices are gathered before they are sent: a poll can write a printer and its job.
@@ -55,6 +57,15 @@ pub(super) struct Views {
 #[derive(Clone)]
 pub struct Changes {
     pub(super) sender: broadcast::Sender<Message>,
+    task: Option<Arc<RelayTask>>,
+}
+
+struct RelayTask(tokio::task::JoinHandle<()>);
+
+impl Drop for RelayTask {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 impl Default for Changes {
@@ -62,41 +73,53 @@ impl Default for Changes {
     fn default() -> Self {
         Self {
             sender: broadcast::channel(64).0,
+            task: None,
         }
     }
 }
 
 /// What the watcher reads a changed printer from, and listens on.
 struct Source {
-    pool: PgPool,
-    /// The listener's own pool, so the app's pool can close while the listener holds its
-    /// connection.
-    listening: PgPool,
+    pool: Pool,
     filaments: Arc<Catalog>,
     sessions: Sessions,
 }
 
 impl Changes {
-    /// Listens on `printer_changes`, then feeds the streams from what it hears until the process
-    /// stops. It listens before it answers, so no stream opens before it hears anything.
+    /// Subscribe before accepting streams so startup cannot miss a change.
     pub async fn start(
-        pool: PgPool,
+        pool: Pool,
         filaments: Arc<Catalog>,
         sessions: Sessions,
     ) -> Result<Self, sqlx::Error> {
-        let listening = PgPoolOptions::new()
-            .max_connections(1)
-            .connect_lazy_with((*pool.connect_options()).clone());
-        let listener = listen(&listening).await?;
-        let changes = Self::default();
         let nudges = sessions.nudges();
+        let mut changes = Self::default();
         let source = Source {
             pool,
-            listening,
             filaments,
             sessions,
         };
-        tokio::spawn(watch(source, changes.clone(), listener, nudges));
+        let watch = match &source.pool {
+            Pool::Postgres(pool) => {
+                // Don't hold one of the app pool's connections for LISTEN.
+                let listening = PgPoolOptions::new()
+                    .max_connections(1)
+                    .connect_lazy_with((*pool.connect_options()).clone());
+                let listener = listen(&listening).await?;
+                tokio::spawn(watch_postgres(
+                    source,
+                    changes.clone(),
+                    listening,
+                    listener,
+                    nudges,
+                ))
+            }
+            Pool::Sqlite(_) => {
+                let cursor = local::last_position(&source.pool).await?;
+                tokio::spawn(local::watch(source, changes.clone(), cursor, nudges))
+            }
+        };
+        changes.task = Some(Arc::new(RelayTask(watch)));
         Ok(changes)
     }
 
@@ -131,16 +154,23 @@ async fn listen_again(pool: &PgPool) -> PgListener {
     }
 }
 
-async fn watch(
+async fn watch_postgres(
     source: Source,
     changes: Changes,
+    listening: PgPool,
     mut listener: PgListener,
     mut nudges: broadcast::Receiver<Uuid>,
 ) {
     loop {
-        relay(&source, &changes, &mut listener, &mut nudges).await;
+        tokio::select! {
+            () = source.pool.close_event() => return,
+            () = relay(&source, &changes, &mut listener, &mut nudges) => {}
+        }
         tracing::warn!("the printer stream's listener lost its connection; listening again");
-        listener = listen_again(&source.listening).await;
+        listener = tokio::select! {
+            () = source.pool.close_event() => return,
+            listener = listen_again(&listening) => listener,
+        };
         changes.send(Message::Reset);
     }
 }
@@ -303,11 +333,9 @@ mod tests {
         use super::{Catalog, Message, Sessions, Source};
         use std::sync::Arc;
 
-        let db = test_support::postgres().await;
-        crate::migrate(&db.pool).await.unwrap();
+        let db = crate::test_database::Database::new().await;
         let source = Source {
             pool: db.pool.clone(),
-            listening: db.pool.clone(),
             filaments: Arc::new(Catalog::default()),
             sessions: Sessions::default(),
         };

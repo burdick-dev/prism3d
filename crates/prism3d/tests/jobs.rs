@@ -125,22 +125,26 @@ async fn jobs(
     db: &Database,
     printer: Uuid,
 ) -> Vec<(Option<String>, Option<String>, bool, Vec<String>)> {
-    let rows: Vec<(Uuid, Option<String>, Option<String>, bool)> = sqlx::query_as(
-        "select id, name, printer_job_id, ended_at is not null from jobs
-         where printer_id = $1 order by started_at, created_at",
+    let rows: Vec<(Uuid, Option<String>, Option<String>, bool)> = machines_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select id, name, printer_job_id, ended_at is not null from jobs
+             where printer_id = $1 order by started_at, created_at",
+        )
+        .bind(printer),
+        fetch_all
     )
-    .bind(printer)
-    .fetch_all(&db.pool)
-    .await
     .unwrap();
     let mut out = Vec::new();
     for (id, name, printer_job_id, ended) in rows {
-        let events: Vec<String> = sqlx::query_scalar(
-            "select kind from job_events where job_id = $1 order by occurred_at, created_at",
+        let events: Vec<String> = machines_sql!(
+            &db.pool,
+            sqlx::query_scalar(
+                "select kind from job_events where job_id = $1 order by occurred_at, created_at",
+            )
+            .bind(id),
+            fetch_all
         )
-        .bind(id)
-        .fetch_all(&db.pool)
-        .await
         .unwrap();
         out.push((name, printer_job_id, ended, events));
     }
@@ -305,11 +309,12 @@ async fn a_print_klipper_ends_on_an_error_records_it_in_klippers_words_and_shows
         )],
     )
     .await;
-    let recorded: (String, String, Option<String>, Option<String>) =
-        sqlx::query_as("select message, level, code, said from job_events where kind = 'error'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let recorded: (String, String, Option<String>, Option<String>) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select message, level, code, said from job_events where kind = 'error'"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(
         recorded,
         (
@@ -406,11 +411,12 @@ async fn removing_a_printer_keeps_its_jobs_with_its_name() {
         .await
         .unwrap();
     assert_eq!(removed.status(), 204);
-    let kept: Vec<(Option<Uuid>, Option<String>, bool)> =
-        sqlx::query_as("select printer_id, printer_name, ended_at is not null from jobs")
-            .fetch_all(&db.pool)
-            .await
-            .unwrap();
+    let kept: Vec<(Option<Uuid>, Option<String>, bool)> = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select printer_id, printer_name, ended_at is not null from jobs"),
+        fetch_all
+    )
+    .unwrap();
     assert_eq!(kept, vec![(None, Some("Bench U1".to_string()), true)]);
 }
 

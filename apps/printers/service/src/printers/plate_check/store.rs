@@ -1,24 +1,23 @@
 //! All reference changes serialize on the printer. A read sees the area and photos
 //! from one revision, but never holds a connection while waiting for a camera.
 use axum::http::StatusCode;
-use sea_query::{
-    Asterisk, Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query,
-    SubQueryStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgTransaction};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, LockType, Order, Query, SubQueryStatement};
 use uuid::Uuid;
 
 use super::{Area, Calibration};
+use crate::database::{
+    Engine, Pool, Transaction,
+    expressions::{lock, uuid},
+    query_pool, query_tx,
+};
 use crate::error::{ApiError, ApiResult, internal};
-use crate::postgres::uuid;
 
 const PRINTERS: &str = "printers";
 const REFERENCES: &str = "plate_references";
 // Additional references increase comparison work for each camera image.
 const REFERENCE_LIMIT: i64 = 5;
 
-pub(super) async fn read(mut tx: PgTransaction<'_>, id: Uuid) -> ApiResult<Calibration> {
+pub(super) async fn read(mut tx: Transaction<'_>, id: Uuid) -> ApiResult<Calibration> {
     let settings = load(&mut tx, id).await.map_err(read_error)?;
     tx.commit().await.map_err(internal("read plate check"))?;
     Ok(settings)
@@ -31,14 +30,15 @@ fn read_error(error: sqlx::Error) -> ApiError {
     }
 }
 
-pub(super) async fn load(db: &mut PgConnection, id: Uuid) -> sqlx::Result<Calibration> {
+pub(super) async fn load(db: &mut Transaction<'_>, id: Uuid) -> sqlx::Result<Calibration> {
     let trigger = Expr::case(Expr::col("protocol").eq("bambu"), "preparation").case(
         Expr::col("protocol")
             .eq("moonraker")
             .and(Expr::col("model").eq("snapmaker-u1")),
         "review",
     );
-    let (sql, args) = Query::select()
+    let mut printer = Query::select();
+    printer
         .columns(["name", "pre_print_enabled", "still_revision"])
         .expr_as(Expr::col("plate_check_revision"), "revision")
         .expr_as(Expr::col("plate_check_area"), "area")
@@ -49,35 +49,28 @@ pub(super) async fn load(db: &mut PgConnection, id: Uuid) -> sqlx::Result<Calibr
         )
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
-        .and_where(Expr::col("address").is_not_null())
-        .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    let mut settings: Calibration = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *db)
-        .await?;
-    let (sql, args) = Query::select()
+        .and_where(Expr::col("address").is_not_null());
+    lock(&mut printer, db.engine(), LockType::Share);
+    let mut settings: Calibration = query_tx!(&mut *db, printer, query_as_with, fetch_one)?;
+    let references = Query::select()
         .columns(["id", "name", "image"])
         .from(REFERENCES)
         .and_where(Expr::col("printer_id").eq(id))
         .order_by_columns([("name", Order::Asc), ("id", Order::Asc)])
-        .build_sqlx(PostgresQueryBuilder);
-    settings.references = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await?;
+        .take();
+    settings.references = query_tx!(db, references, query_as_with, fetch_all)?;
     Ok(settings)
 }
 
-pub(super) async fn verify(db: &mut PgConnection, id: Uuid, revision: Uuid) -> ApiResult<()> {
-    let (sql, args) = Query::select()
+pub(super) async fn verify(db: &mut Transaction<'_>, id: Uuid, revision: Uuid) -> ApiResult<()> {
+    let mut query = Query::select();
+    query
         .column("plate_check_revision")
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
-        .and_where(Expr::col("address").is_not_null())
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let current: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .and_where(Expr::col("address").is_not_null());
+    lock(&mut query, db.engine(), LockType::Update);
+    let current: Uuid = query_tx!(db, query, query_scalar_with, fetch_optional)
         .map_err(internal("verify calibration"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
     if current != revision {
@@ -94,7 +87,7 @@ pub(super) enum Update {
 }
 
 pub(super) async fn save(
-    mut tx: PgTransaction<'_>,
+    mut tx: Transaction<'_>,
     id: Uuid,
     revision: Uuid,
     update: Update,
@@ -138,20 +131,17 @@ pub(super) async fn save(
         Expr::col("pre_print_enabled"),
     ]))
     .and(Expr::exists(references));
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table(PRINTERS)
         .value(
             "plate_check_area",
             Func::coalesce([Expr::val(area), Expr::col("plate_check_area")]),
         )
         .value("pre_print_enabled", enabled)
-        .value("plate_check_revision", uuid())
+        .value("plate_check_revision", uuid(tx.engine()))
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("save plate area"))?;
+        .take();
+    query_tx!(&mut tx, query, query_with, execute).map_err(internal("save plate area"))?;
     let settings = load(&mut tx, id).await.map_err(read_error)?;
     tx.commit()
         .await
@@ -160,7 +150,7 @@ pub(super) async fn save(
 }
 
 async fn add_reference(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     id: Uuid,
     name: String,
     image: Vec<u8>,
@@ -170,37 +160,38 @@ async fn add_reference(
         .from(REFERENCES)
         .and_where(Expr::col("printer_id").eq(id))
         .to_owned();
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table(REFERENCES)
-        .columns(["printer_id", "name", "image"])
+        .columns(["id", "printer_id", "name", "image"])
         .select_from(
             Query::select()
-                .exprs([Expr::val(id), Expr::val(name), Expr::val(image)])
+                .exprs([
+                    uuid(db.engine()),
+                    Expr::val(id),
+                    Expr::val(name),
+                    Expr::val(image),
+                ])
                 .and_where(Expr::from(SubQueryStatement::from(count)).lt(REFERENCE_LIMIT))
                 .to_owned(),
         )
         .expect("each reference column has one value")
-        .build_sqlx(PostgresQueryBuilder);
-    let insert = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await
-        .map_err(internal("add plate reference"))?;
+        .take();
+    let insert =
+        query_tx!(db, query, query_with, execute).map_err(internal("add plate reference"))?;
     if insert.rows_affected() == 0 {
         return Err(ApiError::Refused("reference_limit"));
     }
     Ok(())
 }
 
-async fn remove_reference(db: &mut PgConnection, id: Uuid, reference: Uuid) -> ApiResult<()> {
-    let (sql, args) = Query::delete()
+async fn remove_reference(db: &mut Transaction<'_>, id: Uuid, reference: Uuid) -> ApiResult<()> {
+    let query = Query::delete()
         .from_table(REFERENCES)
         .and_where(Expr::col("printer_id").eq(id))
         .and_where(Expr::col("id").eq(reference))
-        .build_sqlx(PostgresQueryBuilder);
-    let delete = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await
-        .map_err(internal("remove plate reference"))?;
+        .take();
+    let delete =
+        query_tx!(db, query, query_with, execute).map_err(internal("remove plate reference"))?;
     if delete.rows_affected() == 0 {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
@@ -208,35 +199,31 @@ async fn remove_reference(db: &mut PgConnection, id: Uuid, reference: Uuid) -> A
 }
 
 #[cfg(unix)]
-pub(super) async fn enabled(db: &mut PgConnection, printer: Uuid) -> sqlx::Result<bool> {
-    let (sql, args) = Query::select()
+pub(super) async fn enabled(db: &mut Transaction<'_>, printer: Uuid) -> sqlx::Result<bool> {
+    let query = Query::select()
         .column("pre_print_enabled")
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(printer))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .take();
+    query_tx!(db, query, query_scalar_with, fetch_one)
 }
 
 #[cfg(unix)]
 pub(super) async fn current(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     revision: Uuid,
 ) -> sqlx::Result<bool> {
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .expr(Expr::col("pre_print_enabled").and(Expr::col("plate_check_revision").eq(revision)))
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(printer))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .take();
+    query_tx!(db, query, query_scalar_with, fetch_one)
 }
 
 pub(super) async fn claim(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     binding: Uuid,
     job: Uuid,
@@ -250,7 +237,7 @@ pub(super) async fn claim(
         .and_where(Expr::col("observed_binding").eq(binding))
         .and_where(Expr::col("ended_at").is_null())
         .to_owned();
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table(PRINTERS)
         .value("preparation_job", job)
         .value("preparation_result", "checking")
@@ -260,15 +247,23 @@ pub(super) async fn claim(
         .and_where(Expr::col("pre_print_enabled"))
         .and_where(Expr::exists(active_job))
         .returning(Query::returning().expr(Expr::col("preparation_job").is_not_null()))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
-        .map(Option::unwrap_or_default)
+        .take();
+    let claimed: bool =
+        query_tx!(&mut *db, query, query_scalar_with, fetch_optional)?.unwrap_or_default();
+    if !claimed || db.engine() == Engine::Postgres {
+        return Ok(claimed);
+    }
+    // SQLite RETURNING sees the row before the preparation reset trigger runs.
+    let current = Query::select()
+        .expr(Expr::col("preparation_job").is_not_null())
+        .from(PRINTERS)
+        .and_where(Expr::col("id").eq(printer))
+        .take();
+    query_tx!(db, current, query_scalar_with, fetch_one)
 }
 
 pub(super) async fn publish(
-    pool: &sqlx::PgPool,
+    pool: &Pool,
     printer: Uuid,
     binding: Uuid,
     job: Uuid,
@@ -281,7 +276,7 @@ pub(super) async fn publish(
     else {
         return Err(sqlx::Error::protocol("plate advisory is not text"));
     };
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table(PRINTERS)
         .value("preparation_result", advisory)
         .and_where(Expr::col("id").eq(printer))
@@ -289,9 +284,7 @@ pub(super) async fn publish(
         .and_where(Expr::col("preparation_job").eq(job))
         .and_where(Expr::col("plate_check_revision").eq(revision))
         .and_where(Expr::col("pre_print_enabled"))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, query, query_with, execute)?;
     Ok(())
 }

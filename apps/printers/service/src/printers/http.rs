@@ -177,7 +177,7 @@ async fn connect(
     }
     let (mut tx, _grant) = state.admin_write(&headers).await?;
     let connection = printer
-        .insert(&mut *tx, access, None)
+        .insert((&mut tx).into(), access, None)
         .await
         .map_err(internal("printer insert"))?;
     if let Some(change) = camera {
@@ -338,7 +338,7 @@ async fn apply_edit(
 /// Saves an edit. One that points the printer at what may be another machine deletes its samples
 /// with it, so the edit and the delete happen together or not at all.
 async fn save(
-    mut tx: sqlx::PgTransaction<'_>,
+    mut tx: crate::database::Transaction<'_>,
     id: Uuid,
     mut changes: store::Changes<'_>,
 ) -> ApiResult<bool> {
@@ -347,7 +347,7 @@ async fn save(
     if reconnect && changes.model.protocol == Protocol::PrusaLink {
         store::prusalink_match(&mut tx, changes.target.address, None, Some(id)).await?;
     }
-    let saved = store::update(&mut *tx, id, changes)
+    let saved = store::update((&mut tx).into(), id, changes)
         .await
         .map_err(internal("printer update"))?;
     if saved && let Some(change) = camera {
@@ -357,7 +357,7 @@ async fn save(
         super::materials::retire(&mut tx, id)
             .await
             .map_err(internal("printer material history"))?;
-        history::clear(&mut *tx, id)
+        history::clear(&mut tx, id)
             .await
             .map_err(internal("printer history"))?;
     }

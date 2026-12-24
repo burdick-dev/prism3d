@@ -1,12 +1,11 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::JobId;
 use prism3d_contracts::machines::materials_v1::{JobProgress, JobState, JobSummary};
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
 use super::read::latest_event;
+use crate::database::{Pool, query_pool};
 
 #[derive(sqlx::FromRow)]
 struct Summary {
@@ -55,7 +54,7 @@ impl Summary {
 
 /// Resolve display metadata by the Machines job ID even after machine removal.
 pub(in crate::printers) async fn material_job_summary(
-    pool: &PgPool,
+    pool: &Pool,
     job: JobId,
 ) -> sqlx::Result<Option<JobSummary>> {
     let event = latest_event(
@@ -64,7 +63,7 @@ pub(in crate::printers) async fn material_job_summary(
     )
     .column("kind")
     .take();
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .columns(
             [
                 "name",
@@ -78,10 +77,8 @@ pub(in crate::printers) async fn material_job_summary(
         .expr_as(Expr::from(event), "latest_event")
         .from_as("jobs", "j")
         .and_where(Expr::col(("j", "id")).eq(Uuid::from(job)))
-        .build_sqlx(PostgresQueryBuilder);
-    let summary: Option<Summary> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?;
+        .take();
+    let summary: Option<Summary> = query_pool!(pool, statement, query_as_with, fetch_optional)?;
     Ok(summary.map(|row| row.into_contract(job)))
 }
 

@@ -1,9 +1,8 @@
 //! Route observations only to the job they actually describe, including the
 //! terminal observation if recording that job's end takes more than one poll.
 
-use sqlx::PgPool;
-
 use super::{End, Jobs, PrinterStatus};
+use crate::database::Pool;
 use crate::printers::job_records::close;
 use crate::printers::usage::Subject;
 
@@ -15,7 +14,7 @@ pub(super) struct PendingEnd {
 impl Jobs {
     /// Only a matching native ID can revise an ended job. A filename on its
     /// own could belong to a different print that ran during downtime.
-    pub(super) async fn note_usage(&mut self, pool: &PgPool, update: &PrinterStatus) {
+    pub(super) async fn note_usage(&mut self, pool: &Pool, update: &PrinterStatus) {
         let job = match update.job_state.as_deref() {
             Some("printing" | "paused") => self.open.as_ref(),
             Some("complete" | "cancelled" | "error") => self
@@ -37,7 +36,7 @@ impl Jobs {
 
     pub(super) async fn end(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         end: Option<End>,
         update: Option<&PrinterStatus>,
     ) -> sqlx::Result<()> {
@@ -49,7 +48,7 @@ impl Jobs {
     }
 
     /// Forgets the open job only once its outcome and final usage commit.
-    pub(super) async fn commit_end(&mut self, pool: &PgPool) -> sqlx::Result<()> {
+    pub(super) async fn commit_end(&mut self, pool: &Pool) -> sqlx::Result<()> {
         let (Some(open), Some(pending)) = (self.open.as_ref(), self.pending_end.as_ref()) else {
             return Ok(());
         };

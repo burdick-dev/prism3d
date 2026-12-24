@@ -1,11 +1,10 @@
 //! A workshop connection starts from local inputs, never a personal snapshot.
 
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgExecutor};
+use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::{Connection, PRINTERS};
+use crate::database::{Engine, Read, Transaction, expressions::lock, query_read, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::postgres::is_distinct_from;
 use crate::printers::protocol::{BambuControls, DeveloperMode, Target};
@@ -22,12 +21,12 @@ pub struct NewPrinter<'a> {
 impl NewPrinter<'_> {
     pub(in crate::printers) async fn insert(
         &self,
-        db: impl PgExecutor<'_>,
+        db: Read<'_, '_>,
         access: Option<(DeveloperMode, BambuControls)>,
         hardware: Option<[u8; 32]>,
     ) -> sqlx::Result<Connection> {
         let id = Uuid::new_v4();
-        let (sql, args) = Query::insert()
+        let insert = Query::insert()
             .into_table(PRINTERS)
             .columns([
                 "id",
@@ -67,10 +66,8 @@ impl NewPrinter<'_> {
             ])
             .expect("each printer column has a value")
             .returning_col("connection_revision")
-            .build_sqlx(PostgresQueryBuilder);
-        let revision = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(db)
-            .await?;
+            .take();
+        let revision = query_read!(db, insert, query_scalar_with, fetch_one)?;
         Ok(Connection {
             id,
             revision,
@@ -87,20 +84,20 @@ impl NewPrinter<'_> {
 
 /// Serialize the absence check through insertion across profiles and server
 /// processes. PostgreSQL's transaction-scoped advisory lock covers absent rows.
-async fn lock_prusalink_setup(db: &mut PgConnection) -> sqlx::Result<()> {
+async fn lock_prusalink_setup(db: &mut Transaction<'_>) -> sqlx::Result<()> {
+    if db.engine() == Engine::Sqlite {
+        return Ok(());
+    }
     let key = Func::cust("hashtext").arg("prism3d:prusalink:setup");
-    let (sql, args) = Query::select()
+    let setup = Query::select()
         .expr(Func::cust("pg_advisory_xact_lock").arg(key))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await
-        .map(drop)
+        .take();
+    query_tx!(db, setup, query_with, execute).map(drop)
 }
 
 /// Never hold the setup lock across a printer probe.
 pub(in crate::printers) async fn prusalink_match(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     address: &str,
     hardware: Option<[u8; 32]>,
     except: Option<Uuid>,
@@ -109,7 +106,7 @@ pub(in crate::printers) async fn prusalink_match(
         .await
         .map_err(internal("lock PrusaLink setup"))?;
     if let Some(hardware) = hardware {
-        let (sql, args) = Query::select()
+        let mut verified = Query::select()
             .column("id")
             .from(PRINTERS)
             .and_where(Expr::col("protocol").eq("prusalink"))
@@ -117,11 +114,9 @@ pub(in crate::printers) async fn prusalink_match(
             .and_where(Expr::col("prusa_hardware").eq(Vec::from(hardware)))
             .order_by("id", Order::Asc)
             .limit(2)
-            .lock(LockType::Share)
-            .build_sqlx(PostgresQueryBuilder);
-        let ids: Vec<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut *db)
-            .await
+            .take();
+        lock(&mut verified, db.engine(), LockType::Share);
+        let ids: Vec<Uuid> = query_tx!(&mut *db, verified, query_scalar_with, fetch_all)
             .map_err(internal("find verified PrusaLink connection"))?;
         match ids.as_slice() {
             [] => {}
@@ -136,16 +131,14 @@ pub(in crate::printers) async fn prusalink_match(
     }
     // Compare legacy spellings with the same normalization used for new
     // addresses. An address collision is never proof of hardware identity.
-    let (sql, args) = Query::select()
+    let addresses = Query::select()
         .column("address")
         .from(PRINTERS)
         .and_where(Expr::col("protocol").eq("prusalink"))
         .and_where(Expr::col("address").is_not_null())
         .and_where(is_distinct_from(Expr::col("id"), except))
-        .build_sqlx(PostgresQueryBuilder);
-    let saved: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await
+        .take();
+    let saved: Vec<String> = query_tx!(db, addresses, query_scalar_with, fetch_all)
         .map_err(internal("check PrusaLink address"))?;
     if saved
         .iter()

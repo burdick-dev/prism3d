@@ -6,6 +6,7 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
 use super::*;
+use crate::machines_sql;
 
 #[derive(Clone, Copy)]
 enum Transport {
@@ -171,11 +172,12 @@ async fn a_bambu_camera_is_not_opened_without_a_saved_serial() {
     let db = common::database().await;
     let peer = Peer::bind().await;
     let (app, id) = bambu_printer(&db, Transport::Jpeg.model(), peer.port()).await;
-    sqlx::query("update printers set serial = null where id = $1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set serial = null where id = $1").bind(id),
+        execute
+    )
+    .unwrap();
     Transport::Jpeg.expect_certificate_failure(&app, id).await;
     assert!(
         tokio::time::timeout(Duration::from_millis(50), peer.0.accept())
@@ -219,13 +221,15 @@ async fn a_bambu_camera_does_not_share_a_feed_or_failure_with_another_identity_o
 }
 
 async fn credentials(db: &common::Database, id: Uuid, serial: &str, access_code: &str) {
-    sqlx::query("update printers set serial = $2, access_token = $3 where id = $1")
-        .bind(id)
-        .bind(serial)
-        .bind(access_code)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set serial = $2, access_token = $3 where id = $1")
+            .bind(id)
+            .bind(serial)
+            .bind(access_code),
+        execute
+    )
+    .unwrap();
 }
 
 async fn assert_snapshot_failure(app: &App, id: Uuid, code: &str) {

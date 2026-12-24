@@ -11,10 +11,10 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use common::App;
 use common::Database;
+use printer_service::database::Pool;
 use prism3d::Sessions;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[path = "common/mod.rs"]
@@ -217,11 +217,13 @@ async fn list_printers(app: &App, cookie: &str) -> String {
     request.send().await.unwrap().text().await.unwrap()
 }
 
-async fn printers_with_address(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("select count(*) from printers where address is not null")
-        .fetch_one(pool)
-        .await
-        .unwrap()
+async fn printers_with_address(pool: &Pool) -> i64 {
+    machines_sql!(
+        pool,
+        sqlx::query_scalar("select count(*) from printers where address is not null"),
+        fetch_one
+    )
+    .unwrap()
 }
 
 fn snapmaker(address: &str) -> Value {
@@ -473,17 +475,19 @@ async fn a_printer_without_authorization_is_saved_keyless_as_a_generic_moonraker
     let body = json!({ "name": "Open", "address": &moonraker.address, "token": "" });
     let open = add_printer(&app, &cookie, &body).await;
     assert_eq!(open.status(), 201);
-    let stored: Option<String> =
-        sqlx::query_scalar("select access_token from printers where name = 'Open'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let stored: Option<String> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select access_token from printers where name = 'Open'"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(stored, None);
-    let generic: Option<String> =
-        sqlx::query_scalar("select model from printers where name = 'Open'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let generic: Option<String> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select model from printers where name = 'Open'"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(generic.as_deref(), Some("other-moonraker"));
 }
 
@@ -497,11 +501,12 @@ async fn a_printer_that_trusts_this_client_is_saved_without_a_key() {
     let body = json!({ "name": "Trusted", "address": &moonraker.address, "token": "" });
     let trusted_printer = add_printer(&app, &cookie, &body).await;
     assert_eq!(trusted_printer.status(), 201);
-    let stored: Option<String> =
-        sqlx::query_scalar("select access_token from printers where name = 'Trusted'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let stored: Option<String> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select access_token from printers where name = 'Trusted'"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(stored, None);
 }
 
@@ -526,11 +531,13 @@ async fn a_printer_keeps_its_last_readings_when_its_heaters_stop_answering() {
 async fn a_failed_printer_query_is_not_an_empty_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
-    // Break the list query without dropping views that depend on this column.
-    sqlx::query("alter table printers rename column address to address_moved")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    // Break the list query without dropping views that depend on the table.
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table printers rename to unavailable_printers"),
+        execute
+    )
+    .unwrap();
     let app = common::serve_with(
         &db,
         common::Options {
@@ -600,12 +607,13 @@ async fn remove(app: &App, id: Uuid) -> reqwest::Response {
         .unwrap()
 }
 
-async fn token_of(pool: &PgPool, id: Uuid) -> Option<String> {
-    sqlx::query_scalar("select access_token from printers where id = $1")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+async fn token_of(pool: &Pool, id: Uuid) -> Option<String> {
+    machines_sql!(
+        pool,
+        sqlx::query_scalar("select access_token from printers where id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -632,12 +640,12 @@ async fn a_rename_and_a_new_model_keep_the_saved_key() {
     let mut renamed = edit_body("Bench", &moonraker);
     renamed["model"] = "other-moonraker".into();
     assert_eq!(edit(&app, id, &renamed).await.status(), 204);
-    let (name, model): (String, String) =
-        sqlx::query_as("select name, model from printers where id = $1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let (name, model): (String, String) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select name, model from printers where id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(
         (name.as_str(), model.as_str()),
         ("Bench", "other-moonraker")
@@ -648,20 +656,31 @@ async fn a_rename_and_a_new_model_keep_the_saved_key() {
     );
 }
 
-async fn plant_fan(pool: &PgPool, id: Uuid) {
-    sqlx::query(r#"update printers set details = '{"fans": [{"label": "Old", "percent": 0, "id": "fan_generic old"}]}' where id = $1"#)
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
+async fn plant_fan(pool: &Pool, id: Uuid) {
+    machines_sql!(
+        pool,
+        sqlx::query(
+            r#"update printers
+               set details = '{"fans": [{"label": "Old", "percent": 0, "id": "fan_generic old"}]}'
+               where id = $1"#,
+        )
+        .bind(id),
+        execute
+    )
+    .unwrap();
 }
 
-async fn has_planted_fan(pool: &PgPool, id: Uuid) -> bool {
-    sqlx::query_scalar("select coalesce(details::text like '%fan_generic old%', false) from printers where id = $1")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+async fn has_planted_fan(pool: &Pool, id: Uuid) -> bool {
+    let details: Option<sqlx::types::Json<Value>> = machines_sql!(
+        pool,
+        sqlx::query_scalar("select details from printers where id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap();
+    details
+        .as_ref()
+        .and_then(|details| details["fans"].as_array())
+        .is_some_and(|fans| fans.iter().any(|fan| fan["id"] == "fan_generic old"))
 }
 
 /// A printer moved to a new address may be another machine, so fans read from the old one
@@ -684,11 +703,12 @@ async fn a_new_address_is_tested_and_a_refusal_changes_nothing() {
     let moved = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(moved.status(), 422);
     assert_eq!(moved.text().await.unwrap(), "{\"error\":\"unreachable\"}");
-    let address: String = sqlx::query_scalar("select address from printers where id = $1")
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let address: String = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select address from printers where id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(address, format!("http://{moonraker}"));
 }
 
@@ -699,11 +719,12 @@ async fn an_edit_to_an_address_that_is_not_a_printer_host_is_refused_and_changes
     let moved = edit(&app, id, &edit_body("Bench", "ftp://printer.local")).await;
     assert_eq!(moved.status(), 422);
     assert_eq!(moved.json::<Value>().await.unwrap()["error"], "address");
-    let address: String = sqlx::query_scalar("select address from printers where id = $1")
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let address: String = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select address from printers where id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(address, format!("http://{moonraker}"));
 }
 
@@ -754,20 +775,24 @@ async fn an_edit_to_an_unknown_model_or_a_missing_printer_is_refused() {
 async fn a_printer_with_job_history_is_removed_and_its_jobs_are_kept() {
     let db = common::database().await;
     let Saved { app, id, .. } = saved_printer(&db).await;
-    sqlx::query("insert into jobs (id, printer_id, printer_name) values ($1, $2, 'U1')")
-        .bind(Uuid::new_v4())
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    let job = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into jobs (id, printer_id, printer_name) values ($1, $2, 'U1')")
+            .bind(job)
+            .bind(id),
+        execute
+    )
+    .unwrap();
     let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
     assert!(!app.state.printer.sessions().is_watching(id));
-    let kept: (Option<Uuid>, bool) =
-        sqlx::query_as("select printer_id, ended_at is not null from jobs")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let kept: (Option<Uuid>, bool) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select printer_id, ended_at is not null from jobs"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(kept, (None, true));
 }
 
@@ -775,17 +800,21 @@ async fn a_printer_with_job_history_is_removed_and_its_jobs_are_kept() {
 async fn a_delete_that_fails_for_another_reason_keeps_the_session() {
     let db = common::database().await;
     let Saved { app, id, .. } = saved_printer(&db).await;
-    sqlx::query("alter table printers rename to printers_moved")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table printers rename to printers_moved"),
+        execute
+    )
+    .unwrap();
     let failed = remove(&app, id).await;
     assert_eq!(failed.status(), 500);
     assert!(app.state.printer.sessions().is_watching(id));
-    sqlx::query("alter table printers_moved rename to printers")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table printers_moved rename to printers"),
+        execute
+    )
+    .unwrap();
     assert!(app.state.printer.sessions().is_watching(id));
 }
 
@@ -797,10 +826,12 @@ async fn removal_stops_the_session_before_it_answers() {
     let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
     assert!(!app.state.printer.sessions().is_watching(id));
-    let count: i64 = sqlx::query_scalar("select count(*) from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let count: i64 = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(count, 0);
     let again = remove(&app, id).await;
     assert_eq!(again.status(), 404);
@@ -820,13 +851,15 @@ async fn an_edit_of_a_removed_printer_is_not_saved_and_starts_no_session() {
 async fn a_session_ends_when_its_printer_row_is_gone() {
     let db = common::database().await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, status)
-         values ($1, 'Ghost', 'moonraker', 'http://127.0.0.1:9', 'connected')",
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, status)
+             values ($1, 'Ghost', 'moonraker', 'http://127.0.0.1:9', 'connected')",
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let sessions = Sessions::new(Duration::from_millis(20));
     prism3d::resume(&db.pool, &reqwest::Client::new(), &sessions)
@@ -838,11 +871,12 @@ async fn a_session_ends_when_its_printer_row_is_gone() {
         "a printer that still exists stays watched"
     );
     // A removal that raced an edit leaves a session with no row behind it.
-    sqlx::query("delete from printers where id = $1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("delete from printers where id = $1").bind(id),
+        execute
+    )
+    .unwrap();
     let mut ended = false;
     for _ in 0..50 {
         if !sessions.is_watching(id) {

@@ -1,8 +1,8 @@
 use prism3d_ai as ai;
 use prism3d_identity::{error, sign_in};
-use sqlx::PgPool;
 
 mod app;
+mod machines_key_check;
 #[cfg(test)]
 mod permission_tests;
 mod printer_ports;
@@ -14,6 +14,7 @@ pub use ai::Reach as AiReach;
 pub use ai::SettingsKey;
 pub use app::AppState;
 pub use app::router;
+pub use machines_key_check::checked_settings_key;
 pub use printer_ports::{printer_authority, printer_ports};
 use printer_service as printers;
 use printer_service::jpeg;
@@ -46,13 +47,4 @@ pub fn safe_log_target(metadata: &tracing::Metadata<'_>) -> bool {
         && !target.starts_with("rtc::")
         && !target.starts_with("rtc_")
         && !target.starts_with("retina::")
-}
-
-/// Check the settings key against the Machines credentials it protects.
-pub async fn checked_settings_key(
-    pool: &PgPool,
-    key: Option<SettingsKey>,
-    replace: bool,
-) -> Result<Option<SettingsKey>, sqlx::Error> {
-    ai::key_check::checked_with(pool, key, replace, prusa::approve_key_change).await
 }

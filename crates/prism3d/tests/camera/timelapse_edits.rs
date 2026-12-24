@@ -1,6 +1,7 @@
 //! The HTTP fixture has no encoder. A successful render request must leave a
 //! complete, cancellable job for a worker and the original video untouched.
 use super::*;
+use crate::machines_sql;
 use reqwest::RequestBuilder;
 use reqwest::multipart::{Form, Part};
 
@@ -16,18 +17,17 @@ const EDIT: [(&str, &str); 5] = [
 const WAV: &[u8] = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x02\0\0\0\x80\x80";
 
 async fn clip(db: &common::Database) -> (Uuid, Uuid) {
-    sqlx::query_as(
-        "with job as (
-             insert into jobs (id, printer_name, ended_at)
-             values (gen_random_uuid(), 'Studio', now()) returning id, printer_name
-         )
-         insert into timelapses (job_id, printer_id, printer_name, name, kind, state, duration, video)
-         select id, gen_random_uuid(), printer_name, 'Gear', 'layers', 'ready', 10, 'original'
-         from job returning id, revision",
-    )
-    .fetch_one(&db.pool)
+    timelapses::StoredClip {
+        printer: Uuid::new_v4(),
+        printer_name: "Studio",
+        name: "Gear",
+        state: "ready",
+        job_ended: true,
+        video: Some(b"original"),
+        duration: Some(10.0),
+    }
+    .insert(db)
     .await
-    .unwrap()
 }
 
 fn form(fields: &[(&'static str, &'static str)]) -> Form {
@@ -58,11 +58,12 @@ async fn status(request: RequestBuilder) -> u16 {
 }
 
 async fn render_id(db: &common::Database, clip: Uuid) -> Option<Uuid> {
-    sqlx::query_scalar("select id from timelapse_renders where clip_id = $1")
-        .bind(clip)
-        .fetch_optional(&db.pool)
-        .await
-        .unwrap()
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select id from timelapse_renders where clip_id = $1").bind(clip),
+        fetch_optional
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -75,16 +76,45 @@ async fn queues_the_exact_edit_and_music_without_replacing_the_source() {
         .unwrap();
     let request = render(&app, id, revision, form(&EDIT).part("music", song));
     assert_eq!(status(request).await, 202);
-    let (saved, music, original): (Value, Vec<u8>, Vec<u8>) = sqlx::query_as(
-        "select jsonb_build_array(r.state, r.progress, r.start_seconds, r.end_seconds, r.speed,
-                                  r.volume, r.replace_original, r.error), r.music, t.video
-         from timelapse_renders r join timelapses t on t.id = r.clip_id where t.id = $1",
+    let saved = machines_sql!(
+        &db.pool,
+        sqlx::query_as::<
+            _,
+            (
+                String,
+                i32,
+                f64,
+                f64,
+                f64,
+                i32,
+                bool,
+                Option<String>,
+                Vec<u8>,
+                Vec<u8>
+            ),
+        >(
+            "select r.state, r.progress, r.start_seconds, r.end_seconds, r.speed,
+                    r.volume, r.replace_original, r.error, r.music, t.video
+             from timelapse_renders r join timelapses t on t.id = r.clip_id where t.id = $1",
+        )
+        .bind(id),
+        fetch_one
     )
-    .bind(id)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
-    assert_eq!(saved, json!(["queued", 0, 0.25, 8.75, 1.5, 65, true, null]));
+    let (state, progress, start, end, speed, volume, replace, error, music, original) = saved;
+    assert_eq!(
+        (
+            state.as_str(),
+            progress,
+            start,
+            end,
+            speed,
+            volume,
+            replace,
+            error
+        ),
+        ("queued", 0, 0.25, 8.75, 1.5, 65, true, None)
+    );
     assert_eq!(music, WAV);
     assert_eq!(original, b"original");
 }
@@ -102,13 +132,15 @@ async fn accepts_each_speed_and_clamps_rounding_only_at_the_end() {
             ("replace", "false"),
         ]);
         assert_eq!(status(render(&app, id, revision, edit)).await, 202);
-        let saved: (f64, f64, f64, i32, bool, Option<Vec<u8>>) = sqlx::query_as(
-            "select start_seconds, end_seconds, speed, volume, replace_original, music
-             from timelapse_renders where clip_id = $1",
+        let saved: (f64, f64, f64, i32, bool, Option<Vec<u8>>) = machines_sql!(
+            &db.pool,
+            sqlx::query_as(
+                "select start_seconds, end_seconds, speed, volume, replace_original, music
+                 from timelapse_renders where clip_id = $1",
+            )
+            .bind(id),
+            fetch_one
         )
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
         .unwrap();
         assert_eq!(saved, (0.0, 10.0, speed.parse().unwrap(), 0, false, None));
     }
@@ -154,14 +186,7 @@ async fn requires_one_revision_and_rejects_an_equal_duration_replacement() {
         assert!(response.bytes().await.unwrap().is_empty());
     }
     let draft = render(&app, id, original, form(&EDIT));
-    let current: Uuid = sqlx::query_scalar(
-        "update timelapses set video = 'replaced', revision = gen_random_uuid()
-         where id = $1 returning revision",
-    )
-    .bind(id)
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let current = timelapse_library::replace_video(&db, id, b"replaced").await;
     let stale = draft.send().await.unwrap();
     assert_eq!(stale.status(), 409);
     assert_eq!(
@@ -247,10 +272,12 @@ async fn music_is_identified_from_bytes_and_limited_separately_from_framing() {
     oversized.push(0);
     assert_eq!(status(upload_song(oversized)).await, 413);
     assert_eq!(status(upload_song(mp3)).await, 202);
-    let size: i32 = sqlx::query_scalar("select octet_length(music) from timelapse_renders")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let size: i32 = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select octet_length(music) from timelapse_renders"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(size, 16 * 1024 * 1024);
 }
 
@@ -275,18 +302,21 @@ async fn refuses_missing_unready_and_shortened_sources() {
         assert_eq!(response.status(), 400);
         assert!(response.bytes().await.unwrap().is_empty());
     }
-    sqlx::query("update timelapses set duration = 5 where id = $1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 422);
-    sqlx::query(
-        "update timelapses set state = 'failed', duration = null, video = null where id = $1",
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapses set duration = 5 where id = $1").bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
+    .unwrap();
+    assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 422);
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "update timelapses set state = 'failed', duration = null, video = null where id = $1",
+        )
+        .bind(id),
+        execute
+    )
     .unwrap();
     assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 409);
     assert_eq!(render_id(&db, id).await, None);
@@ -306,11 +336,12 @@ async fn only_one_render_wins_and_cancellation_requires_both_identifiers() {
     assert_eq!(status(another()).await, 202);
     let queued = render_id(&db, id).await.unwrap();
     let running = render_id(&db, other).await.unwrap();
-    sqlx::query("update timelapse_renders set state = 'running' where id = $1")
-        .bind(running)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapse_renders set state = 'running' where id = $1").bind(running),
+        execute
+    )
+    .unwrap();
     assert_eq!(status(another()).await, 409);
     assert_eq!(status(cancel(&app, id, running)).await, 404);
     assert_eq!(status(cancel(&app, id, Uuid::new_v4())).await, 404);
@@ -329,10 +360,14 @@ async fn retry_replaces_only_a_failure_and_an_old_cancel_cannot_remove_it() {
     let (id, revision) = clip(&db).await;
     assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 202);
     let failed = render_id(&db, id).await.unwrap();
-    sqlx::query("update timelapse_renders set state = 'failed', progress = 15, error = 'audio'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "update timelapse_renders set state = 'failed', progress = 15, error = 'audio'"
+        ),
+        execute
+    )
+    .unwrap();
     assert_eq!(status(cancel(&app, id, failed)).await, 404);
     assert_eq!(render_id(&db, id).await, Some(failed));
     let edit = form(&EDIT[..3])
@@ -342,12 +377,14 @@ async fn retry_replaces_only_a_failure_and_an_old_cancel_cannot_remove_it() {
     let retry = render_id(&db, id).await.unwrap();
     assert_ne!(retry, failed);
     assert_eq!(status(cancel(&app, id, failed)).await, 404);
-    let saved: (String, i32, Option<String>, i32, bool) = sqlx::query_as(
-        "select state, progress, error, volume, replace_original from timelapse_renders where id = $1",
+    let saved: (String, i32, Option<String>, i32, bool) = machines_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select state, progress, error, volume, replace_original from timelapse_renders where id = $1",
+        )
+        .bind(retry),
+        fetch_one
     )
-    .bind(retry)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert_eq!(saved, ("queued".into(), 0, None, 100, false));
 }

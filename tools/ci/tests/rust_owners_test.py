@@ -157,6 +157,7 @@ class OwnerPlan(unittest.TestCase):
 
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
         for owner, setting in (
+            ("printers", "MACHINES_TEST_ENGINE"),
             ("filament", "FILAMENT_TEST_ENGINE"),
             ("host", "HOST_TEST_ENGINE"),
             ("projects", "PROJECTS_TEST_ENGINE"),

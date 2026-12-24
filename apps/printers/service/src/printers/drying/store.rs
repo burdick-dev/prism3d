@@ -1,13 +1,10 @@
 //! Save one AMS run and its interval revisions under the material stream lock.
 
-use sea_query::{
-    Expr, ExprTrait, OnConflict, Order, PostgresQueryBuilder, Query, extension::postgres::PgExpr,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection};
+use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
 use uuid::Uuid;
 
 use super::{Run, Spot};
+use crate::database::{Transaction, query_tx};
 use crate::printers::materials::{self, Fact, Location, Presence};
 use crate::printers::status::Position;
 
@@ -15,7 +12,7 @@ const RUNS: &str = "ams_drying_runs";
 const SPOTS: &str = "ams_drying_spots";
 
 pub(super) async fn mask_ambiguous(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     positions: &mut [Position],
 ) -> sqlx::Result<()> {
@@ -40,8 +37,8 @@ struct HeldSpot {
     spot: Spot,
 }
 
-pub(super) async fn open_runs(db: &mut PgConnection, printer: Uuid) -> sqlx::Result<Vec<Run>> {
-    let (sql, args) = Query::select()
+pub(super) async fn open_runs(db: &mut Transaction<'_>, printer: Uuid) -> sqlx::Result<Vec<Run>> {
+    let open = Query::select()
         .columns([
             "id",
             "holder",
@@ -55,11 +52,9 @@ pub(super) async fn open_runs(db: &mut PgConnection, printer: Uuid) -> sqlx::Res
         .from(RUNS)
         .and_where(Expr::col("printer_id").eq(printer))
         .and_where(Expr::col("ended_at").is_null())
-        .build_sqlx(PostgresQueryBuilder);
-    let mut runs: Vec<Run> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *db)
-        .await?;
-    let (sql, args) = Query::select()
+        .take();
+    let mut runs: Vec<Run> = query_tx!(&mut *db, open, query_as_with, fetch_all)?;
+    let held = Query::select()
         .columns([
             "run_id",
             "id",
@@ -76,17 +71,15 @@ pub(super) async fn open_runs(db: &mut PgConnection, printer: Uuid) -> sqlx::Res
             "material_revision",
         ])
         .from(SPOTS)
-        .and_where(Expr::col("run_id").eq_any(runs.iter().map(|run| run.id)))
+        .and_where(Expr::col("run_id").is_in(runs.iter().map(|run| run.id)))
         .and_where(Expr::col("present_until").is_null())
         .order_by_columns([
             ("run_id", Order::Asc),
             ("present_from", Order::Asc),
             ("id", Order::Asc),
         ])
-        .build_sqlx(PostgresQueryBuilder);
-    let mut spots: Vec<HeldSpot> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await?;
+        .take();
+    let mut spots: Vec<HeldSpot> = query_tx!(db, held, query_as_with, fetch_all)?;
     for run in &mut runs {
         let (its, others): (Vec<_>, Vec<_>) =
             spots.into_iter().partition(|held| held.run_id == run.id);
@@ -97,7 +90,7 @@ pub(super) async fn open_runs(db: &mut PgConnection, printer: Uuid) -> sqlx::Res
 }
 
 pub(super) async fn write(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     run: &mut Run,
 ) -> sqlx::Result<bool> {
@@ -139,8 +132,8 @@ pub(super) async fn write(
     Ok(changed)
 }
 
-async fn save_run(db: &mut PgConnection, printer: Uuid, run: &Run) -> sqlx::Result<()> {
-    let (sql, args) = Query::insert()
+async fn save_run(db: &mut Transaction<'_>, printer: Uuid, run: &Run) -> sqlx::Result<()> {
+    let query = Query::insert()
         .into_table(RUNS)
         .columns([
             "id",
@@ -152,6 +145,7 @@ async fn save_run(db: &mut PgConnection, printer: Uuid, run: &Run) -> sqlx::Resu
             "started_at",
             "ended_at",
             "temperature_celsius",
+            "updated_at",
         ])
         .values([
             Expr::val(run.id),
@@ -163,23 +157,21 @@ async fn save_run(db: &mut PgConnection, printer: Uuid, run: &Run) -> sqlx::Resu
             Expr::val(run.started_at),
             Expr::val(run.ended_at),
             Expr::val(run.temperature_celsius),
+            db.now(),
         ])
         .expect("each AMS run column has one value")
         .on_conflict(
             OnConflict::column("id")
-                .update_columns(["ended_at", "temperature_celsius"])
-                .value("updated_at", Expr::current_timestamp())
+                .update_columns(["ended_at", "temperature_celsius", "updated_at"])
                 .to_owned(),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    query_tx!(db, query, query_with, execute)?;
     Ok(())
 }
 
-async fn save_spot(db: &mut PgConnection, run: Uuid, spot: &mut Spot) -> sqlx::Result<()> {
-    let (sql, args) = Query::insert()
+async fn save_spot(db: &mut Transaction<'_>, run: Uuid, spot: &mut Spot) -> sqlx::Result<()> {
+    let query = Query::insert()
         .into_table(SPOTS)
         .columns([
             "id",
@@ -228,10 +220,8 @@ async fn save_spot(db: &mut PgConnection, run: Uuid, spot: &mut Spot) -> sqlx::R
                 .to_owned(),
         )
         .returning_col("material_revision")
-        .build_sqlx(PostgresQueryBuilder);
-    spot.material_revision = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await?;
+        .take();
+    spot.material_revision = query_tx!(db, query, query_scalar_with, fetch_one)?;
     spot.dirty = false;
     Ok(())
 }

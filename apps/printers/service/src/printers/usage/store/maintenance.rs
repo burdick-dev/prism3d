@@ -3,12 +3,11 @@ use std::num::NonZeroU64;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::usage_v1::{History, ReadError};
 use prism3d_contracts::recovery_v1::{RecoveryWindow, Retention};
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::AssertSqlSafe;
+use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::{UsageFeed, unavailable};
+use crate::database::{Engine, Transaction, expressions::lock, query_pool, query_tx};
 
 /// One maintenance pass bounds the number of old rows it deletes while
 /// holding the stream lock shared with publishers.
@@ -22,59 +21,34 @@ impl UsageFeed {
     /// Rolls back if the store cannot establish a consistent retention window.
     pub async fn maintain_history(&self, policy: RecoveryWindow) -> sqlx::Result<()> {
         let mut tx = self.pool.begin().await?;
-        let (sql, args) = Query::select()
-            .columns(["floor", "tail"])
-            .from("machines_usage_stream")
-            .and_where(Expr::col("singleton"))
-            .lock(LockType::Update)
-            .build_sqlx(PostgresQueryBuilder);
-        let (floor, tail): (i64, i64) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut *tx)
-            .await?;
+        let (floor, tail) = lock_bounds(&mut tx).await?;
         // Use wall-clock time after obtaining the stream lock, not transaction start.
-        let (sql, args) = Query::select()
-            .expr(Func::cust("clock_timestamp"))
-            .build_sqlx(PostgresQueryBuilder);
-        let now: DateTime<Utc> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut *tx)
-            .await?;
-        let (sql, args) = Query::update()
+        let now = match tx.engine() {
+            Engine::Postgres => {
+                let clock = Query::select().expr(Func::cust("clock_timestamp")).take();
+                query_tx!(&mut tx, clock, query_scalar_with, fetch_one)?
+            }
+            Engine::Sqlite => Utc::now(),
+        };
+        let stamp = Query::update()
             .table("machines_usage_changes")
             .value("first_visible_at", now)
             .and_where(Expr::col("first_visible_at").is_null())
             .and_where(Expr::col("position").lte(tail))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *tx)
-            .await?;
-        let (sql, args) = Query::select()
+            .take();
+        query_tx!(&mut tx, stamp, query_with, execute)?;
+        let retained = Query::select()
             .columns(["position", "first_visible_at"])
             .from("machines_usage_changes")
             .and_where(Expr::col("position").gt(floor))
             .and_where(Expr::col("position").lte(tail))
             .order_by("position", Order::Asc)
             .limit(PRUNE_BATCH as u64)
-            .build_sqlx(PostgresQueryBuilder);
-        let rows: Vec<(i64, DateTime<Utc>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut *tx)
-            .await?;
+            .take();
+        let rows = query_tx!(&mut tx, retained, query_as_with, fetch_all)?;
         let next = safe_floor(policy, now, floor, tail, rows)?;
         if next > floor {
-            let (sql, args) = Query::delete()
-                .from_table("machines_usage_changes")
-                .and_where(Expr::col("position").lte(next))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(&mut *tx)
-                .await?;
-            let (sql, args) = Query::update()
-                .table("machines_usage_stream")
-                .value("floor", next)
-                .and_where(Expr::col("singleton"))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(&mut *tx)
-                .await?;
+            prune_through(&mut tx, next).await?;
         }
         tx.commit().await
     }
@@ -87,17 +61,15 @@ impl UsageFeed {
     /// restored one the caller verified independently of that store.
     pub async fn fence_restored_history(&self, restored: History) -> Result<History, ReadError> {
         let generation = Uuid::new_v4();
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table("machines_usage_stream")
             .value("generation", generation)
             .and_where(Expr::col("singleton"))
             .and_where(Expr::col("source").eq(Uuid::from(restored.source)))
             .and_where(Expr::col("generation").eq(Uuid::from(restored.generation)))
-            .build_sqlx(PostgresQueryBuilder);
-        let changed = sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
+            .take();
+        let changed =
+            query_pool!(&self.pool, statement, query_with, execute).map_err(unavailable)?;
         if changed.rows_affected() == 0 {
             return Err(ReadError::DifferentHistory);
         }
@@ -106,6 +78,30 @@ impl UsageFeed {
             ..restored
         })
     }
+}
+
+async fn lock_bounds(tx: &mut Transaction<'_>) -> sqlx::Result<(i64, i64)> {
+    let mut statement = Query::select()
+        .columns(["floor", "tail"])
+        .from("machines_usage_stream")
+        .and_where(Expr::col("singleton"))
+        .take();
+    lock(&mut statement, tx.engine(), LockType::Update);
+    query_tx!(tx, statement, query_as_with, fetch_one)
+}
+
+async fn prune_through(tx: &mut Transaction<'_>, through: i64) -> sqlx::Result<()> {
+    let delete = Query::delete()
+        .from_table("machines_usage_changes")
+        .and_where(Expr::col("position").lte(through))
+        .take();
+    query_tx!(&mut *tx, delete, query_with, execute)?;
+    let advance = Query::update()
+        .table("machines_usage_stream")
+        .value("floor", through)
+        .and_where(Expr::col("singleton"))
+        .take();
+    query_tx!(tx, advance, query_with, execute).map(drop)
 }
 
 fn safe_floor(

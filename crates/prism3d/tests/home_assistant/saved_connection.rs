@@ -170,20 +170,24 @@ async fn an_unreadable_machines_binding_store_does_not_authorize_source_removal(
     let workshop = PowerWorkshop::start().await;
     let settings = format!("{}{SETTINGS}", workshop.app.url);
     let displayed = read_json(&workshop.http, &settings).await;
-    sqlx::query("alter table printer_power_bindings rename to unavailable_power_bindings")
-        .execute(&workshop.db.pool)
-        .await
-        .unwrap();
+    crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query("alter table printer_power_bindings rename to unavailable_power_bindings"),
+        execute
+    )
+    .unwrap();
 
     let unavailable = remove_displayed(&workshop.http, &settings, &displayed).await;
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
     let same = read_json(&workshop.http, &settings).await;
     assert_eq!(same["revision"], displayed["revision"]);
 
-    sqlx::query("alter table unavailable_power_bindings rename to printer_power_bindings")
-        .execute(&workshop.db.pool)
-        .await
-        .unwrap();
+    crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query("alter table unavailable_power_bindings rename to printer_power_bindings"),
+        execute
+    )
+    .unwrap();
     let removed = remove_displayed(&workshop.http, &settings, &displayed).await;
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
 }
@@ -404,10 +408,12 @@ async fn revocation_during_discovery_prevents_saving_a_power_binding() {
     let save = workshop.put(&url, "meter", json!({"power":"sensor.watts"}));
     let (response, ()) = tokio::join!(save, revoke);
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let count: i64 = sqlx::query_scalar("select count(*) from printer_power_bindings")
-        .fetch_one(&workshop.db.pool)
-        .await
-        .unwrap();
+    let count: i64 = crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query_scalar("select count(*) from printer_power_bindings"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(count, 0);
 }
 

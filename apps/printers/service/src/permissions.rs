@@ -4,10 +4,10 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::http::{HeaderMap, StatusCode};
 use prism3d_contracts::host::identity_v1::{Admission, Caller, Identity, IdentityError, ProfileId};
-use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use crate::app::AppState;
+use crate::database::Transaction;
 use crate::error::{ApiError, ApiResult, internal};
 
 pub use prism3d_contracts::host::identity_v1::{Action, JobControl};
@@ -105,7 +105,7 @@ impl AppState {
     pub(crate) async fn admin_write(
         &self,
         headers: &HeaderMap,
-    ) -> ApiResult<(PgTransaction<'static>, GrantHold)> {
+    ) -> ApiResult<(Transaction<'static>, GrantHold)> {
         let guard = self
             .recheck(headers, Action::Administer)
             .await
@@ -113,7 +113,7 @@ impl AppState {
             .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
         let tx = self
             .pool
-            .begin_with("begin isolation level read committed")
+            .begin_read_committed()
             .await
             .map_err(internal("begin equipment change"))?;
         Ok((tx, guard))

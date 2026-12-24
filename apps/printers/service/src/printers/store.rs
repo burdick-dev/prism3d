@@ -1,8 +1,6 @@
 //! The `printers` table. Handlers and sessions read and write printers only through here.
 
-use sea_query::{Expr, ExprTrait, Func, LockType, PostgresQueryBuilder, Query, UpdateStatement};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
+use sea_query::{Expr, ExprTrait, Func, LockType, Query, UpdateStatement};
 use uuid::Uuid;
 
 mod connection;
@@ -27,7 +25,12 @@ pub use view::{Printer, list, printer};
 pub(super) use webcams::{record_webcams, reset_webcams, save_camera, still_current};
 
 use super::protocol::{DeveloperMode, Target};
-use crate::postgres::{epoch, is_distinct_from, is_not_distinct_from, without_connection_details};
+use crate::database::{
+    Engine, Pool, Read, Transaction,
+    expressions::{epoch, lock},
+    query_pool, query_read, query_tx,
+};
+use crate::postgres::{is_distinct_from, is_not_distinct_from};
 
 const PRINTERS: &str = "printers";
 
@@ -41,18 +44,14 @@ pub struct Binding {
 /// Start timing any open door from this job, discard the previous advisory
 /// and snapshot the Admin's opt-in before any preparation step arrives.
 pub(super) async fn begin_job(
-    db: &mut sqlx::PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
 ) -> sqlx::Result<Option<Uuid>> {
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table(PRINTERS)
         .value(
             "door_opened_at",
-            Expr::case(
-                Expr::col("door_opened_at").is_not_null(),
-                Expr::current_timestamp(),
-            )
-            .finally(Expr::null()),
+            Expr::case(Expr::col("door_opened_at").is_not_null(), db.now()).finally(Expr::null()),
         )
         .value("preparation_job", Expr::null())
         .value("preparation_result", Expr::null())
@@ -66,16 +65,14 @@ pub(super) async fn begin_job(
                 .finally(Expr::null()),
             ),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .take();
+    query_tx!(db, update, query_scalar_with, fetch_one)
 }
 
 /// A production reservation cannot displace observed work. This snapshot
 /// is not a live preflight and never authorizes a physical start.
-pub async fn lock_idle(db: &mut sqlx::PgConnection, id: Uuid) -> sqlx::Result<Option<Binding>> {
-    let (sql, args) = Query::select()
+pub async fn lock_idle(db: &mut Transaction<'_>, id: Uuid) -> sqlx::Result<Option<Binding>> {
+    let mut binding = Query::select()
         .expr_as(Expr::col("connection_revision"), "revision")
         .columns(["model", "bed_revision"])
         .from(PRINTERS)
@@ -83,11 +80,9 @@ pub async fn lock_idle(db: &mut sqlx::PgConnection, id: Uuid) -> sqlx::Result<Op
         .and_where(Expr::col("address").is_not_null())
         .and_where(Expr::col("status").eq("connected"))
         .and_where(Expr::col("job_state").eq("standby"))
-        .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    let idle: Option<Binding> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *db)
-        .await?;
+        .take();
+    lock(&mut binding, db.engine(), LockType::Share);
+    let idle: Option<Binding> = query_tx!(&mut *db, binding, query_as_with, fetch_optional)?;
     if idle.is_none() {
         return Ok(None);
     }
@@ -97,29 +92,26 @@ pub async fn lock_idle(db: &mut sqlx::PgConnection, id: Uuid) -> sqlx::Result<Op
         .and_where(Expr::col("printer_id").eq(id))
         .and_where(Expr::col("ended_at").is_null())
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::not_exists(open_job))
-        .build_sqlx(PostgresQueryBuilder);
-    let available: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await?;
+    let available: bool = query_tx!(
+        db,
+        Query::select().expr(Expr::not_exists(open_job)),
+        query_scalar_with,
+        fetch_one
+    )?;
     Ok(idle.filter(|_| available))
 }
 
 pub(super) async fn observable_job_state(
-    db: &mut sqlx::PgConnection,
+    db: Read<'_, '_>,
     printer: Uuid,
 ) -> sqlx::Result<Option<String>> {
-    let (sql, args) = Query::select()
+    let state = Query::select()
         .column("job_state")
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(printer))
         .and_where(Expr::col("status").ne("unavailable"))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
-        .map(Option::flatten)
+        .take();
+    query_read!(db, state, query_scalar_with, fetch_optional).map(Option::flatten)
 }
 
 /// What an edit saves.
@@ -150,11 +142,7 @@ pub(super) struct Changes<'a> {
 /// A Manual grant for the same binding must agree with the live mode, not just the probe.
 /// A replacement without a permission decision cannot inherit consent: the outgoing reader may
 /// be waiting to record a conclusive observation that would revoke it.
-pub(super) async fn update(
-    db: impl PgExecutor<'_>,
-    id: Uuid,
-    changes: Changes<'_>,
-) -> sqlx::Result<bool> {
+pub(super) async fn update(db: Read<'_, '_>, id: Uuid, changes: Changes<'_>) -> sqlx::Result<bool> {
     let mut update = Query::update();
     update
         .table(PRINTERS)
@@ -179,15 +167,12 @@ pub(super) async fn update(
     if let Some(rotation) = changes.camera_rotation {
         update.value("camera_rotation", rotation);
     }
-    assign_connection_evidence(&mut update, &changes);
-    let (sql, args) = update.build_sqlx(PostgresQueryBuilder);
-    let done = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+    assign_connection_evidence(&mut update, db.engine(), &changes);
+    let done = query_read!(db, update, query_with, execute)?;
     Ok(done.rows_affected() > 0)
 }
 
-fn assign_connection_evidence(update: &mut UpdateStatement, changes: &Changes<'_>) {
+fn assign_connection_evidence(update: &mut UpdateStatement, engine: Engine, changes: &Changes<'_>) {
     if changes.reconnect {
         for column in [
             "prusa_hardware",
@@ -200,11 +185,18 @@ fn assign_connection_evidence(update: &mut UpdateStatement, changes: &Changes<'_
         }
     } else {
         let details = Expr::col("details");
+        let stripped = match engine {
+            Engine::Postgres => crate::postgres::without_connection_details(details.clone()),
+            Engine::Sqlite => Expr::cust_with_expr(
+                "json_remove(?, '$.configured_mode', '$.firmware_version')",
+                details.clone(),
+            ),
+        };
         update.value(
             "details",
             Expr::case(
                 is_distinct_from(Expr::col("model"), changes.model.id),
-                without_connection_details(details.clone()),
+                stripped,
             )
             .finally(details),
         );
@@ -224,8 +216,8 @@ fn assign_connection_evidence(update: &mut UpdateStatement, changes: &Changes<'_
 }
 
 /// A saved printer's camera address, if it has one.
-pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub(super) async fn camera(pool: &Pool, id: Uuid) -> Result<Option<CameraSource>, sqlx::Error> {
+    let camera = Query::select()
         .columns([
             "camera_url",
             "camera_kind",
@@ -260,10 +252,8 @@ pub(super) async fn camera(pool: &PgPool, id: Uuid) -> Result<Option<CameraSourc
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("address").is_not_null())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    query_pool!(pool, camera, query_as_with, fetch_optional)
 }
 
 /// What a printer's camera is found from: the address saved for it, or for a Bambu printer, its
@@ -289,32 +279,28 @@ pub enum Removed {
 }
 
 /// Removes a printer. Its jobs stay, unlinked, keeping the printer's name; one still open ends.
-pub async fn remove(mut tx: sqlx::PgTransaction<'_>, id: Uuid) -> Result<Removed, sqlx::Error> {
+pub async fn remove(mut tx: Transaction<'_>, id: Uuid) -> Result<Removed, sqlx::Error> {
     // Locked first, so a session cannot open a job between ending the open ones and the delete:
     // its insert waits on this row, then fails once the printer is gone.
-    let (sql, args) = Query::select()
+    let mut binding = Query::select()
         .expr(1)
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("address").is_not_null())
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let current: Option<i32> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    lock(&mut binding, tx.engine(), LockType::Update);
+    let current: Option<i32> = query_tx!(&mut tx, binding, query_scalar_with, fetch_optional)?;
     if current.is_none() {
         return Ok(Removed::Missing);
     }
     super::materials::retire(&mut tx, id).await?;
     super::job_records::close_removed(&mut tx, id).await?;
-    let (sql, args) = Query::delete()
+    let delete = Query::delete()
         .from_table(PRINTERS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("address").is_not_null())
-        .build_sqlx(PostgresQueryBuilder);
-    let done = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    let done = query_tx!(&mut tx, delete, query_with, execute)?;
     if done.rows_affected() == 0 {
         return Ok(Removed::Missing);
     }
@@ -326,23 +312,21 @@ pub async fn remove(mut tx: sqlx::PgTransaction<'_>, id: Uuid) -> Result<Removed
 /// printer is not saved, its last job has not ended, or that job's end is not `ended_at`, the end
 /// the person saw (null for an end Prism3D did not see), so another job has ended since.
 pub(super) async fn clear_plate(
-    db: &mut sqlx::PgConnection,
+    db: &mut Transaction<'_>,
     id: Uuid,
     ended_at: Option<f64>,
 ) -> Result<bool, sqlx::Error> {
     // The same expression `list` shows, so the end the person saw compares exactly.
-    let (sql, args) = Query::update()
+    let clear = Query::update()
         .table(PRINTERS)
         .value("plate_cleared", true)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("job_state").is_in(["complete", "cancelled", "error"]))
         .and_where(is_not_distinct_from(
-            epoch(Expr::col("job_ended_at")),
+            epoch(db.engine(), Expr::col("job_ended_at")),
             ended_at,
         ))
-        .build_sqlx(PostgresQueryBuilder);
-    let done = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    let done = query_tx!(db, clear, query_with, execute)?;
     Ok(done.rows_affected() > 0)
 }

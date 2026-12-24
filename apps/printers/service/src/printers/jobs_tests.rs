@@ -1,6 +1,29 @@
 //! What each poll means for a printer's open job.
 
+use chrono::{DateTime, Utc};
+use sea_query::{Expr, ExprTrait, Query};
+use serde_json::json;
+
 use super::*;
+use crate::database::query_pool;
+use crate::printers::recording::Threshold;
+use crate::test_database::Database;
+
+async fn printer(pool: &Pool, protocol: &str, mode: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    let statement = Query::insert()
+        .into_table("printers")
+        .columns(["id", "name", "protocol", "timelapse_mode"])
+        .values_panic([
+            Expr::val(id),
+            Expr::val("Fixture"),
+            Expr::val(protocol),
+            Expr::val(mode),
+        ])
+        .take();
+    query_pool!(pool, statement, query_with, execute).unwrap();
+    id
+}
 
 fn poll(state: Option<&str>, name: &str, id: Option<&str>) -> PrinterStatus {
     PrinterStatus {
@@ -32,15 +55,15 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
 
 #[tokio::test]
 async fn a_late_preparation_step_can_trigger_once_but_never_after_a_layer_or_restart() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    let printer: Uuid = sqlx::query_scalar(
-        "insert into printers(id,name,protocol,plate_check_area,pre_print_enabled)
-         values(gen_random_uuid(),'Atlas','bambu','[[0,0],[1,0],[1,1],[0,1]]',true) returning id",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "bambu", "off").await;
+    let prepare = Query::update()
+        .table("printers")
+        .value("plate_check_area", json!([[0, 0], [1, 0], [1, 1], [0, 1]]))
+        .value("pre_print_enabled", true)
+        .and_where(Expr::col("id").eq(printer))
+        .take();
+    query_pool!(&db.pool, prepare, query_with, execute).unwrap();
     let mut jobs = Jobs::new(printer);
     let report = |id, layer, step| {
         crate::printers::bambu::parse_report(&serde_json::json!({
@@ -67,11 +90,8 @@ async fn a_late_preparation_step_can_trigger_once_but_never_after_a_layer_or_res
 
 #[tokio::test]
 async fn late_reports_cannot_contribute_layers_to_a_reprint_without_an_id() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    let printer:Uuid=sqlx::query_scalar(
-        "insert into printers(id,name,timelapse_mode) values(gen_random_uuid(),'Atlas','layers') returning id"
-    ).fetch_one(&db.pool).await.unwrap();
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "moonraker", "layers").await;
     let mut jobs = Jobs::new(printer);
     let old = poll(Some("printing"), "same.3mf", Some("old"));
     let ended = poll(Some("complete"), "same.3mf", Some("old"));
@@ -86,15 +106,13 @@ async fn late_reports_cannot_contribute_layers_to_a_reprint_without_an_id() {
 
 #[tokio::test]
 async fn only_an_uninterrupted_matching_native_end_can_confirm_a_bambu_import() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    let printer:Uuid=sqlx::query_scalar(
-        "insert into printers(id,name,protocol,timelapse_mode) values(gen_random_uuid(),'Atlas','bambu','bambu') returning id"
-    ).fetch_one(&db.pool).await.unwrap();
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "bambu", "bambu").await;
     let mut jobs = Jobs::new(printer);
     for (id, gap) in [("first", true), ("second", false)] {
         let start = poll(Some("printing"), "same.3mf", Some(id));
         jobs.observe(&db.pool, &start).await.unwrap();
+        let job = open_job(&db.pool, printer).await.unwrap().unwrap().id;
         if gap {
             jobs.observe(&db.pool, &PrinterStatus::unavailable())
                 .await
@@ -103,54 +121,50 @@ async fn only_an_uninterrupted_matching_native_end_can_confirm_a_bambu_import() 
         jobs.observe(&db.pool, &poll(Some("complete"), "same.3mf", Some(id)))
             .await
             .unwrap();
-        let confirmed:bool=sqlx::query_scalar("select confirmed_end from timelapses t join jobs j on j.id=t.job_id where j.printer_job_id=$1")
-            .bind(id).fetch_one(&db.pool).await.unwrap();
+        let statement = Query::select()
+            .column("confirmed_end")
+            .from("timelapses")
+            .and_where(Expr::col("job_id").eq(job))
+            .take();
+        let confirmed: bool =
+            query_pool!(&db.pool, statement, query_scalar_with, fetch_one).unwrap();
         assert_eq!(confirmed, !gap);
     }
 }
 
 #[tokio::test]
 async fn recording_waits_for_flow_of_the_current_print_and_does_not_retimestamp_it() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    sqlx::query("update print_recording_policy set threshold = 'first_flow'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    let printer: Uuid = sqlx::query_scalar(
-        "insert into printers (id,name) values (gen_random_uuid(),'Fixture') returning id",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let db = Database::new().await;
+    let set_threshold = Query::update()
+        .table("print_recording_policy")
+        .value(
+            "threshold",
+            Threshold::FirstFlow.expression(db.pool.engine()),
+        )
+        .take();
+    query_pool!(&db.pool, set_threshold, query_with, execute).unwrap();
+    let printer = printer(&db.pool, "moonraker", "off").await;
     let mut jobs = Jobs::new(printer);
     let mut report = poll(Some("printing"), "fixture.gcode", Some("42"));
     jobs.observe(&db.pool, &report).await.unwrap();
-    let recorded = "select recorded_at from jobs where printer_id = $1 and printer_job_id = '42'";
-    let before: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(recorded)
-        .bind(printer)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let job = open_job(&db.pool, printer).await.unwrap().unwrap().id;
+    let statement = Query::select()
+        .columns(["recorded_at", "started_at"])
+        .from("jobs")
+        .and_where(Expr::col("id").eq(job))
+        .take();
+    let (before, started_at): (Option<DateTime<Utc>>, DateTime<Utc>) =
+        query_pool!(&db.pool, statement, query_as_with, fetch_one).unwrap();
     assert_eq!(before, None);
 
     report.filament_flowed = true;
     jobs.observe(&db.pool, &report).await.unwrap();
-    let recorded_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(recorded)
-        .bind(printer)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    let at_or_after_start: bool = sqlx::query_scalar(
-        "select recorded_at >= started_at from jobs where printer_id = $1 and printer_job_id = '42'",
-    ).bind(printer).fetch_one(&db.pool).await.unwrap();
-    assert!(at_or_after_start);
+    let (recorded_at, _): (DateTime<Utc>, DateTime<Utc>) =
+        query_pool!(&db.pool, statement, query_as_with, fetch_one).unwrap();
+    assert!(recorded_at >= started_at);
     jobs.observe(&db.pool, &report).await.unwrap();
-    let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(recorded)
-        .bind(printer)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let (after, _): (DateTime<Utc>, DateTime<Utc>) =
+        query_pool!(&db.pool, statement, query_as_with, fetch_one).unwrap();
     assert_eq!(after, recorded_at);
 }
 
@@ -158,14 +172,8 @@ async fn recording_waits_for_flow_of_the_current_print_and_does_not_retimestamp_
 async fn replaying_an_error_after_a_session_restart_keeps_one_job_error() {
     use crate::printers::{errors, job_records};
 
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    let printer: Uuid = sqlx::query_scalar(
-        "insert into printers (id,name) values (gen_random_uuid(),'Fixture') returning id",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "moonraker", "off").await;
     let mut report = poll(Some("printing"), "fixture.gcode", Some("42"));
     let mut door = errors::Raised::new(errors::DOOR_OPEN);
     door.code = Some("fixture-code".into());

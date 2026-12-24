@@ -295,8 +295,14 @@ async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware
         StatusCode::NO_CONTENT
     );
     let printer = &w.fleet(ada).await[0];
-    let hardware = || {
-        sqlx::query_scalar::<_, Vec<u8>>("select hardware from prusa_printers").fetch_one(&db.pool)
+    let hardware = || async {
+        let value: sqlx::Result<Vec<u8>> = machines_query!(
+            &db.pool,
+            query_scalar,
+            fetch_one,
+            "select hardware from prusa_printers"
+        );
+        value
     };
     let before = hardware().await.unwrap();
     w.prusa.detail(
@@ -573,11 +579,13 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     // A real shared change fences the listener without a sleep or a
     // negative timeout assertion. No private event may precede it.
     let shared = Uuid::new_v4();
-    sqlx::query("insert into printers (id,name,address) values ($1,'Public','http://127.0.0.1')")
-        .bind(shared)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "insert into printers (id,name,address) values ($1,'Public','http://127.0.0.1')",
+        shared,
+    )
+    .unwrap();
     let next = tokio::time::timeout(std::time::Duration::from_secs(4), whole_events(&mut stream))
         .await
         .unwrap();
@@ -613,12 +621,14 @@ fn event_payloads(sent: &str) -> Vec<Value> {
         .collect()
 }
 
-async fn assert_no_accounting(pool: &sqlx::PgPool) {
-    let counts: (i64, i64) =
-        sqlx::query_as("select (select count(*) from jobs), (select count(*) from job_events)")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+async fn assert_no_accounting(pool: &printer_service::database::Pool) {
+    let counts: (i64, i64) = machines_query!(
+        pool,
+        query_as,
+        fetch_one,
+        "select (select count(*) from jobs), (select count(*) from job_events)"
+    )
+    .unwrap();
     assert_eq!(counts, (0, 0));
 }
 
@@ -674,16 +684,7 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Studio", "home").await;
     w.offer();
-    let local = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id,name,address,protocol,serial)
-        values ($1,'Desk','http://127.0.0.1','prusalink',$2)",
-    )
-    .bind(local)
-    .bind(SERIAL)
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    let local = save_desk(&db.pool).await;
     let body = w.tested(ada, &account, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", body.clone()).await.status(),
@@ -691,8 +692,12 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     );
     assert_eq!(w.fleet(ada).await.len(), 1);
     assert!(w.fleet(ada).await[0].get("local_id").is_none());
-    sqlx::query("update printers set prusa_hardware = (select hardware from prusa_printers where profile_id = $1)
-        where id = $2").bind(ada).bind(local).execute(&db.pool).await.unwrap();
+    machines_query!(
+        &db.pool, execute,
+        "update printers set prusa_hardware = (select hardware from prusa_printers where profile_id = $1)
+         where id = $2",
+        ada, local,
+    ).unwrap();
     let linked = w.fleet(ada).await;
     assert_eq!(linked.len(), 1);
     assert_eq!(linked[0]["local_id"], local.to_string());
@@ -733,20 +738,39 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     let linked = w.fleet(ada).await;
     assert_eq!(linked[0]["local_id"], local.to_string());
     assert_eq!(linked[0]["name"], "Other name");
-    let row: (Uuid, String, String) = sqlx::query_as("select id,name,protocol from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let row: (Uuid, String, String) = machines_query!(
+        &db.pool,
+        query_as,
+        fetch_one,
+        "select id,name,protocol from printers"
+    )
+    .unwrap();
     assert_eq!(row, (local, "Desk".into(), "prusalink".into()));
-    sqlx::query("update printers set prusa_hardware = null where id = $1")
-        .bind(local)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update printers set prusa_hardware = null where id = $1",
+        local
+    )
+    .unwrap();
     let separate = w.fleet(ada).await;
     assert_eq!(separate[0]["id"], linked[0]["id"]);
     assert!(separate[0].get("local_id").is_none());
     assert_no_accounting(&db.pool).await;
+}
+
+async fn save_desk(pool: &printer_service::database::Pool) -> Uuid {
+    let local = Uuid::new_v4();
+    machines_query!(
+        pool,
+        execute,
+        "insert into printers (id,name,address,protocol,serial)
+        values ($1,'Desk','http://127.0.0.1','prusalink',$2)",
+        local,
+        SERIAL,
+    )
+    .unwrap();
+    local
 }
 
 #[tokio::test]

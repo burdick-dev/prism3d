@@ -1,4 +1,4 @@
-//! A printer's sampled readings, kept in Postgres as the panels' graphs fetch them (ADR 0013).
+//! A printer's sampled readings, kept in the Machines store as the panels' graphs fetch them (ADR 0013).
 
 #[path = "common/mod.rs"]
 mod anonymous;
@@ -64,11 +64,12 @@ async fn add(app: &common::App, address: &str) -> String {
 
 async fn samples(db: &common::Database, id: &str) -> i64 {
     let id = uuid::Uuid::parse_str(id).unwrap();
-    sqlx::query_scalar("select count(*) from readings where printer_id = $1")
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap()
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from readings where printer_id = $1").bind(id),
+        fetch_one
+    )
+    .unwrap()
 }
 
 /// Waits for `done`, polling every 50 ms for up to 2 seconds.
@@ -171,27 +172,22 @@ async fn samples_outlast_a_restart_of_the_service_and_old_ones_are_deleted() {
 
     // A sample from an hour ago, and one from before the retention period.
     let printer = uuid::Uuid::parse_str(&id).unwrap();
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value) values
-         ($1, now() - interval '1 hour', 'bed', 58.0),
-         ($1, now() - interval '8 days', 'bed', 40.0)",
-    )
-    .bind(printer)
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    sample_from(&db, &id, chrono::TimeDelta::hours(1), 58.0).await;
+    sample_from(&db, &id, chrono::TimeDelta::days(8), 40.0).await;
 
     // A restarted service on the same database starts a new session, whose first sample prunes.
     first.state.printer.sessions().stop(printer);
     let second = common::serve(&db).await;
     second.state.printer.resume().await.unwrap();
     until(async || {
-        let old: i64 = sqlx::query_scalar(
-            "select count(*) from readings where printer_id = $1 and value = 40.0",
+        let old: i64 = machines_sql!(
+            &db.pool,
+            sqlx::query_scalar(
+                "select count(*) from readings where printer_id = $1 and value = 40.0"
+            )
+            .bind(printer),
+            fetch_one
         )
-        .bind(printer)
-        .fetch_one(&db.pool)
-        .await
         .unwrap();
         old == 0
     })
@@ -232,27 +228,31 @@ async fn removing_a_printer_deletes_its_samples() {
 }
 
 /// Puts a sample in from `age` ago, as one kept earlier would be.
-async fn sample_from(db: &common::Database, id: &str, age: &str, value: f64) {
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value)
-         values ($1, now() - $2::interval, 'bed', $3)",
+async fn sample_from(db: &common::Database, id: &str, age: chrono::TimeDelta, value: f64) {
+    let at = chrono::Utc::now() - age;
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into readings (printer_id, at, series, value) values ($1, $2, 'bed', $3)",
+        )
+        .bind(uuid::Uuid::parse_str(id).unwrap())
+        .bind(timestamp(at))
+        .bind(value),
+        execute
     )
-    .bind(uuid::Uuid::parse_str(id).unwrap())
-    .bind(age)
-    .bind(value)
-    .execute(&db.pool)
-    .await
     .unwrap();
 }
 
 async fn has(db: &common::Database, id: &str, value: f64) -> bool {
-    sqlx::query_scalar(
-        "select exists (select 1 from readings where printer_id = $1 and value = $2)",
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "select exists (select 1 from readings where printer_id = $1 and value = $2)",
+        )
+        .bind(uuid::Uuid::parse_str(id).unwrap())
+        .bind(value),
+        fetch_one
     )
-    .bind(uuid::Uuid::parse_str(id).unwrap())
-    .bind(value)
-    .fetch_one(&db.pool)
-    .await
     .unwrap()
 }
 
@@ -264,7 +264,7 @@ async fn a_printer_pointed_at_another_address_starts_its_history_again() {
     let app = common::serve(&db).await;
     let id = add(&app, &address).await;
     until(async || samples(&db, &id).await > 0).await;
-    sample_from(&db, &id, "1 hour", 58.0).await;
+    sample_from(&db, &id, chrono::TimeDelta::hours(1), 58.0).await;
 
     let printers: Value = reqwest::get(format!("{}/api/printers", app.url))
         .await
@@ -302,7 +302,7 @@ async fn old_samples_are_deleted_while_a_printer_does_not_answer() {
 
     // The printer stops answering, and a restarted session finds an expired sample.
     off.store(true, Ordering::SeqCst);
-    sample_from(&db, &id, "8 days", 40.0).await;
+    sample_from(&db, &id, chrono::TimeDelta::days(8), 40.0).await;
     let printer = uuid::Uuid::parse_str(&id).unwrap();
     app.state.printer.sessions().stop(printer);
     app.state.printer.resume().await.unwrap();
@@ -317,23 +317,29 @@ async fn this_print_starts_when_the_open_job_was_first_seen_after_a_restart_of_t
     let id = add(&app, &address).await;
     let printer = uuid::Uuid::parse_str(&id).unwrap();
     until(async || {
-        let open: bool = sqlx::query_scalar(
-            "select exists (select 1 from jobs where printer_id = $1 and ended_at is null)",
+        let open: bool = machines_sql!(
+            &db.pool,
+            sqlx::query_scalar(
+                "select exists (select 1 from jobs where printer_id = $1 and ended_at is null)",
+            )
+            .bind(printer),
+            fetch_one
         )
-        .bind(printer)
-        .fetch_one(&db.pool)
-        .await
         .unwrap();
         open
     })
     .await;
     // The job was first seen an hour ago, before a printer that reports no printed time was
     // seen again by this session.
-    sqlx::query("update jobs set started_at = now() - interval '1 hour' where printer_id = $1")
-        .bind(printer)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    let started = chrono::Utc::now() - chrono::TimeDelta::hours(1);
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query("update jobs set started_at = $2 where printer_id = $1")
+            .bind(printer)
+            .bind(timestamp(started)),
+        execute
+    )
+    .unwrap();
     let print: Value = history(&app, &id, "series=bed&range=print")
         .await
         .json()

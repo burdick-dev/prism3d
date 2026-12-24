@@ -239,10 +239,12 @@ async fn control(app: &App, id: &str, control: &str) -> reqwest::Result<reqwest:
 }
 
 async fn saved(db: &common::Database) -> i64 {
-    sqlx::query_scalar("select count(*) from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap()
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from printers"),
+        fetch_one
+    )
+    .unwrap()
 }
 
 #[tokio::test]
@@ -265,11 +267,12 @@ async fn an_x1c_is_saved_only_with_its_serial_and_the_right_access_code() -> Tes
     assert_eq!(saved(&db).await, 0);
     let added = add(Some(SERIAL), Some(CODE)).await?;
     assert_eq!(added.status(), 201);
-    let (protocol, serial): (String, Option<String>) =
-        sqlx::query_as("select protocol, serial from printers")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let (protocol, serial): (String, Option<String>) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select protocol, serial from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(
         (protocol.as_str(), serial.as_deref()),
         ("bambu", Some(SERIAL))
@@ -304,9 +307,11 @@ async fn a_failed_certificate_check_cannot_replace_a_saved_bambu_serial() -> Tes
         assert_eq!(refused.status(), 422, "{path}");
         assert_eq!(refused.text().await?, r#"{"error":"bambu_certificate"}"#);
     }
-    let serial: String = sqlx::query_scalar("select serial from printers")
-        .fetch_one(&db.pool)
-        .await?;
+    let serial: String = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select serial from printers"),
+        fetch_one
+    )?;
     assert_eq!(serial, SERIAL);
     Ok(())
 }
@@ -321,9 +326,11 @@ async fn a_saved_binding_that_fails_certificate_verification_cannot_send_control
         .sessions()
         .stop(uuid::Uuid::parse_str(&id)?);
     // Simulate startup with an older saved serial that was never checked against the certificate.
-    sqlx::query("update printers set serial = '01P00A000000000'")
-        .execute(&db.pool)
-        .await?;
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set serial = '01P00A000000000'"),
+        execute
+    )?;
     app.state.printer.resume().await?;
 
     let refused = control(&app, &id, "light_off").await?;
@@ -463,9 +470,11 @@ async fn a_dryer_history_write_failure_does_not_hide_committed_ams_positions() -
     let db = database().await;
     let (grant, access) = bind_filament_materials();
     let reader = printer_service::MaterialsPort::new(db.pool.clone(), access);
-    sqlx::query("alter table ams_drying_runs rename to unavailable_runs")
-        .execute(&db.pool)
-        .await?;
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table ams_drying_runs rename to unavailable_runs"),
+        execute
+    )?;
     let app = common::serve(&db).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
     let slot = eventually(std::time::Duration::from_secs(10), async || {
@@ -512,14 +521,18 @@ async fn pause_resume_stop_and_the_light_are_sent_and_followed() -> TestResult {
 
 /// The events the printer's one job has recorded, in order, as `kind` or `kind message level`.
 async fn job_events(db: &common::Database, printer: &str) -> Vec<String> {
-    sqlx::query_scalar(
-        "select concat_ws(' ', kind, message, level) from job_events
-         join jobs on jobs.id = job_events.job_id
-         where jobs.printer_id = $1::uuid order by occurred_at, job_events.created_at",
+    let id = printer.parse::<uuid::Uuid>().unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "select kind || coalesce(' ' || message, '') || coalesce(' ' || level, '')
+             from job_events
+             join jobs on jobs.id = job_events.job_id
+             where jobs.printer_id = $1 order by occurred_at, job_events.created_at",
+        )
+        .bind(id),
+        fetch_all
     )
-    .bind(printer)
-    .fetch_all(&db.pool)
-    .await
     .unwrap()
 }
 
@@ -705,10 +718,12 @@ async fn a_new_job_does_not_take_the_door_time_of_the_job_before() -> TestResult
     let noted = ["started", "error enclosure.door_open check"];
     assert_eq!(events_until(&db, id, noted[1]).await, noted);
     // The door has been open for an hour.
-    sqlx::query("update printers set door_opened_at = now() - interval '1 hour'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    let opened = chrono::Utc::now() - chrono::TimeDelta::hours(1);
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query("update printers set door_opened_at = $1").bind(timestamp(opened)),
+        execute
+    )?;
     let hour_ago = listed_when(&app, |_| true).await["door_opened_at"].clone();
     let restart = async |name: &'static str, percent: u32| {
         printer
@@ -904,9 +919,11 @@ async fn member_fan_uses_the_live_bambu_report_even_when_storage_says_idle() -> 
     })
     .await;
     // The next poll has not persisted the live job yet.
-    sqlx::query("update printers set job_state='standby'")
-        .execute(&db.pool)
-        .await?;
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set job_state='standby'"),
+        execute
+    )?;
     let cookie = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let response = common::client()
         .post(format!("{}/api/printers/{id}/controls", app.url))

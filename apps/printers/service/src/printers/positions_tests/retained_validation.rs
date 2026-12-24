@@ -15,15 +15,18 @@ async fn material_replay_never_advances_over_an_unknown_or_malformed_retained_fa
         .await
         .unwrap();
     let original = reader.read_changes(&grant, Some(origin)).await.unwrap();
-    let fact: serde_json::Value =
-        sqlx::query_scalar("select fact from machine_material_changes where position = 1")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    sqlx::query("update machine_material_changes set record_version = 2 where position = 1")
-        .execute(pool)
-        .await
-        .unwrap();
+    let saved = Query::select()
+        .column("fact")
+        .from("machine_material_changes")
+        .and_where(Expr::col("position").eq(1))
+        .take();
+    let fact: serde_json::Value = query_pool!(pool, saved, query_scalar_with, fetch_one).unwrap();
+    let corrupt = Query::update()
+        .table("machine_material_changes")
+        .value("record_version", 2_i16)
+        .and_where(Expr::col("position").eq(1))
+        .take();
+    query_pool!(pool, corrupt, query_with, execute).unwrap();
     assert_eq!(
         reader.read_changes(&grant, Some(origin)).await.unwrap_err(),
         ReadError::UnsupportedRecordVersion(2)
@@ -50,12 +53,12 @@ async fn material_replay_never_advances_over_an_unknown_or_malformed_retained_fa
 }
 
 #[cfg(test)]
-async fn replace_fact(pool: &sqlx::PgPool, fact: &serde_json::Value) {
-    sqlx::query(
-        "update machine_material_changes set record_version = 1, fact = $1 where position = 1",
-    )
-    .bind(fact)
-    .execute(pool)
-    .await
-    .unwrap();
+async fn replace_fact(pool: &Pool, fact: &serde_json::Value) {
+    let restore = Query::update()
+        .table("machine_material_changes")
+        .value("record_version", 1_i16)
+        .value("fact", fact.clone())
+        .and_where(Expr::col("position").eq(1))
+        .take();
+    query_pool!(pool, restore, query_with, execute).unwrap();
 }

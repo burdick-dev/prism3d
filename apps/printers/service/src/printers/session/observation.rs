@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sqlx::PgPool;
+use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
@@ -76,7 +76,7 @@ impl Sessions {
         self.bambu_files
     }
 
-    pub(super) fn mode_recorder(&self, pool: &PgPool, printer: &Connection) -> RecordBambuMode {
+    pub(super) fn mode_recorder(&self, pool: &Pool, printer: &Connection) -> RecordBambuMode {
         let (pool, printer, configuration) = (
             pool.clone(),
             Arc::new(printer.clone()),
@@ -95,7 +95,7 @@ impl Sessions {
     }
 }
 
-async fn accept_mode(pool: &PgPool, printer: &Connection, observed: BambuObservation) -> bool {
+async fn accept_mode(pool: &Pool, printer: &Connection, observed: BambuObservation) -> bool {
     store::record_mode(pool, printer, observed)
         .await
         .unwrap_or_else(|error| {
@@ -116,9 +116,8 @@ mod tests {
     #[tokio::test]
     async fn a_model_edit_winning_the_lock_cannot_pass_manual_consent_to_its_successor()
     -> Result<(), sqlx::Error> {
-        let db = test_support::postgres().await;
+        let db = crate::test_database::Database::new().await;
         let pool = &db.pool;
-        crate::migrate(pool).await.expect("migrate");
         let target = Target {
             address: "printer.test",
             username: None,
@@ -133,13 +132,13 @@ mod tests {
             model: models::find("bambu-x1c").unwrap(),
         }
         .insert(
-            pool,
+            pool.into(),
             Some((DeveloperMode::Unverified, BambuControls::Manual)),
             None,
         )
         .await?;
         let (id, revision) = (outgoing.id, outgoing.revision);
-        assert_eq!(store::manual_for(pool, &outgoing).await?, Some(true));
+        assert_eq!(store::manual_for(pool.into(), &outgoing).await?, Some(true));
 
         let sessions = Sessions::default();
         let edit_gate = sessions.configuration().lock().await;
@@ -168,10 +167,13 @@ mod tests {
             developer_mode: None,
             bambu_manual: None,
         };
-        assert!(store::update(pool, id, changes).await?);
+        assert!(store::update(pool.into(), id, changes).await?);
         let successor = store::connection(pool, id).await?.unwrap();
         assert_eq!(successor.revision, successor_revision);
-        assert_eq!(store::manual_for(pool, &successor).await?, Some(false));
+        assert_eq!(
+            store::manual_for(pool.into(), &successor).await?,
+            Some(false)
+        );
         drop(edit_gate);
         assert!(
             !off.await,
@@ -180,13 +182,17 @@ mod tests {
 
         let record = sessions.mode_recorder(pool, &successor);
         assert!(record(BambuObservation::default()).await);
-        assert_eq!(store::manual_for(pool, &successor).await?, Some(false));
+        assert_eq!(
+            store::manual_for(pool.into(), &successor).await?,
+            Some(false)
+        );
         Ok(())
     }
 
     #[tokio::test]
     async fn a_closed_store_cannot_accept_a_live_observation() -> Result<(), sqlx::Error> {
-        let pool = PgPool::connect_lazy("postgres://127.0.0.1/prism3d_test")?;
+        let database = crate::test_database::Database::new().await;
+        let pool = database.pool.clone();
         pool.close().await;
         let printer = Connection {
             id: Uuid::new_v4(),

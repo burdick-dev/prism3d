@@ -3,15 +3,14 @@
 mod match_files;
 mod review;
 
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, UpdateStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool, types::Json};
+use chrono::{TimeDelta, Utc};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query, UpdateStatement};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::super::{Protocol, Sessions, bambu::timelapse, store};
-use super::{empty_choices, epoch, json};
+use super::{dialect, empty_choices, json};
+use crate::database::{Engine, Pool, now, query_pool};
 use match_files::{Choice, Match, select};
 use timelapse::Recording;
 
@@ -34,7 +33,7 @@ const MISSING: &str = "No matching recording. Check that timelapse was enabled i
 const REPLACED: &str = "The printer connection changed.";
 
 async fn connection(
-    pool: &PgPool,
+    pool: &Pool,
     clip: Uuid,
     printer: Uuid,
 ) -> Result<store::Connection, &'static str> {
@@ -57,18 +56,13 @@ async fn connection(
         .and_where(Expr::col(("j", "observed_binding")).eq(saved.revision))
         .and_where(Expr::col(("t", "kind")).eq("bambu"))
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(matching))
-        .build_sqlx(PostgresQueryBuilder);
-    let valid: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
-        .or(Err(REPLACED))?;
+    let stmt = Query::select().expr(Expr::exists(matching)).take();
+    let valid: bool = query_pool!(pool, stmt, query_scalar_with, fetch_one).or(Err(REPLACED))?;
     if valid { Ok(saved) } else { Err(REPLACED) }
 }
 
 pub(super) async fn download(
-    pool: &PgPool,
+    pool: &Pool,
     sessions: &Sessions,
     clip: Uuid,
     printer: Uuid,
@@ -88,7 +82,7 @@ pub(super) async fn download(
 
 /// Separate from video encoding so a long edit cannot prevent taking a
 /// directory baseline at the beginning of the next observed Bambu print.
-pub(super) async fn scan(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<bool> {
+pub(super) async fn scan(pool: &Pool, sessions: &Sessions) -> sqlx::Result<bool> {
     let Some(row) = scan_candidate(pool).await? else {
         return Ok(false);
     };
@@ -104,14 +98,12 @@ pub(super) async fn scan(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<boo
                 .and_where(Expr::col("id").eq(row.id))
                 .and_where(Expr::col("ended_at").is_null())
                 .take();
-            let (sql, args) = update_capture(row.id)
+            let stmt = update_capture(row.id)
                 .value("baseline", json(before)?)
                 .value("attempts", 0)
                 .and_where(Expr::exists(open))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(pool)
-                .await?;
+                .take();
+            query_pool!(pool, stmt, query_with, execute)?;
         }
         (Some(ended), Ok(after)) => {
             let result = select(&row, ended, after);
@@ -127,19 +119,17 @@ pub(super) async fn scan(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<boo
     Ok(true)
 }
 
-async fn scan_candidate(pool: &PgPool) -> sqlx::Result<Option<Scan>> {
-    let start = |at: Expr| Func::cast_as(Func::cust("floor").arg(epoch(at)), "bigint");
+async fn scan_candidate(pool: &Pool) -> sqlx::Result<Option<Scan>> {
+    let engine = pool.engine();
+    let start = |at: Expr| dialect::floor_seconds(engine, at);
     let next = Query::select()
         .expr(start(Func::min(Expr::col(("n", "started_at"))).into()))
         .from_as("jobs", "n")
         .and_where(Expr::col(("n", "observed_printer_id")).equals(("t", "printer_id")))
         .and_where(Expr::col(("n", "started_at")).gt(Expr::col(("j", "started_at"))))
         .take();
-    let ended = Func::cast_as(
-        Func::cust("ceil").arg(epoch(Expr::col(("j", "ended_at")))),
-        "bigint",
-    );
-    let (sql, args) = Query::select()
+    let ended = dialect::ceil_seconds(engine, Expr::col(("j", "ended_at")));
+    let stmt = Query::select()
         .columns(
             [
                 "id",
@@ -163,7 +153,7 @@ async fn scan_candidate(pool: &PgPool) -> sqlx::Result<Option<Scan>> {
         )
         .and_where(Expr::col(("t", "state")).eq("capturing"))
         .and_where(Expr::col(("t", "kind")).eq("bambu"))
-        .and_where(Expr::col(("t", "available_at")).lte(Expr::current_timestamp()))
+        .and_where(Expr::col(("t", "available_at")).lte(now(engine)))
         .and_where(
             Expr::col(("t", "baseline"))
                 .is_null()
@@ -171,10 +161,8 @@ async fn scan_candidate(pool: &PgPool) -> sqlx::Result<Option<Scan>> {
         )
         .order_by(("t", "available_at"), Order::Asc)
         .limit(1)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    query_pool!(pool, stmt, query_as_with, fetch_optional)
 }
 
 fn update_capture(id: Uuid) -> UpdateStatement {
@@ -185,7 +173,7 @@ fn update_capture(id: Uuid) -> UpdateStatement {
         .take()
 }
 
-async fn apply(pool: &PgPool, row: &Scan, result: Match) -> sqlx::Result<()> {
+async fn apply(pool: &Pool, row: &Scan, result: Match) -> sqlx::Result<()> {
     match result {
         Match::Wait(choices) if row.attempts < 8 => {
             postpone(pool, row.id, &choices, 5, true).await?;
@@ -194,58 +182,53 @@ async fn apply(pool: &PgPool, row: &Scan, result: Match) -> sqlx::Result<()> {
             fail(pool, row.id, MISSING).await?;
         }
         Match::Review(choices) => {
-            let (sql, args) = update_capture(row.id)
+            let stmt = update_capture(row.id)
                 .value("state", "review")
                 .value("choices", json(choices)?)
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(pool)
-                .await?;
+                .take();
+            query_pool!(pool, stmt, query_with, execute)?;
         }
         Match::One(file) => {
-            let (sql, args) = update_capture(row.id)
+            let stmt = update_capture(row.id)
                 .value("state", "processing")
                 .value("choices", empty_choices())
                 .value("selected_file", json(file)?)
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(pool)
-                .await?;
+                .take();
+            query_pool!(pool, stmt, query_with, execute)?;
         }
     }
     Ok(())
 }
 
 async fn postpone(
-    pool: &PgPool,
+    pool: &Pool,
     id: Uuid,
     choices: &[Choice],
     wait: i32,
     ended: bool,
 ) -> sqlx::Result<()> {
-    let delay = Expr::cust_with_expr(
-        "make_interval(secs => $1)",
-        Func::cast_as(Expr::val(wait), "int"),
-    );
-    let (sql, args) = update_capture(id)
-        .value("available_at", Expr::current_timestamp().add(delay))
+    let available = match pool.engine() {
+        Engine::Postgres => Expr::current_timestamp().add(Expr::cust_with_expr(
+            "make_interval(secs => $1)",
+            Func::cast_as(Expr::val(wait), "int"),
+        )),
+        Engine::Sqlite => Expr::val(Utc::now() + TimeDelta::seconds(i64::from(wait))),
+    };
+    let stmt = update_capture(id)
+        .value("available_at", available)
         .value("attempts", Expr::col("attempts").add(i32::from(ended)))
         .value("choices", json(choices)?)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, stmt, query_with, execute)?;
     Ok(())
 }
 
-async fn fail(pool: &PgPool, id: Uuid, error: &str) -> sqlx::Result<bool> {
-    let (sql, args) = update_capture(id)
+async fn fail(pool: &Pool, id: Uuid, error: &str) -> sqlx::Result<bool> {
+    let stmt = update_capture(id)
         .value("state", "failed")
         .value("error", error)
         .value("choices", empty_choices())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, stmt, query_with, execute)?;
     Ok(true)
 }

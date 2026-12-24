@@ -203,18 +203,25 @@ async fn a_camera_save_that_writes_no_preference_is_not_acknowledged() {
     preference["live_feeds"] = json!("paused");
 
     // A suppressed upsert reports zero rows affected even though Host admits the profile.
-    sqlx::raw_sql(
-        "create function skip_camera_save() returns trigger language plpgsql as $$
-         begin
-             return null;
-         end;
-         $$;
-         create trigger skip_camera_save before insert on machine_profile_preferences
-             for each row execute function skip_camera_save();",
-    )
-    .execute(&db.pool)
-    .await
-    .expect("suppress camera preference inserts in the test database");
+    let trigger = match db.pool.engine() {
+        printer_service::database::Engine::Postgres => {
+            "create function skip_camera_save() returns trigger language plpgsql as $$
+             begin
+                 return null;
+             end;
+             $$;
+             create trigger skip_camera_save before insert on machine_profile_preferences
+                 for each row execute function skip_camera_save();"
+        }
+        printer_service::database::Engine::Sqlite => {
+            "create trigger skip_camera_save before insert on machine_profile_preferences
+             begin
+                 select raise(ignore);
+             end;"
+        }
+    };
+    machines_sql!(&db.pool, sqlx::raw_sql(trigger), execute)
+        .expect("suppress camera preference inserts in the test database");
 
     assert_eq!(
         save(&url, &cookie, &preference).await,
@@ -274,52 +281,50 @@ async fn invalid_camera_settings_are_rejected_without_a_partial_save() {
 }
 
 #[tokio::test]
-async fn postgres_rejects_invalid_camera_settings_and_fleet_view() {
+async fn the_database_rejects_invalid_camera_settings_and_fleet_view() {
     let db = common::database().await;
-    // One database round trip; each exception block rolls back independently so another
-    // constraint cannot mask the field under test.
-    sqlx::query(
-        "do $$
-         declare
-             profile uuid;
-         begin
-             insert into machine_profile_preferences (profile_id) values (gen_random_uuid())
-                 returning profile_id into profile;
-             begin
-                 update machine_profile_preferences set fleet_default_view = 'list' where profile_id = profile;
-                 raise exception 'Postgres accepted an unknown default layout';
-             exception when check_violation then null;
-             end;
-             begin
-                 update machine_profile_preferences set camera_live_feeds = 'always' where profile_id = profile;
-                 raise exception 'Postgres accepted an unknown playback mode';
-             exception when check_violation then null;
-             end;
-             begin
-                 update machine_profile_preferences set camera_max_live_feeds = 0 where profile_id = profile;
-                 raise exception 'Postgres accepted a limit below one';
-             exception when check_violation then null;
-             end;
-             begin
-                 update machine_profile_preferences set camera_max_live_feeds = 17 where profile_id = profile;
-                 raise exception 'Postgres accepted a limit above sixteen';
-             exception when check_violation then null;
-             end;
-             begin
-                 update machine_profile_preferences set camera_snapshot_interval_seconds = 20
-                     where profile_id = profile;
-                 raise exception 'Postgres accepted an unsupported snapshot interval';
-             exception when check_violation then null;
-             end;
-             begin
-                 update machine_profile_preferences set camera_max_fps = 3 where profile_id = profile;
-                 raise exception 'Postgres accepted an unsupported frame rate limit';
-             exception when check_violation then null;
-             end;
-         end;
-         $$",
+    let profile = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into machine_profile_preferences (profile_id) values ($1)")
+            .bind(profile),
+        execute
     )
-    .execute(&db.pool)
-    .await
-    .expect("Postgres rejects each invalid preference with a CHECK violation");
+    .unwrap();
+    // Try each invalid value in an independent statement so a different constraint cannot mask it.
+    for (field, update) in [
+        (
+            "default layout",
+            "update machine_profile_preferences set fleet_default_view = 'list' where profile_id = $1",
+        ),
+        (
+            "playback mode",
+            "update machine_profile_preferences set camera_live_feeds = 'always' where profile_id = $1",
+        ),
+        (
+            "limit below one",
+            "update machine_profile_preferences set camera_max_live_feeds = 0 where profile_id = $1",
+        ),
+        (
+            "limit above sixteen",
+            "update machine_profile_preferences set camera_max_live_feeds = 17 where profile_id = $1",
+        ),
+        (
+            "snapshot interval",
+            "update machine_profile_preferences set camera_snapshot_interval_seconds = 20 where profile_id = $1",
+        ),
+        (
+            "frame rate limit",
+            "update machine_profile_preferences set camera_max_fps = 3 where profile_id = $1",
+        ),
+    ] {
+        let error = machines_sql!(&db.pool, sqlx::query(update).bind(profile), execute)
+            .expect_err("the database rejects the invalid preference");
+        assert!(
+            error
+                .as_database_error()
+                .is_some_and(|cause| cause.is_check_violation()),
+            "{field}: {error:?}"
+        );
+    }
 }

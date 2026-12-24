@@ -1,15 +1,16 @@
 //! The private list advertises a supplement only when /poll can act on it.
 //! Time passes on the saved Connect snapshot, not on the local printer.
 
+use printer_service::{database::Pool, query_pool};
 use reqwest::StatusCode;
+use sea_query::{Expr, ExprTrait, Query};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use sqlx::types::chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::enrollment::{SERIAL, draft};
 use super::poll::{enroll, link, poll, waiting};
-use super::{Account, Workshop, common};
+use super::{Account, Workshop, common, database};
 
 async fn paired(w: &Workshop) -> (Uuid, Account) {
     let pair = enroll(w, json!([draft("A")])).await;
@@ -17,12 +18,8 @@ async fn paired(w: &Workshop) -> (Uuid, Account) {
     pair
 }
 
-async fn age(pool: &PgPool, seconds: i32) {
-    sqlx::query("update prusa_printers set checked_at = now() - make_interval(secs => $1)")
-        .bind(f64::from(seconds))
-        .execute(pool)
-        .await
-        .unwrap();
+async fn age(pool: &Pool, seconds: i64) {
+    database::set_time(pool, "prusa_printers", "checked_at", -seconds, None).await;
 }
 
 async fn check(w: &Workshop, owner: Uuid, account: &Account, due: bool) {
@@ -65,23 +62,26 @@ async fn only_missing_heaters_and_active_job_readings_need_live_supplements() {
     ] {
         // The legacy nozzle_temp stays populated even when toolhead zero
         // has no temperature. JSON null and an absent key are both gaps.
-        sqlx::query(
-            "update printers set job_state = $1,
-             bed_temp = case when $2 <> 'bed' then 0 end,
-             details = case when $2 = 'bed_target' then '{}'::jsonb
-                            else jsonb_build_object('bed_target', 0) end,
-             toolheads = jsonb_build_array(jsonb_build_object(
-                 'label', 'T1', 'active', false,
-                 'temperature', case when $2 <> 'nozzle' then 0 end,
-                 'target', case when $2 <> 'nozzle_target' then 0 end)),
-             job_progress = case when $2 <> 'progress' then 0 end,
-             remaining_seconds = case when $2 <> 'remaining' then 0 end",
-        )
-        .bind(state)
-        .bind(missing)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+        let details = if missing == "bed_target" {
+            json!({})
+        } else {
+            json!({"bed_target":0})
+        };
+        let toolheads = json!([{
+            "label": "T1", "active": false,
+            "temperature": (missing != "nozzle").then_some(0),
+            "target": (missing != "nozzle_target").then_some(0),
+        }]);
+        let statement = Query::update()
+            .table("printers")
+            .value("job_state", state)
+            .value("bed_temp", (missing != "bed").then_some(0.0))
+            .value("details", details)
+            .value("toolheads", toolheads)
+            .value("job_progress", (missing != "progress").then_some(0.0))
+            .value("remaining_seconds", (missing != "remaining").then_some(0.0))
+            .take();
+        query_pool!(&db.pool, statement, query_with, execute).unwrap();
         age(&db.pool, 300).await;
         check(&w, owner, &account, due).await;
     }
@@ -99,17 +99,21 @@ async fn live_cadence_follows_local_state_but_respects_offline_connect_reports()
         ("printing", false, "PRINTING", 600),
         ("printing", true, "Offline", 600),
     ] {
-        sqlx::query("update printers set job_state = $1, toolheads = '[]'")
-            .bind(local)
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        sqlx::query("update prusa_printers set online = $1, state = $2")
-            .bind(online)
-            .bind(cloud)
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        machines_query!(
+            &db.pool,
+            execute,
+            "update printers set job_state = $1, toolheads = '[]'",
+            local
+        )
+        .unwrap();
+        machines_query!(
+            &db.pool,
+            execute,
+            "update prusa_printers set online = $1, state = $2",
+            online,
+            cloud
+        )
+        .unwrap();
         age(&db.pool, seconds - 10).await;
         check(&w, owner, &account, false).await;
         age(&db.pool, seconds).await;
@@ -129,22 +133,33 @@ async fn even_daily_metadata_waits_for_a_local_poll_with_a_known_job_state() {
         (true, None),
         (true, Some("unknown")),
     ] {
-        sqlx::query("update printers set seen_at = case when $1 then now() end, job_state = $2")
-            .bind(seen)
-            .bind(state)
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        let statement = Query::update()
+            .table("printers")
+            .value(
+                "seen_at",
+                if seen {
+                    printer_service::database::now(db.pool.engine())
+                } else {
+                    Expr::null()
+                },
+            )
+            .value("job_state", state)
+            .take();
+        query_pool!(&db.pool, statement, query_with, execute).unwrap();
         check(&w, owner, &account, false).await;
     }
-    sqlx::query("update printers set job_state = 'standby'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    sqlx::query("update prusa_printers set telemetry = null")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update printers set job_state = 'standby'"
+    )
+    .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set telemetry = null"
+    )
+    .unwrap();
     w.prusa.detail(
         "a",
         json!({"id":"a","organization_id":42,"online":true,"serial":SERIAL,
@@ -179,10 +194,7 @@ async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_re
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
-    sqlx::query("update printers set bed_temp = null")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(&db.pool, execute, "update printers set bed_temp = null").unwrap();
     age(&db.pool, 300).await;
     let original = &w.fleet(owner).await[0];
     assert_eq!(original["supplement_due"], true);
@@ -193,10 +205,7 @@ async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_re
     );
     backed_off(&w, owner, &account, original).await;
 
-    sqlx::query("update prusa_accounts set poll_retry_at = now() - interval '1 second'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    database::set_time(&db.pool, "prusa_accounts", "poll_retry_at", -1, None).await;
     // A detail without the verified hardware cannot refresh this binding.
     w.prusa
         .detail("a", json!({"id":"a","organization_id":42,"online":true}));
@@ -205,10 +214,7 @@ async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_re
     assert_eq!(w.prusa.calls().details.len(), before.details.len() + 1);
     backed_off(&w, owner, &account, original).await;
 
-    sqlx::query("update prusa_printers set poll_retry_at = now() - interval '1 second'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    database::set_time(&db.pool, "prusa_printers", "poll_retry_at", -1, None).await;
     w.offer();
     check(&w, owner, &account, true).await;
 }
@@ -220,13 +226,15 @@ async fn fallback_is_published_before_a_separate_supplement_can_throttle_the_acc
     let (owner, account) = enroll(&w, json!([draft("A"), {"id":"b","name":"B"}])).await;
     link(&db.pool).await;
     // The daily supplement is older, but B has no working local connection.
-    sqlx::query(
-        "update prusa_printers set checked_at = now() -
-         case when provider_id = 'a' then interval '2 days' else interval '1 hour' end",
+    database::set_time(&db.pool, "prusa_printers", "checked_at", -3600, None).await;
+    database::set_time(
+        &db.pool,
+        "prusa_printers",
+        "checked_at",
+        -172_800,
+        Some(Expr::col("provider_id").eq("a")),
     )
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    .await;
     w.prusa
         .detail("b", json!({"id":"b","online":true,"state":"PRINTING"}));
     let pending = w.fleet(owner).await;
@@ -249,10 +257,12 @@ async fn fallback_is_published_before_a_separate_supplement_can_throttle_the_acc
     );
     assert_eq!(w.fleet(owner).await[0], fleet[0]);
     // Retry-After is still account-wide, even if A subsequently loses its local link.
-    sqlx::query("update printers set status = 'unavailable'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update printers set status = 'unavailable'"
+    )
+    .unwrap();
     let calls = w.prusa.calls();
     assert_eq!(poll(&w, owner, &account).await, StatusCode::NO_CONTENT);
     assert_eq!(w.prusa.calls(), calls);
@@ -263,10 +273,7 @@ async fn local_recovery_during_listing_cancels_the_supplement() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
-    sqlx::query("update printers set bed_temp = null")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(&db.pool, execute, "update printers set bed_temp = null").unwrap();
     age(&db.pool, 300).await;
     assert_eq!(w.fleet(owner).await[0]["supplement_due"], true);
     let before = w.prusa.calls();
@@ -276,10 +283,7 @@ async fn local_recovery_during_listing_cancels_the_supplement() {
         let leased = &w.fleet(owner).await[0];
         assert_eq!(leased["stale"], true);
         assert!(leased.get("supplement_due").is_none());
-        sqlx::query("update printers set bed_temp = 21")
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        machines_query!(&db.pool, execute, "update printers set bed_temp = 21").unwrap();
         w.prusa.resume.notify_one();
     };
     let (status, ()) = tokio::join!(poll(&w, owner, &account), recover);
@@ -288,19 +292,29 @@ async fn local_recovery_during_listing_cancels_the_supplement() {
     check(&w, owner, &account, false).await;
 }
 
-async fn start_job(pool: &PgPool, name: &str) -> DateTime<Utc> {
-    sqlx::query("update printers set job_state = 'printing', job_name = $1")
-        .bind(name)
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query_scalar(
-        "insert into jobs (id, printer_id, name, printer_name)
-         select gen_random_uuid(), id, job_name, name from printers returning started_at",
+async fn start_job(pool: &Pool, name: &str) -> DateTime<Utc> {
+    machines_query!(
+        pool,
+        execute,
+        "update printers set job_state = 'printing', job_name = $1",
+        name
     )
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    .unwrap();
+    let started_at = database::now(pool).await;
+    let job = Query::select()
+        .expr(Expr::val(Uuid::new_v4()))
+        .columns(["id", "job_name", "name"])
+        .expr(Expr::val(started_at))
+        .from("printers")
+        .take();
+    let statement = Query::insert()
+        .into_table("jobs")
+        .columns(["id", "printer_id", "name", "printer_name", "started_at"])
+        .select_from(job)
+        .unwrap()
+        .returning_col("started_at")
+        .take();
+    query_pool!(pool, statement, query_scalar_with, fetch_one).unwrap()
 }
 
 #[tokio::test]
@@ -321,10 +335,7 @@ async fn job_switch_during_detail_keeps_observation_before_the_new_job() {
         waiting(&w).await;
         // The provider has captured A. B is also printing with missing
         // progress, so the same binding remains eligible at save time.
-        sqlx::query("update jobs set ended_at = now()")
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        database::set_time(&db.pool, "jobs", "ended_at", 0, None).await;
         let second = start_job(&db.pool, "B").await;
         w.prusa.resume.notify_one();
         second

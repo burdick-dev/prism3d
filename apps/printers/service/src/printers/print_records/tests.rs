@@ -1,18 +1,20 @@
 use std::time::Duration;
 
 use prism3d_contracts::machines::print_records_v1::bind_projects_prints;
-use sqlx::PgConnection;
-use test_support::Postgres;
+use sea_query::InsertStatement;
 
 use super::*;
+use crate::database::query_pool;
 use crate::printers::{jobs::Jobs, status::PrinterStatus};
+use crate::test_database::Database;
 
-async fn reader(pool: &PgPool, access: MachinesPrintAccess) -> RecordedPrints {
+async fn reader(pool: &Pool, access: MachinesPrintAccess) -> RecordedPrints {
+    let stream = Query::select()
+        .columns(["source", "generation"])
+        .from("machines_print_stream")
+        .take();
     let (source, generation): (Uuid, Uuid) =
-        sqlx::query_as("select source,generation from machines_print_stream")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+        query_pool!(pool, stream, query_as_with, fetch_one).unwrap();
     let history = History {
         source: source.into(),
         generation: generation.into(),
@@ -20,18 +22,12 @@ async fn reader(pool: &PgPool, access: MachinesPrintAccess) -> RecordedPrints {
     RecordedPrints::new(pool.clone(), access, history)
 }
 
-async fn database() -> Postgres {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
-    db
-}
-
-async fn set_threshold(pool: &PgPool, threshold: &str) {
-    sqlx::query("update print_recording_policy set threshold=$1::print_threshold")
-        .bind(threshold)
-        .execute(pool)
-        .await
-        .unwrap();
+async fn set_threshold(pool: &Pool, threshold: Threshold) {
+    let statement = Query::update()
+        .table("print_recording_policy")
+        .value("threshold", threshold.expression(pool.engine()))
+        .take();
+    query_pool!(pool, statement, query_with, execute).unwrap();
 }
 
 fn report(native: &str, state: &str, flow: bool) -> PrinterStatus {
@@ -58,18 +54,19 @@ fn assert_qualification(
 
 #[tokio::test]
 async fn replay_follows_actual_qualification_and_preserves_the_observed_binding() {
-    let db = database().await;
+    let db = Database::new().await;
     let (grant, access) = bind_projects_prints();
     let port = reader(&db.pool, access).await;
-    let (machine, revision): (Uuid, Uuid) = sqlx::query_as(
-        "insert into printers(id,name) values(gen_random_uuid(),'Fixture')
-         returning id,connection_revision",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let fixture = Query::insert()
+        .into_table("printers")
+        .columns(["id", "name"])
+        .values_panic([Expr::val(Uuid::new_v4()), Expr::val("Fixture")])
+        .returning(Query::returning().columns(["id", "connection_revision"]))
+        .take();
+    let (machine, revision): (Uuid, Uuid) =
+        query_pool!(&db.pool, fixture, query_as_with, fetch_one).unwrap();
     let mut jobs = Jobs::new(machine);
-    set_threshold(&db.pool, "acceptance").await;
+    set_threshold(&db.pool, Threshold::Acceptance).await;
     jobs.observe(&db.pool, &report("1", "paused", false))
         .await
         .unwrap();
@@ -77,7 +74,7 @@ async fn replay_follows_actual_qualification_and_preserves_the_observed_binding(
         .await
         .unwrap();
 
-    set_threshold(&db.pool, "completion").await;
+    set_threshold(&db.pool, Threshold::Completion).await;
     for (native, ended) in [("2", "error"), ("3", "complete")] {
         jobs.observe(&db.pool, &report(native, "printing", true))
             .await
@@ -89,7 +86,7 @@ async fn replay_follows_actual_qualification_and_preserves_the_observed_binding(
     let page = port.read_changes(&grant, None).await.unwrap();
     assert_eq!(page.next().position, 2);
 
-    set_threshold(&db.pool, "first_flow").await;
+    set_threshold(&db.pool, Threshold::FirstFlow).await;
     jobs.observe(&db.pool, &report("4", "printing", false))
         .await
         .unwrap();
@@ -131,26 +128,51 @@ async fn replay_follows_actual_qualification_and_preserves_the_observed_binding(
     );
 }
 
-async fn qualify(db: &mut PgConnection, binding: Option<Uuid>) -> sqlx::Result<Uuid> {
-    sqlx::query_scalar(
-        "insert into jobs(id,observed_printer_id,observed_binding,recording_threshold,recorded_at)
-         values(gen_random_uuid(),gen_random_uuid(),$1,'first_flow',now())
-         returning id",
-    )
-    .bind(binding)
-    .fetch_one(db)
-    .await
+fn qualifications() -> InsertStatement {
+    Query::insert()
+        .into_table("jobs")
+        .columns([
+            "id",
+            "observed_printer_id",
+            "observed_binding",
+            "recording_threshold",
+            "recorded_at",
+        ])
+        .take()
+}
+
+fn qualification(tx: &Transaction<'_>, job: Uuid, binding: Option<Uuid>) -> [Expr; 5] {
+    [
+        Expr::val(job),
+        Expr::val(Uuid::new_v4()),
+        Expr::val(binding),
+        Threshold::FirstFlow.expression(tx.engine()),
+        tx.now(),
+    ]
+}
+
+async fn qualify(tx: &mut Transaction<'_>, binding: Option<Uuid>) -> sqlx::Result<Uuid> {
+    let job = Uuid::new_v4();
+    let statement = qualifications()
+        .values_panic(qualification(tx, job, binding))
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
+    Ok(job)
 }
 
 #[tokio::test]
 async fn an_inflight_qualification_cannot_leave_a_hole_or_reorder_commits() {
-    let db = database().await;
+    let db = Database::new().await;
     let (grant, access) = bind_projects_prints();
     let port = reader(&db.pool, access).await;
     let mut first = db.pool.begin().await.unwrap();
     let abandoned = qualify(&mut first, Some(Uuid::new_v4())).await.unwrap();
-    let mut second = db.pool.begin().await.unwrap();
-    let mut contender = Box::pin(qualify(&mut second, Some(Uuid::new_v4())));
+    let mut contender = Box::pin(async {
+        let mut second = db.pool.begin().await.unwrap();
+        let job = qualify(&mut second, Some(Uuid::new_v4())).await.unwrap();
+        second.commit().await.unwrap();
+        job
+    });
     assert!(
         tokio::time::timeout(Duration::from_millis(100), &mut contender)
             .await
@@ -159,8 +181,7 @@ async fn an_inflight_qualification_cannot_leave_a_hole_or_reorder_commits() {
     let empty = port.read_changes(&grant, None).await.unwrap();
     assert_eq!(empty.next().position, 0);
     first.rollback().await.unwrap();
-    let committed = contender.await.unwrap();
-    second.commit().await.unwrap();
+    let committed = contender.await;
     let page = port.read_changes(&grant, Some(empty.next())).await.unwrap();
     assert_eq!(page.next().position, 1);
     assert_ne!(abandoned, committed);
@@ -169,59 +190,70 @@ async fn an_inflight_qualification_cannot_leave_a_hole_or_reorder_commits() {
 
 #[tokio::test]
 async fn a_print_without_an_exact_binding_does_not_enter_the_replay_stream() {
-    let db = database().await;
-    let mut connection = db.pool.acquire().await.unwrap();
-    let unbound = qualify(&mut connection, None).await.unwrap();
-    let current = qualify(&mut connection, Some(Uuid::new_v4()))
-        .await
-        .unwrap();
+    let db = Database::new().await;
+    let mut tx = db.pool.begin().await.unwrap();
+    let unbound = qualify(&mut tx, None).await.unwrap();
+    let current = qualify(&mut tx, Some(Uuid::new_v4())).await.unwrap();
+    // Learning a binding later cannot guess which binding actually qualified.
+    let later_binding = Query::update()
+        .table("jobs")
+        .value("observed_binding", Uuid::new_v4())
+        .and_where(Expr::col("id").eq(unbound))
+        .take();
+    query_tx!(&mut tx, later_binding, query_with, execute).unwrap();
+    tx.commit().await.unwrap();
     let (grant, access) = bind_projects_prints();
     let port = reader(&db.pool, access).await;
     let page = port.read_changes(&grant, None).await.unwrap();
     assert_eq!(page.next().position, 1);
     assert_eq!(page.changes()[0].record.print().print, current.into());
-    let still_recorded: bool =
-        sqlx::query_scalar("select exists (select from recorded_prints where id = $1)")
-            .bind(unbound)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(still_recorded);
+    let recorded = Query::select()
+        .column("id")
+        .from("recorded_prints")
+        .and_where(Expr::col("id").eq(unbound))
+        .take();
+    let still_recorded: Uuid =
+        query_pool!(&db.pool, recorded, query_scalar_with, fetch_one).unwrap();
+    assert_eq!(still_recorded, unbound);
 }
 
 #[tokio::test]
 async fn foreign_grants_divergence_and_missing_facts_never_report_empty_history() {
-    let db = database().await;
+    let db = Database::new().await;
     let (grant, access) = bind_projects_prints();
     let (wrong_grant, _) = bind_projects_prints();
     let port = reader(&db.pool, access).await;
-    let mut conn = db.pool.acquire().await.unwrap();
-    let job = qualify(&mut conn, Some(Uuid::new_v4())).await.unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    let job = qualify(&mut tx, Some(Uuid::new_v4())).await.unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(
         port.read_changes(&wrong_grant, None).await,
         Err(ReadError::Forbidden)
     );
     let page = port.read_changes(&grant, None).await.unwrap();
-    assert!(
-        sqlx::query("update jobs set observed_binding=gen_random_uuid() where id=$1")
-            .bind(job)
-            .execute(&db.pool)
-            .await
-            .is_err()
-    );
-    sqlx::query("delete from jobs where id=$1")
-        .bind(job)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    let replace = Query::update()
+        .table("jobs")
+        .value("observed_binding", Uuid::new_v4())
+        .and_where(Expr::col("id").eq(job))
+        .take();
+    assert!(matches!(
+        query_pool!(&db.pool, replace, query_with, execute),
+        Err(sqlx::Error::Database(_))
+    ));
+    let delete = Query::delete()
+        .from_table("jobs")
+        .and_where(Expr::col("id").eq(job))
+        .take();
+    query_pool!(&db.pool, delete, query_with, execute).unwrap();
     assert_eq!(
         port.read_changes(&grant, None).await,
         Err(ReadError::InvalidHistory)
     );
-    sqlx::query("update machines_print_stream set generation=gen_random_uuid()")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    let generation = Query::update()
+        .table("machines_print_stream")
+        .value("generation", Uuid::new_v4())
+        .take();
+    query_pool!(&db.pool, generation, query_with, execute).unwrap();
     for after in [None, Some(page.next())] {
         assert_eq!(
             port.read_changes(&grant, after).await,
@@ -232,15 +264,14 @@ async fn foreign_grants_divergence_and_missing_facts_never_report_empty_history(
 
 #[tokio::test]
 async fn replay_pages_are_bounded_and_an_outage_does_not_advance_the_cursor() {
-    let db = database().await;
-    sqlx::query(
-        "insert into jobs(id,observed_printer_id,observed_binding,recording_threshold,recorded_at)
-         select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'acceptance',now()
-         from generate_series(1, 257)",
-    )
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    let db = Database::new().await;
+    let mut tx = db.pool.begin().await.unwrap();
+    let mut batch = qualifications();
+    for _ in 0..257 {
+        batch.values_panic(qualification(&tx, Uuid::new_v4(), Some(Uuid::new_v4())));
+    }
+    query_tx!(&mut tx, batch, query_with, execute).unwrap();
+    tx.commit().await.unwrap();
     let (grant, access) = bind_projects_prints();
     let port = reader(&db.pool, access).await;
     let first = port.read_changes(&grant, None).await.unwrap();

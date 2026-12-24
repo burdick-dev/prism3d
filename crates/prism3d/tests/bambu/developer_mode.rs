@@ -1,4 +1,24 @@
 use super::*;
+use printer_service::database::Pool;
+use std::time::Duration;
+
+async fn separate_pool(pool: &Pool, max_connections: u32) -> sqlx::Result<Pool> {
+    let acquire_timeout = Duration::from_secs(2);
+    match pool {
+        Pool::Postgres(pool) => sqlx::postgres::PgPoolOptions::new()
+            .max_connections(max_connections)
+            .acquire_timeout(acquire_timeout)
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .map(Pool::Postgres),
+        Pool::Sqlite(pool) => sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(max_connections)
+            .acquire_timeout(acquire_timeout)
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .map(Pool::Sqlite),
+    }
+}
 
 async fn mode(printer: &Printer, fun: Option<Value>) {
     let mut print = printer.print.lock().await;
@@ -102,11 +122,7 @@ async fn a_single_connection_serves_both_dispatch_and_bambu_consent() -> TestRes
     let address = broker(&printer);
     let (mut db, app, id) = start_saved(&address, Some("verified")).await?;
     app.state.printer.sessions().stop(id.parse()?);
-    db.pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(2))
-        .connect_with((*db.pool.connect_options()).clone())
-        .await?;
+    db.pool = separate_pool(&db.pool, 1).await?;
     let app = common::serve(&db).await;
     printer.set_print([("bed_temper", json!(56.0))]).await;
     prism3d::resume(
@@ -128,7 +144,7 @@ async fn commands_fail_closed_when_the_binding_cannot_be_read() -> TestResult {
     let (db, app, id) = start_saved(&address, Some("verified")).await?;
 
     // Keep the HTTP sign-in check working while the printer session loses database access.
-    let session_pool = sqlx::PgPool::connect_with((*db.pool.connect_options()).clone()).await?;
+    let session_pool = separate_pool(&db.pool, 2).await?;
     app.state.printer.sessions().stop(id.parse()?);
     printer.set_print([("bed_temper", json!(56.0))]).await;
     prism3d::resume(
@@ -140,7 +156,7 @@ async fn commands_fail_closed_when_the_binding_cannot_be_read() -> TestResult {
     let listed = listed_when(&app, |printer| printer["bed_temp"] == 56.0).await;
     assert_eq!(listed["bambu_controls"], "verified");
 
-    session_pool.close().await;
+    crate::machines_sql!(&session_pool, |pool| pool.close().await);
     let refused = control(&app, &id, "light_on").await?;
     assert_eq!(refused.status(), 503);
     assert_eq!(
@@ -260,16 +276,18 @@ async fn an_existing_printer_fails_closed_then_a_report_restores_verified_contro
     let address = broker(&printer);
     let db = database().await;
     let id = uuid::Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, address, model, protocol, serial, access_token)
-         values ($1, 'Existing', $2, 'bambu-x1c', 'bambu', $3, $4)",
-    )
-    .bind(id)
-    .bind(&address)
-    .bind(SERIAL)
-    .bind(CODE)
-    .execute(&db.pool)
-    .await?;
+    crate::machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, address, model, protocol, serial, access_token)
+             values ($1, 'Existing', $2, 'bambu-x1c', 'bambu', $3, $4)",
+        )
+        .bind(id)
+        .bind(&address)
+        .bind(SERIAL)
+        .bind(CODE),
+        execute
+    )?;
     let app = common::serve(&db).await;
     let listed = listed_when(&app, |printer| printer["id"].is_string()).await;
     assert_eq!(listed["developer_mode"], "unverified");
@@ -358,11 +376,13 @@ async fn a_poll_from_an_old_revision_cannot_replace_the_current_mode_even_at_the
     let (db, app, id) = start_saved(&address, Some("verified")).await?;
     listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
     // Simulate a newer setup for the same credentials before the old task can be retired.
-    sqlx::query(
-        "update printers set connection_revision = gen_random_uuid(), developer_mode = 'off'",
-    )
-    .execute(&db.pool)
-    .await?;
+    let revision = uuid::Uuid::new_v4();
+    crate::machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set connection_revision = $1, developer_mode = 'off'")
+            .bind(revision),
+        execute
+    )?;
     let uuid = id.parse()?;
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         while app.state.printer.sessions().is_watching(uuid) {

@@ -213,7 +213,7 @@ pub(in crate::printers) enum Purpose {
 /// An explicit still endpoint owns snapshots even if the live feed is
 /// already playing. Do not fall back to a different source on failure.
 pub(in crate::printers) async fn of_printer(
-    pool: &sqlx::PgPool,
+    pool: &crate::database::Pool,
     cameras: &Cameras,
     id: Uuid,
     purpose: Purpose,
@@ -225,7 +225,7 @@ pub(in crate::printers) async fn of_printer(
 
 /// Read the revision and target together. Discovered cameras are for interactive viewing only.
 async fn automatic_still(
-    pool: &sqlx::PgPool,
+    pool: &crate::database::Pool,
     cameras: &Cameras,
     printer: Uuid,
     plate: Option<(Uuid, Uuid)>,
@@ -245,7 +245,7 @@ async fn automatic_still(
 
 /// Retain only the revision with the captured image, never its credentials.
 pub(in crate::printers) async fn finish_frame(
-    pool: &sqlx::PgPool,
+    pool: &crate::database::Pool,
     cameras: &Cameras,
     printer: Uuid,
 ) -> Option<(Uuid, bytes::Bytes)> {
@@ -255,7 +255,7 @@ pub(in crate::printers) async fn finish_frame(
 
 /// Layers and advisory checks must not use a picture held before the request.
 pub(in crate::printers) async fn fresh_frame(
-    pool: &sqlx::PgPool,
+    pool: &crate::database::Pool,
     cameras: &Cameras,
     printer: Uuid,
     revision: Uuid,

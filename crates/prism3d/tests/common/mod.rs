@@ -1,9 +1,12 @@
-//! Shared by the integration tests: a disposable Postgres, and the app served on a free port.
+//! Shared by the integration tests: disposable owner databases and the app served on a free port.
 //! Each test file uses only part of this, so unused items are expected.
 #![allow(dead_code)]
 
 pub mod equipment;
+pub mod machines;
 pub mod sse;
+
+pub use machines::MachinesDatabase;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,14 +29,13 @@ pub fn session_key() -> &'static [u8; 32] {
     })
 }
 
-/// Independent migrated owner databases on disposable Postgres.
+/// Independent migrated Machines and Host databases.
 pub struct Database {
-    _machines: test_support::Postgres,
+    pub machines: MachinesDatabase,
     _host: test_support::Postgres,
-    pub pool: PgPool,
+    pub pool: printer_service::database::Pool,
     pub host_pool: PgPool,
     pub host_url: String,
-    pub machines_url: String,
 }
 
 impl Database {
@@ -43,16 +45,12 @@ impl Database {
 }
 
 pub async fn database() -> Database {
-    let (machines, host) = tokio::join!(
-        test_support::machines_database(),
-        test_support::host_database()
-    );
+    let (machines, host) = tokio::join!(MachinesDatabase::new(), test_support::host_database());
     Database {
         pool: machines.pool.clone(),
         host_pool: host.pool.clone(),
         host_url: host.url.clone(),
-        machines_url: machines.url.clone(),
-        _machines: machines,
+        machines,
         _host: host,
     }
 }

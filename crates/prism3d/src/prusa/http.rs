@@ -14,9 +14,9 @@ use super::Failure;
 use super::discovery::Verified;
 use super::discovery::printers::DetailTarget;
 use super::store::{self, Accounts, Action, Check, Destination, NO_KEY, STALE};
-use crate::ai::key_check;
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::machines_key_check as key_check;
 
 mod buddy;
 mod fleet;
@@ -186,7 +186,7 @@ async fn connect(
         (None, None) => None,
         (Some(id), Some(revision)) if !id.is_nil() && !revision.is_nil() => {
             let action = Action { id, revision };
-            store::require_target(&state.pool, profile, action).await?;
+            store::require_target((&state.pool).into(), profile, action).await?;
             Some(action)
         }
         _ => {

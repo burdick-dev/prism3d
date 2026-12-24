@@ -2,10 +2,10 @@
 
 use std::net::Ipv4Addr;
 
-use sea_query::{Expr, ExprTrait, Func, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use printer_service::database::{Transaction, expressions::lock};
+use printer_service::query_tx;
+use sea_query::{Expr, ExprTrait, Func, LockType, Query};
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{ACCOUNTS, Accounts, Action, BINDINGS, STALE, Saved, camera, current};
@@ -26,33 +26,28 @@ pub(in crate::prusa) struct Edit {
 }
 
 impl Accounts<'_> {
-    pub async fn edit_printer(
-        &self,
-        mut tx: Transaction<'_, Postgres>,
-        edit: Edit,
-    ) -> ApiResult<()> {
+    pub async fn edit_printer(&self, mut tx: Transaction<'_>, edit: Edit) -> ApiResult<()> {
         // Keep the locally checked grant current through the edit, even
         // if another request is replacing or revoking it.
         let action = Action {
             id: edit.account_id,
             revision: edit.revision,
         };
-        let (sql, args) = Query::select()
+        let mut statement = Query::select()
             .columns(Saved::COLUMNS)
             .from(ACCOUNTS)
             .and_where(action.account_scope(self.profile))
-            .lock(LockType::Update)
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with::<_, Saved, _>(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(internal("lock personal Prusa connection"))?
+            .take();
+        lock(&mut statement, tx.engine(), LockType::Update);
+        let account: Option<Saved> = query_tx!(&mut tx, statement, query_as_with, fetch_optional)
+            .map_err(internal("lock personal Prusa connection"))?;
+        account
             .filter(|account| self.connected(account))
             .ok_or(STALE)?;
 
         let camera_sent = Expr::val(edit.buddy_camera.is_some());
         let camera = edit.buddy_camera.flatten();
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table(BINDINGS)
             .value("name", edit.name)
             .value("location", edit.location)
@@ -75,10 +70,8 @@ impl Accounts<'_> {
             )
             .and_where(action.binding_scope(self.profile))
             .and_where(Expr::col("id").eq(edit.id))
-            .build_sqlx(PostgresQueryBuilder);
-        let updated = sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *tx)
-            .await
+            .take();
+        let updated = query_tx!(&mut tx, statement, query_with, execute)
             .map_err(internal("edit personal Prusa printer"))?;
         current(updated.rows_affected())?;
         tx.commit()

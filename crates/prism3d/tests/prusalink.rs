@@ -282,10 +282,13 @@ async fn control(app: &App, id: &str, control: &str) -> reqwest::Response {
 }
 
 async fn hardware(db: &common::Database) -> Option<String> {
-    sqlx::query_scalar("select encode(prusa_hardware, 'hex') from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap()
+    let digest: Option<Vec<u8>> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select prusa_hardware from printers"),
+        fetch_one
+    )
+    .unwrap();
+    digest.map(hex::encode)
 }
 
 #[tokio::test]
@@ -298,10 +301,12 @@ async fn the_nozzle_lookup_also_identifies_the_printer_without_disclosing_its_se
     assert_eq!(listed["toolheads"][0]["nozzle"]["diameter"], 0.4);
     assert!(!listed.to_string().contains(SERIAL)); // allow-text-assert: the serial is absent
     assert!(listed.get("prusa_hardware").is_none());
-    let stored_serial: Option<String> = sqlx::query_scalar("select serial from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let stored_serial: Option<String> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select serial from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(stored_serial, None);
     assert_eq!(hardware(&db).await, Some(hardware_digest()));
 
@@ -583,16 +588,20 @@ async fn a_core_one_is_saved_only_once_prusalink_accepts_its_api_key() {
         refused.text().await.unwrap(),
         r#"{"error":"token_refused"}"#
     );
-    let saved: i64 = sqlx::query_scalar("select count(*) from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let saved: i64 = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(saved, 0);
     core_one(&app, &address).await;
-    let protocol: String = sqlx::query_scalar("select protocol from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let protocol: String = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select protocol from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(protocol, "prusalink");
 }
 
@@ -761,10 +770,12 @@ async fn a_new_api_key_is_tested_before_it_is_saved() {
         refused.text().await.unwrap(),
         r#"{"error":"token_refused"}"#
     );
-    let token: Option<String> = sqlx::query_scalar("select access_token from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let token: Option<String> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select access_token from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(token.as_deref(), Some("printer-password"));
     let moonraker_model = reqwest::Client::new()
         .post(format!("{}/api/printers/{id}", app.url))

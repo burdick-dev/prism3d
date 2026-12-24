@@ -1,11 +1,11 @@
 //! Automatic callers receive only an advisory, never calibration data or pixels.
 //! The trigger owns the job identity and must recheck it after camera I/O.
-#[cfg(unix)]
-use sqlx::PgConnection;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Calibration, PlateAdvisory, photograph, store};
+use crate::database::Pool;
+#[cfg(unix)]
+use crate::database::Transaction;
 use crate::printers::{Cameras, store::Connection};
 
 pub struct Probe {
@@ -16,7 +16,7 @@ pub struct Probe {
 impl Probe {
     /// Load under the caller's printer lock, but do not keep it while capturing.
     #[cfg(unix)]
-    pub async fn configured(db: &mut PgConnection, printer: Uuid) -> sqlx::Result<Option<Self>> {
+    pub async fn configured(db: &mut Transaction<'_>, printer: Uuid) -> sqlx::Result<Option<Self>> {
         if !store::enabled(db, printer).await? {
             return Ok(None);
         }
@@ -32,7 +32,7 @@ impl Probe {
         self.calibration.revision
     }
 
-    pub async fn run(self, pool: &PgPool, cameras: &Cameras, context: Uuid) -> PlateAdvisory {
+    pub async fn run(self, pool: &Pool, cameras: &Cameras, context: Uuid) -> PlateAdvisory {
         match photograph(
             pool,
             cameras,
@@ -50,7 +50,7 @@ impl Probe {
 
     #[cfg(unix)]
     pub async fn current(
-        db: &mut PgConnection,
+        db: &mut Transaction<'_>,
         printer: Uuid,
         revision: Uuid,
     ) -> sqlx::Result<bool> {
@@ -59,7 +59,7 @@ impl Probe {
 }
 
 pub(in crate::printers) fn observe(
-    pool: &PgPool,
+    pool: &Pool,
     cameras: &Cameras,
     printer: &Connection,
     job: Uuid,
@@ -76,7 +76,7 @@ pub(in crate::printers) fn observe(
 }
 
 async fn preparation(
-    pool: &PgPool,
+    pool: &Pool,
     cameras: &Cameras,
     printer: Uuid,
     binding: Uuid,

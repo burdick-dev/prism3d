@@ -4,11 +4,11 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
+use prism3d_storage::registry::PENDING_FILE_PREFIX as PENDING;
 use rustix::fs::{self, AtFlags, Dir};
 use rustix::io::Errno;
 use uuid::Uuid;
 
-use super::publication::PENDING;
 use super::{ApiError, BlobKey, Filesystem, Root};
 
 const ABANDONED: Duration = Duration::from_secs(24 * 60 * 60);

@@ -13,6 +13,12 @@ const APPLY: &str = "external-changes/apply";
 
 #[path = "external/moves.rs"]
 mod binding;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "external/managed_local.rs"]
+mod managed_local;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "external/managed_remote.rs"]
+mod managed_remote;
 #[path = "external/policies.rs"]
 mod policies;
 

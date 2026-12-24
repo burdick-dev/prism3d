@@ -1,0 +1,17 @@
+# Opt in only for dedicated buckets whose lifecycle and endpoint are under
+# deployment custody. PROJECT_STORAGE_S3_DIR is a host directory, not a secret.
+services:
+  projects:
+    environment:
+      PROJECT_STORAGE_S3_DIR: /run/project-storage-s3
+    secrets:
+      - source: project_s3_key
+        target: /run/project-storage-s3/key
+      - source: project_s3_slots
+        target: /run/project-storage-s3/slots.json
+
+secrets:
+  project_s3_key:
+    file: ${PROJECT_STORAGE_S3_DIR:?Set PROJECT_STORAGE_S3_DIR to the trusted S3 configuration directory}/key
+  project_s3_slots:
+    file: ${PROJECT_STORAGE_S3_DIR:?Set PROJECT_STORAGE_S3_DIR to the trusted S3 configuration directory}/slots.json

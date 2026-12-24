@@ -2,8 +2,10 @@ use std::process::ExitCode;
 
 use tracing_subscriber::{Layer, filter, layer::SubscriberExt, util::SubscriberInitExt};
 
-#[tokio::main]
-async fn main() -> ExitCode {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod release_storage;
+
+fn main() -> ExitCode {
     let level = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::registry()
@@ -17,23 +19,49 @@ async fn main() -> ExitCode {
                 .with_filter(level),
         )
         .init();
-    if let Err(error) = run().await {
+    if let Err(error) = run_release() {
         tracing::error!("{error}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-async fn run() -> Result<(), String> {
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn run_release() -> Result<(), String> {
+    Err("Projects managed Storage requires Linux or macOS".into())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn run_release() -> Result<(), String> {
+    // Fail on a missing owner URL before touching the independent catalog or
+    // asking for its process lock (another instance may already hold it).
     let database_url =
         std::env::var("DATABASE_URL").map_err(|_var_error| "DATABASE_URL is required")?;
     let bind = std::env::var("PROJECT_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()
         .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")?;
-    let config = project_service::Config::from_lookup(|name| std::env::var(name).ok())?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("could not start Projects runtime: {error}"))?;
+    let (config, _storage_lock) = runtime
+        .block_on(release_storage::start())
+        .map_err(|error| error.to_string())?;
+    let result = runtime.block_on(run(config, &database_url, bind));
+    // Keep exclusive ownership until private staging and in-flight workers stop.
+    drop(runtime);
+    result
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn run(
+    config: project_service::Config,
+    database_url: &str,
+    bind: std::net::SocketAddr,
+) -> Result<(), String> {
     let (listener, router, staging) =
-        project_service::start_with_staging(&database_url, bind, config)
+        project_service::start_with_staging(database_url, bind, config)
             .await
             .map_err(|error| error.to_string())?;
     let (stop, stopping) = tokio::sync::oneshot::channel();

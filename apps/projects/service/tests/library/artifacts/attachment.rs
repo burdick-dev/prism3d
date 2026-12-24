@@ -26,6 +26,28 @@ async fn attach(api: &Api, writer: Uuid, plan: &Value) -> Response {
         .unwrap()
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_managed_artifact_copies_its_exact_original_to_another_location() {
+    let f = managed_s3::Fixture::start().await;
+    let api = &f.api;
+    let original = local::upload(Uuid::new_v4(), f.local, FILE_NAME, &fixture());
+    let project = response_json(local::send(api, f.writer, original).await, 201).await;
+    let artifact = selection(Uuid::new_v4(), f.location, NAME, TOOLPATH);
+    let source = response_json(send(api, f.writer, artifact).await, 201).await;
+    let plan = intent(&project, &source);
+    let copied = response_json(attach(api, f.writer, &plan).await, 201).await;
+    let revision = uuid(&copied["entries"][0]["revision_id"]);
+    let original = format!("/{}/revisions/{revision}/original", project_id(&project));
+    let response = api.get(&original, Some(f.writer)).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.bytes().await.unwrap().as_ref(), TOOLPATH);
+    assert_eq!(
+        response_json(attach(api, f.writer, &plan).await, 200).await,
+        copied
+    );
+}
+
 #[tokio::test]
 async fn discard_preview_checks_ownership_holds_pins_and_attached_copies() {
     use project_service::accounting::{Blocker, Error, Removal, preview};
@@ -254,6 +276,54 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
         .await
         .unwrap();
     response_json(attach(api, writer, &plan).await, 404).await;
+}
+
+#[tokio::test]
+async fn discarding_an_artifact_during_its_copy_prevents_attachment_until_recovered() {
+    let storage = Rustfs::start().await;
+    let key = blob_key(TOOLPATH);
+    let (relay, task, reading, resume) =
+        settings::gated_relay(storage.server.endpoint.clone(), move |request| {
+            request.method() == reqwest::Method::GET && request.uri().path().ends_with(&key)
+        })
+        .await;
+    let api = Api::start(storage.config_at(&relay)).await;
+    let writer = Uuid::new_v4();
+    let imported = response_json(
+        api.import(writer, form(Uuid::new_v4(), "Source", SOURCE, fixture()))
+            .await,
+        201,
+    )
+    .await;
+    let source = stage(&api, writer, &imported, NAME, TOOLPATH).await;
+    let id = uuid(&source["id"]);
+    let plan = intent(&imported, &source);
+    let (response, ()) = tokio::join!(attach(&api, writer, &plan), async {
+        tokio::time::timeout(Duration::from_secs(10), reading.notified())
+            .await
+            .unwrap();
+        lifecycle::discard(&api, writer, id, true, 200).await;
+        resume.notify_one();
+    });
+    assert_eq!(response.status(), 409);
+    let files = format!("/{}/files", project_id(&imported));
+    let history = response_json(api.get(&files, Some(writer)).await, 200).await;
+    assert_eq!(history["generation"], 1);
+
+    lifecycle::discard(&api, writer, id, false, 200).await;
+    let saved = response_json(attach(&api, writer, &plan).await, 201).await;
+    let revision = uuid(&saved["entries"][0]["revision_id"]);
+    let original = format!("/{}/revisions/{revision}/original", project_id(&imported));
+    assert_eq!(
+        api.get(&original, Some(writer))
+            .await
+            .bytes()
+            .await
+            .unwrap()
+            .as_ref(),
+        TOOLPATH
+    );
+    task.abort();
 }
 
 #[tokio::test]

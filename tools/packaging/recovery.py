@@ -106,7 +106,7 @@ class Package:
         if self.schema_databases:
             names.add("workshop-schema")
         if PROJECTS in self.databases:
-            names.update(("projects", "project-storage-init", "rustfs"))
+            names.add("projects")
         return names
 
     def consumers(self, db: Database) -> tuple[str, ...]:

@@ -320,6 +320,7 @@ impl Review {
             }
         };
         adopt(&mut self.tx, &self.work, &change, &saved).await?;
+        settings::confirm_managed(state, self.work.location_id).await?;
         super::commit(state, self.tx, project, Some(self.lease), None).await?;
         Ok(saved)
     }

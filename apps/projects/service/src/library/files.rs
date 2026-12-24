@@ -16,9 +16,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::original::StagedFile;
-use super::{
-    ApiError, Library, STORAGE_TIMEOUT, cleanup, models, settings, store, upload, with_codec,
-};
+use super::{ApiError, Library, cleanup, models, settings, store, upload, with_codec};
 use crate::Profile;
 use lineage::Derivation;
 pub(super) use lineage::record_inputs;
@@ -154,9 +152,12 @@ pub(super) async fn save(
     settings::reserve(&mut tx, binding.0).await?;
     let backend = settings::backend(&mut tx, &state, binding.0).await?;
     let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
-    timeout(STORAGE_TIMEOUT, save.file.store(&backend, &lease))
-        .await
-        .map_err(ApiError::storage_cause("time out storing project file"))??;
+    timeout(
+        save.file.storage_deadline(&backend),
+        save.file.store(&backend, &lease),
+    )
+    .await
+    .map_err(ApiError::storage_cause("time out storing project file"))??;
     // Only hold project and membership locks while publishing. A move or
     // permission change during transfer must not strand a committed revision.
     let current = store::writer_location(&mut *tx, profile.0, project, true).await?;
@@ -171,6 +172,7 @@ pub(super) async fn save(
     }
     let saved = save.publish_upload(&mut tx).await?;
     cleanup::stored(&mut tx, leftovers).await?;
+    backend.confirm_binding().await?;
     let incoming = (saved.revision_id, file.content);
     super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))

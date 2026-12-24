@@ -1,4 +1,6 @@
 mod edit;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod managed;
 mod store;
 mod vault;
 
@@ -12,7 +14,7 @@ use serde::Serialize;
 use sqlx::PgTransaction;
 use uuid::Uuid;
 
-use super::storage::{Backend, Bucket, Destination, Storage};
+use super::storage::{Backend, BoundLocation, Bucket, Destination, Storage};
 use super::{ApiError, Library};
 use crate::Profile;
 use store::Location;
@@ -75,6 +77,13 @@ impl Location {
     }
 
     async fn backend(&self, state: &Library) -> Result<Backend, ApiError> {
+        if let Some(storage) = &state.managed_storage {
+            return Ok(Backend::Managed(BoundLocation::new(
+                storage.clone(),
+                self.id.into(),
+                state.pool.clone(),
+            )));
+        }
         if let Some(root) = self.root.as_ref() {
             let path = state
                 .storage_roots
@@ -119,6 +128,16 @@ impl Location {
 
     async fn summary(self, state: &Library, default: Option<Uuid>) -> Summary {
         let available = self.available(state).await;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(locations) = state.managed_storage.as_ref().and_then(|s| s.locations()) {
+            let initial = state
+                .managed_storage
+                .as_ref()
+                .is_some_and(|s| s.is_initial(self.id.into()));
+            return self
+                .managed_summary(locations, default, available, initial)
+                .await;
+        }
         let external = self.external();
         let kind = self.display_kind().to_owned();
         Summary {
@@ -130,6 +149,45 @@ impl Location {
             in_use: self.in_use,
             external,
             root: self.root,
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    async fn managed_summary(
+        self,
+        locations: &prism3d_storage::registry::Locations,
+        default: Option<Uuid>,
+        available: bool,
+        initial: bool,
+    ) -> Summary {
+        use prism3d_storage::registry::LocationKind;
+        let (kind, root, external) = match locations.details(self.id.into()).await {
+            Ok(details) => match details.kind {
+                LocationKind::Local { root_key } => ("filesystem", Some(root_key), None),
+                LocationKind::Bucket { address } => (
+                    "external",
+                    None,
+                    address.map(|address| Destination {
+                        endpoint: address.endpoint,
+                        bucket: address.bucket,
+                        region: address.region,
+                    }),
+                ),
+            },
+            Err(error) => {
+                tracing::warn!(%error, "Cannot confirm Library destination metadata");
+                ("managed", None, None)
+            }
+        };
+        Summary {
+            id: self.id,
+            name: self.name,
+            kind: kind.into(),
+            is_default: default == Some(self.id),
+            available,
+            in_use: self.in_use || initial,
+            external,
+            root,
         }
     }
 }
@@ -147,6 +205,19 @@ pub(super) async fn backend(
     store::location(&mut **tx, id).await?.backend(state).await
 }
 
+pub(super) async fn confirm_managed(state: &Library, id: Uuid) -> Result<(), ApiError> {
+    if let Some(storage) = &state.managed_storage {
+        return Backend::Managed(BoundLocation::new(
+            storage.clone(),
+            id.into(),
+            state.pool.clone(),
+        ))
+        .confirm_binding()
+        .await;
+    }
+    Ok(())
+}
+
 pub(super) async fn configured(state: &Library) -> Result<bool, ApiError> {
     // Browsing and search should not wait for a remote bucket probe.
     let any: bool = sqlx::query_scalar("select exists(select from project_storage_locations)")
@@ -162,8 +233,12 @@ pub(super) async fn destinations(
     _: Profile,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let registry = store::read(&state.pool).await?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(locations) = state.managed_storage.as_ref().and_then(|s| s.locations()) {
+        return Ok(Json(managed::picker(locations, registry).await?));
+    }
     let locations: Vec<_> = registry.locations.iter().map(|location| {
-        let configured = match &location.root {
+        let configured = state.managed_storage.is_some() || match &location.root {
             Some(root) => state.storage_roots.contains_key(root) && location.root_id.is_some(),
             None if location.kind == "deployment" => state.storage.deployment_bucket().is_some_and(|bucket| {
                 location.bound_destination.as_deref() == Some(bucket.id.as_slice())
@@ -182,15 +257,42 @@ pub(super) async fn get(
     State(state): State<Library>,
     _: Profile,
 ) -> Result<Json<Settings>, ApiError> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(locations) = state.managed_storage.as_ref().and_then(|s| s.locations()) {
+        managed::sync(&state, locations).await?;
+        let registry = store::read(&state.pool).await?;
+        let summaries: Vec<_> = stream::iter(registry.locations)
+            .map(|location| location.summary(&state, registry.settings.default_id))
+            .buffered(4)
+            .collect()
+            .await;
+        let roots = state
+            .storage_roots
+            .keys()
+            .filter(|name| {
+                !summaries
+                    .iter()
+                    .any(|summary| summary.root.as_ref() == Some(*name))
+            })
+            .cloned()
+            .collect();
+        return Ok(Json(Settings {
+            revision: registry.settings.revision,
+            can_add_s3: locations.can_enroll_bucket(),
+            roots,
+            locations: summaries,
+        }));
+    }
     let registry = store::read(&state.pool).await?;
     let roots = state
         .storage_roots
         .keys()
         .filter(|name| {
-            !registry
-                .locations
-                .iter()
-                .any(|location| location.root.as_ref() == Some(*name))
+            state.managed_storage.is_none()
+                && !registry
+                    .locations
+                    .iter()
+                    .any(|location| location.root.as_ref() == Some(*name))
         })
         .cloned()
         .collect();
@@ -202,7 +304,7 @@ pub(super) async fn get(
         .await;
     Ok(Json(Settings {
         revision: registry.settings.revision,
-        can_add_s3: state.storage_key.is_some(),
+        can_add_s3: state.managed_storage.is_none() && state.storage_key.is_some(),
         roots,
         locations,
     }))

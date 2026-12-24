@@ -32,6 +32,7 @@ pub(super) async fn migrate(pool: &PgPool) -> Result<(), StartError> {
                           'project_artifacts', 'project_derivations', 'project_design_queues',
                           'project_design_receipts', 'project_designs', 'project_file_revisions',
                           'project_files', 'project_grouped_imports', 'project_imports',
+                          'project_managed_objects', 'project_managed_releases', 'project_managed_storage',
                           'project_members', 'project_models', 'project_production_references',
                           'project_revision_credits', 'project_revision_inputs',
                           'project_revision_presentations', 'project_snapshot_entries',

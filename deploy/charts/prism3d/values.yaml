@@ -14,9 +14,11 @@ providersSecret: ""
 projects:
   enabled: true
   image: ""
-  # Storage encryption key ("key") and optional deployment S3 credentials.
-  settingsKeySecret: ""
-  storageSecret: ""
+  # Persistent local disk for the private catalog and the default Library.
+  storageSize: 10Gi
+  storageClassName: ""
+  # Optional Secret with "key" and "slots.json"; no S3 object credentials here.
+  storageS3Secret: ""
   # Optional Secret with PROJECT_DISCOVER_KEY and/or PROJECT_COMMUNITY_KEY.
   connectorsSecret: ""
 

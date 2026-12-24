@@ -4,15 +4,19 @@ use std::time::SystemTime;
 use aws_sdk_s3::operation::get_object::GetObjectOutput;
 use aws_sdk_s3::operation::list_objects_v2::ListObjectsV2Output;
 use aws_sdk_s3::types::Object;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use prism3d_storage::registry::{RemoteEntry, RemoteWorkspace};
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
-use super::publication::{hash_and_copy, strong_tag};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::publication::remote_error;
+use super::publication::{Native, hash_and_copy, strong_tag};
 use super::{ApiError, Bucket};
 use crate::library::storage::inventory::{self, changed};
 use crate::library::storage::{Observed, blocking, publication::MANIFEST};
 
-type Listing = BTreeMap<String, Object>;
+type Listing = BTreeMap<String, Entry>;
 
 impl Bucket {
     pub(in crate::library::storage) async fn scan_working(
@@ -20,25 +24,9 @@ impl Bucket {
         directory: &str,
         expected: &[u8],
     ) -> Result<Vec<Observed>, ApiError> {
-        let listing = self.project_listing(directory, expected).await?;
-        let mut files = Vec::new();
-        for (path, object) in &listing {
-            if inventory::eligible(directory, path.strip_suffix('/').unwrap_or(path)) {
-                files.push(self.observe(path, object).await?);
-            }
-        }
-        self.check_unchanged(directory, expected, listing).await?;
-        Ok(files)
-    }
-
-    async fn observe(&self, path: &str, object: &Object) -> Result<Observed, ApiError> {
-        let size = size(object)?;
-        let mut file = Observed::pending(path.to_owned(), size);
-        if inventory::hashable(size) {
-            file.quiet_seconds = quiet_seconds(object)?;
-            file.sha256 = Some(self.copy(object, &mut tokio::io::sink()).await?);
-        }
-        Ok(file)
+        Native::Classic(self)
+            .scan_working(directory, expected)
+            .await
     }
 
     pub(in crate::library::storage) async fn snapshot_working(
@@ -49,14 +37,87 @@ impl Bucket {
         expected: &[u8],
         minimum: u64,
     ) -> Result<std::fs::File, ApiError> {
+        Native::Classic(self)
+            .snapshot_working(directory, path, sha256, expected, minimum)
+            .await
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(in crate::library::storage) async fn scan_working(
+    bucket: &RemoteWorkspace,
+    directory: &str,
+    expected: &[u8],
+) -> Result<Vec<Observed>, ApiError> {
+    Native::Managed(bucket)
+        .scan_working(directory, expected)
+        .await
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(in crate::library::storage) async fn snapshot_working(
+    bucket: &RemoteWorkspace,
+    directory: &str,
+    path: &str,
+    sha256: &str,
+    expected: &[u8],
+    minimum: u64,
+) -> Result<std::fs::File, ApiError> {
+    Native::Managed(bucket)
+        .snapshot_working(directory, path, sha256, expected, minimum)
+        .await
+}
+
+impl Native<'_> {
+    async fn scan_working(
+        &self,
+        directory: &str,
+        expected: &[u8],
+    ) -> Result<Vec<Observed>, ApiError> {
+        let listing = self.project_listing(directory, expected).await?;
+        let mut files = Vec::new();
+        for (path, object) in &listing {
+            if inventory::eligible(directory, path.strip_suffix('/').unwrap_or(path)) {
+                files.push(self.observe(directory, path, object).await?);
+            }
+        }
+        self.check_unchanged(directory, expected, listing).await?;
+        Ok(files)
+    }
+
+    async fn observe(
+        &self,
+        directory: &str,
+        path: &str,
+        object: &Entry,
+    ) -> Result<Observed, ApiError> {
+        let size = object.size()?;
+        let mut file = Observed::pending(path.to_owned(), size);
+        if inventory::hashable(size) {
+            file.quiet_seconds = object.quiet_seconds()?;
+            file.sha256 = Some(hex::encode(
+                self.copy(directory, object, &mut tokio::io::sink()).await?,
+            ));
+        }
+        Ok(file)
+    }
+
+    async fn snapshot_working(
+        &self,
+        directory: &str,
+        path: &str,
+        sha256: &str,
+        expected: &[u8],
+        minimum: u64,
+    ) -> Result<std::fs::File, ApiError> {
         let listing = self.project_listing(directory, expected).await?;
         let object = listing.get(path).ok_or_else(changed)?;
-        if !inventory::hashable(size(object)?) || quiet_seconds(object)? < minimum {
+        if !inventory::hashable(object.size()?) || object.quiet_seconds()? < minimum {
             return Err(changed());
         }
         let mut copy =
             File::from_std(blocking("create working snapshot", tempfile::tempfile).await?);
-        if self.copy(object, &mut copy).await? != sha256 {
+        if hex::encode(self.copy(directory, object, &mut copy).await?) != sha256 {
             return Err(changed());
         }
         copy.flush()
@@ -83,18 +144,79 @@ impl Bucket {
 
     async fn copy(
         &self,
-        object: &Object,
+        _directory: &str,
+        object: &Entry,
         out: &mut (impl AsyncWrite + Unpin),
-    ) -> Result<String, ApiError> {
-        let response = self.versioned(object).await?;
-        let size = size(object)?;
-        let (count, hash) = hash_and_copy(response, size, out).await?;
-        if count != size {
-            return Err(changed());
+    ) -> Result<[u8; 32], ApiError> {
+        match (self, object) {
+            (Self::Classic(bucket), Entry::Classic(object)) => {
+                let response = bucket.versioned(object).await?;
+                let size = classic_size(object)?;
+                let (count, hash) = hash_and_copy(response, size, out).await?;
+                (count == size).then_some(hash).ok_or_else(changed)
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            (Self::Managed(bucket), Entry::Managed(object)) => bucket
+                .copy_listed(_directory, object, out)
+                .await
+                .map_err(remote_error("read listed working object")),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            (Self::Classic(_), Entry::Managed(_)) | (Self::Managed(_), Entry::Classic(_)) => {
+                Err(changed())
+            }
         }
-        Ok(hex::encode(hash))
     }
 
+    /// Read a complete view, then verify that view's exact manifest bytes.
+    async fn project_listing(&self, directory: &str, expected: &[u8]) -> Result<Listing, ApiError> {
+        let prefix = format!("{directory}/");
+        let entries = match self {
+            Self::Classic(bucket) => bucket.classic_listing(&prefix).await?,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bucket) => bucket
+                .list(directory)
+                .await
+                .map_err(remote_error("list working directory"))?
+                .into_iter()
+                .map(Entry::Managed)
+                .collect(),
+        };
+        let mut listing = Listing::new();
+        for object in entries {
+            let path = object
+                .key()
+                .and_then(|key| key.strip_prefix(&prefix))
+                .ok_or_else(changed)?;
+            check_path(directory, path, object.size()?)?;
+            if listing.insert(path.to_owned(), object).is_some() {
+                return Err(changed());
+            }
+        }
+        check_ancestors(&listing)?;
+        let manifest = listing.get(MANIFEST).ok_or_else(changed)?;
+        self.check_manifest(directory, manifest, expected).await?;
+        Ok(listing)
+    }
+
+    async fn check_manifest(
+        &self,
+        directory: &str,
+        manifest: &Entry,
+        expected: &[u8],
+    ) -> Result<(), ApiError> {
+        if manifest.size()? != expected.len() as u64 {
+            return Err(changed());
+        }
+        let mut bytes = Vec::new();
+        self.copy(directory, manifest, &mut bytes).await?;
+        if bytes != expected {
+            return Err(changed());
+        }
+        Ok(())
+    }
+}
+
+impl Bucket {
     async fn versioned(&self, object: &Object) -> Result<GetObjectOutput, ApiError> {
         let tag = strong_tag(object.e_tag()).ok_or_else(changed)?;
         let response = self
@@ -117,54 +239,60 @@ impl Bucket {
         Ok(response)
     }
 
-    /// No delimiter: one page must account for every object at every depth.
-    /// A second listing after reading detects replacement during the scan.
-    async fn project_listing(&self, directory: &str, expected: &[u8]) -> Result<Listing, ApiError> {
-        let prefix = format!("{directory}/");
+    async fn classic_listing(&self, prefix: &str) -> Result<Vec<Entry>, ApiError> {
         let page = self
             .client
             .list_objects_v2()
             .bucket(&self.name)
-            .prefix(&prefix)
+            .prefix(prefix)
             .max_keys(i32::try_from(inventory::ENTRIES).unwrap_or(i32::MAX))
             .send()
             .await
             .map_err(ApiError::storage_cause("list working directory"))?;
-        check_page(&page, &prefix)?;
-        let mut listing = Listing::new();
-        for object in page.contents.unwrap_or_default() {
-            let path = object
-                .key()
-                .and_then(|key| key.strip_prefix(&prefix))
-                .ok_or_else(changed)?;
-            check_path(directory, path, size(&object)?)?;
-            if listing.insert(path.to_owned(), object).is_some() {
-                return Err(changed());
-            }
+        check_page(&page, prefix)?;
+        Ok(page
+            .contents
+            .unwrap_or_default()
+            .into_iter()
+            .map(Entry::Classic)
+            .collect())
+    }
+}
+
+#[derive(PartialEq)]
+enum Entry {
+    Classic(Object),
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    Managed(RemoteEntry),
+}
+
+impl Entry {
+    fn key(&self) -> Option<&str> {
+        match self {
+            Self::Classic(object) => object.key(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(object) => Some(object.key()),
         }
-        check_ancestors(&listing)?;
-        let manifest = listing.get(MANIFEST).ok_or_else(changed)?;
-        self.check_manifest(manifest, expected).await?;
-        Ok(listing)
     }
 
-    async fn check_manifest(&self, manifest: &Object, expected: &[u8]) -> Result<(), ApiError> {
-        if size(manifest)? != expected.len() as u64 {
-            return Err(changed());
+    fn size(&self) -> Result<u64, ApiError> {
+        match self {
+            Self::Classic(object) => classic_size(object),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(object) => Ok(object.size()),
         }
-        let mut bytes = Vec::new();
-        self.versioned(manifest)
-            .await?
-            .body
-            .into_async_read()
-            .take(expected.len() as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(ApiError::storage_cause("read working manifest"))?;
-        if bytes != expected {
-            return Err(changed());
-        }
-        Ok(())
+    }
+
+    fn quiet_seconds(&self) -> Result<u64, ApiError> {
+        let modified = match self {
+            Self::Classic(object) => {
+                let time = *object.last_modified().ok_or_else(changed)?;
+                SystemTime::try_from(time).map_err(|_unrepresentable_time| changed())?
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(object) => object.modified().ok_or_else(changed)?,
+        };
+        Ok(inventory::quiet_seconds(modified))
     }
 }
 
@@ -221,15 +349,9 @@ fn check_path(directory: &str, path: &str, size: u64) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn size(object: &Object) -> Result<u64, ApiError> {
+fn classic_size(object: &Object) -> Result<u64, ApiError> {
     object
         .size()
         .and_then(|n| n.try_into().ok())
         .ok_or_else(changed)
-}
-
-fn quiet_seconds(object: &Object) -> Result<u64, ApiError> {
-    let time = *object.last_modified().ok_or_else(changed)?;
-    let modified = SystemTime::try_from(time).map_err(|_unrepresentable_time| changed())?;
-    Ok(inventory::quiet_seconds(modified))
 }

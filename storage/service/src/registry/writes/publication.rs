@@ -1,12 +1,15 @@
+use std::ops::Deref;
+
 use prism3d_contracts::storage::objects_v1::{
     ByteRange, ByteStream, ObjectRef, OwnerGrant, OwnerId, ReleaseRequest, StorageError, WriteId,
 };
 
 use super::reader::RangeReader;
 use super::{LocalObjects, saved_stamp};
+use crate::registry::LocalRegistry;
 use crate::registry::store::{Disposition, State, Write};
 
-impl LocalObjects<'_> {
+impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
     /// Commit a readable local version or return the original historical receipt.
     ///
     /// # Errors

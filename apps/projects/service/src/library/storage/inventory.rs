@@ -4,6 +4,8 @@
 use std::time::SystemTime;
 
 use axum::http::StatusCode;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use prism3d_storage::registry::Workspace;
 
 use super::publication::{MANIFEST, ProjectManifest, valid_directory, valid_relative_path};
 use super::{ApiError, Backend};
@@ -146,7 +148,20 @@ impl Backend {
                 .then_some(())
                 .ok_or_else(changed),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Filesystem(fs) => fs.verify_manifest(directory, expected).await,
+            Self::Filesystem(fs) => {
+                super::filesystem::verify_manifest(fs.workspace(), directory, expected).await
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bound) => match bound.workspace().await? {
+                Workspace::Local(local) => {
+                    super::filesystem::verify_manifest(local, directory, expected).await
+                }
+                Workspace::Remote(remote) => {
+                    super::s3::verify_manifest(&remote, directory, expected).await
+                }
+            },
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Self::Managed(_) => Err(ApiError::storage("open managed working directory")),
         }
     }
 
@@ -159,7 +174,20 @@ impl Backend {
         match self {
             Self::S3(bucket) => bucket.scan_working(directory, expected_manifest).await,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Filesystem(fs) => fs.scan_working(directory, expected_manifest).await,
+            Self::Filesystem(fs) => {
+                super::filesystem::scan_working(fs.workspace(), directory, expected_manifest).await
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bound) => match bound.workspace().await? {
+                Workspace::Local(local) => {
+                    super::filesystem::scan_working(local, directory, expected_manifest).await
+                }
+                Workspace::Remote(remote) => {
+                    super::s3::scan_working(&remote, directory, expected_manifest).await
+                }
+            },
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Self::Managed(_) => Err(ApiError::storage("open managed working directory")),
         }
     }
 
@@ -184,9 +212,43 @@ impl Backend {
             }
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Filesystem(fs) => {
-                fs.snapshot_working(directory, path, sha256, expected_manifest, minimum)
-                    .await
+                super::filesystem::snapshot_working(
+                    fs.workspace(),
+                    directory,
+                    path,
+                    sha256,
+                    expected_manifest,
+                    minimum,
+                )
+                .await
             }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bound) => match bound.workspace().await? {
+                Workspace::Local(local) => {
+                    super::filesystem::snapshot_working(
+                        local,
+                        directory,
+                        path,
+                        sha256,
+                        expected_manifest,
+                        minimum,
+                    )
+                    .await
+                }
+                Workspace::Remote(remote) => {
+                    super::s3::snapshot_working(
+                        &remote,
+                        directory,
+                        path,
+                        sha256,
+                        expected_manifest,
+                        minimum,
+                    )
+                    .await
+                }
+            },
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Self::Managed(_) => Err(ApiError::storage("open managed working directory")),
         }
     }
 }

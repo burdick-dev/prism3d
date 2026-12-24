@@ -1,4 +1,5 @@
-import { chromium, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { chromiumForSetup } from "./chromium-for-setup";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
 import { setUpWorkshop } from "./sign-in";
@@ -34,7 +35,7 @@ async function createAdmin(page: Page, code: string) {
 
 export default async function setupOwner() {
   const { owner, baseURL, code } = ownerSandbox();
-  const browser = await chromium.launch();
+  const browser = await chromiumForSetup();
   try {
     const page = await browser.newPage({ baseURL });
     if (owner === "printers") {

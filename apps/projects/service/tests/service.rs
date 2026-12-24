@@ -15,12 +15,14 @@ mod owner_database;
 #[tokio::test]
 async fn the_binary_rejects_bad_deployment_settings() {
     let db = test_support::postgres().await;
+    let storage = storage_data();
     for (setting, value) in [
         ("DATABASE_URL", None),
         ("PROJECT_BIND", Some("not an address")),
         ("DATABASE_URL", Some("not a database url")),
+        ("PROJECT_STORAGE_DATA_DIR", None),
     ] {
-        let mut command = service_command(&db.url);
+        let mut command = service_command(&db.url, storage.path());
         if let Some(value) = value {
             command.env(setting, value);
         } else {
@@ -34,7 +36,7 @@ async fn the_binary_rejects_bad_deployment_settings() {
     );
 
     // Each refusal changes just one setting from this working deployment.
-    let mut service = service_command(&db.url)
+    let mut service = service_command(&db.url, storage.path())
         .spawn()
         .expect("start project-service");
     check_health(&mut service).await;
@@ -91,7 +93,8 @@ async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
 
     let db = test_support::postgres().await;
     let dir = tempfile::Builder::new().prefix("").tempdir().unwrap();
-    let mut command = service_command(&db.url);
+    let storage = storage_data();
+    let mut command = service_command(&db.url, storage.path());
     command.env("PROJECT_STAGING_DIR", dir.path());
     fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
         .await
@@ -115,7 +118,18 @@ async fn has_migration_history(pool: &sqlx::PgPool) -> bool {
         .expect("read the migration history")
 }
 
-fn service_command(database: &str) -> Command {
+fn storage_data() -> tempfile::TempDir {
+    let storage = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::fs::create_dir(storage.path().join("library")).unwrap();
+    storage
+}
+
+fn service_command(database: &str, storage_data: &std::path::Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_project-service"));
     command.env_clear();
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
@@ -123,6 +137,10 @@ fn service_command(database: &str) -> Command {
     }
     command
         .env("DATABASE_URL", database)
+        .env(
+            "PROJECT_STORAGE_DATA_DIR",
+            storage_data.canonicalize().unwrap(),
+        )
         .env("PROJECT_BIND", "127.0.0.1:0")
         .env("RUST_LOG", "project_service=info")
         .env("NO_COLOR", "1")
@@ -172,7 +190,8 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     tokio::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))
         .await
         .unwrap();
-    let mut service = service_command(&postgres.url)
+    let storage = storage_data();
+    let mut service = service_command(&postgres.url, storage.path())
         .env("PROJECT_STAGING_DIR", directory.path())
         .spawn()
         .expect("start project-service");
@@ -186,7 +205,8 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
 async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
     let postgres = test_support::postgres().await;
     let directory = tempfile::tempdir().unwrap();
-    let mut service = service_command(&postgres.url)
+    let storage = storage_data();
+    let mut service = service_command(&postgres.url, storage.path())
         .current_dir(directory.path())
         .env("PROJECT_STAGING_DIR", "")
         .spawn()
@@ -194,6 +214,29 @@ async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
     check_health(&mut service).await;
     assert!(!directory.path().join("staging.sock").exists());
     stop(&mut service).await;
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_missing_owner_url_is_reported_even_while_the_catalog_is_in_use() {
+    let storage = storage_data();
+    let path = storage.path().canonicalize().unwrap();
+    let held = prism3d_storage::directory(&path).unwrap();
+    held.try_lock().unwrap();
+    let refused = service_command("", storage.path())
+        .env_remove("DATABASE_URL")
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let output = String::from_utf8(refused.stdout).unwrap();
+    let message = output
+        .lines()
+        .last()
+        .and_then(|line| line.rsplit_once(": "))
+        .map(|(_, message)| message);
+    assert_eq!(message, Some("DATABASE_URL is required"));
+    assert!(!path.join("catalog.sqlite3").exists());
 }
 
 async fn ready_address(service: &mut Child) -> SocketAddr {

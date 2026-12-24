@@ -10,9 +10,11 @@ use uuid::Uuid;
 use super::{Backend, conflict, manifest, publish, save, success};
 use crate::library::storage::{Bucket, Destination};
 
+mod managed;
+
 // Disposable RustFS covers normal publication in the Library API tests.
 // Force races here that would otherwise require timing two service requests.
-async fn bucket(router: Router) -> Backend {
+async fn classic_bucket(router: Router) -> Backend {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let destination = Destination {
         endpoint: Some(format!("http://{}", listener.local_addr().unwrap())),
@@ -58,7 +60,7 @@ fn manifest_race(id: Uuid, winner: i64) -> Router {
 async fn a_losing_manifest_put_only_succeeds_if_the_winner_published_the_same_bytes() {
     let id = Uuid::new_v4();
     for winner in [2, 3] {
-        let backend = bucket(manifest_race(id, winner)).await;
+        let backend = managed::bucket(manifest_race(id, winner)).await;
         let result = save(&backend, id, 2).await;
         if winner == 2 {
             success(result);
@@ -80,11 +82,38 @@ async fn a_working_put_losing_to_another_writer_checks_the_bytes_not_the_etag() 
         },
     );
     let backend =
-        bucket(Router::new().route("/projects/Projects/{project}/part.step", route)).await;
+        managed::bucket(Router::new().route("/projects/Projects/{project}/part.step", route)).await;
     let path = "Projects/Desk bracket [a2bc1234abcd]/part.step";
     success(publish(&backend, path, b"first").await);
     conflict(publish(&backend, path, b"other").await);
     conflict(publish(&backend, path, b"longer").await);
+}
+
+#[tokio::test]
+async fn an_enrolled_manifest_receipt_is_verified_without_republishing_it() {
+    let id = Uuid::new_v4();
+    let receipt = manifest(id, 1);
+    let backend = managed::bucket(listed(listing(&[], false), receipt.clone())).await;
+    success(backend.verify_manifest(super::DIR, &receipt).await);
+    conflict(backend.verify_manifest(super::DIR, &manifest(id, 2)).await);
+}
+
+#[tokio::test]
+async fn a_remote_manifest_outage_is_not_a_working_directory_edit() {
+    let backend = managed::bucket(Router::new().route(
+        "/projects/Projects/{project}/project.json",
+        get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+    ))
+    .await;
+    let receipt = manifest(Uuid::new_v4(), 1);
+    assert_eq!(
+        backend
+            .verify_manifest(super::DIR, &receipt)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }
 
 fn listing(entries: &[(&str, usize)], truncated: bool) -> String {
@@ -140,11 +169,11 @@ async fn incomplete_or_unsafe_object_listings_never_report_missing_files() {
         complete.replace("<IsTruncated>false</IsTruncated>", ""),
         complete.replace("<Key>Projects", "<Key>Projects-other"),
     ] {
-        let backend = bucket(listed(body, receipt.clone())).await;
+        let backend = managed::bucket(listed(body, receipt.clone())).await;
         assert!(backend.scan_working(super::DIR, &receipt).await.is_err());
     }
     let changed = manifest(Uuid::new_v4(), 1);
-    let backend = bucket(listed(complete, changed)).await;
+    let backend = managed::bucket(listed(complete, changed)).await;
     assert_eq!(
         backend
             .scan_working(super::DIR, &receipt)
@@ -189,7 +218,7 @@ async fn object_reads_require_the_listed_version_and_hash_the_body() {
     });
     let router =
         listed(body, receipt.clone()).route("/projects/Projects/{project}/part.step", route);
-    let backend = bucket(router).await;
+    let backend = managed::bucket(router).await;
     let files = success(backend.scan_working(super::DIR, &receipt).await);
     assert_eq!(files.len(), 2);
     assert_eq!(files[1].path, "sub/");
@@ -219,6 +248,78 @@ async fn object_reads_require_the_listed_version_and_hash_the_body() {
 }
 
 #[tokio::test]
+async fn a_partial_reply_is_not_the_listed_version_even_with_the_expected_tag_and_length() {
+    let receipt = manifest(Uuid::new_v4(), 1);
+    let body = listing(&[("project.json", receipt.len()), ("part.step", 3)], false);
+    let route = get(|| async {
+        (
+            [
+                (header::ETAG, "\"opaque\""),
+                (header::CONTENT_RANGE, "bytes 0-2/10"),
+            ],
+            "abc",
+        )
+    });
+    let router =
+        listed(body, receipt.clone()).route("/projects/Projects/{project}/part.step", route);
+    let backend = managed::bucket(router).await;
+    assert_eq!(
+        backend
+            .scan_working(super::DIR, &receipt)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
+async fn changes_to_the_complete_listing_during_a_matching_read_invalidate_the_scan() {
+    let receipt = manifest(Uuid::new_v4(), 1);
+    let unchanged = listing(&[("project.json", receipt.len()), ("part.step", 3)], false);
+    let changed = listing(
+        &[
+            ("project.json", receipt.len()),
+            ("part.step", 3),
+            ("new.step", 3),
+        ],
+        false,
+    );
+    let consumed = Arc::new(AtomicBool::new(false));
+    let observe = consumed.clone();
+    let page = get(move || {
+        std::future::ready(if observe.load(Ordering::SeqCst) {
+            changed.clone()
+        } else {
+            unchanged.clone()
+        })
+    });
+    let part = get(move |headers: HeaderMap| {
+        consumed.store(true, Ordering::SeqCst);
+        std::future::ready(conditional(headers, false))
+    });
+    let router = Router::new()
+        .route("/projects/", page)
+        .route("/projects/Projects/{project}/part.step", part)
+        .route(
+            "/projects/Projects/{project}/project.json",
+            get({
+                let receipt = receipt.clone();
+                move || std::future::ready(object(receipt.clone()))
+            }),
+        );
+    let backend = managed::bucket(router).await;
+    assert_eq!(
+        backend
+            .scan_working(super::DIR, &receipt)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
 async fn a_refused_deletion_is_not_retried_and_stops_the_rest() {
     use std::sync::atomic::AtomicUsize;
     let requests = Arc::new(AtomicUsize::new(0));
@@ -227,7 +328,7 @@ async fn a_refused_deletion_is_not_retried_and_stops_the_rest() {
         seen.fetch_add(1, Ordering::SeqCst);
         async { StatusCode::SERVICE_UNAVAILABLE }
     });
-    let backend = bucket(Router::new().route("/projects/parts/sha256/{key}", route)).await;
+    let backend = classic_bucket(Router::new().route("/projects/parts/sha256/{key}", route)).await;
     let keys = (0..20)
         .map(|n| serde_json::from_value(format!("{n:064x}").into()).unwrap())
         .collect();

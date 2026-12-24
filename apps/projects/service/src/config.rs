@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::community::Registration;
 use crate::discover::communities;
-use crate::library::{Inboxes, Storage, StorageKey, SupportFolders};
+use crate::library::{Inboxes, ManagedStorage, Storage, StorageKey, SupportFolders};
 use crate::vault::Vault;
 
 pub struct Config {
@@ -16,6 +16,7 @@ pub struct Config {
     pub(crate) storage: Storage,
     pub(crate) storage_key: Option<StorageKey>,
     pub(crate) storage_roots: BTreeMap<String, PathBuf>,
+    pub(crate) managed_storage: Option<ManagedStorage>,
     pub(crate) support_folders: SupportFolders,
     pub(crate) inboxes: Inboxes,
 }
@@ -32,6 +33,7 @@ impl Default for Config {
             storage: Storage::default(),
             storage_key: None,
             storage_roots: BTreeMap::new(),
+            managed_storage: None,
             support_folders: SupportFolders::default(),
             inboxes: Inboxes::default(),
         }
@@ -39,7 +41,43 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Supply the single release-owned Storage capability, not a destination
+    /// credential or an end-user's authority.
+    #[must_use]
+    pub fn with_managed_storage(mut self, storage: ManagedStorage) -> Self {
+        self.managed_storage = Some(storage);
+        self
+    }
+
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        Self::from_deployment(lookup, None)
+    }
+
+    /// Load deployment settings and include the release's private default root
+    /// in the root registry and Inbox exclusions.
+    ///
+    /// # Errors
+    ///
+    /// Refuses conflicting paths or an Inbox overlapping the private data directory.
+    pub fn from_lookup_with_default_root(
+        lookup: impl Fn(&str) -> Option<String>,
+        root_key: &str,
+        root: PathBuf,
+    ) -> Result<Self, String> {
+        Self::from_deployment(lookup, Some((root_key, root)))
+    }
+
+    /// Deployment-supplied root keys, never a browser-facing path listing.
+    #[must_use]
+    pub fn storage_roots(&self) -> &BTreeMap<String, PathBuf> {
+        &self.storage_roots
+    }
+
+    fn from_deployment(
+        lookup: impl Fn(&str) -> Option<String>,
+        default_root: Option<(&str, PathBuf)>,
+    ) -> Result<Self, String> {
+        let managed_release = default_root.is_some();
         let mut config = Self {
             community: Registration::from_lookup(&lookup),
             searxng: lookup("PROJECT_SEARXNG_ENABLED").as_deref() == Some("true"),
@@ -63,27 +101,72 @@ impl Config {
         config.web_root = lookup("PROJECT_WEB_ROOT")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
+        config.configure_storage(&lookup, default_root)?;
+        // The release constructor never takes the legacy bucket or vault path.
+        if !managed_release {
+            config.configure_legacy_storage(lookup);
+        }
+        Ok(config)
+    }
+
+    fn configure_legacy_storage(&mut self, lookup: impl Fn(&str) -> Option<String>) {
         let bundled_credentials = lookup("PROJECT_BUILTIN_S3_CREDENTIALS_DIR")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
         if let Some(path) = lookup("PROJECT_STORAGE_SETTINGS_KEY_FILE").filter(|s| !s.is_empty()) {
-            config.storage_key = StorageKey::from_file(path.as_ref());
-            if config.storage_key.is_none() {
+            self.storage_key = StorageKey::from_file(path.as_ref());
+            if self.storage_key.is_none() {
                 tracing::warn!("Projects could not read a valid storage settings key file");
             }
         }
+        self.storage = Storage::from_lookup(lookup, bundled_credentials.as_deref());
+    }
+
+    fn configure_storage(
+        &mut self,
+        lookup: impl Fn(&str) -> Option<String>,
+        default_root: Option<(&str, PathBuf)>,
+    ) -> Result<(), String> {
         if let Some(raw) = lookup("PROJECT_STORAGE_ROOTS").filter(|s| !s.is_empty()) {
-            config.storage_roots = storage_roots(&raw)?;
+            self.storage_roots = storage_roots(&raw)?;
         }
+        let private_data = default_root
+            .map(|(key, root)| add_default_root(&mut self.storage_roots, key, root))
+            .transpose()?;
         if let Some(raw) = lookup("PROJECT_SUPPORT_FOLDERS").filter(|s| !s.is_empty()) {
-            config.support_folders = SupportFolders::parse(&raw)?;
+            self.support_folders = SupportFolders::parse(&raw)?;
         }
         if let Some(raw) = lookup("PROJECT_INBOXES").filter(|s| !s.is_empty()) {
-            config.inboxes = Inboxes::parse(&raw, &config.storage_roots)?;
+            let mut excluded = self.storage_roots.clone();
+            if let Some(path) = private_data {
+                excluded.insert(String::new(), path);
+            }
+            self.inboxes = Inboxes::parse(&raw, &excluded)?;
         }
-        config.storage = Storage::from_lookup(lookup, bundled_credentials.as_deref());
-        Ok(config)
+        Ok(())
     }
+}
+
+fn add_default_root(
+    roots: &mut BTreeMap<String, PathBuf>,
+    key: &str,
+    root: PathBuf,
+) -> Result<PathBuf, String> {
+    let parent = root
+        .parent()
+        .filter(|path| absolute_directory(path))
+        .ok_or("Storage needs a private local data directory")?;
+    if !valid_root(key, &root)
+        || roots.contains_key(key)
+        || roots
+            .values()
+            .any(|path| parent.starts_with(path) || path.starts_with(parent))
+    {
+        return Err("A named Storage root overlaps the private Storage data directory".into());
+    }
+    let parent = parent.to_owned();
+    roots.insert(key.to_owned(), root);
+    Ok(parent)
 }
 
 pub(crate) fn valid_root(name: &str, path: &Path) -> bool {

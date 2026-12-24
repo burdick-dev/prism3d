@@ -9,9 +9,8 @@ def compose() -> dict[str, object]:
     return {
         "services": {
             "searxng": {"networks": {"project_search": None}},
-            "projects": {"networks": {"default": None, "project_storage": None}},
+            "projects": {"networks": {"default": None}},
             "proxy": {"networks": {"default": None}, "ports": [{"published": "8080"}]},
-            "project-storage-init": {},
         }
     }
 

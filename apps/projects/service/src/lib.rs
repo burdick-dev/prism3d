@@ -31,7 +31,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 pub use config::Config;
-pub use library::{Cleanup, LooseInput, accounting};
+pub use library::{Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, accounting};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 
@@ -50,6 +50,8 @@ pub enum StartError {
     Migrate(#[source] sqlx::migrate::MigrateError),
     #[error("could not register Projects storage locations: {0}")]
     Register(#[source] sqlx::Error),
+    #[error("could not bind managed Projects storage: {0}")]
+    ManagedStorage(#[from] ManagedStorageBindError),
     #[error("could not create web search client: {0}")]
     WebSearch(#[source] reqwest::Error),
     #[error("bind failed: {0}")]
@@ -142,9 +144,12 @@ pub async fn start_with_staging(
     config: Config,
 ) -> Result<(TcpListener, Router, Staging), StartError> {
     let pool = database::open(database_url).await?;
-    library::register_deployment(&pool, &config.storage)
-        .await
-        .map_err(StartError::Register)?;
+    ManagedStorage::bind(&pool, config.managed_storage.as_ref()).await?;
+    if config.managed_storage.is_none() {
+        library::register_deployment(&pool, &config.storage)
+            .await
+            .map_err(StartError::Register)?;
+    }
 
     let mut router = Router::new()
         .route("/health", get(|| async { "ok" }))

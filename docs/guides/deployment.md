@@ -140,11 +140,15 @@ In a dedicated namespace provision these Secrets outside Helm:
 - `settings`: a file `key` with 64 random hexadecimal digits, unique to
   the installation. Required for the workshop. For standalone it is
   [optional for local models](filament-standalone.md#optional-settings-key-for-ai-providers).
-- `storage-key` for Projects: another independent 64-hex-digit `key` to
-  encrypt storage settings. `projects.storageSecret` can name a separate
-  Secret with `PROJECT_S3_ENDPOINT`, `PROJECT_S3_BUCKET`, `PROJECT_S3_REGION`,
-  `PROJECT_S3_ACCESS_KEY_ID` and `PROJECT_S3_SECRET_ACCESS_KEY` for a private,
-  pre-existing S3-compatible bucket. Compose accepts the same variables.
+- Optional `projects.storageS3Secret`: a separate Secret with `key` and
+  `slots.json` for [deployment-approved S3 buckets](projects-library.md#connect-a-trusted-s3-compatible-bucket).
+  The default local Library needs no extra Secret.
+
+Projects gets one `ReadWriteOnce` claim for its private SQLite Storage
+catalog and default Library, separate from its dedicated PostgreSQL database.
+The default request is `projects.storageSize=10Gi`. Use a storage class with
+local disk semantics for SQLite (set `projects.storageClassName` when needed).
+This is single-instance storage, not a shared filesystem for replicas.
 
 Use managed Postgres or install the optional **single-instance**, non-HA
 `deploy/charts/postgres` chart with a default storage class. Install a release
@@ -169,8 +173,7 @@ helm install queue deploy/charts/postgres -n workshop --wait \
   --set database=production,existingSecret=queue-db,size=8Gi
 helm install workshop deploy/charts/prism3d -n workshop --wait \
   --set image=prism3d:alpha,projects.image=projects:alpha \
-  --set publicUrl=https://workshop.example.org,existingSecret=auth,settingsKeySecret=settings \
-  --set projects.settingsKeySecret=storage-key,projects.storageSecret=bucket
+  --set publicUrl=https://workshop.example.org,existingSecret=auth,settingsKeySecret=settings
 ```
 
 For **standalone** with its own prepared Host and Filament databases:
@@ -192,10 +195,11 @@ policy. No chart provisions an external bucket or a public endpoint.
 | Without Projects or workflow | `deploy/compose/no-projects.yaml` | `projects.enabled=false,workflow=false` |
 | Keep Projects, omit the queue, its database and staging | `deploy/compose/no-workflow.yaml` | `workflow=false` |
 | Without local search | `deploy/compose/no-searxng.yaml` | Already omitted |
+| Allow deployment-approved S3 destinations | `deploy/compose/project-s3.yaml` | `projects.storageS3Secret` |
 | Service health export | `deploy/compose/telemetry.yaml` plus `PRISM3D_OTLP_HOST` | `otlpHost` |
 
-The full Compose sandbox includes private RustFS storage and SearXNG;
-Helm uses operator-supplied object storage and no local search engine.
+Both packages default to a persistent local Library with no object server.
+Compose includes SearXNG; Helm does not ship a local search engine.
 `projects.connectorsSecret` supplies optional `PROJECT_DISCOVER_KEY`,
 `PROJECT_COMMUNITY_KEY` and MyMiniFactory client credentials. See
 [Discover](discover.md) and [Library](projects-library.md). The reduced
@@ -263,10 +267,12 @@ For recovery of a compatible owner-database installation:
    Compose table above (or its external/Helm equivalent). Keep the matching
    settings encryption key, session key and provider files outside the dumps.
    Preserve `prism3d_settings` or the standalone settings-key file if used.
-   When Projects is installed, preserve `project_storage_keys`,
-   `project_storage_settings_keys`, object storage (`projects_blobs` in the
-   sandbox) and any managed filesystem roots, with their keys. A Projects dump
-   does not contain those bytes. If the workflow is enabled, preserve the Host
+   When Projects is installed, preserve `projects_storage` in Compose or the
+   `project-storage` claim in Helm, plus any other enrolled filesystem roots,
+   S3 buckets, and matching trusted S3 configuration and key. Preserve the
+   Storage catalog and the exact destinations together with the Projects
+   PostgreSQL dump: that dump does not contain the Library bytes or catalog.
+   If the workflow is enabled, preserve the Host
    grant history with its configuration and back up Production separately.
 3. Start only the destination databases and restore each selected dump into its
    matching empty database. Use compatible images, the original origin and keys,

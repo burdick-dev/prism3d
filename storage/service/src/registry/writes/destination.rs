@@ -1,13 +1,15 @@
 use std::fs::File;
+use std::ops::Deref;
 
 use prism3d_contracts::storage::objects_v1::{
-    ByteStream, LocationId, ObjectRef, OwnerId, StorageError,
+    ByteStream, LocationId, ObjectRef, OwnerGrant, OwnerId, StorageError,
 };
 
 use crate::registry::buckets::{RemoteBucket, ScratchCharge};
 use crate::registry::store::Budget;
+use crate::registry::{LocalRegistry, destination_error};
 
-use super::{LocalObjects, file, local_error, remote};
+use super::{LocalObjects, file, remote};
 
 pub(super) enum Destination {
     Local(File),
@@ -24,7 +26,23 @@ pub(super) struct Candidate {
     pub _scratch: Option<ScratchCharge>,
 }
 
-impl LocalObjects<'_> {
+impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
+    /// Check the selected destination's saved identity without accessing an
+    /// object or returning a filesystem or bucket handle.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unauthorized grant or a destination that cannot prove its
+    /// registered binding. A successful probe does not reserve capacity.
+    pub async fn check_location(
+        &self,
+        grant: &OwnerGrant,
+        location: LocationId,
+    ) -> Result<(), StorageError> {
+        let owner = self.access.authorize(grant)?;
+        self.destination(owner, location).await.map(drop)
+    }
+
     pub(super) async fn destination(
         &self,
         owner: OwnerId,
@@ -35,7 +53,7 @@ impl LocalObjects<'_> {
             .store
             .binding(location)
             .await
-            .map_err(local_error)?;
+            .map_err(destination_error)?;
         if binding.bucket_binding.is_some() {
             let deployment = self.registry.s3.as_ref().ok_or(StorageError::Unavailable)?;
             return Ok(Destination::Bucket(deployment.open(&binding).await?, owner));
@@ -44,7 +62,7 @@ impl LocalObjects<'_> {
             .registry
             .open_local(&binding)
             .await
-            .map_err(local_error)?;
+            .map_err(destination_error)?;
         Ok(Destination::Local(root))
     }
 }
@@ -56,7 +74,7 @@ impl Destination {
                 available: file::available(root).await?,
             }),
             Self::Bucket(remote, _) => {
-                remote::bound(bytes)?;
+                crate::s3::checked_put_length(bytes)?;
                 Ok(Budget::Bucket {
                     maximum: remote.maximum,
                 })

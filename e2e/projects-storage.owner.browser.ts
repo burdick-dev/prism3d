@@ -165,7 +165,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
   const storage = page.getByRole("region", { name: "Storage locations" });
   await storage.getByRole("button", { name: "Add location" }).click();
   const add = page.getByRole("dialog", { name: "Connect a storage location" });
-  await add.getByRole("button", { name: "Filesystem" }).click();
+  // Fresh local installations have no S3 choice until deployment opts in.
   await add.getByRole("textbox", { name: "Name", exact: true }).fill("Design Archive");
   await add.getByRole("combobox", { name: "Server folder" }).selectOption("Test drive");
   await add.getByRole("button", { name: "Test and save" }).click();
@@ -185,7 +185,14 @@ test("a filesystem becomes the default, then an explicit move enables external e
   await page.getByRole("button", { name: "Move project" }).click();
   const move = page.getByRole("dialog", { name: "Move project?" });
   await move.getByRole("combobox", { name: "To" }).selectOption(archiveId);
-  await move.getByRole("button", { name: "Move project" }).click();
+  const movePath = `/api/projects/library/${projectIdOf(page)}/move`;
+  const [switched] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.request().method() === "POST" && new URL(response.url()).pathname === movePath,
+    ),
+    move.getByRole("button", { name: "Move project" }).click(),
+  ]);
+  expect(switched.status()).toBe(200);
   await expect(move).toBeHidden();
   await expect(page.getByText("Design Archive", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(detail);

@@ -1,5 +1,9 @@
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "moves/managed.rs"]
+mod managed;
+
 pub(super) struct LibraryMove {
     pub(super) api: Api,
     pub(super) writer: Uuid,

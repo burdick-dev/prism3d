@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use uuid::Uuid;
 
+use super::managed::ManagedStorage;
 use super::original::{Original, StagedFile};
 use super::storage::Backend;
 use super::worker::Watched;
@@ -72,6 +73,28 @@ pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
     Ok(())
 }
 
+/// Record the old copies only in the transaction that switches placement.
+/// Normal reachability checks still protect every shared or held object.
+pub(super) async fn moved(
+    tx: &mut PgTransaction<'_>,
+    source: Uuid,
+    contents: &Blobs,
+) -> Result<(), ApiError> {
+    record(&mut **tx, source, contents, 24).await?;
+    Ok(())
+}
+
+/// A failed transfer can leave a verified publication at the target. The
+/// writer's location reservation protects it while the move is in progress.
+pub(super) async fn expect_copy(
+    pool: &PgPool,
+    target: Uuid,
+    digest: BlobKey,
+) -> Result<(), ApiError> {
+    record(pool, target, &BTreeSet::from([digest]), 24).await?;
+    Ok(())
+}
+
 /// Not reachable over HTTP. Several instances can run it at once.
 #[derive(Clone)]
 pub struct Cleanup {
@@ -115,6 +138,16 @@ impl Cleanup {
             let result = self.locations.run(id, self.remove(id)).await;
             report(id, "remove unused files", result);
         }
+        self.finish_pass(pool).await;
+    }
+
+    async fn finish_pass(&self, pool: &PgPool) {
+        if let Some(storage) = &self.library.managed_storage {
+            if let Err(error) = storage.replay_releases(pool).await {
+                tracing::warn!(%error, "Projects cleanup could not replay Storage releases");
+            }
+            return;
+        }
         for id in ids(pool, FOLDERS).await {
             let result = self.locations.run(id, self.sweep(id)).await;
             report(id, "remove partial files", result);
@@ -133,27 +166,37 @@ impl Cleanup {
     /// that row exclusively means no write or new reference is in progress.
     async fn remove(&self, location: Uuid) -> Result<(), ApiError> {
         // Don't make uploads wait on the lock for a location that is offline.
-        let backend = self.online(location).await?;
+        let backend = if self.library.managed_storage.is_none() {
+            Some(self.online(location).await?)
+        } else {
+            None
+        };
         let mut tx = self.library.pool.begin().await?;
         let Some(locations) = settings::try_exclusive(&mut tx, location).await? else {
             return Ok(());
         };
         let (entries, blobs) = due(&mut tx, location).await?;
         let unused = accounting::unreferenced(&mut tx, &[location], blobs).await?;
-        let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
-        // Only another S3 address uses these. It may be this same bucket, so
-        // keep them, but look again in case it isn't.
-        let deferred = &unused - &removed;
-        // Keep the lock until storage answers. A late deletion must not reach
-        // a file that a new upload has since stored or reused.
-        backend.delete(removed).await?;
+        if let Some(backend) = backend {
+            let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
+            // Legacy S3 addresses may be aliases for one bucket. Keep those
+            // blobs and look again later. Keep the lock until deletion answers.
+            let deferred = &unused - &removed;
+            backend.delete(removed).await?;
+            if !deferred.is_empty() {
+                record(&mut *tx, location, &deferred, 24).await?;
+            }
+        } else {
+            // Storage releases the exact object at this location. Another
+            // location retaining the same digest cannot keep this reference alive.
+            ManagedStorage::queue_release(&mut tx, location, unused)
+                .await
+                .map_err(ApiError::storage_cause("journal Library release"))?;
+        }
         sqlx::query("delete from project_storage_cleanup where id=any($1)")
             .bind(entries)
             .execute(&mut *tx)
             .await?;
-        if !deferred.is_empty() {
-            record(&mut *tx, location, &deferred, 24).await?;
-        }
         tx.commit().await?;
         Ok(())
     }

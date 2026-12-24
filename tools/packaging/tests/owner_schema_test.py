@@ -34,3 +34,12 @@ class Schema(unittest.TestCase):
         for actual in ("", f"1|f|{checksum}\n", f"1|t|{checksum}\n2|t|{checksum}\n", f"2|t|{checksum}\n"):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("prism3d", actual), [Problem(Rule.HISTORY, "prism3d")])
+
+    def test_projects_requires_its_baseline_and_the_managed_storage_migration(self) -> None:
+        checksum = "a" * 96
+        baseline = f"1|t|{checksum}\n"
+        applied = f"2|t|{checksum}\n"
+        self.assertEqual(check_history("projects", baseline + applied), [])
+        for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
+            with self.subTest(actual=actual):
+                self.assertEqual(check_history("projects", actual), [Problem(Rule.HISTORY, "projects")])

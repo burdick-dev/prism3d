@@ -3,6 +3,8 @@
 use std::fs::File;
 
 use axum::http::StatusCode;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use prism3d_storage::registry::Workspace;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -119,7 +121,18 @@ impl Backend {
         let accepted = match self {
             Self::S3(bucket) => bucket.publish_working(working).await?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Filesystem(fs) => fs.publish_working(working).await?,
+            Self::Filesystem(fs) => {
+                super::filesystem::publish_working(fs.workspace(), working).await?
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bound) => match bound.workspace().await? {
+                Workspace::Local(local) => {
+                    super::filesystem::publish_working(local, working).await?
+                }
+                Workspace::Remote(remote) => super::s3::publish_working(&remote, working).await?,
+            },
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Self::Managed(_) => return Err(ApiError::storage("open managed working directory")),
         };
         accepted.then_some(()).ok_or(ApiError(
             StatusCode::CONFLICT,
@@ -149,7 +162,18 @@ impl Backend {
         let accepted = match self {
             Self::S3(bucket) => bucket.publish_manifest(manifest).await?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Filesystem(fs) => fs.publish_manifest(manifest).await?,
+            Self::Filesystem(fs) => {
+                super::filesystem::publish_manifest(fs.workspace(), manifest).await?
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::Managed(bound) => match bound.workspace().await? {
+                Workspace::Local(local) => {
+                    super::filesystem::publish_manifest(local, manifest).await?
+                }
+                Workspace::Remote(remote) => super::s3::publish_manifest(&remote, manifest).await?,
+            },
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Self::Managed(_) => return Err(ApiError::storage("open managed working directory")),
         };
         accepted.then_some(()).ok_or(ApiError(
             StatusCode::CONFLICT,

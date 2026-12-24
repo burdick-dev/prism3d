@@ -1,5 +1,9 @@
 #[path = "../common/rustfs.rs"]
 mod rustfs;
+#[path = "s3/size.rs"]
+mod size;
+#[path = "s3/workspace.rs"]
+mod workspace;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +14,7 @@ use aws_sdk_s3::config::{
 };
 use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_contracts::storage::objects_v1::{
@@ -18,6 +22,7 @@ use prism3d_contracts::storage::objects_v1::{
 };
 use prism3d_storage::registry::{
     AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment, S3Transport,
+    Workspace,
 };
 use uuid::Uuid;
 
@@ -107,11 +112,15 @@ impl BucketFixture {
     }
 
     fn deployment(&self, key: [u8; 32], bucket: &str) -> S3Deployment {
+        self.deployment_with_budget(key, bucket, TEST_BUDGET)
+    }
+
+    fn deployment_with_budget(&self, key: [u8; 32], bucket: &str, maximum: u64) -> S3Deployment {
         let protected = ProtectedBucket::new(
             &self.server.endpoint,
             REGION,
             bucket,
-            TEST_BUDGET,
+            maximum,
             self.custody.clone(),
             S3Transport::TrustedPrivateHttp,
         )
@@ -174,6 +183,58 @@ impl BucketFixture {
 }
 
 #[tokio::test]
+async fn a_remote_workspace_requires_deployment_custody_before_scanning() {
+    on_both_engines(async |fixture| {
+        let s3 = BucketFixture::fresh().await;
+        let registry = Arc::new(
+            fixture
+                .connect()
+                .await
+                .with_s3(s3.deployment(DEPLOYMENT_KEY, &s3.name)),
+        );
+        let (issuer, audience) = bind_caller_audience();
+        let host = Host(audience);
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let location = registry
+            .admin(&host)
+            .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Native", s3.credentials())
+            .await
+            .unwrap();
+
+        let unconfigured = Arc::new(fixture.connect().await);
+        assert_eq!(
+            unconfigured
+                .projects_workspace()
+                .at(location.id)
+                .await
+                .err(),
+            Some(StorageError::Unavailable)
+        );
+        let workspaces = registry.projects_workspace();
+        s3.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            workspaces.at(location.id).await.err(),
+            Some(StorageError::Uncertain)
+        );
+
+        s3.custody.0.store(false, Ordering::Release);
+        let Workspace::Remote(workspace) = workspaces.at(location.id).await.unwrap() else {
+            panic!("the saved location is a bucket");
+        };
+        let directory = "Projects/Part [abcd1234abcd]";
+        let key = format!("{directory}/part.step");
+        s3.mutate(&key, b"native").await;
+        let listing = workspace.list(directory).await.unwrap();
+        let [entry] = listing.as_slice() else {
+            panic!("the workspace contains one native file");
+        };
+        assert_eq!(entry.key(), key);
+        assert_eq!(entry.size(), 6);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn owner_lifecycle_uses_one_enrolled_bucket_and_verified_private_reads() {
     on_both_engines(async |fixture| {
         let s3 = BucketFixture::fresh().await;
@@ -223,6 +284,14 @@ async fn owner_lifecycle_uses_one_enrolled_bucket_and_verified_private_reads() {
             Some(StorageError::Forbidden)
         );
         let mut reader = objects.open_range(&grant, reference, range).await.unwrap();
+        // A same-size change beyond the range must not be hidden by serving a
+        // fresh prefix. A reader already backed by private bytes still works.
+        s3.mutate(&s3.object_key().await, b"one exact private byte versioN")
+            .await;
+        assert_eq!(
+            objects.open_range(&grant, reference, range).await.err(),
+            Some(StorageError::Unverified)
+        );
         let release = ReleaseRequest {
             id: Uuid::new_v4().into(),
             reference,

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 
 const library = "/library";
@@ -45,6 +46,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await setup(page, code);
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expectDefaultLocalLibrary(page);
 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
-use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use serde::Deserialize;
 use sqlx::PgTransaction;
 use uuid::Uuid;
@@ -50,7 +50,7 @@ pub(in crate::library) enum Update {
 }
 
 impl Update {
-    fn revision(&self) -> Uuid {
+    pub(super) fn revision(&self) -> Uuid {
         match self {
             Self::AddS3 { revision, .. }
             | Self::AddFilesystem { revision, .. }
@@ -75,10 +75,18 @@ enum Change {
 pub(in crate::library) async fn put(
     State(state): State<Library>,
     profile: Profile,
+    Extension(admission): Extension<super::super::StorageSettingsAdmin>,
     body: Result<Json<Update>, JsonRejection>,
 ) -> Result<Json<Settings>, ApiError> {
     let Json(update) =
         body.map_err(|error| ApiError(error.status(), "Send valid storage settings JSON."))?;
+    if state.managed_storage.is_some() {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        return super::managed::put(&state, admission, update).await;
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        return Err(ApiError::storage("manage enrolled destinations"));
+    }
+    let _ = admission;
     let registry = store::read(&state.pool).await?;
     if update.revision() != registry.settings.revision {
         return Err(conflict());

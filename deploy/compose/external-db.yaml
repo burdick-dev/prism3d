@@ -24,7 +24,7 @@ services:
       PRISM3D_HOST_GRANT_HISTORY: *grant_history
       PRISM3D_SESSION_KEY: ${PRISM3D_SESSION_KEY:?Set the workshop session key}
   projects:
-    networks: !override [default, project_storage]
+    networks: !override [default]
     environment:
       # A missing URL refuses Projects startup; the no-Projects overlay needs no URL.
       DATABASE_URL: ${PRISM3D_PROJECTS_DATABASE_URL:-}

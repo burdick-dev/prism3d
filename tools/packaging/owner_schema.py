@@ -9,7 +9,13 @@ OWNER_TABLES = {
     "prism3d": {"profiles", "sign_in_policy", "home_assistant_connection"},
     "machines": {"printers", "jobs", "recorded_prints", "machine_profile_preferences"},
     "filament": {"places", "spools", "drying_entries", "drying_entry_spools"},
-    "projects": {"projects", "discover_settings"},
+    "projects": {
+        "projects",
+        "discover_settings",
+        "project_managed_storage",
+        "project_managed_objects",
+        "project_managed_releases",
+    },
     "production": {"submissions", "plate_requests"},
 }
 REMOVED = {
@@ -34,7 +40,7 @@ HISTORY_QUERY = "SELECT version, success, encode(checksum, 'hex') FROM _sqlx_mig
 
 class Rule(StrEnum):
     SCHEMA = "wrong database schema"
-    HISTORY = "the database must have a single successful baseline"
+    HISTORY = "the database must have its expected successful migration history"
 
 
 def check_schema(owner: str, answer: str) -> list[Problem]:
@@ -49,5 +55,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.HISTORY, re.fullmatch(r"1\|t\|[0-9a-f]{96}", answer.strip()), owner)
+    versions = (1, 2) if owner == "projects" else (1,)
+    pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in versions)
+    found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems

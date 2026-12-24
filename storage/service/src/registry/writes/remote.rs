@@ -7,21 +7,12 @@ use prism3d_contracts::storage::objects_v1::{
 use uuid::Uuid;
 
 use crate::registry::buckets::{RemoteBucket, ScratchCharge};
-use crate::s3::PutFailure;
+use crate::s3::{PutFailure, spool_io};
 
 use super::destination::Candidate;
 use super::{file, uncertain};
 
-// This provider does not grant a server-side immutable read lease. A private
-// fully verified copy is mandatory and bounded independently of bucket quota.
-const MAX_PRIVATE_COPY: u64 = 64 * 1024 * 1024;
-
-pub(super) fn bound(bytes: u64) -> Result<(), StorageError> {
-    if bytes > MAX_PRIVATE_COPY {
-        return Err(StorageError::Capacity);
-    }
-    Ok(())
-}
+mod scratch;
 
 pub(super) async fn stage(
     remote: RemoteBucket,
@@ -30,7 +21,7 @@ pub(super) async fn stage(
     source: &mut dyn ByteStream,
 ) -> Result<file::Stage, StorageError> {
     let bytes = reference.content.bytes;
-    let (spool, charge) = match scratch(&remote, owner, bytes).await {
+    let (spool, charge) = match scratch::open(&remote.scratch, owner, bytes).await {
         Ok(copy) => copy,
         Err(error) => return Ok(file::Stage::Discarded(error)),
     };
@@ -83,7 +74,7 @@ impl file::StageSink for ScratchUpload {
             // No queued write can outlive its scratch charge.
             self.0 = Some(
                 file::blocking(move || {
-                    file.write_all(&bytes).map_err(uncertain)?;
+                    file.write_all(&bytes).map_err(spool_io)?;
                     Ok((file, permit))
                 })
                 .await?,
@@ -103,7 +94,7 @@ pub(super) async fn readable<P: Send + 'static>(
     if stamp(&remote, reference.object) != expected {
         return Err(StorageError::Uncertain);
     }
-    let (spool, charge) = scratch(&remote, owner, reference.content.bytes).await?;
+    let (spool, charge) = scratch::open(&remote.scratch, owner, reference.content.bytes).await?;
     let job = tokio::spawn(async move {
         // Both protection and the scratch charge outlive request cancellation.
         let local = download(remote, reference, spool, charge).await?;
@@ -146,24 +137,6 @@ async fn download(
             _root: None,
             _scratch: Some(charge),
         })
-    })
-    .await
-}
-
-async fn scratch(
-    remote: &RemoteBucket,
-    owner: OwnerId,
-    bytes: u64,
-) -> Result<(File, ScratchCharge), StorageError> {
-    bound(bytes)?;
-    let charge = remote.scratch.charge(owner)?;
-    file::blocking(move || {
-        let file = tempfile::tempfile().map_err(uncertain)?;
-        let available = u64::try_from(file::capacity(&file)?).map_err(uncertain)?;
-        if available < bytes {
-            return Err(StorageError::Capacity);
-        }
-        Ok((file, charge))
     })
     .await
 }

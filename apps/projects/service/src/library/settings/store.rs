@@ -1,6 +1,9 @@
 use sqlx::{PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use prism3d_storage::registry::Location as EnrolledLocation;
+
 use super::{ApiError, Destination, Storage, conflict};
 
 #[derive(sqlx::FromRow)]
@@ -101,6 +104,79 @@ pub(super) async fn replace(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn project_destinations(
+    tx: &mut PgTransaction<'_>,
+    enrolled: &[EnrolledLocation],
+) -> Result<bool, ApiError> {
+    let ids: Vec<Uuid> = enrolled.iter().map(|location| location.id.into()).collect();
+    let names: Vec<&str> = enrolled
+        .iter()
+        .map(|location| location.name.as_str())
+        .collect();
+    let revisions: Vec<Uuid> = enrolled
+        .iter()
+        .map(|location| location.revision.into())
+        .collect();
+    let changed = sqlx::query(
+        "insert into project_storage_locations (id,name,kind,storage_revision)
+         select enrolled.id, enrolled.name, 'managed', enrolled.revision
+         from unnest($1::uuid[],$2::text[],$3::uuid[]) as enrolled(id,name,revision)
+         left join project_storage_locations saved on saved.id=enrolled.id
+         where saved.id is null or (saved.kind='managed' and
+             (saved.name, saved.storage_revision) is distinct from (enrolled.name, enrolled.revision))
+         on conflict (id) do update set name=excluded.name, storage_revision=excluded.storage_revision",
+    )
+    .bind(ids)
+    .bind(names)
+    .bind(revisions)
+    .execute(&mut **tx)
+    .await?;
+    Ok(changed.rows_affected() != 0)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn prune_destinations(
+    tx: &mut PgTransaction<'_>,
+    enrolled: &[EnrolledLocation],
+    is_initial: impl Fn(Uuid) -> bool,
+) -> Result<bool, ApiError> {
+    let ids: Vec<Uuid> = enrolled.iter().map(|location| location.id.into()).collect();
+    let absent = sqlx::query_scalar(
+        "select id from project_storage_locations where kind='managed' and id <> all($1)
+         for update skip locked",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut changed = false;
+    for id in absent {
+        if !is_initial(id) {
+            changed |= delete_unused(tx, id).await?;
+        }
+    }
+    Ok(changed)
+}
+
+// A missing row still fenced by a writer can keep its name until the next sync.
+// Never commit a Storage name change that this Projects projection would reject.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn check_projected_name(
+    tx: &mut PgTransaction<'_>,
+    name: &str,
+    same_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let held: bool = sqlx::query_scalar(
+        "select exists(select from project_storage_locations
+         where id is distinct from $1 and lower(name)=lower($2))",
+    )
+    .bind(same_id)
+    .bind(name.trim())
+    .fetch_one(&mut **tx)
+    .await?;
+    if held { Err(conflict()) } else { Ok(()) }
+}
+
 pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
     sqlx::query_scalar::<_, Option<Uuid>>(
         "select default_id from project_storage_settings where singleton",
@@ -162,7 +238,7 @@ fn busy(error: &sqlx::Error) -> bool {
 pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
     sqlx::query("select id from project_storage_locations where id=$1 for update nowait")
         .bind(id)
-        .fetch_one(&mut **tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(|error| {
             if busy(&error) {
@@ -170,7 +246,16 @@ pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
             } else {
                 error.into()
             }
-        })?;
+        })?
+        .ok_or_else(conflict)?;
+    if !delete_unused(tx, id).await? {
+        return Err(conflict());
+    }
+    Ok(())
+}
+
+// Recheck references after the conflicting row lock has been acquired.
+async fn delete_unused(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<bool, ApiError> {
     let result = sqlx::query(
         "delete from project_storage_locations where id=$1 and kind <> 'deployment'
          and not exists(select from project_storage_settings where default_id=$1)
@@ -179,10 +264,7 @@ pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
     .bind(id)
     .execute(&mut **tx)
     .await?;
-    if result.rows_affected() == 0 {
-        return Err(conflict());
-    }
-    Ok(())
+    Ok(result.rows_affected() != 0)
 }
 
 /// Register the deployment destination without retargeting an in-use location.

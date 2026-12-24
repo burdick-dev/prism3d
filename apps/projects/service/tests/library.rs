@@ -23,6 +23,12 @@ mod lineage;
 mod local;
 #[path = "library/local_lifecycle.rs"]
 mod local_lifecycle;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "library/managed_previews.rs"]
+mod managed_previews;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "library/managed_s3.rs"]
+mod managed_s3;
 #[path = "library/mesh.rs"]
 mod mesh;
 #[path = "library/moves.rs"]

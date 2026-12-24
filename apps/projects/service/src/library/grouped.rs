@@ -1,5 +1,6 @@
 //! A single reviewed selection publishes one generation or nothing. The
 //! Library's presentation anchor remains independent of the import receipt.
+mod copy;
 mod from_artifact;
 mod from_revision;
 mod input;
@@ -130,7 +131,12 @@ pub(super) async fn import(
     .await?;
     request.check_targets(&mut tx, &staged.files).await?;
     let leftovers = cleanup::expect(&state.pool, request.plan.location_id, &staged.files).await?;
-    store_group(&staged.files, |file| file.store(&backend, &lease)).await?;
+    store_group(
+        &staged.files,
+        |file| file.storage_deadline(&backend),
+        |file| file.store(&backend, &lease),
+    )
+    .await?;
     cleanup::stored(&mut tx, leftovers).await?;
     request.commit(&state, tx, lease, staged).await
 }
@@ -147,16 +153,22 @@ async fn process<T>(
     })?
 }
 
-async fn store_group<'a, T, F>(files: &'a [T], store: impl Fn(&'a T) -> F) -> Result<(), ApiError>
+async fn store_group<'a, T, F>(
+    files: &'a [T],
+    deadline: impl Fn(&T) -> std::time::Duration,
+    store: impl Fn(&'a T) -> F,
+) -> Result<(), ApiError>
 where
     F: Future<Output = Result<(), ApiError>>,
 {
     // Allow more work than one file, but cap the time a group can occupy
     // a transfer slot and a database connection, even for 32 slow files.
-    let budget = STORAGE_TIMEOUT * u32::try_from(files.len().min(4)).unwrap_or(4);
+    let mut budgets: Vec<_> = files.iter().map(&deadline).collect();
+    budgets.sort_unstable_by(|left, right| right.cmp(left));
+    let budget = budgets.into_iter().take(4).sum();
     timeout(budget, async {
         for file in files {
-            timeout(STORAGE_TIMEOUT, store(file))
+            timeout(deadline(file), store(file))
                 .await
                 .map_err(|_elapsed| ApiError::storage("store grouped file"))??;
         }
@@ -226,6 +238,7 @@ impl Request {
         }
         self.check_destination(&mut tx).await?;
         let receipt = self.publish(&mut tx, staged).await?;
+        settings::confirm_managed(state, self.plan.location_id).await?;
         working::commit(state, tx, receipt.project_id, Some(lease), None).await?;
         Ok((StatusCode::CREATED, Json(receipt)))
     }
@@ -293,13 +306,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn sequential_storage_allows_progress_but_bounds_stalls_and_total_duration() {
-        assert!(store_group(&[110, 110], store).await.is_ok());
+        let budget = |_: &u64| STORAGE_TIMEOUT;
+        assert!(store_group(&[110, 110], budget, store).await.is_ok());
         let start = Instant::now();
-        let stalled = store_group(&[200, 10], store).await;
+        let stalled = store_group(&[200, 10], budget, store).await;
         assert_eq!(stalled.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(start.elapsed(), STORAGE_TIMEOUT);
         let start = Instant::now();
-        let over_budget = store_group(&[110; 32], store).await;
+        let over_budget = store_group(&[110; 32], budget, store).await;
         assert_eq!(over_budget.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(start.elapsed(), STORAGE_TIMEOUT * 4);
     }

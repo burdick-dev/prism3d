@@ -67,7 +67,6 @@ def isolated() -> dict[str, object]:
             "postgres": postgres("prism3d", "postgres_data", "database"),
             "prism3d": built(),
             "production-postgres": postgres("production", "production_data", "production_database"),
-            "project-storage-init": {"network_mode": "none"},
             "projects": {
                 "build": {"target": "projects"},
                 "environment": {"DATABASE_URL": "postgres://projects@projects-postgres/projects"},
@@ -75,7 +74,6 @@ def isolated() -> dict[str, object]:
             },
             "projects-postgres": postgres("projects", "projects_data", "projects_database"),
             "proxy": {"ports": []},
-            "rustfs": {},
             "workshop-schema": built(),
         },
     }

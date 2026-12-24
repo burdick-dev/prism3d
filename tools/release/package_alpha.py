@@ -83,7 +83,7 @@ CHARTS = (
     Chart(
         "prism3d",
         "prism3d",
-        f"{SITE},settingsKeySecret=check-settings,projects.settingsKeySecret=check-projects",
+        f"{SITE},settingsKeySecret=check-settings",
         (
             "values.schema.json",
             "Caddyfile",
@@ -115,12 +115,12 @@ BUNDLES = (
             "deploy/compose/no-projects.yaml",
             "deploy/compose/no-searxng.yaml",
             "deploy/compose/no-workflow.yaml",
+            "deploy/compose/project-s3.yaml",
             "deploy/compose/tailscale.yaml",
             "deploy/compose/telemetry.yaml",
             "deploy/compose/usb-camera.yaml",
             "deploy/charts/prism3d/Caddyfile",
             "deploy/charts/prism3d/health.yaml",
-            "deploy/container/provision-project-storage.sh",
             "deploy/container/searxng.template.yml",
         ),
         {
@@ -155,6 +155,7 @@ CHECK_VALUES = {
     "USB_CAMERA_DEVICE": "/dev/video0",
     "USB_CAMERA_GID": "44",
     "PRISM3D_OTLP_HOST": "check.invalid",
+    "PROJECT_STORAGE_S3_DIR": "/disposable/s3-slots",
 }
 
 

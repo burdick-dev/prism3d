@@ -4,7 +4,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn a_clean_database_records_only_the_projects_baseline_and_restarts_without_reseeding() {
+async fn a_clean_database_records_the_projects_migrations_and_restarts_without_reseeding() {
     let db = test_support::postgres().await;
     let bind = "127.0.0.1:0".parse().unwrap();
     drop(start(&db.url, bind).await.unwrap());
@@ -13,7 +13,7 @@ async fn a_clean_database_records_only_the_projects_baseline_and_restarts_withou
         .iter()
         .map(|(v, success, _)| (*v, *success))
         .collect();
-    assert_eq!(versions, [(1, true)]);
+    assert_eq!(versions, [(1, true), (2, true)]);
     let old_history: bool =
         sqlx::query_scalar("select to_regclass('public._project_migrations') is not null")
             .fetch_one(&db.pool)

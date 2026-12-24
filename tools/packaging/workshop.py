@@ -77,7 +77,7 @@ SANDBOX_POSTGRES = {
     PRODUCTION_POSTGRES: ("production_database", "production_data", "production"),
 }
 CORE_SERVICES = {"prism3d", "proxy", "workshop-schema"}
-PROJECTS_SERVICES = {"projects", "project-storage-init", "rustfs", "searxng"}
+PROJECTS_SERVICES = {"projects", "searxng"}
 PROJECTS_POSTGRES = "projects-postgres"
 PROJECTS_NETWORK = "projects_database"
 PROJECTS_STORE = (PROJECTS_NETWORK, "projects_data", "projects")
@@ -86,7 +86,7 @@ PROJECT = "workshop-check"
 KUBE_VERSION = "1.33.0"
 CHART = CHARTS / "prism3d"
 VALUES = f"image=printer:alpha,publicUrl={PUBLIC_URL},existingSecret=auth,settingsKeySecret=settings"
-FULL = f"{VALUES},projects.image=projects:alpha,projects.settingsKeySecret=project-settings"
+FULL = f"{VALUES},projects.image=projects:alpha"
 INVALID = (
     "replicas=2",
     "projects.enabled=false",
@@ -149,7 +149,7 @@ class Rule(Enum):
     APP_DATABASE_SECRET = "the app must read its database URL from the existing Secret"
     PRINTER_ENVIRONMENT = "Prism3D must bind to loopback and read its session key from the Secret"
     SETTINGS_KEY = "Prism3D must read the settings encryption key from its private mount"
-    PROJECTS_ENVIRONMENT = "Projects must bind to loopback and read storage credentials from its Secret"
+    PROJECTS_ENVIRONMENT = "Projects must bind to loopback"
     PRINTER_MOUNTS = "the printer service must mount providers and staging read-only"
     PROXY_MOUNTS = "the proxy must mount only the ingress policy and private ingress, read-only"
     TELEMETRY_DESTINATION = "telemetry must receive the OTLP host"
@@ -331,7 +331,7 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
     projects = at(services, "projects")
     if projects is None:
         return  # The service-set check already reports an omitted Projects service.
-    networks = {"default", "project_storage"}
+    networks = {"default"}
     expected_peers: set[str] = set()
     gates: dict[str, str] = {}
     if sandbox:
@@ -345,13 +345,7 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
         "projects",
     )
     found.expect(Rule.APP_DATABASE_URL, at(projects, "environment", "DATABASE_URL") == url, "projects")
-    dependencies = mapping(at(projects, "depends_on"))
-    storage = dependencies.pop("project-storage-init", None)
-    found.expect(
-        Rule.PROJECTS_STARTUP,
-        storage == {"condition": "service_completed_successfully", "required": False}
-        and _waits_for({"depends_on": dependencies}, gates),
-    )
+    found.expect(Rule.PROJECTS_STARTUP, _waits_for(projects, gates))
 
 
 def _sandbox_workshop(config: object, services: set[str]) -> Findings:
@@ -700,8 +694,7 @@ def _check_environment(
     """Each app binds its own loopback port and receives only the Secrets and mounts it needs."""
     found.expect(
         Rule.PROJECTS_ENVIRONMENT,
-        at(env.get("projects"), "PROJECT_BIND", "value") == "127.0.0.1:8084"
-        and at(env.get("projects"), "PROJECT_S3_SECRET_ACCESS_KEY", "valueFrom", "secretKeyRef", "name") == "s3",
+        at(env.get("projects"), "PROJECT_BIND", "value") == "127.0.0.1:8084",
     )
     mounts = index(at(containers, "prism3d", "volumeMounts"))
     found.expect(Rule.PRINTER_MOUNTS, at(mounts, "providers", "readOnly") and at(mounts, "staging", "readOnly"))
@@ -948,7 +941,7 @@ def _check_chart_packages(telemetry: str) -> None:
         return helm_template("workshop", CHART, values, kube_version=KUBE_VERSION)
 
     everything = (
-        f"{FULL},providersSecret=identity,projects.storageSecret=s3,"
+        f"{FULL},providersSecret=identity,projects.storageS3Secret=s3,"
         f"projects.connectorsSecret=connectors,otlpHost={OTLP_HOST}"
     )
     require(

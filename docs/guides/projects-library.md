@@ -6,15 +6,31 @@ From your Prism3D checkout, start the workshop as usual:
 docker compose up --build -d
 ```
 
-Compose creates a private RustFS bucket for the Library and manages its local credentials. There are no keys to copy or profile flags to add. Neither the RustFS API nor its console is published.
+On a fresh installation, Compose and Helm provision **Workshop Library** in
+private persistent local storage. The same Projects process hosts Storage in
+bundled and standalone Projects. There is no RustFS dependency or storage key
+to supply for the local Library.
 
-The [fresh Projects baseline](../../apps/projects/service/migrations/0001_projects.sql)
-initializes its own PostgreSQL database. Earlier alpha installations are not
-upgrade or import sources. Preserve their databases and files with their
-matching binaries. For a backup of the current layout, keep the Projects
-database, every referenced bucket and folder, working directories, keys and
-configuration together. See [recovery](deployment.md#upgrade-and-restore).
-Changing `PROJECT_S3_*` does not move files: a mismatched destination is
+When running `project-service` outside the image, set `PROJECT_STORAGE_DATA_DIR`
+to an absolute private (`0700`) directory on local disk, owned by the service
+user, with a dedicated empty `library` subdirectory for the first start.
+The release keeps the catalog outside that subdirectory.
+
+**Existing Libraries:** This managed Storage release is fresh-only. It does
+not move or adopt data from an older Projects filesystem, S3/RustFS bucket, or
+database. Keep the original database, files, settings, keys and compatible
+release intact. See [Upgrade and restore](deployment.md#upgrade-and-restore)
+before changing URLs or volumes. Don't point a fresh Projects database at a
+legacy Library to try to attach it.
+
+## Databases and recovery
+
+The [Projects baseline](../../apps/projects/service/migrations/0001_projects.sql)
+and subsequent managed-object migration run in the dedicated Projects
+PostgreSQL database. For recovery of a compatible installation, retain that
+database, the Storage catalog and all enrolled destinations, including
+working directories, with their keys and configuration. Changing the
+deployment configuration does not move files: a mismatched destination is
 unavailable, not a replacement for the original.
 
 ## Find your projects
@@ -108,9 +124,16 @@ The Library lists one row per project, with the embedded cover and a short descr
 
 Opening a project saved before this feature starts reading its embedded details from the saved revision. If the page opens before slower storage responds, it checks for those details in the background. If storage is unavailable, reopen the project once storage is reachable again. You don't need to re-upload the file.
 
-If Library says storage is unavailable, run `docker compose ps -a projects rustfs` and `docker compose logs project-storage-init rustfs`. If an existing credential pair is incomplete, RustFS refuses to serve the bucket. Restore the original credentials from backup; Compose does not replace them. Discover still starts and its [search keys](discover.md) are separate. `docker compose up --wait` reports the failed storage startup even when Discover is available.
+If Library says storage is unavailable, check the Projects service logs and
+whether the original storage mount is present. Storage does not redirect an
+unavailable location to another directory or bucket. Discover's
+[search keys](discover.md) are separate.
 
-The `projects_blobs` Compose volume holds the files and `projects_data` holds the Library's PostgreSQL records. [Back up both](deployment.md#upgrade-and-restore) and keep the Projects storage credentials and settings keys. Don't run `docker compose down -v` on a workshop you want to keep.
+The `projects_storage` Compose volume contains Storage's catalog and local
+Workshop Library files. `projects_data` contains Projects' PostgreSQL records
+and is independent. [Preserve both](deployment.md#upgrade-and-restore) along
+with additional managed roots and any trusted S3 key and configuration. Don't
+run `docker compose down -v` on a workshop you want to keep.
 
 ### Projects without a listing
 
@@ -204,7 +227,7 @@ Snapshots protect their revisions in the retention preview but share the underly
 
 ## Work in an external editor
 
-After an import, open **Working directory** on the project to find its path relative to the selected server folder or bucket. Use a mounted share or an S3 client with access to that location. The bracketed tag separates projects with the same title. The browser doesn't mount the directory or grant storage access.
+After an import, open **Working directory** on the project to find its path relative to the selected server folder or bucket. Use a mounted share or an S3 client with separately configured access to the native `Projects/` prefix only. Keep the rest of the location private to Storage. The bracketed tag separates projects with the same title. The browser doesn't mount the directory or grant storage access.
 
 ```text
 Projects/Desk bracket [3e887a54f0bd]/
@@ -273,23 +296,65 @@ With automatic capture on for a current file, Projects checks about once a minut
 
 ## Storage locations
 
-Open **Settings → Library → Storage locations**. Any signed-in workshop member can add a location, rename it or change the default. Use only storage trusted by the whole workshop. People with direct access to a bucket or folder can read its contents outside Prism3D.
+Open **Settings → Library → Storage locations**. An Admin can add a location,
+rename it or change the default. Use only storage trusted by the whole workshop.
+People with direct access to a bucket or folder can read its contents outside
+Prism3D.
 
 **Make default** suggests that location for new projects. With multiple locations, **Save to** lets you override it for an import. If a location is unavailable, restore access or explicitly choose another. Changing the default never moves a project or redirects an import already in progress.
 
 To move an existing project, open its detail page and choose **Move project**. You need write access. Confirm the source and destination. Projects copies all revisions and verifies the stored parts before switching the project to the new location. If verification fails, the original stays active. Fix the storage problem and use **Retry move**.
 
-Moving a project does **not** reclaim disk space. Source parts may be shared with other revisions; Projects leaves them in place. **Remove location** unregisters a connection without deleting its data. You can't remove deployment storage, the default, or a location still needed by a project or active transfer.
+Moving a project does **not** reclaim disk space. Source parts may be shared with
+other revisions. **Remove location** unregisters only an empty, unbound
+connection without deleting data. You can't remove the default or a location
+with project references, a pending transfer, or retained Storage evidence.
 
-### Connect an existing S3-compatible bucket
+### Connect a trusted S3-compatible bucket
 
-Choose **Add location** and, if prompted, **S3-compatible**. Enter a friendly name, endpoint, bucket name, region and access keys. Leave the endpoint blank for Amazon S3. For a custom endpoint use HTTPS, or use HTTP only between trusted machines on a private network. **Test and save** checks bucket access. The check doesn't write an object, so make sure the account also has upload and download permissions.
+An operator first approves a slot for a **fresh empty, private bucket**. Use a
+bucket dedicated to this Storage authority. Give the object credentials
+`ListBucket`, `GetObject` and `PutObject`, but no bucket lifecycle or other
+namespace privileges. The provider must enforce conditional no-overwrite PUTs.
+Never share the bucket with another instance or allow other writers, lifecycle
+deletion, bucket replacement, or endpoint retargeting during Storage operation,
+including outstanding backend work. A verified marker does not prove this
+custody. Don't opt in if the deployment cannot exclude these actions.
 
-Use a private bucket and credentials scoped to it. For Amazon S3, the connection check and missing-object responses need `s3:ListBucket`. Projects needs `s3:PutObject` and `s3:GetObject` for `parts/sha256/` (immutable storage) and `Projects/` (working copies), and `s3:DeleteObject` for `parts/sha256/` to remove files nothing uses any more. Without it everything else works, but unused files stay in the bucket. If the bucket keeps old versions, add a lifecycle rule to free the space. Don't share the bucket with another Prism3D installation: each can remove files the other still uses. The provider must enforce conditional PUTs with `If-None-Match` and `If-Match` and return ETags on reads. Give external tools access only to the working paths they need. Anyone with direct storage access can bypass Library membership checks.
+Supply `slots.json` like the following, and a separate file named `key` with
+64 random hexadecimal digits. Keep the key and private catalog backed up
+separately. Do not put object access keys in either file.
 
-Saved credentials are encrypted on the server and never shown again. Keep the `project_storage_settings_keys` volume securely backed up, separately from the database backup.
+```json
+{
+  "archive": {
+    "endpoint": "https://s3.example.org",
+    "region": "us-east-1",
+    "bucket": "my-dedicated-archive",
+    "maximum_bytes": 10737418240,
+    "bucket_replacement_excluded": true
+  }
+}
+```
 
-Use **Manage** to rotate the keys for the same bucket. To switch buckets, add a separate location and move projects explicitly. For a deployment-managed connection, rotate the keys where the deployment was configured.
+Compose: set `PROJECT_STORAGE_S3_DIR` to the absolute host directory holding
+these two files (readable only by authorized operators and Projects UID
+`10001`) and include `-f deploy/compose/project-s3.yaml` after `-f compose.yaml`.
+The files must be regular files, not links.
+Helm: set `projects.storageS3Secret` to an existing Secret with those two file
+keys. At startup, Projects reads both files from the same projected Secret
+generation. Configure HTTPS unless exclusively using an isolated private network:
+only there may an operator set `"transport": "trusted_private_http"`. These
+settings are read at startup. Stop Storage before altering a slot or the
+bucket; set `bucket_replacement_excluded` to `false` before restarting if
+custody cannot be established, including after an ambiguous restore.
+
+An Admin can then add the approved endpoint, region and bucket in
+**Settings → Library → Storage locations**, using the bucket's explicit access
+keys. Enrollment verifies the fresh bucket and creates an identity marker.
+Saved credentials are encrypted and are not returned. Use **Manage** to rotate
+the keys for that same bucket. Add a different location and move projects
+explicitly to change buckets. Nothing falls back to local storage on an S3 error.
 
 ### Add a server folder or mounted NAS
 
@@ -312,7 +377,7 @@ Mount the NAS before starting Projects. Recreate the service with `docker compos
 
 This is managed storage, not an Inbox. Working directories require directory locking and atomic renames. Projects creates private directories (`0700`) and files (`0600`). Making the parent group-writable does not grant access to new copies. For a NAS, expose only the intended project's working subfolders through an authenticated share that maps authorized editors to the service UID. Don't expose the storage root or grant access to the top-level blobs. Keep `project.json` service-managed.
 
-Back up the entire directory, including the hidden `.prism3d-projects` identity marker. A missing or different marker makes the location unavailable. Keep the configured folder name stable; change the display name in **Manage**.
+Back up the entire directory, including the hidden `.prism3d-storage` identity marker. A missing or different marker makes the location unavailable. Keep the configured folder name stable; change the display name in **Manage**.
 
 ## Set up an optional Inbox
 

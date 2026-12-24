@@ -65,8 +65,7 @@ class Install(unittest.TestCase):
         self.assertEqual(
             values("prism3d", LOCAL),
             "existingSecret=original,settingsKeySecret=settings,publicUrl=https://prism3d.example.org,"
-            "image=prism3d:alpha,projects.image=projects:alpha,"
-            "projects.settingsKeySecret=storage",
+            "image=prism3d:alpha,projects.image=projects:alpha",
         )
 
     def test_standalone_filament_is_installed_with_only_its_image(self) -> None:

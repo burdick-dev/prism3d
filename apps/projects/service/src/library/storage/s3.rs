@@ -2,6 +2,11 @@ mod cleanup;
 mod inventory;
 mod publication;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use inventory::{scan_working, snapshot_working};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use publication::{publish_manifest, publish_working, verify_manifest};
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

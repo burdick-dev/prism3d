@@ -46,6 +46,8 @@ services:
       retries: 30
 
   projects:
+    container_name: ${COMPOSE_PROJECT_NAME}-projects-1
+    scale: 1
     build:
       context: ..
       target: projects
@@ -53,38 +55,23 @@ services:
       DATABASE_URL: postgres://fixture@projects-db/projects
       PROJECT_WEB_ROOT: /usr/share/projects/standalone-web
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
-      PROJECT_BUILTIN_S3_CREDENTIALS_DIR: /run/project-storage/credentials
-      PROJECT_STORAGE_SETTINGS_KEY_FILE: /run/project-settings/credentials/key
+      PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
-    networks: [default, projects-database, project_storage]
+    networks: [default, projects-database]
     volumes:
-      - project_storage_keys:/run/project-storage:ro
-      - project_storage_settings_keys:/run/project-settings:ro
+      - projects_storage:/var/lib/project-storage
       - ./fixtures/inbox:/mnt/inbox:ro
     tmpfs:
       - /mnt/archive:uid=10001,mode=0700
     depends_on:
       projects-db:
         condition: service_healthy
-      rustfs:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 1s
       timeout: 3s
       retries: 30
-
-  # Use the same pinned, private Workshop Library as the bundle, without its other apps.
-  project-storage-init:
-    extends:
-      file: ../compose.yaml
-      service: project-storage-init
-
-  rustfs:
-    extends:
-      file: ../compose.yaml
-      service: rustfs
 
   proxy:
     image: caddy:2-alpine
@@ -102,16 +89,5 @@ networks:
     internal: true
   projects-database:
     internal: true
-  project_storage:
-    internal: true
-
 volumes:
-  projects_blobs:
-  project_storage_keys:
-  project_storage_settings_keys:
-
-configs:
-  project_buckets:
-    content: '["prism3d-projects"]'
-  private_project_bucket:
-    content: '{"block_public_acls":true,"block_public_policy":true,"ignore_public_acls":true,"restrict_public_buckets":true}'
+  projects_storage:

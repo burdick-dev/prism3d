@@ -76,7 +76,15 @@ Once publishing through GitHub Releases, set `VITE_PRISM3D_PUBLISHED=true` for p
 
 The [Library intake contract](library-intake.md) describes single-file and grouped imports, per-revision attribution and compatibility checks. The routes and behavior below describe the current implementation.
 
-`docker compose up --build -d` starts Projects and its private RustFS bucket with the workshop. Compose generates and keeps the bucket credentials locally. Projects does not wait for RustFS to accept requests, so Discover still works when storage is unavailable. The proxy does not wait for Projects. Caddy routes `/library`, `/workspace`, `/projects` and `/api/projects/` to it without publishing its port. Bundled Projects uses the existing Prism3D session, so a person who has signed in with a passkey does not sign in again. The bundled build opens [Discover](../guides/discover.md) at `/library/discover` and [Library](../guides/projects-library.md) at `/library`.
+`docker compose up --build -d` starts Projects with the workshop. On a fresh
+install, the Projects process hosts one managed Storage authority using a private
+SQLite catalog and persistent local Library; no object server is required. The
+proxy does not wait for Projects. Caddy routes `/library`, `/workspace`,
+`/projects` and `/api/projects/` to it without publishing its port. Bundled
+Projects uses the existing Prism3D session, so a person who has signed in with a
+passkey does not sign in again. The bundled build opens
+[Discover](../guides/discover.md) at `/library/discover` and
+[Library](../guides/projects-library.md) at `/library`.
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.
 

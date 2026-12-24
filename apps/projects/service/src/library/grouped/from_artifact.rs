@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::{
     ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, SavedEntry, StagedFile,
 };
-use super::{conflict, from_revision, intake, private_project, settings, store, working};
-use crate::library::{artifacts::lifecycle, files, models};
+use super::{conflict, copy, intake, private_project, settings, store, working};
+use crate::library::{artifacts::lifecycle, files, models, transfer};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -44,18 +44,16 @@ impl Selection {
         Ok(())
     }
 
-    async fn copy(
+    async fn source(
         &self,
         tx: &mut PgTransaction<'_>,
-        state: &Library,
         profile: Uuid,
-        lease: &Lease,
-    ) -> Result<StagedFile, ApiError> {
+    ) -> Result<store::Revision, ApiError> {
         self.check(tx, profile).await?;
         let source = sqlx::query_as(
             "select location_id, original->>'file_name' as file_name, original, manifest, manifest_sha256
              from project_artifacts where profile_id=$1 and id=$2
-               and location_id is not null for share",
+               and location_id is not null",
         )
         .bind(profile)
         .bind(self.artifact_id)
@@ -63,11 +61,44 @@ impl Selection {
         .await?
         .ok_or_else(ApiError::not_found)?;
         lifecycle::require_usable(tx, self.artifact_id).await?;
-        let staged =
-            from_revision::stage_original(tx, state, lease, source, self.location_id).await?;
-        self.check(tx, profile).await?;
-        let backend = settings::backend(tx, state, self.location_id).await?;
-        staged.store(&backend, lease).await?;
+        Ok(source)
+    }
+
+    async fn lock_source(&self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), ApiError> {
+        // Retention can change while bytes are in flight; only fence it for
+        // publication. An upload's original and manifest are immutable.
+        sqlx::query(
+            "select id from project_artifacts
+             where id=$1 and profile_id=$2 and location_id is not null for share",
+        )
+        .bind(self.artifact_id)
+        .bind(profile)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+        lifecycle::require_usable(tx, self.artifact_id).await
+    }
+
+    async fn copy(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        state: &Library,
+        profile: Uuid,
+        lease: &Lease,
+    ) -> Result<StagedFile, ApiError> {
+        let source = transfer::within(
+            STORAGE_TIMEOUT,
+            "load artifact source",
+            self.source(tx, profile),
+        )
+        .await?;
+        let staged = copy::stage(tx, state, lease, source, self.location_id).await?;
+        let backend = transfer::within(STORAGE_TIMEOUT, "recheck attachment destination", async {
+            self.check(tx, profile).await?;
+            settings::backend(tx, state, self.location_id).await
+        })
+        .await?;
+        copy::store(tx, state, self.location_id, &staged, &backend, lease).await?;
         Ok(staged)
     }
 
@@ -121,12 +152,15 @@ pub(super) async fn attach(
         return Ok((StatusCode::OK, Json(saved)));
     }
     let lease = state.begin_transfer()?;
-    let result = tokio::time::timeout(
-        STORAGE_TIMEOUT,
+    let result = copy::run(
+        state.managed_storage.is_some(),
+        "time out copying artifact",
         plan.copy(&mut tx, &state, profile.0, &lease),
     )
-    .await
-    .map_err(ApiError::storage_cause("time out copying artifact"))?;
+    .await?;
+    if result.is_ok() {
+        plan.lock_source(&mut tx, profile.0).await?;
+    }
     // A concurrent commit may have changed the generation. Check the receipt
     // again under the same locks as a grouped import, after all storage I/O.
     store::writer_location(&mut *tx, profile.0, plan.project_id, true).await?;
@@ -136,6 +170,7 @@ pub(super) async fn attach(
     }
     let staged = result?;
     let receipt = plan.publish(&mut tx, profile.0, &staged, &intent).await?;
+    settings::confirm_managed(&state, plan.location_id).await?;
     let incoming = (receipt.entries[0].revision_id, staged.content);
     working::commit(&state, tx, plan.project_id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(receipt)))

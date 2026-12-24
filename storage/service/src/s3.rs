@@ -4,6 +4,7 @@
 mod destination;
 #[cfg(test)]
 mod tests;
+pub(crate) mod workspace;
 
 use std::fmt;
 use std::fs::File as StdFile;
@@ -23,6 +24,7 @@ use aws_sdk_s3::operation::get_object::GetObjectOutput;
 use aws_sdk_s3::primitives::{ByteStream, Length};
 use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use prism3d_contracts::storage::objects_v1::{ObjectId, StorageError};
+use rustix::io::Errno;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tracing::instrument::WithSubscriber;
@@ -40,9 +42,29 @@ pub(crate) enum PutFailure {
 const MARKER_KEY: &str = ".prism3d-storage-v1";
 // The marker is a canonical hyphenated UUID, without a trailing newline.
 const MARKER_BYTES: u32 = 36;
-// Cap connection setup separately; allow time for the bounded whole-object transfers.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60);
+const MIB: u64 = 1024 * 1024;
+const MAX_SINGLE_PUT_BYTES: u64 = 5 * 1024 * MIB;
+
+pub(crate) fn checked_put_length(bytes: u64) -> Result<i64, StorageError> {
+    i64::try_from(bytes)
+        .ok()
+        .filter(|_| bytes <= MAX_SINGLE_PUT_BYTES)
+        .ok_or(StorageError::Capacity)
+}
+
+fn transfer_timeout(bytes: u64) -> Duration {
+    // Keep a finite deadline and let a large transfer finish over a slower link.
+    TRANSFER_TIMEOUT + Duration::from_secs(bytes.min(MAX_SINGLE_PUT_BYTES) / MIB)
+}
+
+fn request_timeout(bytes: u64) -> TimeoutConfig {
+    TimeoutConfig::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .operation_timeout(transfer_timeout(bytes))
+        .build()
+}
 
 /// Short-lived transport for exactly one configured bucket and registered namespace.
 #[derive(Clone)]
@@ -74,12 +96,7 @@ impl Bucket {
             .endpoint_url(destination.endpoint())
             .force_path_style(true)
             .retry_config(RetryConfig::disabled())
-            .timeout_config(
-                TimeoutConfig::builder()
-                    .connect_timeout(CONNECT_TIMEOUT)
-                    .operation_timeout(TRANSFER_TIMEOUT)
-                    .build(),
-            )
+            .timeout_config(request_timeout(0))
             // The caller verifies the spool digest; compatible servers may not accept SDK trailers.
             .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
             .response_checksum_validation(ResponseChecksumValidation::WhenRequired)
@@ -167,18 +184,17 @@ impl Bucket {
     ///
     /// # Errors
     ///
-    /// Returns `Unverified` for an incorrect local length, `Conflict` for known
-    /// conditional rejection, destination errors before PUT, and `Uncertain` if
-    /// PUT or its post-write destination check cannot be confirmed.
+    /// Returns `Capacity` above the single PUT maximum, `Unverified` for an
+    /// incorrect local length, `Conflict` for known conditional rejection,
+    /// destination errors before PUT, and `Uncertain` if PUT or its post-write
+    /// destination check cannot be confirmed.
     pub(crate) async fn put(
         &self,
         object: ObjectId,
         input: StdFile,
         size: u64,
     ) -> Result<(), PutFailure> {
-        let Ok(length) = i64::try_from(size) else {
-            return Err(PutFailure::BeforePut(StorageError::Unverified));
-        };
+        let length = checked_put_length(size).map_err(PutFailure::BeforePut)?;
         let mut file = File::from_std(input);
         let metadata = file.metadata().await.map_err(before_put_io)?;
         if !metadata.is_file() || metadata.len() != size {
@@ -219,7 +235,7 @@ impl Bucket {
         self.verify().await?;
         let result = match self.fetch(&self.object_key(object)).await? {
             Some(response) => {
-                tokio::time::timeout(TRANSFER_TIMEOUT, copy_exact(response, size, output))
+                tokio::time::timeout(transfer_timeout(size), copy_exact(response, size, output))
                     .await
                     .unwrap_or(Err(StorageError::Unavailable))
             }
@@ -251,6 +267,11 @@ impl Bucket {
             .if_none_match("*")
             .content_length(length)
             .body(body)
+            .customize()
+            .config_override(
+                aws_sdk_s3::Config::builder()
+                    .timeout_config(request_timeout(length.unsigned_abs())),
+            )
             .send()
             .with_subscriber(tracing::Dispatch::none())
             .await;
@@ -310,15 +331,12 @@ async fn copy_exact(
     if !has_exact_length(&response, size) {
         return Err(StorageError::Unverified);
     }
-    output.set_len(0).await.map_err(unavailable_io)?;
-    output
-        .seek(SeekFrom::Start(0))
-        .await
-        .map_err(unavailable_io)?;
+    // Do not truncate away the scratch space reserved for this copy.
+    output.seek(SeekFrom::Start(0)).await.map_err(spool_io)?;
     let mut input = response.body.into_async_read().take(size);
     let count = tokio::io::copy(&mut input, output)
         .await
-        .map_err(unavailable_io)?;
+        .map_err(spool_io)?;
     let mut extra = [0];
     if count != size
         || input
@@ -330,7 +348,15 @@ async fn copy_exact(
     {
         return Err(StorageError::Unverified);
     }
-    output.flush().await.map_err(unavailable_io)
+    output.flush().await.map_err(spool_io)?;
+    output.set_len(size).await.map_err(spool_io)
+}
+
+pub(crate) fn spool_io(error: std::io::Error) -> StorageError {
+    match Errno::from_io_error(&error) {
+        Some(Errno::NOSPC | Errno::DQUOT | Errno::FBIG) => StorageError::Capacity,
+        _ => unavailable_io(error),
+    }
 }
 
 fn unavailable_io(error: std::io::Error) -> StorageError {

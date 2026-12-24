@@ -1,6 +1,8 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
 mod common;
+#[path = "registry/enrollment.rs"]
+mod enrollment;
 
 use std::collections::BTreeMap;
 use std::fs;

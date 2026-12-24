@@ -148,6 +148,10 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertFalse(job.get("continue-on-error", False))
         self.assertNotIn("if", step(job, name="Run the selected standalone browser suite"))
 
+    def test_composed_browser_starts_after_selection_and_repository_waits_for_it(self) -> None:
+        self.assertEqual(self.jobs["e2e"]["needs"], "changes")
+        self.assertIn("e2e", self.jobs["repository"]["needs"])
+
 
 class EvidenceWorkflows(unittest.TestCase):
     def test_a_failed_profile_upload_fails_the_evidence_job(self) -> None:

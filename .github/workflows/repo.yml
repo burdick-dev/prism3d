@@ -454,10 +454,8 @@ jobs:
   # Standalone, ingress and package recovery remain separate local checks.
   e2e:
     name: Composed Prism3D (${{ matrix.backend }})
-    needs: [changes, scripts, lint, package, rust-lint, service, web-build, web-release, app-browser]
-    if: >-
-      !failure() && !cancelled() && needs.changes.result == 'success'
-      && needs.changes.outputs.composed-backends != '[]'
+    needs: changes
+    if: needs.changes.outputs.composed-backends != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

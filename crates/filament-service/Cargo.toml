@@ -53,7 +53,7 @@ tempfile = "3"
 test-support = { path = "../test-support" }
 tokio = { version = "1.54.1", features = ["test-util"] }
 tokio-tungstenite = "0.30"
-yaml-rust2 = "0.8"
+yaml-rust2 = "0.13"
 
 [lints]
 workspace = true

@@ -8,7 +8,10 @@ use axum::Json;
 use axum::extract::{Path, State, rejection::PathRejection};
 use futures_util::{TryStreamExt, stream::BoxStream};
 use sea_query::extension::postgres::PgExpr;
-use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, UnionType};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, UnionType,
+    WithClause,
+};
 use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, PgPool, PgTransaction, types::Json as DbJson};
@@ -287,23 +290,58 @@ async fn branch_inventory(
     tx: &mut PgTransaction<'_>,
     selection: &Selection,
 ) -> Result<Inventory, Error> {
-    // Only edit parents belong to this line of work. Input and snapshot links
-    // protect existing saves but don't add copies of their bytes.
-    const BRANCH_INVENTORY: &str = "with recursive branch(id) as (
-             select $2::uuid where $2 is not null
-             union
-             select r.parent_revision_id from branch b join project_file_revisions r on r.id=b.id
-             where r.parent_revision_id is not null
-         )
-         select r.original, r.manifest, r.manifest_sha256,
-                b.id is not null as in_branch, r.id is not distinct from $2 as selected
-         from project_files f join project_file_revisions r on r.file_id=f.id
-         left join branch b on b.id=r.id where f.project_id=$1";
-    // The typed recursive seed is empty when no revision was selected.
-    // ast-grep-ignore: owner-handwritten-query
-    let rows = sqlx::query_as(BRANCH_INVENTORY)
-        .bind(selection.id)
-        .bind(selection.revision)
-        .fetch(&mut **tx);
+    let (sql, args) = Query::select()
+        .columns([
+            ("r", "original"),
+            ("r", "manifest"),
+            ("r", "manifest_sha256"),
+        ])
+        .expr_as(Expr::col(("branch", "id")).is_not_null(), "in_branch")
+        .expr_as(
+            store::is_not_distinct_from(Expr::col(("r", "id")), selection.revision),
+            "selected",
+        )
+        .from_as("project_files", "f")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "file_id")).equals(("f", "id")),
+        )
+        .left_join("branch", Expr::col(("branch", "id")).equals(("r", "id")))
+        .and_where(Expr::col(("f", "project_id")).eq(selection.id))
+        .with_cte(edit_parents(selection.revision))
+        .build_sqlx(PostgresQueryBuilder);
+    let rows = sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx);
     Inventory::read(rows).await
+}
+
+fn edit_parents(revision: Option<Uuid>) -> WithClause {
+    // Input and snapshot links protect saves but don't add copies of their bytes.
+    let parents = Query::select()
+        .column(("r", "parent_revision_id"))
+        .from("branch")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "id")).equals(("branch", "id")),
+        )
+        .and_where(Expr::col(("r", "parent_revision_id")).is_not_null())
+        .take();
+    let branch = Query::select()
+        .expr(revision)
+        .and_where(Expr::val(revision).is_not_null())
+        .union(UnionType::Distinct, parents)
+        .take();
+    WithClause::new()
+        .recursive(true)
+        .cte(
+            CommonTableExpression::new()
+                .table_name("branch")
+                .column("id")
+                .query(branch)
+                .to_owned(),
+        )
+        .to_owned()
 }

@@ -7,8 +7,11 @@ use axum::extract::multipart::Field;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use sea_query::extension::postgres::PgExpr;
-use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement,
+    UnionType, WithClause,
+};
 use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, PgTransaction};
@@ -77,7 +80,7 @@ impl Derivation {
     ) -> Result<(), ApiError> {
         let (sql, args) = project_revisions(project)
             .column(("r", "file_id"))
-            .and_where(Expr::col(("r", "id")).eq_any(self.revision_ids.iter().copied()))
+            .and_where(Expr::col(("r", "id")).eq(PgFunc::any(self.revision_ids.clone())))
             .build_sqlx(PostgresQueryBuilder);
         let files: Vec<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
             .fetch_all(&mut **tx)
@@ -173,18 +176,25 @@ async fn check_annotation(
     output: Uuid,
     sources: &[Uuid],
 ) -> Result<(), ApiError> {
-    const ANNOTATION_CONFLICTS: &str = "with recursive affected(id) as (
-            select $1::uuid
-            union
-            select e.child from affected a join project_revision_edges e on e.source=a.id
-         )
-         select exists(select from affected where id=any($2)),
-                exists(select from affected a join project_file_revisions r on r.source_revision_id=a.id)";
-    // The typed recursive CTE checks both conflicts against one snapshot of the graph.
-    // ast-grep-ignore: owner-handwritten-query
-    let (cycle, copied): (bool, bool) = sqlx::query_as(ANNOTATION_CONFLICTS)
-        .bind(output)
-        .bind(sources)
+    let cycle = Query::select()
+        .expr(1_i32)
+        .from("affected")
+        .and_where(Expr::col("id").eq(PgFunc::any(sources.to_vec())))
+        .take();
+    let copied = Query::select()
+        .expr(1_i32)
+        .from("affected")
+        .inner_join(
+            "project_file_revisions",
+            Expr::col(("project_file_revisions", "source_revision_id")).equals(("affected", "id")),
+        )
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(cycle))
+        .expr(Expr::exists(copied))
+        .with_cte(affected_revisions(output))
+        .build_sqlx(PostgresQueryBuilder);
+    let (cycle, copied): (bool, bool) = sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_one(&mut **tx)
         .await?;
     if cycle {
@@ -200,6 +210,31 @@ async fn check_annotation(
         ));
     }
     Ok(())
+}
+
+fn affected_revisions(output: Uuid) -> WithClause {
+    let dependents = Query::select()
+        .column(("project_revision_edges", "child"))
+        .from("affected")
+        .inner_join(
+            "project_revision_edges",
+            Expr::col(("project_revision_edges", "source")).equals(("affected", "id")),
+        )
+        .take();
+    let affected = Query::select()
+        .expr(output)
+        .union(UnionType::Distinct, dependents)
+        .take();
+    WithClause::new()
+        .recursive(true)
+        .cte(
+            CommonTableExpression::new()
+                .table_name("affected")
+                .column("id")
+                .query(affected)
+                .to_owned(),
+        )
+        .to_owned()
 }
 
 pub(in crate::library) async fn record_inputs(

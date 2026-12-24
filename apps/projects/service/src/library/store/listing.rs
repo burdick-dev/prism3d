@@ -1,6 +1,6 @@
 //! Shared read projection for the Library and import receipts.
 use sea_query::{
-    Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
+    Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
 };
 use sea_query_sqlx::SqlxBinder;
 use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
@@ -15,7 +15,7 @@ fn library_selection(profile: Uuid) -> SelectStatement {
         .and_where(Expr::col("project_id").equals(("library", "id")))
         .take();
     let file_count = Query::select()
-        .expr(Func::count(Expr::asterisk()))
+        .expr(Func::count(Expr::col(Asterisk)))
         .from("project_files")
         .and_where(Expr::col("project_id").equals(("library", "id")))
         .take();

@@ -76,21 +76,15 @@ async fn read(
     path: Target,
 ) -> Result<Json<Snapshot>, ApiError> {
     let scope = scope(path)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = match scope {
+        // The permission check and policy layers must see the same snapshot.
+        Scope::Project(_) => store::snapshot(&state.pool).await?,
+        Scope::Workshop | Scope::Location(_) => state.pool.begin().await?,
+    };
     if let Scope::Project(id) = scope {
-        set_project_read_snapshot(&mut tx).await?;
         store::writer_location(&mut *tx, profile.0, id, false).await?;
     }
     Ok(Layers::load(&mut tx, scope).await?.snapshot())
-}
-
-async fn set_project_read_snapshot(tx: &mut PgTransaction<'_>) -> Result<(), sqlx::Error> {
-    // PostgreSQL transaction configuration keeps the permission check and policy layers on one snapshot.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("set transaction isolation level repeatable read, read only")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
 }
 
 #[derive(Deserialize)]

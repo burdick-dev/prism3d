@@ -153,6 +153,37 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertIn("e2e", self.jobs["repository"]["needs"])
 
 
+class RustCoverageWorkflows(unittest.TestCase):
+    def test_cache_jobs_share_the_setup_and_only_main_can_save(self) -> None:
+        main = load(".github/workflows/main-coverage.yml")["jobs"]["collect"]
+        pr = load(".github/workflows/repo.yml")["jobs"]["service"]
+        main_cache = step(main, name="Cache coverage build dependencies for pull requests")
+        pr_cache = step(pr, name="Restore coverage dependencies built by main")
+        for job, cache in ((main, main_cache), (pr, pr_cache)):
+            (setup,) = [item for item in job["steps"] if item.get("uses") == "./.github/actions/setup-rust-coverage"]
+            self.assertLess(job["steps"].index(setup), job["steps"].index(cache))
+        self.assertEqual(main_cache["uses"], pr_cache["uses"])
+        self.assertIs(main_cache["with"].get("save-if", True), True)
+        self.assertEqual(pr_cache["with"], {**main_cache["with"], "save-if": False})
+
+    def test_toolchain_install_uses_a_runner_local_rustup_home(self) -> None:
+        action = load(".github/actions/setup-rust-coverage/action.yml")["runs"]
+        isolate = step(action, name="Isolate the coverage Rust toolchain")
+        (install,) = [item for item in action["steps"] if item.get("uses", "").startswith("dtolnay/rust-toolchain@")]
+        self.assertLess(action["steps"].index(isolate), action["steps"].index(install))
+        with TemporaryDirectory() as directory:
+            runner_temp = Path(directory) / "runner temp"
+            github_env = Path(directory) / "github-env"
+            run(
+                ["bash", "-e", "-c", isolate["run"]],
+                env={**os.environ, "RUNNER_TEMP": str(runner_temp), "GITHUB_ENV": str(github_env)},
+            )
+            self.assertEqual(
+                dict(line.split("=", 1) for line in github_env.read_text().splitlines()),
+                {"RUSTUP_HOME": str(runner_temp / "rust-coverage-toolchains")},
+            )
+
+
 class EvidenceWorkflows(unittest.TestCase):
     def test_a_failed_profile_upload_fails_the_evidence_job(self) -> None:
         job = load(".github/workflows/repowise-evidence.yml")["jobs"]["evidence"]

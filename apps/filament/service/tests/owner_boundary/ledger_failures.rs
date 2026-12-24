@@ -181,6 +181,54 @@ async fn unreadable_receipts_and_missing_history_are_not_permission_to_repeat_a_
     );
 }
 
+#[tokio::test]
+async fn a_failed_receipt_write_rolls_back_replacement_and_allows_the_same_command_to_retry() {
+    let fixture = Fixture::new().await;
+    let db = &fixture.db.pool;
+    let from = spool(db, 1000).await;
+    let to = spool(db, 500).await;
+    let command = replacement(from, to);
+    let owner = fixture.owner(None);
+    let caller = fixture.caller();
+
+    if let Database::Postgres(pool) = db {
+        sqlx::query(
+            "create function refuse_receipt() returns trigger language plpgsql as
+             $$ begin raise exception 'fixture receipt write refused'; end $$",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let reject = match db {
+        Database::Postgres(_) => {
+            "create trigger reject_receipt before insert on filament_ledger_receipts
+             for each row execute function refuse_receipt()"
+        }
+        Database::Sqlite(_) => {
+            "create trigger reject_receipt before insert on filament_ledger_receipts
+             begin select raise(abort, 'fixture receipt write refused'); end"
+        }
+    };
+    crate::owner_sql!(db, sqlx::query(reject), execute).unwrap();
+    assert_eq!(
+        owner.apply(&caller, command).await,
+        Err(LedgerError::Unavailable)
+    );
+    assert_eq!(weight(db, from).await, Some(1_000_000));
+    assert_eq!(weight(db, to).await, Some(500_000));
+
+    let restore = match db {
+        Database::Postgres(_) => "drop trigger reject_receipt on filament_ledger_receipts",
+        Database::Sqlite(_) => "drop trigger reject_receipt",
+    };
+    crate::owner_sql!(db, sqlx::query(restore), execute).unwrap();
+    let receipt = owner.apply(&caller, command).await.unwrap();
+    assert_eq!(owner.apply(&caller, command).await, Ok(receipt));
+    assert_eq!(weight(db, from).await, None);
+    assert_eq!(weight(db, to).await, Some(500_000));
+}
+
 async fn mark_ordered(db: &Database, spool: Uuid) {
     crate::owner_sql!(
         db,

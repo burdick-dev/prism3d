@@ -108,6 +108,36 @@ async fn an_order_already_added_is_noted_with_when_and_how_many() {
 }
 
 #[tokio::test]
+async fn an_unreadable_order_history_does_not_look_like_a_first_purchase() {
+    let service = service().await;
+    service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill",
+            "seller": "Bambu Lab", "order_number": "us000000000000000001",
+        }))
+        .await;
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table spools rename to unavailable_spools"),
+        execute
+    )
+    .unwrap();
+    let (status, body) = review(&service, EMAIL).await;
+    assert_eq!(status, 500, "{body}");
+
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table unavailable_spools rename to spools"),
+        execute
+    )
+    .unwrap();
+    let (status, body) = review(&service, EMAIL).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["repeat"]["spools"], 1);
+    assert_eq!(spools(&service).await, 1, "a review stores nothing");
+}
+
+#[tokio::test]
 async fn files_no_parser_reads_and_files_that_are_not_invoices_are_answered_with_a_code() {
     let service = service().await;
     let (status, body) = review(&service, b"\x89PNG\r\n\x1a\n a photo").await;

@@ -1,21 +1,35 @@
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, Func, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use super::Preferences;
+use super::{LiveFeeds, Preferences};
+
+const PREFERENCES: &str = "machine_profile_preferences";
 
 pub(super) async fn read(pool: &PgPool, profile: Uuid) -> sqlx::Result<Preferences> {
-    sqlx::query_as(
-        "select camera_live_feeds as live_feeds,
-                camera_max_live_feeds as max_live_feeds,
-                camera_snapshot_interval_seconds as snapshot_interval_seconds,
-                camera_show_without_camera as show_without_camera,
-                nullif(camera_max_fps, 0::smallint) as max_fps
-           from machine_profile_preferences where profile_id = $1",
-    )
-    .bind(profile)
-    .fetch_optional(pool)
-    .await
-    .map(Option::unwrap_or_default)
+    let (sql, args) = Query::select()
+        .expr_as(Expr::col("camera_live_feeds"), "live_feeds")
+        .expr_as(Expr::col("camera_max_live_feeds"), "max_live_feeds")
+        .expr_as(
+            Expr::col("camera_snapshot_interval_seconds"),
+            "snapshot_interval_seconds",
+        )
+        .expr_as(
+            Expr::col("camera_show_without_camera"),
+            "show_without_camera",
+        )
+        .expr_as(
+            Func::cust("nullif").args([Expr::col("camera_max_fps"), Expr::val(0_i16)]),
+            "max_fps",
+        )
+        .from(PREFERENCES)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
+        .map(Option::unwrap_or_default)
 }
 
 pub(super) async fn save(
@@ -23,25 +37,47 @@ pub(super) async fn save(
     profile: Uuid,
     preferences: Preferences,
 ) -> sqlx::Result<bool> {
-    let updated = sqlx::query(
-        "insert into machine_profile_preferences as saved (
-            profile_id, camera_live_feeds, camera_max_live_feeds, camera_snapshot_interval_seconds,
-            camera_show_without_camera, camera_max_fps
-         ) values ($1, $2, $3, $4, $5, coalesce($6, 0::smallint))
-         on conflict (profile_id) do update set
-            camera_live_feeds = excluded.camera_live_feeds,
-            camera_max_live_feeds = excluded.camera_max_live_feeds,
-            camera_snapshot_interval_seconds = excluded.camera_snapshot_interval_seconds,
-            camera_show_without_camera = excluded.camera_show_without_camera,
-            camera_max_fps = coalesce($6, saved.camera_max_fps)",
-    )
-    .bind(profile)
-    .bind(preferences.live_feeds)
-    .bind(preferences.max_live_feeds)
-    .bind(preferences.snapshot_interval_seconds)
-    .bind(preferences.show_without_camera)
-    .bind(preferences.max_fps)
-    .execute(pool)
-    .await?;
+    let feeds = match preferences.live_feeds {
+        LiveFeeds::All => "all",
+        LiveFeeds::Limited => "limited",
+        LiveFeeds::Paused => "paused",
+    };
+    let columns = [
+        "camera_live_feeds",
+        "camera_max_live_feeds",
+        "camera_snapshot_interval_seconds",
+        "camera_show_without_camera",
+    ];
+    let fps = Expr::val(preferences.max_fps);
+    let (sql, args) = Query::insert()
+        .into_table(PREFERENCES)
+        .columns(
+            ["profile_id"]
+                .into_iter()
+                .chain(columns)
+                .chain(["camera_max_fps"]),
+        )
+        .values([
+            Expr::val(profile),
+            Expr::val(feeds),
+            Expr::val(preferences.max_live_feeds),
+            Expr::val(preferences.snapshot_interval_seconds),
+            Expr::val(preferences.show_without_camera),
+            Func::coalesce([fps.clone(), Expr::val(0_i16)]).into(),
+        ])
+        .expect("each camera preference column has a value")
+        .on_conflict(
+            OnConflict::column("profile_id")
+                .update_columns(columns)
+                .value(
+                    "camera_max_fps",
+                    Func::coalesce([fps, Expr::col((PREFERENCES, "camera_max_fps"))]),
+                )
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let updated = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(updated.rows_affected() == 1)
 }

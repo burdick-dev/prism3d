@@ -4,9 +4,15 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
+use sea_query::{
+    CaseStatement, Expr, ExprTrait, Func, PostgresQueryBuilder, Query, extension::postgres::PgExpr,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use super::empty_choices;
 use crate::{
     app::AppState,
     error::{ApiError, ApiResult, internal},
@@ -33,12 +39,32 @@ async fn attach(
     let (mut tx, _grant) = state.admin_write(&headers).await?;
     // Only an opaque choice from this clip's stable listing. No supplied
     // filenames, paths, addresses or credentials are accepted.
-    let saved = sqlx::query(
-        "update timelapses set selected_file=(select f - 'id' from jsonb_array_elements(choices) f
-          where f->>'id'=$2),state='processing',choices='[]',error=null where id=$1 and state='review'
-          and exists(select from jsonb_array_elements(choices) f where f->>'id'=$2)"
-    ).bind(id).bind(selection.choice_id.to_string()).execute(&mut *tx)
-        .await.map_err(internal("select timelapse recording"))?;
+    let mut matches = Query::select()
+        .from_function(
+            Func::cust("jsonb_array_elements").arg(Expr::col("choices")),
+            "f",
+        )
+        .and_where(
+            Expr::col("f")
+                .cast_json_field("id")
+                .eq(selection.choice_id.to_string()),
+        )
+        .take();
+    let selected = matches.clone().expr(Expr::col("f").sub("id")).take();
+    let (sql, args) = Query::update()
+        .table("timelapses")
+        .value("selected_file", Expr::from(selected))
+        .value("state", "processing")
+        .value("choices", empty_choices())
+        .value("error", None::<String>)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("state").eq("review"))
+        .and_where(Expr::exists(matches.expr(1).take()))
+        .build_sqlx(PostgresQueryBuilder);
+    let saved = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("select timelapse recording"))?;
     if saved.rows_affected() == 0 {
         return Err(ApiError::Conflict("choice_changed"));
     }
@@ -59,15 +85,27 @@ async fn retry(
     Json(_): Json<Retry>,
 ) -> ApiResult<StatusCode> {
     let (mut tx, _grant) = state.admin_write(&headers).await?;
-    let saved = sqlx::query(
-        "update timelapses set state=case when kind='bambu' and selected_file is null
-           then 'capturing' else 'processing' end, error=null, attempts=0,available_at=now()
-         where id=$1 and state='failed' and (kind='bambu' or frame_bytes>0)",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await
-    .map_err(internal("retry timelapse"))?;
+    let native = Expr::col("kind").eq("bambu");
+    let next = CaseStatement::new()
+        .case(
+            native.clone().and(Expr::col("selected_file").is_null()),
+            "capturing",
+        )
+        .finally("processing");
+    let (sql, args) = Query::update()
+        .table("timelapses")
+        .value("state", next)
+        .value("error", None::<String>)
+        .value("attempts", 0)
+        .value("available_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("state").eq("failed"))
+        .and_where(native.or(Expr::col("frame_bytes").gt(0_i64)))
+        .build_sqlx(PostgresQueryBuilder);
+    let saved = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("retry timelapse"))?;
     if saved.rows_affected() == 0 {
         return Err(ApiError::Conflict("no_recording"));
     }

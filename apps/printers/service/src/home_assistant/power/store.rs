@@ -12,7 +12,11 @@ use prism3d_contracts::host::{
         SourceBindingsGrant,
     },
 };
-use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use sea_query::{
+    Expr, ExprTrait, LockType, OnConflict, Order, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -20,6 +24,7 @@ use super::Binding;
 
 const SAVE_WAIT: Duration = Duration::from_secs(10);
 const PROBE_WAIT: Duration = Duration::from_secs(5);
+const BINDINGS: &str = "printer_power_bindings";
 
 /// Register Machines' read-only dependency check for Host source changes.
 #[must_use]
@@ -45,10 +50,15 @@ impl SourceBindings for PowerBindings {
             self.access.authorize(grant)?;
             // Host already holds the source exclusively. No save can be
             // in flight for it; a committed read needs no Machines row lock.
-            let query = sqlx::query_scalar(
-                "select exists (select 1 from printer_power_bindings where source_id = $1)",
-            )
-            .bind(Uuid::from(source));
+            let binding = Query::select()
+                .expr(1)
+                .from(BINDINGS)
+                .and_where(Expr::col("source_id").eq(Uuid::from(source)))
+                .take();
+            let (sql, args) = Query::select()
+                .expr(Expr::exists(binding))
+                .build_sqlx(PostgresQueryBuilder);
+            let query = sqlx::query_scalar_with(AssertSqlSafe(sql), args);
             match timeout(PROBE_WAIT, query.fetch_one(&self.pool)).await {
                 Ok(Ok(true)) => Ok(BindingPresence::Bound),
                 Ok(Ok(false)) => Ok(BindingPresence::Clear),
@@ -66,25 +76,36 @@ impl SourceBindings for PowerBindings {
 }
 
 pub(super) async fn list(pool: &PgPool) -> sqlx::Result<Vec<Binding>> {
-    sqlx::query_as(
-        "select printer_id, revision, device_id, device_name, plug_state, power, energy
-         from printer_power_bindings
-         order by printer_id",
-    )
-    .fetch_all(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns([
+            "printer_id",
+            "revision",
+            "device_id",
+            "device_name",
+            "plug_state",
+            "power",
+            "energy",
+        ])
+        .from(BINDINGS)
+        .order_by("printer_id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 pub(super) async fn revisions(
     pool: &PgPool,
     source: SourceId,
 ) -> sqlx::Result<HashMap<Uuid, Uuid>> {
-    let rows = sqlx::query_as(
-        "select printer_id, revision from printer_power_bindings where source_id = $1",
-    )
-    .bind(Uuid::from(source))
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["printer_id", "revision"])
+        .from(BINDINGS)
+        .and_where(Expr::col("source_id").eq(Uuid::from(source)))
+        .build_sqlx(PostgresQueryBuilder);
+    let rows = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     Ok(rows.into_iter().collect())
 }
 
@@ -94,22 +115,27 @@ pub(super) struct SwitchBinding {
     pub plug_state: Option<String>,
 }
 
+fn binding_at_revision(printer_id: Uuid, revision: Uuid, source: SourceId) -> SelectStatement {
+    Query::select()
+        .from(BINDINGS)
+        .and_where(Expr::col("printer_id").eq(printer_id))
+        .and_where(Expr::col("revision").eq(revision))
+        .and_where(Expr::col("source_id").eq(Uuid::from(source)))
+        .take()
+}
+
 pub(super) async fn switch_at_revision(
     pool: &PgPool,
     printer_id: Uuid,
     revision: Uuid,
     source: SourceId,
 ) -> sqlx::Result<Option<SwitchBinding>> {
-    sqlx::query_as(
-        "select device_id, plug_state
-         from printer_power_bindings
-         where printer_id = $1 and revision = $2 and source_id = $3",
-    )
-    .bind(printer_id)
-    .bind(revision)
-    .bind(Uuid::from(source))
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = binding_at_revision(printer_id, revision, source)
+        .columns(["device_id", "plug_state"])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 pub(super) async fn lock_binding(
@@ -118,15 +144,13 @@ pub(super) async fn lock_binding(
     revision: Uuid,
     source: SourceId,
 ) -> sqlx::Result<bool> {
-    let matched: Option<bool> = sqlx::query_scalar(
-        "select true from printer_power_bindings
-         where printer_id = $1 and revision = $2 and source_id = $3 for update",
-    )
-    .bind(printer_id)
-    .bind(revision)
-    .bind(Uuid::from(source))
-    .fetch_optional(tx)
-    .await?;
+    let (sql, args) = binding_at_revision(printer_id, revision, source)
+        .expr(Expr::val(true))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let matched: Option<bool> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(tx)
+        .await?;
     Ok(matched.is_some())
 }
 
@@ -141,6 +165,7 @@ pub(super) async fn begin_guarded(pool: &PgPool) -> sqlx::Result<Transaction<'st
 
 async fn limit_wait(db: &mut PgConnection) -> sqlx::Result<()> {
     // Cancel blocked statements on the server too: dropping a SQLx future only queues rollback.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query("set local statement_timeout = '8s'")
         .execute(db)
         .await?;
@@ -155,6 +180,8 @@ pub(super) async fn lock_outlet(
     source: SourceId,
     entity_id: &str,
 ) -> sqlx::Result<()> {
+    // PostgreSQL's transaction-scoped advisory lock serializes checks even before a row exists.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "select pg_advisory_xact_lock(hashtextextended(
             'prism3d:printer-power:' || jsonb_build_array($1::uuid, $2::text)::text, 0
@@ -173,17 +200,19 @@ pub(super) async fn has_other_owner(
     entity_id: &str,
     printer_id: Uuid,
 ) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "select exists (
-            select 1 from printer_power_bindings
-            where source_id = $1 and plug_state = $2 and printer_id <> $3
-        )",
-    )
-    .bind(Uuid::from(source))
-    .bind(entity_id)
-    .bind(printer_id)
-    .fetch_one(tx)
-    .await
+    let other = Query::select()
+        .expr(1)
+        .from(BINDINGS)
+        .and_where(Expr::col("source_id").eq(Uuid::from(source)))
+        .and_where(Expr::col("plug_state").eq(entity_id))
+        .and_where(Expr::col("printer_id").ne(printer_id))
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(other))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(tx)
+        .await
 }
 
 pub(super) enum SaveError {
@@ -200,31 +229,59 @@ pub(super) async fn stage(
     expected_revision: Option<Uuid>,
 ) -> Result<Transaction<'static, Postgres>, SaveError> {
     // An edit may update an existing revision, but must never recreate a removed binding.
-    let statement = if expected_revision.is_some() {
-        "update printer_power_bindings
-         set device_name = $4, plug_state = $5, power = $6, energy = $7, revision = $8
-         where printer_id = $1 and source_id = $2 and device_id = $3 and revision = $9"
+    let source_id = Uuid::from(source);
+    let changes = [
+        ("device_name", Expr::val(binding.device_name.as_str())),
+        (
+            "plug_state",
+            Expr::val(binding.entities.plug_state.as_deref()),
+        ),
+        ("power", Expr::val(binding.entities.power.as_deref())),
+        ("energy", Expr::val(binding.entities.energy.as_deref())),
+        ("revision", Expr::val(binding.revision)),
+    ];
+    let (sql, args) = if let Some(revision) = expected_revision {
+        Query::update()
+            .table(BINDINGS)
+            .values(changes)
+            .and_where(Expr::col("printer_id").eq(binding.printer_id))
+            .and_where(Expr::col("source_id").eq(source_id))
+            .and_where(Expr::col("device_id").eq(binding.device_id.as_str()))
+            .and_where(Expr::col("revision").eq(revision))
+            .build_sqlx(PostgresQueryBuilder)
     } else {
-        "insert into printer_power_bindings as current
-         (printer_id, source_id, device_id, device_name, plug_state, power, energy, revision)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
-         on conflict (printer_id) do update
-         set device_name = excluded.device_name, plug_state = excluded.plug_state,
-             power = excluded.power, energy = excluded.energy, revision = excluded.revision
-         where current.source_id = excluded.source_id and current.device_id = excluded.device_id"
+        let fields = changes.each_ref().map(|(column, _)| *column);
+        Query::insert()
+            .into_table(BINDINGS)
+            .columns(
+                ["printer_id", "source_id", "device_id"]
+                    .into_iter()
+                    .chain(fields),
+            )
+            .values(
+                [
+                    Expr::val(binding.printer_id),
+                    Expr::val(source_id),
+                    Expr::val(binding.device_id.as_str()),
+                ]
+                .into_iter()
+                .chain(changes.map(|(_, value)| value)),
+            )
+            .expect("each power binding column has a value")
+            .on_conflict(
+                OnConflict::column("printer_id")
+                    .update_columns(fields)
+                    .action_and_where(
+                        Expr::col((BINDINGS, "source_id")).eq(Expr::col(("excluded", "source_id"))),
+                    )
+                    .action_and_where(
+                        Expr::col((BINDINGS, "device_id")).eq(Expr::col(("excluded", "device_id"))),
+                    )
+                    .to_owned(),
+            )
+            .build_sqlx(PostgresQueryBuilder)
     };
-    let mut query = sqlx::query(statement)
-        .bind(binding.printer_id)
-        .bind(Uuid::from(source))
-        .bind(&binding.device_id)
-        .bind(&binding.device_name)
-        .bind(&binding.entities.plug_state)
-        .bind(&binding.entities.power)
-        .bind(&binding.entities.energy)
-        .bind(binding.revision);
-    if let Some(revision) = expected_revision {
-        query = query.bind(revision);
-    }
+    let query = sqlx::query_with(AssertSqlSafe(sql), args);
     timeout(SAVE_WAIT, async {
         let mut tx = begin_guarded(pool).await.map_err(SaveError::Database)?;
         if let Some(entity_id) = &binding.entities.plug_state {
@@ -259,20 +316,27 @@ pub(super) async fn detach(
     printer_id: Uuid,
     revision: Uuid,
 ) -> sqlx::Result<bool> {
-    let removed =
-        sqlx::query("delete from printer_power_bindings where printer_id = $1 and revision = $2")
-            .bind(printer_id)
-            .bind(revision)
-            .execute(&mut *db)
-            .await?;
+    let (sql, args) = Query::delete()
+        .from_table(BINDINGS)
+        .and_where(Expr::col("printer_id").eq(printer_id))
+        .and_where(Expr::col("revision").eq(revision))
+        .build_sqlx(PostgresQueryBuilder);
+    let removed = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *db)
+        .await?;
     if removed.rows_affected() > 0 {
         return Ok(true);
     }
     // A no-op is idempotent only if there is no binding left. Never delete after this read.
-    sqlx::query_scalar(
-        "select not exists (select 1 from printer_power_bindings where printer_id = $1)",
-    )
-    .bind(printer_id)
-    .fetch_one(db)
-    .await
+    let remaining = Query::select()
+        .expr(1)
+        .from(BINDINGS)
+        .and_where(Expr::col("printer_id").eq(printer_id))
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::not_exists(remaining))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(db)
+        .await
 }

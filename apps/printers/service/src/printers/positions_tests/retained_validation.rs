@@ -49,6 +49,7 @@ async fn material_replay_never_advances_over_an_unknown_or_malformed_retained_fa
     );
 }
 
+#[cfg(test)]
 async fn replace_fact(pool: &sqlx::PgPool, fact: &serde_json::Value) {
     sqlx::query(
         "update machine_material_changes set record_version = 1, fact = $1 where position = 1",

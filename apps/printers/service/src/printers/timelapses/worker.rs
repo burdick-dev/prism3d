@@ -2,19 +2,21 @@
 //! the queue: processing/running rows resume after a process restart. No
 //! database transaction or printer-session lock spans an encode.
 mod publish;
+mod store;
 
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
-use sqlx::{PgPool, types::Json};
+use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-use super::super::{Sessions, bambu::timelapse::Recording};
+use super::super::Sessions;
 use super::encode::{self, Edit, Movie, Source};
 use super::native;
+use store::Capture;
 
 /// Run once alongside the HTTP service, after migrations and session startup.
 pub async fn run_timelapses(pool: PgPool, sessions: Sessions) {
@@ -40,29 +42,13 @@ async fn work(pool: &PgPool, sessions: &Sessions, scan: bool) {
     }
 }
 
-#[derive(sqlx::FromRow)]
-struct Pending {
-    id: Uuid,
-    render: Option<Uuid>,
-}
-
 async fn next(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<bool> {
     // A closed or replaced job cannot accumulate more frames, even if
     // the last session was interrupted during printer removal.
-    sqlx::query(
-        "update timelapses t set state='processing' from jobs j
-         where j.id=t.job_id and t.kind='layers' and t.state='capturing'
-         and j.ended_at is not null",
-    )
-    .execute(pool)
-    .await?;
-    let Some(pending) = sqlx::query_as::<_, Pending>(
-        "select id,render from (
-          select id,null::uuid as render,available_at as queued from timelapses where state='processing'
-          union all
-          select clip_id,id,created_at from timelapse_renders where state in ('queued','running')
-         ) candidates order by queued limit 1"
-    ).fetch_optional(pool).await? else { return Ok(false) };
+    store::queue_closed_captures(pool).await?;
+    let Some(pending) = store::next(pool).await? else {
+        return Ok(false);
+    };
     match pending.render {
         Some(id) => edit(pool, pending.id, id).await?,
         None => original(pool, sessions, pending.id).await?,
@@ -70,22 +56,8 @@ async fn next(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<bool> {
     Ok(true)
 }
 
-#[derive(sqlx::FromRow)]
-struct Capture {
-    kind: String,
-    printer_id: Uuid,
-    rotation: i16,
-    layers: Option<i32>,
-    selected_file: Option<Json<Recording>>,
-}
-
 async fn original(pool: &PgPool, sessions: &Sessions, id: Uuid) -> sqlx::Result<()> {
-    let clip = sqlx::query_as::<_, Capture>(
-        "select kind, printer_id, rotation, layers, selected_file from timelapses where id=$1",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await?;
+    let clip = store::capture(pool, id).await?;
     let (progress, _) = watch::channel(0);
     let result = if clip.kind == "bambu" {
         import(pool, sessions, id, &clip, progress).await
@@ -124,10 +96,7 @@ async fn import(
 
 async fn feed(pool: &PgPool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Result<i32> {
     use futures::TryStreamExt;
-    let mut frames =
-        sqlx::query_scalar("select jpeg from timelapse_frames where clip_id=$1 order by layer")
-            .bind(id)
-            .fetch(pool);
+    let mut frames = store::frames(pool, id);
     let mut sent = 0;
     while let Some(bytes) = frames.try_next().await? {
         if tx.send(bytes).await.is_err() {
@@ -138,23 +107,10 @@ async fn feed(pool: &PgPool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Resul
     Ok(sent)
 }
 
-#[derive(sqlx::FromRow)]
-struct Render {
-    start_seconds: f64,
-    end_seconds: f64,
-    speed: f64,
-    volume: i32,
-    music: Option<Vec<u8>>,
-    video: Vec<u8>,
-    replace_original: bool,
-}
-
 async fn edit(pool: &PgPool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
-    let Some(row) = sqlx::query_as::<_,Render>(
-        "update timelapse_renders r set state='running',progress=0 from timelapses t
-         where r.id=$1 and t.id=r.clip_id and r.state in ('queued','running')
-         returning r.start_seconds,r.end_seconds,r.speed,r.volume,r.music,t.video,r.replace_original"
-    ).bind(id).fetch_optional(pool).await? else { return Ok(()) };
+    let Some(row) = store::begin_render(pool, id).await? else {
+        return Ok(());
+    };
     let spec = Edit {
         start: row.start_seconds,
         end: row.end_seconds,
@@ -173,9 +129,7 @@ async fn edit(pool: &PgPool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
             }
             _ = check.tick() => {
                 let percent = i32::from(*latest.borrow()).min(99);
-                let result = sqlx::query("update timelapse_renders set progress=$2 where id=$1 and state='running'")
-                    .bind(id).bind(percent).execute(pool).await?;
-                if result.rows_affected() == 0 {
+                if !store::progress(pool, id, percent).await? {
                     // Cancellation removes the row. Dropping the future terminates FFmpeg.
                     return Ok(());
                 }

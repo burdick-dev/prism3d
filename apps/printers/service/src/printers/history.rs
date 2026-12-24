@@ -7,8 +7,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::status::PrinterStatus;
@@ -150,7 +152,7 @@ impl History {
             Some(start) => Some(
                 open_job_start(pool, id)
                     .await?
-                    .map_or(start, |open| open.min(start)),
+                    .map_or(start, |open| std::cmp::min(open, start)),
             ),
             None => None,
         };
@@ -179,8 +181,11 @@ fn window(range: Range, job_started: Option<i64>, now: i64) -> i64 {
 /// transaction as that edit, after it. Its old session keeps nothing after, as `keep` waits on the
 /// edit's lock and writes only for the connection the printer still has.
 pub async fn clear(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> sqlx::Result<()> {
-    sqlx::query("delete from readings where printer_id = $1")
-        .bind(id)
+    let (sql, args) = Query::delete()
+        .from_table("readings")
+        .and_where(Expr::col("printer_id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(pool)
         .await
         .map(|_| ())
@@ -193,72 +198,94 @@ pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
         return;
     };
     let id = printer.id;
+    let at = sample.at;
+    let kept = keep_samples(pool, printer, sample).await;
+    let (sql, args) = Query::delete()
+        .from_table("readings")
+        .and_where(Expr::col("printer_id").eq(id))
+        .and_where(Expr::col("at").lt(timestamp(at - KEPT)))
+        .build_sqlx(PostgresQueryBuilder);
+    let pruned = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await
+        .map(|_| ());
+    if let Err(error) = kept.and(pruned) {
+        tracing::warn!(printer = %id, %error, "readings were not kept");
+    }
+}
+
+async fn keep_samples(pool: &PgPool, printer: &Connection, sample: Sample) -> sqlx::Result<()> {
+    if sample.readings.is_empty() {
+        return Ok(());
+    }
     let (series, rest): (Vec<String>, Vec<(f64, Option<f64>)>) = sample
         .readings
         .into_iter()
         .map(|(key, value, target)| (key, (value, target)))
         .unzip();
     let (values, targets): (Vec<f64>, Vec<Option<f64>>) = rest.into_iter().unzip();
-    // Locking the printer row orders this against an edit: one committed first is caught by the
-    // edit's `clear`, and one that waits sees the new connection and keeps nothing.
-    let kept = if series.is_empty() {
-        Ok(())
-    } else {
-        sqlx::query(
-            "insert into readings (printer_id, at, series, value, target)
+    // PostgreSQL's multi-array unnest zips names, values and nullable targets into one batch.
+    // Keep its connection check and row lock in that statement: an edit's `clear` either
+    // removes this write, or this write waits and sees the new connection.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query(
+        "insert into readings (printer_id, at, series, value, target)
          select $1, to_timestamp($2::int8), series, value, target
          from unnest($3::text[], $4::float8[], $5::float8[]) as sample (series, value, target)
          where exists (select 1 from printers where id = $1 and address = $6
                        and access_token is not distinct from $7 and serial is not distinct from $8
                        for share)
          on conflict do nothing",
-        )
-        .bind(id)
-        .bind(sample.at)
-        .bind(&series)
-        .bind(&values)
-        .bind(&targets)
-        .bind(&printer.address)
-        .bind(&printer.token)
-        .bind(&printer.serial)
-        .execute(pool)
-        .await
-        .map(|_| ())
-    };
-    let pruned =
-        sqlx::query("delete from readings where printer_id = $1 and at < to_timestamp($2::int8)")
-            .bind(id)
-            .bind(sample.at - KEPT)
-            .execute(pool)
-            .await
-            .map(|_| ());
-    if let Err(error) = kept.and(pruned) {
-        tracing::warn!(printer = %id, %error, "readings were not kept");
-    }
+    )
+    .bind(printer.id)
+    .bind(sample.at)
+    .bind(&series)
+    .bind(&values)
+    .bind(&targets)
+    .bind(&printer.address)
+    .bind(&printer.token)
+    .bind(&printer.serial)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+fn timestamp(seconds: i64) -> Expr {
+    Func::cust("to_timestamp")
+        .arg(Func::cast_as(Expr::val(seconds), "int8"))
+        .into()
+}
+
+fn epoch_seconds(column: &'static str) -> Expr {
+    Func::cast_as(crate::postgres::epoch_numeric(Expr::col(column)), "int8").into()
 }
 
 /// When the printer's open job was first seen, which outlasts a restart of the service.
 async fn open_job_start(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<i64>> {
-    sqlx::query_scalar(
-        "select extract(epoch from started_at)::int8 from jobs
-         where printer_id = $1 and ended_at is null",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = Query::select()
+        .expr(epoch_seconds("started_at"))
+        .from("jobs")
+        .and_where(Expr::col("printer_id").eq(id))
+        .and_where(Expr::col("ended_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 async fn samples(pool: &PgPool, id: Uuid, key: &str, from: i64) -> sqlx::Result<Vec<Point>> {
-    let rows: Vec<(i64, f64, Option<f64>)> = sqlx::query_as(
-        "select extract(epoch from at)::int8, value, target from readings
-         where printer_id = $1 and series = $2 and at >= to_timestamp($3::int8)
-         order by at",
-    )
-    .bind(id)
-    .bind(key)
-    .bind(from)
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .expr(epoch_seconds("at"))
+        .columns(["value", "target"])
+        .from("readings")
+        .and_where(Expr::col("printer_id").eq(id))
+        .and_where(Expr::col("series").eq(key))
+        .and_where(Expr::col("at").gte(timestamp(from)))
+        .order_by("at", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(i64, f64, Option<f64>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(at, value, target)| Point {

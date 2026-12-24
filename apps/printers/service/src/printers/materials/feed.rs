@@ -8,13 +8,18 @@ use prism3d_contracts::machines::materials_v1::{
 };
 use prism3d_contracts::machines::{Position, ReportedTag};
 use prism3d_contracts::recovery_v1::{RecoveryWindow, Retention};
+use sea_query::{Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::printers::replay;
+
+pub(super) const STREAM: &str = "machine_material_stream";
+const CHANGES: &str = "machine_material_changes";
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::printers) struct Location {
@@ -160,7 +165,13 @@ impl TryFrom<Fact> for MaterialFact {
 }
 
 pub(in crate::printers) async fn lock_stream(db: &mut PgConnection) -> sqlx::Result<()> {
-    sqlx::query("select tail from machine_material_stream where singleton for update")
+    let (sql, args) = Query::select()
+        .column("tail")
+        .from(STREAM)
+        .and_where(Expr::col("singleton"))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .fetch_one(db)
         .await?;
     Ok(())
@@ -174,6 +185,9 @@ pub(in crate::printers) async fn append(
         return Ok(());
     }
     let facts: Vec<_> = facts.into_iter().map(Json).collect();
+    // The data-modifying CTE assigns exactly one contiguous position per typed JSON array
+    // element, in array order, without a separate tail update or read.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with advanced as (
              update machine_material_stream set tail = tail + cardinality($1::jsonb[])
@@ -196,15 +210,17 @@ async fn rows(
 ) -> Result<Vec<CommittedChange>, ReadError> {
     let start = window.resume_after(after)?;
     let start = i64::try_from(start).map_err(replay::invalid("material resume position"))?;
-    let rows: Vec<(i64, i16, serde_json::Value)> = sqlx::query_as(
-        "select position, record_version, fact from machine_material_changes
-         where position > $1 order by position limit $2",
-    )
-    .bind(start)
-    .bind(replay::sql_page_limit())
-    .fetch_all(db)
-    .await
-    .map_err(super::unavailable)?;
+    let (sql, args) = Query::select()
+        .columns(["position", "record_version", "fact"])
+        .from(CHANGES)
+        .and_where(Expr::col("position").gt(start))
+        .order_by("position", Order::Asc)
+        .limit(replay::sql_page_limit())
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(i64, i16, serde_json::Value)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await
+        .map_err(super::unavailable)?;
     rows.into_iter()
         .map(|(position, version, fact)| {
             let record_version =
@@ -223,16 +239,19 @@ async fn rows(
 }
 
 pub(super) async fn read(pool: &PgPool, after: Option<Cursor>) -> Result<ChangePage, ReadError> {
-    let mut tx = pool
-        .begin_with("begin isolation level repeatable read read only")
+    let mut tx = super::read_snapshot(pool)
         .await
         .map_err(super::unavailable)?;
-    let (source, generation, floor, tail): (Uuid, Uuid, i64, i64) = sqlx::query_as(
-        "select source, generation, floor, tail from machine_material_stream where singleton",
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(super::unavailable)?;
+    let (sql, args) = Query::select()
+        .columns(["source", "generation", "floor", "tail"])
+        .from(STREAM)
+        .and_where(Expr::col("singleton"))
+        .build_sqlx(PostgresQueryBuilder);
+    let (source, generation, floor, tail): (Uuid, Uuid, i64, i64) =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(super::unavailable)?;
     let window = ReplayWindow {
         history: History {
             source: source.into(),
@@ -253,26 +272,40 @@ pub(super) async fn read(pool: &PgPool, after: Option<Cursor>) -> Result<ChangeP
 pub(super) async fn maintain(pool: &PgPool, policy: RecoveryWindow) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
     lock_stream(&mut tx).await?;
-    let now: DateTime<Utc> = sqlx::query_scalar("select clock_timestamp()")
+    // Unlike now(), clock_timestamp() is sampled after acquiring the stream lock.
+    let (sql, args) = Query::select()
+        .expr(Func::cust("clock_timestamp"))
+        .build_sqlx(PostgresQueryBuilder);
+    let now: DateTime<Utc> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_one(&mut *tx)
         .await?;
-    sqlx::query(
-        "update machine_material_changes set first_seen_committed_at = $1
-                 where first_seen_committed_at is null",
-    )
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
-    let (floor, tail): (i64, i64) =
-        sqlx::query_as("select floor, tail from machine_material_stream where singleton")
-            .fetch_one(&mut *tx)
-            .await?;
-    let positions: Vec<(i64, DateTime<Utc>)> = sqlx::query_as(
-        "select position, first_seen_committed_at from machine_material_changes
-         order by position limit 8192",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
+    let (sql, args) = Query::update()
+        .table(CHANGES)
+        .value("first_seen_committed_at", now)
+        .and_where(Expr::col("first_seen_committed_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
+    let (sql, args) = Query::select()
+        .columns(["floor", "tail"])
+        .from(STREAM)
+        .and_where(Expr::col("singleton"))
+        .build_sqlx(PostgresQueryBuilder);
+    let (floor, tail): (i64, i64) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *tx)
+        .await?;
+    // Bound how many retained rows one pass examines while holding the stream lock.
+    const RETENTION_BATCH: u64 = 8192;
+    let (sql, args) = Query::select()
+        .columns(["position", "first_seen_committed_at"])
+        .from(CHANGES)
+        .order_by("position", Order::Asc)
+        .limit(RETENTION_BATCH)
+        .build_sqlx(PostgresQueryBuilder);
+    let positions: Vec<(i64, DateTime<Utc>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut *tx)
+        .await?;
     let tail = u64::try_from(tail).map_err(sqlx::Error::protocol)?;
     let mut through = floor;
     for (position, committed_at) in positions {
@@ -292,12 +325,19 @@ pub(super) async fn maintain(pool: &PgPool, policy: RecoveryWindow) -> sqlx::Res
         }
     }
     if through != floor {
-        sqlx::query("delete from machine_material_changes where position <= $1")
-            .bind(through)
+        let (sql, args) = Query::delete()
+            .from_table(CHANGES)
+            .and_where(Expr::col("position").lte(through))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("update machine_material_stream set floor = $1 where singleton")
-            .bind(through)
+        let (sql, args) = Query::update()
+            .table(STREAM)
+            .value("floor", through)
+            .and_where(Expr::col("singleton"))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await?;
     }

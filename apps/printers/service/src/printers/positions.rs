@@ -4,8 +4,10 @@
 
 use std::collections::HashMap;
 
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, extension::postgres::PgExpr};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::chrono::{DateTime, Utc};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::materials;
@@ -96,7 +98,7 @@ impl Positions {
         let changed = self.written.as_deref() != Some(reported);
         // A different printer can introduce or resolve ambiguity without
         // changing the contents of this printer's next report.
-        if !changed && !has_ambiguous_positions(pool, printer).await? {
+        if !changed && !materials::has_ambiguous_positions(pool, printer).await? {
             return Ok((materials::accepted_stamps(pool, printer).await?, false));
         }
         let (stamps, durable_change) =
@@ -135,8 +137,8 @@ fn last_of_each(reported: &[Position]) -> Vec<&Position> {
         .collect()
 }
 
-// `seen_at` dates a report that can move a spool. A new percentage or loss of reporting
-// is not a move. Once reporting resumes, even an empty slot is a new observation.
+// Compare occupancy as a row: a new percentage or loss of reporting is not a move, but
+// even an empty slot is new evidence when reporting resumes.
 const UPSERT: &str = "
     insert into printer_positions as previous
         (printer_id, holder, unit_id, unit_serial, unit_model, label, position, attached,
@@ -166,13 +168,15 @@ const UPSERT: &str = "
 
 /// Upserts the reported positions in one statement.
 async fn upsert(
-    tx: &mut sqlx::PgConnection,
+    tx: &mut PgConnection,
     printer: Uuid,
     reported: &[Position],
     observed_at: DateTime<Utc>,
     first: bool,
-) -> Result<(), sqlx::Error> {
+) -> sqlx::Result<()> {
     let sent = last_of_each(reported);
+    // PostgreSQL zips arrays with nullable elements that SeaQuery's SQLx binder cannot encode.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(UPSERT)
         .bind(printer)
         .bind(sent.iter().map(|p| p.holder.as_str()).collect::<Vec<_>>())
@@ -289,25 +293,57 @@ async fn write_at(
         }
     }
     upsert(&mut tx, printer, reported, observed_at, first).await?;
+    detach_transferred(&mut tx, printer, reported).await?;
+    detach_missing(&mut tx, printer, reported).await?;
+    let flags_changed = materials::suppress_ambiguity(&mut tx, printer).await?;
+    let published = materials::record_occupancy(&mut tx, &before, observed_at).await?;
+    let stamps = materials::accepted_stamps(&mut *tx, printer).await?;
+    tx.commit().await?;
+    Ok((stamps, flags_changed || published))
+}
+
+async fn detach_transferred(
+    db: &mut PgConnection,
+    printer: Uuid,
+    reported: &[Position],
+) -> sqlx::Result<()> {
     // An AMS is in one printer at a time: one this printer reports by its serial is no longer
     // attached to a printer that last reported it before going offline.
-    let serials: Vec<&str> = last_of_each(reported)
-        .iter()
+    let serials = last_of_each(reported)
+        .into_iter()
         .filter(|p| !uncertain_report(p, reported))
-        .filter_map(|p| p.unit_serial.as_deref())
-        .collect();
-    sqlx::query(
-        "update printer_positions pp set attached = false
-         from printers p where p.id = pp.printer_id and pp.printer_id <> $1
-         and pp.attached and pp.unit_serial = any($2::text[])
-         and (p.status is null or p.status = 'unavailable' or pp.report_lost)",
-    )
-    .bind(printer)
-    .bind(&serials)
-    .execute(&mut *tx)
-    .await?;
+        .filter_map(|p| p.unit_serial.clone());
+    let (sql, args) = Query::update()
+        .table("printer_positions")
+        .from("printers")
+        .value("attached", false)
+        .and_where(Expr::col(("printers", "id")).eq(Expr::col(("printer_positions", "printer_id"))))
+        .and_where(Expr::col(("printer_positions", "printer_id")).ne(printer))
+        .and_where(Expr::col(("printer_positions", "attached")))
+        .and_where(Expr::col(("printer_positions", "unit_serial")).eq_any(serials))
+        .and_where(
+            Expr::col(("printers", "status"))
+                .is_null()
+                .or(Expr::col(("printers", "status")).eq("unavailable"))
+                .or(Expr::col(("printer_positions", "report_lost"))),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn detach_missing(
+    db: &mut PgConnection,
+    printer: Uuid,
+    reported: &[Position],
+) -> sqlx::Result<()> {
     let holders: Vec<&str> = reported.iter().map(|p| p.holder.as_str()).collect();
     let numbers: Vec<i32> = reported.iter().map(|p| p.position).collect();
+    // PostgreSQL zips holder and slot arrays before the anti-join: matching the two
+    // lists independently could retain a position that was not reported.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "update printer_positions p set attached = false \
          where p.printer_id = $1 and p.attached and not exists ( \
@@ -317,73 +353,31 @@ async fn write_at(
     .bind(printer)
     .bind(&holders)
     .bind(&numbers)
-    .execute(&mut *tx)
+    .execute(db)
     .await?;
-    let flags_changed = suppress_ambiguity(&mut tx, printer).await?;
-    let published = materials::record_occupancy(&mut tx, &before, observed_at).await?;
-    let stamps = materials::accepted_stamps(&mut *tx, printer).await?;
-    tx.commit().await?;
-    Ok((stamps, flags_changed || published))
+    Ok(())
 }
 
 async fn gap(pool: &PgPool, printer: Uuid, observed_at: DateTime<Utc>) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
     materials::lock_stream(&mut tx).await?;
     let before = materials::slot_rows(&mut tx, Some(printer)).await?;
-    let lost = sqlx::query(
-        "update printer_positions set report_lost = true
-         where printer_id = $1 and attached and not report_lost",
-    )
-    .bind(printer)
-    .execute(&mut *tx)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("printer_positions")
+        .value("report_lost", true)
+        .and_where(Expr::col("printer_id").eq(printer))
+        .and_where(Expr::col("attached"))
+        .and_where(Expr::col("report_lost").not())
+        .build_sqlx(PostgresQueryBuilder);
+    let lost = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     if lost.rows_affected() != 0 {
         let after = materials::slot_rows(&mut tx, Some(printer)).await?;
         materials::publish_occupancy(&mut tx, &before, after, observed_at).await?;
     }
     tx.commit().await?;
     Ok(lost.rows_affected() != 0)
-}
-
-/// A simultaneous tag or mount is not evidence of movement. Clear suppression
-/// only on a fresh report of the position itself, not when a different
-/// machine's report makes a stale position look unique again.
-async fn suppress_ambiguity(tx: &mut sqlx::PgConnection, printer: Uuid) -> sqlx::Result<bool> {
-    let done = sqlx::query(
-        "with tags as (
-             select tag_kind, upper(btrim(tag)) as tag from printer_positions
-             where attached and loaded and not unreported and not report_lost and tag is not null
-             group by tag_kind, upper(btrim(tag)) having count(*) > 1
-         ), units as (
-             select unit_serial from printer_positions
-             where attached and not report_lost and unit_serial is not null
-             group by unit_serial having count(distinct (printer_id, holder)) > 1
-         ), flags as (
-             select p.printer_id, p.holder, p.position,
-                    t.tag is not null or (p.printer_id <> $1 and p.ambiguous_tag) as tag,
-                    u.unit_serial is not null or (p.printer_id <> $1 and p.ambiguous_holder) as holder_ambiguous
-             from printer_positions p left join tags t
-                 on p.tag_kind = t.tag_kind and upper(btrim(p.tag)) = t.tag and p.loaded and not p.unreported
-             left join units u using (unit_serial) where p.attached
-         )
-         update printer_positions p set ambiguous_tag = f.tag, ambiguous_holder = f.holder_ambiguous
-         from flags f where (p.printer_id, p.holder, p.position) = (f.printer_id, f.holder, f.position)
-             and (p.ambiguous_tag, p.ambiguous_holder) is distinct from (f.tag, f.holder_ambiguous)",
-    ).bind(printer).execute(&mut *tx).await?;
-    Ok(done.rows_affected() > 0)
-}
-
-async fn has_ambiguous_positions<'e>(
-    db: impl sqlx::PgExecutor<'e>,
-    printer: Uuid,
-) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "select exists (select from printer_positions where printer_id = $1 and attached
-         and (ambiguous_tag or ambiguous_holder))",
-    )
-    .bind(printer)
-    .fetch_one(db)
-    .await
 }
 
 #[cfg(test)]

@@ -3,6 +3,9 @@ use std::num::NonZeroU64;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::usage_v1::{History, ReadError};
 use prism3d_contracts::recovery_v1::{RecoveryWindow, Retention};
+use sea_query::{Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::{UsageFeed, unavailable};
@@ -19,39 +22,57 @@ impl UsageFeed {
     /// Rolls back if the store cannot establish a consistent retention window.
     pub async fn maintain_history(&self, policy: RecoveryWindow) -> sqlx::Result<()> {
         let mut tx = self.pool.begin().await?;
-        let (floor, tail): (i64, i64) = sqlx::query_as(
-            "select floor, tail from machines_usage_stream where singleton for update",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let now: DateTime<Utc> = sqlx::query_scalar("select clock_timestamp()")
+        let (sql, args) = Query::select()
+            .columns(["floor", "tail"])
+            .from("machines_usage_stream")
+            .and_where(Expr::col("singleton"))
+            .lock(LockType::Update)
+            .build_sqlx(PostgresQueryBuilder);
+        let (floor, tail): (i64, i64) = sqlx::query_as_with(AssertSqlSafe(sql), args)
             .fetch_one(&mut *tx)
             .await?;
-        sqlx::query(
-            "update machines_usage_changes set first_visible_at = $1
-             where first_visible_at is null and position <= $2",
-        )
-        .bind(now)
-        .bind(tail)
-        .execute(&mut *tx)
-        .await?;
-        let rows: Vec<(i64, DateTime<Utc>)> = sqlx::query_as(
-            "select position, first_visible_at from machines_usage_changes
-             where position > $1 and position <= $2 order by position limit $3",
-        )
-        .bind(floor)
-        .bind(tail)
-        .bind(PRUNE_BATCH)
-        .fetch_all(&mut *tx)
-        .await?;
+        // Use wall-clock time after obtaining the stream lock, not transaction start.
+        let (sql, args) = Query::select()
+            .expr(Func::cust("clock_timestamp"))
+            .build_sqlx(PostgresQueryBuilder);
+        let now: DateTime<Utc> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_one(&mut *tx)
+            .await?;
+        let (sql, args) = Query::update()
+            .table("machines_usage_changes")
+            .value("first_visible_at", now)
+            .and_where(Expr::col("first_visible_at").is_null())
+            .and_where(Expr::col("position").lte(tail))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await?;
+        let (sql, args) = Query::select()
+            .columns(["position", "first_visible_at"])
+            .from("machines_usage_changes")
+            .and_where(Expr::col("position").gt(floor))
+            .and_where(Expr::col("position").lte(tail))
+            .order_by("position", Order::Asc)
+            .limit(PRUNE_BATCH as u64)
+            .build_sqlx(PostgresQueryBuilder);
+        let rows: Vec<(i64, DateTime<Utc>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_all(&mut *tx)
+            .await?;
         let next = safe_floor(policy, now, floor, tail, rows)?;
         if next > floor {
-            sqlx::query("delete from machines_usage_changes where position <= $1")
-                .bind(next)
+            let (sql, args) = Query::delete()
+                .from_table("machines_usage_changes")
+                .and_where(Expr::col("position").lte(next))
+                .build_sqlx(PostgresQueryBuilder);
+            sqlx::query_with(AssertSqlSafe(sql), args)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("update machines_usage_stream set floor = $1 where singleton")
-                .bind(next)
+            let (sql, args) = Query::update()
+                .table("machines_usage_stream")
+                .value("floor", next)
+                .and_where(Expr::col("singleton"))
+                .build_sqlx(PostgresQueryBuilder);
+            sqlx::query_with(AssertSqlSafe(sql), args)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -66,16 +87,17 @@ impl UsageFeed {
     /// restored one the caller verified independently of that store.
     pub async fn fence_restored_history(&self, restored: History) -> Result<History, ReadError> {
         let generation = Uuid::new_v4();
-        let changed = sqlx::query(
-            "update machines_usage_stream set generation = $3
-             where singleton and source = $1 and generation = $2",
-        )
-        .bind(Uuid::from(restored.source))
-        .bind(Uuid::from(restored.generation))
-        .bind(generation)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let (sql, args) = Query::update()
+            .table("machines_usage_stream")
+            .value("generation", generation)
+            .and_where(Expr::col("singleton"))
+            .and_where(Expr::col("source").eq(Uuid::from(restored.source)))
+            .and_where(Expr::col("generation").eq(Uuid::from(restored.generation)))
+            .build_sqlx(PostgresQueryBuilder);
+        let changed = sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
         if changed.rows_affected() == 0 {
             return Err(ReadError::DifferentHistory);
         }
@@ -95,7 +117,7 @@ fn safe_floor(
 ) -> sqlx::Result<i64> {
     let committed_tail =
         u64::try_from(tail).map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-    let expected = (tail - floor).min(PRUNE_BATCH);
+    let expected = std::cmp::min(tail - floor, PRUNE_BATCH);
     if i64::try_from(rows.len()) != Ok(expected) {
         return Err(sqlx::Error::Protocol(
             "incomplete retained usage prefix".into(),

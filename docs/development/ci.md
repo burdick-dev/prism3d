@@ -118,6 +118,10 @@ The checks are:
 - `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real current PostgreSQL-backed package. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
+Only scans of `refs/heads/main` publish GitHub issues. This includes the scheduled scan, manual runs on `main`, and the existing workflow-change push trigger. Pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high. It labels them `semgrep` and either `semgrep-high` or `semgrep-critical`. The issue links to the scanned commit and workflow run rather than copying source snippets or scanner messages into the public tracker.
+
+One issue is filed per Semgrep fingerprint, even if its line number changes. A closed issue with the `semgrep` label still counts; reopen it if the finding needs attention again. The issue job can run after a scan fails for blocking findings, without changing the `semgrep/ci` result. Only the publisher has GitHub issue write permission.
+
 Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
 
 Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vulnerable `glob` 7. The root `package.json` overrides the plugin to version 28, which supports Spectral's Rollup 2 without `glob`. Remove the override when the bundler no longer needs it and check both rulesets with `bun run api:lint`.

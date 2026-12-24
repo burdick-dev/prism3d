@@ -221,7 +221,11 @@ async fn recover_inventory_changes(
             }
             Err(error) => {
                 if remembered.take().is_some() {
-                    tracing::warn!(%error, "Filament inventory revision is unavailable");
+                    tracing::warn!(
+                        target: "prism3d::filament_mount::reverse_inventory",
+                        %error,
+                        "Filament inventory revision is unavailable"
+                    );
                 }
             }
         }

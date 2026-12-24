@@ -6,7 +6,8 @@ use std::{path::Path, process::Stdio, time::Duration};
 
 use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
-use tokio::process::{Child, Command};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, ChildStdout, Command};
 
 fn release_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
@@ -71,25 +72,16 @@ async fn ready(client: &Client, health: &str) -> bool {
         .is_ok_and(|r| r.status() == StatusCode::OK)
 }
 
-async fn rollback_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar(
-        "select xact_rollback from pg_stat_database where datname = current_database()",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-async fn wait_for_unavailable(pool: &PgPool, before: i64) {
-    // No other fixture uses this database. The failed read is an implicit
-    // transaction rollback, so this barrier need not know the log wording.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while rollback_count(pool).await <= before {
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("wait for the process to observe the failed reverse read");
+async fn wait_for_reverse_reader_failure(stdout: &mut ChildStdout) {
+    // This warning is emitted after the reverse reader forgets its revision.
+    // A database rollback can come from the independent material catch-up worker
+    // before the reverse reader sees the outage. The SSE reads assert recovery.
+    let mut lines = BufReader::new(stdout).lines();
+    tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+        .await
+        .expect("wait for the process to observe the failed reverse read")
+        .unwrap()
+        .expect("Workshop closed its diagnostics before the reverse reader observed the outage");
 }
 
 async fn next_invalidation(stream: &mut Response, event: &str, phase: &str) {
@@ -170,6 +162,11 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .build()
         .unwrap();
     let mut child = workshop_command(&host.url, &machines.url, &filament.url, &socket)
+        .env(
+            "RUST_LOG",
+            "off,prism3d::filament_mount::reverse_inventory=warn",
+        )
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let health = "http://localhost/api/filament/health";
@@ -198,12 +195,11 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     next_invalidation(&mut events, "filament", "second write").await;
     next_invalidation(&mut inventory_events, "printer-slots", "second write").await;
     // Observe an unavailable owner, then restore the *same* revision.
-    let before = rollback_count(&filament.pool).await;
     sqlx::query("alter table filament_inventory_history rename to unavailable_history")
         .execute(&filament.pool)
         .await
         .unwrap();
-    wait_for_unavailable(&filament.pool, before).await;
+    wait_for_reverse_reader_failure(child.stdout.as_mut().unwrap()).await;
     sqlx::query("alter table unavailable_history rename to filament_inventory_history")
         .execute(&filament.pool)
         .await

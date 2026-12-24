@@ -6,8 +6,6 @@ use prism3d_contracts::host::production_access_v1::{
 use prism3d_contracts::machines::MachineId;
 use uuid::Uuid;
 
-use crate::store;
-
 use super::{Access, LocalIdentity, permissions};
 use permissions::Action;
 
@@ -40,7 +38,7 @@ impl LocalProductionSubmitters {
         submitter: RecordedSubmitter,
     ) -> Result<Option<i64>, ProductionAccessError> {
         let version =
-            store::active_access_version(&self.identity.inner.host.pool, submitter.profile)
+            permissions::version(&self.identity.inner.host.pool, submitter.profile.into())
                 .await
                 .map_err(unavailable)?;
         Ok(version.filter(|&n| self.revision(submitter.profile, n) == submitter.revision))
@@ -104,13 +102,14 @@ impl ProductionSubmitters for LocalProductionSubmitters {
                 .inner
                 .host
                 .pool
-                .acquire()
+                .begin()
                 .await
                 .map_err(unavailable)?;
             // Re-evaluate the exact same version after waiting for the pool.
             let access = permissions::access(&mut db, submitter.profile.into(), version)
                 .await
                 .map_err(unavailable)?;
+            db.commit().await.map_err(unavailable)?;
             Ok(
                 if access.is_some_and(|access| {
                     access.allows(Action::Assign {

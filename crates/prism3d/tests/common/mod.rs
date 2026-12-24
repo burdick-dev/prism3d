@@ -11,7 +11,7 @@ use std::time::Duration;
 use printer_service::{Equipment, Runtime};
 use prism3d::AppState;
 use prism3d::Sessions;
-use prism3d_host::{LocalIdentity, WorkshopProfile};
+use prism3d_host::{HostPool, LocalIdentity, WorkshopProfile};
 use prism3d_identity::{Host, Product};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -34,6 +34,12 @@ pub struct Database {
     pub host_pool: PgPool,
     pub host_url: String,
     pub machines_url: String,
+}
+
+impl Database {
+    pub fn host_store(&self) -> HostPool {
+        self.host_pool.clone().into()
+    }
 }
 
 pub async fn database() -> Database {
@@ -64,6 +70,13 @@ pub struct App {
 }
 
 impl App {
+    pub fn host_postgres(&self) -> &PgPool {
+        self.host
+            .pool
+            .postgres()
+            .expect("the fixture uses PostgreSQL")
+    }
+
     /// Composes a fresh router without the default cookie used by equipment fixtures.
     pub fn router(&self) -> axum::Router {
         let settings = prism3d_host::settings_routes(
@@ -162,7 +175,7 @@ pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<S
     );
     let host = Host {
         product: Product::Prism3D,
-        pool: db.host_pool.clone(),
+        pool: db.host_store(),
         session_key: Arc::new(*session_key()),
         // Browsers offer passkeys at localhost, never at a bare IP address.
         public_url: if options.bare_address {
@@ -204,18 +217,19 @@ pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<S
         prusa: options.prusa,
     };
     let (grant, access) = prism3d_contracts::host::source_bindings_v1::bind_source_bindings();
+    let home_assistant = prism3d::HomeAssistantMonitor::start_without_filament(&host.pool)
+        .await
+        .expect("start Home Assistant monitor")
+        .with_power_bindings(
+            printer_service::power_source_bindings(db.pool.clone(), access),
+            grant,
+        );
     let app = App {
         url,
         host,
         state,
         web_root: options.web_root,
-        home_assistant: prism3d::HomeAssistantMonitor::start_without_filament(&db.host_pool)
-            .await
-            .expect("start Home Assistant monitor")
-            .with_power_bindings(
-                printer_service::power_source_bindings(db.pool.clone(), access),
-                grant,
-            ),
+        home_assistant,
         ai_reach: options.ai_reach,
         app_routes: options.app_routes,
     };

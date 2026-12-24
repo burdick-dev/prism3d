@@ -16,8 +16,6 @@ pub enum StartError {
     HostDatabase(#[source] sqlx::Error),
     #[error("Host database migration failed: {0}")]
     HostMigration(#[source] MigrateError),
-    #[error("DATABASE_URL is required for the Host database")]
-    MissingHostDatabase,
     #[error("Host and Filament require separate databases")]
     SharedDatabase,
     #[error("Standalone sign-in requires a local Host database")]

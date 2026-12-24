@@ -28,6 +28,7 @@ mod failure;
 mod finishing;
 mod history;
 mod holders;
+mod host_database;
 mod import_commit;
 mod import_preview;
 mod import_store;
@@ -92,15 +93,16 @@ pub use catalog::{CatalogRefused, check as check_catalog};
 pub use changes::Changes;
 pub use database::{Engine, Pool as Database, Transaction as DatabaseTransaction};
 pub use failure::Failure;
+pub use host_database::check_host_database;
 pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::migrate;
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
-pub use standalone::{PermissionsError, permissions_command};
+pub use standalone::{PermissionsError, permissions_command, permissions_from_env};
 pub use start_error::StartError;
 pub use startup::{
     BundlePorts, DEFAULT_CATALOG, DEFAULT_SQLITE_PATH, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT,
-    Settings, mount, open_database, run, serve, start, start_fixture_with_machines,
+    Settings, mount, open_database, run, run_from_env, serve, start, start_fixture_with_machines,
     start_standalone, start_with_identity,
 };
 

@@ -6,7 +6,8 @@ use prism3d_contracts::host::source_bindings_v1::{
     BindingPresence, BindingReadError, SourceBindingsAccess, bind_source_bindings,
 };
 
-use crate::observations::tests::postgres::{ADDRESS, SOURCE, bind_meter, shared_database};
+use crate::observations::tests::postgres::{bind_meter, shared_database};
+use crate::observations::tests::{ADDRESS, SOURCE};
 
 use super::*;
 
@@ -118,7 +119,7 @@ impl PlaceSensors for Owner {
 #[tokio::test]
 async fn only_the_exact_shared_picker_selection_returns_its_assignments() {
     let database = shared_database().await;
-    bind_meter(&database.pool, ADDRESS).await;
+    bind_meter(database.postgres(), ADDRESS).await;
     let source = SOURCE.into();
     let found = Places::Shared
         .bindings(&database.pool, source, ADDRESS)
@@ -148,17 +149,21 @@ async fn only_the_exact_shared_picker_selection_returns_its_assignments() {
 
 #[tokio::test]
 async fn only_an_omitted_owner_can_return_empty_without_checking_its_store() {
-    let pool = PgPool::connect_lazy("postgres://127.0.0.1/fixture").unwrap();
-    pool.close().await;
+    let fixture = test_support::HostDatabase::start().await;
+    let pool = &fixture.pool;
+    match pool {
+        Pool::Postgres(pool) => pool.close().await,
+        Pool::Sqlite(pool) => pool.close().await,
+    }
     let (owner, separate) = Owner::registered();
     owner.state.lock().unwrap().binding_outage = true;
     assert!(matches!(
-        separate.bindings(&pool, SOURCE.into(), ADDRESS).await,
+        separate.bindings(pool, SOURCE.into(), ADDRESS).await,
         Err(sqlx::Error::PoolClosed)
     ));
     assert!(
         Places::Absent
-            .bindings(&pool, SOURCE.into(), ADDRESS)
+            .bindings(pool, SOURCE.into(), ADDRESS)
             .await
             .unwrap()
             .is_empty()

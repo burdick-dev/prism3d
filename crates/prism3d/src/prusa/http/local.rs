@@ -4,6 +4,7 @@
 use axum::Json;
 use axum::extract::{State, rejection::JsonRejection};
 use axum::http::{HeaderMap, StatusCode};
+use prism3d_host::HostTransaction;
 use serde::Deserialize;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -34,7 +35,7 @@ async fn authorize<'a>(
     access: &'a Accounts<'_>,
     body: &Body,
 ) -> ApiResult<(
-    sqlx::PgTransaction<'static>,
+    HostTransaction<'static>,
     Transaction<'a, Postgres>,
     [u8; 32],
 )> {

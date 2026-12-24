@@ -17,6 +17,9 @@ pub use reach::Endpoints;
 pub use reach::Reach;
 pub use vault::SettingsKey;
 
+#[cfg(test)]
+mod tests;
+
 /// Settings' AI routes: the workshop's provider connections and each person's model choices. No
 /// reply is cached.
 pub(crate) fn routes() -> axum::Router<crate::app::AppState> {

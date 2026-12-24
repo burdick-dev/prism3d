@@ -104,7 +104,7 @@ impl Workshop {
             origin: app.state.public_url,
             provider: id,
             pool: app.state.pool,
-            host_pool: app.host.pool,
+            host_pool: db.host_pool.clone(),
             cookies: Default::default(),
             prusa,
         }

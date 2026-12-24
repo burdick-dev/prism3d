@@ -187,7 +187,7 @@ async fn replicas(db: &common::Database) -> (Workshop, Workshop) {
         origin: app.state.public_url.clone(),
         provider: id,
         pool: app.state.pool.clone(),
-        host_pool: app.host.pool.clone(),
+        host_pool: db.host_pool.clone(),
         cookies: Default::default(),
         prusa: prusa.clone(),
     };

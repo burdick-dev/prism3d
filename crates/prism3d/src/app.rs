@@ -5,8 +5,7 @@ use std::{path::Path, sync::Arc};
 
 use axum::Router;
 use printer_service::{Runtime, permissions::Action};
-use prism3d_host::{LocalIdentity, WorkshopProfile};
-use prism3d_identity::Host;
+use prism3d_host::{Host, HostTransaction, LocalIdentity, WorkshopProfile};
 use sqlx::PgPool;
 
 /// State for the legacy bundled-only workflows. Route registration hands
@@ -37,7 +36,7 @@ impl AppState {
         &self,
         headers: &axum::http::HeaderMap,
         action: Action,
-    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+    ) -> Result<Option<HostTransaction<'static>>, sqlx::Error> {
         self.identity.hold_request(headers, action).await
     }
 }

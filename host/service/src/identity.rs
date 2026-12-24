@@ -11,13 +11,11 @@ use prism3d_contracts::host::identity_v1::{
     Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
     IdentityError, JobControl, ProfileId, bind_caller_audience,
 };
+use prism3d_host_db::{Pool, Transaction};
 use prism3d_identity::cookie::Session;
 use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
-use sqlx::{PgConnection, PgPool, PgTransaction};
-
-use crate::store;
 
 pub use production::LocalProductionSubmitters;
 
@@ -96,7 +94,7 @@ impl LocalIdentity {
     /// Returns the database error if the credential or grant could not be held.
     pub async fn hold(
         &self,
-        db: &mut PgConnection,
+        db: &mut Transaction<'_>,
         caller: &Caller,
         action: Action,
     ) -> Result<Option<Access>, sqlx::Error> {
@@ -114,7 +112,7 @@ impl LocalIdentity {
         &self,
         caller: &Caller,
         actions: &[Action],
-    ) -> Result<Option<(Access, sqlx::PgTransaction<'static>)>, sqlx::Error> {
+    ) -> Result<Option<(Access, Transaction<'static>)>, sqlx::Error> {
         let Some((&first, rest)) = actions.split_first() else {
             return Ok(None);
         };
@@ -137,7 +135,7 @@ impl LocalIdentity {
         &self,
         headers: &HeaderMap,
         action: Action,
-    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+    ) -> Result<Option<Transaction<'static>>, sqlx::Error> {
         let mut guard = self.inner.host.pool.begin().await?;
         if !self.recheck(headers, &mut guard, action).await? {
             return Ok(None);
@@ -151,7 +149,7 @@ impl LocalIdentity {
         &self,
         caller: &Caller,
         require_sign_in: bool,
-    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+    ) -> Result<Option<Transaction<'static>>, sqlx::Error> {
         let mut guard = self.inner.host.pool.begin().await?;
         if self
             .hold(&mut guard, caller, Action::Administer)
@@ -174,7 +172,7 @@ impl LocalIdentity {
     pub async fn recheck(
         &self,
         headers: &HeaderMap,
-        db: &mut PgConnection,
+        db: &mut Transaction<'_>,
         action: Action,
     ) -> Result<bool, sqlx::Error> {
         permissions::recheck(&self.inner.host, headers, db, legacy_action(action)).await
@@ -219,10 +217,10 @@ impl LocalIdentity {
 /// # Errors
 /// Returns the database error if the grant or required policy cannot be held.
 pub async fn hold_local_filament_administration(
-    pool: &PgPool,
+    pool: &Pool,
     session: &Session,
     require_sign_in: bool,
-) -> sqlx::Result<Option<PgTransaction<'static>>> {
+) -> sqlx::Result<Option<Transaction<'static>>> {
     let mut guard = pool.begin().await?;
     if !permissions::hold(&mut guard, session, permissions::Action::Administer).await?
         || !filament_sign_in(&mut guard, require_sign_in).await?
@@ -232,11 +230,11 @@ pub async fn hold_local_filament_administration(
     Ok(Some(guard))
 }
 
-async fn filament_sign_in(db: &mut PgConnection, require_sign_in: bool) -> sqlx::Result<bool> {
+async fn filament_sign_in(db: &mut Transaction<'_>, require_sign_in: bool) -> sqlx::Result<bool> {
     if !require_sign_in {
         return Ok(true);
     }
-    store::hold_sign_in_required(db).await
+    permissions::hold_sign_in_required(db).await
 }
 
 impl Identity for LocalIdentity {

@@ -20,7 +20,7 @@ OWNER_PACKAGES = {
     "filament": ("filament-service", "filament"),
     "projects": ("project-service",),
     "production": ("production-service",),
-    "host": ("prism3d-host", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
+    "host": ("prism3d-host", "prism3d-host-db", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
     "storage": ("prism3d-storage",),
     "shared": (
         "prism3d-contracts",
@@ -36,7 +36,7 @@ OWNER_PACKAGES = {
 OWNER_FEATURES = {"storage": ("prism3d-storage/registry",)}
 
 # Run both engines through the same selected owner lane and coverage artifacts.
-FILAMENT_ENGINES = ("postgres", "sqlite")
+OWNER_ENGINE_SETTINGS = {"filament": "FILAMENT_TEST_ENGINE", "host": "HOST_TEST_ENGINE"}
 
 # Cargo's package id, target kinds and target name identify an executable.
 Target = tuple[str, tuple[str, ...], str]
@@ -161,10 +161,10 @@ def test_owner(owner: str, root: Path) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    if owner == "filament":
-        for engine in FILAMENT_ENGINES:
-            print(f"Testing the Filament owner on {engine}", flush=True)
-            run(command, env={**env, "FILAMENT_TEST_ENGINE": engine})
+    if engine_setting := OWNER_ENGINE_SETTINGS.get(owner):
+        for engine in ("postgres", "sqlite"):
+            print(f"Testing the {owner} owner on {engine}", flush=True)
+            run(command, env={**env, engine_setting: engine})
     else:
         run(command, env=env)
     libdir = output(["rustc", "--print", "target-libdir"]).strip()

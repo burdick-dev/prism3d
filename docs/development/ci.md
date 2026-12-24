@@ -387,19 +387,30 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service` |
 | Production | `production-service` |
-| Host | `prism3d-host`, identity, AI and Home Assistant |
+| Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds the SQLite Filament owner pass to the workspace's PostgreSQL
-pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+instrumented dependency cache. It adds the SQLite Host and Filament owner passes to the workspace's
+PostgreSQL pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
 still provisions disposable PostgreSQL databases when a test uses the Host sign-in or Machines
 contracts. Verifying the read-only catalog does not exercise the Filament owner database.
+
+For Host, set `HOST_TEST_ENGINE=sqlite` or `HOST_TEST_ENGINE=postgres` and run
+`cargo test --locked -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant`.
+Host fixtures assert the selected native database. A Filament run does not override Host's
+database selector or the PostgreSQL-only peer fixtures it explicitly needs.
+
+`cargo test --locked -p filament-service --test application sqlite_release::` starts the
+standalone binary with no PostgreSQL service or URL, signs in, and checks the same inventory
+and Host session after a process restart. `cargo test --locked -p prism3d --test filament_release`
+also checks the mixed-engine Workshop alongside the PostgreSQL comparison. Neither replaces
+the package-level SQLite recovery checks planned in #544.
 
 PRs keep inputs and completion receipts for GitHub's 30-day rerun window. `changes` resolves stable
 once for all selected owners and the merger. **Re-run failed jobs** reuses that version and successful

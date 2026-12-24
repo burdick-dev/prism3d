@@ -64,22 +64,28 @@ impl Drop for Server {
 
 #[tokio::test]
 async fn local_host_validation_requires_the_exact_sqlx_history() {
-    let database = test_support::postgres().await;
+    let database = database().await;
     let pool = &database.pool;
-    assert!(!prism3d_host::validate_local_database(pool).await.unwrap());
-    prism3d_host::migrate(pool).await.unwrap();
     prism3d_host::migrate(pool).await.unwrap();
     assert!(prism3d_host::validate_local_database(pool).await.unwrap());
-    let history: Vec<String> =
-        sqlx::query_scalar("select description from _sqlx_migrations where success")
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let history: Vec<String> = support::fixture_query!(
+        pool,
+        query_scalar,
+        fetch_all,
+        "select description from _sqlx_migrations where success",
+    )
+    .unwrap();
     assert_eq!(history, ["host"]);
-    sqlx::query("update _sqlx_migrations set checksum = '\\x00'")
-        .execute(pool)
-        .await
-        .unwrap();
+    support::fixture_query!(
+        execute,
+        pool,
+        "update _sqlx_migrations set checksum = $1",
+        &[0_u8][..]
+    )
+    .unwrap();
+    assert!(!prism3d_host::validate_local_database(pool).await.unwrap());
+    assert!(prism3d_host::migrate(pool).await.is_err());
+    support::fixture_query!(execute, pool, "drop table _sqlx_migrations").unwrap();
     assert!(!prism3d_host::validate_local_database(pool).await.unwrap());
 }
 
@@ -100,10 +106,13 @@ async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
     let code = prepared
         .setup_code
         .expect("a new installation needs a setup code");
-    let enrollment: Uuid = sqlx::query_scalar("select id from join_codes where kind='setup'")
-        .fetch_one(&database.pool)
-        .await
-        .unwrap();
+    let enrollment: Uuid = support::fixture_query!(
+        &database.pool,
+        query_scalar,
+        fetch_one,
+        "select id from join_codes where kind='setup'",
+    )
+    .unwrap();
     let setup = prism3d_identity::profiles::good_code(&database.pool, &code)
         .await
         .unwrap();
@@ -223,10 +232,12 @@ async fn installed_printer_fallback_does_not_bypass_host_admission() {
         "text/plain; charset=utf-8"
     );
     assert_eq!(guest.headers()[header::CACHE_CONTROL], "private, no-store");
-    sqlx::query("update sign_in_policy set required=true")
-        .execute(&database.pool)
-        .await
-        .unwrap();
+    support::fixture_query!(
+        execute,
+        &database.pool,
+        "update sign_in_policy set required=true"
+    )
+    .unwrap();
     let signed_out = server.get("/").await;
     assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
     assert_eq!(signed_out.headers()[header::LOCATION], "/login?next=/");
@@ -364,7 +375,7 @@ async fn production_requires_a_current_signed_in_profile_even_in_an_open_worksho
         "/login?next=%2Fproduction"
     );
 
-    database.pool.close().await;
+    support::close(&database.pool).await;
     assert_eq!(
         request(VERSION).await.unwrap().status(),
         StatusCode::SERVICE_UNAVAILABLE

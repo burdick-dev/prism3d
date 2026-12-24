@@ -20,38 +20,48 @@ mod config;
 mod identity;
 mod pages;
 mod release;
-/// Postgres implementation of the Host's configured source contract.
+/// Database-backed implementation of the Host's configured source contract.
 pub mod source_configuration;
 mod store;
 
 use store::register_supervisor;
 
 pub use config::{
-    BundleConfig, LocalConfig, PreparedLocal, StartupError, prepare_local, read_settings_key,
-    web_root,
+    BundleConfig, HostDatabaseConfig, LocalConfig, PreparedLocal, StartupError, prepare_local,
+    read_settings_key, web_root,
 };
 pub use identity::{LocalIdentity, LocalProductionSubmitters, hold_local_filament_administration};
 pub use prism3d_ai::key_check::checked as checked_settings_key;
 pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
+pub use prism3d_host_db::{Engine as HostEngine, Pool as HostPool, Transaction as HostTransaction};
 pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
 pub use release::WorkshopProfile;
-pub use source_configuration::PostgresSourceConfiguration;
+pub use source_configuration::HostSourceConfiguration;
 pub use store::validate_local_database;
 
-static MIGRATOR: Migrator = sqlx::migrate!();
+static POSTGRES_MIGRATOR: Migrator = sqlx::migrate!("migrations/postgres");
+static SQLITE_MIGRATOR: Migrator = sqlx::migrate!("migrations/sqlite");
 
 /// Apply Host migrations before composing any app routes.
 ///
 /// # Errors
 /// Returns the migration error if the Host database is unavailable or its
 /// migration history does not match.
-pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+pub async fn migrate(pool: &HostPool) -> Result<(), sqlx::migrate::MigrateError> {
+    match pool {
+        HostPool::Postgres(pool) => migrate_postgres(pool).await,
+        HostPool::Sqlite(pool) => SQLITE_MIGRATOR.run(pool).await,
+    }
+}
+
+/// Run the same Host PostgreSQL history with a native pool.
+pub async fn migrate_postgres(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut connection = pool.acquire().await?;
     // Do not return a failed migrator's PostgreSQL advisory lock to the pool.
     connection.close_on_drop();
-    MIGRATOR.run(&mut *connection).await
+    POSTGRES_MIGRATOR.run(&mut *connection).await
 }
 
 /// Keep the verified Supervisor profile ID for Host-owned personal settings.
@@ -59,7 +69,7 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
 ///
 /// # Errors
 /// Returns the database error if the verified identity cannot be recorded.
-pub async fn record_supervisor_profile(pool: &PgPool, user: &VerifiedUser) -> sqlx::Result<()> {
+pub async fn record_supervisor_profile(pool: &HostPool, user: &VerifiedUser) -> sqlx::Result<()> {
     store::record_supervisor_profile(pool, user.profile().into()).await
 }
 
@@ -90,7 +100,7 @@ pub fn settings_routes(
 /// # Errors
 /// Returns the database error if the Supervisor sensor source cannot be prepared.
 pub async fn supervisor_settings_routes(
-    pool: PgPool,
+    pool: HostPool,
     ingress: Ingress,
     settings_key: Option<Arc<SettingsKey>>,
     ai_reach: Reach,

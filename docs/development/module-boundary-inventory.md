@@ -6,7 +6,7 @@ The fresh layout below does not import those tables.
 
 | Owner | Shipped database boundary |
 | --- | --- |
-| [Host](../../host/service/migrations/0001_host.sql) | Profiles, grants, sign-in and shared configuration. The release gives Machines an explicit [grant hold](../../apps/printers/service/src/permissions.rs), not a Host connection. Host AI and Machines' personal Prusa accounts check their settings key in their own databases. |
+| [Host](../../host/service/migrations/README.md) | Profiles, grants, sign-in and shared configuration. The release gives Machines an explicit [grant hold](../../apps/printers/service/src/permissions.rs), not a Host connection. Host AI and Machines' personal Prusa accounts check their settings key in their own databases. |
 | [Machines](../../apps/printers/service/migrations/0001_machines.sql) | Equipment sessions, physical job facts, recording policy, cameras, timelapses and machine-side settings. The [physical print feed](module-contracts.md#machines-recorded-prints-v1) publishes qualifications only. No former Production tables or observed-print matcher. |
 | [Filament](../../apps/filament/service/migrations/postgres/0001_filament.sql) | Stock, places, label codes, dryer inputs and resulting drying history. The same baseline is used in the bundle, standalone and Supervisor ingress. Installations without Machines start no Machines subscribers; see the [material and usage boundary](machines-filament-cutover.md). |
 | [Projects](../../apps/projects/service/migrations/0001_projects.sql) | Files, revisions, membership, Discover, My Designs and hold records. Host profile IDs and execution references are external IDs, not foreign keys to peer stores. The private compatibility socket still belongs to Projects. |

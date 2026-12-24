@@ -3,6 +3,7 @@
 
 mod bambu_tls;
 mod catalog;
+mod host;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -25,6 +26,7 @@ pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;
 pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
+pub use host::{HostDatabase, host_database};
 
 /// An empty database on a disposable Postgres 17. Each caller migrates its own database.
 pub struct Postgres {
@@ -105,16 +107,6 @@ async fn start_server() -> Server {
         port,
         password,
     }
-}
-
-/// A disposable Host database for tests whose owners cannot depend on Host.
-pub async fn host_database() -> Postgres {
-    let postgres = postgres().await;
-    sqlx::migrate!("../../host/service/migrations")
-        .run(&postgres.pool)
-        .await
-        .expect("Host migrations");
-    postgres
 }
 
 /// A disposable Machines database for tests without a Machines dependency.

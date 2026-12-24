@@ -1,14 +1,21 @@
+use prism3d_host_db::Pool;
 use sqlx::PgPool;
 use test_support::Postgres;
-use uuid::Uuid;
 
-pub(crate) const SOURCE: Uuid = Uuid::from_u128(1);
-pub(crate) const REVISION: Uuid = Uuid::from_u128(2);
-pub(crate) const PLACE: Uuid = Uuid::from_u128(3);
-pub(crate) const BINDING: Uuid = Uuid::from_u128(4);
-pub(crate) const ADDRESS: &str = "http://fixture.invalid";
+use super::{BINDING, PLACE, SOURCE};
 
-pub(crate) async fn shared_database() -> Postgres {
+pub(crate) struct SharedDatabase {
+    pub(crate) pool: Pool,
+    native: Postgres,
+}
+
+impl SharedDatabase {
+    pub(crate) fn postgres(&self) -> &PgPool {
+        &self.native.pool
+    }
+}
+
+pub(crate) async fn shared_database() -> SharedDatabase {
     let database = test_support::host_database().await;
     // The shared projection tests exercise the legacy adapter shape without
     // installing another owner's baseline into the Host database.
@@ -16,20 +23,10 @@ pub(crate) async fn shared_database() -> Postgres {
         .execute(&database.pool)
         .await
         .unwrap();
-    database
-}
-
-pub(crate) async fn configure(pool: &PgPool, address: &str) {
-    sqlx::query(
-        "insert into home_assistant_connection (source_id, revision, url, access_token)
-         values ($1, $2, $3, 'fixture')",
-    )
-    .bind(SOURCE)
-    .bind(REVISION)
-    .bind(address)
-    .execute(pool)
-    .await
-    .unwrap();
+    SharedDatabase {
+        pool: Pool::Postgres(database.pool.clone()),
+        native: database,
+    }
 }
 
 pub(crate) async fn bind_meter(pool: &PgPool, address: &str) {

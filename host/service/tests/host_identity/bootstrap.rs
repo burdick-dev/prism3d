@@ -1,9 +1,9 @@
+use prism3d_host::HostPool;
 use prism3d_identity::bootstrap::nominate;
 use prism3d_identity::profiles::{Admission, Arrival, admit};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::support::database;
+use super::support::{database, fixture_query};
 
 const NOMINEE: Uuid = Uuid::from_u128(2);
 const OTHER: Uuid = Uuid::from_u128(1);
@@ -15,11 +15,13 @@ async fn an_existing_sign_in_cannot_confirm_a_nomination_after_the_roster_change
     let database = database().await;
     let pool = &database.pool;
     prepare_nomination(pool).await;
-    sqlx::query("insert into profiles (id, name) values ($1, 'New member')")
-        .bind(OTHER)
-        .execute(pool)
-        .await
-        .unwrap();
+    fixture_query!(
+        execute,
+        pool,
+        "insert into profiles (id, name) values ($1, 'New member')",
+        OTHER
+    )
+    .unwrap();
 
     sign_in(pool).await;
     assert_eq!(grant(pool).await, ("member".into(), 0));
@@ -29,30 +31,44 @@ async fn an_existing_sign_in_cannot_confirm_a_nomination_after_the_roster_change
     assert_eq!(grant(pool).await, ("admin".into(), 1));
 }
 
-async fn prepare_nomination(pool: &PgPool) {
-    sqlx::query("insert into profiles (id, name) values ($1, 'Nominee')")
-        .bind(NOMINEE)
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "insert into profile_sign_ins (issuer, subject, profile_id, provider_name)
-         values ($1, $2, $3, 'Fixture issuer')",
+async fn prepare_nomination(pool: &HostPool) {
+    fixture_query!(
+        execute,
+        pool,
+        "insert into profiles (id, name) values ($1, 'Nominee')",
+        NOMINEE
     )
-    .bind(ISSUER)
-    .bind(SUBJECT)
-    .bind(NOMINEE)
-    .execute(pool)
-    .await
     .unwrap();
-    sqlx::query("insert into workshop_admin_bootstrap (roster) values ('{}')")
-        .execute(pool)
-        .await
-        .unwrap();
+    fixture_query!(
+        execute,
+        pool,
+        "insert into profile_sign_ins (issuer, subject, profile_id, provider_name, link_id)
+         values ($1, $2, $3, 'Fixture issuer', $4)",
+        ISSUER,
+        SUBJECT,
+        NOMINEE,
+        Uuid::new_v4(),
+    )
+    .unwrap();
+    match pool {
+        HostPool::Postgres(pool) => {
+            sqlx::query("insert into workshop_admin_bootstrap (roster) values ('{}')")
+                .execute(pool)
+                .await
+                .map(drop)
+        }
+        HostPool::Sqlite(pool) => {
+            sqlx::query("insert into workshop_admin_bootstrap (roster) values ('[]')")
+                .execute(pool)
+                .await
+                .map(drop)
+        }
+    }
+    .unwrap();
     nominate(pool, NOMINEE).await.unwrap();
 }
 
-async fn sign_in(pool: &PgPool) {
+async fn sign_in(pool: &HostPool) {
     let admitted = admit(
         pool,
         &Arrival {
@@ -68,10 +84,13 @@ async fn sign_in(pool: &PgPool) {
     assert_eq!(admitted, Admission::Linked(NOMINEE));
 }
 
-async fn grant(pool: &PgPool) -> (String, i64) {
-    sqlx::query_as("select workshop_role, access_version from profiles where id = $1")
-        .bind(NOMINEE)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+async fn grant(pool: &HostPool) -> (String, i64) {
+    fixture_query!(
+        pool,
+        query_as,
+        fetch_one,
+        "select workshop_role, access_version from profiles where id = $1",
+        NOMINEE,
+    )
+    .unwrap()
 }

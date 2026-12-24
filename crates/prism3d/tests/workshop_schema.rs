@@ -8,15 +8,18 @@ use tokio::process::Command;
 
 async fn migrate(
     phase: &str,
-    host: Option<&Postgres>,
+    host_url: &str,
     machines: Option<&Postgres>,
     filament: Option<&Postgres>,
     production: Option<(&Postgres, bool)>,
 ) -> Output {
+    let folder = tempfile::tempdir().expect("disposable working directory");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command
+        .current_dir(folder.path())
         .env_clear()
         .arg("migrate")
+        .env("DATABASE_URL", host_url)
         .env("PRISM3D_SESSION_KEY", "not a session key")
         .env("PRISM3D_BIND", "not a listener")
         .env(
@@ -26,9 +29,6 @@ async fn migrate(
         .kill_on_drop(true);
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         command.env("LLVM_PROFILE_FILE", profile);
-    }
-    if let Some(db) = host {
-        command.env("DATABASE_URL", &db.url);
     }
     if let Some(db) = machines {
         command.env("PRISM3D_MACHINES_DATABASE_URL", &db.url);
@@ -63,13 +63,6 @@ async fn migrate(
 
 #[tokio::test]
 async fn the_migration_command_provisions_each_configured_store_without_starting_apps() {
-    assert_eq!(
-        migrate("no Host", None, None, None, None)
-            .await
-            .status
-            .code(),
-        Some(1)
-    );
     let (host, machines, filament, production) = tokio::join!(
         test_support::postgres(),
         test_support::postgres(),
@@ -77,7 +70,14 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
         test_support::postgres(),
     );
     assert_eq!(
-        migrate("no Machines", Some(&host), None, None, None)
+        migrate("blank Host URL", "", Some(&machines), None, None)
+            .await
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(
+        migrate("no Machines", &host.url, None, None, None)
             .await
             .status
             .code(),
@@ -91,7 +91,7 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
     ] {
         let completed = migrate(
             phase,
-            Some(&host),
+            &host.url,
             Some(&machines),
             inventory,
             Some((&production, queue)),
@@ -154,11 +154,53 @@ async fn assert_schema(db: &Postgres, owners: [bool; 4]) {
 }
 
 #[tokio::test]
+async fn migrate_provisions_a_fresh_sqlite_host_without_preparing_sign_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let machines = test_support::postgres().await;
+    let path = folder.path().join("host.sqlite3");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command
+        .current_dir(folder.path())
+        .env_clear()
+        .arg("migrate")
+        .env("PRISM3D_MACHINES_DATABASE_URL", &machines.url)
+        .env("PRISM3D_FILAMENT_DATABASE_URL", "")
+        .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let output = tokio::time::timeout(Duration::from_secs(60), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_schema(&machines, [false, true, false, false]).await;
+
+    let host = prism3d_host::HostPool::connect_existing(None, &path)
+        .await
+        .unwrap();
+    assert!(prism3d_host::validate_local_database(&host).await.unwrap());
+    let host = host.sqlite().expect("native SQLite Host");
+    let (profiles, codes, keys): (i64, i64, i64) = sqlx::query_as(
+        "select (select count(*) from profiles), (select count(*) from join_codes),
+                (select count(*) from ai_settings_key_check)",
+    )
+    .fetch_one(host)
+    .await
+    .unwrap();
+    assert_eq!((profiles, codes, keys), (0, 0, 0));
+}
+
+#[tokio::test]
 async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
     let (host, repaired_machines) =
         tokio::join!(test_support::postgres(), test_support::postgres());
     assert_eq!(
-        migrate("duplicate database", Some(&host), Some(&host), None, None)
+        migrate("duplicate database", &host.url, Some(&host), None, None)
             .await
             .status
             .code(),
@@ -168,7 +210,7 @@ async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
     assert!(
         migrate(
             "corrected database",
-            Some(&host),
+            &host.url,
             Some(&repaired_machines),
             None,
             None

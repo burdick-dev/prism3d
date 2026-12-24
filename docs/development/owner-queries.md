@@ -51,7 +51,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |
 | Host Identity `bootstrap::freeze_roster`, `profiles::{lock_join_codes, lock_enrollment_roster}` | Table locks serialize nomination, code rotation, and enrollment even when there is no existing record to lock. Preserve their lock order. |
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
-| Host Home Assistant `store::SavedConnection::hold_credentials` | `SET LOCAL statement_timeout` bounds server-side lock waits without changing the transaction lifetime. |
+| Host `prism3d_host_db::Transaction::limit_source_wait` | `SET LOCAL statement_timeout` bounds server-side source and credential lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
 | Projects `database::migrate` | Read PostgreSQL's catalog to reject a shared or mismatched owner database before SQLx runs migrations. |
 | Projects `library::store::snapshot` | Set the read-only repeatable-read isolation level before any reads. |
@@ -97,6 +97,19 @@ PostgreSQL still uses `LISTEN` and its existing notifications.
 The SQLite owner suites check ordering and round-trip instants, including
 records sharing one millisecond. Opening the separate read-only catalog and
 applying the reviewed `.sql` migrations are not owner runtime queries.
+
+### Host on SQLite
+
+Host's identity, AI and Home Assistant stores share only the Host owner
+executor. PostgreSQL keeps its baseline, row/advisory/table locks, native
+arrays and timestamp types. SQLite takes `BEGIN IMMEDIATE` before reading
+preconditions for a write or an external operation protected by a Host fence.
+An operation holding both a grant and a source/credential must use one Host
+transaction, not take the SQLite writer reservation twice. The grant is
+checked before the source and the Host fence survives the peer operation.
+Read-only lookups that carry no fence can still use the pool. SQLite compares
+UUIDs as BLOBs, persists grant scopes and the frozen roster as JSON, and uses
+fixed six-digit UTC time text. No Host store reads another owner's tables.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
 calls to the direct SQLx query APIs, including ordinary qualified calls inside

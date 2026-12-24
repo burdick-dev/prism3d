@@ -5135,6 +5135,7 @@ dependencies = [
  "filament",
  "getrandom 0.4.4",
  "jsonwebtoken",
+ "prism3d-host-db",
  "prism3d-identity",
  "reqwest 0.12.28",
  "sea-query",
@@ -5166,6 +5167,7 @@ dependencies = [
  "futures",
  "prism3d-contracts",
  "prism3d-home-assistant-protocol",
+ "prism3d-host-db",
  "prism3d-identity",
  "sea-query",
  "sea-query-sqlx",
@@ -5198,9 +5200,11 @@ name = "prism3d-host"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "chrono",
  "prism3d-ai",
  "prism3d-contracts",
  "prism3d-home-assistant",
+ "prism3d-host-db",
  "prism3d-identity",
  "reqwest 0.12.28",
  "sea-query",
@@ -5215,6 +5219,17 @@ dependencies = [
  "tracing",
  "urlencoding",
  "uuid",
+]
+
+[[package]]
+name = "prism3d-host-db"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "sea-query",
+ "sea-query-sqlx",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]
@@ -5238,6 +5253,7 @@ dependencies = [
  "getrandom 0.4.4",
  "http 1.6.0",
  "jsonwebtoken",
+ "prism3d-host-db",
  "prism3d-http",
  "reqwest 0.12.28",
  "sea-query",
@@ -5246,6 +5262,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
+ "test-support",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -7616,10 +7633,12 @@ name = "test-support"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "prism3d-host-db",
  "rcgen",
  "rusqlite",
  "sha2 0.11.3",
  "sqlx",
+ "tempfile",
  "testcontainers",
  "tokio",
 ]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{StatusCode, header};
 use axum::response::Response;
-use sqlx::PgPool;
+use prism3d_host_db::Pool;
 
 use crate::{Provider, cookie::SessionKey};
 
@@ -29,7 +29,7 @@ impl Product {
 #[derive(Clone)]
 pub struct AppState {
     pub product: Product,
-    pub pool: PgPool,
+    pub pool: Pool,
     pub session_key: Arc<SessionKey>,
     pub public_url: String,
     pub providers: Arc<Vec<Provider>>,

@@ -7,11 +7,14 @@ pub(crate) mod tests;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use prism3d_contracts::host::{
-    configuration_v1::{SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceId},
+    configuration_v1::{
+        SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceId, SourceVersion,
+    },
     source_bindings_v1::{SourceBindings, SourceBindingsGrant},
 };
 #[cfg(test)]
-use sqlx::PgPool;
+use prism3d_host_db::Pool;
+use prism3d_host_db::Transaction;
 
 use crate::observations::storage;
 
@@ -31,6 +34,31 @@ pub trait PlaceSourceConfiguration: SourceConfiguration {
         source: SourceId,
         address: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<SourceHold, SourceError>> + Send + 'a>>;
+
+    /// Verify the picker selection on this Host's existing Admin transaction.
+    /// Keep that transaction through the Filament commit; on SQLite its writer
+    /// reservation already fences source changes.
+    ///
+    /// # Errors
+    /// Refuses a different registration, stale selection, or unverifiable source.
+    fn check_selection_in<'a>(
+        &'a self,
+        grant: &'a SourceGrant,
+        tx: &'a mut Transaction<'_>,
+        source: SourceId,
+        address: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), SourceError>> + Send + 'a>>;
+
+    /// Read and fence the current meter source on this Host's existing Admin
+    /// transaction. Keep that transaction through the Filament commit.
+    ///
+    /// # Errors
+    /// Refuses an unregistered grant or an unverifiable source.
+    fn current_source_in<'a>(
+        &'a self,
+        grant: &'a SourceGrant,
+        tx: &'a mut Transaction<'_>,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<SourceVersion>, SourceError>> + Send + 'a>>;
 }
 
 type Query<'a, T> = Pin<Box<dyn Future<Output = sqlx::Result<T>> + Send + 'a>>;
@@ -84,7 +112,7 @@ pub(crate) enum Places {
 impl Places {
     pub(crate) async fn bindings(
         &self,
-        #[cfg(test)] pool: &PgPool,
+        #[cfg(test)] pool: &Pool,
         source: SourceId,
         address: &str,
     ) -> sqlx::Result<PlaceBindings> {
@@ -92,6 +120,9 @@ impl Places {
             Self::Absent => Ok(PlaceBindings::new()),
             #[cfg(test)]
             Self::Shared => {
+                let pool = pool
+                    .postgres()
+                    .expect("the shared-schema fixture uses PostgreSQL");
                 storage::shared_bindings(&mut *pool.acquire().await?, source, address).await
             }
             Self::Separate { sensors, .. } => sensors.bindings(source, address).await,

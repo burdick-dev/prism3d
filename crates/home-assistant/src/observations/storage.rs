@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 #[cfg(test)]
 use prism3d_contracts::host::configuration_v1::SourceId;
+use prism3d_host_db::Pool;
 use serde::Serialize;
-use sqlx::PgPool;
 #[cfg(test)]
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -29,6 +29,20 @@ pub struct Binding {
 }
 
 impl Binding {
+    #[cfg(test)]
+    pub(crate) fn fixture_meter() -> Self {
+        let (place_id, revision) = (super::tests::PLACE, super::tests::BINDING);
+        Self {
+            place_id,
+            revision,
+            device_id: "meter".to_owned(),
+            humidity: None,
+            temperature: None,
+            power: Some("sensor.watts".to_owned()),
+            energy: None,
+        }
+    }
+
     pub(crate) fn sensors(&self) -> impl Iterator<Item = (Kind, &str)> {
         [
             (Kind::Humidity, &self.humidity),
@@ -120,7 +134,7 @@ fn observations(
 }
 
 pub(super) struct Source<'a> {
-    pool: &'a PgPool,
+    pool: &'a Pool,
     places: &'a Places,
     revision: Uuid,
     source_id: Uuid,
@@ -132,7 +146,7 @@ impl<'a> Source<'a> {
     /// (re)connecting. A cancelled snapshot may already be committing; taking
     /// conflicting locks here lets the UPDATE see even its first INSERT.
     pub(super) async fn reset(
-        pool: &'a PgPool,
+        pool: &'a Pool,
         places: &'a Places,
         revision: Uuid,
     ) -> sqlx::Result<Option<(Self, Bindings)>> {
@@ -143,7 +157,9 @@ impl<'a> Source<'a> {
         let bindings = match places {
             Places::Absent => return Ok(None),
             #[cfg(test)]
-            Places::Shared => shared_reset(&mut tx, source_id, &address).await?,
+            Places::Shared => {
+                shared_reset(store::shared_transaction(&mut tx), source_id, &address).await?
+            }
             Places::Separate { sensors, .. } => sensors.reset(source_id.into(), &address).await?,
         };
         tx.commit().await?;
@@ -166,14 +182,21 @@ impl<'a> Source<'a> {
         readings: &DeviceReadings,
     ) -> sqlx::Result<Bindings> {
         let mut tx = self.pool.begin().await?;
-        if store::current_source(&mut *tx, self.revision).await? != Some(self.source_id) {
+        if store::current_source(&mut tx, self.revision).await? != Some(self.source_id) {
             return Ok(Bindings::new());
         }
         let current = match self.places {
             Places::Absent => return Ok(Bindings::new()),
             #[cfg(test)]
             Places::Shared => {
-                shared_publish(&mut tx, self.source_id, &self.address, previous, readings).await?
+                shared_publish(
+                    store::shared_transaction(&mut tx),
+                    self.source_id,
+                    &self.address,
+                    previous,
+                    readings,
+                )
+                .await?
             }
             Places::Separate { sensors, .. } => {
                 let pending = previous

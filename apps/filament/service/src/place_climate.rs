@@ -126,7 +126,7 @@ async fn save(
     let Json(device) = form?;
     device.validate(state.mode)?;
     // A cancelled HTTP request must not drop the Host hold while
-    // Postgres is still committing the owner's assignment.
+    // Filament is still committing the owner's assignment.
     tokio::spawn(persist(
         admin,
         state.mode,
@@ -147,9 +147,15 @@ async fn persist(
     expected_revision: Option<Uuid>,
     sources: Sources,
 ) -> Result<Json<Binding>, Failure> {
-    let (mut tx, _source) = admin
-        .begin_after(sources.hold_selection(device.source_id, &device.source))
+    let mut authority = admin.fence().await?;
+    let _source = sources
+        .hold_selection(
+            authority.host_transaction(),
+            device.source_id,
+            &device.source,
+        )
         .await?;
+    let mut tx = authority.begin().await?;
     let place_id = crate::places::known(&mut *tx, &place).await?;
     let binding = Binding {
         place_id,

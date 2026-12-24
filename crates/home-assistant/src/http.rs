@@ -4,6 +4,7 @@ use axum::Router;
 use axum::extract::{Json, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
+use prism3d_host_db::{Read, Transaction};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -137,7 +138,7 @@ async fn save_draft(
     // Capture both versions, then release the lock before contacting Home Assistant.
     let (revision, generation) = {
         let current = app.home_assistant.lock().await;
-        let revision = store::revision(&app.pool)
+        let revision = store::revision(Read::Pool(&app.pool))
             .await
             .map_err(internal("read Home Assistant settings revision"))?;
         (revision, current.generation())
@@ -219,14 +220,14 @@ async fn remove(
 }
 
 async fn verify_recheck(
-    db: &mut sqlx::PgConnection,
+    tx: &mut Transaction<'_>,
     current: &monitor::Current,
     saved: &PreparedRecheck,
 ) -> ApiResult<()> {
     if !current.is_latest(&saved.check) {
         return Err(CONNECTION_CHANGED);
     }
-    let revision = store::revision(db)
+    let revision = store::revision(Read::Transaction(tx))
         .await
         .map_err(internal("verify Home Assistant connection"))?;
     if revision != Some(saved.connection.revision) {
@@ -308,7 +309,12 @@ pub(crate) async fn discover(State(app): State<Sensors>) -> ApiResult<Json<Devic
     if !app.printers {
         devices.retain_mut(devices::Device::retain_measurements);
     }
-    if store::current_source(&app.pool, saved.revision)
+    let mut tx = app
+        .pool
+        .begin()
+        .await
+        .map_err(internal("hold discovery source"))?;
+    if store::current_source(&mut tx, saved.revision)
         .await
         .map_err(internal("verify discovery source"))?
         != Some(saved.source_id)

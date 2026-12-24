@@ -23,7 +23,8 @@ pub use app::{Equipment, Ports, Runtime};
 pub use camera_preferences::valid_camera_frame_rate;
 pub use filament_catalog::Catalog;
 pub use home_assistant::{
-    PowerConnection, PowerProvider, PowerSource, SourceConfiguration, power_source_bindings,
+    PowerCheck, PowerConnection, PowerDecision, PowerHoldError, PowerProvider, PowerSource,
+    SourceConfiguration, power_source_bindings,
 };
 pub use printers::print_records::RecordedPrints;
 pub use printers::usage::UsageFeed;

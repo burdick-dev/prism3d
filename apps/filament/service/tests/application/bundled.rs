@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::{Extension, Router};
 use filament_service::{BundlePorts, ProxyIngress, Sources};
 use prism3d_contracts::host::configuration_v1::bind_source_configuration;
-use prism3d_host::{Host, LocalIdentity, PostgresSourceConfiguration, Product};
+use prism3d_host::{Host, HostSourceConfiguration, LocalIdentity, Product};
 use prism3d_identity::{
     cookie::{Way, way_cookie},
     cookie_headers::SESSION_COOKIE,
@@ -29,7 +29,7 @@ async fn listen(router: Router) -> String {
 }
 
 struct Bundle {
-    _workshop: test_support::Postgres,
+    workshop: test_support::Postgres,
     inventory: OwnerDatabase,
     _web: tempfile::TempDir,
     host: Host,
@@ -48,7 +48,7 @@ impl Bundle {
             .unwrap();
         let host = Host {
             product: Product::Prism3D,
-            pool: workshop.pool.clone(),
+            pool: workshop.pool.clone().into(),
             session_key: Arc::new([11; 32]),
             public_url: "https://workshop.example".into(),
             providers: Arc::default(),
@@ -66,7 +66,7 @@ impl Bundle {
                 host: host.clone(),
                 identity: Arc::new(LocalIdentity::new(host.clone())),
                 sources: Sources::from_release(
-                    Arc::new(PostgresSourceConfiguration::new(host.pool.clone(), access)),
+                    Arc::new(HostSourceConfiguration::new(host.pool.clone(), access)),
                     grant,
                 ),
                 machines: None,
@@ -79,7 +79,7 @@ impl Bundle {
         let direct = listen(router.clone()).await;
         let proxy = listen(router.layer(Extension(ProxyIngress))).await;
         Self {
-            _workshop: workshop,
+            workshop,
             inventory,
             _web: web,
             host,
@@ -106,7 +106,7 @@ async fn admin(pool: &PgPool, host: &Host) -> (Uuid, String) {
 #[tokio::test]
 async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     let bundle = Bundle::start().await;
-    let (profile, cookie) = admin(&bundle.host.pool, &bundle.host).await;
+    let (profile, cookie) = admin(&bundle.workshop.pool, &bundle.host).await;
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -125,7 +125,7 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     );
 
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&bundle.host.pool)
+        .execute(&bundle.workshop.pool)
         .await
         .unwrap();
     for (origin, status) in [
@@ -177,7 +177,7 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     );
     sqlx::query("delete from passkeys where profile_id = $1")
         .bind(profile)
-        .execute(&bundle.host.pool)
+        .execute(&bundle.workshop.pool)
         .await
         .unwrap();
     assert_eq!(
@@ -190,7 +190,7 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
 async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable() {
     let bundle = Bundle::start().await;
     sqlx::query("alter table sign_in_policy rename to unavailable_sign_in_policy")
-        .execute(&bundle.host.pool)
+        .execute(&bundle.workshop.pool)
         .await
         .unwrap();
     let response = Client::builder()

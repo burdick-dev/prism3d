@@ -37,6 +37,7 @@ SHARED_INPUTS = (
     "crates/prism3d/",
     "crates/ai/",
     "crates/home-assistant/",
+    "crates/host-db/",
     "crates/identity/",
     "crates/contracts/",
     "crates/test-support/",

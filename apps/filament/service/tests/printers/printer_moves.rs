@@ -1,7 +1,7 @@
 //! The moves a printer sees (ADR 0019, #12): only retained occupancy can move spools, once,
 //! unless a person moved them since. Current slot display is independent of that history.
 
-use crate::material_facts::{Location, Presence, append, observed, occupancy, rfid};
+use crate::material_facts::{Location, Presence, append, occupancy, rfid};
 use crate::support;
 
 use std::time::Duration;
@@ -93,7 +93,7 @@ fn location(printer: Uuid, holder: Option<&str>, slot: i32) -> Location<'_> {
 }
 
 async fn publish(service: &Service, at: Location<'_>, presence: Presence<'_>) {
-    let seen = observed(&service.machines_pool).await;
+    let seen = service.observation_time().await;
     append(&service.machines_pool, &[occupancy(at, seen, presence)]).await;
 }
 
@@ -246,7 +246,7 @@ async fn a_spot_reported_empty_leaves_its_spool_not_placed_with_its_return() {
     let holder = place(&places(&service).await, "H2D External right")["code"].clone();
     let on_holder = spool(&service, &holder, None, Some(TAG_B)).await;
 
-    let seen = observed(&service.machines_pool).await;
+    let seen = service.observation_time().await;
     append(
         &service.machines_pool,
         &[
@@ -443,7 +443,7 @@ async fn an_ams_no_longer_reported_keeps_its_spools_and_says_why() {
     assert_eq!(place(&back, "H2D A")["printer"]["job_state"], "printing");
 
     // An empty report missed before unplugging must not move stock from a detached AMS.
-    let empty = observed(&service.machines_pool).await;
+    let empty = service.observation_time().await;
     sqlx::query(
         "update printer_positions set attached = false where printer_id = $1 and unit_id = 0",
     )
@@ -474,7 +474,7 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     let (service, _) = h2d().await;
     let rack = shelf(&service).await;
     let code = spool(&service, &rack, None, Some(TAG_A)).await;
-    let seen = observed(&service.machines_pool).await;
+    let seen = service.observation_time().await;
     let (_, dryer) = service
         .post(
             "/api/filament/places",
@@ -502,7 +502,7 @@ async fn a_move_a_person_records_after_the_printer_saw_the_spool_wins() {
     assert_eq!(one(&service, &code).await["place"]["path"], "Dryer");
 
     // A fresh occupancy transition back to the tag is not fenced by the earlier manual move.
-    let empty = observed(&service.machines_pool).await;
+    let empty = service.observation_time().await;
     append(
         &service.machines_pool,
         &[
@@ -524,7 +524,7 @@ async fn a_report_is_applied_once_and_never_one_older_than_the_last() {
     let code = spool(&service, &rack, None, Some(TAG_A)).await;
     let other = spool(&service, &rack, None, Some(TAG_B)).await;
     report(&service, H2D, (None, 2), tagged(TAG_A)).await;
-    let older = observed(&service.machines_pool).await;
+    let older = service.observation_time().await;
     let occupied = occupancy(
         location(H2D, None, 2),
         older,
@@ -566,7 +566,7 @@ async fn two_reports_for_one_ams_spot_move_in_order_and_keep_the_newer_time() ->
     let (service, ams) = h2d().await;
     let rack = shelf(&service).await;
     let number = spool(&service, &rack, None, Some(TAG_A)).await;
-    let older = observed(&service.machines_pool).await;
+    let older = service.observation_time().await;
     let newer = older + TimeDelta::microseconds(1);
     let slot = location(H2D, None, 1);
     // The latest display is empty, but neither durable transition has been consumed.
@@ -619,7 +619,7 @@ async fn an_ams_moved_to_another_printer_by_its_serial_keeps_recording_moves() {
     // Plugged into the X1C, which reads the tagged spool where it was and position 2 empty.
     report(&service, X1C, (None, 1), tagged(TAG_A)).await;
     report(&service, X1C, (None, 2), Content::default()).await;
-    let seen = observed(&service.machines_pool).await;
+    let seen = service.observation_time().await;
     append(
         &service.machines_pool,
         &[

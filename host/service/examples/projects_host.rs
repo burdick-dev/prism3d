@@ -2,16 +2,16 @@
 //! The production standalone identity deployment is owned by #500.
 
 use axum::{Router, response::Redirect, routing::get};
-use prism3d_host::{BundleConfig, settings_document, web_root};
-use prism3d_identity::sign_in;
-use sqlx::PgPool;
+use prism3d_host::{BundleConfig, settings_document, sign_in_routes, web_root};
 use tokio::net::TcpListener;
 use tower_http::services::ServeFile;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let config = BundleConfig::from_env().expect("disposable host configuration");
-    let pool = PgPool::connect(&config.database_url)
+    let pool = config
+        .database
+        .connect()
         .await
         .expect("disposable identity database");
     prism3d_host::migrate(&pool)
@@ -35,7 +35,7 @@ async fn main() {
         .route("/", get(|| async { Redirect::to("/library") }))
         .route_service("/_prism3d/release/projects", index)
         .merge(settings_document(host.clone()))
-        .merge(sign_in::routes(host));
+        .merge(sign_in_routes(host));
     let listener = TcpListener::bind(config.bind)
         .await
         .expect("fixture listener");

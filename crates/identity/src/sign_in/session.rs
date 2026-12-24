@@ -13,11 +13,10 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query as SqlQuery};
-use sea_query_sqlx::SqlxBinder;
+use prism3d_host_db::query_pool;
+use sea_query::{Expr, ExprTrait, Query as SqlQuery};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::AssertSqlSafe;
 
 use uuid::Uuid;
 
@@ -165,7 +164,7 @@ pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, Sta
 }
 
 async fn sign_in_required(state: &AppState) -> Result<bool, StatusCode> {
-    super::policy::required(&state.pool)
+    super::policy::required((&state.pool).into())
         .await
         .map_err(unread("reading the sign-in policy"))
 }
@@ -210,7 +209,7 @@ pub async fn checked_session(
             let Some(provider) = configured(&state.providers, provider) else {
                 return Ok(None);
             };
-            let (sql, args) = SqlQuery::select()
+            let select = SqlQuery::select()
                 .expr(Expr::exists(
                     SqlQuery::select()
                         .expr(Expr::val(1))
@@ -220,10 +219,8 @@ pub async fn checked_session(
                         .and_where(Expr::col("issuer").eq(provider.issuer()))
                         .take(),
                 ))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-                .fetch_one(&state.pool)
-                .await?
+                .take();
+            query_pool!(&state.pool, select, query_scalar_with, fetch_one)?
         }
         Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id).await?,
     };

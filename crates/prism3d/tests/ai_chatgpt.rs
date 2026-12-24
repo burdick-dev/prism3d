@@ -50,7 +50,7 @@ impl Workshop {
         let app = common::serve_with(db, options).await;
         Self {
             url: format!("{}/api/ai", app.url),
-            host_pool: app.host.pool,
+            host_pool: db.host_pool.clone(),
             provider: id,
             accounts,
         }

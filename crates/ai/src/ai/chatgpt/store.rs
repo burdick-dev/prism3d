@@ -1,13 +1,9 @@
 //! Keeping ChatGPT sign-ins: those started and not yet finished, this server's host and client ids,
 //! and the saved sign-in, refreshed one request at a time.
 
-use sea_query::{
-    Condition, Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::types::chrono::DateTime;
-use sqlx::types::chrono::Utc;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use chrono::{DateTime, Utc};
+use prism3d_host_db::{Engine, Pool, Transaction, now, query_pool, query_tx};
+use sea_query::{Condition, Expr, ExprTrait, Func, LockType, OnConflict, Query};
 use uuid::Uuid;
 
 use super::sign_in::Host;
@@ -17,7 +13,7 @@ use crate::ai::provider::Kind;
 use crate::ai::store::Outcome;
 use crate::ai::store::Saved;
 use crate::ai::store::Writing;
-use crate::ai::store::{PROVIDERS, SAVED_COLUMNS, refusal};
+use crate::ai::store::{PROVIDERS, SAVED_COLUMNS, next_revision, refusal};
 
 const HOST: &str = "ai_chatgpt_host";
 const SIGN_INS: &str = "ai_chatgpt_sign_ins";
@@ -26,41 +22,31 @@ const SIGN_INS: &str = "ai_chatgpt_sign_ins";
 const MINUTES_TO_FINISH: i32 = 10;
 
 /// This server's host id, made at its first sign-in, and the client id OpenAI issued it, if any.
-pub async fn host(pool: &PgPool) -> Result<Host, sqlx::Error> {
-    let (sql, args) = Query::insert()
+pub async fn host(pool: &Pool) -> Result<Host, sqlx::Error> {
+    let statement = Query::insert()
         .into_table(HOST)
         .columns(["host_id"])
         .values_panic([Uuid::new_v4().into()])
         .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
-    let (sql, args) = Query::select()
+        .take();
+    query_pool!(pool, statement, query_with, execute)?;
+    let statement = Query::select()
         .columns(["host_id", "client_id"])
         .from(HOST)
-        .build_sqlx(PostgresQueryBuilder);
-    let (host_id, client_id) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await?;
+        .take();
+    let (host_id, client_id) = query_pool!(pool, statement, query_as_with, fetch_one)?;
     Ok(Host { host_id, client_id })
 }
 
 /// Starts a sign-in for `profile`; those left unfinished past their time are forgotten.
-pub async fn begin(pool: &PgPool, profile: Uuid, pending: &Pending) -> Result<(), sqlx::Error> {
-    let (sql, args) = Query::delete()
+pub async fn begin(pool: &Pool, profile: Uuid, pending: &Pending) -> Result<(), sqlx::Error> {
+    let engine = pool.engine();
+    let statement = Query::delete()
         .from_table(SIGN_INS)
-        .and_where(Expr::col("expires_at").lte(Expr::current_timestamp()))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
-    // Expiry and its checks use the database clock, including across processes.
-    let expires_at = Expr::current_timestamp().add(Expr::cust_with_expr(
-        "make_interval(mins => $1)",
-        MINUTES_TO_FINISH,
-    ));
-    let (sql, args) = Query::insert()
+        .and_where(Expr::col("expires_at").lte(now(engine)))
+        .take();
+    query_pool!(pool, statement, query_with, execute)?;
+    let statement = Query::insert()
         .into_table(SIGN_INS)
         .columns([
             "state",
@@ -79,14 +65,25 @@ pub async fn begin(pool: &PgPool, profile: Uuid, pending: &Pending) -> Result<()
             pending.client_id.as_deref().into(),
             pending.replaces.map(|replacing| replacing.id).into(),
             pending.replaces.map(|replacing| replacing.revision).into(),
-            expires_at,
+            expiry(engine),
             profile.into(),
         ])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await
-        .map(drop)
+        .take();
+    query_pool!(pool, statement, query_with, execute).map(drop)
+}
+
+fn expiry(engine: Engine) -> Expr {
+    // Expiry is based on the database's clock, not on the client or on an earlier request.
+    match engine {
+        Engine::Postgres => now(engine).add(Expr::cust_with_expr(
+            "make_interval(mins => $1)",
+            MINUTES_TO_FINISH,
+        )),
+        Engine::Sqlite => Expr::cust_with_expr(
+            "strftime('%Y-%m-%dT%H:%M:%f', 'now', ?) || '000Z'",
+            format!("+{MINUTES_TO_FINISH} minutes"),
+        ),
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -112,21 +109,17 @@ impl From<Started> for Pending {
     }
 }
 
-fn pending_for(profile: Uuid, state: &str) -> Condition {
+fn pending_for(engine: Engine, profile: Uuid, state: &str) -> Condition {
     Condition::all()
         .add(Expr::col("state").eq(state))
         .add(Expr::col("profile_id").eq(profile))
-        .add(Expr::col("expires_at").gt(Expr::current_timestamp()))
+        .add(Expr::col("expires_at").gt(now(engine)))
 }
 
 /// The sign-in `state` names, while `profile`, which started it, may still finish it; it stays until
 /// it is taken.
-pub async fn find(
-    pool: &PgPool,
-    profile: Uuid,
-    state: &str,
-) -> Result<Option<Pending>, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub async fn find(pool: &Pool, profile: Uuid, state: &str) -> Result<Option<Pending>, sqlx::Error> {
+    let statement = Query::select()
         .columns([
             "state",
             "verifier",
@@ -136,24 +129,20 @@ pub async fn find(
             "revision",
         ])
         .from(SIGN_INS)
-        .cond_where(pending_for(profile, state))
-        .build_sqlx(PostgresQueryBuilder);
-    let found: Option<Started> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?;
+        .cond_where(pending_for(pool.engine(), profile, state))
+        .take();
+    let found: Option<Started> = query_pool!(pool, statement, query_as_with, fetch_optional)?;
     Ok(found.map(Pending::from))
 }
 
 /// Takes the sign-in `state` names for `profile`, so it is finished once; false once it expired or
 /// was taken.
-pub async fn take(pool: &PgPool, profile: Uuid, state: &str) -> Result<bool, sqlx::Error> {
-    let (sql, args) = Query::delete()
+pub async fn take(pool: &Pool, profile: Uuid, state: &str) -> Result<bool, sqlx::Error> {
+    let statement = Query::delete()
         .from_table(SIGN_INS)
-        .cond_where(pending_for(profile, state))
-        .build_sqlx(PostgresQueryBuilder);
-    let taken = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .cond_where(pending_for(pool.engine(), profile, state))
+        .take();
+    let taken = query_pool!(pool, statement, query_with, execute)?;
     Ok(taken.rows_affected() == 1)
 }
 
@@ -171,7 +160,10 @@ pub struct Saving<'a> {
 /// Saves a finished sign-in with the client id it was issued, together or not at all. It is
 /// saved only while ChatGPT is as the person saw it when they started: not connected, or the
 /// connection they replace, unchanged.
-pub async fn save(change: &mut PgConnection, saving: &Saving<'_>) -> Result<Outcome, sqlx::Error> {
+pub async fn save(
+    change: &mut Transaction<'_>,
+    saving: &Saving<'_>,
+) -> Result<Outcome, sqlx::Error> {
     if let Some(refused) = refusal(change, saving.writing).await? {
         return Ok(refused);
     }
@@ -184,87 +176,93 @@ pub async fn save(change: &mut PgConnection, saving: &Saving<'_>) -> Result<Outc
 }
 
 async fn written(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     saving: &Saving<'_>,
 ) -> Result<Option<Saved>, sqlx::Error> {
     let sealed = saving.writing.sealed_key.map(<[u8]>::to_vec);
     let kind = Kind::Chatgpt.stored_name();
-    let (sql, args) = match saving.replaces {
-        None => Query::insert()
+    let returning = Query::returning().columns(SAVED_COLUMNS);
+    if let Some(revision) = saving.replaces {
+        let Some(updated_at) = next_revision(change, revision) else {
+            return Ok(None);
+        };
+        let statement = Query::update()
+            .table(PROVIDERS)
+            .value("sealed_key", sealed)
+            .value("updated_at", updated_at)
+            .and_where(Expr::col("id").eq(saving.id))
+            .and_where(Expr::col("kind").eq(kind))
+            .and_where(Expr::col("owner_id").eq(saving.owner))
+            .and_where(Expr::col("updated_at").eq(revision))
+            .returning(returning)
+            .take();
+        query_tx!(change, statement, query_as_with, fetch_optional)
+    } else {
+        let statement = Query::insert()
             .into_table(PROVIDERS)
-            .columns(["id", "kind", "sealed_key", "owner_id"])
+            .columns([
+                "id",
+                "kind",
+                "sealed_key",
+                "owner_id",
+                "created_at",
+                "updated_at",
+            ])
             .values_panic([
                 saving.id.into(),
                 kind.into(),
                 sealed.into(),
                 saving.owner.into(),
+                change.now(),
+                change.now(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .returning(Query::returning().columns(SAVED_COLUMNS))
-            .build_sqlx(PostgresQueryBuilder),
-        Some(revision) => Query::update()
-            .table(PROVIDERS)
-            .value("sealed_key", sealed)
-            .value("updated_at", Expr::current_timestamp())
-            .and_where(Expr::col("id").eq(saving.id))
-            .and_where(Expr::col("kind").eq(kind))
-            .and_where(Expr::col("owner_id").eq(saving.owner))
-            .and_where(Expr::col("updated_at").eq(revision))
-            .returning(Query::returning().columns(SAVED_COLUMNS))
-            .build_sqlx(PostgresQueryBuilder),
-    };
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(change)
-        .await
+            .returning(returning)
+            .take();
+        query_tx!(change, statement, query_as_with, fetch_optional)
+    }
 }
 
 /// Keeps the client id OpenAI issued this server at its first sign-in. Answers whether
 /// `client_id` is the one kept: another first sign-in that finished meanwhile keeps its own.
-async fn issued(change: &mut PgConnection, client_id: &str) -> Result<bool, sqlx::Error> {
-    let (sql, args) = Query::update()
+async fn issued(change: &mut Transaction<'_>, client_id: &str) -> Result<bool, sqlx::Error> {
+    let statement = Query::update()
         .table(HOST)
         .value(
             "client_id",
             Func::coalesce([Expr::col("client_id"), Expr::val(client_id)]),
         )
         .returning(Query::returning().column("client_id"))
-        .build_sqlx(PostgresQueryBuilder);
-    let kept: String = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(change)
-        .await?;
+        .take();
+    let kept: String = query_tx!(change, statement, query_scalar_with, fetch_one)?;
     Ok(kept == client_id)
 }
 
 /// The saved sign-in of the ChatGPT provider `id`, held until `change` ends so it is refreshed
 /// once at a time.
-pub async fn held(change: &mut PgConnection, id: Uuid) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub async fn held(change: &mut Transaction<'_>, id: Uuid) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    let statement = Query::select()
         .column("sealed_key")
         .from(PROVIDERS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("kind").eq(Kind::Chatgpt.stored_name()))
         .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(change)
-        .await
+        .take();
+    query_tx!(change, statement, query_scalar_with, fetch_optional)
 }
 
 /// Replaces the saved sign-in with a refreshed one. Its revision stays: nothing a person changed.
 pub async fn refreshed(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     id: Uuid,
     sealed: &[u8],
 ) -> Result<(), sqlx::Error> {
-    let (sql, args) = Query::update()
+    let statement = Query::update()
         .table(PROVIDERS)
         .value("sealed_key", sealed.to_vec())
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(change)
-        .await
-        .map(drop)
+        .take();
+    query_tx!(change, statement, query_with, execute).map(drop)
 }
 
 #[cfg(test)]

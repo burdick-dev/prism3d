@@ -203,13 +203,9 @@ async fn standalone_key_recovery_preserves_shared_services_without_workshop_tabl
     let url = service.url(PROVIDERS);
     let form = connection(&host, Some("fixture"));
     answer(member.post(&url).json(&form), 201).await;
-    let replace = |force| {
-        key_check::checked(
-            &service.host_pool,
-            SettingsKey::from_hex(&"cd".repeat(32)),
-            force,
-        )
-    };
+    let host_pool = service.host_pool.clone().into();
+    let replace =
+        |force| key_check::checked(&host_pool, SettingsKey::from_hex(&"cd".repeat(32)), force);
     assert!(replace(false).await.unwrap().is_none());
     assert_eq!(
         answer(member.get(&url), 200).await["providers"]

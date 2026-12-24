@@ -11,9 +11,10 @@ SQLite uses WAL on a local persistent filesystem with one owning process.
 New database files are private to the process user on Unix; keep an existing
 file and its WAL sidecars in a private data directory as well.
 SQLx records only Filament's migrations in that database's `_sqlx_migrations`.
-The Host still uses PostgreSQL through `DATABASE_URL` for sign-in, personal AI
-settings and Home Assistant source configuration. The read-only catalog is a
-separate database and does not determine the owner engine.
+The [Host owner](../../../../host/service/migrations/README.md) independently
+selects the database for sign-in, personal AI settings and Home Assistant
+source configuration. The read-only catalog is a separate database and does
+not determine the owner engine.
 
 The baseline creates inventory, places, labels and tags, integration clients,
 the drying detector and its history, and Filament's Machines projections and

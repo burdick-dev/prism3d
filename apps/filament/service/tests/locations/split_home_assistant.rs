@@ -1,4 +1,4 @@
-//! Real Host and Filament adapters: Host uses Postgres, Filament uses the selected engine.
+//! Real Host and Filament adapters with independent owner databases.
 
 use std::{sync::Arc, sync::atomic::Ordering, time::Duration};
 
@@ -9,11 +9,11 @@ use prism3d_contracts::host::{
     configuration_v1::bind_source_configuration, source_bindings_v1::bind_source_bindings,
 };
 use prism3d_home_assistant::{HomeAssistantMonitor, manual_routes};
-use prism3d_host::{LocalConfig, LocalIdentity, PostgresSourceConfiguration, Product};
+use prism3d_host::{HostPool, HostSourceConfiguration, LocalConfig, LocalIdentity, Product};
 use prism3d_identity::cookie::{Way, way_cookie};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
-use test_support::Postgres;
+use test_support::HostDatabase;
 use tokio::{net::TcpListener, task::JoinHandle};
 use uuid::Uuid;
 
@@ -48,19 +48,23 @@ struct Split {
     server: Server,
     admin: Client,
     filament: OwnerDatabase,
-    _host_db: Postgres,
+    _host_db: HostDatabase,
     dryer: Uuid,
 }
 
 impl Split {
     async fn start() -> Self {
         let (host_db, filament) =
-            tokio::join!(test_support::host_database(), OwnerDatabase::fresh());
+            tokio::join!(HostDatabase::start_postgres(), OwnerDatabase::fresh());
+        Self::serve(host_db, filament).await
+    }
+
+    async fn serve(host_db: HostDatabase, filament: OwnerDatabase) -> Self {
         filament.pool.migrate().await.unwrap();
         let (source_grant, source_access) = bind_source_configuration();
         let (bindings_grant, bindings_access) = bind_source_bindings();
         let sources = Sources::from_release(
-            Arc::new(PostgresSourceConfiguration::new(
+            Arc::new(HostSourceConfiguration::new(
                 host_db.pool.clone(),
                 source_access,
             )),
@@ -73,7 +77,7 @@ impl Split {
         )
         .await
         .unwrap();
-        let (host, admin) = host_admin(&host_db).await;
+        let (host, admin) = host_admin(&host_db.pool).await;
         let settings = settings(&filament, test_support::catalog().to_path_buf());
         let dryer = Uuid::new_v4();
         let added = crate::owner_sql!(
@@ -197,7 +201,7 @@ fn matching_session(body: &Value, expected: &str, watts: Option<f64>) -> Option<
     Some(session.clone())
 }
 
-async fn host_admin(db: &Postgres) -> (prism3d_host::Host, Client) {
+async fn host_admin(pool: &HostPool) -> (prism3d_host::Host, Client) {
     let key = [7; 32];
     let prepared = prism3d_host::prepare_local(
         LocalConfig {
@@ -206,26 +210,40 @@ async fn host_admin(db: &Postgres) -> (prism3d_host::Host, Client) {
             settings_key: None,
             replace_settings_key: false,
         },
-        db.pool.clone(),
+        pool.clone(),
         Product::Prism3D,
         "https://prism3d.example".into(),
         None,
     )
     .await
     .unwrap();
-    let (profile, passkey): (Uuid, Uuid) = sqlx::query_as(
-        "with profile as (
-            insert into profiles (id, name, workshop_role)
-            values (gen_random_uuid(), 'Test admin', 'admin') returning id
-         ), passkey as (
-            insert into passkeys(id, profile_id, credential_id, credential, label)
-            select gen_random_uuid(), id, uuid_send(gen_random_uuid()), '{}', 'Test key' from profile
-            returning id, profile_id
-         ) select profile_id, id from passkey",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let profile = Uuid::from_u128(1);
+    let passkey = Uuid::from_u128(2);
+    macro_rules! install_admin {
+        ($pool:expr) => {{
+            sqlx::query(
+                "insert into profiles (id, name, workshop_role) values ($1, 'Test admin', 'admin')",
+            )
+            .bind(profile)
+            .execute($pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into passkeys(id, profile_id, credential_id, credential, label)
+                 values ($1, $2, $3, '{}', 'Test key')",
+            )
+            .bind(passkey)
+            .bind(profile)
+            .bind(passkey.as_bytes().as_slice())
+            .execute($pool)
+            .await
+            .unwrap();
+        }};
+    }
+    match pool {
+        HostPool::Postgres(pool) => install_admin!(pool),
+        HostPool::Sqlite(pool) => install_admin!(pool),
+    }
     let cookie = way_cookie(&key, Way::Passkey(passkey), profile, 0);
     let mut defaults = reqwest::header::HeaderMap::new();
     let name = prism3d_identity::cookie_headers::SESSION_COOKIE;
@@ -284,6 +302,33 @@ async fn split_place_meter_publishes_bound_watts_and_outages_to_automatic_drying
 
     sensors.online.store(true, Ordering::SeqCst);
     split.expect_reading(Some(59.0), Some(1.2)).await;
+}
+
+#[tokio::test]
+async fn sqlite_host_keeps_the_admin_grant_and_dryer_source_through_filament_writes() {
+    let (host, filament) = tokio::join!(HostDatabase::start_sqlite(), OwnerDatabase::fresh());
+    let split = Split::serve(host, filament).await;
+    let address = remote(sensors::Sensors::default()).await;
+    let (_, devices) = split.connect(&address).await;
+    let path = format!("/api/filament/place-climate/{DRYER}");
+    let mut stale = sensors::binding(&devices);
+    stale["source_id"] = json!(Uuid::nil());
+    let (status, refused) = split.send(Method::PUT, &path, Some(stale)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["code"], "home_assistant_source_changed");
+
+    let (_, binding) = split.bind(&devices).await;
+    assert_eq!(binding["source_id"], devices["source_id"]);
+    assert_eq!(binding["entities"]["power"], "sensor.watts");
+    split.enable_drying().await;
+    let (status, drying) = split.send(Method::GET, DRYING, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        drying["config"],
+        json!({
+            "start_watts": 20.0, "standby_watts": 2.0, "start_seconds": 1, "stop_seconds": 1
+        })
+    );
 }
 
 #[tokio::test]

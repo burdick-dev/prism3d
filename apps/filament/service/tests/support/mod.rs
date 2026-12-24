@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use chrono::SubsecRound;
 use filament_service::{Database, Settings};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -307,6 +308,19 @@ impl Service {
         .expect("tag");
     }
 
+    /// Timestamp a simulated observation relative to preceding inventory writes.
+    /// The fixture runs native SQLite on the test host and PostgreSQL in Docker;
+    /// those clocks need not agree to the precision of a spool visit.
+    pub async fn observation_time(&self) -> chrono::DateTime<chrono::Utc> {
+        match &self.pool {
+            Database::Postgres(pool) => sqlx::query_scalar("select clock_timestamp()")
+                .fetch_one(pool)
+                .await
+                .expect("inventory clock"),
+            Database::Sqlite(_) => chrono::Utc::now().trunc_subsecs(6),
+        }
+    }
+
     /// The printer `printer` ("H2D") reading `tag` now in `position` of `holder` (`ams:0`, its
     /// AMS unit 0, or an external holder such as `external:255`), loaded with Bambu Lab PLA Basic
     /// in Basic Red's color. This seeds the current snapshot, not historical evidence.
@@ -317,19 +331,27 @@ impl Service {
             .begin()
             .await
             .expect("workshop transaction");
-        material_report::write(&mut tx, printer, holder, position, tag).await;
+        material_report::write(&mut tx, printer, holder, position, tag, None).await;
         tx.commit().await.expect("commit slot report");
     }
 
     /// Commits a changed current tag and its retained occupancy fact together.
     pub async fn report_tag(&self, printer: uuid::Uuid, holder: &str, position: i32, tag: &str) {
+        let observed = self.observation_time().await;
         let mut tx = self
             .machines_pool
             .begin()
             .await
             .expect("workshop transaction");
-        let observed_at =
-            material_report::write(&mut tx, printer, holder, position, Some(tag)).await;
+        let observed_at = material_report::write(
+            &mut tx,
+            printer,
+            holder,
+            position,
+            Some(tag),
+            Some(observed),
+        )
+        .await;
         material_report::record_tag(&mut tx, printer, holder, position, tag, observed_at).await;
         tx.commit().await.expect("commit occupancy fact");
     }

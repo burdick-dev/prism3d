@@ -1,25 +1,20 @@
+mod database;
+
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, header};
-use prism3d_host::LocalConfig;
+use prism3d_host::{HostPool, LocalConfig};
 use prism3d_identity::cookie::{SessionKey, Way, way_cookie};
 use prism3d_identity::cookie_headers::SESSION_COOKIE;
-use sqlx::PgPool;
-use test_support::Postgres;
 use uuid::Uuid;
+
+pub(crate) use database::fixture_query;
+pub use database::{close, database};
 
 const SESSION_KEY: SessionKey = [17; 32];
 pub const PROFILE: Uuid = Uuid::from_u128(1);
 pub const PASSKEY: Uuid = Uuid::from_u128(2);
 pub const VERSION: i64 = 1;
-
-pub async fn database() -> Postgres {
-    let database = test_support::postgres().await;
-    prism3d_host::migrate(&database.pool)
-        .await
-        .expect("migrate the Host schema on disposable Postgres");
-    database
-}
 
 pub fn config() -> LocalConfig {
     LocalConfig {
@@ -30,7 +25,7 @@ pub fn config() -> LocalConfig {
     }
 }
 
-pub async fn host(pool: &PgPool) -> prism3d_identity::Host {
+pub async fn host(pool: &HostPool) -> prism3d_identity::Host {
     prism3d_host::prepare_local(
         config(),
         pool.clone(),
@@ -43,21 +38,37 @@ pub async fn host(pool: &PgPool) -> prism3d_identity::Host {
     .identity
 }
 
-pub async fn member(pool: &PgPool, machines: &[Uuid]) {
-    sqlx::query("insert into profiles (id, name, access_version, printer_ids) values ($1, 'Fixture', $2, $3)")
-        .bind(PROFILE)
-        .bind(VERSION)
-        .bind(machines)
-        .execute(pool)
-        .await
-        .expect("add fixture Member with scoped grant");
+pub async fn member(pool: &HostPool, machines: &[Uuid]) {
+    let statement = "insert into profiles (id, name, access_version, printer_ids) \
+                     values ($1, 'Fixture', $2, $3)";
+    match pool {
+        HostPool::Postgres(pool) => sqlx::query(statement)
+            .bind(PROFILE)
+            .bind(VERSION)
+            .bind(machines)
+            .execute(pool)
+            .await
+            .map(drop),
+        HostPool::Sqlite(pool) => sqlx::query(statement)
+            .bind(PROFILE)
+            .bind(VERSION)
+            .bind(sqlx::types::Json(machines))
+            .execute(pool)
+            .await
+            .map(drop),
+    }
+    .expect("add fixture Member with scoped grant");
     // Session checks only need the passkey's row, not a WebAuthn ceremony.
-    sqlx::query("insert into passkeys (id, profile_id, credential_id, credential, label) values ($1, $2, '\\x01', '{}', 'Fixture')")
-        .bind(PASSKEY)
-        .bind(PROFILE)
-        .execute(pool)
-        .await
-        .expect("add fixture passkey");
+    fixture_query!(
+        execute,
+        pool,
+        "insert into passkeys (id, profile_id, credential_id, credential, label)
+         values ($1, $2, $3, '{}', 'Fixture')",
+        PASSKEY,
+        PROFILE,
+        &[1_u8][..],
+    )
+    .expect("add fixture passkey");
 }
 
 pub fn session_headers(way: Way, version: i64) -> HeaderMap {

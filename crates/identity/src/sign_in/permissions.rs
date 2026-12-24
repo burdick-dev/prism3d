@@ -9,14 +9,15 @@ use axum::{
     Json, Router,
     routing::{get, put},
 };
-use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use prism3d_host_db::{Pool, Read, Transaction, query_pool, query_read};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
 use super::{cookie::Session, passkey_store, policy, session};
 use crate::app::AppState;
+use crate::database::{lock, printer_ids};
 use crate::error::{ApiError, ApiResult, internal};
 
 pub use crate::PermissionError as Error;
@@ -24,6 +25,7 @@ pub(super) use crate::bootstrap::confirm;
 pub use crate::bootstrap::{nominate, recovery_code, roster};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
+pub use policy::hold_sign_in_required;
 
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
@@ -156,7 +158,7 @@ pub async fn begin(
     state: &AppState,
     headers: &HeaderMap,
     action: Action,
-) -> ApiResult<sqlx::PgTransaction<'static>> {
+) -> ApiResult<Transaction<'static>> {
     let caller = session::current_session(state, headers)
         .await
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
@@ -190,8 +192,7 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
     let Some(session) = session::checked_session(state, headers).await? else {
         return guest_access(state).await;
     };
-    let mut db = state.pool.acquire().await?;
-    access(&mut db, session.profile_id, session.version).await
+    access(&state.pool, session.profile_id, session.version).await
 }
 
 /// Read whether the installation admits an anonymous Guest.
@@ -199,20 +200,20 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
 /// # Errors
 /// Returns the database error if the sign-in policy cannot be read.
 pub async fn guest_access(state: &AppState) -> Result<Option<Access>, sqlx::Error> {
-    Ok((!policy::required(&state.pool).await?).then_some(Access::Guest))
+    Ok((!policy::required((&state.pool).into()).await?).then_some(Access::Guest))
 }
 
 /// Equipment probes and configuration locks can outlast the Admin's grant.
 /// Start this only after those waits, and write through the returned transaction.
-pub async fn admin_write(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> ApiResult<sqlx::PgTransaction<'static>> {
-    let mut tx = state
-        .pool
-        .begin_with("begin isolation level read committed")
-        .await
-        .map_err(internal("begin equipment change"))?;
+pub async fn admin_write(state: &AppState, headers: &HeaderMap) -> ApiResult<Transaction<'static>> {
+    let mut tx = match &state.pool {
+        Pool::Postgres(pool) => pool
+            .begin_with("begin isolation level read committed")
+            .await
+            .map(Transaction::Postgres),
+        Pool::Sqlite(_) => state.pool.begin().await,
+    }
+    .map_err(internal("begin equipment change"))?;
     if !recheck(state, headers, &mut tx, Action::Administer)
         .await
         .map_err(internal("authorize equipment change"))?
@@ -227,7 +228,7 @@ pub async fn admin_write(
 pub async fn recheck(
     state: &AppState,
     headers: &HeaderMap,
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
     let Some(caller) = session::named_cookie(headers, session::SESSION_COOKIE)
@@ -241,7 +242,7 @@ pub async fn recheck(
 /// Profile first, then the exact credential. Both locks outlive the
 /// decision so the write and a concurrent revocation are serialized.
 pub async fn hold(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     caller: &Session,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
@@ -251,56 +252,87 @@ pub async fn hold(
 /// Workers can see newer job state at dispatch. Keep the verified grant
 /// available for that decision without another database lookup.
 pub async fn hold_grant(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
+    caller: &Session,
+    action: Action,
+) -> Result<Option<Access>, sqlx::Error> {
+    check_grant(db.into(), caller, action).await
+}
+
+/// Read admission from the exact grant and credential without holding it for
+/// another operation. SQLite reads both from one committed snapshot.
+pub async fn read_session_access(
+    pool: &Pool,
+    caller: &Session,
+) -> Result<Option<Access>, sqlx::Error> {
+    let mut snapshot = pool.read_snapshot().await?;
+    let access = check_grant(snapshot.read(), caller, Action::ViewWorkshop).await?;
+    snapshot.finish().await?;
+    Ok(access)
+}
+
+async fn check_grant(
+    mut db: Read<'_, '_>,
     caller: &Session,
     action: Action,
 ) -> Result<Option<Access>, sqlx::Error> {
     if caller.expired() {
         return Ok(None);
     }
-    let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
+    let Some(actor) = read_grant(db.reborrow(), caller.profile_id, caller.version).await? else {
         return Ok(None);
     };
     Ok((actor.allows(action)
-        && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
+        && passkey_store::check_way(db, caller.way, caller.profile_id).await?
         && !caller.expired())
     .then_some(actor))
 }
 
+/// Read the exact current grant without providing a fence for a later write.
 pub async fn access(
-    db: &mut PgConnection,
+    pool: &Pool,
     profile: Uuid,
     version: i64,
 ) -> Result<Option<Access>, sqlx::Error> {
-    let (sql, args) = Query::select()
-        .columns(["workshop_role", "printer_ids"])
+    read_grant(pool.into(), profile, version).await
+}
+
+async fn read_grant(
+    db: Read<'_, '_>,
+    profile: Uuid,
+    version: i64,
+) -> Result<Option<Access>, sqlx::Error> {
+    let mut select = Query::select()
+        .column("workshop_role")
+        .expr(printer_ids(db.engine(), "printer_ids"))
         .from("profiles")
         .and_where(Expr::col("id").eq(profile))
         .and_where(Expr::col("access_version").eq(version))
         .and_where(Expr::col("suspended").not())
-        .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    let row: Option<(String, Option<Vec<Uuid>>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?;
+        .take();
+    lock(&mut select, db.engine(), LockType::Share);
+    let row: Option<(String, Option<StoredJson<Vec<Uuid>>>)> =
+        query_read!(db, select, query_as_with, fetch_optional)?;
     Ok(row.map(|(role, printer_ids)| match role.as_str() {
         "admin" => Access::Admin { profile, version },
         _ => Access::Member {
             profile,
             version,
-            printer_ids,
+            printer_ids: printer_ids.map(|ids| ids.0),
         },
     }))
 }
 
-pub(super) async fn version(pool: &PgPool, profile: Uuid) -> Result<Option<i64>, sqlx::Error> {
-    let (sql, args) = Query::select()
+/// The saved grant version for an active profile, if it still exists.
+///
+/// # Errors
+/// Returns a database error if the profile cannot be read.
+pub async fn version(pool: &Pool, profile: Uuid) -> Result<Option<i64>, sqlx::Error> {
+    let select = Query::select()
         .column("access_version")
         .from("profiles")
         .and_where(Expr::col("id").eq(profile))
         .and_where(Expr::col("suspended").not())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    query_pool!(pool, select, query_scalar_with, fetch_optional)
 }

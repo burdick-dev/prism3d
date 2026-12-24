@@ -47,11 +47,11 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `recent_prints::store::save_summaries` | The PostgreSQL display row type decodes a JSON batch for a single upsert. |
 | Filament `spoolman::numbers::{vendors, filaments}` | Preserve first spelling per folded key and correlate results to their exact input positions, including duplicates, using `DISTINCT ON` and `WITH ORDINALITY`. |
 | Filament `tailscale::store::upsert_postgres_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
-| Filament `spoolman::addresses::store::followed::remove_postgres_old` | `DELETE USING` consults the current device and compares against the networks in its `inet[]`. |
+| Filament `spoolman::addresses::store::followed::remove_postgres_old` | `DELETE USING` consults the current, present device and compares against the networks in its `inet[]`. Keep entries for departed devices. |
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |
 | Host Identity `bootstrap::freeze_roster`, `profiles::{lock_join_codes, lock_enrollment_roster}` | Table locks serialize nomination, code rotation, and enrollment even when there is no existing record to lock. Preserve their lock order. |
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
-| Host Home Assistant `store::SavedConnection::hold_credentials` | `SET LOCAL statement_timeout` bounds server-side lock waits without changing the transaction lifetime. |
+| Host `prism3d_host_db::Transaction::limit_source_wait` | `SET LOCAL statement_timeout` bounds server-side source and credential lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
 | Projects `database::migrations` | Read each engine's schema catalog to reject a peer database before SQLx runs any migrations; verify SQLite entered WAL mode. |
 | Projects `database::transaction::Pool::read` | Set PostgreSQL's read-only repeatable-read isolation level before reading a snapshot. |
@@ -93,6 +93,21 @@ PostgreSQL still uses `LISTEN` and its existing notifications.
 The SQLite owner suites check ordering and round-trip instants, including
 records sharing one millisecond. Opening the separate read-only catalog and
 applying the reviewed `.sql` migrations are not owner runtime queries.
+
+### Host on SQLite
+
+Host's identity, AI and Home Assistant stores share only the Host owner
+executor. PostgreSQL keeps its baseline, row/advisory/table locks, native
+arrays and timestamp types. SQLite takes `BEGIN IMMEDIATE` before reading
+preconditions for a write or an external operation protected by a Host fence.
+An operation holding both a grant and a source/credential must use one Host
+transaction, not take the SQLite writer reservation twice. The grant is
+checked before the source and the Host fence survives the peer operation.
+Read-only lookups use the pool. Admission that checks a credential and its
+grant together uses a deferred SQLite snapshot, never a writer reservation or
+an authorization to perform a later write. SQLite compares
+UUIDs as BLOBs, persists grant scopes and the frozen roster as JSON, and uses
+fixed six-digit UTC time text. No Host store reads another owner's tables.
 
 ### Projects on SQLite
 

@@ -9,12 +9,23 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::observations::{
-    Error, current_readings, invalidate, run, session, snapshots, storage::Source,
+    Error, current_readings, invalidate, run, session, snapshots,
+    storage::{Binding, Source},
 };
 use crate::place_sensors::{Places, tests::Owner};
 
-use super::postgres::{ADDRESS, BINDING, PLACE, REVISION, bind_meter, configure, shared_database};
-use super::{LIMIT, accept_subscription, event, manual, sample, send, snapshot};
+use super::postgres::{bind_meter, shared_database};
+use super::{
+    ADDRESS, BINDING, LIMIT, PLACE, REVISION, accept_subscription, configure, event, manual,
+    sample, send, snapshot,
+};
+
+async fn shared_source(address: &str) -> super::postgres::SharedDatabase {
+    let database = shared_database().await;
+    configure(&database.pool, address).await;
+    bind_meter(database.postgres(), address).await;
+    database
+}
 
 fn registry() -> Value {
     json!({"entities":[{"ei":"sensor.watts","di":"meter"}]})
@@ -56,12 +67,10 @@ async fn projection_changes(pool: &PgPool) -> PgListener {
 
 #[tokio::test]
 async fn a_provider_disconnect_marks_the_projection_unavailable_until_a_fresh_snapshot() {
-    let database = shared_database().await;
-    let pool = &database.pool;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let connection = manual(&listener);
-    configure(pool, &connection.url).await;
-    bind_meter(pool, &connection.url).await;
+    let database = shared_source(&connection.url).await;
+    let pool = database.postgres();
     let mut changes = projection_changes(pool).await;
 
     for (state, watts) in [("0", 0.0), ("42", 42.0)] {
@@ -73,7 +82,10 @@ async fn a_provider_disconnect_marks_the_projection_unavailable_until_a_fresh_sn
             subscription.close(None).await.unwrap();
         };
         let (result, ()) = timeout(LIMIT, async {
-            tokio::join!(session(pool, &Places::Shared, &connection, REVISION), serve)
+            tokio::join!(
+                session(&database.pool, &Places::Shared, &connection, REVISION),
+                serve
+            )
         })
         .await
         .unwrap();
@@ -95,11 +107,9 @@ async fn a_provider_disconnect_marks_the_projection_unavailable_until_a_fresh_sn
 
 #[tokio::test]
 async fn a_snapshot_cannot_follow_an_edited_binding_or_a_rotated_credential() {
-    let database = shared_database().await;
-    let pool = &database.pool;
-    configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
-    let (source, original) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(ADDRESS).await;
+    let pool = database.postgres();
+    let (source, original) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
@@ -135,11 +145,9 @@ async fn a_snapshot_cannot_follow_an_edited_binding_or_a_rotated_credential() {
 
 #[tokio::test]
 async fn a_crashed_publisher_leaves_no_current_reading_after_the_freshness_window() {
-    let database = shared_database().await;
-    let pool = &database.pool;
-    configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
-    let (source, bindings) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(ADDRESS).await;
+    let pool = database.postgres();
+    let (source, bindings) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
@@ -157,11 +165,9 @@ async fn a_crashed_publisher_leaves_no_current_reading_after_the_freshness_windo
 
 #[tokio::test]
 async fn a_shared_projection_read_requires_the_binding_address_to_match_host() {
-    let database = shared_database().await;
-    let pool = &database.pool;
-    configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
-    let (source, bindings) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(ADDRESS).await;
+    let pool = database.postgres();
+    let (source, bindings) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
@@ -181,7 +187,7 @@ async fn another_address_does_not_supply_bindings_for_the_active_source_id() {
     let database = shared_database().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
-    bind_meter(pool, "http://previous.invalid").await;
+    bind_meter(database.postgres(), "http://previous.invalid").await;
     assert!(
         Source::reset(pool, &Places::Shared, REVISION)
             .await
@@ -192,11 +198,9 @@ async fn another_address_does_not_supply_bindings_for_the_active_source_id() {
 
 #[tokio::test]
 async fn an_in_flight_snapshot_cannot_publish_to_a_binding_moved_to_another_address() {
-    let database = shared_database().await;
-    let pool = &database.pool;
-    configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
-    let (source, bindings) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(ADDRESS).await;
+    let pool = database.postgres();
+    let (source, bindings) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
@@ -221,7 +225,7 @@ async fn an_in_flight_snapshot_cannot_publish_to_a_binding_moved_to_another_addr
 
 #[tokio::test]
 async fn a_shared_host_without_the_place_schema_does_not_start_a_subscription() {
-    let database = test_support::host_database().await;
+    let database = test_support::HostDatabase::start_postgres().await;
     configure(&database.pool, ADDRESS).await;
     let unreachable = crate::store::Connection::manual("not an address".into(), "fixture".into());
     session(&database.pool, &Places::Shared, &unreachable, REVISION)
@@ -231,37 +235,29 @@ async fn a_shared_host_without_the_place_schema_does_not_start_a_subscription() 
 
 #[tokio::test]
 async fn a_stale_invalidation_does_not_clear_a_new_revisions_reading() {
-    let database = shared_database().await;
-    let pool = &database.pool;
-    configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
-    let (source, bindings) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(ADDRESS).await;
+    let pool = database.postgres();
+    let (source, bindings) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
     let readings = sample(registry(), states("42")).await;
     source.publish(&bindings, &readings).await.unwrap();
-    invalidate(pool, &Places::Shared, Uuid::from_u128(80)).await;
+    invalidate(&database.pool, &Places::Shared, Uuid::from_u128(80)).await;
     assert_watts(pool, 42.0, BINDING).await;
-    invalidate(pool, &Places::Shared, REVISION).await;
+    invalidate(&database.pool, &Places::Shared, REVISION).await;
     assert!(current_readings(pool, PLACE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn an_installed_owner_recovers_after_its_projection_store_returns() {
-    let host = test_support::host_database().await;
-    let inventory = shared_database().await;
+    let host = test_support::HostDatabase::start().await;
     let pool = &host.pool;
     configure(pool, ADDRESS).await;
-    bind_meter(&inventory.pool, ADDRESS).await;
-    let assignments = Places::Shared
-        .bindings(&inventory.pool, super::postgres::SOURCE.into(), ADDRESS)
-        .await
-        .unwrap();
     let (owner, places) = Owner::registered();
     {
         let mut state = owner.state.lock().unwrap();
-        state.bindings = assignments;
+        state.bindings.insert(Binding::fixture_meter());
         state.projection_outage = true;
     }
     assert!(matches!(
@@ -294,13 +290,52 @@ async fn an_installed_owner_recovers_after_its_projection_store_returns() {
 }
 
 #[tokio::test]
+async fn a_snapshot_from_before_rotation_cannot_repopulate_the_separate_projection() {
+    let host = test_support::HostDatabase::start().await;
+    let pool = &host.pool;
+    configure(pool, ADDRESS).await;
+    let (owner, places) = Owner::registered();
+    owner
+        .state
+        .lock()
+        .unwrap()
+        .bindings
+        .insert(Binding::fixture_meter());
+    let (source, bindings) = Source::reset(pool, &places, REVISION)
+        .await
+        .unwrap()
+        .unwrap();
+    let readings = sample(registry(), states("17")).await;
+    source.publish(&bindings, &readings).await.unwrap();
+    assert_eq!(owner.state.lock().unwrap().projection.len(), 1);
+
+    let replacement = crate::store::Connection::manual(ADDRESS.into(), "rotated-fixture".into());
+    crate::store::save(
+        pool.begin().await.unwrap(),
+        &places,
+        None,
+        &replacement,
+        Some(REVISION),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        source
+            .publish(&bindings, &readings)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(owner.state.lock().unwrap().projection.is_empty());
+}
+
+#[tokio::test]
 async fn the_observation_worker_retries_a_refused_subscription_and_publishes_again() {
-    let database = shared_database().await;
-    let pool = &database.pool;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let connection = manual(&listener);
-    configure(pool, &connection.url).await;
-    bind_meter(pool, &connection.url).await;
+    let database = shared_source(&connection.url).await;
+    let pool = database.postgres();
     let mut changes = projection_changes(pool).await;
 
     let serve = async {
@@ -314,7 +349,7 @@ async fn the_observation_worker_retries_a_refused_subscription_and_publishes_aga
     };
     timeout(std::time::Duration::from_secs(12), async {
         tokio::select! {
-            () = run(pool.clone(), Places::Shared, connection, REVISION) => panic!("worker stopped"),
+            () = run(database.pool.clone(), Places::Shared, connection, REVISION) => panic!("worker stopped"),
             () = serve => (),
         }
     })
@@ -332,13 +367,11 @@ async fn replace_meter(pool: &PgPool, revision: Uuid) {
 
 #[tokio::test]
 async fn snapshots_switch_to_a_reassigned_meter_and_stop_after_it_is_unlinked() {
-    let database = shared_database().await;
-    let pool = &database.pool;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let connection = manual(&listener);
-    configure(pool, &connection.url).await;
-    bind_meter(pool, &connection.url).await;
-    let (source, previous) = Source::reset(pool, &Places::Shared, REVISION)
+    let database = shared_source(&connection.url).await;
+    let pool = database.postgres();
+    let (source, previous) = Source::reset(&database.pool, &Places::Shared, REVISION)
         .await
         .unwrap()
         .unwrap();
@@ -384,12 +417,10 @@ async fn snapshots_switch_to_a_reassigned_meter_and_stop_after_it_is_unlinked() 
 
 #[tokio::test]
 async fn the_worker_reopens_a_subscription_when_an_idle_place_gets_a_new_meter() {
-    let database = shared_database().await;
-    let pool = &database.pool;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let connection = manual(&listener);
-    configure(pool, &connection.url).await;
-    bind_meter(pool, &connection.url).await;
+    let database = shared_source(&connection.url).await;
+    let pool = database.postgres();
     let mut changes = projection_changes(pool).await;
 
     let serve = async {
@@ -422,7 +453,7 @@ async fn the_worker_reopens_a_subscription_when_an_idle_place_gets_a_new_meter()
     };
     timeout(std::time::Duration::from_secs(12), async {
         tokio::select! {
-            () = run(pool.clone(), Places::Shared, connection.clone(), REVISION) => panic!("worker stopped"),
+            () = run(database.pool.clone(), Places::Shared, connection.clone(), REVISION) => panic!("worker stopped"),
             () = serve => (),
         }
     })

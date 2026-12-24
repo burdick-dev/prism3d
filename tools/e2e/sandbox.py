@@ -42,6 +42,7 @@ class Suite:
     # The variable the tests read the setup code from, and the service that prints it.
     setup_code: tuple[str, str] | None = None
     config: str = "playwright.config.ts"
+    prebuilt_services: tuple[str, ...] = ()
 
 
 BUNDLED = Suite(
@@ -58,11 +59,16 @@ COMPOSED = replace(
     },
     config="composed.config.ts",
     setup_code=("PRISM3D_E2E_COMPOSED_SETUP_CODE", "prism3d"),
+    prebuilt_services=("prism3d", "workshop-schema", "projects", "mocks"),
 )
+COMPOSED_POSTGRES = replace(COMPOSED, files=("compose.yaml", "deploy/compose/postgres.yaml", "e2e/compose.yaml"))
+COMPOSED_MIXED = replace(COMPOSED, files=("compose.yaml", "e2e/mixed-postgres.yaml", "e2e/compose.yaml"))
 COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 SUITES = {
     "bundled": BUNDLED,
     "composed": COMPOSED,
+    "composed-postgres": COMPOSED_POSTGRES,
+    "composed-mixed": COMPOSED_MIXED,
     "usb": Suite(
         files=(*BUNDLED.files, "e2e/camera-test.compose.yaml"),
         ports=BUNDLED.ports,
@@ -75,7 +81,7 @@ SUITES = {
         config="reduced-release.config.ts",
     ),
     "without-workflow": Suite(
-        # Apply the deployment reset before adding the browser's Projects fixture settings.
+        # The Projects volume override must precede the browser inbox mount.
         files=("compose.yaml", "deploy/compose/no-workflow.yaml", "e2e/compose.yaml"),
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_PROJECTS_INSTALLED": "true"},
@@ -196,12 +202,12 @@ class Sandbox:
         if self.image:
             # CI has already built this exact target for the bundled scenarios.
             run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
-        elif self.suite is COMPOSED and (source := self.env.get(COMPOSED_IMAGE_PROJECT)):
+        elif self.suite.prebuilt_services and (source := self.env.get(COMPOSED_IMAGE_PROJECT)):
             # Hosted Bake loaded exact-candidate images under its own Compose project.
             # Give this run its own tags so cleanup never removes the source tags.
             if not re.fullmatch(r"prism3d-e2e-images-[a-z0-9-]+", source):
                 raise ToolError(f"{COMPOSED_IMAGE_PROJECT} must name a prism3d-e2e-images-* build project")
-            for service in ("prism3d", "workshop-schema", "projects", "mocks"):
+            for service in self.suite.prebuilt_services:
                 run(["docker", "tag", "--", f"{source}-{service}", f"{self.project}-{service}"], env=self.env)
         else:
             self.compose("build")

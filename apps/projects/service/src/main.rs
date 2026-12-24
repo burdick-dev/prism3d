@@ -52,7 +52,7 @@ fn run_release() -> Result<(), String> {
         .build()
         .map_err(|error| format!("could not start Projects runtime: {error}"))?;
     let (config, _storage_lock) = runtime
-        .block_on(release_storage::start())
+        .block_on(release_storage::start(&directory, &database))
         .map_err(|error| error.to_string())?;
     let result = runtime.block_on(run(config, &database, bind));
     // Keep exclusive ownership until private staging and in-flight workers stop.

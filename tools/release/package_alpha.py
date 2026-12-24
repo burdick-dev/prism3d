@@ -116,6 +116,7 @@ BUNDLES = (
             "deploy/compose/no-projects.yaml",
             "deploy/compose/no-searxng.yaml",
             "deploy/compose/no-workflow.yaml",
+            "deploy/compose/postgres.yaml",
             "deploy/compose/project-s3.yaml",
             "deploy/compose/tailscale.yaml",
             "deploy/compose/telemetry.yaml",
@@ -136,7 +137,12 @@ BUNDLES = (
     Bundle(
         "filament",
         "compose.filament.yaml",
-        ("compose.filament.yaml", "deploy/compose/filament.external-db.yaml", "deploy/charts/filament/Caddyfile"),
+        (
+            "compose.filament.yaml",
+            "deploy/compose/filament.external-db.yaml",
+            "deploy/compose/filament.postgres.yaml",
+            "deploy/charts/filament/Caddyfile",
+        ),
         {"compose.filament.yaml": "del(.services.filament.build) | .services.filament.image = strenv(FILAMENT)"},
     ),
 )
@@ -152,6 +158,7 @@ CHECK_VALUES = {
     "PRISM3D_PRODUCTION_DATABASE_URL": "postgres://check.invalid/workshop-production",
     "PRISM3D_HOST_GRANT_HISTORY": "03b03b86-d6cd-494b-a78a-9351b53ac48e",
     "PRISM3D_PROJECTS_DATABASE_URL": "postgres://check.invalid/workshop-projects",
+    "PRISM3D_STORAGE_DATABASE_URL": "postgres://check.invalid/workshop-storage",
     "FILAMENT_STANDALONE_HOST_DATABASE_URL": "postgres://check.invalid/filament-host",
     "USB_CAMERA_DEVICE": "/dev/video0",
     "USB_CAMERA_GID": "44",

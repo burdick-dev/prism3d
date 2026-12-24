@@ -61,17 +61,19 @@ class Arguments(unittest.TestCase):
 
 
 class Install(unittest.TestCase):
-    def test_the_workshop_installs_mounted_filament_without_a_third_image(self) -> None:
+    def test_the_workshop_opts_its_restore_fixture_into_postgres_without_a_third_image(self) -> None:
         self.assertEqual(
             values("prism3d", LOCAL),
             "existingSecret=original,settingsKeySecret=settings,publicUrl=https://prism3d.example.org,"
-            "image=prism3d:alpha,projects.image=projects:alpha",
+            "image=prism3d:alpha,projects.image=projects:alpha,database.host=postgres,database.machines=postgres,"
+            "database.filament=postgres,database.projects=postgres,database.production=postgres",
         )
 
-    def test_standalone_filament_is_installed_with_only_its_image(self) -> None:
+    def test_standalone_opts_both_restore_fixture_owners_into_postgres(self) -> None:
         self.assertEqual(
             values("filament", LOCAL),
-            "existingSecret=original,settingsKeySecret=settings,publicUrl=https://filament.example.org,image=filament:alpha",
+            "existingSecret=original,settingsKeySecret=settings,publicUrl=https://filament.example.org,"
+            "image=filament:alpha,database.host=postgres,database.filament=postgres",
         )
 
     def test_workshop_restore_targets_only_the_filament_release(self) -> None:

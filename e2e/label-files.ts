@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import { type APIResponse, expect, type Locator } from "@playwright/test";
 import { required } from "./required";
 
@@ -48,7 +48,7 @@ export async function expectLabelDownload(link: Locator, filename: string, type:
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   expect(download.url()).toBe(url);
   expect(download.suggestedFilename()).toBe(filename);
-  const saved = await readFile(await download.path());
+  const saved = await buffer(await download.createReadStream());
   if (type === "image/png") {
     expect(saved.equals(served), `saved ${filename} matches the served PNG byte-for-byte`).toBe(true);
   } else {

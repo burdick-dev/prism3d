@@ -128,14 +128,7 @@ async fn a_second_start_preserves_inventory_codes_tags_and_drying_history() {
     let settings = crate::support::settings(&inventory, "/nonexistent/catalog".into());
     let (listener, router) = filament_service::start(&settings).await.unwrap();
     drop((listener, router));
-    let restart = Database::connect(
-        inventory
-            .setting("PRISM3D_FILAMENT_DATABASE_URL")
-            .as_deref(),
-        &settings.sqlite_path,
-    )
-    .await
-    .unwrap();
+    let restart = settings.database.open().await.unwrap();
     assert_eq!(restart.engine(), pool.engine());
     assert_eq!(history(&restart).await, baseline);
     let records: Vec<(String, i64, i32, String, String)> = owner_sql!(

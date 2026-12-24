@@ -102,8 +102,8 @@ pub use standalone::{PermissionsError, permissions_command, permissions_from_env
 pub use start_error::StartError;
 pub use startup::{
     BundlePorts, DEFAULT_CATALOG, DEFAULT_SQLITE_PATH, DEFAULT_TAILSCALE_API, DEFAULT_WEB_ROOT,
-    Settings, mount, open_database, run, run_from_env, serve, start, start_fixture_with_machines,
-    start_standalone, start_with_identity,
+    DatabaseConfig, DatabaseSettingError, Settings, mount, run, run_from_env, serve, start,
+    start_fixture_with_machines, start_standalone, start_with_identity,
 };
 
 /// What every request handler shares.

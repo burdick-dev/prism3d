@@ -25,6 +25,7 @@ async fn the_binary_rejects_bad_deployment_settings() {
         ("PROJECT_BIND", Some("not an address")),
         ("DATABASE_URL", Some("not a database url")),
         ("DATABASE_URL", Some("")),
+        ("PRISM3D_STORAGE_DATABASE_URL", Some("")),
         ("PROJECT_STORAGE_DATA_DIR", None),
     ] {
         let mut command = service_command(&db, storage.path());
@@ -53,9 +54,11 @@ async fn the_binary_refuses_a_non_utf8_postgres_opt_in_without_opening_either_fi
     use std::os::unix::ffi::OsStrExt;
 
     let storage = storage_data();
-    let mut command = service_command(&BinaryDatabase::Sqlite, storage.path());
-    command.env("DATABASE_URL", OsStr::from_bytes(b"postgres://\xff"));
-    assert_startup_refused(command, "non-UTF-8 DATABASE_URL").await;
+    for setting in ["DATABASE_URL", "PRISM3D_STORAGE_DATABASE_URL"] {
+        let mut command = service_command(&BinaryDatabase::Sqlite, storage.path());
+        command.env(setting, OsStr::from_bytes(b"postgres://\xff"));
+        assert_startup_refused(command, setting).await;
+    }
     assert!(!storage.path().join("projects.sqlite3").exists());
     assert!(!storage.path().join("catalog.sqlite3").exists());
 }

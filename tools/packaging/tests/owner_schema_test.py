@@ -43,3 +43,19 @@ class Schema(unittest.TestCase):
         for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("projects", actual), [Problem(Rule.HISTORY, "projects")])
+
+    def test_storage_requires_its_own_complete_history(self) -> None:
+        checksum = "a" * 96
+        versions = [f"{version}|t|{checksum}\n" for version in range(1, 7)]
+        self.assertEqual(check_history("storage", "".join(versions)), [])
+        self.assertEqual(check_history("storage", "".join(versions[:-1])), [Problem(Rule.HISTORY, "storage")])
+        self.assertEqual(
+            check_schema("storage", "_sqlx_migrations\nprojects\nstorage_locations\n"),
+            [
+                Problem(
+                    Rule.SCHEMA,
+                    "storage: missing ['storage_installation', 'storage_local_enrollments', 'storage_writes'], "
+                    "unexpected ['projects']",
+                )
+            ],
+        )

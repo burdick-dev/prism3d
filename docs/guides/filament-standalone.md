@@ -1,8 +1,9 @@
 # Sign in to standalone Filament
 
-Standalone Filament uses one empty Postgres database for Host profiles and grants
-and another for the inventory. Use a separate session key and a dedicated
-hostname. Never point either URL at a workshop database or copy credentials.
+Standalone Filament defaults to two persistent local SQLite files: one for Host
+profiles and grants, and one for inventory. Use a separate session key and a
+dedicated hostname. If opting either owner into PostgreSQL, never use a
+workshop database or copy credentials.
 
 See [alpha deployment](deployment.md) for external Postgres, Helm installation,
 backups and [recovery](deployment.md#upgrade-and-restore). This package does not
@@ -37,8 +38,10 @@ clients and the Spoolman allowlist. Unavailable integrations have no
 controls or background requests. The self-hosted app does not require a
 printer, Library or Workspace.
 
-Only Caddy publishes a port. Each Postgres service trusts its own isolated
-sandbox network; do not add other containers to either. `FILAMENT_STANDALONE_PORT` changes both
+Only Caddy publishes a port. Keep `filament_database` on local disk and retain
+it across restarts. For a disposable PostgreSQL opt-in, add
+`deploy/compose/filament.postgres.yaml`; each database service trusts its own
+isolated sandbox network. `FILAMENT_STANDALONE_PORT` changes both
 the loopback port and the default browser address. Behind a TLS proxy, set
 `FILAMENT_STANDALONE_PUBLIC_URL` to the exact HTTPS origin before enrollment.
 Keep the session key (base64 for at least 32 random bytes) for subsequent
@@ -53,10 +56,11 @@ unset FILAMENT_STANDALONE_SESSION_KEY
 ## Private Helm deployment
 
 Use an image built from the Dockerfile's `filament` target. Supply an existing
-Secret with `DATABASE_URL` for Host, `PRISM3D_FILAMENT_DATABASE_URL` for the
-separate inventory database and `PRISM3D_SESSION_KEY` for this installation.
-Do not put their values in Helm arguments. To render locally without
-installing anything:
+Secret with `PRISM3D_SESSION_KEY` and use a local disk storage class.
+If setting `database.host=postgres` or `database.filament=postgres`, add the
+corresponding `DATABASE_URL` or `PRISM3D_FILAMENT_DATABASE_URL` Secret entry.
+Do not put credentials in Helm arguments. To render locally without installing
+anything:
 
 ```sh
 helm template sandbox deploy/charts/filament \
@@ -74,7 +78,7 @@ Inventory and manual drying work without Home Assistant. On Compose or Helm,
 an Admin can open **Settings → General → Home Assistant** and connect using
 an address reachable from Filament and a long-lived access token. Use HTTPS
 outside a trusted LAN. Filament tests the connection before saving and never
-shows a saved token again. Protect Postgres and its backups accordingly.
+shows a saved token again. Protect its owner database and backups accordingly.
 Connecting for sensors does not change how people sign in.
 
 Add a sensor, select a device and link its measurements to a place.
@@ -167,7 +171,7 @@ session key or a workshop key. Each person connects their own providers;
 do not copy credentials or encrypted records between installations.
 
 Generate the file once outside the checkout, in a private directory. Back it
-up securely, separate from Postgres. Do not print it, commit it or put its
+up securely, separate from the database. Do not print it, commit it or put its
 contents in environment variables or Helm values.
 
 ```sh

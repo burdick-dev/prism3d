@@ -340,7 +340,8 @@ async fn separate_sqlite_paths_may_be_selected_before_the_files_exist() {
     })
     .unwrap();
     let inventory = uuid::Uuid::new_v4().to_string();
-    filament_service::check_host_database(&host, None, Path::new(&inventory))
+    let config = filament_service::DatabaseConfig::Sqlite(inventory.clone().into());
+    filament_service::check_host_database(&host, &config)
         .await
         .expect("an independent relative path is allowed");
     assert!(!path.exists());

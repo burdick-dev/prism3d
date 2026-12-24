@@ -29,7 +29,7 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
             filament_service::run(move |name| match name {
                 "FILAMENT_MODE" => Some("standalone".into()),
                 "DATABASE_URL" => Some("postgres://[".into()),
-                "PRISM3D_FILAMENT_DATABASE_URL" => Some("another invalid URL".into()),
+                "PRISM3D_FILAMENT_DATABASE_URL" => Some("postgres://unused".into()),
                 "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
                 "PRISM3D_SESSION_KEY" => key.clone(),
                 "PRISM3D_PROVIDERS_FILE" => file.clone(),

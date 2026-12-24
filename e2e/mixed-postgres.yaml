@@ -1,0 +1,21 @@
+# A disposable mixed Workshop: only Storage opts into PostgreSQL.
+# Layer after compose.yaml; e2e/compose.yaml is optional.
+services:
+  storage-postgres:
+    extends:
+      file: deploy/compose/postgres.yaml
+      service: storage-postgres
+  projects:
+    environment:
+      PRISM3D_STORAGE_DATABASE_URL: postgres://storage@storage-postgres/storage
+    networks: [storage_database]
+    depends_on:
+      storage-postgres:
+        condition: service_healthy
+
+volumes:
+  storage_data:
+
+networks:
+  storage_database:
+    internal: true

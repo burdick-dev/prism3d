@@ -339,7 +339,7 @@ async fn it_refuses_to_start_on_a_catalog_it_cannot_read() {
     ];
     for (catalog, expected) in unreadable {
         let mut settings = Settings::from_lookup(|name| match name {
-            "PRISM3D_FILAMENT_DATABASE_URL" => Some("not a database url".into()),
+            "PRISM3D_FILAMENT_DATABASE_URL" => Some("postgres://unused".into()),
             "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
             _ => None,
         })

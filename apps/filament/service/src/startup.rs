@@ -1,11 +1,8 @@
 //! Standalone and bundled products initialize one inventory owner.
 
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+mod database;
+
+use std::{env::VarError, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::Router;
 use prism3d_contracts::host::{
@@ -32,8 +29,7 @@ pub const DEFAULT_CATALOG: &str = "/usr/share/filament/catalog";
 /// Where the image puts the Filament web app build.
 pub const DEFAULT_WEB_ROOT: &str = "/usr/share/filament/web";
 
-/// SQLite owner database, relative to the service's working directory by default.
-pub const DEFAULT_SQLITE_PATH: &str = "filament.sqlite3";
+pub use database::{DEFAULT_SQLITE_PATH, DatabaseConfig, DatabaseSettingError};
 
 /// Where Tailscale's API is unless `TAILSCALE_API_URL` says otherwise (ADR 0025).
 pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
@@ -41,8 +37,7 @@ pub use tailscale::api::DEFAULT_API as DEFAULT_TAILSCALE_API;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
     pub mode: Mode,
-    pub database_url: String,
-    pub sqlite_path: PathBuf,
+    pub database: DatabaseConfig,
     pub public_url: String,
     pub bind: SocketAddr,
     pub catalog: PathBuf,
@@ -52,12 +47,15 @@ pub struct Settings {
 
 impl Settings {
     /// Read deployment settings. `lookup` is typically `std::env::var`.
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let database_url = lookup("PRISM3D_FILAMENT_DATABASE_URL")
-            .filter(|url| !url.is_empty())
-            .unwrap_or_default();
-        let sqlite_path = lookup("PRISM3D_FILAMENT_SQLITE_PATH")
-            .map_or_else(|| DEFAULT_SQLITE_PATH.into(), Into::into);
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, StartError> {
+        let database = DatabaseConfig::read(|name| lookup(name).ok_or(VarError::NotPresent))?;
+        Self::read(lookup, database)
+    }
+
+    fn read(
+        lookup: impl Fn(&str) -> Option<String>,
+        database: DatabaseConfig,
+    ) -> Result<Self, StartError> {
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .and_then(|url| public_origin(&url))
             .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
@@ -72,8 +70,7 @@ impl Settings {
         };
         Ok(Self {
             mode,
-            database_url,
-            sqlite_path,
+            database,
             public_url,
             bind,
             catalog: lookup("FILAMENT_CATALOG").map_or_else(|| DEFAULT_CATALOG.into(), Into::into),
@@ -83,23 +80,6 @@ impl Settings {
                 .unwrap_or_else(|| DEFAULT_TAILSCALE_API.into()),
         })
     }
-
-    pub async fn open_database(&self) -> Result<Pool, StartError> {
-        open_database(&self.database_url, &self.sqlite_path).await
-    }
-}
-
-/// Open and migrate Filament without initializing Host or starting a listener.
-pub async fn open_database(postgres_url: &str, sqlite_path: &Path) -> Result<Pool, StartError> {
-    let pool = Pool::connect(
-        (!postgres_url.is_empty()).then_some(postgres_url),
-        sqlite_path,
-    )
-    .await
-    .map_err(StartError::Database)?;
-    pool.migrate().await.map_err(StartError::Migration)?;
-    tracing::info!(engine = ?pool.engine(), "Filament owner database ready");
-    Ok(pool)
 }
 
 pub struct BundlePorts {
@@ -292,7 +272,7 @@ pub(super) fn sensor_ports(
 
 pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
-    let pool = settings.open_database().await?;
+    let pool = settings.database.open().await?;
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(StartError::Bind)?;
@@ -330,7 +310,12 @@ async fn start_workers(
 
 /// Only workbench releases without Machines run the Filament executable.
 pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartError> {
-    run_with(&lookup, || HostDatabaseConfig::from_lookup(&lookup)).await
+    run_with(
+        &lookup,
+        || DatabaseConfig::read(|name| lookup(name).ok_or(VarError::NotPresent)),
+        || HostDatabaseConfig::from_lookup(&lookup),
+    )
+    .await
 }
 
 /// Serve the standalone or Supervisor release selected by the process environment.
@@ -340,6 +325,7 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
 pub async fn run_from_env() -> Result<(), StartError> {
     run_with(
         |name| std::env::var(name).ok(),
+        || DatabaseConfig::read(|name| std::env::var(name)),
         HostDatabaseConfig::from_env,
     )
     .await
@@ -347,20 +333,21 @@ pub async fn run_from_env() -> Result<(), StartError> {
 
 async fn run_with(
     lookup: impl Fn(&str) -> Option<String>,
-    database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+    inventory: impl FnOnce() -> Result<DatabaseConfig, DatabaseSettingError>,
+    host: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
 ) -> Result<(), StartError> {
     if Mode::parse(lookup("FILAMENT_MODE").as_deref())? == Mode::Bundled {
         return Err(
             "bundled Filament is served by prism3d; configure PRISM3D_FILAMENT_DATABASE_URL".into(),
         );
     }
-    let settings = Settings::from_lookup(&lookup)?;
+    let settings = Settings::read(&lookup, inventory()?)?;
     let (listener, router) = match settings.mode {
         Mode::Standalone => {
             let config = LocalConfig::read(&lookup)?;
-            start_local(&settings, database, config).await?
+            start_local(&settings, host, config).await?
         }
-        Mode::HomeAssistant => return ingress::run(&settings, lookup, database).await,
+        Mode::HomeAssistant => return ingress::run(&settings, lookup, host).await,
         Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),
     };
     serve(listener, router).await

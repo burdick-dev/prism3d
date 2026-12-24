@@ -1,24 +1,17 @@
-# Add after the regular E2E overlay in a fresh, privately named Compose project.
+# Add after the regular SQLite E2E overlay in a fresh, privately named Compose project.
 # PRISM3D_E2E_PRINTERS_DIST points at host/web/dist-release/printers-only from the Host build.
 services:
-  filament-postgres: !reset null
   workshop-schema:
-    depends_on:
-      filament-postgres: !reset null
     environment:
-      PRISM3D_FILAMENT_DATABASE_URL: ""
-    networks:
-      filament_database: !reset null
+      FILAMENT_PROFILE: without_filament
   proxy:
     ports: !override
       - "127.0.0.1:${PRISM3D_E2E_PORT:?Choose an unused loopback port}:8080"
   prism3d:
     environment:
-      PRISM3D_FILAMENT_DATABASE_URL: ""
+      FILAMENT_PROFILE: without_filament
       PRISM3D_FILAMENT_PROXY_SOCKET: ""
       PRISM3D_PUBLIC_URL: http://localhost:${PRISM3D_E2E_PORT:?Choose an unused loopback port}
-    networks:
-      filament_database: !reset null
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
     volumes:
@@ -28,7 +21,3 @@ services:
         read_only: true
         bind:
           create_host_path: false
-volumes:
-  filament_data: !reset null
-networks:
-  filament_database: !reset null

@@ -119,7 +119,8 @@ COPY --link --from=filament-rust /src/target/release/filament-service /usr/local
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 # Each product checks the catalog using the same loader it uses at startup.
 RUN ["filament-service", "check-catalog", "/usr/share/filament/catalog"]
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin filament \
+    && install -d -o filament -g filament -m 0700 /var/lib/filament/database
 USER filament
 # Standalone defaults to loopback unless the deployment supplies a bind address.
 ENV FILAMENT_CATALOG=/usr/share/filament/catalog
@@ -144,7 +145,8 @@ ENTRYPOINT ["project-service"]
 FROM runtime AS projects-host-fixture
 COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_host /usr/local/bin/projects-host
 COPY --from=web /src/host/web/dist-release/projects-standalone/index.html /usr/share/projects/standalone-web/index.html
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host \
+    && install -d -o projects-host -g projects-host -m 0700 /var/lib/projects-host/database
 USER projects-host
 ENV PRISM3D_WEB_ROOT=/usr/share/projects/standalone-web
 ENTRYPOINT ["projects-host"]
@@ -164,7 +166,7 @@ COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \
-    && install -d -o prism3d -g prism3d -m 700 /var/lib/prism3d/settings
+    && install -d -o prism3d -g prism3d -m 0700 /var/lib/prism3d/settings /var/lib/prism3d/database
 USER prism3d
 RUN ["prism3d", "check-filament-catalog", "/usr/share/filament/catalog"]
 ENV PRISM3D_WEB_ROOT=/app/web/dist

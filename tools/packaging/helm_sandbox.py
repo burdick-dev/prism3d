@@ -145,10 +145,13 @@ def check_http(path: str, actual: str, expected: int) -> list[Problem]:
 def values(product: str, named: Images) -> str:
     """What the chart is installed with. No dump, key or session value goes into Helm values."""
     common = f"existingSecret=original,settingsKeySecret=settings,publicUrl=https://{product}.example.org"
-    if product == "prism3d":
-        apps = f"image={named.prism3d},projects.image={named.projects}"
-        return f"{common},{apps}"
-    return f"{common},image={named.filament}"
+    apps = (
+        f"image={named.prism3d},projects.image={named.projects}" if product == "prism3d" else f"image={named.filament}"
+    )
+    # This sandbox tests PostgreSQL restore. Keep the private Storage catalog on SQLite.
+    owners = ("host" if database == HOST else database.name for database in databases(product))
+    postgres = (f"database.{owner}=postgres" for owner in owners)
+    return ",".join((common, apps, *postgres))
 
 
 class Cluster:

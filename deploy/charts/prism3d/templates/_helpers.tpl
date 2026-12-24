@@ -7,49 +7,47 @@ app.kubernetes.io/name: prism3d
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
-{{- define "prism3d.sharedEnv" -}}
-- name: PRISM3D_PUBLIC_URL
-  value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
-{{- include "prism3d.database" . }}
-{{- end -}}
-
-{{- define "prism3d.database" }}
-- name: DATABASE_URL
+{{- define "prism3d.databaseSecret" -}}
+- name: {{ .env }}
   valueFrom:
     secretKeyRef:
-      name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
-      key: DATABASE_URL
-- name: PRISM3D_MACHINES_DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.existingSecret | quote }}
-      key: PRISM3D_MACHINES_DATABASE_URL
+      name: {{ .secret | quote }}
+      key: {{ .key }}
 {{- end -}}
 
-{{- define "prism3d.filamentDatabase" -}}
-- name: PRISM3D_FILAMENT_DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
-      key: PRISM3D_FILAMENT_DATABASE_URL
+{{/* This exact environment is used both by migrations and the workshop process. */}}
+{{- define "prism3d.workshopDatabases" -}}
+{{- $secret := required "Set existingSecret to a dedicated Secret" .Values.existingSecret -}}
+{{- $owners := dict "host" "DATABASE_URL" "machines" "PRISM3D_MACHINES_DATABASE_URL" "filament" "PRISM3D_FILAMENT_DATABASE_URL" -}}
+{{- if .Values.workflow -}}
+{{- $_ := set $owners "production" "PRISM3D_PRODUCTION_DATABASE_URL" -}}
 {{- end -}}
-
-{{- define "prism3d.production" -}}
+{{- range $owner, $key := $owners }}
+{{- if eq (index $.Values.database $owner) "postgres" }}
+{{- include "prism3d.databaseSecret" (dict "env" $key "key" $key "secret" $secret) | nindent 0 }}
+{{- else }}
+- name: PRISM3D_{{ $owner | upper }}_SQLITE_PATH
+  value: /var/lib/prism3d/database/{{ $owner }}.sqlite3
+{{- end }}
+{{- end }}
+- name: PROJECTS_PROFILE
+  value: {{ ternary "with_projects" "without_projects" .Values.projects.enabled | quote }}
 - name: WORKFLOW_PROFILE
   value: {{ ternary "with_workflow" "without_workflow" .Values.workflow | quote }}
 {{- if .Values.workflow }}
-- name: PRISM3D_PRODUCTION_DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.existingSecret | quote }}
-      key: PRISM3D_PRODUCTION_DATABASE_URL
 - name: PRISM3D_HOST_GRANT_HISTORY
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.existingSecret | quote }}
+      name: {{ $secret | quote }}
       key: PRISM3D_HOST_GRANT_HISTORY
 {{- end }}
 {{- end }}
+
+{{- define "prism3d.sqliteMount" -}}
+- name: workshop-databases
+  mountPath: /var/lib/prism3d/database
+  subPath: private
+{{- end -}}
 
 {{- define "prism3d.probe" -}}
 exec:
@@ -67,11 +65,12 @@ periodSeconds: 5
   env:
     - name: PRISM3D_PUBLIC_URL
       value: {{ .Values.publicUrl | quote }}
-    - name: DATABASE_URL
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.existingSecret | quote }}
-          key: PRISM3D_PROJECTS_DATABASE_URL
+    {{- if eq .Values.database.projects "postgres" }}
+    {{- include "prism3d.databaseSecret" (dict "env" "DATABASE_URL" "key" "PRISM3D_PROJECTS_DATABASE_URL" "secret" .Values.existingSecret) | nindent 4 }}
+    {{- end }}
+    {{- if eq .Values.database.storage "postgres" }}
+    {{- include "prism3d.databaseSecret" (dict "env" "PRISM3D_STORAGE_DATABASE_URL" "key" "PRISM3D_STORAGE_DATABASE_URL" "secret" .Values.existingSecret) | nindent 4 }}
+    {{- end }}
     - name: PROJECT_BIND
       value: "127.0.0.1:8084"
     - name: PROJECT_SEARXNG_ENABLED

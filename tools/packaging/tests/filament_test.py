@@ -28,23 +28,41 @@ KEY_FILE = "/tmp/fixture/key"
 PROXY = "caddy:2-alpine"
 
 
-def default() -> dict[str, object]:
+def default(*, postgres: bool = False) -> dict[str, object]:
     environment = {
         "FILAMENT_MODE": "standalone",
         "FILAMENT_BIND": "0.0.0.0:8080",
         "PRISM3D_PUBLIC_URL": "http://localhost:18080",
         "PRISM3D_SETTINGS_KEY_REPLACE": "false",
         "PRISM3D_SESSION_KEY": SESSION,
-        "DATABASE_URL": "postgres://prism3d@host-postgres/prism3d",
-        FILAMENT_DATABASE: "postgres://filament@postgres/filament",
+        "PRISM3D_HOST_SQLITE_PATH": "/var/lib/filament/database/host.sqlite3",
+        "PRISM3D_FILAMENT_SQLITE_PATH": "/var/lib/filament/database/filament.sqlite3",
     }
-    return {
-        "name": "prism3d-filament",
-        "networks": {"database": {"internal": True}, "host_database": {"internal": True}},
-        "services": {
-            "filament": {"build": {"target": "filament"}, "environment": environment},
+    volumes: dict[str, object] = {"filament_database": {}}
+    networks: dict[str, object] = {}
+    stores: dict[str, object] = {}
+    if postgres:
+        environment["DATABASE_URL"] = "postgres://prism3d@host-postgres/prism3d"
+        environment[FILAMENT_DATABASE] = "postgres://filament@postgres/filament"
+        volumes |= {"postgres_data": {}, "host_data": {}}
+        networks = {"database": {"internal": True}, "host_database": {"internal": True}}
+        stores = {
             "postgres": {"volumes": [{"source": "postgres_data"}], "networks": {"database": None}},
             "host-postgres": {"volumes": [{"source": "host_data"}], "networks": {"host_database": None}},
+        }
+    return {
+        "name": "prism3d-filament",
+        "networks": networks,
+        "volumes": volumes,
+        "services": {
+            "filament": {
+                "build": {"target": "filament"},
+                "environment": environment,
+                "networks": {"default": None, **dict.fromkeys(networks)},
+                "depends_on": {store: {"condition": "service_healthy"} for store in stores},
+                "volumes": [{"type": "volume", "source": "filament_database", "target": "/var/lib/filament/database"}],
+            },
+            **stores,
             "proxy": {
                 "image": PROXY,
                 "networks": {"default": None},
@@ -75,6 +93,9 @@ class StandaloneCompose(unittest.TestCase):
             (Rule.NO_SECRETS, changed(valid, "services", "filament", "secrets", to=[{"source": "key"}])),
             (Rule.STANDALONE_MODE, changed(valid, *env, "FILAMENT_MODE", to="bundled")),
             (Rule.PUBLIC_URL, changed(valid, *env, "PRISM3D_PUBLIC_URL", to="https://workshop.example.org")),
+            (Rule.SQLITE_PATHS, changed(valid, *env, "PRISM3D_HOST_SQLITE_PATH", to="host.sqlite3")),
+            (Rule.SQLITE_VOLUME, changed(valid, "services", "filament", "volumes", 0, "read_only", to=True)),
+            (Rule.SQLITE_VOLUME, changed(valid, "volumes", "filament_database", "driver_opts", to={"type": "nfs"})),
             (Rule.WORKSHOP_SETTINGS_KEY, changed(valid, *env, "PRISM3D_SETTINGS_KEY_FILE", to="/workshop/key")),
             (Rule.WORKSHOP_SETTINGS_KEY, changed(valid, *env, "PRISM3D_SETTINGS_KEY_REPLACE", to="true")),
             (Rule.SESSION_KEY, changed(valid, *env, "PRISM3D_SESSION_KEY", to="workshop")),
@@ -89,7 +110,8 @@ class StandaloneCompose(unittest.TestCase):
             proxy_image(without(default(), "services", "proxy", "image"))
 
     def test_both_local_databases_have_a_private_network_and_volume(self) -> None:
-        valid = default()
+        valid = default(postgres=True)
+        self.assertEqual(check_default(valid, SESSION, postgres=True), [])
         for service, network in (("postgres", "database"), ("host-postgres", "host_database")):
             for rule, config in (
                 (Rule.DATABASE_NETWORK_INTERNAL, without(valid, "networks", network, "internal")),
@@ -97,7 +119,11 @@ class StandaloneCompose(unittest.TestCase):
                 (Rule.POSTGRES_NETWORK, changed(valid, "services", service, "networks", "default", to=None)),
             ):
                 with self.subTest(service=service, rule=rule):
-                    self.assertEqual(check_default(config, SESSION), [Problem(rule, service)])
+                    self.assertEqual(check_default(config, SESSION, postgres=True), [Problem(rule, service)])
+
+    def test_sqlite_mode_does_not_pass_a_blank_host_url(self) -> None:
+        changed_url = changed(default(), "services", "filament", "environment", "DATABASE_URL", to="")
+        self.assertEqual(check_default(changed_url, SESSION), [Problem(Rule.DATABASE_URL, "host-postgres")])
 
     def test_external_databases_remove_both_stores_and_reach_filament(self) -> None:
         valid: dict[str, object] = {
@@ -201,8 +227,8 @@ def chart(options: Mapping[str, object]) -> list[object]:
         variable("FILAMENT_BIND", "127.0.0.1:8080"),
         variable("FILAMENT_MODE", "standalone"),
         variable("PRISM3D_PUBLIC_URL", "https://filament.example.org"),
-        secret("DATABASE_URL"),
-        secret(FILAMENT_DATABASE),
+        variable("PRISM3D_HOST_SQLITE_PATH", "/var/lib/filament/database/host.sqlite3"),
+        variable("PRISM3D_FILAMENT_SQLITE_PATH", "/var/lib/filament/database/filament.sqlite3"),
         secret("PRISM3D_SESSION_KEY"),
     ]
     mounts: list[dict[str, object]] = []
@@ -218,17 +244,45 @@ def chart(options: Mapping[str, object]) -> list[object]:
         volumes.append({"name": "settings-key", "secret": {"secretName": options["settingsKeySecret"], "items": items}})
     if options.get("settingsKeyReplace"):
         env.append(variable("PRISM3D_SETTINGS_KEY_REPLACE", "true"))
-    filament = {"name": "filament", "env": env, "volumeMounts": mounts}
+    mounts.append({"name": "filament-databases", "mountPath": "/var/lib/filament/database", "subPath": "private"})
+    volumes.append({"name": "filament-databases", "persistentVolumeClaim": {"claimName": "filament-sandbox-databases"}})
+    filament = {"name": "filament", "image": "filament:alpha", "env": env, "volumeMounts": mounts}
     proxy = {
         "name": "proxy",
         "image": PROXY,
         "volumeMounts": [{"name": "ingress"}],
         "env": [variable("FILAMENT_UPSTREAM", "127.0.0.1:8080")],
     }
+    pod = {
+        "containers": [filament, proxy],
+        "volumes": volumes,
+        "securityContext": {"fsGroup": 10001, "fsGroupChangePolicy": "OnRootMismatch"},
+        "initContainers": [
+            {
+                "name": "filament-database-directory",
+                "image": "filament:alpha",
+                "command": ["install", "-d", "-m", "0700", "/database/private"],
+                "securityContext": {"runAsUser": 10001, "runAsGroup": 10001, "allowPrivilegeEscalation": False},
+                "volumeMounts": [{"name": "filament-databases", "mountPath": "/database"}],
+            }
+        ],
+    }
     return [
         {"kind": "ConfigMap", "data": {"Caddyfile": "policy"}},
         {"kind": "Service", "spec": {"type": "ClusterIP", "ports": [{"targetPort": "proxy"}]}},
-        {"kind": "Deployment", "spec": {"template": {"spec": {"containers": [filament, proxy], "volumes": volumes}}}},
+        {
+            "kind": "Deployment",
+            "metadata": {"name": "filament-sandbox"},
+            "spec": {"replicas": 1, "strategy": {"type": "Recreate"}, "template": {"spec": pod}},
+        },
+        {
+            "kind": "PersistentVolumeClaim",
+            "metadata": {
+                "name": "filament-sandbox-databases",
+                "annotations": {"helm.sh/resource-policy": "keep"},
+            },
+            "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
+        },
     ]
 
 
@@ -264,15 +318,28 @@ class StandaloneChart(unittest.TestCase):
             (Rule.PROXY_UPSTREAM, added(valid, *PROXY_CONTAINER, "env", item=variable("PRISM3D_SESSION_KEY", "key"))),
             (Rule.LOOPBACK_BIND, changed(valid, *FILAMENT, "env", 0, "value", to="0.0.0.0:8080")),
             (Rule.PUBLIC_URL, changed(valid, *FILAMENT, "env", 2, "value", to="http://localhost:18080")),
-            (
-                Rule.AUTH_SECRET,
-                changed(valid, *FILAMENT, "env", 4, "valueFrom", "secretKeyRef", "key", to="DATABASE_URL"),
-            ),
             (Rule.AUTH_SECRET, changed(valid, *FILAMENT, "env", 5, to=variable("PRISM3D_SESSION_KEY", "inline"))),
         ]
         for rule, rendered in cases:
             with self.subTest(rule=rule):
                 self.assertEqual(self.check(rendered, {}), [Problem(rule)])
+
+    def test_sqlite_owners_need_distinct_paths_and_a_private_persistent_mount(self) -> None:
+        valid = chart({})
+        cases = (
+            (
+                Problem(Rule.CHART_DATABASE, "filament"),
+                changed(valid, *FILAMENT, "env", 4, "value", to="/var/lib/filament/database/host.sqlite3"),
+            ),
+            (Problem(Rule.CHART_DATABASE, "filament"), added(valid, *FILAMENT, "env", item=secret(FILAMENT_DATABASE))),
+            (Problem(Rule.CHART_SQLITE_CLAIM), without(valid, 3)),
+            (Problem(Rule.CHART_SQLITE_CLAIM), without(valid, 3, "metadata", "annotations")),
+            (Problem(Rule.CHART_SQLITE_CLAIM), without(valid, *FILAMENT, "volumeMounts", 0, "subPath")),
+            (Problem(Rule.CHART_SQLITE_INIT), changed(valid, *POD, "initContainers", 0, "command", 3, to="0770")),
+        )
+        for problem, rendered in cases:
+            with self.subTest(problem=problem):
+                self.assertEqual(self.check(rendered, {}), [problem])
 
     def test_an_optional_secret_appears_only_when_it_is_named(self) -> None:
         both = {"providersSecret": "providers", "settingsKeySecret": "filament-settings"}

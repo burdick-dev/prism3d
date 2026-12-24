@@ -2,6 +2,10 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
+  "required": ["database", "sqlite"],
+  "definitions": {
+    "engine": { "type": "string", "enum": ["sqlite", "postgres"] }
+  },
   "properties": {
     "image": { "type": "string" },
     "publicUrl": { "type": "string", "pattern": "^(https://[^/?#@\\s]+|http://localhost(:[0-9]+)?)/?$" },
@@ -11,6 +15,28 @@
     "providersSecret": { "type": "string" },
     "workflow": { "type": "boolean" },
     "otlpHost": { "type": "string" },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "machines", "filament", "production", "projects", "storage"],
+      "properties": {
+        "host": { "$ref": "#/definitions/engine" },
+        "machines": { "$ref": "#/definitions/engine" },
+        "filament": { "$ref": "#/definitions/engine" },
+        "production": { "$ref": "#/definitions/engine" },
+        "projects": { "$ref": "#/definitions/engine" },
+        "storage": { "$ref": "#/definitions/engine" }
+      }
+    },
+    "sqlite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "storageClassName"],
+      "properties": {
+        "size": { "type": "string", "minLength": 1 },
+        "storageClassName": { "type": "string" }
+      }
+    },
     "projects": {
       "type": "object",
       "additionalProperties": false,

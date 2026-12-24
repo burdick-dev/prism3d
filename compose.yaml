@@ -1,105 +1,23 @@
 # Workshop sandbox. `docker compose down -v` also removes the database and keys.
 services:
-  postgres:
-    image: postgres:17-alpine
-    networks: [database]
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    environment:
-      POSTGRES_USER: prism3d
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_DB: prism3d
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
-
-  machines-postgres:
-    image: postgres:17-alpine
-    networks: [machines_database]
-    volumes:
-      - machines_data:/var/lib/postgresql/data
-    environment:
-      POSTGRES_USER: machines
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_DB: machines
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "machines", "-d", "machines"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
-
-  filament-postgres:
-    image: postgres:17-alpine
-    networks: [filament_database]
-    volumes:
-      - filament_data:/var/lib/postgresql/data
-    environment:
-      POSTGRES_USER: filament
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_DB: filament
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "filament", "-d", "filament"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
-
-  production-postgres:
-    image: postgres:17-alpine
-    networks: [production_database]
-    volumes:
-      - production_data:/var/lib/postgresql/data
-    environment:
-      POSTGRES_USER: production
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_DB: production
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "production", "-d", "production"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
-
-  projects-postgres:
-    image: postgres:17-alpine
-    networks: [projects_database]
-    volumes:
-      - projects_data:/var/lib/postgresql/data
-    environment:
-      POSTGRES_USER: projects
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_DB: projects
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "projects", "-d", "projects"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
-
   # Prepare the schemas used by Prism3D without starting the host or printer sessions.
   workshop-schema:
-    networks: [database, machines_database, filament_database, production_database]
+    network_mode: none
     build: &workshop_build
       context: .
       target: prism3d
       args:
         FILAMENT_CATALOG_REFERENCE: ${FILAMENT_CATALOG_REFERENCE:-}
     entrypoint: [prism3d, migrate]
-    environment:
-      DATABASE_URL: &database postgres://prism3d@postgres/prism3d
-      PRISM3D_MACHINES_DATABASE_URL: &machines_database postgres://machines@machines-postgres/machines
-      PRISM3D_FILAMENT_DATABASE_URL: &filament_database postgres://filament@filament-postgres/filament
-      PRISM3D_PRODUCTION_DATABASE_URL: &production_database postgres://production@production-postgres/production
-      PRISM3D_HOST_GRANT_HISTORY: &grant_history ${PRISM3D_HOST_GRANT_HISTORY:-805d3506-d941-42e7-9d10-472bf1fd9f44}
+    environment: &workshop_database
+      PRISM3D_HOST_SQLITE_PATH: /var/lib/prism3d/database/host.sqlite3
+      PRISM3D_MACHINES_SQLITE_PATH: /var/lib/prism3d/database/machines.sqlite3
+      PRISM3D_FILAMENT_SQLITE_PATH: /var/lib/prism3d/database/filament.sqlite3
+      PRISM3D_PRODUCTION_SQLITE_PATH: /var/lib/prism3d/database/production.sqlite3
+      PRISM3D_HOST_GRANT_HISTORY: ${PRISM3D_HOST_GRANT_HISTORY:-805d3506-d941-42e7-9d10-472bf1fd9f44}
       WORKFLOW_PROFILE: with_workflow
-    depends_on:
-      postgres:
-        condition: service_healthy
-      machines-postgres:
-        condition: service_healthy
-      filament-postgres:
-        condition: service_healthy
-      production-postgres:
-        condition: service_healthy
+    volumes:
+      - &workshop_database_mount prism3d_database:/var/lib/prism3d/database
     restart: "no"
 
   # The only published port. Helm ships the same policy.
@@ -132,7 +50,6 @@ services:
       context: .
       target: projects
     environment:
-      DATABASE_URL: postgres://projects@projects-postgres/projects
       PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
       # Optional per-profile account verification, independent of search credentials.
@@ -147,16 +64,13 @@ services:
       PROJECT_STORAGE_ROOTS: ${PROJECT_STORAGE_ROOTS:-}
       PROJECT_SUPPORT_FOLDERS: ${PROJECT_SUPPORT_FOLDERS:-}
       PROJECT_INBOXES: ${PROJECT_INBOXES:-}
-    networks: [default, projects_database]
+    networks: [default]
     # The search socket is group-accessible, but only SearXNG may write its directory.
     group_add: ["977"]
     volumes:
       - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro
       - project_staging:/run/project-staging
-    depends_on:
-      projects-postgres:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 2s
@@ -219,17 +133,12 @@ services:
     # Keep the normal project-scoped name, but make Compose reject --scale prism3d=2.
     container_name: ${COMPOSE_PROJECT_NAME}-prism3d-1
     scale: 1
-    networks: [default, database, machines_database, filament_database, production_database]
+    networks: [default]
     build: *workshop_build
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      DATABASE_URL: *database
-      PRISM3D_MACHINES_DATABASE_URL: *machines_database
-      PRISM3D_FILAMENT_DATABASE_URL: *filament_database
-      PRISM3D_PRODUCTION_DATABASE_URL: *production_database
-      PRISM3D_HOST_GRANT_HISTORY: *grant_history
-      WORKFLOW_PROFILE: with_workflow
+      <<: *workshop_database
       PRISM3D_FILAMENT_PROXY_SOCKET: /run/prism3d/ingress/workshop.sock
       # Browsers offer passkeys at localhost, never at a bare IP address (ADR 0004).
       PRISM3D_PUBLIC_URL: *origin
@@ -245,6 +154,7 @@ services:
       # Set to true for one start to adopt a new settings key when the old one is lost for good.
       PRISM3D_SETTINGS_KEY_REPLACE: ${PRISM3D_SETTINGS_KEY_REPLACE:-}
     volumes:
+      - *workshop_database_mount
       - prism3d_settings:/var/lib/prism3d/settings
       - project_staging:/run/project-staging:ro
       - workshop_ingress:/run/prism3d/ingress
@@ -265,11 +175,8 @@ services:
     restart: on-failure
 
 volumes:
-  postgres_data:
-  machines_data:
-  filament_data:
-  production_data:
-  projects_data:
+  # Keep SQLite files and their journals on the Docker host's local disk.
+  prism3d_database:
   # Only prism3d (owner) and Caddy (read-only) mount the trusted ingress directory.
   workshop_ingress:
     driver: local
@@ -294,14 +201,4 @@ volumes:
       o: uid=977,gid=977,mode=0750,size=1m
 
 networks:
-  database:
-    internal: true
-  machines_database:
-    internal: true
-  filament_database:
-    internal: true
-  production_database:
-    internal: true
-  projects_database:
-    internal: true
   project_search:

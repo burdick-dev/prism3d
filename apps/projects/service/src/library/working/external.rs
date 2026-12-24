@@ -10,12 +10,17 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
+use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{ApiError, Library, ProjectPath, Publication, Working, manifest::Manifest};
+use super::{
+    ApiError, Library, ProjectPath, Publication, WORKING_PATHS, Working, manifest::Manifest,
+    queries,
+};
 use crate::Profile;
 use crate::library::{
     STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings, slots,
@@ -62,6 +67,7 @@ const SCANS_BUSY: ApiError = ApiError(
     StatusCode::SERVICE_UNAVAILABLE,
     "Working directory scans are busy. Try again shortly.",
 );
+const TIMED_OUT: &str = "time out scanning working directory";
 
 pub(super) fn stale() -> ApiError {
     ApiError(
@@ -69,8 +75,6 @@ pub(super) fn stale() -> ApiError {
         "The project or working files changed. Scan again before continuing.",
     )
 }
-
-const TIMED_OUT: &str = "time out scanning working directory";
 
 pub(in crate::library) async fn scan(
     State(state): State<Library>,
@@ -151,10 +155,11 @@ async fn inspect(
         lease: lease.clone(),
         incoming: None,
     };
-    let document: Vec<u8> = sqlx::query_scalar(
-        "select manifest from project_working_directories where project_id=$1 and generation=$2 and location_revision=$3",
-    ).bind(project).bind(work.generation).bind(work.location_revision)
-        .fetch_optional(&mut *tx).await?.ok_or_else(stale)?;
+    let (sql, args) = queries::current_manifest(&work).build_sqlx(PostgresQueryBuilder);
+    let document: Vec<u8> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(stale)?;
     let scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
         let quiet = scan.validate(request)?;
@@ -190,17 +195,10 @@ async fn inventory(
         .into_iter()
         .map(|file| (file.path, file.revision_id))
         .collect();
-    let mut tracked: Vec<Tracked> = sqlx::query_as(
-        "select w.path, w.revision_id, w.size, w.sha256, r.file_id, r.revision_number, f.model_id,
-                f.kind, floor(extract(epoch from now()-r.saved_at))::bigint as revision_age
-         from project_working_paths w join project_file_revisions r on r.id=w.revision_id
-         join project_files f on f.id=r.file_id and f.project_id=w.project_id
-         where w.project_id=$1 and w.location_id=$2 and w.copied_to is not null",
-    )
-    .bind(work.id)
-    .bind(work.location_id)
-    .fetch_all(&mut **tx)
-    .await?;
+    let (sql, args) = queries::tracked_copies(work).build_sqlx(PostgresQueryBuilder);
+    let mut tracked: Vec<Tracked> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await?;
     for file in &mut tracked {
         if let Some(revision) = current.remove(&file.path) {
             if revision != file.revision_id {
@@ -336,41 +334,66 @@ async fn adopt(
         i64::try_from(change.size).map_err(ApiError::internal_cause("record adopted file size"))?;
     // A known path may advance only from the exact revision reviewed.
     // Unpublished reservations have no base; an explicit add may adopt one.
-    let result = sqlx::query(
-        "insert into project_working_paths (project_id,path,revision_id,copied_to,size,sha256,location_id)
-         values ($1,$2,$3,$4,$5,$6,$8)
-         on conflict (project_id,location_id,path) do update set revision_id=$3, copied_to=$4, size=$5, sha256=$6
-         where project_working_paths.revision_id=$7 or project_working_paths.copied_to is null",
-    )
-    .bind(work.id)
-    .bind(&change.path)
-    .bind(saved.revision_id)
-    .bind(work.location_revision)
-    .bind(size)
-    .bind(&change.sha256)
-    .bind(change.revision_id)
-    .bind(work.location_id)
-    .execute(&mut **tx).await?;
+    let (sql, args) = Query::insert()
+        .into_table(WORKING_PATHS)
+        .columns([
+            "project_id",
+            "path",
+            "revision_id",
+            "copied_to",
+            "size",
+            "sha256",
+            "location_id",
+        ])
+        .values_panic([
+            Expr::val(work.id),
+            Expr::val(change.path.as_str()),
+            Expr::val(saved.revision_id),
+            Expr::val(work.location_revision),
+            Expr::val(size),
+            Expr::val(change.sha256.as_deref()),
+            Expr::val(work.location_id),
+        ])
+        .on_conflict(
+            OnConflict::columns(["project_id", "location_id", "path"])
+                .update_columns(["revision_id", "copied_to", "size", "sha256"])
+                .action_and_where(
+                    Expr::col((WORKING_PATHS, "revision_id"))
+                        .eq(change.revision_id)
+                        .or(Expr::col((WORKING_PATHS, "copied_to")).is_null()),
+                )
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     if result.rows_affected() != 1 {
         return Err(stale());
     }
     if let Some(previous) = &change.previous_path {
         // A confirmed move vacates the old working copy, not its reservation.
-        sqlx::query(
-            "update project_working_paths set copied_to=null, size=null, sha256=null
-             where project_id=$1 and location_id=$2 and path=$3 and revision_id=$4",
-        )
-        .bind(work.id)
-        .bind(work.location_id)
-        .bind(previous)
-        .bind(saved.revision_id)
-        .execute(&mut **tx)
-        .await?;
+        let (sql, args) = Query::update()
+            .table(WORKING_PATHS)
+            .value("copied_to", Expr::null())
+            .value("size", Expr::null())
+            .value("sha256", Expr::null())
+            .and_where(Expr::col("project_id").eq(work.id))
+            .and_where(Expr::col("location_id").eq(work.location_id))
+            .and_where(Expr::col("path").eq(previous.as_str()))
+            .and_where(Expr::col("revision_id").eq(saved.revision_id))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
     }
-    sqlx::query("update project_files set working_path=$3 where project_id=$1 and id=$2")
-        .bind(work.id)
-        .bind(saved.file_id)
-        .bind(&change.path)
+    let (sql, args) = Query::update()
+        .table("project_files")
+        .value("working_path", change.path.as_str())
+        .and_where(Expr::col("project_id").eq(work.id))
+        .and_where(Expr::col("id").eq(saved.file_id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())

@@ -10,6 +10,10 @@ request. Do not select another owner's tables to make a query portable.
 
 The #546 conversion runs existing PostgreSQL migrations and queries on
 disposable PostgreSQL. It neither starts a SQLite owner nor changes a migration.
+Storage's existing SQLite and PostgreSQL registry still share a builder.
+There is no Observations runtime store to convert yet: its production owner is
+tracked by [#613](https://github.com/burdick-dev/prism3d/issues/613), and the
+guard already covers `observations/service/src` for when it is registered.
 Use the owning tests to prove the result, not a snapshot of emitted SQL. For
 example, Filament's inventory suite checks fractional weights in `RETURNING`,
 catalog JSON and rollback when a history insert fails. Its owner-boundary suite
@@ -49,7 +53,17 @@ the transaction gap or drop a predicate to fit the portable API.
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
 | Host Home Assistant `store::SavedConnection::hold_credentials` | `SET LOCAL statement_timeout` bounds server-side lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
+| Projects `database::migrate` | Read PostgreSQL's catalog to reject a shared or mismatched owner database before SQLx runs migrations. |
+| Projects `library::store::snapshot` | Set the read-only repeatable-read isolation level before any reads. |
 | Projects `library::managed::store::select_initial` | Generate the settings revision in PostgreSQL only if the owner still has no default. Binding and initial selection share the settings row lock. |
+| Projects `library::managed::store::{queue_release, record_replay}` | Data-modifying CTEs journal only unlinked rows and atomically distinguish confirmed releases from failed ones that will retry. |
+| Projects `library::settings::store::{project_destinations, try_exclusive}` | Keep the typed parallel-array upsert that changes only differing rows, and the non-waiting table lock that fences new aliases during cleanup. |
+| Projects `library::accounting::removal::project_selection` | The recursive, correlated selection stops before the first fork that survives the removal. |
+| Projects `library::credit::record` | Construct attribution from saved rows, stripping JSON nulls and retaining artifact slice metadata. |
+| Projects `library::files::records::{history_rows, history}` | Preserve ordered JSON history, membership visibility, UTC fields, and the recursive closure of every retained root. |
+| Projects `library::files::lineage::Derivation::insert_ordered_inputs` | Expand ordered input IDs and insert only matching revisions, with their original ordinality, in one statement. |
+| Projects `library::snapshots::restore::copy_snapshot_records` | Materialized ID mappings and data-modifying CTEs reproduce the graph within a single foreign-key check boundary. |
+| Projects `library::working::lock_publisher` | The advisory lock serializes publishers without holding the project row locked across storage I/O. |
 
 The SQLite owner ports supply and test the corresponding dialect expressions
 and transaction behavior. In particular, PostgreSQL binds UTC timestamps with

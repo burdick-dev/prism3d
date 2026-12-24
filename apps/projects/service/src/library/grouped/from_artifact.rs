@@ -2,9 +2,12 @@
 use axum::Json;
 use axum::extract::{State, rejection::JsonRejection};
 use axum::http::{HeaderMap, StatusCode};
+use sea_query::extension::postgres::PgExpr;
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{
@@ -26,6 +29,15 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    fn owned_source(&self, profile: Uuid) -> SelectStatement {
+        Query::select()
+            .from("project_artifacts")
+            .and_where(Expr::col("profile_id").eq(profile))
+            .and_where(Expr::col("id").eq(self.artifact_id))
+            .and_where(Expr::col("location_id").is_not_null())
+            .take()
+    }
+
     async fn check(&self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), ApiError> {
         let location = private_project(
             tx,
@@ -50,16 +62,18 @@ impl Selection {
         profile: Uuid,
     ) -> Result<store::Revision, ApiError> {
         self.check(tx, profile).await?;
-        let source = sqlx::query_as(
-            "select location_id, original->>'file_name' as file_name, original, manifest, manifest_sha256
-             from project_artifacts where profile_id=$1 and id=$2
-               and location_id is not null",
-        )
-        .bind(profile)
-        .bind(self.artifact_id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+        let (sql, args) = self
+            .owned_source(profile)
+            .columns(["location_id", "original", "manifest", "manifest_sha256"])
+            .expr_as(
+                Expr::col("original").cast_json_field("file_name"),
+                "file_name",
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        let source = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         lifecycle::require_usable(tx, self.artifact_id).await?;
         Ok(source)
     }
@@ -67,15 +81,15 @@ impl Selection {
     async fn lock_source(&self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), ApiError> {
         // Retention can change while bytes are in flight; only fence it for
         // publication. An upload's original and manifest are immutable.
-        sqlx::query(
-            "select id from project_artifacts
-             where id=$1 and profile_id=$2 and location_id is not null for share",
-        )
-        .bind(self.artifact_id)
-        .bind(profile)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+        let (sql, args) = self
+            .owned_source(profile)
+            .column("id")
+            .lock(LockType::Share)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         lifecycle::require_usable(tx, self.artifact_id).await
     }
 

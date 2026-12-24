@@ -3,12 +3,16 @@ use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, Returning};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, Library, store};
 use crate::Profile;
+
+const MODEL_FILE_KINDS: [&str; 3] = ["source", "exchange", "mesh"];
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Model {
@@ -41,9 +45,13 @@ pub(super) async fn require(
     project: Uuid,
     model: Uuid,
 ) -> Result<(), ApiError> {
-    sqlx::query("select id from project_models where project_id=$1 and id=$2")
-        .bind(project)
-        .bind(model)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("project_models")
+        .and_where(Expr::col("project_id").eq(project))
+        .and_where(Expr::col("id").eq(model))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -92,15 +100,20 @@ pub(super) async fn insert(
     project: Uuid,
     name: &str,
 ) -> Result<Model, ApiError> {
-    sqlx::query_as(
-        "insert into project_models (project_id, id, name) values ($1, gen_random_uuid(), $2)
-         returning id, name",
-    )
-    .bind(project)
-    .bind(name)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(model_error)
+    let (sql, args) = Query::insert()
+        .into_table("project_models")
+        .columns(["project_id", "id", "name"])
+        .values_panic([
+            Expr::val(project),
+            Func::cust("gen_random_uuid").into(),
+            Expr::val(name),
+        ])
+        .returning(Returning::new().columns(["id", "name"]))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(model_error)
 }
 
 pub(super) async fn rename(
@@ -111,23 +124,28 @@ pub(super) async fn rename(
 ) -> Result<Json<Model>, ApiError> {
     let Path((project, id)) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
-    let model = sqlx::query_as(
-        "update project_models set name=$3 where project_id=$1 and id=$2 returning id, name",
-    )
-    .bind(project)
-    .bind(id)
-    .bind(name(body)?)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(model_error)?
-    .ok_or_else(ApiError::not_found)?;
-    sqlx::query(
-        "update project_files set working_path=null where model_id=$1 and working_path is not null
-         and kind in ('source','exchange','mesh')",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("project_models")
+        .value("name", name(body)?)
+        .and_where(Expr::col("project_id").eq(project))
+        .and_where(Expr::col("id").eq(id))
+        .returning(Returning::new().columns(["id", "name"]))
+        .build_sqlx(PostgresQueryBuilder);
+    let model = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(model_error)?
+        .ok_or_else(ApiError::not_found)?;
+    let (sql, args) = Query::update()
+        .table("project_files")
+        .value("working_path", Expr::null())
+        .and_where(Expr::col("model_id").eq(id))
+        .and_where(Expr::col("working_path").is_not_null())
+        .and_where(Expr::col("kind").is_in(MODEL_FILE_KINDS))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     super::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(model))
 }
@@ -145,19 +163,27 @@ pub(super) async fn assign(
     if let Some(model) = request.model_id {
         require(&mut tx, project, model).await?;
     }
-    let assigned = sqlx::query_as(
-        "update project_files set model_id=$3,
-             working_path=case when model_id is distinct from $3 and kind in ('source','exchange','mesh')
-                               then null else working_path end
-         where project_id=$1 and id=$2
-         returning id as file_id, model_id",
+    let model_changed = store::is_not_distinct_from(Expr::col("model_id"), request.model_id).not();
+    let working_path = Expr::case(
+        model_changed.and(Expr::col("kind").is_in(MODEL_FILE_KINDS)),
+        Expr::null(),
     )
-    .bind(project)
-    .bind(file)
-    .bind(request.model_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(ApiError::not_found)?;
+    .finally(Expr::col("working_path"));
+    let (sql, args) = Query::update()
+        .table("project_files")
+        .value("model_id", request.model_id)
+        .value("working_path", working_path)
+        .and_where(Expr::col("project_id").eq(project))
+        .and_where(Expr::col("id").eq(file))
+        .returning(Returning::new().exprs([
+            Expr::cust_with_expr("$1 AS file_id", Expr::col("id")),
+            Expr::col("model_id"),
+        ]))
+        .build_sqlx(PostgresQueryBuilder);
+    let assigned = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
     super::working::commit(&state, tx, project, None, None).await?;
     Ok(Json(assigned))
 }

@@ -1,10 +1,25 @@
-use sqlx::{PgExecutor, PgPool, PgTransaction};
+mod deployment;
+
+use sea_query::{
+    Asterisk, Expr, ExprTrait, LockBehavior, LockType, Order, PostgresQueryBuilder, Query,
+    SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use prism3d_storage::registry::Location as EnrolledLocation;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use sea_query::{Func, extension::postgres::PgFunc};
 
-use super::{ApiError, Destination, Storage, conflict};
+use super::{ApiError, Destination, conflict};
+
+pub(crate) use deployment::register_deployment;
+
+pub(super) const LOCATIONS: &str = "project_storage_locations";
+const SETTINGS: &str = "project_storage_settings";
+const REFERENCES: &str = "project_location_references";
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Location {
@@ -53,17 +68,14 @@ impl Registry {
 
 pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let settings = sqlx::query_as(
-        "select revision, default_id from project_storage_settings where singleton for share",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let locations = sqlx::query_as(
-        "select l.*, exists(select from project_location_references where location_id=l.id) as in_use
-         from project_storage_locations l order by created_at, id",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
+    let settings = snapshot(&mut tx, LockType::Share).await?;
+    let (sql, args) = locations()
+        .order_by("created_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let locations = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(Registry {
         settings,
@@ -71,23 +83,43 @@ pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
     })
 }
 
+fn locations() -> SelectStatement {
+    let references = Query::select()
+        .expr(1_i32)
+        .from(REFERENCES)
+        .and_where(Expr::col("location_id").equals((LOCATIONS, "id")))
+        .take();
+    Query::select()
+        .column((LOCATIONS, Asterisk))
+        .expr_as(Expr::exists(references), "in_use")
+        .from(LOCATIONS)
+        .take()
+}
+
 pub(super) async fn location<'a>(db: impl PgExecutor<'a>, id: Uuid) -> Result<Location, ApiError> {
-    sqlx::query_as(
-        "select l.*, exists(select from project_location_references where location_id=l.id) as in_use
-         from project_storage_locations l where id=$1",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(conflict)
+    let (sql, args) = locations()
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(conflict)
 }
 
 pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Snapshot, sqlx::Error> {
-    sqlx::query_as(
-        "select revision, default_id from project_storage_settings where singleton for update",
-    )
-    .fetch_one(&mut **tx)
-    .await
+    snapshot(tx, LockType::Update).await
+}
+
+async fn snapshot(tx: &mut PgTransaction<'_>, lock: LockType) -> Result<Snapshot, sqlx::Error> {
+    let (sql, args) = Query::select()
+        .columns(["revision", "default_id"])
+        .from(SETTINGS)
+        .and_where(Expr::col("singleton"))
+        .lock(lock)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await
 }
 
 /// Replace the singleton settings under lock. Connections live in the separate
@@ -96,9 +128,13 @@ pub(super) async fn replace(
     tx: &mut PgTransaction<'_>,
     snapshot: &Snapshot,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("update project_storage_settings set revision=$1, default_id=$2 where singleton")
-        .bind(snapshot.revision)
-        .bind(snapshot.default_id)
+    let (sql, args) = Query::update()
+        .table(SETTINGS)
+        .value("revision", snapshot.revision)
+        .value("default_id", snapshot.default_id)
+        .and_where(Expr::col("singleton"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -118,6 +154,9 @@ pub(super) async fn project_destinations(
         .iter()
         .map(|location| location.revision.into())
         .collect();
+    // The typed parallel arrays become one named relation for the null-safe,
+    // changed-only projection. Keep the batch and its upsert in one statement.
+    // ast-grep-ignore: owner-handwritten-query
     let changed = sqlx::query(
         "insert into project_storage_locations (id,name,kind,storage_revision)
          select enrolled.id, enrolled.name, 'managed', enrolled.revision
@@ -142,13 +181,16 @@ pub(super) async fn prune_destinations(
     is_initial: impl Fn(Uuid) -> bool,
 ) -> Result<bool, ApiError> {
     let ids: Vec<Uuid> = enrolled.iter().map(|location| location.id.into()).collect();
-    let absent = sqlx::query_scalar(
-        "select id from project_storage_locations where kind='managed' and id <> all($1)
-         for update skip locked",
-    )
-    .bind(ids)
-    .fetch_all(&mut **tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(LOCATIONS)
+        .and_where(Expr::col("kind").eq("managed"))
+        .and_where(Expr::col("id").ne(PgFunc::all(ids)))
+        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+        .build_sqlx(PostgresQueryBuilder);
+    let absent = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await?;
     let mut changed = false;
     for id in absent {
         if !is_initial(id) {
@@ -166,24 +208,35 @@ pub(super) async fn check_projected_name(
     name: &str,
     same_id: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    let held: bool = sqlx::query_scalar(
-        "select exists(select from project_storage_locations
-         where id is distinct from $1 and lower(name)=lower($2))",
-    )
-    .bind(same_id)
-    .bind(name.trim())
-    .fetch_one(&mut **tx)
-    .await?;
+    let held = Query::select()
+        .expr(1_i32)
+        .from(LOCATIONS)
+        .and_where(distinct_from("id", Expr::val(same_id)))
+        .and_where(Expr::from(Func::lower(Expr::col("name"))).eq(Func::lower(name.trim())))
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(held))
+        .build_sqlx(PostgresQueryBuilder);
+    let held: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?;
     if held { Err(conflict()) } else { Ok(()) }
 }
 
+fn distinct_from(column: &'static str, value: Expr) -> Expr {
+    Expr::cust_with_exprs("$1 IS DISTINCT FROM $2", [Expr::col(column), value])
+}
+
 pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
-    sqlx::query_scalar::<_, Option<Uuid>>(
-        "select default_id from project_storage_settings where singleton",
-    )
-    .fetch_one(&mut **tx)
-    .await?
-    .ok_or_else(|| ApiError::storage("resolve default location"))
+    let (sql, args) = Query::select()
+        .column("default_id")
+        .from(SETTINGS)
+        .and_where(Expr::col("singleton"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with::<_, Option<Uuid>, _>(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?
+        .ok_or_else(|| ApiError::storage("resolve default location"))
 }
 
 /// Pin identity without blocking renames, credential rotation or default changes.
@@ -192,8 +245,13 @@ pub(in crate::library) async fn reserve(
     tx: &mut PgTransaction<'_>,
     id: Uuid,
 ) -> Result<(), ApiError> {
-    sqlx::query("select id from project_storage_locations where id=$1 for key share")
-        .bind(id)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(LOCATIONS)
+        .and_where(Expr::col("id").eq(id))
+        .lock(LockType::KeyShare)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(conflict)?;
@@ -208,6 +266,7 @@ pub(in crate::library) async fn try_exclusive(
     tx: &mut PgTransaction<'_>,
     id: Uuid,
 ) -> Result<Option<Vec<Uuid>>, ApiError> {
+    // ast-grep-ignore: owner-handwritten-query
     let table = sqlx::query("lock table project_storage_locations in share mode nowait")
         .execute(&mut **tx)
         .await;
@@ -216,14 +275,26 @@ pub(in crate::library) async fn try_exclusive(
         Err(error) if busy(&error) => return Ok(None),
         Err(error) => return Err(error.into()),
     }
-    let locked = sqlx::query_scalar(
-        "select id from project_storage_locations where id=$1 or (root is null and exists (
-             select from project_storage_locations where id=$1 and root is null))
-         order by id for update nowait",
-    )
-    .bind(id)
-    .fetch_all(&mut **tx)
-    .await;
+    let remote = Query::select()
+        .expr(1_i32)
+        .from(LOCATIONS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("root").is_null())
+        .take();
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(LOCATIONS)
+        .and_where(
+            Expr::col("id")
+                .eq(id)
+                .or(Expr::col("root").is_null().and(Expr::exists(remote))),
+        )
+        .order_by("id", Order::Asc)
+        .lock_with_behavior(LockType::Update, LockBehavior::Nowait)
+        .build_sqlx(PostgresQueryBuilder);
+    let locked = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await;
     match locked {
         Ok(ids) => Ok(ids.contains(&id).then_some(ids)),
         Err(error) if busy(&error) => Ok(None),
@@ -236,8 +307,13 @@ fn busy(error: &sqlx::Error) -> bool {
 }
 
 pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
-    sqlx::query("select id from project_storage_locations where id=$1 for update nowait")
-        .bind(id)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(LOCATIONS)
+        .and_where(Expr::col("id").eq(id))
+        .lock_with_behavior(LockType::Update, LockBehavior::Nowait)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .fetch_optional(&mut **tx)
         .await
         .map_err(|error| {
@@ -256,76 +332,31 @@ pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
 
 // Recheck references after the conflicting row lock has been acquired.
 async fn delete_unused(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<bool, ApiError> {
-    let result = sqlx::query(
-        "delete from project_storage_locations where id=$1 and kind <> 'deployment'
-         and not exists(select from project_storage_settings where default_id=$1)
-         and not exists(select from project_location_references where location_id=$1)",
-    )
-    .bind(id)
-    .execute(&mut **tx)
-    .await?;
+    let default = Query::select()
+        .expr(1_i32)
+        .from(SETTINGS)
+        .and_where(Expr::col("default_id").eq(id))
+        .take();
+    let (sql, args) = Query::delete()
+        .from_table(LOCATIONS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("kind").ne("deployment"))
+        .and_where(Expr::exists(default).not())
+        .and_where(unreferenced(id))
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(result.rows_affected() != 0)
 }
 
-/// Register the deployment destination without retargeting an in-use location.
-pub(crate) async fn register_deployment(
-    pool: &PgPool,
-    storage: &Storage,
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    lock(&mut tx).await?;
-    let Some(bucket) = storage.deployment_bucket() else {
-        return tx.commit().await;
-    };
-    let digest = bucket.id.as_slice();
-    let inserted: Option<Uuid> = sqlx::query_scalar(
-        "insert into project_storage_locations (kind,name,bound_destination)
-         select 'deployment', candidate, $1
-         from (select n, case when n=1 then 'Workshop Library' else 'Workshop Library ' || n end candidate
-               from generate_series(1,1+(select count(*) from project_storage_locations)) n) names
-         where not exists (select from project_storage_locations
-                           where kind='deployment' or lower(name)=lower(candidate))
-         order by n limit 1 returning id",
+fn unreferenced(id: Uuid) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1_i32)
+            .from(REFERENCES)
+            .and_where(Expr::col("location_id").eq(id))
+            .take(),
     )
-    .bind(digest)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if inserted.is_some() || reconcile_deployment(&mut tx, digest).await? {
-        sqlx::query(
-            "update project_storage_settings
-             set default_id=coalesce(default_id,$1), revision=gen_random_uuid() where singleton",
-        )
-        .bind(inserted)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await
-}
-
-async fn reconcile_deployment(
-    tx: &mut PgTransaction<'_>,
-    digest: &[u8],
-) -> Result<bool, sqlx::Error> {
-    // A corrected deployment with no references gets a fresh ID, invalidating
-    // stale import forms instead of redirecting them.
-    let candidate: Option<Uuid> = sqlx::query_scalar(
-        "select id from project_storage_locations
-         where kind='deployment' and bound_destination is distinct from $1
-         for update skip locked",
-    )
-    .bind(digest)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(id) = candidate else {
-        return Ok(false);
-    };
-    let changed = sqlx::query(
-        "update project_storage_locations set bound_destination=$1, revision_rules='{}', id=gen_random_uuid()
-         where id=$2 and not exists(select from project_location_references where location_id=$2)",
-    )
-    .bind(digest)
-    .bind(id)
-    .execute(&mut **tx)
-    .await?;
-    Ok(changed.rows_affected() == 1)
+    .not()
 }

@@ -5,8 +5,12 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, JoinType, Order, PostgresQueryBuilder, Query, UnionType,
+};
+use sea_query_sqlx::SqlxBinder;
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, PgTransaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgTransaction};
 use uuid::Uuid;
 
 use super::grouped;
@@ -127,24 +131,58 @@ pub(super) async fn lookup(
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Record>, ApiError> {
-    let row: Option<Record> = sqlx::query_as(
-        "with receipts as (
-            select project_id, entries, intent_sha256 from project_grouped_imports
-            where profile_id=$1 and import_id=$2
-            union all
-            select f.project_id, null, i.intent_sha256 from project_imports i
-            join project_file_revisions r on r.id=i.revision_id
-            join project_files f on f.id=r.file_id
-            where i.profile_id=$1 and i.import_id=$2
-         )
-         select receipts.*, m.profile_id is not null as accessible from receipts
-         left join project_members m on m.project_id=receipts.project_id and m.profile_id=$1
-         order by entries is null limit 1",
-    )
-    .bind(profile)
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
+    let legacy = Query::select()
+        .column(("f", "project_id"))
+        .expr(Expr::null())
+        .column(("i", "intent_sha256"))
+        .from_as("project_imports", "i")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "id")).equals(("i", "revision_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "project_files",
+            "f",
+            Expr::col(("f", "id")).equals(("r", "file_id")),
+        )
+        .and_where(Expr::col(("i", "profile_id")).eq(profile))
+        .and_where(Expr::col(("i", "import_id")).eq(id))
+        .take();
+    let columns = ["project_id", "entries", "intent_sha256"];
+    let receipts = Query::select()
+        .columns(columns)
+        .from("project_grouped_imports")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("import_id").eq(id))
+        .union(UnionType::All, legacy)
+        .take();
+    let (sql, args) = Query::select()
+        .with_cte(
+            CommonTableExpression::new()
+                .table_name("receipts")
+                .query(receipts)
+                .to_owned(),
+        )
+        .columns(columns.map(|column| ("receipts", column)))
+        .expr_as(Expr::col(("m", "profile_id")).is_not_null(), "accessible")
+        .from("receipts")
+        .join_as(
+            JoinType::LeftJoin,
+            "project_members",
+            "m",
+            Expr::col(("m", "project_id"))
+                .equals(("receipts", "project_id"))
+                .and(Expr::col(("m", "profile_id")).eq(profile)),
+        )
+        .order_by_expr(Expr::col(("receipts", "entries")).is_null(), Order::Asc)
+        .limit(1)
+        .build_sqlx(PostgresQueryBuilder);
+    let row: Option<Record> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?;
     if row.as_ref().is_some_and(|r| !r.accessible) {
         return Err(ApiError::not_found());
     }

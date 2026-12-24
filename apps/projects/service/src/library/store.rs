@@ -1,11 +1,18 @@
 mod creation;
+mod listing;
 
 pub(super) use creation::{anchor, create_private, initial_file};
+pub(super) use listing::{get, list, receipt};
 
+use sea_query::extension::postgres::PgExpr;
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, LockType, OnConflict, PostgresQueryBuilder, Query,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
-use sqlx::{PgExecutor, PgPool, PgTransaction};
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::Import;
@@ -13,18 +20,37 @@ use super::original::Original;
 use super::presentation::{Details, Discovery, Embedded, filename_title};
 use crate::three_mf::Manifest;
 
-const SELECT: &str = "select library.id, library.title, library.source_url, library.creator,
-    library.license, credit.attribution #>> '{user,license_url}' as license_url,
-    library.file_name, file.kind, library.revision_id, embedded, discovery,
-    case when revision.origin in ('own_design','attributed_import','revision') then revision.file_id end as file_id,
-    library.location_id, library.location_name, library.location_revision, library.can_move,
-    revision.original, exists(select from project_snapshot_restores where project_id=library.id) as restored,
-    (select count(*) from project_files f where f.project_id = library.id) as file_count
-    from project_library library left join project_revision_presentations
-    using (revision_id)
-    left join project_revision_credits credit on credit.revision_id = library.revision_id
-    join project_file_revisions revision on revision.id = library.revision_id
-    join project_files file on file.id=revision.file_id";
+pub(super) async fn snapshot(pool: &PgPool) -> Result<PgTransaction<'static>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    // PostgreSQL requires the isolation level and access mode before the first read.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+// An absent value is SQL NULL, not a JSON null document.
+pub(super) fn json_value<T: Serialize>(
+    value: Option<T>,
+) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    value
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| sqlx::Error::Encode(Box::new(error)))
+}
+
+pub(super) fn revision_file_name(revision: &'static str, file: &'static str) -> Expr {
+    Func::coalesce([
+        Expr::col((revision, "original")).cast_json_field("file_name"),
+        Expr::col((file, "file_name")),
+    ])
+    .into()
+}
+
+pub(super) fn is_not_distinct_from(left: Expr, right: impl Into<Expr>) -> Expr {
+    Expr::cust_with_exprs("($1 IS NOT DISTINCT FROM $2)", [left, right.into()])
+}
 
 fn is_print(kind: &str) -> bool {
     kind == "print"
@@ -128,17 +154,27 @@ pub(super) async fn writer_location<'a>(
     id: Uuid,
     lock: bool,
 ) -> Result<(Uuid, Uuid), super::ApiError> {
-    let lock = if lock { "for update" } else { "" };
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select p.location_id, p.location_revision from projects p
-         join project_members member on member.project_id = p.id
-         where p.id = $1 and member.profile_id = $2 and member.access = 'write' {lock}"
-    )))
-    .bind(id)
-    .bind(profile)
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(super::ApiError::not_found)
+    let mut query = Query::select();
+    query
+        .columns([("p", "location_id"), ("p", "location_revision")])
+        .from_as("projects", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_members",
+            "member",
+            Expr::col(("member", "project_id")).equals(("p", "id")),
+        )
+        .and_where(Expr::col(("p", "id")).eq(id))
+        .and_where(Expr::col(("member", "profile_id")).eq(profile))
+        .and_where(Expr::col(("member", "access")).eq("write"));
+    if lock {
+        query.lock(LockType::Update);
+    }
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(super::ApiError::not_found)
 }
 
 /// Short metadata writes use the same project and membership locks as
@@ -153,69 +189,46 @@ pub(super) async fn lock_writer(
     Ok(tx)
 }
 
-pub(super) async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Project>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} where library.profile_id = $1 order by library.created_at desc, library.id"
-    )))
-    .bind(profile)
-    .fetch_all(pool)
-    .await
-    .map(|projects| {
-        projects
-            .into_iter()
-            .map(Project::with_presentation)
-            .collect()
-    })
-}
-
-pub(super) async fn get<'a>(
-    db: impl PgExecutor<'a>,
-    profile: Uuid,
-    id: Uuid,
-) -> Result<Option<Project>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} where library.profile_id = $1 and library.id = $2"
-    )))
-    .bind(profile)
-    .bind(id)
-    .fetch_optional(db)
-    .await
-}
-
-pub(super) async fn receipt<'a>(
-    db: impl PgExecutor<'a>,
-    profile: Uuid,
-    import_id: Uuid,
-) -> Result<Option<Project>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} where library.profile_id = $1 and importing_profile_id = $1 and import_id = $2"
-    )))
-    .bind(profile)
-    .bind(import_id)
-    .fetch_optional(db)
-    .await
-    .map(|project| project.map(Project::with_presentation))
-}
-
 pub(super) async fn revision<'a>(
     db: impl PgExecutor<'a>,
     profile: Uuid,
     id: Uuid,
     revision: Uuid,
 ) -> Result<Option<Revision>, sqlx::Error> {
-    sqlx::query_as(
-        "select p.location_id, coalesce(r.original->>'file_name',f.file_name) as file_name,
-                r.manifest, r.manifest_sha256, r.original
-         from projects p join project_members member on member.project_id=p.id
-         join project_files f on f.project_id=p.id
-         join project_file_revisions r on r.file_id=f.id
-         where member.profile_id = $1 and p.id = $2 and r.id = $3",
-    )
-    .bind(profile)
-    .bind(id)
-    .bind(revision)
-    .fetch_optional(db)
-    .await
+    let (sql, args) = Query::select()
+        .columns([
+            ("p", "location_id"),
+            ("r", "manifest"),
+            ("r", "manifest_sha256"),
+            ("r", "original"),
+        ])
+        .expr_as(revision_file_name("r", "f"), "file_name")
+        .from_as("projects", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_members",
+            "member",
+            Expr::col(("member", "project_id")).equals(("p", "id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "project_files",
+            "f",
+            Expr::col(("f", "project_id")).equals(("p", "id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "file_id")).equals(("f", "id")),
+        )
+        .and_where(Expr::col(("member", "profile_id")).eq(profile))
+        .and_where(Expr::col(("p", "id")).eq(id))
+        .and_where(Expr::col(("r", "id")).eq(revision))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await
 }
 
 pub(super) struct FirstFile<'a> {
@@ -239,11 +252,14 @@ pub(super) async fn insert(
         intent,
     } = input;
     let manifest = staged.parts.as_ref().map(|p| p.manifest());
-    let location_name =
-        sqlx::query_scalar("select name from project_storage_locations where id=$1")
-            .bind(location_id)
-            .fetch_one(&mut **tx)
-            .await?;
+    let (sql, args) = Query::select()
+        .column("name")
+        .from("project_storage_locations")
+        .and_where(Expr::col("id").eq(location_id))
+        .build_sqlx(PostgresQueryBuilder);
+    let location_name = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?;
     let Import {
         mode,
         import_id,
@@ -313,23 +329,36 @@ async fn insert_revision(
         .map(manifest_digest)
         .transpose()
         .map_err(super::ApiError::internal_cause("hash manifest"))?;
-    sqlx::query(
-        "insert into project_file_revisions
-         (id, file_id, saved_by, origin, source_url, creator, license, manifest, manifest_sha256, original)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(project.revision_id)
-    .bind(file)
-    .bind(profile)
-    .bind(origin)
-    .bind(&project.source_url)
-    .bind(&project.creator)
-    .bind(&project.license)
-    .bind(manifest.map(Json))
-    .bind(digest.as_ref().map(|hash| hash.as_slice()))
-    .bind(&project.original)
-    .execute(&mut **tx)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("project_file_revisions")
+        .columns([
+            "id",
+            "file_id",
+            "saved_by",
+            "origin",
+            "source_url",
+            "creator",
+            "license",
+            "manifest",
+            "manifest_sha256",
+            "original",
+        ])
+        .values_panic([
+            Expr::val(project.revision_id),
+            Expr::val(file),
+            Expr::val(profile),
+            Expr::val(origin),
+            Expr::val(project.source_url.as_deref()),
+            Expr::val(project.creator.as_deref()),
+            Expr::val(project.license.as_deref()),
+            Expr::val(json_value(manifest)?),
+            Expr::val(digest.map(|hash| hash.to_vec())),
+            Expr::val(json_value(project.original.as_deref())?),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -338,13 +367,14 @@ pub(super) async fn cache_presentation(
     revision: Uuid,
     embedded: &Embedded,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into project_revision_presentations (revision_id, embedded)
-         values ($1, $2) on conflict (revision_id) do nothing",
-    )
-    .bind(revision)
-    .bind(Json(embedded))
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("project_revision_presentations")
+        .columns(["revision_id", "embedded"])
+        .values_panic([Expr::val(revision), Expr::val(json_value(Some(embedded))?)])
+        .on_conflict(OnConflict::column("revision_id").do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }

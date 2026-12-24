@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
-use sqlx::PgTransaction;
-use sqlx::types::Json;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgTransaction, types::Json};
 use uuid::Uuid;
 
 use super::plan::{Destination, Entry, Target};
@@ -109,8 +110,12 @@ impl Request {
         let file_id = project
             .file_id
             .ok_or_else(|| ApiError::internal("identify initial file"))?;
-        let model = sqlx::query_scalar("select model_id from project_files where id=$1")
-            .bind(file_id)
+        let (sql, args) = Query::select()
+            .column("model_id")
+            .from("project_files")
+            .and_where(Expr::col("id").eq(file_id))
+            .build_sqlx(PostgresQueryBuilder);
+        let model = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
             .fetch_one(&mut **tx)
             .await?;
         Ok(DestinationIds {
@@ -200,17 +205,28 @@ impl Receipt {
         id: Uuid,
         intent: &[u8],
     ) -> Result<(), ApiError> {
-        sqlx::query(
-            "insert into project_grouped_imports (profile_id,import_id,project_id,intent_sha256,entries)
-             values ($1,$2,$3,$4,$5)",
-        )
-        .bind(profile)
-        .bind(id)
-        .bind(self.project_id)
-        .bind(intent)
-        .bind(&self.entries)
-        .execute(&mut **tx)
-        .await?;
+        let entries = serde_json::to_value(&self.entries.0)
+            .map_err(ApiError::internal_cause("encode grouped import entries"))?;
+        let (sql, args) = Query::insert()
+            .into_table("project_grouped_imports")
+            .columns([
+                "profile_id",
+                "import_id",
+                "project_id",
+                "intent_sha256",
+                "entries",
+            ])
+            .values_panic([
+                Expr::val(profile),
+                Expr::val(id),
+                Expr::val(self.project_id),
+                Expr::val(intent),
+                Expr::val(entries),
+            ])
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
         Ok(())
     }
 }

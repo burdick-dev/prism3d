@@ -1,15 +1,32 @@
 use std::num::NonZeroU64;
 
 use axum::http::StatusCode;
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, LockType, OnConflict, PostgresQueryBuilder, Query, Returning,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{PgExecutor, PgTransaction};
+use sqlx::{AssertSqlSafe, PgExecutor, PgTransaction};
 use uuid::Uuid;
 
 use super::inspect::Plate;
 use super::lifecycle::State;
 use crate::library::original::{Original, StagedFile};
 use crate::library::{ApiError, store};
+
+pub(super) const ARTIFACTS: &str = "project_artifacts";
+pub(super) const RETENTION: &str = "project_artifact_retention";
+pub(super) const ARTIFACT_COLUMNS: [&str; 8] = [
+    "id",
+    "profile_id",
+    "location_id",
+    "origin",
+    "scope",
+    "kind",
+    "original",
+    "plates",
+];
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(in crate::library) struct Artifact {
@@ -42,16 +59,23 @@ pub(super) async fn get(
     profile: Uuid,
     id: Uuid,
 ) -> Result<Artifact, ApiError> {
-    sqlx::query_as(
-        "select id, profile_id, location_id, origin, scope, kind, original, plates
-         from project_artifacts where profile_id=$1 and id=$2 and exists (
-             select from project_artifact_retention where artifact_id=$2 and state<>'removed')",
-    )
-    .bind(profile)
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ApiError(StatusCode::NOT_FOUND, "Artifact not found."))
+    let visible = Query::select()
+        .expr(Expr::val(1_i32))
+        .from(RETENTION)
+        .and_where(Expr::col("artifact_id").eq(id))
+        .and_where(Expr::col("state").ne("removed"))
+        .take();
+    let (sql, args) = Query::select()
+        .columns(ARTIFACT_COLUMNS)
+        .from(ARTIFACTS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::exists(visible))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "Artifact not found."))
 }
 
 pub(super) async fn lock_owned(
@@ -61,14 +85,17 @@ pub(super) async fn lock_owned(
 ) -> Result<bool, sqlx::Error> {
     // Serialize v1 acquisitions with each other and with discard/reclamation.
     // Leave the tombstone visible to its owner for an exact hold retry.
-    Ok(sqlx::query(
-        "select id from project_artifacts where profile_id=$1 and id=$2 for no key update",
-    )
-    .bind(profile)
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some())
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(ARTIFACTS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("id").eq(id))
+        .lock(LockType::NoKeyUpdate)
+        .build_sqlx(PostgresQueryBuilder);
+    Ok(sqlx::query_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **tx)
+        .await?
+        .is_some())
 }
 
 #[derive(sqlx::FromRow)]
@@ -90,17 +117,31 @@ impl Receipt {
         db: impl PgExecutor<'a>,
         original: &Original,
     ) -> Result<Option<Artifact>, ApiError> {
-        let saved: Option<Saved> = sqlx::query_as(
-            "select id, profile_id, coalesce(location_id,$3) as location_id, origin, scope,
-                    kind, original, plates, state
-             from project_artifacts join project_artifact_retention on artifact_id=id
-             where profile_id=$1 and upload_id=$2",
-        )
-        .bind(self.profile_id)
-        .bind(self.upload_id)
-        .bind(self.location_id)
-        .fetch_optional(db)
-        .await?;
+        let (sql, args) = Query::select()
+            .columns(
+                ARTIFACT_COLUMNS
+                    .into_iter()
+                    .filter(|column| *column != "location_id")
+                    .map(|column| ("a", column)),
+            )
+            .expr_as(
+                Func::coalesce([Expr::col(("a", "location_id")), Expr::val(self.location_id)]),
+                "location_id",
+            )
+            .column(("r", "state"))
+            .from_as(ARTIFACTS, "a")
+            .join_as(
+                JoinType::InnerJoin,
+                RETENTION,
+                "r",
+                Expr::col(("r", "artifact_id")).equals(("a", "id")),
+            )
+            .and_where(Expr::col(("a", "profile_id")).eq(self.profile_id))
+            .and_where(Expr::col(("a", "upload_id")).eq(self.upload_id))
+            .build_sqlx(PostgresQueryBuilder);
+        let saved: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(db)
+            .await?;
         let Some(Saved { artifact, state }) = saved else {
             return Ok(None);
         };
@@ -132,22 +173,45 @@ impl Receipt {
             .transpose()
             .map_err(ApiError::internal_cause("hash artifact manifest"))?;
         let kind = super::inspect::kind(file);
-        Ok(sqlx::query_as(
-            "insert into project_artifacts
-             (profile_id,upload_id,location_id,kind,original,plates,manifest,manifest_sha256)
-             values ($1,$2,$3,$4,$5,$6,$7,$8)
-             on conflict (profile_id,upload_id) do nothing
-             returning id, profile_id, location_id, origin, scope, kind, original, plates",
-        )
-        .bind(self.profile_id)
-        .bind(self.upload_id)
-        .bind(self.location_id)
-        .bind(kind)
-        .bind(Json(&file.original))
-        .bind(Json(plates))
-        .bind(manifest.map(Json))
-        .bind(digest.as_ref().map(|hash| hash.as_slice()))
-        .fetch_optional(&mut **tx)
-        .await?)
+        let original = serde_json::to_value(&file.original)
+            .map_err(ApiError::internal_cause("encode artifact original"))?;
+        let plates = serde_json::to_value(plates)
+            .map_err(ApiError::internal_cause("encode artifact plates"))?;
+        let manifest = manifest
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(ApiError::internal_cause("encode artifact manifest"))?;
+        let (sql, args) = Query::insert()
+            .into_table(ARTIFACTS)
+            .columns([
+                "profile_id",
+                "upload_id",
+                "location_id",
+                "kind",
+                "original",
+                "plates",
+                "manifest",
+                "manifest_sha256",
+            ])
+            .values_panic([
+                Expr::val(self.profile_id),
+                Expr::val(self.upload_id),
+                Expr::val(self.location_id),
+                Expr::val(kind),
+                Expr::val(original),
+                Expr::val(plates),
+                Expr::val(manifest),
+                Expr::val(digest.map(|hash| hash.to_vec())),
+            ])
+            .on_conflict(
+                OnConflict::columns(["profile_id", "upload_id"])
+                    .do_nothing()
+                    .to_owned(),
+            )
+            .returning(Returning::new().columns(ARTIFACT_COLUMNS))
+            .build_sqlx(PostgresQueryBuilder);
+        Ok(sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await?)
     }
 }

@@ -1,8 +1,10 @@
 //! Project, model and first-file creation shared by uploads and revision starts.
-use sqlx::{PgTransaction, types::Json};
+use sea_query::{Expr, Func, PostgresQueryBuilder, Query, Returning};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
-use super::{Discovery, Embedded};
+use super::{Discovery, Embedded, json_value};
 use crate::library::{ApiError, files, models};
 
 pub(in crate::library) async fn create_private(
@@ -11,21 +13,27 @@ pub(in crate::library) async fn create_private(
     title: &str,
     location: Uuid,
 ) -> Result<(Uuid, Uuid), sqlx::Error> {
-    let (id, binding) = sqlx::query_as(
-        "insert into projects (id,title,location_id) values (gen_random_uuid(),$1,$2)
-         returning id, location_revision",
-    )
-    .bind(title)
-    .bind(location)
-    .fetch_one(&mut **tx)
-    .await?;
-    sqlx::query(
-        "insert into project_members (project_id,profile_id,access) values ($1,$2,'write')",
-    )
-    .bind(id)
-    .bind(profile)
-    .execute(&mut **tx)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("projects")
+        .columns(["id", "title", "location_id"])
+        .values_panic([
+            Func::cust("gen_random_uuid").into(),
+            Expr::val(title),
+            Expr::val(location),
+        ])
+        .returning(Returning::new().columns(["id", "location_revision"]))
+        .build_sqlx(PostgresQueryBuilder);
+    let (id, binding): (Uuid, Uuid) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?;
+    let (sql, args) = Query::insert()
+        .into_table("project_members")
+        .columns(["project_id", "profile_id", "access"])
+        .values_panic([Expr::val(id), Expr::val(profile), Expr::val("write")])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok((id, binding))
 }
 
@@ -36,16 +44,21 @@ pub(in crate::library) async fn initial_file(
     name: &str,
 ) -> Result<(Uuid, Uuid), ApiError> {
     let model = models::insert(tx, project, model_name).await?;
-    let file = sqlx::query_scalar(
-        "insert into project_files (id,project_id,model_id,kind,file_name)
-         values (gen_random_uuid(),$1,$2,$3,$4) returning id",
-    )
-    .bind(project)
-    .bind(model.id)
-    .bind(files::kind(name))
-    .bind(name)
-    .fetch_one(&mut **tx)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("project_files")
+        .columns(["id", "project_id", "model_id", "kind", "file_name"])
+        .values_panic([
+            Func::cust("gen_random_uuid").into(),
+            Expr::val(project),
+            Expr::val(model.id),
+            Expr::val(files::kind(name)),
+            Expr::val(name),
+        ])
+        .returning_col("id")
+        .build_sqlx(PostgresQueryBuilder);
+    let file = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?;
     Ok((model.id, file))
 }
 
@@ -58,26 +71,32 @@ pub(in crate::library) async fn anchor(
     intent: Option<&[u8]>,
     presentation: Option<(&Embedded, Option<&Discovery>)>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into project_imports (profile_id,import_id,revision_id,intent_sha256)
-         values ($1,$2,$3,$4)",
-    )
-    .bind(profile)
-    .bind(import_id)
-    .bind(revision)
-    .bind(intent)
-    .execute(&mut **tx)
-    .await?;
-    if let Some((embedded, discovery)) = presentation {
-        sqlx::query(
-            "insert into project_revision_presentations (revision_id,embedded,discovery)
-             values ($1,$2,$3)",
-        )
-        .bind(revision)
-        .bind(Json(embedded))
-        .bind(discovery.map(Json))
+    let (sql, args) = Query::insert()
+        .into_table("project_imports")
+        .columns(["profile_id", "import_id", "revision_id", "intent_sha256"])
+        .values_panic([
+            Expr::val(profile),
+            Expr::val(import_id),
+            Expr::val(revision),
+            Expr::val(intent.map(<[u8]>::to_vec)),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
+    if let Some((embedded, discovery)) = presentation {
+        let (sql, args) = Query::insert()
+            .into_table("project_revision_presentations")
+            .columns(["revision_id", "embedded", "discovery"])
+            .values_panic([
+                Expr::val(revision),
+                Expr::val(json_value(Some(embedded))?),
+                Expr::val(json_value(discovery)?),
+            ])
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }

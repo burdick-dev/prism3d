@@ -3,7 +3,11 @@ use std::collections::BTreeMap;
 use prism3d_contracts::storage::objects_v1::{
     Content, LocationId, ObjectId, ObjectRef, ReleaseRequest, VERSION, WriteRequest,
 };
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query};
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{
+    Expr, ExprTrait, Func, LockType, NullOrdering, OnConflict, Order, PostgresQueryBuilder, Query,
+    Returning,
+};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
@@ -12,6 +16,8 @@ use super::{BindError, Error, ManagedStorage};
 use crate::three_mf::BlobKey;
 
 const MANAGED_STORAGE: &str = "project_managed_storage";
+const OBJECTS: &str = "project_managed_objects";
+const RELEASES: &str = "project_managed_releases";
 const SETTINGS: &str = "project_storage_settings";
 const LOCATIONS: &str = "project_storage_locations";
 
@@ -138,18 +144,26 @@ pub(super) async fn claim(
     content: Content,
 ) -> Result<Intent, Error> {
     let size = i64::try_from(content.bytes)?;
-    let (write, object): (Uuid, Option<Uuid>) = sqlx::query_as(
-        "insert into project_managed_objects as saved (location_id,digest,size)
-         values ($1,$2,$3)
-         on conflict (location_id,digest) do update set size=excluded.size
-         where saved.size=excluded.size returning write_id,object_id",
-    )
-    .bind(Uuid::from(location))
-    .bind(content.sha256.as_slice())
-    .bind(size)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(Error::Evidence)?;
+    let (sql, args) = Query::insert()
+        .into_table(OBJECTS)
+        .columns(["location_id", "digest", "size"])
+        .values_panic([
+            Expr::val(Uuid::from(location)),
+            Expr::val(content.sha256.to_vec()),
+            Expr::val(size),
+        ])
+        .on_conflict(
+            OnConflict::columns(["location_id", "digest"])
+                .update_column("size")
+                .action_and_where(Expr::col((OBJECTS, "size")).equals(("excluded", "size")))
+                .to_owned(),
+        )
+        .returning(Returning::new().columns(["write_id", "object_id"]))
+        .build_sqlx(PostgresQueryBuilder);
+    let (write, object): (Uuid, Option<Uuid>) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::Evidence)?;
     Ok(Intent {
         request: WriteRequest {
             id: write.into(),
@@ -165,15 +179,21 @@ pub(super) async fn finish(
     request: WriteRequest,
     object: ObjectId,
 ) -> Result<(), Error> {
-    let rows = sqlx::query(
-        "update project_managed_objects set object_id=$1
-         where write_id=$2 and (object_id is null or object_id=$1)",
-    )
-    .bind(Uuid::from(object))
-    .bind(Uuid::from(request.id))
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let object = Uuid::from(object);
+    let (sql, args) = Query::update()
+        .table(OBJECTS)
+        .value("object_id", object)
+        .and_where(Expr::col("write_id").eq(Uuid::from(request.id)))
+        .and_where(
+            Expr::col("object_id")
+                .is_null()
+                .or(Expr::col("object_id").eq(object)),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let rows = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?
+        .rows_affected();
     if rows != 1 {
         return Err(Error::Evidence);
     }
@@ -185,15 +205,17 @@ pub(super) async fn reference(
     location: LocationId,
     sha256: [u8; 32],
 ) -> Result<ObjectRef, Error> {
-    let (size, object): (i64, Uuid) = sqlx::query_as(
-        "select size, object_id from project_managed_objects
-         where location_id=$1 and digest=$2 and object_id is not null",
-    )
-    .bind(Uuid::from(location))
-    .bind(sha256.as_slice())
-    .fetch_optional(db)
-    .await?
-    .ok_or(Error::Evidence)?;
+    let (sql, args) = Query::select()
+        .columns(["size", "object_id"])
+        .from(OBJECTS)
+        .and_where(Expr::col("location_id").eq(Uuid::from(location)))
+        .and_where(Expr::col("digest").eq(sha256.to_vec()))
+        .and_where(Expr::col("object_id").is_not_null())
+        .build_sqlx(PostgresQueryBuilder);
+    let (size, object): (i64, Uuid) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::Evidence)?;
     let bytes = u64::try_from(size)?;
     Ok(ObjectRef {
         object: object.into(),
@@ -207,6 +229,8 @@ pub(super) async fn queue_release(
     keys: impl IntoIterator<Item = BlobKey>,
 ) -> Result<(), Error> {
     let digests: Vec<_> = keys.into_iter().map(|key| key.bytes().to_vec()).collect();
+    // Only the rows actually unlinked by this statement may be journaled.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with unlinked as (
             delete from project_managed_objects
@@ -228,14 +252,16 @@ pub(super) async fn parts(
     keys: &[BlobKey],
 ) -> Result<BTreeMap<[u8; 32], ObjectRef>, Error> {
     let digests: Vec<_> = keys.iter().map(|key| key.bytes().to_vec()).collect();
-    let rows: Vec<(Vec<u8>, i64, Uuid)> = sqlx::query_as(
-        "select digest,size,object_id from project_managed_objects
-         where location_id=$1 and digest=any($2) and object_id is not null",
-    )
-    .bind(Uuid::from(location))
-    .bind(digests)
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["digest", "size", "object_id"])
+        .from(OBJECTS)
+        .and_where(Expr::col("location_id").eq(Uuid::from(location)))
+        .and_where(Expr::col("digest").eq(PgFunc::any(digests)))
+        .and_where(Expr::col("object_id").is_not_null())
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(Vec<u8>, i64, Uuid)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     rows.into_iter()
         .map(|(digest, size, object)| {
             let content = stored_content(digest, size)?;
@@ -251,12 +277,16 @@ pub(super) async fn parts(
 }
 
 pub(super) async fn releases(pool: &PgPool) -> Result<Vec<ReleaseRequest>, Error> {
-    let entries: Vec<(Uuid, Uuid, Vec<u8>, i64)> = sqlx::query_as(
-        "select id,object_id,digest,size from project_managed_releases
-         order by last_attempt_at nulls first,id limit 128",
-    )
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["id", "object_id", "digest", "size"])
+        .from(RELEASES)
+        .order_by_with_nulls("last_attempt_at", Order::Asc, NullOrdering::First)
+        .order_by("id", Order::Asc)
+        .limit(128)
+        .build_sqlx(PostgresQueryBuilder);
+    let entries: Vec<(Uuid, Uuid, Vec<u8>, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     entries
         .into_iter()
         .map(|(id, object, digest, size)| {
@@ -285,6 +315,8 @@ pub(super) async fn record_replay(
     confirmed: &[Uuid],
     failed: &[Uuid],
 ) -> Result<(), Error> {
+    // Delete confirmed releases and defer failed releases in one atomic statement.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with confirmed as (delete from project_managed_releases where id=any($1))
          update project_managed_releases set last_attempt_at=now() where id=any($2)",

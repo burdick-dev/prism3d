@@ -36,6 +36,7 @@ class Reason(enum.Enum):
     OUTPUT_NOT_EMPTY = "output directory must be empty"
     UNSAFE_INPUT = "missing or unsafe packaging input"
     MISSING_ARCHIVE = "expected chart"
+    INVALID_ARCHIVE = "Compose archive differs from the staged bundle"
     INVALID_COMPOSE = "invalid Compose bundle"
 
 
@@ -298,22 +299,43 @@ def archive_bundle(stage: Path, files: Sequence[str], archive: Path) -> None:
             tar.add(stage / name, arcname=name, recursive=False, filter=anonymous)
 
 
+def member_matches(tar: tarfile.TarFile, member: tarfile.TarInfo, staged: Path) -> bool:
+    if member.type != tarfile.REGTYPE or member.size != staged.stat().st_size:
+        return False
+    content = tar.extractfile(member)
+    if content is None:
+        return False
+    with content:
+        return content.read() == staged.read_bytes()
+
+
+def verify_bundle_archive(stage: Path, files: Sequence[str], archive: Path) -> None:
+    """Verify the download contains the checked files, without extracting to disk."""
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members = tar.getmembers()
+            if [member.name for member in members] != list(files):
+                raise PackagingError(Reason.INVALID_ARCHIVE, str(archive))
+            for name, member in zip(files, members, strict=True):
+                if not member_matches(tar, member, stage / name):
+                    raise PackagingError(Reason.INVALID_ARCHIVE, name)
+    except (OSError, EOFError, tarfile.TarError) as error:
+        raise PackagingError(Reason.INVALID_ARCHIVE, str(archive)) from error
+
+
 def package_compose(bundle: Bundle, version: str, root: Path, work: Path, dist: Path, env: Mapping[str, str]) -> None:
     """Stage one Compose download, point it at the published images, archive it and render it."""
     stage = work / f"{bundle.product}-compose"
-    check = work / f"{bundle.product}-check"
     archive = dist / f"{bundle.product}-compose-{version}.tar.gz"
     stage_files(root, stage, bundle.files)
     for name, expression in bundle.edits.items():
         edit_yaml(stage / name, expression, env)
-    archive_bundle(stage, bundle.files, archive)
-    check.mkdir()
-    with tarfile.open(archive) as tar:
-        tar.extractall(check, filter="data")
     # Render in isolation. Never serialize Compose's expanded configuration into a download.
-    check_compose(check, bundle, None)
+    check_compose(stage, bundle, None)
     for overlay in overlays(bundle):
-        check_compose(check, bundle, overlay)
+        check_compose(stage, bundle, overlay)
+    archive_bundle(stage, bundle.files, archive)
+    verify_bundle_archive(stage, bundle.files, archive)
 
 
 def private_output(text: str) -> Path:

@@ -5,7 +5,8 @@ import type { TypeProperty } from "../data/filament-type";
 import { amount, hardnessOf, NONE, rangeOf, sourceLine, sourceName, toleranceOf, weight } from "../data/format";
 import { marks } from "./errata";
 import { reading } from "./measurements";
-import { type FromType, sourcesOf, type Typed, typed, typedDrying, typedEnclosure } from "./typed";
+import { typeSource } from "./type-source";
+import { sourcesOf, type Typed, typed, typedDrying, typedEnclosure } from "./typed";
 
 type Tile = { field: string; label: string; source?: Source } & Typed;
 const range = (unit: string) => (value: Range) => rangeOf(value, unit);
@@ -47,22 +48,6 @@ export function materialTiles(filament: Filament): Tile[] {
     { field: "shore_hardness", label: "Shore hardness", value: hardnessOf(filament.shore_hardness) },
   ];
 }
-
-const host = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-};
-
-const typeSource = (from: FromType, scope: string) =>
-  html`${from.part ? `${from.part}: ` : ""}${from.text}${
-    from.url
-      ? html` · <a class=${`${scope}-source-link`}
-    href=${from.url} rel="noreferrer" target="_blank">${host(from.url)} ↗</a>`
-      : nothing
-  }`;
 
 function ownSource(tile: Tile, sources: Sources): string {
   if (tile.source) return sourceName(tile.source);

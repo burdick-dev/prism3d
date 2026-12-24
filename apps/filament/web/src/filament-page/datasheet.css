@@ -51,8 +51,60 @@ filament-filament-detail .filament-filament-detail-datasheet-cell {
   padding: 6px 0 6px 8px;
   text-align: right;
 }
+filament-filament-detail .filament-filament-detail-datasheet-cell,
+filament-filament-detail .filament-filament-detail-datasheet-property {
+  vertical-align: top;
+}
 filament-filament-detail .filament-filament-detail-datasheet-cell {
   font: var(--type-body-strong);
+}
+filament-filament-detail .filament-filament-detail-datasheet-reading {
+  display: block;
+}
+filament-filament-detail .filament-filament-detail-datasheet-specimen {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-filament-detail .filament-filament-detail-datasheet-no-sheet,
+filament-filament-detail .filament-filament-detail-type-references-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+filament-filament-detail .filament-filament-detail-type-references {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+filament-filament-detail .filament-filament-detail-type-references-title {
+  margin: 0;
+  font: var(--type-body-strong);
+}
+filament-filament-detail .filament-filament-detail-type-references-list {
+  margin: 0;
+}
+filament-filament-detail .filament-filament-detail-type-reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  column-gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+filament-filament-detail .filament-filament-detail-type-reference-value {
+  margin: 0;
+  font: var(--type-body-strong);
+  text-align: right;
+}
+filament-filament-detail .filament-filament-detail-type-reference-source {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
 }
 
 @container (min-width: 560px) {

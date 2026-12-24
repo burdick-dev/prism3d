@@ -149,6 +149,14 @@ filament-spool-detail .filament-spool-detail-datasheet-cell {
 filament-spool-detail .filament-spool-detail-datasheet-cell {
   font: var(--type-body-strong);
 }
+filament-spool-detail .filament-spool-detail-datasheet-reading {
+  display: block;
+}
+filament-spool-detail .filament-spool-detail-datasheet-specimen {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
 
 @media (max-width: 719px) {
   filament-spool-detail .filament-spool-detail-link-head,

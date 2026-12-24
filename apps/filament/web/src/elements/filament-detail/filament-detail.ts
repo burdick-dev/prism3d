@@ -12,6 +12,7 @@ import { colors } from "../../filament-page/colors";
 import { datasheet } from "../../filament-page/datasheet";
 import { missingDetail } from "../../filament-page/detail-state";
 import { materialTiles, printTiles, sizes, tiles } from "../../filament-page/settings";
+import { referencesOf } from "../../filament-page/type-references";
 import { typeNote } from "../../filament-page/typed";
 import { yourSpools } from "../../filament-page/your-spools";
 import { attribution, stockChange } from "../../frame";
@@ -71,7 +72,7 @@ class FilamentDetail extends LitElement {
       <div class="filament-columns filament-filament-detail-columns">
         <div class="filament-main filament-filament-detail-main">
           ${colors(filament.colors, value.owned, from, `${this.section}-colors`)}
-          ${datasheet(filament, SCOPE, sheetId, held)}
+          ${datasheet(filament, SCOPE, sheetId, { held, references: referencesOf(filament) })}
         </div>
         <div class="filament-side filament-filament-detail-side">
           ${tiles({ id: `${this.section}-settings`, title: "Print settings", scope: SCOPE, tiles: printTiles(filament), sources: filament.sources, errata })}

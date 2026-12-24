@@ -97,8 +97,11 @@ fn remaining(printer: &Printer) -> Option<u64> {
     let seconds = printer.remaining_seconds.or_else(|| {
         let progress = printer.job_progress?;
         let elapsed = printer.print_duration?;
-        ((0.01..1.0).contains(&progress) && elapsed > 0.)
-            .then(|| elapsed * (1. - progress) / progress)
+        if (0.01..1.0).contains(&progress) && elapsed > 0. {
+            Some(elapsed * (1. - progress) / progress)
+        } else {
+            None
+        }
     })?;
     // A time left below zero reads as none left.
     numbers::truncated(seconds.round().max(0.))

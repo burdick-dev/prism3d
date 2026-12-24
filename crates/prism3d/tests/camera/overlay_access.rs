@@ -245,6 +245,25 @@ async fn overlay_estimates_remaining_time_but_never_exposes_private_preparation_
 }
 
 #[tokio::test]
+async fn overlay_omits_an_estimate_without_usable_print_progress_and_duration() {
+    let db = common::database().await;
+    let (app, id) = printing(&db).await;
+    let link = grant(&app, id, &["left"], false).await;
+    for (progress, duration) in [(0.005, 100.0), (1.0, 100.0), (0.25, 0.0)] {
+        sqlx::query(
+            "update printers set remaining_seconds=null, job_progress=$2, print_duration=$3 where id=$1",
+        )
+        .bind(id)
+        .bind(progress)
+        .bind(duration)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(public_view(&app, &link).await, json!({"data":{}}));
+    }
+}
+
+#[tokio::test]
 async fn temporarily_missing_camera_clears_output_until_the_same_source_returns() {
     let db = common::database().await;
     let (app, id) = workshop(&db, "rtsp://camera.invalid/front").await;

@@ -184,19 +184,9 @@ missing, unreadable or malformed prevents startup; an empty path is not
 the same as omitting the variable.
 
 **Compose:** Grant UID 10001 read access to the file on the host (for
-example with a file ACL). Save this override as `$HOME/filament-settings.yaml`:
-
-```yaml
-# filament-settings.yaml
-services:
-  filament:
-    environment:
-      PRISM3D_SETTINGS_KEY_FILE: /run/secrets/filament-settings-key
-    secrets: [filament-settings-key]
-secrets:
-  filament-settings-key:
-    file: ${FILAMENT_STANDALONE_SETTINGS_KEY_FILE:?Set the host settings key path}
-```
+example with a file ACL). Save the
+[settings key override](../../deploy/compose/filament.settings.yaml)
+(use **Download raw file** on GitHub) as `$HOME/filament-settings.yaml`.
 
 Keep the session key from the sandbox instructions. Include the override
 on subsequent commands, alongside any sign-in provider override:

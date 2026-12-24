@@ -1,12 +1,10 @@
 import unittest
 
 from tools.ci.browser_apps import published_uses
-from tools.ci.changes import Selection, select
+from tools.ci.changes import APPS, FULL, SERVICES, WEB, Selection, select
+from tools.ci.check_inputs import CHECKS, INPUTS
 from tools.process import ROOT
 
-APPS = frozenset({"filament", "printers", "production", "projects", "settings"})
-SERVICES = frozenset({"filament", "printers", "production", "projects", "host", "shared", "storage"})
-WEB = APPS | {"host", "shared"}
 POSTGRES = ("postgres",)
 
 
@@ -14,116 +12,144 @@ class Changes(unittest.TestCase):
     def setUp(self) -> None:
         self.consumers = published_uses(ROOT)
 
-    def test_documentation_skips_owners_but_an_empty_diff_is_conservative(self) -> None:
-        self.assertEqual(select([], self.consumers), Selection(SERVICES, WEB, APPS, POSTGRES))
+    def plan(self, *paths: str) -> Selection:
+        return select(paths, self.consumers)
+
+    def test_docs_skip_everything_but_an_empty_diff_or_unknown_input_is_conservative(self) -> None:
         self.assertEqual(
-            select(
-                ["README.md", "docs/development/ci.md", "apps/filament/service/migrations/README.md"], self.consumers
-            ),
+            self.plan("README.md", "docs/guides/filament-standalone.md", "apps/filament/service/migrations/README.md"),
             Selection(),
         )
+        for paths in (
+            (),
+            ("new-build-input.toml",),
+            ("apps/new-app/web/index.ts",),
+            ("crates/contracts/src/future-port.rs",),
+            ("deploy/compose/future.yaml",),
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(self.plan(*paths), FULL)
 
-    def test_implementation_changes_select_only_the_owning_service_or_web_lane_and_browser(self) -> None:
-        for app, service in (
+    def test_private_printers_source_selects_real_composition_and_peer_evidence_not_peer_owners(self) -> None:
+        result = self.plan("apps/printers/service/src/printers/history.rs")
+        self.assertEqual(result.service, {"printers"})
+        self.assertEqual(result.rust_lint, {"printers", "prism3d"})
+        self.assertEqual(result.rust_lanes, {"printers", "prism3d", "filament-machines"})
+        self.assertEqual(result.coverage, ["printers-service"])
+        self.assertEqual(result.web, set())
+        self.assertEqual(result.browser, {"printers"})
+        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.checks, {"source", "queries"})
+        self.assertEqual(result.tool_jobs, {"scripts", "lint"})
+
+    def test_service_test_edits_do_not_select_peer_or_browser_work(self) -> None:
+        for owner, path in (
             ("filament", "apps/filament/service/tests/inventory/main.rs"),
-            ("filament", "apps/filament/service/tests/inventory/main.rs"),
-            ("printers", "apps/printers/service/tests/preferences.rs"),
+            ("printers", "apps/printers/service/src/printers/history_tests.rs"),
             ("projects", "apps/projects/service/tests/library.rs"),
             ("production", "apps/production/service/tests/store.rs"),
+            ("storage", "storage/service/tests/registry.rs"),
         ):
-            with self.subTest(path=service):
-                owner = frozenset({app})
-                self.assertEqual(select([service], self.consumers), Selection(service=owner, browser=owner))
-        for app in APPS:
-            with self.subTest(web=app):
-                owner = frozenset({app})
-                self.assertEqual(
-                    select([f"apps/{app}/web/src/main.ts"], self.consumers), Selection(web=owner, browser=owner)
-                )
+            with self.subTest(path=path):
+                result = self.plan(path)
+                self.assertEqual(result.rust_lanes, {owner})
+                self.assertEqual(result.service, {owner})
+                self.assertEqual(result.coverage, [f"{owner}-service"])
+                self.assertEqual(result.browser, set())
+                self.assertEqual(result.composed, ())
 
-    def test_browser_tests_do_not_request_unrelated_coverage(self) -> None:
-        result = select(["e2e/apps/projects/library.browser.ts"], self.consumers)
-        self.assertEqual(result, Selection(browser=frozenset({"projects"})))
+    def test_unchanged_settings_and_production_browser_lanes_are_not_new_standalone_services(self) -> None:
+        for app in APPS:
+            with self.subTest(app=app):
+                result = self.plan(f"apps/{app}/web/src/main.ts")
+                self.assertEqual(result.rust_lanes, set())
+                self.assertEqual(result.web, {app})
+                self.assertEqual(result.browser, {app})
+                self.assertEqual(result.composed, POSTGRES)
+                self.assertEqual(result.coverage, [f"{app}-web"])
+
+    def test_browser_cases_do_not_request_application_coverage(self) -> None:
+        result = self.plan("e2e/apps/projects/library.browser.ts")
+        self.assertEqual(result.browser, {"projects"})
+        self.assertEqual(result.checks, {"browser-tooling", "source"})
         self.assertEqual(result.coverage, [])
 
-    def test_legacy_in_tree_service_dependencies_keep_their_consumer_integration_tests(self) -> None:
-        for path, owner, services in (
-            ("apps/filament/service/src/lib.rs", "filament", {"filament", "printers"}),
-            ("apps/filament/service/src/lib.rs", "filament", {"filament", "printers"}),
-            ("crates/filament/src/import/mod.rs", "filament", {"filament", "host", "printers"}),
-            ("apps/printers/service/src/lib.rs", "printers", {"filament", "printers"}),
-            (
-                "apps/production/service/migrations/0001_production.sql",
-                "production",
-                {"production", "printers", "projects"},
-            ),
-            ("apps/projects/service/src/lib.rs", "projects", {"printers", "projects"}),
+    def test_production_keeps_the_projects_peer_and_a_selected_owner_does_not_run_it_twice(self) -> None:
+        production = "apps/production/service/migrations/sqlite/0001_production.sql"
+        result = self.plan(production)
+        self.assertEqual(result.service, {"production"})
+        self.assertEqual(result.rust_lanes, {"prism3d", "production", "projects-production"})
+        self.assertEqual(result.coverage, ["production-service"])
+        self.assertEqual(result.checks, {"migrations"})
+        both = self.plan(production, "apps/projects/service/tests/library.rs")
+        self.assertEqual(both.rust_lanes, {"prism3d", "production", "projects"})
+
+    def test_rust_bundle_keeps_host_coverage_separate_from_printers(self) -> None:
+        result = self.plan("crates/prism3d/src/app.rs")
+        self.assertEqual(result.rust_lanes, {"host", "prism3d"})
+        self.assertEqual(result.coverage, ["host-service"])
+        self.assertEqual(result.browser, set())
+        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(self.plan("crates/filament/src/import/mod.rs").service, {"filament", "host"})
+
+    def test_in_process_contract_selects_declared_readers_and_shared_contract_tests(self) -> None:
+        result = self.plan("crates/contracts/src/machines/print_records_v1/record.rs")
+        self.assertEqual(result.service, {"printers", "projects", "shared"})
+        self.assertEqual(result.rust_lanes, {"printers", "projects", "shared", "prism3d"})
+        self.assertEqual(result.browser, {"printers", "projects"})
+        self.assertEqual(result.web, {"printers", "projects"})
+        self.assertEqual(result.composed, POSTGRES)
+
+    def test_storage_runtime_inputs_keep_both_linked_app_consumers(self) -> None:
+        storage = self.plan("storage/service/migrations/sqlite/0005_local_enrollments.sql")
+        self.assertEqual(storage.service, {"storage", "filament", "projects"})
+        self.assertEqual(storage.rust_lanes, {"storage", "filament", "projects", "prism3d"})
+        self.assertEqual(storage.checks, {"migrations"})
+
+    def test_published_manifest_follows_actual_uses_and_does_not_select_rust(self) -> None:
+        result = self.plan("apps/filament/web/manifest.json")
+        self.assertEqual(result.web, {"filament", "printers", "settings"})
+        self.assertEqual(result.browser, result.web)
+        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.service, set())
+
+    def test_shared_and_workspace_inputs_select_their_language_consumers(self) -> None:
+        for path in ("Cargo.lock", "crates/test-support/build.rs"):
+            with self.subTest(path=path):
+                result = self.plan(path)
+                self.assertEqual(result.service, SERVICES)
+                self.assertEqual(result.web, set())
+                self.assertEqual(result.composed, POSTGRES)
+        for path in ("shared/http/src/lib.rs", "shared/home-assistant/src/client.rs"):
+            with self.subTest(path=path):
+                result = self.plan(path)
+                self.assertEqual(result.service, {"shared", "host", "printers", "filament"})
+                self.assertEqual(result.web, set())
+                self.assertEqual(result.composed, POSTGRES)
+        for path in ("bun.lock", "shared/web/src/runtime/index.ts", "host/web/projects/entry.ts"):
+            with self.subTest(path=path):
+                result = self.plan(path)
+                self.assertEqual(result.service, set())
+                self.assertEqual(result.web, WEB)
+                self.assertEqual(result.browser, APPS)
+
+    def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
+        for path, checks in (
+            ("tools/ci/attribution.py", {"python"}),
+            (".github/workflows/attribution.yml", {"python", "workflows"}),
+            ("biome.json", {"biome-config"}),
+            ("apps/filament/service/api/v1.yaml", {"api"}),
+            ("deploy/compose/filament.settings.yaml", {"filament-package"}),
+            ("deploy/compose/project-s3.yaml", {"project-storage"}),
+            ("docker/filament-catalog.Dockerfile", {"catalog"}),
+            ("scripts/filaments.ts", {"catalog-script", "source"}),
         ):
             with self.subTest(path=path):
-                self.assertEqual(
-                    select([path], self.consumers), Selection(frozenset(services), browser=frozenset({owner}))
-                )
-
-    def test_multi_app_changes_select_the_real_composed_check_but_not_every_owner(self) -> None:
-        result = select(
-            ["apps/printers/service/src/printers/store.rs", "apps/settings/web/src/page.ts"], self.consumers
-        )
-        self.assertEqual(
-            result,
-            Selection(
-                frozenset({"filament", "printers"}),
-                frozenset({"settings"}),
-                frozenset({"printers", "settings"}),
-                POSTGRES,
-            ),
-        )
-        self.assertEqual(result.coverage, ["filament-service", "printers-service", "settings-web"])
-
-    def test_in_process_contract_selects_both_app_readers_and_its_own_contract_tests(self) -> None:
-        result = select(["crates/contracts/src/machines/print_records_v1/record.rs"], self.consumers)
-        apps = frozenset({"printers", "projects"})
-        self.assertEqual(result, Selection(apps | {"shared"}, apps, apps, POSTGRES))
-        self.assertEqual(
-            result.coverage, ["printers-service", "printers-web", "projects-service", "projects-web", "shared-service"]
-        )
-
-    def test_storage_is_independent_and_its_public_contract_adds_consumers(self) -> None:
-        self.assertEqual(
-            select(["storage/service/tests/registry.rs"], self.consumers),
-            Selection(service=frozenset({"storage"})),
-        )
-        self.assertEqual(
-            select(["storage/service/migrations/sqlite/0005_local_enrollments.sql"], self.consumers),
-            Selection(service=frozenset({"filament", "printers", "projects", "storage"})),
-        )
-        result = select(["crates/contracts/src/storage/objects_v1/authority.rs"], self.consumers)
-        apps = frozenset({"filament", "projects"})
-        self.assertEqual(result, Selection(apps | {"storage", "shared"}, apps, apps, POSTGRES))
-
-    def test_publication_consumers_run_web_and_browser_without_a_service_lane(self) -> None:
-        apps = frozenset({"filament", "printers", "settings"})
-        self.assertEqual(
-            select(["apps/filament/web/manifest.json"], self.consumers),
-            Selection(web=apps, browser=apps, composed=POSTGRES),
-        )
-
-    def test_host_shared_and_workflow_changes_select_every_owner_and_supported_backend(self) -> None:
-        for path in (
-            "host/service/src/routes.rs",
-            "host/web/projects/entry.ts",
-            "shared/web/src/runtime/index.ts",
-            "crates/prism3d/src/app.rs",
-            "crates/contracts/src/host/identity_v1.rs",
-            "crates/contracts/src/future-port.rs",
-            "shared/http/src/lib.rs",
-            "tools/ci/gate.py",
-            ".github/workflows/repo.yml",
-            ".github/actions/setup-rust-coverage/action.yml",
-            "codecov.yml",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(select([path], self.consumers), Selection(SERVICES, WEB, APPS, POSTGRES))
-
-    def test_shared_dependency_updates_keep_the_unaffected_language_out(self) -> None:
-        self.assertEqual(select(["Cargo.lock"], self.consumers), Selection(service=SERVICES, composed=POSTGRES))
-        self.assertEqual(select(["bun.lock"], self.consumers), Selection(web=WEB, browser=APPS, composed=POSTGRES))
+                result = self.plan(path)
+                self.assertEqual(result.checks, checks)
+                self.assertEqual(result.coverage, [])
+                self.assertEqual(result.browser, set())
+        self.assertEqual(self.plan("deploy/compose/filament.settings.yaml").composed, ())
+        self.assertEqual(self.plan(".github/workflows/repo.yml"), FULL)
+        self.assertEqual(FULL.checks, CHECKS)
+        self.assertEqual(set(INPUTS), CHECKS)

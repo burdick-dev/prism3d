@@ -16,7 +16,6 @@ from tools.packaging.filament import (
     check_forwarded,
     check_settings_key,
     forwarded,
-    guide_override,
     proxy_image,
 )
 from tools.packaging.tests.mutate import added, changed, without
@@ -176,14 +175,6 @@ def with_settings_key(replace: str) -> dict[str, object]:
 
 
 class SettingsKeyOverride(unittest.TestCase):
-    def test_the_override_is_copied_from_the_guide_up_to_the_end_of_its_code_block(self) -> None:
-        guide = "Intro\n```yaml\n# filament-settings.yaml\nservices:\n  filament: {}\n```\nMore\n```\nother\n```\n"
-        self.assertEqual(guide_override(guide), "# filament-settings.yaml\nservices:\n  filament: {}\n")
-
-    def test_a_guide_without_the_override_stops_the_check(self) -> None:
-        with self.assertRaises(ToolError):
-            guide_override("# Standalone Filament\n")
-
     def test_the_key_stays_in_its_file_and_reaches_only_filament(self) -> None:
         for replace in ("false", "true"):
             with self.subTest(replace=replace):

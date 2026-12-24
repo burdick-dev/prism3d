@@ -1,0 +1,8 @@
+services:
+  filament:
+    environment:
+      PRISM3D_SETTINGS_KEY_FILE: /run/secrets/filament-settings-key
+    secrets: [filament-settings-key]
+secrets:
+  filament-settings-key:
+    file: ${FILAMENT_STANDALONE_SETTINGS_KEY_FILE:?Set the host settings key path}

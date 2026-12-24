@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools.ci.ratchet import limit, main, measure_clippy, measure_source, tracked_sources
-from tools.ci.rust_owners import OWNER_PACKAGES
+from tools.ci.rust_owners import LINT_PACKAGES
 from tools.process import ROOT, run
 
 
@@ -194,7 +194,7 @@ class ScopedClippy(unittest.TestCase):
             budget += f"{rule} removed-crate/src/lib.rs 1\n"
         packages = [
             {"id": name, "name": name, "targets": [], "manifest_path": str(ROOT / "relocated" / name / "Cargo.toml")}
-            for names in OWNER_PACKAGES.values()
+            for names in LINT_PACKAGES.values()
             for name in names
         ]
         next(pkg for pkg in packages if pkg["name"] == "prism3d-storage")["manifest_path"] = str(

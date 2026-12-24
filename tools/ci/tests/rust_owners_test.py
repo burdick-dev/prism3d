@@ -8,7 +8,8 @@ from typing import Any
 from unittest.mock import patch
 
 from tools.ci.rust_owners import (
-    OWNER_PACKAGES,
+    LINT_PACKAGES,
+    RUST_LANES,
     ArtifactSetMismatchError,
     MissingInputError,
     PackageOwnershipError,
@@ -21,6 +22,7 @@ from tools.ci.rust_owners import (
     plan,
     report,
     test_owner,
+    workspace_packages,
 )
 from tools.process import ToolError
 
@@ -45,22 +47,26 @@ def artifact(package_id: str, kind: str, name: str, *, test: bool = True) -> dic
 
 class OwnerPlan(unittest.TestCase):
     def setUp(self) -> None:
-        self.packages = [package(name) for names in OWNER_PACKAGES.values() for name in names]
+        self.packages = [package(name) for names in LINT_PACKAGES.values() for name in names]
         for pkg in self.packages:
             if pkg["name"] == "prism3d":
                 pkg["targets"].extend([target("bin", "prism3d"), target("test", "camera"), target("test", "health")])
             elif pkg["name"] == "filament-service":
-                pkg["targets"].extend([target("test", "health"), target("example", "demo", test=False)])
+                pkg["targets"].extend(
+                    [target("test", "health"), target("test", "printers"), target("example", "demo", test=False)]
+                )
             elif pkg["name"] == "prism3d-ai":
                 pkg["targets"].append(target("test", "new_target"))
+            elif pkg["name"] == "project-service":
+                pkg["targets"].append(target("test", "library"))
 
     def test_all_targets_of_each_package_follow_its_owner_including_shared_test_names(self) -> None:
         groups = plan(self.packages)
-        self.assertEqual(set(groups), {"printers", "filament", "projects", "production", "host", "storage", "shared"})
+        self.assertEqual(set(groups), RUST_LANES)
+        self.assertEqual(groups["printers"], [("printer-service", ("lib",), "printer-service")])
         self.assertCountEqual(
-            groups["printers"],
+            groups["prism3d"],
             [
-                ("printer-service", ("lib",), "printer-service"),
                 ("prism3d", ("lib",), "prism3d"),
                 ("prism3d", ("bin",), "prism3d"),
                 ("prism3d", ("test",), "camera"),
@@ -73,10 +79,24 @@ class OwnerPlan(unittest.TestCase):
                 ("filament", ("lib",), "filament"),
                 ("filament-service", ("lib",), "filament-service"),
                 ("filament-service", ("test",), "health"),
+                ("filament-service", ("test",), "printers"),
             ],
         )
         self.assertIn(("prism3d-ai", ("test",), "new_target"), groups["host"])
-        self.assertEqual(sum(len(targets) for targets in groups.values()), 22)
+        self.assertEqual(sum(len(groups[owner]) for owner in LINT_PACKAGES), 24)
+
+    def test_the_real_workspace_has_distinct_owner_and_composition_targets(self) -> None:
+        groups = plan(workspace_packages())
+        self.assertTrue(groups["printers"])
+        self.assertIn("bambu", {key[2] for key in groups["prism3d"]})
+        self.assertEqual([key[2] for key in groups["filament-machines"]], ["printers"])
+        self.assertEqual([key[2] for key in groups["projects-production"]], ["library"])
+
+    def test_a_removed_peer_executable_fails_planning(self) -> None:
+        filament = next(p for p in self.packages if p["name"] == "filament-service")
+        filament["targets"].remove(target("test", "printers"))
+        with self.assertRaises(PlanError):
+            plan(self.packages)
 
     def test_unowned_and_removed_packages_fail_even_if_no_target_is_testable(self) -> None:
         packages = [p for p in self.packages if p["name"] != "project-service"]
@@ -90,10 +110,11 @@ class OwnerPlan(unittest.TestCase):
         lib = artifact("filament", "lib", "filament")
         service = artifact("filament-service", "lib", "filament-service")
         integration = artifact("filament-service", "test", "health")
+        peer = artifact("filament-service", "test", "printers")
         changed = Counter({("filament-service", ("test",), "health"): 1})
         for artifacts, missing, unexpected in [
-            ([lib, service], changed, Counter()),
-            ([lib, service, integration, integration], Counter(), changed),
+            ([lib, service, peer], changed, Counter()),
+            ([lib, service, peer, integration, integration], Counter(), changed),
         ]:
             with (
                 self.subTest(missing=missing, unexpected=unexpected),
@@ -123,6 +144,7 @@ class OwnerPlan(unittest.TestCase):
                 [call.args[0] for call in command.call_args_list],
                 [
                     ["cargo", "test", *args, "--tests"],
+                    ["cargo", "fmt", "--check", "-p", "prism3d-storage", "-p", "production-service"],
                     ["cargo", "clippy", *args, "-p", "production-service", "--all-targets", "--", "-D", "warnings"],
                 ],
             )
@@ -140,6 +162,7 @@ class OwnerPlan(unittest.TestCase):
             artifact("filament", "lib", "filament"),
             artifact("filament-service", "lib", "filament-service"),
             artifact("filament-service", "test", "health"),
+            artifact("filament-service", "test", "printers"),
             artifact("filament-service", "bin", "filament-service-program", test=False),
             {"reason": "build-finished", "success": True},
         ]
@@ -151,6 +174,7 @@ class OwnerPlan(unittest.TestCase):
                     "filament/filament",
                     "filament-service/filament-service",
                     "filament-service/health",
+                    "filament-service/printers",
                     "filament-service/filament-service-program",
                 ],
             )
@@ -158,10 +182,13 @@ class OwnerPlan(unittest.TestCase):
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
         for owner, setting in (
             ("printers", "MACHINES_TEST_ENGINE"),
+            ("prism3d", "MACHINES_TEST_ENGINE"),
             ("filament", "FILAMENT_TEST_ENGINE"),
             ("host", "HOST_TEST_ENGINE"),
             ("projects", "PROJECTS_TEST_ENGINE"),
             ("production", "PRODUCTION_TEST_ENGINE"),
+            ("filament-machines", "FILAMENT_TEST_ENGINE"),
+            ("projects-production", "PROJECTS_TEST_ENGINE"),
         ):
             with self.subTest(owner=owner):
                 self.check_engines(owner, setting)
@@ -181,6 +208,14 @@ class OwnerPlan(unittest.TestCase):
             self.assertEqual([call.args[0] for call in calls], [build.call_args.args[0]] * 2)
             self.assertEqual([call.kwargs["env"][setting] for call in calls], ["postgres", "sqlite"])
             self.assertEqual(maps.call_count, 1)
+            if owner == "filament-machines":
+                self.assertEqual(
+                    calls[0].args[0], ["cargo", "test", "--locked", "-p", "filament-service", "--test", "printers"]
+                )
+            if owner == "projects-production":
+                self.assertEqual(
+                    calls[0].args[0], ["cargo", "test", "--locked", "-p", "project-service", "--test", "library"]
+                )
 
 
 def json_lines(messages: list[dict[str, Any]]) -> bytes:
@@ -225,6 +260,15 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ArtifactSetMismatchError) as raised:
                 report(root, ["host", "shared"])
             self.assertEqual((raised.exception.missing, raised.exception.unexpected), ({"shared"}, set()))
+            run.assert_not_called()
+
+    def test_a_missing_combined_or_peer_input_fails_even_when_the_owner_has_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch("tools.ci.rust_owners.run") as run:
+            root = Path(tmp)
+            write_inputs(root, "printers")
+            with self.assertRaises(ArtifactSetMismatchError) as raised:
+                report(root, ["printers", "prism3d", "filament-machines"])
+            self.assertEqual(raised.exception.missing, {"prism3d", "filament-machines"})
             run.assert_not_called()
 
     def test_report_rejects_an_extra_complete_owner_artifact_before_running_llvm(self) -> None:

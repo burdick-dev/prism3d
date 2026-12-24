@@ -18,70 +18,114 @@ env:
 
 jobs:
   scripts:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tool-jobs), 'scripts')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check shell scripts
-        run: sh -n .agents/prepare .agents/setup docker/fetch-catalog.sh
+        if: contains(fromJSON(needs.changes.outputs.checks), 'shell')
+        run: git ls-files -z -- '*.sh' .agents/prepare .agents/setup | xargs -0 -n 1 sh -n
       - name: Lint shell scripts
+        if: contains(fromJSON(needs.changes.outputs.checks), 'shell')
         run: |
           command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck .agents/prepare .agents/setup deploy/container/entrypoint.sh docker/fetch-catalog.sh e2e/run.sh e2e/run-standalone.sh e2e/run-ingress.sh
+          git ls-files -z -- '*.sh' .agents/prepare .agents/setup | xargs -0 shellcheck
       - name: Lint and type-check the tooling
+        if: contains(fromJSON(needs.changes.outputs.checks), 'python')
         run: |
           pipx run ruff==0.17.4 check tools
           pipx run ruff==0.17.4 format --check tools
           pipx run mypy==2.5.0
       - name: Test the tooling
+        if: contains(fromJSON(needs.changes.outputs.checks), 'python')
         run: python3 -B -m unittest discover -s tools -t . -p '*_test.py'
       - name: Keep file sizes and ratcheted rules within their budget
+        if: contains(fromJSON(needs.changes.outputs.checks), 'source')
         run: python3 -m tools.ci.ratchet source
-      - name: Check Compose and render the workshop and standalone Helm charts
-        run: |
-          python3 -m tools.packaging.workshop
-          python3 -m tools.packaging.filament
+
+  package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tool-jobs), 'package')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Workshop Compose and Helm
+        if: contains(fromJSON(needs.changes.outputs.checks), 'workshop-package')
+        run: python3 -m tools.packaging.workshop
+      - name: Check standalone Filament Compose and Helm
+        if: contains(fromJSON(needs.changes.outputs.checks), 'filament-package')
+        run: python3 -m tools.packaging.filament
       - name: Check the Tailscale Compose file
+        if: contains(fromJSON(needs.changes.outputs.checks), 'tailscale-package')
         run: docker compose -f compose.yaml -f deploy/compose/tailscale.yaml config --quiet
       - name: Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog
+        if: contains(fromJSON(needs.changes.outputs.checks), 'catalog')
         run: python3 -m tools.packaging.catalog_override
       - name: Check packaged Projects Storage boundaries
+        if: contains(fromJSON(needs.changes.outputs.checks), 'project-storage')
         run: python3 -m tools.packaging.project_storage
       - name: Check private SearXNG transport
+        if: contains(fromJSON(needs.changes.outputs.checks), 'project-search')
         run: python3 -m tools.packaging.project_search
 
   lint:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.tool-jobs), 'lint')
     runs-on: ubuntu-latest
+    env:
+      CHECKS: ${{ needs.changes.outputs.checks }}
+      WEB_OWNERS: ${{ needs.changes.outputs.web-owners }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - name: Check workflows
+        if: contains(fromJSON(env.CHECKS), 'workflows')
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint@sha256:ef8299f97635c4c30e2298f48f30763ab782a4ad2c95b744649439a039421e36 -color
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - id: bun
+        if: >-
+          env.WEB_OWNERS != '[]' || contains(fromJSON(env.CHECKS), 'biome-config')
+          || contains(fromJSON(env.CHECKS), 'browser-tooling') || contains(fromJSON(env.CHECKS), 'catalog-script')
+          || contains(fromJSON(env.CHECKS), 'queries') || contains(fromJSON(env.CHECKS), 'timeouts')
+          || contains(fromJSON(env.CHECKS), 'api')
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Lint and check formatting of the web and behavioral tests
-        run: |
-          bun install --frozen-lockfile
-          bunx biome ci --error-on-warnings .
+      - name: Install root lint dependencies
+        if: steps.bun.outcome == 'success'
+        run: bun install --frozen-lockfile
+      - name: Lint selected owner and tooling paths with the root Biome configuration
+        if: >-
+          env.WEB_OWNERS != '[]' || contains(fromJSON(env.CHECKS), 'biome-config')
+          || contains(fromJSON(env.CHECKS), 'browser-tooling') || contains(fromJSON(env.CHECKS), 'catalog-script')
+        run: python3 -m tools.ci.web_lint
       - name: Test the custom Biome rules
+        if: contains(fromJSON(env.CHECKS), 'biome-config')
         run: python3 -B -m unittest tools.ci.tests.biome_plugins_test
       - name: Check named Rust timeout policy
+        if: contains(fromJSON(env.CHECKS), 'timeouts')
         run: |
           bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-snapshot-tests
           bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/projects/service/src/discover
       - name: Keep data-owner queries in the query builder
+        if: contains(fromJSON(env.CHECKS), 'queries')
         run: |
           bunx --no-install ast-grep test --config tools/ci/ast-grep/owner-queries/sgconfig.yml --skip-snapshot-tests
           bunx --no-install ast-grep scan --config tools/ci/ast-grep/owner-queries/sgconfig.yml
       - name: Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)
+        if: contains(fromJSON(env.CHECKS), 'api')
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
+        if: contains(fromJSON(env.CHECKS), 'api')
         run: bun test apps/filament/service/api
       - name: Reject breaking changes to the versioned public APIs
+        if: contains(fromJSON(env.CHECKS), 'api')
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -96,9 +140,14 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           python3 -B -m unittest tools.ci.tests.openapi_compatibility_test
           python3 -m tools.ci.openapi_compatibility --base HEAD^1
-      - name: Test browser tooling and the catalog build script
-        run: bun test scripts e2e/benchmarks e2e/apps/__tests__
+      - name: Test the catalog build script
+        if: contains(fromJSON(env.CHECKS), 'catalog-script')
+        run: bun test scripts
+      - name: Test browser tooling
+        if: contains(fromJSON(env.CHECKS), 'browser-tooling')
+        run: bun test e2e/benchmarks e2e/apps/__tests__
       - name: Type-check the behavioral tests
+        if: contains(fromJSON(env.CHECKS), 'browser-tooling')
         working-directory: e2e
         run: |
           bun install --frozen-lockfile
@@ -112,6 +161,11 @@ jobs:
       browser-apps: ${{ steps.filter.outputs.browser-apps }}
       composed-backends: ${{ steps.filter.outputs.composed-backends }}
       coverage-owners: ${{ steps.filter.outputs.coverage-owners }}
+      rust-integration: ${{ steps.filter.outputs.rust-integration }}
+      rust-lanes: ${{ steps.filter.outputs.rust-lanes }}
+      rust-lint: ${{ steps.filter.outputs.rust-lint }}
+      checks: ${{ steps.filter.outputs.checks }}
+      tool-jobs: ${{ steps.filter.outputs.tool-jobs }}
       coverage-toolchain: ${{ steps.coverage-toolchain.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,12 +177,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -m tools.ci.changes
       - name: Check migration numbers across the PR checkout
+        if: contains(fromJSON(steps.filter.outputs.checks), 'migrations')
         run: python3 -m tools.ci.migration_numbers
       # A failed-jobs rerun keeps this successful job's outputs and the successful
       # owners' profiles, even if stable has moved to a different LLVM version.
       - name: Resolve stable once for Rust coverage
         id: coverage-toolchain
-        if: steps.filter.outputs.service-owners != '[]'
+        if: steps.filter.outputs.rust-lanes != '[]'
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           version=$(rustc +stable --version)
@@ -138,7 +193,7 @@ jobs:
 
   rust-lint:
     needs: changes
-    if: needs.changes.outputs.service-owners != '[]'
+    if: needs.changes.outputs.rust-lint != '[]'
     runs-on: ubuntu-latest
     env:
       RUSTUP_TOOLCHAIN: ${{ needs.changes.outputs.coverage-toolchain }}
@@ -150,25 +205,23 @@ jobs:
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
           components: rustfmt, clippy
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Run Clippy and production lint ratchets for the selected service owners
+      - name: Check formatting, Clippy and production lint ratchets for the selected Rust packages
         env:
-          SERVICE_OWNERS: ${{ needs.changes.outputs.service-owners }}
+          SERVICE_OWNERS: ${{ needs.changes.outputs.rust-lint }}
         run: |
           mapfile -t owners < <(jq -r '.[]' <<< "$SERVICE_OWNERS")
           python3 -m tools.ci.rust_owners lint "${owners[@]}"
           python3 -m tools.ci.ratchet clippy --owner "${owners[@]}"
 
   service:
-    name: Service (${{ matrix.owner }})
+    name: Rust (${{ matrix.owner }})
     needs: changes
-    if: needs.changes.outputs.service-owners != '[]'
+    if: needs.changes.outputs.rust-lanes != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        owner: ${{ fromJSON(needs.changes.outputs.service-owners) }}
+        owner: ${{ fromJSON(needs.changes.outputs.rust-lanes) }}
     env:
       # Keep line mappings for coverage without linking full debug info into every test.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
@@ -180,7 +233,7 @@ jobs:
       - uses: ./.github/actions/setup-rust-coverage
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
-          with-ffmpeg: ${{ matrix.owner == 'printers' }}
+          with-ffmpeg: ${{ matrix.owner == 'printers' || matrix.owner == 'prism3d' }}
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -200,7 +253,7 @@ jobs:
 
   rust-report:
     needs: [changes, service]
-    if: needs.changes.outputs.service-owners != '[]'
+    if: needs.changes.outputs.rust-lanes != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,7 +270,7 @@ jobs:
           merge-multiple: true
       - name: Combine Rust coverage
         env:
-          SERVICE_OWNERS: ${{ needs.changes.outputs.service-owners }}
+          SERVICE_OWNERS: ${{ needs.changes.outputs.rust-lanes }}
         run: |
           mapfile -t owners < <(jq -r '.[]' <<< "$SERVICE_OWNERS")
           python3 -m tools.ci.rust_owners report "$RUNNER_TEMP/rust-inputs" "${owners[@]}"
@@ -292,10 +345,12 @@ jobs:
 
   # Only Rust and web produce reports. Docs-only changes produce no reports.
   coverage:
-    needs: [changes, scripts, lint, rust-lint, service, rust-report, web-build, web-release]
+    needs: [changes, scripts, lint, package, rust-lint, service, rust-report, web-build, web-release]
     if: >-
       !failure() && !cancelled() && needs.changes.result == 'success'
-      && needs.scripts.result == 'success' && needs.lint.result == 'success'
+      && (needs.scripts.result == 'success' || !contains(fromJSON(needs.changes.outputs.tool-jobs), 'scripts'))
+      && (needs.lint.result == 'success' || !contains(fromJSON(needs.changes.outputs.tool-jobs), 'lint'))
+      && (needs.package.result == 'success' || !contains(fromJSON(needs.changes.outputs.tool-jobs), 'package'))
       && needs.changes.outputs.coverage-owners != '[]'
       && (needs.changes.outputs.service-owners == '[]'
           || (needs.rust-lint.result == 'success' && needs.rust-report.result == 'success'))
@@ -399,10 +454,8 @@ jobs:
   # Standalone, ingress and package recovery remain separate local checks.
   e2e:
     name: Composed Prism3D (${{ matrix.backend }})
-    needs: [changes, scripts, lint, rust-lint, service, web-build, web-release, app-browser]
-    if: >-
-      !failure() && !cancelled() && needs.changes.result == 'success'
-      && needs.changes.outputs.composed-backends != '[]'
+    needs: changes
+    if: needs.changes.outputs.composed-backends != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -460,7 +513,7 @@ jobs:
   # This is the one GitHub Actions check Protect main should require from this workflow.
   repository:
     name: Repository
-    needs: [changes, scripts, lint, rust-lint, service, rust-report, web-build, web-release, app-browser, e2e, coverage]
+    needs: [changes, scripts, lint, package, rust-lint, service, rust-report, web-build, web-release, app-browser, e2e, coverage]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

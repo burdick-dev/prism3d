@@ -6,6 +6,7 @@ use std::process::Command;
 use filament::catalog::{Error, Unreadable};
 use filament_service::{CatalogRefused, Settings};
 use serde_json::Value;
+use serde_json::json;
 
 use crate::support::{OwnerDatabase, settings};
 
@@ -36,6 +37,75 @@ async fn get(address: &str, path: &str) -> (u16, Value) {
     let status = response.status().as_u16();
     let body = response.json().await.unwrap_or(Value::Null);
     (status, body)
+}
+
+const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
+const RED_ALIAS: &str = "7a1d0c2e-0002-4000-8000-000000000001";
+
+async fn start_catalog(inventory: &OwnerDatabase) -> String {
+    let (listener, router) = filament_service::start(&settings(inventory, test_catalog()))
+        .await
+        .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+    address
+}
+
+#[tokio::test]
+async fn the_filament_page_adds_only_resolved_names_without_changing_color_records() {
+    let inventory = OwnerDatabase::fresh().await;
+    let address = start_catalog(&inventory).await;
+    let path = "/api/filament/catalog/filaments/bambu-pla-basic";
+    let (status, canonical) = get(&address, path).await;
+    assert_eq!(status, 200);
+    assert_eq!(canonical.get("localized_names"), None);
+    let (status, localized) = get(&address, &format!("{path}?locale=pt-PT")).await;
+    assert_eq!(status, 200);
+    assert_eq!(localized["localized_names"], json!({ (RED): "Vermelho" }));
+    assert_eq!(localized["filament"], canonical["filament"]);
+}
+
+#[tokio::test]
+async fn opening_a_color_by_an_alias_localizes_by_canonical_id_and_falls_back() {
+    let inventory = OwnerDatabase::fresh().await;
+    let address = start_catalog(&inventory).await;
+    let path = format!("/api/filament/catalog/colors/{RED_ALIAS}");
+    for (suffix, name) in [
+        ("?locale=pt-BR", Some("Escarlate")),
+        ("?locale=fr", None),
+        ("?locale=pt%20BR", None),
+        ("", None),
+    ] {
+        let (status, page) = get(&address, &format!("{path}{suffix}")).await;
+        assert_eq!(status, 200);
+        assert_eq!(page["color"]["id"], RED);
+        assert_eq!(page["color"]["name"], "Red");
+        assert_eq!(
+            page.get("localized_name"),
+            name.map(Value::from).as_ref(),
+            "{suffix}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn browse_search_finds_the_same_filament_by_either_spelling_in_the_requested_locale() {
+    let inventory = OwnerDatabase::fresh().await;
+    let address = start_catalog(&inventory).await;
+    for (query, locale, total) in [
+        ("red", "pt-PT", 1),
+        ("vermelho", "pt-PT", 1),
+        ("vermelho", "fr", 0),
+    ] {
+        let path =
+            format!("/api/filament/catalog/filaments?q={query}&locale={locale}&limit=1&offset=0");
+        let (status, page) = get(&address, &path).await;
+        assert_eq!(status, 200);
+        assert_eq!(page["total"], total);
+        if total == 1 {
+            assert_eq!(page["filaments"][0]["id"], "bambu-pla-basic");
+        }
+    }
 }
 
 #[tokio::test]

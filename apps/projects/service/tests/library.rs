@@ -66,6 +66,8 @@ use std::time::Duration;
 use aws_sdk_s3::Client as S3;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
+use axum::body::{Body, to_bytes};
+use axum::http::Request;
 use database::OwnerDatabase;
 use project_service::{Cleanup, Config, Pool, Staging, start_database};
 use reqwest::multipart::{Form, Part};
@@ -76,11 +78,13 @@ use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use tokio::sync::Mutex;
+use tower::ServiceExt;
 use uuid::Uuid;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const SOURCE: &str = "https://Models.Example:8443/listing?id=12#files";
 const FILE_NAME: &str = "café print.3mf";
+const LIBRARY_PATH: &str = "/api/projects/library";
 const PARTS: &[(&str, &str)] = &[
     ("[Content_Types].xml", "<Types/>"),
     ("_rels/.rels", "<Relationships/>"),
@@ -258,10 +262,7 @@ impl Api {
             router: router.clone(),
             cleanup: staging.cleanup.clone(),
             staging,
-            endpoint: format!(
-                "http://{}/api/projects/library",
-                listener.local_addr().unwrap()
-            ),
+            endpoint: format!("http://{}{LIBRARY_PATH}", listener.local_addr().unwrap()),
             server: tokio::spawn(async move { axum::serve(listener, router).await }),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -282,6 +283,14 @@ impl Api {
     ) -> reqwest::RequestBuilder {
         let url = format!("{}/{project}/{resource}", self.endpoint);
         self.client.request(method, url)
+    }
+
+    async fn request_in_process(&self, request: Request<Body>, max_bytes: usize) -> Response {
+        // Use the real routes and middleware without sending private IDs over plaintext HTTP.
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let bytes = to_bytes(body, max_bytes).await.unwrap();
+        axum::http::Response::from_parts(parts, bytes).into()
     }
 
     async fn prepare_directory(&self, project: Uuid, profile: Uuid, expected: u16) -> Value {

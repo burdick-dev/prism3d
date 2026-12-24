@@ -7,9 +7,13 @@ use prism3d_storage::registry::{
 };
 
 use super::*;
+use axum::http::Method;
 
 const REGION: &str = "us-east-1";
 const BUCKET_BUDGET: u64 = 4 * 1024 * 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+// The move response and the reconstructed archive cover only the small test project.
+const PROJECT_RESPONSE_LIMIT_BYTES: usize = 1024 * 1024;
 
 struct DisposableCustody;
 
@@ -49,10 +53,7 @@ impl Fixture {
         let mut api = Api::start(Config::default().with_managed_storage(managed)).await;
         // Large full-bucket verification competes with the other disposable
         // Library fixtures in the instrumented test suite.
-        api.client = Client::builder()
-            .timeout(Duration::from_secs(120))
-            .build()
-            .unwrap();
+        api.client = Client::builder().timeout(REQUEST_TIMEOUT).build().unwrap();
         let writer = Uuid::new_v4();
         let settings = settings::read(&api, writer).await;
         assert_eq!(settings["can_add_s3"], true);
@@ -119,6 +120,33 @@ impl Fixture {
         .unwrap()
         .with_s3(deployment)
     }
+
+    async fn project_request(
+        &self,
+        method: Method,
+        project: &Value,
+        resource: &str,
+        json_body: Option<Value>,
+    ) -> Response {
+        let id = project_id(project);
+        let mut request = Request::builder()
+            .method(method)
+            .uri(format!("{LIBRARY_PATH}/{id}/{resource}"))
+            .header("X-Prism3D-Profile", self.writer.to_string());
+        let body = if let Some(json_body) = json_body {
+            request = request.header("Content-Type", "application/json");
+            Body::from(json_body.to_string())
+        } else {
+            Body::empty()
+        };
+        tokio::time::timeout(
+            REQUEST_TIMEOUT,
+            self.api
+                .request_in_process(request.body(body).unwrap(), PROJECT_RESPONSE_LIMIT_BYTES),
+        )
+        .await
+        .expect("managed Library route timed out")
+    }
 }
 
 fn enrollment(storage: &Rustfs, settings: &Value, endpoint: &str) -> Value {
@@ -169,19 +197,16 @@ async fn a_complete_project_moves_between_fresh_local_and_rustfs_without_changin
     let local = move_project(&f, &remote, f.local).await;
     originals::assert_bytes(&f.api, f.writer, &local, &bytes).await;
     let rebuilt = f
-        .api
         .project_request(
-            reqwest::Method::GET,
-            revisions::uuid(&local["id"]),
+            Method::GET,
+            &local,
             &format!(
                 "revisions/{}/download",
                 local["revision_id"].as_str().unwrap()
             ),
+            None,
         )
-        .header("X-Prism3D-Profile", f.writer.to_string())
-        .send()
-        .await
-        .unwrap();
+        .await;
     assert_eq!(rebuilt.status(), 200);
     let mut zip = ZipArchive::new(Cursor::new(rebuilt.bytes().await.unwrap())).unwrap();
     assert_eq!(zip.len(), PARTS.len());
@@ -196,18 +221,17 @@ async fn a_complete_project_moves_between_fresh_local_and_rustfs_without_changin
 }
 
 async fn move_project(f: &Fixture, from: &Value, target: Uuid) -> Value {
-    let project = revisions::uuid(&from["id"]);
     let response = f
-        .api
-        .project_request(reqwest::Method::POST, project, "move")
-        .header("X-Prism3D-Profile", f.writer.to_string())
-        .json(&json!({
-            "source_id":from["location_id"], "location_revision":from["location_revision"],
-            "location_id":target,
-        }))
-        .send()
-        .await
-        .unwrap();
+        .project_request(
+            Method::POST,
+            from,
+            "move",
+            Some(json!({
+                "source_id":from["location_id"], "location_revision":from["location_revision"],
+                "location_id":target,
+            })),
+        )
+        .await;
     let moved = response_json(response, 200).await;
     assert_eq!(moved["location_id"], target.to_string());
     for field in ["id", "revision_id", "original", "source_url", "creator"] {

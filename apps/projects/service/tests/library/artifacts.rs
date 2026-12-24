@@ -46,16 +46,11 @@ async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
 }
 
 async fn get(api: &Api, profile: Uuid, id: Uuid, suffix: &str) -> Response {
-    // Exercise the real routes and middleware without sending private IDs
-    // over the fixture's plaintext HTTP connection.
     let request = axum::http::Request::get(format!("/api/projects/artifacts/{id}{suffix}"))
         .header("X-Prism3D-Profile", profile.to_string())
         .body(axum::body::Body::empty())
         .unwrap();
-    let response = api.router.clone().oneshot(request).await.unwrap();
-    let (parts, body) = response.into_parts();
-    let bytes = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();
-    axum::http::Response::from_parts(parts, bytes).into()
+    api.request_in_process(request, 1024 * 1024).await
 }
 
 async fn object_keys(storage: &Rustfs) -> Vec<String> {

@@ -295,7 +295,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
     )
 
 
-def write_selection(env: Mapping[str, str]) -> None:
+def write_selection(env: Mapping[str, str]) -> Selection:
     """Compare the tested merge with its base parent and write the selected suites."""
     merge = tested_merge(env)
     command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
@@ -309,12 +309,17 @@ def write_selection(env: Mapping[str, str]) -> None:
         for key, value in selection.outputs().items():
             outputs.write(f"{key}={value}\n")
             print(f"{key}: {value}")
+    return selection
 
 
 def main(argv: Sequence[str]) -> int:
     """Return the exit status for the change filter."""
     del argv
-    return exit_status(lambda: write_selection(os.environ))
+
+    def write_outputs() -> None:
+        write_selection(os.environ)
+
+    return exit_status(write_outputs)
 
 
 if __name__ == "__main__":

@@ -317,15 +317,36 @@ fn first_shown(
 /// Which of the spools have nothing in their history but being added, or nothing after being
 /// received (stored with the move that put it in a place): Spoolman never saw a spool on order.
 async fn only_added(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select s.id from spools s where s.id = any($1) and not exists ( \
-           select 1 from spool_events e where e.spool_id = s.id and e.kind <> 'added' \
-           and e.created_at > coalesce((select max(r.created_at) \
-             from spool_events r where r.spool_id = s.id and r.kind = 'received'), '-infinity'))",
-    )
-    .bind(ids)
-    .fetch_all(pool)
-    .await
+    use sea_query::extension::postgres::PgFunc;
+    use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+    use sea_query_sqlx::SqlxBinder;
+    use sqlx::AssertSqlSafe;
+
+    let received = Query::select()
+        .expr(Func::max(Expr::col(("r", "created_at"))))
+        .from_as("spool_events", "r")
+        .and_where(Expr::col(("r", "spool_id")).equals(("s", "id")))
+        .and_where(Expr::col(("r", "kind")).eq("received"))
+        .take();
+    let later = Query::select()
+        .expr(Expr::Constant(1.into()))
+        .from_as("spool_events", "e")
+        .and_where(Expr::col(("e", "spool_id")).equals(("s", "id")))
+        .and_where(Expr::col(("e", "kind")).ne("added"))
+        .and_where(Expr::col(("e", "created_at")).gt(Func::coalesce([
+            received.into(),
+            Expr::val("-infinity").cast_as("timestamptz"),
+        ])))
+        .take();
+    let (sql, args) = Query::select()
+        .column(("s", "id"))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "id")).eq(PgFunc::any(ids.to_vec())))
+        .and_where(Expr::not_exists(later))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 /// One event in Spoolman's shape.

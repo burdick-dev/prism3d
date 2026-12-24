@@ -2,7 +2,7 @@ import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { addSpoolHref } from "../../add-spool/address";
 import { CatalogLocale, displayColorName } from "../../catalog/locale";
-import { catalogSwatch } from "../../catalog/swatches";
+import { catalogDot, catalogSwatch } from "../../catalog/swatches";
 import { colorCard, productDetails } from "../../color-page/cards";
 import { colorMeta } from "../../color-page/color-values";
 import { type ColorPage, filamentHref, getColor } from "../../data/catalog";
@@ -16,7 +16,6 @@ import { attribution, stockChange } from "../../frame";
 import { capabilities } from "../../host";
 import { focusLabelCard, labelCard } from "../../label-card";
 import { link } from "../../link";
-import { swatch } from "../../swatch";
 import { banner, uniqueId } from "../../ui";
 import "./color-detail.css";
 
@@ -101,7 +100,7 @@ class FilamentColorDetail extends LitElement {
     const name = displayColorName(color.name, localized_name);
     const originalId = name !== color.name ? `${this.section}-original` : nothing;
     return html`<header class="filament-title color-title filament-color-detail-heading">
-      ${swatch({ ...catalogSwatch(color, approximate_swatch), size: 64 })}
+      ${catalogDot({ ...catalogSwatch(color, approximate_swatch), size: 64 })}
       <div class="filament-color-detail-heading-text">
         <p class="brand filament-color-detail-brand">${filament.brand.name} ${filament.name}</p>
         <h1 class="filament-color-detail-page-title" tabindex="-1" aria-describedby=${originalId}>${name}</h1>

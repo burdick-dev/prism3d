@@ -49,7 +49,7 @@ test.each([
   expect(
     screen.getByRole("heading", { level: 1 }).closest("header")?.querySelector<HTMLElement>(".swatch")?.style
       .background,
-  ).toBe(fill);
+  ).toBe(fill || "var(--sunken)");
   const values = within(details).getAllByRole("definition");
   expect(values[0]?.querySelector(".value")?.textContent).toBe(hex ? "27, 27, 27" : "—");
   expect(values[1]?.querySelector(".value")?.textContent).toBe("—");

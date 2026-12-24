@@ -229,11 +229,12 @@ async fn a_missing_owner_url_is_reported_even_while_the_catalog_is_in_use() {
         .unwrap();
     assert_eq!(refused.status.code(), Some(1));
     let output = String::from_utf8(refused.stdout).unwrap();
-    assert!(
-        output
-            .lines()
-            .any(|line| line.ends_with("DATABASE_URL is required"))
-    ); // allow-text-assert: human startup diagnostic
+    let message = output
+        .lines()
+        .last()
+        .and_then(|line| line.rsplit_once(": "))
+        .map(|(_, message)| message);
+    assert_eq!(message, Some("DATABASE_URL is required"));
     check_health(&mut running).await;
     running.kill().await.unwrap();
 }

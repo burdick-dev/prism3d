@@ -188,6 +188,48 @@ class Refusals(unittest.TestCase):
             self.assertEqual(package_alpha.main(["1.2.3", str(self.out), str(ROOT)]), 1)
         self.assertFalse(self.out.exists())
 
+    def stage_bundle(self) -> tuple[Path, Path]:
+        stage = self.tmp / "staged"
+        stage.mkdir()
+        (stage / "compose.yaml").write_bytes(b"original")
+        return stage, self.tmp / "compose.tar.gz"
+
+    def test_an_archive_with_different_bytes_is_refused(self) -> None:
+        stage, archive = self.stage_bundle()
+        package_alpha.archive_bundle(stage, ("compose.yaml",), archive)
+        (stage / "compose.yaml").write_bytes(b"modified")
+        with self.assertRaises(PackagingError) as refused:
+            package_alpha.verify_bundle_archive(stage, ("compose.yaml",), archive)
+        self.assertEqual(refused.exception.reason, Reason.INVALID_ARCHIVE)
+        self.assertEqual(refused.exception.subject, "compose.yaml")
+
+    def test_an_archive_with_an_extra_file_is_refused(self) -> None:
+        stage, archive = self.stage_bundle()
+        (stage / "extra.yaml").write_bytes(b"extra")
+        package_alpha.archive_bundle(stage, ("compose.yaml", "extra.yaml"), archive)
+        with self.assertRaises(PackagingError) as refused:
+            package_alpha.verify_bundle_archive(stage, ("compose.yaml",), archive)
+        self.assertEqual(refused.exception.reason, Reason.INVALID_ARCHIVE)
+
+    def test_the_expected_file_must_be_a_regular_member(self) -> None:
+        stage, archive = self.stage_bundle()
+        with tarfile.open(archive, "w:gz") as tar:
+            link = tarfile.TarInfo("compose.yaml")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "fixture.yaml"
+            tar.addfile(link)
+        with self.assertRaises(PackagingError) as refused:
+            package_alpha.verify_bundle_archive(stage, ("compose.yaml",), archive)
+        self.assertEqual(refused.exception.reason, Reason.INVALID_ARCHIVE)
+        self.assertEqual(refused.exception.subject, "compose.yaml")
+
+    def test_an_unreadable_archive_is_a_packaging_refusal(self) -> None:
+        stage, archive = self.stage_bundle()
+        archive.write_bytes(b"not an archive")
+        with self.assertRaises(PackagingError) as refused:
+            package_alpha.verify_bundle_archive(stage, ("compose.yaml",), archive)
+        self.assertEqual(refused.exception.reason, Reason.INVALID_ARCHIVE)
+
 
 class Downloads(unittest.TestCase):
     """Package this checkout once with the real helm, yq and Compose, then inspect what a person would download."""

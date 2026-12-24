@@ -67,7 +67,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `printers::timelapses::{capture::save_frame, library::store::save}` | Only a frame accepted by the job update may be inserted; keep bulk mode changes paired with their locked printer IDs. |
 | Machines `printers::usage::store::{append_revisions, set_replay_snapshot}` | Allocate ordered usage positions with the tail update in one writable CTE; read replay bounds and changes on one read-only snapshot. |
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
-| Production `store::database` | Check each engine's schema catalog before migrations; verify SQLite entered WAL mode. |
+| Production `store::Store::{connect, connect_sqlite}` | Check each engine's schema catalog before migrations; verify SQLite entered WAL mode. |
 
 ### Filament on SQLite
 

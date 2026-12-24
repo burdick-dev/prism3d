@@ -1,0 +1,13 @@
+rules:
+  - id: prism3d-release-tar-extraction
+    message: >-
+      Do not bulk-extract a tarball in the alpha packager. Validate the staged
+      inputs and compare the archive's regular members to the expected files.
+    metadata:
+      source: https://semgrep.dev/r/trailofbits.python.tarfile-extractall-traversal.tarfile-extractall-traversal
+    severity: ERROR
+    languages: [python]
+    paths:
+      include:
+        - "tools/release/package_alpha.py"
+    pattern: $TAR.extractall(...)

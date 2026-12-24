@@ -17,6 +17,8 @@ use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
 use sqlx::{PgConnection, PgPool, PgTransaction};
 
+use crate::store;
+
 pub use production::LocalProductionSubmitters;
 
 /// The local Host's ingress and Identity v1 adapter for one release audience.
@@ -234,9 +236,7 @@ async fn filament_sign_in(db: &mut PgConnection, require_sign_in: bool) -> sqlx:
     if !require_sign_in {
         return Ok(true);
     }
-    sqlx::query_scalar("select required from sign_in_policy for share")
-        .fetch_one(db)
-        .await
+    store::hold_sign_in_required(db).await
 }
 
 impl Identity for LocalIdentity {

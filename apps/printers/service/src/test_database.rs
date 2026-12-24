@@ -87,3 +87,13 @@ async fn migration_refuses_a_database_with_peer_relations() {
         Err(crate::database::MigrationError::SharedDatabase)
     ));
 }
+
+#[tokio::test]
+async fn a_closed_owner_cannot_reopen_its_file_through_the_placement_path() {
+    let db = Database::new().await;
+    db.pool.close().await;
+    assert!(matches!(
+        db.pool.begin_nowait().await,
+        Err(sqlx::Error::PoolClosed)
+    ));
+}

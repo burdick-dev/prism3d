@@ -30,7 +30,7 @@ impl<'a> Change<'a> {
             .and_where(Expr::col("check_id").is_null())
             .take();
         lock(&mut statement, tx.engine(), LockType::Update);
-        query_tx!(&mut tx, statement, query_with, fetch_optional)
+        let _matched: Uuid = query_tx!(&mut tx, statement, query_scalar_with, fetch_optional)
             .map_err(internal("lock Prusa binding"))?
             .ok_or(STALE)?;
         let mut change = Self {

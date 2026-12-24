@@ -118,4 +118,16 @@ mod tests {
             Some("postgresql://localhost/machines")
         );
     }
+
+    #[test]
+    fn a_configured_local_path_must_name_a_persistent_file() {
+        for path in ["", ":memory:"] {
+            assert!(matches!(
+                Config::read(|name| (name == SQLITE_PATH)
+                    .then(|| path.to_owned())
+                    .ok_or(env::VarError::NotPresent)),
+                Err(Error::Path)
+            ));
+        }
+    }
 }

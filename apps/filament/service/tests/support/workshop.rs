@@ -11,6 +11,7 @@ use axum::{
 use filament_service::{Database, Settings, machines::Machines, place_climate::Sources};
 use printer_service::{
     MaterialsPort, PlacementPort, UsageFeed,
+    database::Pool,
     permissions::{Access, Authority, Decision, GrantHold},
 };
 use prism3d_contracts::{
@@ -42,18 +43,18 @@ pub(super) struct Workshop {
 
 impl Workshop {
     pub(super) fn new(host: &PgPool, database: test_support::Postgres) -> Self {
-        let pool = &database.pool;
+        let pool = Pool::Postgres(database.pool.clone());
         let (issuer, audience) = bind_caller_audience();
         let (materials, materials_access) = bind_filament_materials();
         let (usage, usage_access) = bind_filament_usage();
         let (placement, placement_access) = bind_filament_placement();
         let machines = Machines::new(
-            Arc::new(MaterialsPort::new(pool.clone().into(), materials_access)),
+            Arc::new(MaterialsPort::new(pool.clone(), materials_access)),
             materials,
-            Arc::new(UsageFeed::new(pool.clone().into(), usage_access)),
+            Arc::new(UsageFeed::new(pool.clone(), usage_access)),
             usage,
             Arc::new(PlacementPort::new(
-                pool.clone().into(),
+                pool,
                 Arc::new(FixtureAuthority(audience)),
                 placement_access,
             )),

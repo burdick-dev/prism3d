@@ -17,7 +17,7 @@ pub mod query;
 pub use crate::{query_pool, query_read, query_tx};
 pub use expressions::now;
 pub use migrations::MigrationError;
-pub use query::{Row, RowsAffected, sqlite_args};
+pub use query::{RowsAffected, sqlite_args};
 
 // Some session guards intentionally span a bounded command. A different
 // SQLite writer fails closed if it cannot get its reservation in this time.
@@ -35,12 +35,6 @@ pub enum Engine {
 pub enum Pool {
     Postgres(PgPool),
     Sqlite(SqlitePool),
-}
-
-impl From<PgPool> for Pool {
-    fn from(pool: PgPool) -> Self {
-        Self::Postgres(pool)
-    }
 }
 
 impl Pool {
@@ -250,18 +244,11 @@ impl<'a, 't> From<&'a mut Transaction<'t>> for Read<'a, 't> {
     }
 }
 
-impl<'t> Read<'_, 't> {
+impl Read<'_, '_> {
     pub const fn engine(&self) -> Engine {
         match self {
             Self::Pool(pool) => pool.engine(),
             Self::Transaction(tx) => tx.engine(),
-        }
-    }
-
-    pub fn reborrow(&mut self) -> Read<'_, 't> {
-        match self {
-            Self::Pool(pool) => Read::Pool(pool),
-            Self::Transaction(tx) => Read::Transaction(tx),
         }
     }
 }

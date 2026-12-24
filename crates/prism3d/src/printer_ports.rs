@@ -92,7 +92,7 @@ fn access(value: HostAccess) -> Access {
 }
 
 pub fn printer_ports(
-    pool: impl Into<Pool>,
+    pool: Pool,
     host: HostPool,
     http: reqwest::Client,
     identity: Arc<LocalIdentity>,
@@ -111,7 +111,7 @@ pub fn printer_ports(
             source,
             grant,
         }),
-        pool: pool.into(),
+        pool,
         http,
         identity: printer_authority(identity),
     }

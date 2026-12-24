@@ -520,7 +520,11 @@ async fn the_workshop_reopens_its_default_machines_file_after_process_restart() 
 
 #[tokio::test]
 async fn an_explicit_invalid_machines_database_url_does_not_fall_back_to_sqlite() {
-    for url in ["", "not-a-postgres-url"] {
+    for url in [
+        "",
+        "not-a-postgres-url",
+        "postgres://localhost:invalid/machines",
+    ] {
         let folder = tempfile::tempdir().unwrap();
         let local = folder.path().join("fallback.sqlite3");
         let refused = tokio::time::timeout(

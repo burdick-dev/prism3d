@@ -1,10 +1,7 @@
 use chrono::SecondsFormat;
 use sea_query::{PostgresQueryBuilder, SqliteQueryBuilder, Value};
 use sea_query_sqlx::{SqlxBinder, SqlxValues};
-use sqlx::{
-    AssertSqlSafe, ColumnIndex, Decode, Postgres, Row as _, Sqlite, Type, postgres::PgRow,
-    sqlite::SqliteRow,
-};
+use sqlx::AssertSqlSafe;
 
 use super::Engine;
 
@@ -41,56 +38,19 @@ impl RowsAffected {
     }
 }
 
-pub enum Row {
-    Postgres(PgRow),
-    Sqlite(SqliteRow),
-}
-
-impl Row {
-    pub fn try_get<'r, T, I>(&'r self, index: I) -> sqlx::Result<T>
-    where
-        I: ColumnIndex<PgRow> + ColumnIndex<SqliteRow>,
-        T: Decode<'r, Postgres> + Decode<'r, Sqlite> + Type<Postgres> + Type<Sqlite>,
-    {
-        match self {
-            Self::Postgres(row) => row.try_get(index),
-            Self::Sqlite(row) => row.try_get(index),
-        }
-    }
-}
-
 #[doc(hidden)]
 #[macro_export]
 macro_rules! machines_finish {
-    ($query:expr, $kind:ident, $name:ident, execute, $executor:expr) => {
+    ($query:expr, execute, $executor:expr) => {
         $query
             .execute($executor)
             .await
             .map(|result| $crate::database::RowsAffected(result.rows_affected()))
     };
-    ($query:expr, $kind:ident, query_with, fetch_one, $executor:expr) => {
-        $query
-            .fetch_one($executor)
-            .await
-            .map($crate::database::Row::$kind)
-    };
-    ($query:expr, $kind:ident, query_with, fetch_optional, $executor:expr) => {
-        $query
-            .fetch_optional($executor)
-            .await
-            .map(|row| row.map($crate::database::Row::$kind))
-    };
-    ($query:expr, $kind:ident, query_with, fetch_all, $executor:expr) => {
-        $query.fetch_all($executor).await.map(|rows| {
-            rows.into_iter()
-                .map($crate::database::Row::$kind)
-                .collect::<Vec<_>>()
-        })
-    };
-    ($query:expr, $kind:ident, $name:ident, fetch, $executor:expr) => {
+    ($query:expr, fetch, $executor:expr) => {
         $query.fetch($executor)
     };
-    ($query:expr, $kind:ident, $name:ident, $method:ident, $executor:expr) => {
+    ($query:expr, $method:ident, $executor:expr) => {
         $query.$method($executor).await
     };
 }
@@ -103,11 +63,11 @@ macro_rules! machines_dispatch {
         match $source {
             $pg => {
                 let query = sqlx::$query(sql, args);
-                $crate::machines_finish!(query, Postgres, $query, $method, $executor)
+                $crate::machines_finish!(query, $method, $executor)
             }
             $sqlite => {
                 let query = sqlx::$query(sql, $crate::database::sqlite_args(args));
-                $crate::machines_finish!(query, Sqlite, $query, $method, $executor)
+                $crate::machines_finish!(query, $method, $executor)
             }
         }
     }};

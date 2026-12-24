@@ -55,7 +55,7 @@ pub(in crate::prusa) async fn require_target(
         .and_where(action.account_scope(profile))
         .take();
     lock(&mut statement, db.engine(), LockType::Share);
-    query_read!(db, statement, query_with, fetch_optional)
+    let _matched: Uuid = query_read!(db, statement, query_scalar_with, fetch_optional)
         .map_err(internal("check Prusa replacement"))?
         .ok_or(STALE)?;
     Ok(())
@@ -282,7 +282,7 @@ impl Accounts<'_> {
             .and_where(action.account_scope(self.profile))
             .take();
         lock(&mut statement, tx.engine(), LockType::Update);
-        query_tx!(&mut *tx, statement, query_with, fetch_optional)
+        let _matched: Uuid = query_tx!(&mut *tx, statement, query_scalar_with, fetch_optional)
             .map_err(internal("lock Prusa replacement"))?
             .ok_or(STALE)?;
 

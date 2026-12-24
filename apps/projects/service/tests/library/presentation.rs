@@ -94,15 +94,22 @@ async fn saved_descriptions_do_not_show_escaped_spacing() {
     let upload = form(Uuid::new_v4(), "", SOURCE, rich_fixture());
     let saved = response_json(api.import(profile, upload).await, 201).await;
     let revision = Uuid::parse_str(saved["revision_id"].as_str().unwrap()).unwrap();
-    sqlx::query(
+    let update = if api.pool().postgres().is_some() {
         "update project_revision_presentations
          set embedded = jsonb_set(embedded, '{description}', to_jsonb($1::text))
-         where revision_id = $2",
+         where revision_id = $2"
+    } else {
+        "update project_revision_presentations
+         set embedded = json_set(embedded, '$.description', $1)
+         where revision_id = $2"
+    };
+    owner_sql!(
+        api.pool(),
+        sqlx::query(update)
+            .bind("&nbsp;\n\nPrinting&nbsp;notes\n\n&nbsp;\n\nKeep <example> as text.\n\n&nbsp;")
+            .bind(revision),
+        execute
     )
-    .bind("&nbsp;\n\nPrinting&nbsp;notes\n\n&nbsp;\n\nKeep <example> as text.\n\n&nbsp;")
-    .bind(revision)
-    .execute(api.pool())
-    .await
     .unwrap();
 
     let expected = "Printing notes\n\nKeep <example> as text.";
@@ -284,9 +291,11 @@ async fn wait_for_projection(api: &Api, profile: Uuid) -> Value {
 
 pub(super) async fn remove_projection(api: &Api, project: &Value) {
     let revision = Uuid::parse_str(project["revision_id"].as_str().unwrap()).unwrap();
-    sqlx::query("delete from project_revision_presentations where revision_id = $1")
-        .bind(revision)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_revision_presentations where revision_id = $1")
+            .bind(revision),
+        execute
+    )
+    .unwrap();
 }

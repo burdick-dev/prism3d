@@ -2,14 +2,20 @@
 services:
   # Discover starts with no provider; browser fixtures must never search the web.
   searxng: !reset null
+  # Projects uses its local owner file. The other workshop owners keep their
+  # configured engines; this is a mixed-engine composition.
+  projects-postgres: !reset null
   projects:
     environment:
+      DATABASE_URL: !reset null
       PROJECT_SEARXNG_ENABLED: "false"
       PROJECT_COMMUNITY_KEY: ""
       PROJECT_MYMINIFACTORY_CLIENT_ID: ""
       PROJECT_MYMINIFACTORY_CLIENT_SECRET: ""
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
+    networks: !override [default]
+    depends_on: !reset {}
     volumes:
       - ./e2e/fixtures/inbox:/mnt/inbox:ro
     tmpfs:
@@ -52,6 +58,11 @@ services:
       interval: 2s
       timeout: 5s
       retries: 20
+
+networks:
+  projects_database: !reset null
+volumes:
+  projects_data: !reset null
 
 configs:
   providers:

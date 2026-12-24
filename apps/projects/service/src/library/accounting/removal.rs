@@ -3,14 +3,12 @@
 use std::collections::BTreeSet;
 
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query,
-    SelectStatement, UnionType,
+    CommonTableExpression, Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType, WithClause,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
-use super::{Error, Totals, inventory_at, snapshot};
+use super::{Error, Totals, inventory_at};
+use crate::database::{Pool, Transaction, query_tx};
 
 #[derive(Clone, Copy)]
 pub enum Removal {
@@ -48,29 +46,27 @@ pub enum Preview {
 
 struct Selection {
     location: Uuid,
-    revisions: Vec<Uuid>,
+    revisions: Option<SelectStatement>,
     artifact: Option<Uuid>,
     other_members: bool,
 }
 
 impl Removal {
-    async fn select(self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<Selection, Error> {
+    async fn select(self, tx: &mut Transaction<'_>, profile: Uuid) -> Result<Selection, Error> {
         match self {
             Self::Artifact(id) => {
-                let (sql, args) = Query::select()
+                let query = Query::select()
                     .column("location_id")
                     .from("project_artifacts")
                     .and_where(Expr::col("id").eq(id))
                     .and_where(Expr::col("profile_id").eq(profile))
                     .and_where(Expr::col("location_id").is_not_null())
-                    .build_sqlx(PostgresQueryBuilder);
-                let location = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-                    .fetch_optional(&mut **tx)
-                    .await?
+                    .take();
+                let location = query_tx!(tx, query, query_scalar_with, fetch_optional)?
                     .ok_or(Error::NotFound)?;
                 Ok(Selection {
                     location,
-                    revisions: Vec::new(),
+                    revisions: None,
                     artifact: Some(id),
                     other_members: false,
                 })
@@ -84,7 +80,7 @@ impl Removal {
 }
 
 async fn project_selection(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     project: Uuid,
     tip: Option<Uuid>,
@@ -95,7 +91,7 @@ async fn project_selection(
         .and_where(Expr::col("project_id").equals(("p", "id")))
         .and_where(Expr::col("profile_id").ne(profile))
         .take();
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column(("p", "location_id"))
         .expr(Expr::exists(other_members))
         .from_as("projects", "p")
@@ -108,27 +104,83 @@ async fn project_selection(
         .and_where(Expr::col(("p", "id")).eq(project))
         .and_where(Expr::col(("m", "profile_id")).eq(profile))
         .and_where(Expr::col(("m", "access")).eq("write"))
-        .build_sqlx(PostgresQueryBuilder);
-    let (location, other_members): (Uuid, bool) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(Error::NotFound)?;
-    // The recursive tail must stop before the first surviving fork, not just at the root.
-    // ast-grep-ignore: owner-handwritten-query
-    let revisions = sqlx::query_scalar(include_str!("selection.sql"))
-        .bind(project)
-        .bind(tip)
-        .fetch_all(&mut **tx)
-        .await?;
-    if revisions.is_empty() {
+        .take();
+    let (location, other_members): (Uuid, bool) =
+        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or(Error::NotFound)?;
+    let revisions = selected_revisions(project, tip);
+    let exists = Query::select().expr(Expr::exists(revisions.clone())).take();
+    let has_revisions: bool = query_tx!(tx, exists, query_scalar_with, fetch_one)?;
+    if !has_revisions {
         return Err(Error::NotFound);
     }
     Ok(Selection {
         location,
-        revisions,
+        revisions: Some(revisions),
         artifact: None,
         other_members: other_members && tip.is_none(),
     })
+}
+
+// Use the same relation for validation, blockers and byte accounting. Binding
+// the project and tip instead of every chosen ID keeps large selections bounded.
+fn selected_revisions(project: Uuid, tip: Option<Uuid>) -> SelectStatement {
+    let mut revisions = Query::select();
+    revisions
+        .column(("r", "id"))
+        .from_as("project_file_revisions", "r")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_files",
+            "f",
+            Expr::col(("f", "id")).equals(("r", "file_id")),
+        )
+        .and_where(Expr::col(("f", "project_id")).eq(project));
+    let Some(tip) = tip else {
+        return revisions;
+    };
+
+    let children = Query::select()
+        .expr(Expr::val(1))
+        .from_as("project_file_revisions", "child")
+        .and_where(Expr::col(("child", "parent_revision_id")).equals(("r", "id")))
+        .take();
+    // The seed must be a current non-root tip. A walk stops before a surviving
+    // sibling's parent, and never consumes the original.
+    revisions
+        .column(("r", "parent_revision_id"))
+        .and_where(Expr::col(("r", "id")).eq(tip))
+        .and_where(Expr::col(("r", "parent_revision_id")).is_not_null())
+        .and_where(Expr::exists(children).not());
+    let parents = Query::select()
+        .columns([("r", "id"), ("r", "parent_revision_id")])
+        .from("tail")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "id")).equals(("tail", "parent")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            "project_file_revisions",
+            "sibling",
+            Expr::col(("sibling", "parent_revision_id"))
+                .equals(("r", "id"))
+                .and(Expr::col(("sibling", "id")).not_equals(("tail", "id"))),
+        )
+        .and_where(Expr::col(("r", "parent_revision_id")).is_not_null())
+        .and_where(Expr::col(("sibling", "id")).is_null())
+        .take();
+    let tail = CommonTableExpression::new()
+        .table_name("tail")
+        .columns(["id", "parent"])
+        .query(revisions.union(UnionType::Distinct, parents).take())
+        .to_owned();
+    Query::select()
+        .column("id")
+        .from("tail")
+        .with_cte(WithClause::new().recursive(true).cte(tail).to_owned())
+        .take()
 }
 
 fn blocker(kind: &'static str, exists: Expr) -> SelectStatement {
@@ -154,16 +206,19 @@ fn references_to_chosen(table: &'static str, reference: &'static str) -> SelectS
 }
 
 async fn blockers(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     selection: &Selection,
 ) -> Result<BTreeSet<Blocker>, sqlx::Error> {
+    let revisions = selection.revisions.clone().unwrap_or_else(|| {
+        Query::select()
+            .column("id")
+            .from("project_file_revisions")
+            .and_where(Expr::val(false))
+            .take()
+    });
     let chosen = CommonTableExpression::new()
         .table_name("chosen")
-        .query(
-            Query::select()
-                .expr_as(Func::cust("unnest").arg(selection.revisions.clone()), "id")
-                .take(),
-        )
+        .query(revisions)
         .to_owned();
     // Internal links are not blockers when both ends go away together.
     let dependent = references_to_chosen("project_revision_edges", "source")
@@ -190,20 +245,20 @@ async fn blockers(
     let production = Query::select()
         .expr(
             Expr::case(
-                Expr::col("state").eq(Expr::val("printed").cast_as("project_hold_state")),
+                Expr::col("state").eq(Expr::val("printed").as_enum("project_hold_state")),
                 "recorded_print",
             )
             .finally("production"),
         )
         .from("project_production_references")
-        .and_where(Expr::col("state").ne(Expr::val("released").cast_as("project_hold_state")))
+        .and_where(Expr::col("state").ne(Expr::val("released").as_enum("project_hold_state")))
         .and_where(
             Expr::col("revision_id")
                 .in_subquery(chosen_ids())
                 .or(Expr::col("artifact_id").eq(selection.artifact)),
         )
         .take();
-    let (sql, args) = blocker("dependency", Expr::exists(dependent).or(Expr::exists(copy)))
+    let query = blocker("dependency", Expr::exists(dependent).or(Expr::exists(copy)))
         .union(
             UnionType::Distinct,
             blocker("snapshot", Expr::exists(snapshot)),
@@ -221,17 +276,20 @@ async fn blockers(
         )
         .union(UnionType::Distinct, production)
         .with_cte(chosen)
-        .build_sqlx(PostgresQueryBuilder);
-    let blockers = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await?;
+        .take();
+    let blockers = query_tx!(tx, query, query_scalar_with, fetch_all)?;
     Ok(blockers.into_iter().collect())
 }
 
-/// Trusted Projects code only. The result describes one database snapshot,
-/// not authority to remove a record, a working file or a storage object.
-pub async fn preview(pool: &PgPool, profile: Uuid, target: Removal) -> Result<Preview, Error> {
-    let mut tx = snapshot(pool).await?;
+/// Previews the effect of removing references in one database snapshot.
+/// The result is for trusted Projects code, not authority to remove a record,
+/// working file or storage object.
+///
+/// # Errors
+/// Returns an error for an inaccessible or missing selection, inconsistent
+/// stored payload metadata, or a failed database read.
+pub async fn preview(pool: &Pool, profile: Uuid, target: Removal) -> Result<Preview, Error> {
+    let mut tx = pool.read().await?;
     let selection = target.select(&mut tx, profile).await?;
     let mut blockers = blockers(&mut tx, &selection).await?;
     if selection.other_members {
@@ -243,7 +301,7 @@ pub async fn preview(pool: &PgPool, profile: Uuid, target: Removal) -> Result<Pr
     let inventory = inventory_at(
         &mut tx,
         &[selection.location],
-        &selection.revisions,
+        selection.revisions,
         selection.artifact,
     )
     .await?;

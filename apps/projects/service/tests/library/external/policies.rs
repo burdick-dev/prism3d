@@ -105,12 +105,17 @@ async fn a_due_scheduled_checkpoint_rechecks_s3_bytes_and_restarts_the_interval(
     let path = "Models/mount.step";
     let key = format!("{folder}/{path}");
     configure(&case, "scheduled").await;
-    sqlx::query(
-        "update project_file_revisions set saved_at=now()-interval '2 minutes' where id=$1",
+    let update = if case.api.pool().postgres().is_some() {
+        "update project_file_revisions set saved_at=now()-interval '2 minutes' where id=$1"
+    } else {
+        "update project_file_revisions
+         set saved_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 minutes') where id=$1"
+    };
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(update).bind(uuid(&source["revision_id"])),
+        execute
     )
-    .bind(uuid(&source["revision_id"]))
-    .execute(case.api.pool())
-    .await
     .unwrap();
     overwrite_blob(&storage, &key, ByteStream::from_static(b"one")).await;
     let first = case.settled_scan().await;
@@ -177,12 +182,14 @@ async fn automatic_edits_require_a_current_policy_and_leave_untracked_files_for_
         b"edit",
     )
     .await;
-    let reviewed: bool = sqlx::query_scalar(
-        "select reviewed_by is not null from project_file_revisions where id=$1",
+    let reviewed: bool = owner_sql!(
+        case.api.pool(),
+        sqlx::query_scalar(
+            "select reviewed_by is not null from project_file_revisions where id=$1",
+        )
+        .bind(uuid(&receipt["revision_id"])),
+        fetch_one
     )
-    .bind(uuid(&receipt["revision_id"]))
-    .fetch_one(case.api.pool())
-    .await
     .unwrap();
     assert!(!reviewed);
 }

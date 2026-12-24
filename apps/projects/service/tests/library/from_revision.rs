@@ -105,12 +105,16 @@ async fn following_an_origin_needs_read_access_to_both_projects() {
     let path = format!("/{target}/files");
     let reader = lineage::add_reader(&case).await;
     response_json(case.api.get(&path, Some(reader)).await, 404).await;
-    sqlx::query("insert into project_members (project_id,profile_id,access) values ($1,$2,'read')")
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id,profile_id,access) values ($1,$2,'read')"
+        )
         .bind(target)
-        .bind(reader)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+        .bind(reader),
+        execute
+    )
+    .unwrap();
     let files = response_json(case.api.get(&path, Some(reader)).await, 200).await;
     let link = &files["files"][0]["revisions"][0]["source_revision"];
     assert_eq!(link["project_id"], json!(case.id));
@@ -120,12 +124,14 @@ async fn following_an_origin_needs_read_access_to_both_projects() {
         source["files"][0]["revisions"][0]["id"]
     );
     submit(&case.api, reader, &input, 404).await;
-    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-        .bind(case.id)
-        .bind(reader)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+            .bind(case.id)
+            .bind(reader),
+        execute
+    )
+    .unwrap();
     let after = response_json(case.api.get(&path, Some(reader)).await, 200).await;
     assert!(
         after["files"][0]["revisions"][0]
@@ -179,11 +185,12 @@ async fn a_project_starts_with_the_exact_older_original_and_a_private_access_che
     assert_eq!(case.files(case.writer).await, before);
     assert_eq!(case.api.queue(case.writer).await["items"], json!([]));
 
-    sqlx::query("delete from project_members where project_id=$1")
-        .bind(case.id)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("delete from project_members where project_id=$1").bind(case.id),
+        execute
+    )
+    .unwrap();
     let redacted = history(&case, project).await;
     assert!(!redacted.to_string().contains(&case.id.to_string())); // allow-text-assert: the source project is private to its members
     assert!(!redacted.to_string().contains(source.as_str().unwrap())); // allow-text-assert: the source revision is private to its members
@@ -504,10 +511,12 @@ async fn a_legacy_package_is_not_rebuilt_or_claimed_as_an_original() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let input = plan(&case, &case.imported["revision_id"], 1);
-    sqlx::query("update project_file_revisions set original=null")
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("update project_file_revisions set original=null"),
+        execute
+    )
+    .unwrap();
     submit(&case.api, case.writer, &input, 422).await;
     let path = format!("/receipts/{}", uuid(&input["import_id"]));
     response_json(case.api.get(&path, Some(case.writer)).await, 404).await;

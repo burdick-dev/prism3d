@@ -281,13 +281,15 @@ async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inpu
     let moved = post(&case, "move", &destination, 200).await;
     let reader = lineage::add_reader(&case).await;
     case.writer = Uuid::new_v4();
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1,$2,'write')",
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id, profile_id, access) values ($1,$2,'write')",
+        )
+        .bind(case.id)
+        .bind(case.writer),
+        execute
     )
-    .bind(case.id)
-    .bind(case.writer)
-    .execute(case.api.pool())
-    .await
     .unwrap();
     let source = working::status(&case.api, case.id, case.writer).await;
     let root = setup.root.path();

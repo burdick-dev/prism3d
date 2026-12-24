@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::library::api_error::{PROCESSING_UNAVAILABLE, STORAGE_UNAVAILABLE};
+use crate::test_database::{TestDatabase, database};
 
 struct Bytes<'a>(&'a [u8]);
 
@@ -21,7 +22,7 @@ impl ByteStream for Bytes<'_> {
 struct Library {
     location: BoundLocation,
     _root: TempDir,
-    _db: test_support::Postgres,
+    _db: TestDatabase,
 }
 
 impl Library {
@@ -40,8 +41,7 @@ impl Library {
         .unwrap();
         let location = registry.register("Library", "Local").await.unwrap().id;
         let storage = ManagedStorage::from_registry(Uuid::new_v4(), Arc::new(registry), location);
-        let db = test_support::postgres().await;
-        crate::database::migrate(&db.pool).await.unwrap();
+        let db = database().await;
         Self {
             location: BoundLocation::new(storage, location, db.pool.clone()),
             _root: root,

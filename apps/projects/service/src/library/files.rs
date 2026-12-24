@@ -151,16 +151,21 @@ pub(super) async fn save(
     save.check_targets(&mut tx).await?;
     settings::reserve(&mut tx, binding.0).await?;
     let backend = settings::backend(&mut tx, &state, binding.0).await?;
-    let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
-    timeout(
-        save.file.storage_deadline(&backend),
-        save.file.store(&backend, &lease),
-    )
-    .await
-    .map_err(ApiError::storage_cause("time out storing project file"))??;
+    let leftovers = tx
+        .during_io(async {
+            let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
+            timeout(
+                save.file.storage_deadline(&backend),
+                save.file.store(&backend, &lease),
+            )
+            .await
+            .map_err(ApiError::storage_cause("time out storing project file"))??;
+            Ok::<_, ApiError>(leftovers)
+        })
+        .await?;
     // Only hold project and membership locks while publishing. A move or
     // permission change during transfer must not strand a committed revision.
-    let current = store::writer_location(&mut *tx, profile.0, project, true).await?;
+    let current = store::writer_location(&mut tx, profile.0, project, true).await?;
     if let Some(saved) = save.replay(&mut tx).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
@@ -179,7 +184,7 @@ pub(super) async fn save(
 }
 
 pub(super) async fn external(
-    tx: &mut sqlx::PgTransaction<'_>,
+    tx: &mut crate::database::Transaction<'_>,
     project: Uuid,
     actor: ExternalActor,
     file: StagedFile,

@@ -1,66 +1,156 @@
-//! Projects applies the same migrations in every deployment.
+//! Projects owns one database. Stores build once and execute with the selected SQLx driver.
 
-use sqlx::PgPool;
+pub(crate) mod expressions;
+mod migrations;
+pub(crate) mod query;
+mod reservations;
+mod transaction;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{PgPool, SqlitePool};
+use tokio::sync::Mutex;
 
 use crate::StartError;
+pub(crate) use query::{query_pool, query_read, query_tx};
+pub(crate) use transaction::{Read, Transaction};
 
-pub(super) async fn open(url: &str) -> Result<PgPool, StartError> {
-    let pool = PgPool::connect(url).await.map_err(StartError::Connect)?;
-    migrate(&pool).await?;
-    Ok(pool)
+/// Selects the Projects database, independently of Host and managed Storage.
+pub enum Database {
+    Postgres(String),
+    Sqlite(PathBuf),
 }
 
-pub(super) async fn migrate(pool: &PgPool) -> Result<(), StartError> {
-    let mut connection = pool.acquire().await.map_err(StartError::Connect)?;
-    // Never return SQLx's session lock to the pool if a migration fails.
-    connection.close_on_drop();
-    // SQLx uses the same history table name for every owner. Check the whole
-    // database first, allowing only Projects relations (including future
-    // relations added by its migrations) and its default history table.
-    // ast-grep-ignore: owner-handwritten-query
-    let dedicated: bool = sqlx::query_scalar(
-        "select (current_schema() = 'public' and not exists (
-            select from pg_catalog.pg_class c
-            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-            where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
-              and n.nspname not in ('pg_catalog', 'information_schema')
-              and not starts_with(n.nspname, 'pg_temp_')
-              and not (
-                  n.nspname = 'public' and (
-                      (c.relkind = 'r' and c.relname in (
-                          '_sqlx_migrations', 'community_accounts', 'discover_credentials',
-                          'discover_searxng', 'discover_settings', 'projects',
-                          'project_artifacts', 'project_derivations', 'project_design_queues',
-                          'project_design_receipts', 'project_designs', 'project_file_revisions',
-                          'project_files', 'project_grouped_imports', 'project_imports',
-                          'project_managed_objects', 'project_managed_releases', 'project_managed_storage',
-                          'project_members', 'project_models', 'project_production_references',
-                          'project_revision_credits', 'project_revision_inputs',
-                          'project_revision_presentations', 'project_snapshot_entries',
-                          'project_snapshot_models', 'project_snapshot_restores', 'project_snapshots',
-                          'project_storage_cleanup', 'project_storage_locations',
-                          'project_storage_settings', 'project_usage_reviews',
-                          'project_working_directories', 'project_working_paths'
-                      ))
-                      or (c.relkind = 'v' and c.relname in (
-                          'project_artifact_retention', 'project_design_list', 'project_library',
-                          'project_location_references', 'project_revision_attribution',
-                          'project_revision_edges', 'project_revision_lineage', 'project_snapshot_summaries'
-                      ))
-                      or (c.relkind = 'S' and c.relname = 'discover_check_attempt')
-                  )
-              )
-        )) is true",
-    )
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(StartError::VerifyDatabase)?;
-    if !dedicated {
-        return Err(StartError::SharedDatabase);
+impl Database {
+    /// Validate the explicit opt-in before starting the independent Storage catalog.
+    pub fn postgres(url: String) -> Result<Self, StartError> {
+        validate_postgres_url(&url)?;
+        Ok(Self::Postgres(url))
+    }
+}
+
+fn validate_postgres_url(url: &str) -> Result<(), StartError> {
+    // Do not let an empty value resolve through SQLx's PG* defaults.
+    if !url.starts_with("postgres://") && !url.starts_with("postgresql://") {
+        return Err(StartError::Connect(sqlx::Error::Configuration(
+            "DATABASE_URL must be a PostgreSQL connection URL".into(),
+        )));
+    }
+    Ok(())
+}
+
+/// The actual engine of the Projects owner database.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Engine {
+    Postgres,
+    Sqlite,
+}
+
+/// Typed connections for the Projects owner database.
+#[derive(Clone, Debug)]
+pub enum Pool {
+    Postgres(PgPool),
+    Sqlite(SqliteOwner),
+}
+
+/// The local pool and the reservation for Projects' write operations.
+#[derive(Clone, Debug)]
+pub struct SqliteOwner {
+    pub(crate) pool: SqlitePool,
+    writer: Arc<Mutex<()>>,
+    reservations: Arc<reservations::Reservations>,
+}
+
+impl From<PgPool> for Pool {
+    fn from(pool: PgPool) -> Self {
+        Self::Postgres(pool)
+    }
+}
+
+impl From<SqlitePool> for Pool {
+    fn from(pool: SqlitePool) -> Self {
+        Self::Sqlite(SqliteOwner {
+            pool,
+            writer: Arc::default(),
+            reservations: Arc::default(),
+        })
+    }
+}
+
+impl Pool {
+    /// Open and migrate the selected database. A PostgreSQL failure never
+    /// creates or opens a local file instead.
+    pub async fn connect(database: &Database) -> Result<Self, StartError> {
+        match database {
+            Database::Postgres(url) => {
+                validate_postgres_url(url)?;
+                let pool = PgPool::connect(url).await.map_err(StartError::Connect)?;
+                migrations::postgres(&pool).await?;
+                Ok(pool.into())
+            }
+            Database::Sqlite(path) => {
+                let pool = open_sqlite(path).await.map_err(StartError::Connect)?;
+                migrations::sqlite(&pool).await?;
+                Ok(pool.into())
+            }
+        }
     }
 
-    sqlx::migrate!()
-        .run(&mut *connection)
-        .await
-        .map_err(StartError::Migrate)
+    /// Report which driver this pool actually uses.
+    pub const fn engine(&self) -> Engine {
+        match self {
+            Self::Postgres(_) => Engine::Postgres,
+            Self::Sqlite(_) => Engine::Sqlite,
+        }
+    }
+
+    /// Borrow the SQLx PostgreSQL pool when that engine is selected.
+    pub const fn postgres(&self) -> Option<&PgPool> {
+        match self {
+            Self::Postgres(pool) => Some(pool),
+            Self::Sqlite(_) => None,
+        }
+    }
+
+    /// Borrow the SQLx SQLite pool when that engine is selected.
+    pub const fn sqlite(&self) -> Option<&SqlitePool> {
+        match self {
+            Self::Postgres(_) => None,
+            Self::Sqlite(owner) => Some(&owner.pool),
+        }
+    }
+}
+
+async fn open_sqlite(path: &Path) -> sqlx::Result<SqlitePool> {
+    #[cfg(unix)]
+    {
+        // This owner can hold integration credentials. Don't use the umask
+        // or change permissions of a file that already exists.
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .await
+        {
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(sqlx::Error::Io(error)),
+        }
+    }
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .synchronous(SqliteSynchronous::Full)
+        .busy_timeout(Duration::from_secs(5))
+        .collation("projects_fold", |a, b| {
+            a.chars()
+                .flat_map(char::to_lowercase)
+                .cmp(b.chars().flat_map(char::to_lowercase))
+        });
+    SqlitePoolOptions::new().connect_with(options).await
 }

@@ -50,13 +50,15 @@ async fn only_members_can_preview_the_named_revision_as_little_endian_triangles(
     response_json(case.api.get(&path, Some(reader)).await, 404).await;
     let wrong = path.replace(&case.id.to_string(), &Uuid::new_v4().to_string());
     response_json(case.api.get(&wrong, Some(case.writer)).await, 404).await;
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+        )
+        .bind(case.id)
+        .bind(reader),
+        execute
     )
-    .bind(case.id)
-    .bind(reader)
-    .execute(case.api.pool())
-    .await
     .unwrap();
 
     let a = [20_f32, 30., 0.];
@@ -170,11 +172,13 @@ async fn the_manifest_is_verified_before_reading_preview_parts() {
     let revision = revisions::uuid(&project["revision_id"]);
     let path = format!("/{}/revisions/{revision}/mesh", project_id(&project));
     assert_eq!(api.get(&path, Some(writer)).await.status(), 200);
-    sqlx::query("update project_file_revisions set manifest_sha256 = $1 where id = $2")
-        .bind(&[0u8; 32][..])
-        .bind(revision)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_file_revisions set manifest_sha256 = $1 where id = $2")
+            .bind(&[0u8; 32][..])
+            .bind(revision),
+        execute
+    )
+    .unwrap();
     response_json(api.get(&path, Some(writer)).await, 503).await;
 }

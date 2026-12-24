@@ -17,7 +17,7 @@ struct Upstream {
 }
 
 impl Upstream {
-    async fn start(pool: &PgPool) -> (ApiClient, Arc<Self>) {
+    async fn start(pool: &Pool) -> (ApiClient, Arc<Self>) {
         let upstream = Arc::new(Self {
             config: Mutex::new((StatusCode::OK, fixture_config())),
             config_reads: AtomicUsize::new(0),
@@ -118,7 +118,7 @@ async fn save(api: &ApiClient, profile: &str, names: &[&str]) {
 
 #[tokio::test]
 async fn engine_choices_are_profile_scoped_and_only_accept_unique_general_web_names() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     let available = json!(["duckduckgo", "mwmbl"]);
     assert_eq!(
@@ -179,7 +179,7 @@ async fn engine_choices_are_profile_scoped_and_only_accept_unique_general_web_na
 
 #[tokio::test]
 async fn search_requires_a_saved_set_and_continues_only_with_that_profiles_revision() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     let first = page("clip", 1, None);
     conflict(api.post("search", first.clone()).await, REQUIRED).await;
@@ -249,7 +249,7 @@ async fn search_requires_a_saved_set_and_continues_only_with_that_profiles_revis
 
 #[tokio::test]
 async fn unusable_catalogs_keep_choices_visible_and_report_an_outage_without_searching() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     api.choose_duckduckgo().await;
     let initial = api.page(page("clip", 1, None)).await;
@@ -293,7 +293,7 @@ async fn unusable_catalogs_keep_choices_visible_and_report_an_outage_without_sea
 
 #[tokio::test]
 async fn a_removed_engine_stops_searches_and_tests_even_when_other_selected_engines_remain() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     save(&api, PROFILE, &["duckduckgo", "mwmbl"]).await;
     let initial = api.page(page("clip", 1, None)).await;
@@ -318,7 +318,7 @@ async fn a_removed_engine_stops_searches_and_tests_even_when_other_selected_engi
 
 #[tokio::test]
 async fn a_partial_search_reports_only_exact_selected_engine_names_and_hides_upstream_errors() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     api.choose_duckduckgo().await;
     *upstream.search_reply.lock().unwrap() = Some(json!({
@@ -340,7 +340,7 @@ async fn a_partial_search_reports_only_exact_selected_engine_names_and_hides_ups
 
 #[tokio::test]
 async fn a_saved_test_reports_partial_failures_with_one_search_for_the_full_set() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     save(&api, PROFILE, &["duckduckgo", "mwmbl"]).await;
     *upstream.search_reply.lock().unwrap() = Some(json!({
@@ -371,7 +371,7 @@ async fn a_saved_test_reports_partial_failures_with_one_search_for_the_full_set(
 
 #[tokio::test]
 async fn an_actual_searxng_search_failure_preserves_the_provider_status() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, upstream) = Upstream::start(&db.pool).await;
     api.choose_duckduckgo().await;
     for (query, status) in [

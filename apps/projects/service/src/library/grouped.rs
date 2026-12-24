@@ -11,10 +11,8 @@ use axum::extract::multipart::MultipartRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::post};
-use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, JoinType, Query};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use tokio::time::{Instant, timeout, timeout_at};
 use uuid::Uuid;
 
@@ -24,6 +22,7 @@ use super::{
     ApiError, Lease, Library, Limits, Profile, STORAGE_TIMEOUT, cleanup, intake, settings, store,
     upload, with_codec, working,
 };
+use crate::database::{Transaction, query_tx};
 use plan::{Destination, Plan};
 
 const PLAN_BYTES: usize = 64 * 1024;
@@ -116,29 +115,36 @@ pub(super) async fn import(
     }
     let backend = settings::backend(&mut tx, &state, request.plan.location_id).await?;
     let mut sources = input.sources;
-    let (request, staged) = process(deadline, async {
-        sources
-            .resolve_inboxes(&state, profile, &request.plan.entries)
-            .await?;
-        with_codec(lease.clone(), move || {
-            let files = sources.stage(&request.plan.entries, limits)?;
-            let embedded = request
-                .plan
-                .initial_file(&files)
-                .and_then(|file| file.embedded.clone());
-            Ok((request, Staged { files, embedded }))
-        })
-        .await
-    })
-    .await?;
+    let (request, staged) = tx
+        .during_io(process(deadline, async {
+            sources
+                .resolve_inboxes(&state, profile, &request.plan.entries)
+                .await?;
+            with_codec(lease.clone(), move || {
+                let files = sources.stage(&request.plan.entries, limits)?;
+                let embedded = request
+                    .plan
+                    .initial_file(&files)
+                    .and_then(|file| file.embedded.clone());
+                Ok((request, Staged { files, embedded }))
+            })
+            .await
+        }))
+        .await?;
     request.check_targets(&mut tx, &staged.files).await?;
-    let leftovers = cleanup::expect(&state.pool, request.plan.location_id, &staged.files).await?;
-    store_group(
-        &staged.files,
-        |file| file.storage_deadline(&backend),
-        |file| file.store(&backend, &lease),
-    )
-    .await?;
+    let leftovers = tx
+        .during_io(async {
+            let leftovers =
+                cleanup::expect(&state.pool, request.plan.location_id, &staged.files).await?;
+            store_group(
+                &staged.files,
+                |file| file.storage_deadline(&backend),
+                |file| file.store(&backend, &lease),
+            )
+            .await?;
+            Ok::<_, ApiError>(leftovers)
+        })
+        .await?;
     cleanup::stored(&mut tx, leftovers).await?;
     request.commit(&state, tx, lease, staged).await
 }
@@ -181,12 +187,12 @@ where
 }
 
 impl Request {
-    async fn reserve(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
+    async fn reserve(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
         self.check_destination(tx).await?;
         settings::reserve(tx, self.plan.location_id).await
     }
 
-    async fn preflight(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
+    async fn preflight(&self, tx: &mut Transaction<'_>) -> Result<Option<Receipt>, ApiError> {
         if let Some(receipt) = self.replay(tx).await? {
             return Ok(Some(receipt));
         }
@@ -201,11 +207,11 @@ impl Request {
         }
     }
 
-    async fn replay(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
+    async fn replay(&self, tx: &mut Transaction<'_>) -> Result<Option<Receipt>, ApiError> {
         Receipt::replay(tx, self.profile, self.plan.import_id, &self.intent).await
     }
 
-    async fn check_destination(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
+    async fn check_destination(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
         let Destination::Existing {
             project_id,
             location_revision,
@@ -225,14 +231,14 @@ impl Request {
     async fn commit(
         &self,
         state: &Library,
-        mut tx: PgTransaction<'_>,
+        mut tx: Transaction<'_>,
         lease: Lease,
         staged: Staged,
     ) -> Reply {
         // Match the revision-policy writer: lock project and membership
         // before workshop settings. Never hold these locks across storage.
         if let Destination::Existing { project_id, .. } = self.plan.destination {
-            store::writer_location(&mut *tx, self.profile, project_id, true).await?;
+            store::writer_location(&mut tx, self.profile, project_id, true).await?;
         }
         settings::lock(&mut tx).await?;
         if let Some(receipt) = self.replay(&mut tx).await? {
@@ -248,7 +254,7 @@ impl Request {
 
 // Membership is not a declaration of rights to share the selection.
 async fn private_project(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     project: Uuid,
     binding: Uuid,
@@ -260,7 +266,7 @@ async fn private_project(
         .and_where(Expr::col("project_id").eq(project))
         .and_where(Expr::col("profile_id").ne(profile))
         .take();
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column(("p", "location_id"))
         .expr(
             Expr::col(("p", "location_revision"))
@@ -278,11 +284,9 @@ async fn private_project(
         .and_where(Expr::col(("p", "id")).eq(project))
         .and_where(Expr::col(("m", "profile_id")).eq(profile))
         .and_where(Expr::col(("m", "access")).eq("write"))
-        .build_sqlx(PostgresQueryBuilder);
-    let (location, current): (Uuid, bool) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+        .take();
+    let (location, current): (Uuid, bool) =
+        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
     if !current {
         return Err(conflict());
     }

@@ -7,10 +7,10 @@ use flate2::{Compression, write::GzEncoder};
 use prism3d_contracts::storage::objects_v1::{
     ByteRange, ByteStream, Content, LocationId, ObjectRef, Operation, StorageError,
 };
-use sqlx::PgPool;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
+use crate::database::Pool;
 use crate::library::ApiError;
 use crate::library::managed::{ManagedStorage, VerifiedReader, original_content, transfer_timeout};
 use crate::library::original::{Original, decode_blob};
@@ -26,14 +26,14 @@ const CHUNK: usize = 16 * 1024;
 pub(in crate::library) struct BoundLocation {
     storage: ManagedStorage,
     location: LocationId,
-    pool: PgPool,
+    pool: Pool,
 }
 
 impl BoundLocation {
     pub(in crate::library) fn new(
         storage: ManagedStorage,
         location: LocationId,
-        pool: PgPool,
+        pool: Pool,
     ) -> Self {
         Self {
             storage,

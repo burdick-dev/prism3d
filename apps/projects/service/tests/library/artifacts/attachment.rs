@@ -270,11 +270,12 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
     let mut changed = plan.clone();
     changed["artifact_id"] = another["id"].clone();
     response_json(attach(api, writer, &changed).await, 409).await;
-    sqlx::query("update project_members set access='read' where project_id=$1")
-        .bind(case.id)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_members set access='read' where project_id=$1").bind(case.id),
+        execute
+    )
+    .unwrap();
     response_json(attach(api, writer, &plan).await, 404).await;
 }
 
@@ -450,20 +451,17 @@ async fn sharing_the_project_during_download_cancels_the_copy() {
     let writer = case.writer;
     let source = stage(api, writer, &case.project, NAME, TOOLPATH).await;
     let plan = intent(&case.project, &source);
-    let (response, ()) = tokio::join!(attach(api, writer, &plan), async {
-        tokio::time::timeout(Duration::from_secs(10), reading.notified())
-            .await
-            .unwrap();
-        sqlx::query(
+    let (response, ()) =
+        tokio::join!(attach(api, writer, &plan), async {
+            tokio::time::timeout(Duration::from_secs(10), reading.notified())
+                .await
+                .unwrap();
+            owner_sql!(api.pool(), sqlx::query(
             "insert into project_members(project_id,profile_id,access) values ($1,$2,'read')",
-        )
-        .bind(project_id(&case.project))
-        .bind(Uuid::new_v4())
-        .execute(api.pool())
-        .await
-        .unwrap();
-        resume.notify_one();
-    });
+        ).bind(project_id(&case.project)).bind(Uuid::new_v4()), execute)
+            .unwrap();
+            resume.notify_one();
+        });
     response_json(response, 409).await;
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));
     response_json(api.get(&path, Some(writer)).await, 404).await;

@@ -2,12 +2,12 @@
 //! identifies the source, but is neither an edit parent nor an input edge.
 mod publish;
 
+use crate::database::Transaction;
 use axum::Json;
 use axum::extract::{State, rejection::JsonRejection};
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, StagedFile};
@@ -69,11 +69,11 @@ impl Request {
         })
     }
 
-    async fn replay(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Receipt>, ApiError> {
+    async fn replay(&self, tx: &mut Transaction<'_>) -> Result<Option<Receipt>, ApiError> {
         Receipt::replay(tx, self.profile, self.selection.import_id, &self.intent).await
     }
 
-    async fn check(&self, tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
+    async fn check(&self, tx: &mut Transaction<'_>) -> Result<Uuid, ApiError> {
         let source = &self.selection.source;
         let location = private_project(
             tx,
@@ -100,7 +100,7 @@ impl Request {
         Ok(location)
     }
 
-    async fn lock_projects(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
+    async fn lock_projects(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
         // Opposite-direction copies acquire the same locks in the same order.
         let mut projects = vec![self.selection.source.project_id];
         if let Destination::NewModel { project_id, .. } = self.selection.destination {
@@ -109,16 +109,16 @@ impl Request {
         projects.sort_unstable();
         projects.dedup();
         for project in projects {
-            store::writer_location(&mut **tx, self.profile, project, true).await?;
+            store::writer_location(&mut *tx, self.profile, project, true).await?;
         }
         Ok(())
     }
 
-    async fn source(&self, tx: &mut PgTransaction<'_>) -> Result<store::Revision, ApiError> {
+    async fn source(&self, tx: &mut Transaction<'_>) -> Result<store::Revision, ApiError> {
         let source = &self.selection.source;
         let location = self.check(tx).await?;
         let revision = store::revision(
-            &mut **tx,
+            &mut *tx,
             self.profile,
             source.project_id,
             source.revision_id,
@@ -134,7 +134,7 @@ impl Request {
 
     async fn stage(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         state: &Library,
         lease: &Lease,
     ) -> Result<StagedFile, ApiError> {

@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgTransaction, types::Json};
+use sea_query::{Expr, ExprTrait, Query};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::plan::{Destination, Entry, Target};
 use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, conflict, intake, store};
+use crate::database::{Transaction, query_tx};
 use crate::library::{Import, credit, files};
 
 struct DestinationIds {
@@ -38,7 +38,7 @@ impl Request {
 
     pub(super) async fn check_targets(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         files: &[StagedFile],
     ) -> Result<(), ApiError> {
         let Destination::Existing { project_id, .. } = self.plan.destination else {
@@ -62,7 +62,7 @@ impl Request {
 
     async fn destination(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         group: &mut Staged,
     ) -> Result<DestinationIds, ApiError> {
         let (entry, title) = match &self.plan.destination {
@@ -110,14 +110,12 @@ impl Request {
         let file_id = project
             .file_id
             .ok_or_else(|| ApiError::internal("identify initial file"))?;
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .column("model_id")
             .from("project_files")
             .and_where(Expr::col("id").eq(file_id))
-            .build_sqlx(PostgresQueryBuilder);
-        let model = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut **tx)
-            .await?;
+            .take();
+        let model = query_tx!(tx, query, query_scalar_with, fetch_one)?;
         Ok(DestinationIds {
             project: project.id,
             initial: Some(Initial {
@@ -144,7 +142,7 @@ impl Request {
 
     pub(super) async fn publish(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         mut group: Staged,
     ) -> Result<Receipt, ApiError> {
         let destination = self.destination(tx, &mut group).await?;
@@ -181,7 +179,7 @@ impl Request {
 
 impl Receipt {
     pub(super) async fn replay(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         profile: Uuid,
         id: Uuid,
         intent: &[u8],
@@ -200,14 +198,14 @@ impl Receipt {
 
     pub(super) async fn record(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         profile: Uuid,
         id: Uuid,
         intent: &[u8],
     ) -> Result<(), ApiError> {
         let entries = serde_json::to_value(&self.entries.0)
             .map_err(ApiError::internal_cause("encode grouped import entries"))?;
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table("project_grouped_imports")
             .columns([
                 "profile_id",
@@ -223,10 +221,8 @@ impl Receipt {
                 Expr::val(intent),
                 Expr::val(entries),
             ])
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
         Ok(())
     }
 }

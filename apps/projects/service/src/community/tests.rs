@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use super::*;
+use crate::test_database::{database, sql};
 
 const ORIGIN: &str = "https://workshop.example";
 const CLIENT: &str = "workshop";
@@ -88,8 +89,7 @@ struct App {
 }
 
 impl App {
-    async fn start(pool: &PgPool) -> Self {
-        crate::database::migrate(pool).await.unwrap();
+    async fn start(pool: &Pool) -> Self {
         let provider = Arc::new(Provider::default());
         let upstream = serve(
             Router::new()
@@ -191,7 +191,7 @@ impl App {
 
 #[tokio::test]
 async fn consent_is_profile_bound_one_time_and_expires_before_exchange() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let original = app.begin("0").await;
     let current = app.begin("0").await;
@@ -204,10 +204,14 @@ async fn consent_is_profile_bound_one_time_and_expires_before_exchange() {
         .await;
     app.finish(ADA, &current, "code=replay", "stale").await;
     let late = app.begin("0").await;
-    sqlx::query("update community_accounts set pending_until=now() - interval '1 minute'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    sql!(
+        &db.pool,
+        query,
+        "update community_accounts set pending_until = '2000-01-01T00:00:00.000000Z'",
+        [],
+        execute
+    )
+    .unwrap();
     app.finish(ADA, &late, "code=late", "stale").await;
     assert_eq!(app.provider.exchanges.load(Ordering::SeqCst), 0);
     assert_eq!(app.status(ADA).await["status"], "not_connected");
@@ -215,15 +219,19 @@ async fn consent_is_profile_bound_one_time_and_expires_before_exchange() {
 
 #[tokio::test]
 async fn verified_grant_is_private_encrypted_and_disconnected_without_touching_search() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let saved = app.connected().await;
     let revision = saved["revision"].as_str().unwrap();
     assert_eq!(app.status(GRACE).await["status"], "not_connected");
-    let sealed: Vec<u8> = sqlx::query_scalar("select credential from community_accounts")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let sealed: Vec<u8> = sql!(
+        &db.pool,
+        query_scalar,
+        "select credential from community_accounts",
+        [],
+        fetch_one
+    )
+    .unwrap();
     assert!(
         !sealed
             .windows(TOKEN.len())
@@ -251,13 +259,13 @@ async fn verified_grant_is_private_encrypted_and_disconnected_without_touching_s
     );
     assert!(!settings.to_string().contains(TOKEN)); // allow-text-assert: the account token is a secret
     let independent = Uuid::new_v4().as_bytes().to_vec();
-    sqlx::query(
+    sql!(
+        &db.pool,
+        query,
         "insert into discover_credentials(profile_id,provider,credential) values ($1,'brave',$2)",
+        [ADA.parse::<Uuid>().unwrap(), independent.as_slice()],
+        execute
     )
-    .bind(ADA.parse::<Uuid>().unwrap())
-    .bind(&independent)
-    .execute(&db.pool)
-    .await
     .unwrap();
     assert_eq!(
         app.action("test", revision).await.status(),
@@ -270,16 +278,20 @@ async fn verified_grant_is_private_encrypted_and_disconnected_without_touching_s
     );
     app.finish(ADA, &pending, "code=old", "stale").await;
     assert_eq!(app.status(ADA).await["status"], "not_connected");
-    let kept: Vec<u8> = sqlx::query_scalar("select credential from discover_credentials")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let kept: Vec<u8> = sql!(
+        &db.pool,
+        query_scalar,
+        "select credential from discover_credentials",
+        [],
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(kept, independent);
 }
 
 #[tokio::test]
 async fn only_a_verified_replacement_can_change_the_saved_grant() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let saved = app.connected().await;
     let revision = saved["revision"].as_str().unwrap();
@@ -320,7 +332,7 @@ async fn only_a_verified_replacement_can_change_the_saved_grant() {
 
 #[tokio::test]
 async fn disconnect_wins_even_if_the_callback_is_already_exchanging_a_code() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let saved = app.connected().await;
     let revision = saved["revision"].as_str().unwrap();
@@ -345,22 +357,29 @@ async fn disconnect_wins_even_if_the_callback_is_already_exchanging_a_code() {
 
 #[tokio::test]
 async fn copied_ciphertext_and_expired_tokens_cannot_authorize_an_account() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let saved = app.connected().await;
     let revision = saved["revision"].as_str().unwrap();
-    sqlx::query(
+    sql!(
+        &db.pool,
+        query,
         "insert into community_accounts (profile_id,service,revision,credential,checked_at,expires_at)
          select $1,service,revision,credential,checked_at,expires_at from community_accounts",
+        [GRACE.parse::<Uuid>().unwrap()],
+        execute
     )
-    .bind(GRACE.parse::<Uuid>().unwrap())
-    .execute(&db.pool).await.unwrap();
+    .unwrap();
     assert_eq!(app.status(GRACE).await["status"], "expired");
     assert_eq!(app.status(ADA).await, saved);
-    sqlx::query("update community_accounts set expires_at = 1")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    sql!(
+        &db.pool,
+        query,
+        "update community_accounts set expires_at = 1",
+        [],
+        execute
+    )
+    .unwrap();
     assert_eq!(app.status(ADA).await["status"], "expired");
     assert_eq!(
         app.action("test", revision).await.status(),
@@ -379,13 +398,17 @@ async fn copied_ciphertext_and_expired_tokens_cannot_authorize_an_account() {
 
 #[tokio::test]
 async fn unavailable_storage_cannot_leak_the_query_or_start_an_exchange() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let app = App::start(&db.pool).await;
     let state = app.begin("0").await;
-    sqlx::query("drop table community_accounts")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    sql!(
+        &db.pool,
+        query,
+        "drop table community_accounts",
+        [],
+        execute
+    )
+    .unwrap();
     app.finish(ADA, &state, "code=private-auth-code", "failed")
         .await;
     assert_eq!(app.provider.exchanges.load(Ordering::SeqCst), 0);

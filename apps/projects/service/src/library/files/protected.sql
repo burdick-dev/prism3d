@@ -5,7 +5,7 @@ with recursive roots(id) as (
     union all
     select r.id from project_files f join project_file_revisions r on r.file_id=f.id
     where f.project_id=$1 and (r.pinned or exists (
-        select from project_file_revisions copy where copy.source_revision_id=r.id))
+        select 1 from project_file_revisions copy where copy.source_revision_id=r.id))
     union all
     select revision_id from project_production_references
     where project_id=$1 and revision_id is not null and state <> 'released'

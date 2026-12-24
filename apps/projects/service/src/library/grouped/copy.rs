@@ -1,7 +1,7 @@
 //! Both server-side imports copy verified originals, never reconstructed ZIPs.
 use std::time::Duration;
 
-use sqlx::PgTransaction;
+use crate::database::Transaction;
 use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, STORAGE_TIMEOUT, StagedFile, settings, store, with_codec};
@@ -26,7 +26,7 @@ pub(super) async fn run<T>(
 }
 
 pub(super) async fn stage(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     state: &Library,
     lease: &Lease,
     source: store::Revision,
@@ -53,18 +53,22 @@ pub(super) async fn stage(
     .await?;
     // Managed download checks the exact content against Storage's live
     // reference and drains it to verified EOF within its two-pass budget.
-    let (file, bytes) = original::download(original, &backend, lease).await?;
-    let decode = move || StagedFile::stage(file, source.file_name, limits);
-    let staged = if matches!(backend, Backend::Managed(_)) {
-        transfer::within(
-            decode_deadline(bytes, parts),
-            "process copied original",
-            async { worker::run(lease.clone(), "process copied original", decode).await? },
-        )
-        .await?
-    } else {
-        with_codec(lease.clone(), decode).await?
-    };
+    let staged = tx
+        .during_io(async {
+            let (file, bytes) = original::download(original, &backend, lease).await?;
+            let decode = move || StagedFile::stage(file, source.file_name, limits);
+            if matches!(backend, Backend::Managed(_)) {
+                transfer::within(
+                    decode_deadline(bytes, parts),
+                    "process copied original",
+                    async { worker::run(lease.clone(), "process copied original", decode).await? },
+                )
+                .await
+            } else {
+                with_codec(lease.clone(), decode).await
+            }
+        })
+        .await?;
     store::verify_manifest(
         staged.parts.as_ref().map(|p| p.manifest()),
         source.manifest_sha256.as_deref(),
@@ -84,7 +88,7 @@ fn decode_deadline(original: u64, expanded: u64) -> Duration {
 }
 
 pub(super) async fn store(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     state: &Library,
     destination: Uuid,
     staged: &StagedFile,
@@ -97,13 +101,20 @@ pub(super) async fn store(
     } else {
         STORAGE_TIMEOUT
     };
-    transfer::within(budget, "store copied original and parts", async {
-        // A timeout or stale selection may roll back after writing bytes.
-        let pending = cleanup::expect(&state.pool, destination, [staged]).await?;
-        staged.store(backend, lease).await?;
-        cleanup::stored(tx, pending).await
-    })
-    .await
+    // A timeout or stale selection may roll back after writing bytes. Resume
+    // the metadata transaction even if the I/O timed out, for receipt lookup.
+    let pending = tx
+        .during_io(transfer::within(
+            budget,
+            "store copied original and parts",
+            async {
+                let pending = cleanup::expect(&state.pool, destination, [staged]).await?;
+                staged.store(backend, lease).await?;
+                Ok(pending)
+            },
+        ))
+        .await?;
+    cleanup::stored(tx, pending).await
 }
 
 fn store_deadline(

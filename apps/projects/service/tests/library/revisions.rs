@@ -84,7 +84,10 @@ async fn assert_revision(
     assert_eq!(revision["size"], bytes.len());
     assert_eq!(revision["sha256"], hex::encode(Sha256::digest(bytes)));
     assert_eq!(uuid(&revision["saved_by"]), case.writer);
-    let stored = "select saved_at = $2::timestamptz from project_file_revisions where id = $1";
+    let stored = [
+        "select saved_at = $2::timestamptz from project_file_revisions where id = $1",
+        "select saved_at = $2 from project_file_revisions where id = $1",
+    ];
     let saved_at = &revision["saved_at"];
     assert!(
         is_stored_time(case.api.pool(), stored, uuid(&revision["id"]), saved_at).await,
@@ -418,13 +421,15 @@ async fn invalid_or_unauthorized_saves_leave_the_history_unchanged() {
 
 async fn assert_access(case: &Library, revision: Uuid, other: Uuid) {
     let reader = Uuid::new_v4();
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+        )
+        .bind(case.id)
+        .bind(reader),
+        execute
     )
-    .bind(case.id)
-    .bind(reader)
-    .execute(case.api.pool())
-    .await
     .unwrap();
     let detail = case.api.get(&format!("/{}", case.id), Some(reader)).await;
     assert_eq!(response_json(detail, 200).await["can_move"], false);

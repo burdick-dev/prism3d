@@ -13,7 +13,6 @@ use prism3d_contracts::storage::objects_v1::{
     ByteRange, ByteStream, Content, LocationId, LocationVerifier, ManagedObjects, ObjectRef,
     OwnerGrant, StorageError, WriteStatus,
 };
-use sqlx::{PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -22,6 +21,7 @@ use prism3d_contracts::storage::objects_v1::bind_owner;
 use prism3d_storage::registry::{LocalRegistry, Locations, ProjectsWorkspace, Workspace};
 
 use super::original::Original;
+use crate::database::{Pool, Read, Transaction};
 use crate::three_mf::BlobKey;
 pub(super) use reader::VerifiedReader;
 
@@ -98,13 +98,13 @@ impl ManagedStorage {
             .await?)
     }
 
-    pub(crate) async fn bind(pool: &PgPool, storage: Option<&Self>) -> Result<(), BindError> {
+    pub(crate) async fn bind(pool: &Pool, storage: Option<&Self>) -> Result<(), BindError> {
         store::bind(pool, storage).await
     }
 
     pub(super) async fn put(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         location: LocationId,
         content: Content,
         stream: &mut dyn ByteStream,
@@ -153,9 +153,9 @@ impl ManagedStorage {
         Ok(reference)
     }
 
-    pub(super) async fn reference(
+    pub(super) async fn reference<'a, 't: 'a>(
         &self,
-        db: impl PgExecutor<'_>,
+        db: impl Into<Read<'a, 't>>,
         location: LocationId,
         content: Content,
     ) -> Result<ObjectRef, Error> {
@@ -166,9 +166,9 @@ impl ManagedStorage {
         Ok(reference)
     }
 
-    pub(super) async fn by_digest(
+    pub(super) async fn by_digest<'a, 't: 'a>(
         &self,
-        db: impl PgExecutor<'_>,
+        db: impl Into<Read<'a, 't>>,
         location: LocationId,
         sha256: [u8; 32],
     ) -> Result<ObjectRef, Error> {
@@ -177,7 +177,7 @@ impl ManagedStorage {
 
     pub(super) async fn parts(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         location: LocationId,
         keys: &[BlobKey],
     ) -> Result<BTreeMap<[u8; 32], ObjectRef>, Error> {
@@ -199,14 +199,14 @@ impl ManagedStorage {
     /// Called with the Projects location locked against link creation, only for
     /// digests no longer reachable by its records or holds.
     pub(super) async fn queue_release(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         location: Uuid,
         keys: impl IntoIterator<Item = BlobKey>,
     ) -> Result<(), Error> {
         store::queue_release(tx, location, keys).await
     }
 
-    pub(super) async fn replay_releases(&self, pool: &PgPool) -> Result<(), Error> {
+    pub(super) async fn replay_releases(&self, pool: &Pool) -> Result<(), Error> {
         let mut confirmed = Vec::new();
         let mut failed = Vec::new();
         for request in store::releases(pool).await? {

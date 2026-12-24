@@ -194,8 +194,14 @@ async fn whole_project_impact_tracks_current_locations_and_preserves_downloads()
         .await;
     assert_eq!(impact(inspect().await.unwrap()), (0, all));
     originals::assert_bytes(&case.api, case.writer, &case.project, &fixture()).await;
-    sqlx::query("update project_file_revisions set manifest_sha256=decode(repeat('00',32),'hex') where id=$1")
-        .bind(uuid(&case.project["revision_id"])).execute(pool).await.unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("update project_file_revisions set manifest_sha256=$2 where id=$1")
+            .bind(uuid(&case.project["revision_id"]))
+            .bind(&[0u8; 32][..]),
+        execute
+    )
+    .unwrap();
     assert!(matches!(inspect().await, Err(Error::Invalid)));
 }
 

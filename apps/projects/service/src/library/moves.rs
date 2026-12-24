@@ -11,7 +11,6 @@ use axum::http::StatusCode;
 use futures_util::TryStreamExt;
 use prism3d_contracts::storage::objects_v1::Content;
 use serde::Deserialize;
-use sqlx::PgTransaction;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -21,6 +20,7 @@ use super::{
     transfer, with_codec,
 };
 use crate::Profile;
+use crate::database::{Engine, Transaction};
 use crate::three_mf::{self, BlobKey, Limits, Manifest};
 
 // Bound the life of the request and its location reservations even when a
@@ -97,7 +97,7 @@ impl Move {
 
     async fn transfer(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         state: &Library,
         profile: Uuid,
         id: Uuid,
@@ -112,11 +112,32 @@ impl Move {
         let Some((source, destination)) = backends else {
             return Ok(());
         };
-        let copied = copy_history(tx, id, &source, &destination, state.limits, &lease).await?;
+        let copied = if tx.engine() == Engine::Sqlite {
+            // Managed copies durably journal each object through the owner
+            // pool. Allow project changes during the transfer and stream the
+            // original history from a read snapshot while those writes run.
+            // The S3 copy future carries both the reader and writer. Keep it
+            // off the request stack, including the suspended SQLite branch.
+            tx.during_io(Box::pin(async {
+                let mut read = state.pool.read().await?;
+                copy_history(&mut read, id, &source, &destination, state.limits, &lease).await
+            }))
+            .await?
+        } else {
+            Box::pin(copy_history(
+                tx,
+                id,
+                &source,
+                &destination,
+                state.limits,
+                &lease,
+            ))
+            .await?
+        };
         // Lock only for the final comparison and switch. Never give the
         // project writer lock the long, bytes-dependent copy window.
         transfer::within(STORAGE_TIMEOUT, "switch project location", async {
-            let (current, revision) = store::writer_location(&mut **tx, profile, id, true).await?;
+            let (current, revision) = store::writer_location(&mut *tx, profile, id, true).await?;
             if !self.needed(current, revision)? {
                 return Ok(());
             }
@@ -133,7 +154,7 @@ impl Move {
 
     async fn prepare(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         state: &Library,
         profile: Uuid,
         id: Uuid,
@@ -145,7 +166,7 @@ impl Move {
         }
         // Location reservations protect both backends through commit. Project
         // writers need not wait for storage I/O: lock and compare only at the end.
-        let (current, revision) = store::writer_location(&mut **tx, profile, id, false).await?;
+        let (current, revision) = store::writer_location(&mut *tx, profile, id, false).await?;
         if !self.needed(current, revision)? {
             return Ok(None);
         }
@@ -162,7 +183,7 @@ struct Copied {
 }
 
 async fn copy_history(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     id: Uuid,
     source: &Backend,
     destination: &Backend,

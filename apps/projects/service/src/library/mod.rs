@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::database::Pool;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
@@ -38,7 +39,6 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
-use sqlx::PgPool;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use uuid::Uuid;
@@ -63,7 +63,7 @@ const STORAGE_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
 pub(crate) struct Library {
-    pool: PgPool,
+    pool: Pool,
     storage: Storage,
     storage_key: Option<StorageKey>,
     storage_roots: Arc<BTreeMap<String, PathBuf>>,
@@ -93,7 +93,7 @@ struct Import {
 }
 
 impl Library {
-    pub(crate) fn new(pool: PgPool, config: &crate::Config) -> Self {
+    pub(crate) fn new(pool: Pool, config: &crate::Config) -> Self {
         Self {
             pool,
             storage: config.storage.clone(),

@@ -214,11 +214,12 @@ async fn local_retries_bind_to_the_reviewed_selection_and_recover_without_an_upl
         409,
     )
     .await;
-    sqlx::query("delete from project_members where project_id=$1")
-        .bind(project_id(&saved))
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_members where project_id=$1").bind(project_id(&saved)),
+        execute
+    )
+    .unwrap();
     response_json(api.get(&path, Some(profile)).await, 404).await;
     response_json(send(&api, profile, selection()).await, 404).await;
 }
@@ -315,11 +316,12 @@ async fn retry_scope_distinguishes_a_missing_receipt_from_revoked_access_and_a_c
         response_json(lookup(profile).await.unwrap(), 200).await,
         saved
     );
-    sqlx::query("delete from project_members where project_id=$1")
-        .bind(project_id(&saved))
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_members where project_id=$1").bind(project_id(&saved)),
+        execute
+    )
+    .unwrap();
     let hidden = lookup(profile).await.unwrap();
     assert!(!hidden.headers().contains_key(SCOPE));
     response_json(hidden, 404).await;

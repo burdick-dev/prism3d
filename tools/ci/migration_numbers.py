@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+PAIRED_HISTORIES = ("apps/filament/service/migrations", "apps/projects/service/migrations")
+
 
 @dataclass(frozen=True)
 class Unnumbered:
@@ -24,7 +26,7 @@ class Duplicate:
 
 @dataclass(frozen=True)
 class MissingPair:
-    """A Filament migration version is missing in one engine's history."""
+    """A migration version is missing in one engine's history."""
 
     version: int
     directory: Path
@@ -62,7 +64,7 @@ def check_repository(root: Path) -> list[Unnumbered | Duplicate | MissingPair]:
         raise NoHistoriesError
     problems: list[Unnumbered | Duplicate | MissingPair] = []
     for migrations in histories:
-        if migrations == root / "apps/filament/service/migrations":
+        if migrations.relative_to(root).as_posix() in PAIRED_HISTORIES:
             problems.extend(check_pair(migrations))
         else:
             problems.extend(check_numbers(migrations))

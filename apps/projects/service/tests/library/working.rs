@@ -123,30 +123,33 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
 // previous publication and its path receipt still refer to the earlier save.
 async fn pending_legacy_package(case: &Library) -> Uuid {
     let revision = Uuid::new_v4();
-    let mut tx = case.api.pool().begin().await.unwrap();
-    sqlx::query(
-        "with saved as (
-            insert into project_file_revisions
+    let prior = uuid(&case.imported["revision_id"]);
+    owner_sql!(case.api.pool(), |pool| {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "insert into project_file_revisions
                 (id, file_id, saved_by, origin, source_url, manifest, manifest_sha256, revision_number)
             select $1, file_id, saved_by, origin, source_url, manifest, $3, revision_number + 1
-            from project_file_revisions where id=$2 returning id
-         )
-         insert into project_revision_credits (revision_id, attribution)
-         select saved.id, c.attribution from saved
-         join project_revision_credits c on c.revision_id=$2",
-    )
-    .bind(revision)
-    .bind(uuid(&case.imported["revision_id"]))
-    .bind(&[0_u8; 32][..])
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query("update projects set working_generation=working_generation+1 where id=$1")
-        .bind(case.id)
+            from project_file_revisions where id=$2",
+        ).bind(revision).bind(prior).bind(&[0_u8; 32][..])
+        .execute(&mut *tx)
+        .await.unwrap();
+        sqlx::query(
+            "insert into project_revision_credits (revision_id, attribution)
+             select $1, attribution from project_revision_credits where revision_id=$2",
+        )
+        .bind(revision)
+        .bind(prior)
         .execute(&mut *tx)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
+        sqlx::query("update projects set working_generation=working_generation+1 where id=$1")
+            .bind(case.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    });
     revision
 }
 
@@ -169,14 +172,16 @@ async fn legacy_package_publication_keeps_the_last_manifest_until_verified_parts
     assert_eq!(manifest(&storage, directory).await, before);
     assert_eq!(attachment(&case.api, case.id, case.writer).await, before);
 
-    sqlx::query(
-        "update project_file_revisions set manifest_sha256=prior.manifest_sha256
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "update project_file_revisions set manifest_sha256=prior.manifest_sha256
          from project_file_revisions prior where project_file_revisions.id=$1 and prior.id=$2",
+        )
+        .bind(revision)
+        .bind(uuid(&case.imported["revision_id"])),
+        execute
     )
-    .bind(revision)
-    .bind(uuid(&case.imported["revision_id"]))
-    .execute(case.api.pool())
-    .await
     .unwrap();
 
     let retry = case.api.prepare_directory(case.id, case.writer, 200).await;
@@ -212,15 +217,19 @@ async fn legacy_package_publication_keeps_the_last_manifest_until_verified_parts
 // Each 80-character model adds 267 bytes to the pretty schema-v1 document.
 // Seed valid names in bulk rather than publishing thousands of generations.
 async fn seed_models(case: &Library, count: i32) {
-    sqlx::query(
-        "insert into project_models (id, project_id, name)
-         select gen_random_uuid(), $1, lpad(n::text, 80, '0') from generate_series(1, $2) n",
-    )
-    .bind(case.id)
-    .bind(count)
-    .execute(case.api.pool())
-    .await
-    .unwrap();
+    owner_sql!(case.api.pool(), |pool| {
+        let mut tx = pool.begin().await.unwrap();
+        for n in 1..=count {
+            sqlx::query("insert into project_models (id, project_id, name) values ($1, $2, $3)")
+                .bind(Uuid::new_v4())
+                .bind(case.id)
+                .bind(format!("{n:080}"))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    });
 }
 
 #[tokio::test]
@@ -481,7 +490,7 @@ async fn support_folder_defaults_are_per_project_not_per_server_restart() {
     let saved = response_json(api.import(writer, upload_project()).await, 201).await;
     let old = project_id(&saved);
     let case = Library {
-        api: Api::start_on(api.postgres.clone(), storage.config()).await,
+        api: Api::start_on(api.database.clone(), storage.config()).await,
         writer,
         id: old,
         imported: saved,
@@ -600,7 +609,7 @@ async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
     );
 
     // Same database, but the archive mount is not configured on this instance.
-    let offline = Api::start_on(case.api.postgres.clone(), storage.config()).await;
+    let offline = Api::start_on(case.api.database.clone(), storage.config()).await;
     offline.prepare_directory(id, case.writer, 503).await;
     fs::rename(&blocked, root.join("Models/personal.step"))
         .await

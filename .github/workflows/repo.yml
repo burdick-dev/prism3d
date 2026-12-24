@@ -398,7 +398,7 @@ jobs:
   # The full parity matrix needs #536/#544's real SQLite configuration.
   # Standalone, ingress and package recovery remain separate local checks.
   e2e:
-    name: Composed Prism3D (${{ matrix.backend }})
+    name: Composed Prism3D (${{ matrix.backend }} Workshop, SQLite Projects)
     needs: [changes, scripts, lint, rust-lint, service, web-build, web-release, app-browser]
     if: >-
       !failure() && !cancelled() && needs.changes.result == 'success'
@@ -437,6 +437,8 @@ jobs:
           bun install --frozen-lockfile
           bunx playwright install-deps chromium
       - name: Exercise real owners through the composed workshop
+        # The existing matrix key identifies the PostgreSQL Workshop setup,
+        # not the separately configured Projects database in the overlay.
         run: |
           test "$BACKEND" = postgres
           python3 -m tools.e2e.sandbox composed

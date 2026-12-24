@@ -9,6 +9,10 @@ setup:
     .agents/setup
     bun install --frozen-lockfile
 
+# Preview CI for your branch and local edits, or pass repo-relative paths.
+plan *paths:
+    python3 -m tools.ci.local_plan "$@"
+
 # Run Rust and web checks for a full-stack app, e.g. just check printers.
 check owner: (lint-rust owner) (rust owner) (web owner)
 

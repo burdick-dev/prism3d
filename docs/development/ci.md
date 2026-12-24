@@ -186,6 +186,7 @@ tools as the direct commands below; they do not pick a PR's checks or publish re
 
 ```sh
 just setup             # Check Rust and install the locked Bun workspace
+just plan              # Preview CI selection for this branch and local changes
 just web printers      # Biome, component tests and the Printers web build
 just rust printers     # Printers service tests, without LLVM coverage
 just lint-rust printers
@@ -194,6 +195,11 @@ just rust prism3d      # Combined Rust tests
 just e2e composed      # Disposable Workshop browser suite
 just tools             # Python tooling tests
 ```
+
+`just plan` uses the local `origin/main` merge base and includes uncommitted work and non-ignored
+new files. Fetch `origin/main` first if needed. To try specific inputs instead, pass paths relative
+to the repository root, e.g. `just plan tools/ci/tests/workflow_test.py docs/README.md`.
+The preview uses the same path rules as CI but does not simulate GitHub's merge or query Codecov.
 
 Use `check` for `printers`, `filament`, `projects` or `production`. For web-only Settings use
 `just web settings`. Rust tests use the [owner's usual database passes](#rust-owner-checks);

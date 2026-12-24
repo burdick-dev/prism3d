@@ -308,6 +308,34 @@ async fn a_new_reusable_spool_returns_its_saved_fractional_weight() {
 }
 
 #[tokio::test]
+async fn repeating_a_holder_change_does_not_add_another_history_entry() {
+    let service = service().await;
+    let code = service
+        .add(json!({ "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "refill" }))
+        .await;
+    let (status, holder) = service
+        .post(
+            "/api/filament/reusable-spools",
+            json!({ "name": "Workshop holder", "empty_weight_grams": 180 }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let path = format!("/api/filament/spools/{code}/holder");
+    for _ in 0..2 {
+        let (status, spool) = service
+            .send(
+                reqwest::Method::PUT,
+                &path,
+                Some(json!({ "reusable_spool_id": holder["id"] })),
+            )
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(spool["holder"]["name"], "Workshop holder");
+        assert_eq!(kinds(&spool), ["added", "holder"]);
+    }
+}
+
+#[tokio::test]
 async fn a_refill_goes_on_a_reusable_spool_and_can_move_to_another() {
     let service = service().await;
     let code = service

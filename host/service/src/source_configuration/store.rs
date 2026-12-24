@@ -30,6 +30,7 @@ pub(super) async fn acquire(
         .begin_with("begin isolation level read committed")
         .await?;
     // Bound server-side waits as well: dropping the future queues rollback.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query("set local statement_timeout = '5s'")
         .execute(&mut *tx)
         .await?;

@@ -29,7 +29,7 @@ rule:
         - kind: macro_invocation
           has:
             field: macro
-            regex: '^(?:(?:::)?sqlx\s*::\s*)?query(?:_as|_scalar)?(?:_unchecked|_file(?:_unchecked)?)?$'
+            regex: '^(?:(?:::)?sqlx\s*::\s*)?query(?:_file)?(?:_as|_scalar)?(?:_unchecked)?$'
         - kind: call_expression
           has:
             field: function
@@ -52,6 +52,7 @@ constraints:
     any:
       - kind: string_literal
       - kind: raw_string_literal
+      - regex: '^(?:(?:\w+)\s*::\s*)*[A-Z][A-Z0-9_]+$'
       - kind: macro_invocation
         has:
           field: macro

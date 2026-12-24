@@ -43,7 +43,15 @@ invalid:
     }
   - |
     fn store() {
+        sqlx::query_file_as!(Row, "read_spools.sql");
+    }
+  - |
+    fn store() {
         sqlx::query_with("delete from spools", args);
+    }
+  - |
+    fn store() {
+        sqlx::query_as_with(queries::READ_SPOOLS, args);
     }
   - |
     fn store() {

@@ -1,10 +1,18 @@
 //! A profile's Discover preferences and provider connections.
 
-use sqlx::PgPool;
+use sea_query::{
+    BinOper, Expr, ExprTrait, Func, Keyword, LockType, OnConflict, PostgresQueryBuilder, Query,
+};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::Json;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::communities::Entry;
+
+const SETTINGS: &str = "discover_settings";
+const CREDENTIALS: &str = "discover_credentials";
+const SEARXNG: &str = "discover_searxng";
 
 pub const KEY_REFUSED: &str = "The provider rejected the saved API key.";
 
@@ -41,8 +49,12 @@ pub async fn searxng_selection(
     pool: &PgPool,
     profile: Uuid,
 ) -> Result<Option<SearxngSelection>, sqlx::Error> {
-    sqlx::query_as("select engines, revision from discover_searxng where profile_id = $1")
-        .bind(profile)
+    let (sql, args) = Query::select()
+        .columns(["engines", "revision"])
+        .from(SEARXNG)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await
 }
@@ -53,17 +65,28 @@ pub async fn save_searxng_selection(
     profile: Uuid,
     engines: &[String],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into discover_searxng (profile_id, engines, revision) values ($1, $2, $3)
-         on conflict (profile_id) do update
-         set engines = excluded.engines, revision = excluded.revision
-         where discover_searxng.engines is distinct from excluded.engines",
-    )
-    .bind(profile)
-    .bind(engines)
-    .bind(Uuid::new_v4())
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table(SEARXNG)
+        .columns(["profile_id", "engines", "revision"])
+        .values([
+            Expr::val(profile),
+            Expr::val(engines.to_vec()),
+            Expr::val(Uuid::new_v4()),
+        ])
+        .expect("the profile, engines and revision fill all insert columns")
+        .on_conflict(
+            OnConflict::column("profile_id")
+                .update_columns(["engines", "revision"])
+                .action_and_where(Expr::col((SEARXNG, "engines")).binary(
+                    BinOper::Custom("IS DISTINCT FROM"),
+                    Expr::col(("excluded", "engines")),
+                ))
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -74,13 +97,15 @@ pub struct Preferences {
 }
 
 pub async fn preferences(pool: &PgPool, profile: Uuid) -> Result<Preferences, sqlx::Error> {
-    sqlx::query_as(
-        "select communities, default_provider from discover_settings where profile_id = $1",
-    )
-    .bind(profile)
-    .fetch_optional(pool)
-    .await
-    .map(Option::unwrap_or_default)
+    let (sql, args) = Query::select()
+        .columns(["communities", "default_provider"])
+        .from(SETTINGS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
+        .map(Option::unwrap_or_default)
 }
 
 pub async fn communities(pool: &PgPool, profile: Uuid) -> Result<Vec<Entry>, sqlx::Error> {
@@ -92,26 +117,41 @@ pub async fn set_default_provider(
     profile: Uuid,
     provider: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into discover_settings (profile_id, default_provider) values ($1, $2)
-         on conflict (profile_id) do update set default_provider = excluded.default_provider",
-    )
-    .bind(profile)
-    .bind(provider)
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table(SETTINGS)
+        .columns(["profile_id", "default_provider"])
+        .values([Expr::val(profile), Expr::val(provider)])
+        .expect("the profile and provider fill both insert columns")
+        .on_conflict(
+            OnConflict::column("profile_id")
+                .update_column("default_provider")
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
 pub async fn connections(pool: &PgPool, profile: Uuid) -> Result<Vec<Connection>, sqlx::Error> {
-    sqlx::query_as(
-        "select provider, provider_revision, credential, connection_error,
-                floor(extract(epoch from checked_at))::bigint as checked_at
-         from discover_credentials where profile_id = $1",
-    )
-    .bind(profile)
-    .fetch_all(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns([
+            "provider",
+            "provider_revision",
+            "credential",
+            "connection_error",
+        ])
+        .expr_as(
+            Expr::cust("floor(extract(epoch from checked_at))::bigint"),
+            "checked_at",
+        )
+        .from(CREDENTIALS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 pub enum KeyUse {
@@ -126,17 +166,20 @@ pub async fn read_for_check(
     purpose: KeyUse,
 ) -> Result<Option<Observation>, sqlx::Error> {
     // A person explicitly testing a saved key can recheck a previous refusal.
-    sqlx::query_as(
-        "select credential, provider_revision, nextval('discover_check_attempt') as attempt
-         from discover_credentials where profile_id = $1 and provider = $2
-         and credential is not null and ($3 or connection_error is distinct from $4)",
-    )
-    .bind(profile)
-    .bind(provider)
-    .bind(matches!(purpose, KeyUse::Test))
-    .bind(KEY_REFUSED)
-    .fetch_optional(pool)
-    .await
+    let not_refused =
+        Expr::col("connection_error").binary(BinOper::Custom("IS DISTINCT FROM"), KEY_REFUSED);
+    let (sql, args) = Query::select()
+        .columns(["credential", "provider_revision"])
+        .expr_as(Expr::cust("nextval('discover_check_attempt')"), "attempt")
+        .from(CREDENTIALS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("provider").eq(provider))
+        .and_where(Expr::col("credential").is_not_null())
+        .and_where_option((!matches!(purpose, KeyUse::Test)).then_some(not_refused))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 pub async fn provider_revision(
@@ -144,14 +187,16 @@ pub async fn provider_revision(
     profile: Uuid,
     provider: &str,
 ) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(
-        "select provider_revision from discover_credentials where profile_id = $1 and provider = $2",
-    )
-    .bind(profile)
-    .bind(provider)
-    .fetch_optional(pool)
-    .await
-    .map(Option::unwrap_or_default)
+    let (sql, args) = Query::select()
+        .column("provider_revision")
+        .from(CREDENTIALS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("provider").eq(provider))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
+        .map(Option::unwrap_or_default)
 }
 
 /// Keep a revision even on removal so an in-flight verification cannot resurrect the key.
@@ -164,27 +209,36 @@ pub async fn replace_provider(
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
     if revision == 0 {
-        sqlx::query(
-            "insert into discover_credentials (profile_id, provider) values ($1, $2)
-             on conflict do nothing",
-        )
-        .bind(profile)
-        .bind(provider)
+        let (sql, args) = Query::insert()
+            .into_table(CREDENTIALS)
+            .columns(["profile_id", "provider"])
+            .values([Expr::val(profile), Expr::val(provider)])
+            .expect("the profile and provider fill both insert columns")
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let checked_at = if credential.is_some() {
+        Func::cust("clock_timestamp").into()
+    } else {
+        Expr::from(Keyword::Null)
+    };
+    let (sql, args) = Query::update()
+        .table(CREDENTIALS)
+        .value("credential", credential)
+        .value("provider_revision", Expr::col("provider_revision").add(1))
+        .value("checked_at", checked_at)
+        .value("last_check_attempt", Keyword::Null)
+        .value("connection_error", Keyword::Null)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("provider").eq(provider))
+        .and_where(Expr::col("provider_revision").eq(revision))
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
-    }
-    let result = sqlx::query(
-        "update discover_credentials set credential = $4, provider_revision = provider_revision + 1,
-             checked_at = case when $4::bytea is not null then clock_timestamp() end,
-             last_check_attempt = null, connection_error = null
-         where profile_id = $1 and provider = $2 and provider_revision = $3",
-    )
-    .bind(profile)
-    .bind(provider)
-    .bind(revision)
-    .bind(credential)
-    .execute(&mut *tx)
-    .await?;
     tx.commit().await?;
     Ok(result.rows_affected() == 1)
 }
@@ -197,19 +251,23 @@ pub async fn record_check(
     saved: &Observation,
     reason: Option<&'static str>,
 ) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(
-        "update discover_credentials set last_check_attempt = $4,
-             checked_at = clock_timestamp(), connection_error = $5
-         where profile_id = $1 and provider = $2 and provider_revision = $3
-           and (last_check_attempt is null or last_check_attempt < $4)",
-    )
-    .bind(profile)
-    .bind(provider)
-    .bind(saved.provider_revision)
-    .bind(saved.attempt)
-    .bind(reason)
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::update()
+        .table(CREDENTIALS)
+        .value("last_check_attempt", saved.attempt)
+        .value("checked_at", Func::cust("clock_timestamp"))
+        .value("connection_error", reason)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("provider").eq(provider))
+        .and_where(Expr::col("provider_revision").eq(saved.provider_revision))
+        .and_where(
+            Expr::col("last_check_attempt")
+                .is_null()
+                .or(Expr::col("last_check_attempt").lt(saved.attempt)),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -220,23 +278,37 @@ pub async fn edit_communities(
     edit: impl FnOnce(&mut Vec<Entry>) -> bool,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("insert into discover_settings (profile_id) values ($1) on conflict do nothing")
-        .bind(profile)
+    let (sql, args) = Query::insert()
+        .into_table(SETTINGS)
+        .columns(["profile_id"])
+        .values([Expr::val(profile)])
+        .expect("the profile fills the only insert column")
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
-    let Json(mut communities) = sqlx::query_scalar::<_, Json<Vec<Entry>>>(
-        "select communities from discover_settings where profile_id = $1 for update",
-    )
-    .bind(profile)
-    .fetch_one(&mut *tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("communities")
+        .from(SETTINGS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let Json(mut communities): Json<Vec<Entry>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *tx)
+        .await?;
     if !edit(&mut communities) {
         tx.rollback().await?;
         return Ok(false);
     }
-    sqlx::query("update discover_settings set communities = $2 where profile_id = $1")
-        .bind(profile)
-        .bind(Json(communities))
+    let communities =
+        serde_json::to_value(communities).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let (sql, args) = Query::update()
+        .table(SETTINGS)
+        .value("communities", communities)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

@@ -169,6 +169,35 @@ even if GitHub reports an aggregate matrix result of success. Browser runs do no
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
+## Manual RWX comparison
+
+[`benchmark.yml`](../../.rwx/benchmark.yml) is an opt-in sample for
+[#767](https://github.com/burdick-dev/prism3d/issues/767), not a second PR gate. It has no push or
+pull request trigger. `rwx lint --warnings-as-errors .rwx/benchmark.yml` checks its configuration
+without starting a run.
+
+Only run a reviewed, trusted candidate with approval for the RWX organization and compute cost.
+Use a clean, pushed checkout: `rwx run` can upload local changes, including untracked files.
+Use the **tested merge SHA** from the Actions checkout and the **PR head SHA** from that same run.
+Do not substitute the current branch tip for the tested merge.
+
+```sh
+rwx run .rwx/benchmark.yml --init merge-sha="$MERGE_SHA" --init head-sha="$HEAD_SHA"
+```
+
+Selection runs fresh on a depth-two checkout of the public repository. Verify the `merge` artifact
+(merge, base, head) and `selection` against Actions before comparing timings. A stale or unfetchable
+merge is not a benchmark. The pilot only runs the selected **Printers** web and Rust jobs, not the
+entire plan. The web job uses the owner tests and publication build. The Docker-enabled Rust job
+runs the instrumented owner tests on both engines. It deliberately includes all Rust workspace
+sources for Cargo target discovery. Check the pinned compiler and Bun versions against Actions.
+
+Compare cold and warm runs, a review edit, an unrelated base update and a real dependency change.
+Record which tasks actually ran, dependency versus test-result hits, time to first task, wall time,
+runner size and billed compute. Check that docs-only changes select neither owner job. Keep the
+web LCOV and Rust coverage inputs as comparison artifacts only. They are not published or used
+to satisfy `Repository`.
+
 ## Local preflight
 
 Fetch the base and inspect the full PR diff (`git diff --name-status origin/main...HEAD` for `main`). On every candidate, run `git diff --check origin/main...HEAD` and the [pinned Repowise check](../../AGENTS.md#before-pushing-code). Combine the rows below for mixed changes. After a base merge, check the PR's changes against the new base, not unrelated changes that already landed.

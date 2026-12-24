@@ -1,6 +1,6 @@
 //! Passkeys as the database keeps them (ADR 0004).
 
-use prism3d_host_db::{Pool, Transaction, query_pool, query_tx};
+use prism3d_host_db::{Pool, Read, Transaction, query_pool, query_read, query_tx};
 use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
@@ -39,13 +39,9 @@ pub async fn credential_ids(pool: &Pool, profile: Uuid) -> Result<Vec<Credential
     Ok(ids.into_iter().collect())
 }
 
-/// Hold the exact credential after locking its profile. A configured
-/// provider cannot go while the service runs, but the link can.
-pub async fn hold_way(
-    change: &mut Transaction<'_>,
-    way: Way,
-    profile: Uuid,
-) -> Result<bool, sqlx::Error> {
+/// Recheck the exact credential on the same executor as its profile.
+/// PostgreSQL keeps both locks until the caller's transaction ends.
+pub(super) async fn check_way(db: Read<'_, '_>, way: Way, profile: Uuid) -> sqlx::Result<bool> {
     let (table, column, id) = match way {
         Way::Passkey(id) => ("passkeys", "id", id),
         Way::Linked { link, .. } => ("profile_sign_ins", "link_id", link),
@@ -56,8 +52,8 @@ pub async fn hold_way(
         .and_where(Expr::col(column).eq(id))
         .and_where(Expr::col("profile_id").eq(profile))
         .take();
-    lock(&mut select, change.engine(), LockType::Share);
-    let held: Option<Uuid> = query_tx!(change, select, query_scalar_with, fetch_optional)?;
+    lock(&mut select, db.engine(), LockType::Share);
+    let held: Option<Uuid> = query_read!(db, select, query_scalar_with, fetch_optional)?;
     Ok(held.is_some())
 }
 

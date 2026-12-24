@@ -97,19 +97,14 @@ impl ProductionSubmitters for LocalProductionSubmitters {
             let Some(version) = self.current_version(submitter).await? else {
                 return Ok(SubmitterAssignment::Refused);
             };
-            let mut db = self
-                .identity
-                .inner
-                .host
-                .pool
-                .begin()
-                .await
-                .map_err(unavailable)?;
             // Re-evaluate the exact same version after waiting for the pool.
-            let access = permissions::access(&mut db, submitter.profile.into(), version)
-                .await
-                .map_err(unavailable)?;
-            db.commit().await.map_err(unavailable)?;
+            let access = permissions::access(
+                &self.identity.inner.host.pool,
+                submitter.profile.into(),
+                version,
+            )
+            .await
+            .map_err(unavailable)?;
             Ok(
                 if access.is_some_and(|access| {
                     access.allows(Action::Assign {

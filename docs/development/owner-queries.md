@@ -107,7 +107,9 @@ preconditions for a write or an external operation protected by a Host fence.
 An operation holding both a grant and a source/credential must use one Host
 transaction, not take the SQLite writer reservation twice. The grant is
 checked before the source and the Host fence survives the peer operation.
-Read-only lookups that carry no fence can still use the pool. SQLite compares
+Read-only lookups use the pool. Admission that checks a credential and its
+grant together uses a deferred SQLite snapshot, never a writer reservation or
+an authorization to perform a later write. SQLite compares
 UUIDs as BLOBs, persists grant scopes and the frozen roster as JSON, and uses
 fixed six-digit UTC time text. No Host store reads another owner's tables.
 

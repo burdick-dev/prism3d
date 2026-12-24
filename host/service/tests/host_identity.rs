@@ -21,6 +21,59 @@ use uuid::Uuid;
 
 const PRINTER: Uuid = Uuid::from_u128(3);
 
+#[tokio::test]
+async fn sqlite_admission_reads_the_committed_grant_without_waiting_for_a_writer() {
+    let database = test_support::HostDatabase::start_sqlite().await;
+    let pool = &database.pool;
+    member(pool, &[PRINTER]).await;
+    require_sign_in(pool, true).await;
+    let identity = LocalIdentity::new(host(pool).await);
+    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let caller = verified_caller(&identity, &headers).await;
+
+    let HostTransaction::Sqlite(mut writer, _) = pool.begin().await.unwrap() else {
+        panic!("the fixture must reserve the SQLite writer");
+    };
+    sqlx::query("delete from passkeys where id=$1")
+        .bind(PASSKEY)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let (access, admission) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            identity.current(&headers),
+            identity.admit(&caller, AdmissionTarget::Profile),
+        )
+    })
+    .await
+    .expect("read the committed credential while revocation is still uncommitted");
+    assert_eq!(
+        access.unwrap(),
+        Some(Access::Member {
+            profile: PROFILE,
+            version: VERSION,
+            printer_ids: Some(vec![PRINTER]),
+        })
+    );
+    assert_eq!(admission, Ok(Admission::Profile(PROFILE.into())));
+
+    let hold = identity.hold_request(&headers, Action::ViewWorkshop);
+    tokio::pin!(hold);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut hold)
+            .await
+            .is_err(),
+        "an operation needing a fence must still wait for the writer"
+    );
+    writer.commit().await.unwrap();
+    assert!(hold.await.unwrap().is_none());
+    assert_eq!(identity.current(&headers).await.unwrap(), None);
+    assert_eq!(
+        identity.admit(&caller, AdmissionTarget::Profile).await,
+        Err(IdentityError::NotAdmitted)
+    );
+}
+
 async fn verified_caller(identity: &LocalIdentity, headers: &HeaderMap) -> Caller {
     let (caller, profile) = identity
         .verified_session(headers)

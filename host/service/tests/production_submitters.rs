@@ -1,14 +1,48 @@
 mod support;
 
+use std::time::Duration;
+
 use prism3d_contracts::host::identity_v1::IdentityError;
 use prism3d_contracts::host::production_access_v1::{
     ProductionAccessError, ProductionSubmitters, SubmitterAssignment, SubmitterStatus,
     bind_production_access,
 };
-use prism3d_host::{LocalIdentity, LocalProductionSubmitters};
+use prism3d_host::{HostTransaction, LocalIdentity, LocalProductionSubmitters};
 use prism3d_identity::cookie::Way;
 use support::{PASSKEY, PROFILE, VERSION, database, host, member, session_headers};
 use uuid::Uuid;
+
+#[tokio::test]
+async fn sqlite_assignment_reads_the_last_committed_grant_while_a_writer_is_held() {
+    let database = test_support::HostDatabase::start_sqlite().await;
+    let pool = &database.pool;
+    let machine = Uuid::from_u128(3);
+    member(pool, &[machine]).await;
+    let identity = LocalIdentity::new(host(pool).await);
+    let (grant, access) = bind_production_access();
+    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
+    let port = LocalProductionSubmitters::new(identity, access, Uuid::from_u128(9));
+    let recorded = port.capture_submitter(&grant, &caller).await.unwrap();
+
+    let HostTransaction::Sqlite(mut writer, _) = pool.begin().await.unwrap() else {
+        panic!("the fixture must reserve the SQLite writer");
+    };
+    sqlx::query("update profiles set access_version=access_version+1 where id=$1")
+        .bind(PROFILE)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let assignment = || port.submitter_assignment(&grant, recorded, machine.into());
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), assignment())
+            .await
+            .expect("the current assignment is a read, not a fence"),
+        Ok(SubmitterAssignment::Eligible)
+    );
+    writer.commit().await.unwrap();
+    assert_eq!(assignment().await, Ok(SubmitterAssignment::Refused));
+}
 
 #[tokio::test]
 async fn recorded_submitter_requires_its_registration_and_exact_grant_history() {

@@ -93,6 +93,16 @@ impl Pool {
         }
     }
 
+    /// Read related evidence without reserving SQLite's writer slot. The
+    /// snapshot is not an authorization fence for mutations or peer operations.
+    pub async fn read_snapshot(&self) -> sqlx::Result<ReadSnapshot> {
+        let tx = match self {
+            Self::Postgres(pool) => Transaction::Postgres(pool.begin().await?),
+            Self::Sqlite(pool) => Transaction::Sqlite(pool.begin().await?, Utc::now()),
+        };
+        Ok(ReadSnapshot(tx))
+    }
+
     /// Keep the existing bounded read-committed PostgreSQL source fence.
     pub async fn begin_fence(&self) -> sqlx::Result<Transaction<'static>> {
         let mut tx = match self {
@@ -187,6 +197,19 @@ impl Transaction<'_> {
     }
 }
 
+/// A short transaction used only for reads, never to authorize a later write.
+pub struct ReadSnapshot(Transaction<'static>);
+
+impl ReadSnapshot {
+    pub fn read(&mut self) -> Read<'_, 'static> {
+        (&mut self.0).into()
+    }
+
+    pub async fn finish(self) -> sqlx::Result<()> {
+        self.0.commit().await
+    }
+}
+
 /// Some store queries read either the current owner or its caller's transaction.
 pub enum Read<'a, 't> {
     Pool(&'a Pool),
@@ -205,11 +228,18 @@ impl<'a, 't> From<&'a mut Transaction<'t>> for Read<'a, 't> {
     }
 }
 
-impl Read<'_, '_> {
+impl<'t> Read<'_, 't> {
     pub const fn engine(&self) -> Engine {
         match self {
             Self::Pool(pool) => pool.engine(),
             Self::Transaction(tx) => tx.engine(),
+        }
+    }
+
+    pub fn reborrow(&mut self) -> Read<'_, 't> {
+        match self {
+            Self::Pool(pool) => Read::Pool(pool),
+            Self::Transaction(tx) => Read::Transaction(tx),
         }
     }
 }

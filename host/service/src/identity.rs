@@ -200,14 +200,9 @@ impl LocalIdentity {
         &self,
         session: &AuthenticatedSession,
     ) -> Result<Option<Access>, sqlx::Error> {
-        // The immutable provider configuration was checked at issuance. Reuse
-        // the legacy locks to check the profile and exact credential together,
-        // releasing them before returning the contract's decision.
-        let mut db = self.inner.host.pool.begin().await?;
-        let access =
-            permissions::hold_grant(&mut db, session, permissions::Action::ViewWorkshop).await?;
-        db.commit().await?;
-        Ok(access)
+        // The immutable provider configuration was checked at issuance. Read
+        // the exact grant and credential together without holding a write fence.
+        permissions::read_session_access(&self.inner.host.pool, session).await
     }
 }
 

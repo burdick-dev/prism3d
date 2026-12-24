@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
     routing::{get, put},
 };
-use prism3d_host_db::{Pool, Transaction, query_pool, query_tx};
+use prism3d_host_db::{Pool, Read, Transaction, query_pool, query_read};
 use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as StoredJson;
@@ -192,10 +192,7 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Acc
     let Some(session) = session::checked_session(state, headers).await? else {
         return guest_access(state).await;
     };
-    let mut db = state.pool.begin().await?;
-    let grant = access(&mut db, session.profile_id, session.version).await?;
-    db.commit().await?;
-    Ok(grant)
+    access(&state.pool, session.profile_id, session.version).await
 }
 
 /// Read whether the installation admits an anonymous Guest.
@@ -259,20 +256,49 @@ pub async fn hold_grant(
     caller: &Session,
     action: Action,
 ) -> Result<Option<Access>, sqlx::Error> {
+    check_grant(db.into(), caller, action).await
+}
+
+/// Read admission from the exact grant and credential without holding it for
+/// another operation. SQLite reads both from one committed snapshot.
+pub async fn read_session_access(
+    pool: &Pool,
+    caller: &Session,
+) -> Result<Option<Access>, sqlx::Error> {
+    let mut snapshot = pool.read_snapshot().await?;
+    let access = check_grant(snapshot.read(), caller, Action::ViewWorkshop).await?;
+    snapshot.finish().await?;
+    Ok(access)
+}
+
+async fn check_grant(
+    mut db: Read<'_, '_>,
+    caller: &Session,
+    action: Action,
+) -> Result<Option<Access>, sqlx::Error> {
     if caller.expired() {
         return Ok(None);
     }
-    let Some(actor) = access(db, caller.profile_id, caller.version).await? else {
+    let Some(actor) = read_grant(db.reborrow(), caller.profile_id, caller.version).await? else {
         return Ok(None);
     };
     Ok((actor.allows(action)
-        && passkey_store::hold_way(db, caller.way, caller.profile_id).await?
+        && passkey_store::check_way(db, caller.way, caller.profile_id).await?
         && !caller.expired())
     .then_some(actor))
 }
 
+/// Read the exact current grant without providing a fence for a later write.
 pub async fn access(
-    db: &mut Transaction<'_>,
+    pool: &Pool,
+    profile: Uuid,
+    version: i64,
+) -> Result<Option<Access>, sqlx::Error> {
+    read_grant(pool.into(), profile, version).await
+}
+
+async fn read_grant(
+    db: Read<'_, '_>,
     profile: Uuid,
     version: i64,
 ) -> Result<Option<Access>, sqlx::Error> {
@@ -286,7 +312,7 @@ pub async fn access(
         .take();
     lock(&mut select, db.engine(), LockType::Share);
     let row: Option<(String, Option<StoredJson<Vec<Uuid>>>)> =
-        query_tx!(db, select, query_as_with, fetch_optional)?;
+        query_read!(db, select, query_as_with, fetch_optional)?;
     Ok(row.map(|(role, printer_ids)| match role.as_str() {
         "admin" => Access::Admin { profile, version },
         _ => Access::Member {

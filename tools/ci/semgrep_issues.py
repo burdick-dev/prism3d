@@ -8,8 +8,9 @@ import sys
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
+from string import punctuation
 from tempfile import TemporaryDirectory
-from urllib.parse import quote
+from textwrap import indent
 
 from tools.process import ToolError, output, run
 
@@ -23,6 +24,12 @@ LABELS = {
     "semgrep-critical": ("b60205", "Critical-severity Semgrep Code finding"),
 }
 ISSUE_TITLE_LIMIT = 256  # GitHub rejects longer titles.
+ISSUE_TYPE = "Bug"
+MESSAGE_LIMIT = 1_500
+EXCERPT_LINES = 12
+EXCERPT_COLUMNS = 180
+# Escaped report text must not produce mentions, links, or Markdown structure.
+MARKDOWN_TEXT = str.maketrans({character: f"&#{ord(character)};" for character in punctuation})
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,10 @@ class Finding:
     rule: str
     path: str
     line: int
+    end_line: int | None = None
+    message: str = ""
+    confidence: str = ""
+    cwes: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, value: object) -> "Finding":
@@ -42,20 +53,49 @@ class Finding:
         if not isinstance(severity, str) or severity not in SEVERITIES.values():
             raise ToolError("Unexpected severity in Semgrep issue report")
         path, line = source_location(fields.get("path"), fields.get("line"))
-        return cls(fingerprint, severity, rule, path, line)
-
-    def issue(self, repo: str, sha: str, run_id: str) -> dict[str, object]:
-        base = f"https://github.com/{repo}"
-        location = f"{base}/blob/{sha}/{quote(self.path)}#L{self.line}"
-        title = f"[Semgrep {self.severity.title()}] {self.rule} in {self.path}:{self.line}"
-        body = (
-            f"Semgrep reported a **{self.severity}** severity Code finding on `main`.\n\n"
-            f"- [Rule: {self.rule}](https://semgrep.dev/r/{self.rule})\n"
-            f"- [File at the scanned commit, line {self.line}]({location})\n"
-            f"- [Semgrep workflow run]({base}/actions/runs/{run_id})\n\n"
-            f"<!-- semgrep-finding: {self.fingerprint} -->"
+        return cls(
+            fingerprint,
+            severity,
+            rule,
+            path,
+            line,
+            end_line=match_end(fields.get("end_line"), line),
+            message=plain_text(fields.get("message"), MESSAGE_LIMIT),
+            confidence=confidence_level(fields.get("confidence")),
+            cwes=cwe_ids(fields.get("cwes")),
         )
-        return {"title": title[:ISSUE_TITLE_LIMIT], "body": body, "labels": ["semgrep", f"semgrep-{self.severity}"]}
+
+    def issue(self, repo: str, sha: str, run_id: str, source: str = "") -> dict[str, object]:
+        location = f"lines {self.line}-{self.end_line}" if self.end_line else f"line {self.line}"
+        title = f"[Semgrep {self.severity.title()}] {self.rule} in {self.path}:{self.line}"
+        details = [
+            f"- **Severity:** {self.severity.title()}",
+            f"- **Location:** {self.path.translate(MARKDOWN_TEXT)}, {location}",
+            f"- **Scanned commit:** `{sha}`",
+        ]
+        if self.confidence:
+            details.append(f"- **Confidence:** {self.confidence.title()}")
+        if self.cwes:
+            details.append(f"- **Weakness:** {', '.join(self.cwes)}")
+        body = ["\n".join(details)]
+        if self.message:
+            body.append(f"### Why Semgrep flagged it\n\n{self.message.translate(MARKDOWN_TEXT)}")
+        excerpt = source_excerpt(source, self.line, self.end_line or self.line)
+        if excerpt:
+            body.append(f"### Matched code\n\n{excerpt}")
+        body.extend(
+            [
+                f"[Semgrep rule](https://semgrep.dev/r/{self.rule}) · "
+                f"[Workflow run](https://github.com/{repo}/actions/runs/{run_id})",
+                f"<!-- semgrep-finding: {self.fingerprint} -->",
+            ]
+        )
+        return {
+            "title": title[:ISSUE_TITLE_LIMIT],
+            "body": "\n\n".join(body),
+            "type": ISSUE_TYPE,
+            "labels": ["semgrep", f"semgrep-{self.severity}"],
+        }
 
 
 def matching_text(value: object, pattern: str, field: str) -> str:
@@ -71,6 +111,46 @@ def source_location(value: object, line: object) -> tuple[str, int]:
     if path.is_absolute() or ".." in path.parts or not path.parts:
         raise ToolError("Expected a repository-relative path in Semgrep issue report")
     return value, line
+
+
+def match_end(value: object, start: int) -> int | None:
+    return value if type(value) is int and value > start else None
+
+
+def plain_text(value: object, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = " ".join("".join(character if character.isprintable() else " " for character in value).split())
+    return f"{text[:limit]}…" if len(text) > limit else text
+
+
+def confidence_level(value: object) -> str:
+    return value if isinstance(value, str) and value in {"LOW", "MEDIUM", "HIGH"} else ""
+
+
+def cwe_ids(value: object) -> tuple[str, ...]:
+    entries = value if isinstance(value, list) else [value]
+    ids = (match.group(0) for item in entries if isinstance(item, str) if (match := re.match(r"CWE-\d+\b", item)))
+    return tuple(dict.fromkeys(ids))
+
+
+def source_excerpt(source: str, first: int, last: int) -> str:
+    last_shown = min(last, first + EXCERPT_LINES - 1)
+    lines = source.splitlines()[first - 1 : last_shown]
+    if not lines:
+        return ""
+    excerpt = [f"{line[:EXCERPT_COLUMNS]}…" if len(line) > EXCERPT_COLUMNS else line for line in lines]
+    if last_shown < last:
+        excerpt.append("…")
+    return indent("\n".join(excerpt), "    ")
+
+
+def source_at_commit(sha: str, path: str) -> str:
+    try:
+        # Read only a tracked blob from the scanned commit, never a workspace file or a scanner snippet.
+        return output(["git", "cat-file", "blob", f"{sha}:{path}"])
+    except (ToolError, UnicodeError):
+        return ""
 
 
 def record(value: object) -> dict[str, object]:
@@ -104,6 +184,7 @@ def issue_findings(report: object) -> list[Finding]:
         severity = SEVERITIES.get(raw_severity) if isinstance(raw_severity, str) else None
         if severity is None or not code_security_match(extra):
             continue
+        metadata = record(extra.get("metadata", {}))
         finding = Finding.parse(
             {
                 "fingerprint": extra.get("fingerprint"),
@@ -111,6 +192,10 @@ def issue_findings(report: object) -> list[Finding]:
                 "rule": match.get("check_id"),
                 "path": match.get("path"),
                 "line": record(match.get("start")).get("line"),
+                "end_line": record(match.get("end", {})).get("line"),
+                "message": extra.get("message"),
+                "confidence": metadata.get("confidence"),
+                "cwes": metadata.get("cwe"),
             }
         )
         findings.setdefault(finding.fingerprint, finding)
@@ -143,8 +228,10 @@ def github_pages(endpoint: str, *parameters: str) -> list[dict[str, object]]:
     return [record(item) for page in items(pages) for item in items(page)]
 
 
-def request_create(endpoint: str, fields: dict[str, object]) -> None:
-    run(["gh", "api", endpoint, "--method", "POST", "--input", "-", "--silent"], stdin=json.dumps(fields))
+def request_create(endpoint: str, fields: dict[str, object]) -> str:
+    return run(
+        ["gh", "api", endpoint, "--method", "POST", "--input", "-"], stdin=json.dumps(fields), capture=True
+    ).stdout
 
 
 def existing_fingerprints(endpoint: str) -> set[str]:
@@ -166,7 +253,8 @@ def ensure_labels(endpoint: str, findings: list[Finding]) -> None:
 
 def publish(report: Path, env: Mapping[str, str]) -> None:
     require_main(env)
-    repo, sha, run_id = (env[name] for name in ("GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_RUN_ID"))
+    repo, run_id = env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"]
+    sha = matching_text(env.get("GITHUB_SHA"), r"[a-f0-9]{40}", "GitHub commit SHA")
     if not env.get("GH_TOKEN"):
         raise ToolError("Missing GitHub token for Semgrep issue reporting")
     issues = f"repos/{repo}/issues"
@@ -178,7 +266,11 @@ def publish(report: Path, env: Mapping[str, str]) -> None:
     if pending:
         ensure_labels(f"repos/{repo}/labels", list(pending.values()))
     for finding in pending.values():
-        request_create(issues, finding.issue(repo, sha, run_id))
+        fields = finding.issue(repo, sha, run_id, source_at_commit(sha, finding.path))
+        created = record(json.loads(request_create(issues, fields)))
+        issue_type = created.get("type")
+        if not isinstance(issue_type, dict) or issue_type.get("name") != ISSUE_TYPE:
+            raise ToolError(f"GitHub created issue #{created.get('number')} without type {ISSUE_TYPE}")
 
 
 def main(argv: list[str] | None = None) -> int:

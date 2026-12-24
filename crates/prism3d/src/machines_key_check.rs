@@ -10,6 +10,8 @@ use sea_query::{LockType, OnConflict, Query, SelectStatement};
 use crate::SettingsKey;
 
 const KEY_CHECK: &str = "ai_settings_key_check";
+const KEY_RECOVERY: &str = "Restore PRISM3D_SETTINGS_KEY_FILE or set PRISM3D_SETTINGS_KEY_REPLACE=true \
+     to remove affected connections. Until then no new key is saved.";
 
 /// Check or adopt the key used to seal Machines credentials.
 ///
@@ -28,20 +30,15 @@ pub async fn checked_settings_key(
     let sealed = key
         .seal_check()
         .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
-    ensure_check(&mut change, sealed).await?;
+    ensure_check(&mut change, &sealed).await?;
     if !opens_held_check(&mut change, &key, LockType::Update).await? {
         if !crate::prusa::approve_key_change(&mut change, &key, replace).await? {
-            tracing::error!(
-                "PRISM3D_SETTINGS_KEY_FILE does not match saved credentials. Restore that file, \
-                 or set PRISM3D_SETTINGS_KEY_REPLACE=true to remove affected connections. \
-                 Until then no new key is saved."
-            );
+            tracing::error!(recovery = KEY_RECOVERY, "Machines settings key mismatch");
             change.rollback().await?;
             return Ok(None);
         }
-        let sealed = key
-            .seal_check()
-            .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
+        // Reuse the check value already sealed for this key. Cleanup and
+        // adoption stay in the same transaction.
         let statement = Query::update()
             .table(KEY_CHECK)
             .value("sealed", sealed)
@@ -63,12 +60,12 @@ pub(super) async fn still_current(
     key: &SettingsKey,
 ) -> sqlx::Result<bool> {
     if let Some(sealed) = key.seal_check() {
-        ensure_check(change, sealed).await?;
+        ensure_check(change, &sealed).await?;
     }
     opens_held_check(change, key, LockType::Share).await
 }
 
-async fn ensure_check(change: &mut Transaction<'_>, sealed: Vec<u8>) -> sqlx::Result<()> {
+async fn ensure_check(change: &mut Transaction<'_>, sealed: &[u8]) -> sqlx::Result<()> {
     let statement = Query::insert()
         .into_table(KEY_CHECK)
         .columns(["sealed"])

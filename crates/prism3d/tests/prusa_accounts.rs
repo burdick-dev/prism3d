@@ -855,3 +855,53 @@ async fn a_prusa_grant_prevents_implicit_key_rotation_and_explicit_replacement_f
     assert!(sealed(&db.pool, account.id).await.is_none());
     assert!(checked(false).await.unwrap().is_some());
 }
+
+#[tokio::test]
+async fn a_failed_replacement_key_write_keeps_the_original_prusa_grant_usable() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let account = workshop.connect(ada, "Studio", "stored-code").await;
+    let grant = sealed(&db.pool, account.id).await.unwrap();
+    reject_key_adoption(&db.pool).await;
+
+    let different = prism3d::SettingsKey::from_hex(&"6b".repeat(32));
+    let error = match prism3d::checked_settings_key(&db.pool, different, true).await {
+        Err(error) => error,
+        Ok(_) => panic!("key adoption must fail while its write is refused"),
+    };
+    let code = error.as_database_error().and_then(|error| error.code());
+    assert_eq!(
+        code.as_deref(),
+        Some(match db.pool.engine() {
+            printer_service::database::Engine::Postgres => "23514",
+            printer_service::database::Engine::Sqlite => "1811",
+        })
+    );
+    assert_eq!(sealed(&db.pool, account.id).await.unwrap(), grant);
+    workshop
+        .action(ada, "test", &account, StatusCode::NO_CONTENT)
+        .await;
+}
+
+async fn reject_key_adoption(pool: &Pool) {
+    match pool {
+        Pool::Postgres(pool) => sqlx::raw_sql(
+            "create function refuse_adoption() returns trigger language plpgsql as $$
+              begin raise check_violation; end $$;
+             create trigger refuse_adoption before update on ai_settings_key_check
+             for each row execute function refuse_adoption()",
+        )
+        .execute(pool)
+        .await
+        .map(drop),
+        Pool::Sqlite(pool) => sqlx::raw_sql(
+            "create trigger refuse_adoption before update on ai_settings_key_check
+             begin select raise(abort, 'fixture refuses key adoption'); end;",
+        )
+        .execute(pool)
+        .await
+        .map(drop),
+    }
+    .unwrap();
+}

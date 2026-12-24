@@ -3,6 +3,7 @@
 //! catalog's credit.
 
 use crate::database::{Pool, query_pool};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -16,11 +17,14 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use filament::catalog::Catalog;
+use filament::catalog::CatalogLocale;
+use filament::catalog::Color;
+use filament::catalog::Filament;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Unreadable;
 use sea_query::{Asterisk, Expr, ExprTrait, Func, Query as SqlQuery};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::Failure;
@@ -108,14 +112,36 @@ async fn overview(State(state): State<AppState>) -> Result<Response, Failure> {
 async fn search(
     State(state): State<AppState>,
     UrlQuery(query): UrlQuery<Query>,
+    UrlQuery(language): UrlQuery<LanguageQuery>,
 ) -> Result<Response, Failure> {
     let owned = owned(&state.pool).await?;
-    Ok(Json(state.catalog.search(&query, &owned)?).into_response())
+    let locale = CatalogLocale::parse(language.locale.as_deref());
+    Ok(Json(
+        state
+            .catalog
+            .search_for_locale(&query, &owned, locale.as_ref())?,
+    )
+    .into_response())
+}
+
+#[derive(Deserialize)]
+struct LanguageQuery {
+    locale: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FilamentPage<'a> {
+    attribution: Option<&'a str>,
+    filament: Filament,
+    owned: Owned,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    localized_names: BTreeMap<String, String>,
 }
 
 async fn filament(
     State(state): State<AppState>,
     UrlPath(id): UrlPath<String>,
+    UrlQuery(language): UrlQuery<LanguageQuery>,
 ) -> Result<Response, Failure> {
     let Some(filament) = state.catalog.filament(&id)? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
@@ -128,28 +154,49 @@ async fn filament(
         .filter_map(|color| owned.get_key_value(&color.id))
         .map(|(color, count)| (color.clone(), *count))
         .collect();
-    Ok(Json(json!({
-        "attribution": state.catalog.attribution(),
-        "filament": filament,
-        "owned": mine,
-    }))
+    let localized_names = match CatalogLocale::parse(language.locale.as_deref()) {
+        Some(locale) => state.catalog.localized_names(&filament.id, &locale)?,
+        None => BTreeMap::new(),
+    };
+    Ok(Json(FilamentPage {
+        attribution: state.catalog.attribution(),
+        filament,
+        owned: mine,
+        localized_names,
+    })
     .into_response())
+}
+
+#[derive(Serialize)]
+struct ColorPage<'a> {
+    attribution: Option<&'a str>,
+    filament: Filament,
+    color: Color,
+    owned: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    localized_name: Option<String>,
 }
 
 /// One color with its filament, for the color's page, and how many spools you own of it.
 async fn color(
     State(state): State<AppState>,
     UrlPath(id): UrlPath<String>,
+    UrlQuery(language): UrlQuery<LanguageQuery>,
 ) -> Result<Response, Failure> {
     let Some((filament, color)) = state.catalog.color(&id)? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     let owned = owned(&state.pool).await?;
-    Ok(Json(json!({
-        "attribution": state.catalog.attribution(),
-        "filament": filament,
-        "color": color,
-        "owned": owned.get(&color.id).copied().unwrap_or(0),
-    }))
+    let localized_name = match CatalogLocale::parse(language.locale.as_deref()) {
+        Some(locale) => state.catalog.localized_name(&color.id, &locale)?,
+        None => None,
+    };
+    Ok(Json(ColorPage {
+        attribution: state.catalog.attribution(),
+        filament,
+        owned: owned.get(&color.id).copied().unwrap_or(0),
+        color,
+        localized_name,
+    })
     .into_response())
 }

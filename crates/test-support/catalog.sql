@@ -12,6 +12,8 @@ insert into brands values ('brand-prusa', 'Prusament', 'ofdb', NULL);
 insert into brands values ('dec1d3b8-8039-58f8-b26d-fd2737915d32', 'Polymaker', 'openprinttag', NULL);
 insert into filaments values ('bambu-pla-basic', 'brand-bambu', 'PLA Basic', 'PLA', 'ofdb', '[1.75,2.85]', 0.02, 1.26, 190.0, 230.0, 35.0, 45.0, 15.0, 35.0, 55.0, 8.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'D', 83.0, 'https://example.test/pla-basic.pdf', NULL, 0, '{"bed":"ofdb","chamber":"openprinttag","data_sheet_url":"ofdb","density":"ofdb","diameter_tolerance":"openprinttag","drying":"ofdb","nozzle":"ofdb","shore_hardness":"openprinttag"}', NULL, 'pla', NULL);
 insert into colors values ('0f6c2f6e-0001-4000-8000-000000000001', 'bambu-pla-basic', 'Red', '#C12E1F', NULL, 'ofdb', '[]', '["red"]', 1.6, 45.1, 58.2, 41.7, 'RAL 3020', '7626 C', '["matte"]', 0, '{"hex":"ofdb","lab":"openprinttag","pantone":"openprinttag","ral":"openprinttag","traits":"openprinttag","transmission_distance":"ofdb"}');
+insert into color_names values ('0f6c2f6e-0001-4000-8000-000000000001', 'pt', 'Vermelho', 'catalog_translation', NULL);
+insert into color_names values ('0f6c2f6e-0001-4000-8000-000000000001', 'pt-BR', 'Escarlate', 'manufacturer', 'https://example.test/red-pt-br');
 insert into color_aliases values ('7a1d0c2e-0002-4000-8000-000000000001', '0f6c2f6e-0001-4000-8000-000000000001', 'openprinttag', NULL);
 insert into sizes values ('0f6c2f6e-0001-4000-8000-000000000001', 1.75, 0, 1000.0, 250.0, '6975337030128', '10200', NULL, NULL, NULL, '{"barcode":"ofdb","empty_spool_weight":"ofdb","sku":"openprinttag"}', NULL);
 insert into store_links values ('0f6c2f6e-0001-4000-8000-000000000001', 1.75, 0, 1000.0, 'Bambu Lab Store', 'https://example.test/bambu/red', NULL, 'ofdb');

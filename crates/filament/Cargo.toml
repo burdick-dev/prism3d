@@ -9,6 +9,7 @@ description = "Catalog entries and physical spools for Prism3D."
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
 csv = "1"
+icu_locale_core = { version = "2.4", features = ["alloc"] }
 rust_decimal = { version = "1.43.0", features = ["serde-float"] }
 serde = { version = "1", features = ["derive"] }
 # Keeps a JSON spool's keys in file order, so values with no field of their own keep it too.

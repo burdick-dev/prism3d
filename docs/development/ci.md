@@ -193,6 +193,7 @@ content cache can reuse successful tasks across commits; no task exports a writa
 Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner reports and validates
 them. It never publishes to Codecov or Repowise. Only Actions enforces coverage thresholds and
 checks merge-specific completion receipts. No RWX artifact is accepted by the GitHub gate.
+The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
 
 ### Reproduce a comparison
 
@@ -467,6 +468,27 @@ These boundaries apply to the sandbox images, not test selection. If a service g
 CI loads the exact candidate's images locally, then hands them to the same isolated sandbox runner used for local reproduction. The test runner tears down its own project on failure as well as success. The job exports no image to a registry and changes no deployment settings.
 
 To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
+
+### RWX image builds
+
+When composed E2E is selected, [RWX](../../tools/e2e/rwx_images.py) prepares local BuildKit caches
+from the same Dockerfiles as Compose. `image-rust-source` builds dependencies from the workspace
+manifests and lockfile. `image-printer-rust` and `image-project-rust` import that cache and build
+the two release binaries in parallel. `image-web` and `image-mocks` start independently. These
+tasks depend on the resolved Rust or Bun base image digest, not the PR SHA, browser fixtures or
+unit test results. Keep their input filters aligned with Dockerfile `COPY` instructions.
+
+Only the exported BuildKit cache directories pass between tasks. `composed-postgres` always runs
+Compose `build --print` and Bake on the full checkout. BuildKit checks the current inputs and can
+rebuild on a miss, including when the Dockerfile starts using a file absent from a filter. The
+resulting tags belong to that task. The sandbox uses the same prebuilt-image handoff as Actions,
+starts fresh databases and runs Playwright again. No Docker daemon, workshop volumes, credentials
+or Playwright results are restored.
+
+For a fixture-only edit, check `CacheHitFromTaskID` for the five image producers and `CACHED` on
+the Rust and web builds in the fresh Bake log. A Projects service edit should rerun its binary
+producer, not the Workshop binary or web build. Changing a workspace manifest invalidates the
+shared Rust build and both binary producers. Compare elapsed time including cache transfers.
 
 ## Rust owner checks
 

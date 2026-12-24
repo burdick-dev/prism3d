@@ -63,6 +63,9 @@ the build project environment variable, the runner builds directly from the chec
 Record build (including cache transfer), setup, Playwright and teardown times separately;
 selecting fewer tests does not remove the image build cost on a cold runner.
 
+The advisory [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
+caches rather than the Actions cache. Both providers run the same sandbox against fresh state.
+
 The hosted check still selects just one lane. [#536](https://github.com/burdick-dev/prism3d/issues/536)
 owns running both `composed` (SQLite) and `composed-postgres` automatically,
 with separate receipts, artifacts and engine assertions for the same scenarios.

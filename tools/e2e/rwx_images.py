@@ -1,0 +1,134 @@
+"""Cache BuildKit inputs on RWX without saving a Docker daemon or a running sandbox."""
+
+import shlex
+
+from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, SUITES
+
+# Keep the caches outside both the checkout and the Docker build contexts.
+CACHE_ROOT = "/opt/prism3d-e2e"
+BUILDER = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+BUILDX = (
+    "set -eo pipefail",
+    f"builder=$(docker buildx create --driver docker-container --driver-opt image={BUILDER})",
+    "trap 'docker buildx rm \"$builder\"' EXIT",
+    'export BUILDX_BUILDER="$builder"',
+)
+BUILD = ["Dockerfile", ".dockerignore"]
+MANIFESTS = [
+    *BUILD,
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "crates/*/Cargo.toml",
+    "shared/*/Cargo.toml",
+    "host/service/Cargo.toml",
+    "apps/*/service/Cargo.toml",
+    "storage/service/Cargo.toml",
+]
+
+# Match the Dockerfile's COPY boundaries. The final Bake uses the *full* checkout;
+# a missed input here is a BuildKit miss, never permission to run a stale image.
+STAGES = {
+    "rust-source": MANIFESTS,
+    "printer-rust": [
+        *MANIFESTS,
+        "crates/{prism3d,host-db,identity,ai,home-assistant,filament,contracts}",
+        "apps/{filament,printers,production}/service",
+        "host/service",
+        "shared/http",
+        "shared/home-assistant",
+        "storage/service",
+        "!crates/*/tests",
+        "!apps/filament/service/api",
+        "!host/service/tests",
+        "!apps/*/service/tests",
+        "!storage/service/tests",
+    ],
+    "project-rust": [
+        *MANIFESTS,
+        "apps/projects/service",
+        "crates/contracts",
+        "storage/service",
+        "!apps/projects/service/tests",
+        "!crates/contracts/tests",
+        "!storage/service/tests",
+    ],
+    "web": [*BUILD, "package.json", "bun.lock", "apps/*/web", "host/web", "shared/web"],
+    "mocks": ["e2e/server"],
+}
+
+
+def image_tasks() -> list[dict[str, object]]:
+    """Share the manifest build; build the two binaries, web and mocks independently."""
+    # BuildKit will validate FROM again during assembly. Refresh the producers too
+    # when a floating builder tag advances, instead of taking that miss on every PR.
+    tasks: list[dict[str, object]] = [
+        {
+            "key": "image-bases",
+            "use": "selection",
+            "filter": [],
+            "docker": True,
+            "cache": False,
+            "outputs": {"filesystem": False},
+            "run": (
+                "docker buildx imagetools inspect rust:1-bookworm --format '{{.Manifest.Digest}}'"
+                ' > "$RWX_VALUES/rust"\n'
+                "docker buildx imagetools inspect oven/bun:1 --format '{{.Manifest.Digest}}' > \"$RWX_VALUES/bun\""
+            ),
+        }
+    ]
+    for stage, inputs in STAGES.items():
+        uses_deps = stage in {"printer-rust", "project-rust"}
+        destination = f"{CACHE_ROOT}/{stage}"
+        build = ["docker", "buildx", "build", "--progress=plain", "--output=type=cacheonly"]
+        if uses_deps:
+            build.append(f"--cache-from=type=local,src={CACHE_ROOT}/rust-source")
+        base = "bun" if stage in {"mocks", "web"} else "rust"
+        build.append(f"--cache-to=type=local,dest={destination},mode=max")
+        build.extend(["e2e/server"] if stage == "mocks" else ["--target", stage, "."])
+        tasks.append(
+            {
+                "key": f"image-{stage}",
+                "use": "image-rust-source" if uses_deps else "selection",
+                "filter": inputs,
+                "docker": True,
+                "env": {"BUILD_BASE_DIGEST": "${{ tasks.image-bases.values." + base + " }}"},
+                "runner": {"cpus": 4, "memory": "16gb"},
+                "timeout": "30m",
+                "outputs": {"filesystem": {"filter": {"workspace": [], "system": [destination]}}},
+                "run": "\n".join(
+                    [
+                        *BUILDX,
+                        f'sudo install -d -o "$(id -u)" {destination}',
+                        shlex.join(build),
+                        f"test -s {destination}/index.json",
+                    ]
+                ),
+            }
+        )
+    return tasks
+
+
+def composed_task(suite: str) -> dict[str, object]:
+    """Assemble the current Compose targets and give the sandbox only this run's tags."""
+    files = shlex.join([arg for file in SUITES[suite].files for arg in ("-f", file)])
+    compose = f'docker compose --env-file /dev/null -p "${COMPOSED_IMAGE_PROJECT}" {files}'
+    stages = [name for name in STAGES if name != "rust-source"]
+    caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
+    return {
+        "key": suite,
+        "use": ["e2e-dependencies", *(f"image-{stage}" for stage in stages)],
+        "docker": True,
+        "cache": False,
+        "outputs": {"filesystem": False},
+        "runner": {"cpus": 4, "memory": "16gb"},
+        "timeout": "60m",
+        "run": "\n".join(
+            [
+                *BUILDX,
+                f'export {COMPOSED_IMAGE_PROJECT}="prism3d-e2e-images-$RWX_TASK_ID"',
+                f"{compose} build --print | docker buildx bake --file - --load {caches} default",
+                shlex.join(("python3", "-B", "-m", "tools.e2e.sandbox", suite)),
+            ]
+        ),
+    }

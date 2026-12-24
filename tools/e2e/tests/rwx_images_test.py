@@ -1,0 +1,104 @@
+"""Exercise the RWX image graph without storing or running any workshop containers."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.ci.changes import Selection
+from tools.ci.rwx_browser import browser_tasks
+from tools.e2e.rwx_images import STAGES, composed_task, image_tasks
+from tools.e2e.sandbox import SUITES
+from tools.process import run
+
+STAND_INS = """
+record() { printf '%s\\t' "$@" >> "$LOG"; printf '\\n' >> "$LOG"; }
+docker() {
+    record docker "$@"
+    case "$1 $2" in
+        "buildx create") echo disposable-builder ;;
+        "buildx build")
+            for arg in "$@"; do
+                case "$arg" in
+                    --cache-to=*) dir=${arg#*dest=}; echo manifest > "${dir%%,*}/index.json" ;;
+                esac
+            done ;;
+        "compose --env-file") echo plan ;;
+        "buildx bake") read -r plan && test "$plan" = plan && test "$FAIL" != bake ;;
+    esac
+}
+sudo() { mkdir -p "${@: -1}"; }
+python3() { record python3 "$@" "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"; }
+"""
+
+
+class ImageBuilds(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("tools.e2e.rwx_images.CACHE_ROOT", str(self.root)))
+
+    def commands(self, task: dict[str, object], *, fail: str = "") -> list[list[str]]:
+        log = self.root / "commands"
+        log.write_text("")
+        result = run(
+            ["bash", "-c", STAND_INS + str(task["run"])],
+            env={**os.environ, "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
+            cwd=self.root,
+            capture=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode == 0, not fail, result.stderr)
+        return [line.rstrip().split("\t") for line in log.read_text().splitlines()]
+
+    def test_an_isolated_browser_never_schedules_image_builds(self) -> None:
+        tasks = browser_tasks(Selection(browser=frozenset({"printers"})))
+        self.assertEqual([t["key"] for t in tasks], ["e2e-dependencies", "browser-printers"])
+
+    def test_only_binaries_depend_on_the_shared_cargo_build(self) -> None:
+        tasks = {t["key"]: t for t in image_tasks()}
+        self.assertIs(tasks["image-bases"]["cache"], False)
+        for stage in STAGES:
+            with self.subTest(stage=stage):
+                task = tasks[f"image-{stage}"]
+                binary = stage in {"printer-rust", "project-rust"}
+                self.assertEqual(task["use"], "image-rust-source" if binary else "selection")
+                self.assertIs(task["docker"], True)
+                self.assertEqual(
+                    task["outputs"], {"filesystem": {"filter": {"workspace": [], "system": [str(self.root / stage)]}}}
+                )
+                create, build, cleanup = self.commands(task)
+                self.assertEqual(create[:3], ["docker", "buildx", "create"])
+                self.assertEqual(build[:3], ["docker", "buildx", "build"])
+                self.assertIn("--output=type=cacheonly", build)
+                self.assertEqual(f"--cache-from=type=local,src={self.root}/rust-source" in build, binary)
+                self.assertIn(f"--cache-to=type=local,dest={self.root}/{stage},mode=max", build)
+                if stage == "mocks":
+                    self.assertEqual(build[-1], "e2e/server")
+                else:
+                    self.assertEqual(build[-3:], ["--target", stage, "."])
+                self.assertEqual(cleanup, ["docker", "buildx", "rm", "disposable-builder"])
+
+    def test_assembly_imports_each_cache_and_hands_the_same_tags_to_a_fresh_sandbox(self) -> None:
+        suite = "composed-postgres"
+        task = composed_task(suite)
+        created, *commands, cleanup = self.commands(task)
+        self.assertEqual(created[:3], ["docker", "buildx", "create"])
+        compose = next(cmd for cmd in commands if cmd[1] == "compose")
+        bake = next(cmd for cmd in commands if cmd[1:3] == ["buildx", "bake"])
+        project = "prism3d-e2e-images-123"
+        self.assertEqual(compose[4:6], ["-p", project])
+        self.assertEqual(compose[7:-2:2], list(SUITES[suite].files))
+        self.assertEqual(compose[-2:], ["build", "--print"])
+        self.assertIn("--load", bake)
+        self.assertCountEqual(
+            [arg for arg in bake if arg.startswith("--set=")],
+            [f"--set=*.cache-from+=type=local,src={self.root}/{stage}" for stage in STAGES if stage != "rust-source"],
+        )
+        self.assertEqual(commands[-1], ["python3", "-B", "-m", "tools.e2e.sandbox", suite, project])
+        self.assertEqual(cleanup, ["docker", "buildx", "rm", "disposable-builder"])
+
+    def test_failed_assembly_cannot_start_the_sandbox(self) -> None:
+        commands = self.commands(composed_task("composed-postgres"), fail="bake")
+        self.assertNotIn("python3", [cmd[0] for cmd in commands])
+        self.assertEqual(commands[-1], ["docker", "buildx", "rm", "disposable-builder"])

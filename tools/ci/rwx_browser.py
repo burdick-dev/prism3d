@@ -3,6 +3,7 @@
 import shlex
 
 from tools.ci.changes import APPS, COMPOSED_BACKENDS, Selection
+from tools.e2e.rwx_images import composed_task, image_tasks
 from tools.process import ToolError
 
 
@@ -48,27 +49,13 @@ def _app_task(app: str) -> dict[str, object]:
     }
 
 
-def _composed_task(backend: str) -> dict[str, object]:
-    if backend not in COMPOSED_BACKENDS:
-        raise ToolError(f"unknown composed backend: {backend}")
-    suite = f"composed-{backend}"
-    return {
-        "key": suite,
-        "use": "e2e-dependencies",
-        # No prebuilt project: the sandbox builds and removes its own images, including on failure.
-        "docker": True,
-        "cache": False,
-        "outputs": {"filesystem": False},
-        "runner": {"cpus": 4, "memory": "16gb"},
-        "timeout": "60m",
-        "run": shlex.join(("python3", "-B", "-m", "tools.e2e.sandbox", suite)),
-    }
-
-
 def browser_tasks(plan: Selection) -> list[dict[str, object]]:
     """Share Chromium setup without making Compose wait for the web workspace."""
     if not plan.browser and not plan.composed:
         return []
+    for backend in plan.composed:
+        if backend not in COMPOSED_BACKENDS:
+            raise ToolError(f"unknown composed backend: {backend}")
     return [
         {
             "key": "e2e-dependencies",
@@ -79,5 +66,6 @@ def browser_tasks(plan: Selection) -> list[dict[str, object]]:
             "run": "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium",
         },
         *(_app_task(app) for app in sorted(plan.browser)),
-        *(_composed_task(backend) for backend in plan.composed),
+        *(image_tasks() if plan.composed else []),
+        *(composed_task(f"composed-{backend}") for backend in plan.composed),
     ]

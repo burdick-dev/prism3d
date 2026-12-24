@@ -80,6 +80,43 @@ fn a_locale_without_a_reviewed_color_name_leaves_it_out_of_the_grid_names() {
 }
 
 #[test]
+fn an_unreadable_display_name_is_a_query_error_not_a_missing_translation() {
+    use rusqlite::types::Type;
+
+    // SQLite's TEXT affinity still permits a blob. An unreadable value is not an omitted row.
+    let rows = format!(
+        "{}\nUPDATE color_names SET name = x'81' WHERE color_id = '{BASIC_RED}' AND locale = 'pt';",
+        test_support::CATALOG_ROWS,
+    );
+    let folder = written("localized-name-type", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder)
+        .expect("readable schema")
+        .expect("catalog");
+    let locale = CatalogLocale::parse(Some("pt")).expect("language");
+
+    let grid = catalog
+        .localized_names("bambu-pla-basic", &locale)
+        .expect_err("malformed name must not disappear from the grid");
+    assert!(
+        matches!(
+            grid,
+            Error::Failed(rusqlite::Error::InvalidColumnType(1, _, Type::Blob))
+        ),
+        "{grid:?}"
+    );
+    let detail = catalog
+        .localized_name(BASIC_RED, &locale)
+        .expect_err("malformed name must not become a fallback");
+    assert!(
+        matches!(
+            detail,
+            Error::Failed(rusqlite::Error::InvalidColumnType(0, _, Type::Blob))
+        ),
+        "{detail:?}"
+    );
+}
+
+#[test]
 fn a_display_name_does_not_change_the_canonical_color_on_a_label() {
     let catalog = catalog();
     let (filament, color) = catalog.color(RED_ALIAS).expect("lookup").expect("color");

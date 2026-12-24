@@ -69,7 +69,7 @@ pub async fn save_searxng_selection(
         .columns(["profile_id", "engines", "revision"])
         .values([
             Expr::val(profile),
-            expressions::searxng_engines_value(pool.engine(), engines)?,
+            expressions::searxng_engines_value(pool.engine(), engines),
             Expr::val(Uuid::new_v4()),
         ])
         .expect("the profile, engines and revision fill all insert columns")

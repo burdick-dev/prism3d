@@ -46,8 +46,8 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `printer_places::store::notify_places` | The existing PostgreSQL notification is sent in the same transaction as the display changes. |
 | Filament `recent_prints::store::save_summaries` | The PostgreSQL display row type decodes a JSON batch for a single upsert. |
 | Filament `spoolman::numbers::{vendors, filaments}` | Preserve first spelling per folded key and correlate results to their exact input positions, including duplicates, using `DISTINCT ON` and `WITH ORDINALITY`. |
-| Filament `tailscale::store::upsert_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
-| Filament `tailscale::store::remove_old_addresses` | `DELETE USING` consults the current device and compares against the networks in its `inet[]`. |
+| Filament `tailscale::store::upsert_postgres_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
+| Filament `spoolman::addresses::store::followed::remove_postgres_old` | `DELETE USING` consults the current device and compares against the networks in its `inet[]`. |
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |
 | Host Identity `bootstrap::freeze_roster`, `profiles::{lock_join_codes, lock_enrollment_roster}` | Table locks serialize nomination, code rotation, and enrollment even when there is no existing record to lock. Preserve their lock order. |
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |

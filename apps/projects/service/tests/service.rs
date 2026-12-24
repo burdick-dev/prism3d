@@ -48,6 +48,35 @@ async fn the_binary_rejects_bad_deployment_settings() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn the_binary_refuses_a_non_utf8_postgres_opt_in_without_opening_either_file() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let storage = storage_data();
+    let mut command = service_command(&BinaryDatabase::Sqlite, storage.path());
+    command.env("DATABASE_URL", OsStr::from_bytes(b"postgres://\xff"));
+    assert_startup_refused(command, "non-UTF-8 DATABASE_URL").await;
+    assert!(!storage.path().join("projects.sqlite3").exists());
+    assert!(!storage.path().join("catalog.sqlite3").exists());
+}
+
+#[tokio::test]
+async fn the_binary_refuses_a_damaged_projects_file_without_replacing_it() {
+    let storage = storage_data();
+    let file = storage.path().join("projects.sqlite3");
+    let saved = b"damaged Projects data";
+    tokio::fs::write(&file, saved).await.unwrap();
+    let command = service_command(&BinaryDatabase::Sqlite, storage.path());
+    assert_startup_refused(command, "damaged Projects database").await;
+    assert_eq!(tokio::fs::read(file).await.unwrap(), saved);
+    let catalog = tokio::fs::metadata(storage.path().join("catalog.sqlite3"))
+        .await
+        .unwrap();
+    assert!(catalog.is_file());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
     use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;

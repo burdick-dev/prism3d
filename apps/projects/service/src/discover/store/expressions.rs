@@ -10,12 +10,16 @@ pub(super) fn searxng_engines_json(engine: Engine) -> Expr {
     }
 }
 
-pub(super) fn searxng_engines_value(engine: Engine, engines: &[String]) -> sqlx::Result<Expr> {
+pub(super) fn searxng_engines_value(engine: Engine, engines: &[String]) -> Expr {
     match engine {
-        Engine::Postgres => Ok(Expr::val(engines.to_vec())),
-        Engine::Sqlite => serde_json::to_value(engines)
-            .map(Expr::val)
-            .map_err(|error| sqlx::Error::Encode(Box::new(error))),
+        Engine::Postgres => Expr::val(engines.to_vec()),
+        Engine::Sqlite => Expr::val(serde_json::Value::Array(
+            engines
+                .iter()
+                .cloned()
+                .map(serde_json::Value::String)
+                .collect(),
+        )),
     }
 }
 

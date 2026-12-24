@@ -1,39 +1,50 @@
 import os
 import unittest
+import urllib.error
+from collections.abc import Callable, Sequence
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import ClassVar
+from unittest.mock import patch
 
 from tools.ci.coverage.codecov import (
     Check,
     CodecovRejectedError,
+    Fetch,
     MissingFileReportError,
     Outcome,
+    Pending,
     ProjectBelowTargetError,
     Report,
     Settings,
+    Stage,
     Status,
     TimedOutError,
     Upload,
+    active_main_run,
+    attempt_problem,
     baseline_ready,
     check,
+    http_get,
     parse_checks,
     parse_report,
     parse_settings,
     parse_statuses,
     parse_uploads,
+    pending_results,
+    pending_uploads,
     project_passed,
     report_files,
     require_changed_owners,
     result_for,
-    results_ready,
     seeded,
-    uploads_merged,
-    uploads_ready,
     verdict,
     wait_for,
+    wait_for_results,
 )
 from tools.ci.coverage.file_floors import Change, FileFailure, FileFloorsError, FileReport, InvalidTotalsError, Totals
 from tools.ci.coverage.owners import read_owners
@@ -91,23 +102,33 @@ def passing(head: dict[str, object], base: dict[str, object] | None = None) -> A
     )
 
 
-def ready(fetch: Answers, changes: list[Change], summary: Path | None = None) -> bool:
-    return bool(
-        quietly(
-            lambda: results_ready(
-                fetch,
-                commits=COMMITS,
-                sha="head",
-                base_sha="base",
-                github=GITHUB,
-                token="token",
-                since=SINCE,
-                settings=SETTINGS,
-                changes=changes,
-                summary=summary,
-            )
-        )
+def results(fetch: Fetch, changes: list[Change], summary: Path | None = None) -> Pending | None:
+    return pending_results(
+        fetch,
+        commits=COMMITS,
+        sha="head",
+        base_sha="base",
+        github=GITHUB,
+        token="token",
+        since=SINCE,
+        settings=SETTINGS,
+        changes=changes,
+        summary=summary,
     )
+
+
+def ready(fetch: Answers, changes: list[Change], summary: Path | None = None) -> bool:
+    return quietly(lambda: results(fetch, changes, summary)) is None
+
+
+def uploads_ready(uploads: Sequence[Upload], flags: Sequence[str], attempt: str) -> bool:
+    return attempt_problem(uploads, flags, attempt) is None
+
+
+def uploads_merged(
+    fetch: Fetch, commit: str, flags: Sequence[str], attempt: str, carried: frozenset[str] = frozenset()
+) -> bool:
+    return pending_uploads(fetch, commit, flags, attempt, carried) is None
 
 
 class Uploads(unittest.TestCase):
@@ -387,9 +408,11 @@ class Results(unittest.TestCase):
 
 class Waiting(unittest.TestCase):
     def test_a_missing_verdict_times_out_rather_than_passing(self) -> None:
+        pending = Pending(Stage.VERDICT, "pending")
+        clock = Clock()
         with self.assertRaises(TimedOutError) as raised:
-            wait_for("patch", lambda: False, 0)
-        self.assertEqual(raised.exception.label, "patch")
+            quietly(lambda: clock.wait("head", lambda: pending, 1))
+        self.assertEqual(raised.exception.pending, pending)
 
     def test_it_asks_again_after_a_pause_until_the_time_is_up(self) -> None:
         now = [0.0]
@@ -400,14 +423,146 @@ class Waiting(unittest.TestCase):
             now[0] += seconds
 
         with self.assertRaises(TimedOutError):
-            wait_for("patch", lambda: False, 30, clock=lambda: now[0], sleep=sleep)
+            quietly(
+                lambda: wait_for(
+                    "head", lambda: Pending(Stage.VERDICT, "pending"), 30, clock=lambda: now[0], sleep=sleep
+                )
+            )
         self.assertEqual(pauses, [10.0, 10.0, 10.0])
 
     def test_it_stops_asking_once_the_answer_is_yes(self) -> None:
-        answers = iter([False, True])
+        answers = iter([Pending(Stage.VERDICT, "pending"), None])
         pauses: list[float] = []
         quietly(lambda: wait_for("patch", lambda: next(answers), 30, clock=lambda: 0.0, sleep=pauses.append))
         self.assertEqual(pauses, [10.0])
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+    def wait(self, context: str, probe: Callable[[], Pending | None], timeout: float) -> None:
+        wait_for(context, probe, timeout, clock=lambda: self.now, sleep=self.advance)
+
+
+BASE_RUNS = (
+    "https://api.github.com/repos/owner/repo/actions/workflows/main-coverage.yml/runs"
+    "?event=push&branch=main&head_sha=base&per_page=10"
+)
+BASE_RUN = {"id": 321, "head_sha": "base", "head_branch": "main", "event": "push", "status": "in_progress"}
+BASE_REPORT = f"{COMMITS}/base/"
+PATCH_RUNS = f"{GITHUB}/check-runs?app_id=254&per_page=100"
+
+
+class Recovery(unittest.TestCase):
+    def wait_for_pr(self, fetch: Fetch, clock: Clock) -> None:
+        quietly(
+            lambda: wait_for_results(
+                "head and tested base",
+                lambda: results(fetch, [Change(PATH, PATH)]),
+                lambda: active_main_run(fetch, "owner/repo", "base"),
+                wait=clock.wait,
+            )
+        )
+
+    def test_a_late_exact_base_report_can_clear_the_floor_without_new_uploads(self) -> None:
+        clock = Clock()
+        service = passing(commit_report("head", 9872, [(PATH, 93)]))
+        service.answers[BASE_RUNS] = {"workflow_runs": [BASE_RUN]}
+
+        def fetch(url: str, token: str | None) -> object | None:
+            if clock.now >= 12 * 60:
+                service.answers[BASE_REPORT] = commit_report("base", 9872, [(PATH, 93)])
+            return service(url, token)
+
+        self.wait_for_pr(fetch, clock)
+        self.assertEqual(clock.now, 720)
+        self.assertIn((BASE_RUNS, None), service.asked)
+        self.assertEqual({url for url, _ in service.asked}, set(service.answers))
+
+    def test_an_unrelated_or_completed_main_run_does_not_extend_the_wait(self) -> None:
+        for run in ({**BASE_RUN, "head_sha": "nearby"}, {**BASE_RUN, "status": "completed"}):
+            clock = Clock()
+            fetch = passing(commit_report("head", 9872, [(PATH, 93)]))
+            fetch.answers[BASE_RUNS] = {"workflow_runs": [run]}
+            with self.subTest(run=run), self.assertRaises(TimedOutError) as raised:
+                self.wait_for_pr(fetch, clock)
+            self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.BASE_REPORT)
+            self.assertEqual(clock.now, 180)
+
+    def test_a_running_main_job_does_not_excuse_a_permanently_missing_base(self) -> None:
+        clock = Clock()
+        fetch = passing(commit_report("head", 9872, [(PATH, 93)]))
+        fetch.answers[BASE_RUNS] = {"workflow_runs": [BASE_RUN]}
+        with self.assertRaises(TimedOutError) as raised:
+            self.wait_for_pr(fetch, clock)
+        self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.BASE_REPORT)
+        self.assertEqual(clock.now, 1080)
+
+    def test_a_stale_patch_does_not_get_the_extended_wait_or_satisfy_verdict(self) -> None:
+        clock = Clock()
+        fetch = passing(commit_report("head", 9872, [(PATH, 93)]))
+        fetch.answers[PATCH_RUNS] = {"check_runs": [{**asdict(CHECK), "app": {"id": 254}, "completed_at": SINCE}]}
+        fetch.answers[BASE_RUNS] = {"workflow_runs": [BASE_RUN]}
+        with self.assertRaises(TimedOutError) as raised:
+            self.wait_for_pr(fetch, clock)
+        self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.VERDICT)
+        self.assertEqual(clock.now, 180)
+        self.assertNotIn((BASE_RUNS, None), fetch.asked)
+
+    def test_a_late_base_report_still_fails_a_measured_regression(self) -> None:
+        clock = Clock()
+        service = passing(commit_report("head", 9872, [(PATH, 92)]))
+        service.answers[BASE_RUNS] = {"workflow_runs": [BASE_RUN]}
+
+        def fetch(url: str, token: str | None) -> object | None:
+            if clock.now >= 360:
+                service.answers[BASE_REPORT] = commit_report("base", 9872, [(PATH, 93)])
+            return service(url, token)
+
+        with self.assertRaises(FileFloorsError) as raised:
+            self.wait_for_pr(fetch, clock)
+        self.assertEqual(raised.exception.failures, (FileFailure(PATH, Totals(92, 100), Totals(93, 100)),))
+        self.assertEqual(clock.now, 360)
+
+
+class EndpointRecovery(unittest.TestCase):
+    def test_upload_verification_recovers_when_the_listing_endpoint_returns(self) -> None:
+        clock = Clock()
+        commit = f"{COMMITS}/head/"
+        unavailable = urllib.error.HTTPError(commit, 502, "gateway", Message(), BytesIO())
+        self.addCleanup(unavailable.close)
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=[
+                unavailable,
+                TimeoutError("fixture"),
+                BytesIO(
+                    b'{"results":[{"upload_type":"uploaded","state":"pending","flags":["host-web"],'
+                    b'"name":"123-2-host-web"}]}'
+                ),
+                BytesIO(
+                    b'{"results":[{"upload_type":"uploaded","state":"merged","flags":["host-web"],'
+                    b'"name":"123-2-host-web"}]}'
+                ),
+            ],
+        ):
+            quietly(
+                lambda: clock.wait("uploads", lambda: pending_uploads(http_get, commit, ["host-web"], "123-2"), 180)
+            )
+        self.assertEqual(clock.now, 30)
+
+    def test_an_endpoint_refusing_authentication_is_not_treated_as_pending(self) -> None:
+        clock = Clock()
+        denied = urllib.error.HTTPError(PATCH_RUNS, 401, "denied", Message(), BytesIO())
+        self.addCleanup(denied.close)
+        with patch("urllib.request.urlopen", side_effect=denied), self.assertRaises(ToolError) as raised:
+            clock.wait("head", lambda: results(http_get, []), 180)
+        self.assertNotIsInstance(raised.exception, TimedOutError)
+        self.assertEqual(clock.now, 0)
 
 
 class CommandLine(unittest.TestCase):

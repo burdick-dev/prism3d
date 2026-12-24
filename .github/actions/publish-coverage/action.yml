@@ -17,7 +17,11 @@ runs:
       env:
         COVERAGE_OWNERS: ${{ inputs.owners }}
         REPORTS_DIR: ${{ inputs.reports-dir }}
-      run: python3 -m tools.ci.coverage.reports validate
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        printf 'Coverage publication: head %s, checkout %s, run %s attempt %s\n' \
+          "$HEAD_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+        python3 -m tools.ci.coverage.reports validate
     - name: Verify changed-source owners and carryforward baseline
       if: github.event_name == 'pull_request'
       shell: bash

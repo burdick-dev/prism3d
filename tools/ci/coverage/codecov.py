@@ -13,11 +13,13 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
+from http.client import HTTPException
 from pathlib import Path
 
 from tools.ci.coverage.file_floors import (
@@ -38,6 +40,11 @@ from tools.process import ToolError, exit_status, output
 # Codecov GitHub App and codecov[bot], not a namesake.
 CODECOV_APP = 254
 CODECOV_BOT = 22429695
+
+POLL_SECONDS = 10.0
+SERVICE_WAIT_SECONDS = 180.0
+# An active Main run may still be building or testing; #733's base was about 12 minutes behind.
+ACTIVE_BASE_WAIT_SECONDS = 15 * 60.0
 
 Fetch = Callable[[str, str | None], object | None]
 """Read a URL as JSON, with an optional bearer token. None means not there yet, so ask again."""
@@ -100,6 +107,21 @@ class Outcome(Enum):
     SUCCESS = "success"
 
 
+class Stage(Enum):
+    """The evidence still needed before coverage may proceed."""
+
+    UPLOADS = "owner uploads"
+    VERDICT = "fresh Codecov patch/project verdict"
+    HEAD_REPORT = "exact head report"
+    BASE_REPORT = "exact tested base file report"
+
+
+@dataclass(frozen=True)
+class Pending:
+    stage: Stage
+    detail: str
+
+
 class CodecovRejectedError(ToolError):
     """Codecov reported a result other than success for a status."""
 
@@ -129,20 +151,24 @@ class MissingFileReportError(ToolError):
 class TimedOutError(ToolError):
     """What was waited for did not happen in time. A missing answer is never a pass."""
 
-    def __init__(self, label: str) -> None:
-        super().__init__(f"Timed out waiting for {label}")
-        self.label = label
+    def __init__(self, context: str, pending: Pending | None, seconds: float) -> None:
+        detail = f": {pending.stage.value} ({pending.detail})" if pending else ""
+        super().__init__(f"{context}: timed out after {seconds:g}s{detail}")
+        self.pending = pending
 
 
-def uploads_ready(uploads: Sequence[Upload], flags: Sequence[str], attempt: str) -> bool:
+def attempt_problem(uploads: Sequence[Upload], flags: Sequence[str], attempt: str) -> Pending | None:
     """Require exactly one merged upload per selected flag from this run attempt."""
     expected = {f"{attempt}-{flag}": (flag,) for flag in flags}
     current = [
         upload for upload in uploads if upload.upload_type == "uploaded" and upload.name.startswith(f"{attempt}-")
     ]
+    merged = {upload.name: upload.flags for upload in current if upload.state == "merged"}
+    if missing := sorted(flag[0] for name, flag in expected.items() if merged.get(name) != flag):
+        return Pending(Stage.UPLOADS, f"missing, unmerged or misflagged: {', '.join(missing)}")
     if not expected or len(current) != len(expected):
-        return False
-    return {upload.name: upload.flags for upload in current if upload.state == "merged"} == expected
+        return Pending(Stage.UPLOADS, "empty selection or duplicate/unexpected uploads in this attempt")
+    return None
 
 
 def has_legacy_coverage(uploads: Sequence[Upload]) -> bool:
@@ -157,7 +183,7 @@ def seeded(uploads: Sequence[Upload], flags: Sequence[str]) -> bool:
     if has_legacy_coverage(uploads):
         return False
     attempts = {match[1] for upload in uploads if (match := re.match(r"^(\d+-\d+)-", upload.name))}
-    return any(uploads_ready(uploads, flags, attempt) for attempt in attempts)
+    return any(attempt_problem(uploads, flags, attempt) is None for attempt in attempts)
 
 
 def _check_result(name: str, checks: Sequence[Check], since: str) -> str | None:
@@ -222,22 +248,26 @@ def report_files(report: Report, sha: str) -> tuple[FileReport, ...] | None:
 
 
 def wait_for(
-    label: str,
-    ready: Callable[[], bool],
-    timeout: float = 180.0,
+    context: str,
+    probe: Callable[[], Pending | None],
+    timeout: float = SERVICE_WAIT_SECONDS,
     *,
-    pause: float = 10.0,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Ask until the answer is yes, or fail when the time is up."""
+    """Recheck the same evidence; log what is outstanding when it changes."""
     deadline = clock() + timeout
+    previous = None
     while clock() < deadline:
-        if ready():
-            print(f"Verified {label}")
+        pending = probe()
+        if pending is None:
+            print(f"Verified {context}")
             return
-        sleep(pause)
-    raise TimedOutError(label)
+        if pending != previous:
+            print(f"{context}: waiting for {pending.stage.value} ({pending.detail})", flush=True)
+        previous = pending
+        sleep(min(POLL_SECONDS, max(0.0, deadline - clock())))
+    raise TimedOutError(context, previous, timeout)
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -349,18 +379,24 @@ def read_settings(path: Path = Path("codecov.yml")) -> Settings:
 
 
 def http_get(url: str, token: str | None = None) -> object | None:
-    """Read a URL as JSON. Not found, rate limited and server errors mean ask again later."""
+    """Read JSON, retrying unavailable endpoints within the caller's evidence deadline."""
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as response:
             parsed: object = json.loads(response.read())
             return parsed
     except urllib.error.HTTPError as error:
-        if error.code in (404, 429) or error.code >= 500:
+        error.close()
+        if error.code == 404:
+            return None
+        if error.code == 429 or error.code >= 500:
+            print(f"{url}: temporarily unavailable (HTTP {error.code})")
             return None
         raise ToolError(f"{url}: HTTP {error.code}") from error
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise ToolError(f"{url}: {error}") from error
+    except (urllib.error.URLError, ConnectionError, TimeoutError, HTTPException, ValueError) as error:
+        # A response body or exception message could contain credentials.
+        print(f"{url}: temporarily unavailable ({type(error).__name__})")
+        return None
 
 
 def commit_uploads(fetch: Fetch, commit: str) -> list[Upload] | None:
@@ -378,34 +414,42 @@ def commit_uploads(fetch: Fetch, commit: str) -> list[Upload] | None:
         page += 1
 
 
-def uploads_merged(
-    fetch: Fetch, commit: str, flags: Sequence[str], attempt: str, carried: frozenset[str] = frozenset()
-) -> bool:
-    """Require this attempt's uploads and coverage evidence for every omitted flag."""
-    data = commit_uploads(fetch, commit)
-    if data is None:
-        return False
-    if has_legacy_coverage(data):
-        raise ToolError("Legacy Codecov rust/web uploads overlap owner flags on this head; use a fresh head SHA")
-    carried_flags = {
-        upload.flags[0]
-        for upload in data
-        if upload.upload_type == "carriedforward" and upload.state == "complete" and len(upload.flags) == 1
-    }
+def prior_run_flags(uploads: Sequence[Upload], attempt: str) -> set[str]:
+    """Return measured flags from earlier attempts of this run on the same commit."""
     # Re-running all jobs keeps the same tested merge, but can narrow selection
     # after main seeds a baseline. A measured flag from an earlier attempt of
     # this run is also valid on this head; uploads from other runs are not.
     run_id, current_attempt = attempt.split("-")
-    prior_flags = {
+    return {
         match[2]
-        for upload in data
+        for upload in uploads
         if upload.upload_type == "uploaded"
         and upload.state == "merged"
         and (match := re.fullmatch(rf"{re.escape(run_id)}-(\d+)-(.+)", upload.name))
         and int(match[1]) < int(current_attempt)
         and upload.flags == (match[2],)
     }
-    return uploads_ready(data, flags, attempt) and carried <= carried_flags | prior_flags
+
+
+def pending_uploads(
+    fetch: Fetch, commit: str, flags: Sequence[str], attempt: str, carried: frozenset[str] = frozenset()
+) -> Pending | None:
+    """Require this attempt's uploads and coverage evidence for every omitted flag."""
+    data = commit_uploads(fetch, commit)
+    if data is None:
+        return Pending(Stage.UPLOADS, "Codecov upload listing unavailable")
+    if has_legacy_coverage(data):
+        raise ToolError("Legacy Codecov rust/web uploads overlap owner flags on this head; use a fresh head SHA")
+    if problem := attempt_problem(data, flags, attempt):
+        return problem
+    carried_flags = {
+        upload.flags[0]
+        for upload in data
+        if upload.upload_type == "carriedforward" and upload.state == "complete" and len(upload.flags) == 1
+    }
+    if missing := sorted(carried - carried_flags - prior_run_flags(data, attempt)):
+        return Pending(Stage.UPLOADS, f"missing carryforward evidence: {', '.join(missing)}")
+    return None
 
 
 def baseline_ready(fetch: Fetch, commits: str, base_sha: str, flags: Sequence[str]) -> bool:
@@ -439,27 +483,7 @@ def github_verdict(fetch: Fetch, github: str, token: str, since: str) -> bool:
     return verdict(parse_checks(checks), parse_statuses(statuses), since)
 
 
-def check_files(
-    fetch: Fetch,
-    changes: Sequence[Change],
-    head: Sequence[FileReport],
-    commits: str,
-    base_sha: str,
-    summary: Path | None = None,
-) -> bool:
-    """Judge the changed files, reading the base report only when a file's floor depends on it."""
-    base: Sequence[FileReport] = ()
-    if needs_baseline(changes, head):
-        baseline = fetch(f"{commits}/{base_sha}/", None)
-        files = report_files(parse_report(baseline), base_sha) if baseline is not None else None
-        if not files:
-            return False
-        base = files
-    report_file_coverage(file_coverage(changes, head, base), len(changes), summary)
-    return True
-
-
-def results_ready(
+def pending_results(
     fetch: Fetch,
     *,
     commits: str,
@@ -471,33 +495,85 @@ def results_ready(
     settings: Settings,
     changes: Sequence[Change],
     summary: Path | None = None,
-) -> bool:
-    """Ask once whether patch, project and whole-file coverage have all passed on the head commit."""
+) -> Pending | None:
+    """Recheck patch, project and file floors together; any measured failure stops the wait."""
     if not github_verdict(fetch, github, token, since):
-        return False
+        return Pending(Stage.VERDICT, f"head {sha}, newer than {since}")
     data = fetch(f"{commits}/{sha}/", None)
-    if data is None:
-        return False
     report = parse_report(data)
     if not project_passed(report, sha, settings.project_target):
-        return False
+        return Pending(Stage.HEAD_REPORT, f"{sha} unavailable or not complete")
     if not changes:
-        return True
-    head = report_files(report, sha)
-    return bool(head) and check_files(fetch, changes, head or (), commits, base_sha, summary)
+        return None
+    head = report_files(report, sha) or ()
+    base: Sequence[FileReport] = ()
+    if needs_baseline(changes, head):
+        baseline = parse_report(fetch(f"{commits}/{base_sha}/", None))
+        files = report_files(baseline, base_sha)
+        if files is None:
+            state = "not complete" if baseline.commitid == base_sha else "unavailable"
+            return Pending(Stage.BASE_REPORT, f"{base_sha} is {state}")
+        base = files
+    report_file_coverage(file_coverage(changes, head, base), len(changes), summary)
+    return None
+
+
+def active_main_run(fetch: Fetch, repository: str, base_sha: str) -> str | None:
+    """Public Actions metadata can extend the wait, but is never coverage evidence."""
+    query = urllib.parse.urlencode({"event": "push", "branch": "main", "head_sha": base_sha, "per_page": 10})
+    actions = f"repos/{repository}/actions"
+    endpoint = f"https://api.github.com/{actions}/workflows/main-coverage.yml/runs?{query}"
+    try:
+        data = fetch(endpoint, None)
+    except ToolError as error:
+        print(f"Could not look up Main coverage for {base_sha}: {error}")
+        return None
+    for value in _items(_mapping(data).get("workflow_runs")):
+        run = _mapping(value)
+        if (
+            run.get("head_sha") == base_sha
+            and run.get("head_branch") == "main"
+            and run.get("event") == "push"
+            and run.get("status") in ("queued", "requested", "pending", "waiting", "in_progress")
+            and (run_id := _identifier(run))
+        ):
+            return f"https://github.com/{repository}/actions/runs/{run_id}"
+    return None
+
+
+def wait_for_results(
+    context: str,
+    probe: Callable[[], Pending | None],
+    base_run: Callable[[], str | None],
+    *,
+    wait: Callable[[str, Callable[[], Pending | None], float], None] = wait_for,
+) -> None:
+    """Extend only a wait blocked on a known-running exact base, without uploading again."""
+    try:
+        wait(context, probe, SERVICE_WAIT_SECONDS)
+        return
+    except TimedOutError as error:
+        if error.pending is None or error.pending.stage is not Stage.BASE_REPORT or not (run := base_run()):
+            raise
+    print(f"{context}: allowing up to {ACTIVE_BASE_WAIT_SECONDS:g}s more for active Main coverage: {run}", flush=True)
+    wait(context, probe, ACTIVE_BASE_WAIT_SECONDS)
+
+
+def _attempt_id(env: Mapping[str, str]) -> str:
+    run, run_attempt = env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_RUN_ATTEMPT", "")
+    if not run.isdigit() or not run_attempt.isdigit():
+        raise ToolError("Missing Codecov run ID or attempt")
+    return f"{run}-{run_attempt}"
 
 
 def _wait_for_uploads(commit: str, env: Mapping[str, str], fetch: Fetch) -> None:
     configured = read_owners()
     flags = [owner.flag for owner in select(env.get("COVERAGE_OWNERS", ""), configured)]
     carried = frozenset(configured.keys() - set(flags))
-    run, run_attempt = env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_RUN_ATTEMPT", "")
-    if not run.isdigit() or not run_attempt.isdigit():
-        raise ToolError("Missing Codecov run ID or attempt")
-    attempt = f"{run}-{run_attempt}"
+    attempt = _attempt_id(env)
     wait_for(
-        f"Codecov uploads {', '.join(flags)} ({attempt})",
-        lambda: uploads_merged(fetch, commit, flags, attempt, carried),
+        f"Codecov uploads for {env['HEAD_SHA']} (run {attempt}; {', '.join(flags)})",
+        lambda: pending_uploads(fetch, commit, flags, attempt, carried),
     )
 
 
@@ -506,6 +582,10 @@ def guard_carryforward(commits: str, env: Mapping[str, str], fetch: Fetch) -> No
     configured = read_owners()
     selected = select(env.get("COVERAGE_OWNERS", ""), configured)
     merge = tested_merge(env)
+    print(
+        f"Coverage checkout {merge.merge_sha}: head {env['HEAD_SHA']}, exact tested base {merge.base_sha}",
+        flush=True,
+    )
     require_changed_owners(pr_sources(merge, read_settings().ignore), selected)
     if len(selected) < len(configured):
         base_sha = merge.base_sha
@@ -525,12 +605,16 @@ def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fet
     if not token or not since:
         raise ToolError("Missing Codecov verdict inputs")
     merge = tested_merge(env)
-    github = f"https://api.github.com/repos/{env.get('GITHUB_REPOSITORY')}/commits/{sha}"
+    repository = env["GITHUB_REPOSITORY"]
+    github = f"https://api.github.com/repos/{repository}/commits/{sha}"
     settings = read_settings()
     changes = pr_sources(merge, settings.ignore)
-    wait_for(
-        f"Codecov results for {sha}",
-        lambda: results_ready(
+    attempt = _attempt_id(env)
+    context = f"Codecov results for {sha} (base {merge.base_sha}; run {attempt})"
+    print(context, flush=True)
+    wait_for_results(
+        context,
+        lambda: pending_results(
             fetch,
             commits=commits,
             sha=sha,
@@ -541,6 +625,7 @@ def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fet
             settings=settings,
             changes=changes,
         ),
+        lambda: active_main_run(fetch, repository, merge.base_sha),
     )
 
 

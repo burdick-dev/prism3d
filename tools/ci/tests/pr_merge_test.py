@@ -50,6 +50,8 @@ class PullRequestMerge(unittest.TestCase):
             "GITHUB_SHA": self.git("rev-parse", "HEAD"),
             "HEAD_SHA": head,
             "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "2",
             "GITHUB_OUTPUT": str(self.root / "outputs"),
             "GH_TOKEN": "unused-test-token",
             "SINCE": SINCE,

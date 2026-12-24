@@ -1,20 +1,32 @@
 # Images from the prism3d and projects targets of the same Dockerfile.
 image: ""
 publicUrl: ""
-# Dedicated Secret with DATABASE_URL (Host), PRISM3D_MACHINES_DATABASE_URL,
-# PRISM3D_FILAMENT_DATABASE_URL and PRISM3D_SESSION_KEY.
-# Also include PRISM3D_PROJECTS_DATABASE_URL when Projects is enabled.
-# With workflow enabled, also provide PRISM3D_PRODUCTION_DATABASE_URL and PRISM3D_HOST_GRANT_HISTORY.
+# Dedicated Secret with PRISM3D_SESSION_KEY and, with workflow enabled, PRISM3D_HOST_GRANT_HISTORY.
+# Include database URL keys only for installed owners that use PostgreSQL.
 existingSecret: ""
 # Separate Secret with a 64-hex-digit "key". Never generate a replacement on upgrade.
 settingsKeySecret: ""
 settingsKeyReplace: false
 providersSecret: ""
 
+# Set an installed owner's engine to postgres to read its URL from existingSecret.
+database:
+  host: sqlite        # DATABASE_URL
+  machines: sqlite    # PRISM3D_MACHINES_DATABASE_URL
+  filament: sqlite    # PRISM3D_FILAMENT_DATABASE_URL
+  production: sqlite  # PRISM3D_PRODUCTION_DATABASE_URL (only with workflow enabled)
+  projects: sqlite    # PRISM3D_PROJECTS_DATABASE_URL (only with Projects enabled)
+  storage: sqlite     # PRISM3D_STORAGE_DATABASE_URL (only with Projects enabled)
+
+# Workshop database files only. Use a local disk storage class, not a network share.
+sqlite:
+  size: 1Gi
+  storageClassName: ""
+
 projects:
   enabled: true
   image: ""
-  # Persistent local disk for the private catalog and the default Library.
+  # Persistent local disk for Projects and Storage SQLite files and the default Library.
   storageSize: 10Gi
   storageClassName: ""
   # Optional Secret with "key" and "slots.json"; no S3 object credentials here.

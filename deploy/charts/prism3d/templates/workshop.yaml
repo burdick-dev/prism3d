@@ -1,4 +1,7 @@
 {{- $projectsProfile := ternary "with_projects" "without_projects" .Values.projects.enabled -}}
+{{- $db := .Values.database -}}
+{{- $sqlite := or (has "sqlite" (list $db.host $db.machines $db.filament)) (and .Values.workflow (eq $db.production "sqlite")) -}}
+{{- $claim := printf "%s-databases" (include "prism3d.name" .) -}}
 {{- if and .Values.workflow (not .Values.projects.enabled) }}
 {{- fail "workflow requires projects.enabled" }}
 {{- end }}
@@ -24,7 +27,7 @@ spec:
         {{- end }}
     spec:
       automountServiceAccountToken: false
-      {{- if .Values.projects.enabled }}
+      {{- if or .Values.projects.enabled $sqlite }}
       securityContext:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
@@ -65,6 +68,18 @@ spec:
           volumeMounts:
             - name: workshop-ingress
               mountPath: /ingress
+        {{- if $sqlite }}
+        - name: workshop-database-directory
+          image: {{ .Values.image | quote }}
+          command: ["install", "-d", "-m", "0700", "/database/private"]
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: workshop-databases
+              mountPath: /database
+        {{- end }}
         - name: workshop-schema
           image: {{ required "Set image to the prism3d target" .Values.image | quote }}
           command: ["prism3d", "migrate"]
@@ -72,9 +87,11 @@ spec:
             runAsUser: 10001
             allowPrivilegeEscalation: false
           env:
-            {{- include "prism3d.database" . | trim | nindent 12 }}
-            {{- include "prism3d.filamentDatabase" . | nindent 12 }}
-            {{- include "prism3d.production" . | nindent 12 }}
+            {{- include "prism3d.workshopDatabases" . | trim | nindent 12 }}
+          {{- if $sqlite }}
+          volumeMounts:
+            {{- include "prism3d.sqliteMount" . | nindent 12 }}
+          {{- end }}
       containers:
         - name: prism3d
           image: {{ required "Set image to the prism3d target" .Values.image | quote }}
@@ -84,15 +101,13 @@ spec:
             runAsUser: 10001
             allowPrivilegeEscalation: false
           env:
-            {{- include "prism3d.sharedEnv" . | nindent 12 }}
-            {{- include "prism3d.filamentDatabase" . | nindent 12 }}
-            {{- include "prism3d.production" . | nindent 12 }}
+            {{- include "prism3d.workshopDatabases" . | trim | nindent 12 }}
+            - name: PRISM3D_PUBLIC_URL
+              value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
             - name: PRISM3D_BIND
               value: "127.0.0.1:8082"
             - name: PRISM3D_FILAMENT_PROXY_SOCKET
               value: /run/prism3d/ingress/workshop.sock
-            - name: PROJECTS_PROFILE
-              value: {{ $projectsProfile | quote }}
             - name: PRISM3D_SESSION_KEY
               valueFrom:
                 secretKeyRef:
@@ -117,6 +132,9 @@ spec:
             timeoutSeconds: 7
             periodSeconds: 5
           volumeMounts:
+            {{- if $sqlite }}
+            {{- include "prism3d.sqliteMount" . | nindent 12 }}
+            {{- end }}
             - name: workshop-ingress
               mountPath: /run/prism3d/ingress
               subPath: private
@@ -180,6 +198,11 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        {{- if $sqlite }}
+        - name: workshop-databases
+          persistentVolumeClaim:
+            claimName: {{ $claim }}
+        {{- end }}
         - name: settings
           secret:
             secretName: {{ required "Set settingsKeySecret" .Values.settingsKeySecret | quote }}
@@ -215,3 +238,20 @@ spec:
           requests:
             storage: {{ .Values.projects.storageSize | quote }}
   {{- end }}
+{{- if $sqlite }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.sqlite.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.sqlite.size | quote }}
+{{- end }}

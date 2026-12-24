@@ -395,10 +395,10 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  # The full parity matrix needs #536/#544's real SQLite configuration.
+  # #536 adds the SQLite lane to the existing PostgreSQL browser check.
   # Standalone, ingress and package recovery remain separate local checks.
   e2e:
-    name: Composed Prism3D (SQLite Machines and Projects, ${{ matrix.backend }} peers)
+    name: Composed Prism3D (${{ matrix.backend }})
     needs: [changes, scripts, lint, rust-lint, service, web-build, web-release, app-browser]
     if: >-
       !failure() && !cancelled() && needs.changes.result == 'success'
@@ -419,7 +419,8 @@ jobs:
       - name: Get the composed sandbox build targets from Compose
         run: |
           docker compose --env-file /dev/null -p "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT" \
-            -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/composed.json"
+            -f compose.yaml -f deploy/compose/postgres.yaml -f e2e/compose.yaml \
+            build --print > "$RUNNER_TEMP/composed.json"
       - name: Build the sandbox images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
@@ -437,11 +438,9 @@ jobs:
           bun install --frozen-lockfile
           bunx playwright install-deps chromium
       - name: Exercise real owners through the composed workshop
-        # Keep the existing matrix key and receipts for the PostgreSQL-backed
-        # peers. The browser overlay selects SQLite for Machines and Projects.
         run: |
           test "$BACKEND" = postgres
-          python3 -m tools.e2e.sandbox composed
+          python3 -m tools.e2e.sandbox "composed-$BACKEND"
       - name: Keep Playwright failure evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

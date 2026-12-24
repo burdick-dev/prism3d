@@ -25,7 +25,7 @@ async fn workshop_migrate_only_opens_the_selected_production_owner() {
         .arg("migrate")
         .env("DATABASE_URL", &host.url)
         .env("PRISM3D_MACHINES_DATABASE_URL", &machines.url)
-        .env("PRISM3D_FILAMENT_DATABASE_URL", "")
+        .env("FILAMENT_PROFILE", "without_filament")
         .env(
             "PRISM3D_HOST_GRANT_HISTORY",
             "ea80f581-86b5-404f-91a9-f2910c560534",

@@ -1,3 +1,7 @@
+{{- $db := .Values.database -}}
+{{- $sqlite := has "sqlite" (list $db.host $db.filament) -}}
+{{- $claim := printf "filament-%s-databases" .Release.Name -}}
+{{- $secret := required "Set existingSecret to a dedicated Secret" .Values.existingSecret -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,6 +23,22 @@ spec:
         checksum/ingress: {{ .Files.Get "Caddyfile" | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
+      {{- if $sqlite }}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: filament-database-directory
+          image: {{ .Values.image | quote }}
+          command: ["install", "-d", "-m", "0700", "/database/private"]
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: filament-databases
+              mountPath: /database
+      {{- end }}
       containers:
         - name: filament
           image: {{ required "Set image to the standalone Filament image" .Values.image | quote }}
@@ -33,20 +53,22 @@ spec:
               value: "127.0.0.1:8080"
             - name: PRISM3D_PUBLIC_URL
               value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
-            - name: DATABASE_URL
+            {{- range $owner, $key := dict "host" "DATABASE_URL" "filament" "PRISM3D_FILAMENT_DATABASE_URL" }}
+            {{- if eq (index $db $owner) "postgres" }}
+            - name: {{ $key }}
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
-                  key: DATABASE_URL
-            - name: PRISM3D_FILAMENT_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.existingSecret | quote }}
-                  key: PRISM3D_FILAMENT_DATABASE_URL
+                  name: {{ $secret | quote }}
+                  key: {{ $key }}
+            {{- else }}
+            - name: PRISM3D_{{ $owner | upper }}_SQLITE_PATH
+              value: /var/lib/filament/database/{{ $owner }}.sqlite3
+            {{- end }}
+            {{- end }}
             - name: PRISM3D_SESSION_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.existingSecret | quote }}
+                  name: {{ $secret | quote }}
                   key: PRISM3D_SESSION_KEY
             {{- if .Values.providersSecret }}
             - name: PRISM3D_PROVIDERS_FILE
@@ -63,8 +85,13 @@ spec:
             - name: PRISM3D_SETTINGS_KEY_REPLACE
               value: "true"
             {{- end }}
-          {{- if or .Values.providersSecret .Values.settingsKeySecret }}
+          {{- if or $sqlite .Values.providersSecret .Values.settingsKeySecret }}
           volumeMounts:
+            {{- if $sqlite }}
+            - name: filament-databases
+              mountPath: /var/lib/filament/database
+              subPath: private
+            {{- end }}
             {{- if .Values.providersSecret }}
             - name: providers
               mountPath: /run/filament/providers
@@ -96,6 +123,11 @@ spec:
         - name: ingress
           configMap:
             name: filament-{{ .Release.Name }}
+        {{- if $sqlite }}
+        - name: filament-databases
+          persistentVolumeClaim:
+            claimName: {{ $claim }}
+        {{- end }}
         {{- if .Values.providersSecret }}
         - name: providers
           secret:
@@ -109,3 +141,20 @@ spec:
               - key: key
                 path: key
         {{- end }}
+{{- if $sqlite }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.sqlite.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.sqlite.size | quote }}
+{{- end }}

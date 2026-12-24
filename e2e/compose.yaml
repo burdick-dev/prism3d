@@ -2,31 +2,14 @@
 services:
   # Discover starts with no provider; browser fixtures must never search the web.
   searxng: !reset null
-  # Use local files for Projects and Machines, keeping the other owners on PostgreSQL.
-  projects-postgres: !reset null
-  machines-postgres: !reset null
-  workshop-schema:
-    networks:
-      machines_database: !reset null
-    depends_on:
-      machines-postgres: !reset null
-    environment:
-      PRISM3D_MACHINES_DATABASE_URL: !reset null
-      PRISM3D_MACHINES_SQLITE_PATH: &machines_sqlite_path /var/lib/prism3d/settings/machines.sqlite3
-    volumes:
-      # The disposable runtime volume already has a directory writable by the image's UID.
-      - prism3d_settings:/var/lib/prism3d/settings
   projects:
     environment:
-      DATABASE_URL: !reset null
       PROJECT_SEARXNG_ENABLED: "false"
       PROJECT_COMMUNITY_KEY: ""
       PROJECT_MYMINIFACTORY_CLIENT_ID: ""
       PROJECT_MYMINIFACTORY_CLIENT_SECRET: ""
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
-    networks: !override [default]
-    depends_on: !reset {}
     volumes:
       - ./e2e/fixtures/inbox:/mnt/inbox:ro
     tmpfs:
@@ -40,13 +23,9 @@ services:
     ports:
       - "127.0.0.1:${PRISM3D_E2E_MOCKS_PORT:-9090}:${PRISM3D_E2E_MOCKS_PORT:-9090}"
     networks:
-      machines_database: !reset null
       default:
         aliases: [home-assistant]
     environment:
-      # Compose 5.1 drops inherited !reset tags from YAML merge keys.
-      PRISM3D_MACHINES_DATABASE_URL: !reset null
-      PRISM3D_MACHINES_SQLITE_PATH: *machines_sqlite_path
       PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:
@@ -73,13 +52,6 @@ services:
       interval: 2s
       timeout: 5s
       retries: 20
-
-networks:
-  machines_database: !reset null
-  projects_database: !reset null
-volumes:
-  machines_data: !reset null
-  projects_data: !reset null
 
 configs:
   providers:

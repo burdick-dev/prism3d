@@ -2,8 +2,19 @@
 image: ""
 publicUrl: ""
 
-# Existing Secret with DATABASE_URL (Host), PRISM3D_FILAMENT_DATABASE_URL and PRISM3D_SESSION_KEY.
+# Existing Secret with PRISM3D_SESSION_KEY.
+# Include database URL keys only for owners that use PostgreSQL.
 existingSecret: ""
+
+# Set an owner's engine to postgres to read its URL from existingSecret.
+database:
+  host: sqlite      # DATABASE_URL
+  filament: sqlite  # PRISM3D_FILAMENT_DATABASE_URL
+
+# Use a local disk storage class, not a network share.
+sqlite:
+  size: 1Gi
+  storageClassName: ""
 
 # Optional, separate Secret with providers.toml and its referenced client secret files.
 providersSecret: ""

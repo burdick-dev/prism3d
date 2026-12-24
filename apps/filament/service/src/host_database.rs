@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use prism3d_host::{HostDatabaseConfig, HostPool};
 
-use crate::{Settings, StartError};
+use crate::{DatabaseConfig, Settings, StartError};
 
 /// Reject explicitly shared destinations before either owner's migrations run.
 /// Each owner still verifies its own migration history when it connects.
@@ -13,12 +13,11 @@ use crate::{Settings, StartError};
 /// Returns [`StartError::SharedDatabase`] when both settings select the same database.
 pub async fn check_host_database(
     host: &HostDatabaseConfig,
-    filament_postgres_url: Option<&str>,
-    filament_sqlite_path: &Path,
+    inventory: &DatabaseConfig,
 ) -> Result<(), StartError> {
-    let shared = match (host.postgres_url(), filament_postgres_url) {
-        (Some(host), Some(filament)) => host == filament,
-        (None, None) => same_sqlite_file(host.sqlite_path(), filament_sqlite_path).await,
+    let shared = match (host.postgres_url(), inventory) {
+        (Some(host), DatabaseConfig::Postgres(filament)) => host == filament,
+        (None, DatabaseConfig::Sqlite(path)) => same_sqlite_file(host.sqlite_path(), path).await,
         _ => false,
     };
     if shared {
@@ -68,9 +67,7 @@ pub(crate) async fn prepare_host(
     settings: &Settings,
     database: &HostDatabaseConfig,
 ) -> Result<HostPool, StartError> {
-    let filament_url =
-        (!settings.database_url.is_empty()).then_some(settings.database_url.as_str());
-    check_host_database(database, filament_url, &settings.sqlite_path).await?;
+    check_host_database(database, &settings.database).await?;
     let host = database.connect().await.map_err(StartError::HostDatabase)?;
     prism3d_host::migrate(&host)
         .await

@@ -17,6 +17,7 @@ OWNER_TABLES = {
         "project_managed_releases",
     },
     "production": {"submissions", "plate_requests"},
+    "storage": {"storage_locations", "storage_writes", "storage_local_enrollments", "storage_installation"},
 }
 REMOVED = {
     "production_submissions",
@@ -36,6 +37,13 @@ UNION ALL SELECT 'jobs.dispatch_review_id' WHERE EXISTS (
   WHERE table_schema = 'public' AND table_name = 'jobs' AND column_name = 'dispatch_review_id'
 ) ORDER BY 1"""
 HISTORY_QUERY = "SELECT version, success, encode(checksum, 'hex') FROM _sqlx_migrations ORDER BY version"
+SQLITE_SCHEMA_QUERY = f"""SELECT name FROM sqlite_schema
+WHERE type IN ('table', 'view') AND name IN ({PROBED})
+UNION ALL SELECT 'jobs.dispatch_review_id' WHERE EXISTS (
+  SELECT 1 FROM pragma_table_info('jobs') WHERE name = 'dispatch_review_id'
+) ORDER BY 1"""
+SQLITE_HISTORY_QUERY = """SELECT version, CASE success WHEN 1 THEN 't' ELSE 'f' END, lower(hex(checksum))
+FROM _sqlx_migrations ORDER BY version"""
 
 
 class Rule(StrEnum):
@@ -55,7 +63,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    versions = (1, 2) if owner == "projects" else (1,)
-    pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in versions)
+    count = {"projects": 2, "storage": 6}.get(owner, 1)
+    pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in range(1, count + 1))
     found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems

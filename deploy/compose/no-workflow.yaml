@@ -8,6 +8,8 @@ services:
       production-postgres: !reset null
     environment:
       WORKFLOW_PROFILE: without_workflow
+      # Override external and disposable database overlays alike. The disabled
+      # workflow does not read its database settings.
       PRISM3D_PRODUCTION_DATABASE_URL: ""
       PRISM3D_HOST_GRANT_HISTORY: ""
   proxy:
@@ -21,6 +23,7 @@ services:
       PRISM3D_PRODUCTION_DATABASE_URL: ""
       PRISM3D_HOST_GRANT_HISTORY: ""
     volumes: !override
+      - prism3d_database:/var/lib/prism3d/database
       - prism3d_settings:/var/lib/prism3d/settings
       - workshop_ingress:/run/prism3d/ingress
   projects:

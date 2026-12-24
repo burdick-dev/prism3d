@@ -1,6 +1,8 @@
 //! Startup and owner separation against disposable databases.
 
-use filament_service::{Database, Mode, Settings, StartError};
+use filament_service::{
+    Database, DatabaseConfig, DatabaseSettingError, Mode, Settings, StartError,
+};
 use sqlx::PgPool;
 use sqlx::migrate::MigrateError;
 
@@ -36,8 +38,7 @@ fn logged<T>(refused: Result<T, StartError>) -> String {
 fn postgres_settings(database_url: &str) -> Settings {
     Settings {
         mode: Mode::Bundled,
-        database_url: database_url.to_string(),
-        sqlite_path: std::path::PathBuf::new(),
+        database: DatabaseConfig::Postgres(database_url.to_string()),
         public_url: "https://prism3d.example".into(),
         bind: "127.0.0.1:0".parse().expect("address"),
         catalog: "/nonexistent/catalog".into(),
@@ -127,8 +128,7 @@ async fn standalone_starts_a_real_sqlite_file_without_an_owner_database_url() {
         _ => None,
     })
     .unwrap();
-    assert_eq!(config.database_url, "");
-    assert_eq!(config.sqlite_path, path);
+    assert_eq!(config.database, DatabaseConfig::Sqlite(path.clone()));
     assert!(!path.exists());
     let (listener, router) =
         filament_service::start_with_identity(&config, &host.url, [0; 32], vec![])
@@ -166,12 +166,13 @@ async fn standalone_starts_a_real_sqlite_file_without_an_owner_database_url() {
 #[tokio::test]
 async fn sqlite_does_not_start_when_its_owner_file_cannot_be_created() {
     let directory = tempfile::tempdir().unwrap();
-    let mut settings = configured("", "bundled").unwrap();
+    let mut settings = configured(None, "bundled").unwrap();
     settings.catalog = test_support::catalog().to_path_buf();
-    settings.sqlite_path = directory.path().join("absent").join("inventory.sqlite");
+    let path = directory.path().join("absent").join("inventory.sqlite");
+    settings.database = DatabaseConfig::Sqlite(path.clone());
     let failed = filament_service::start(&settings).await;
     assert!(matches!(failed, Err(StartError::Database(_))));
-    assert!(!settings.sqlite_path.exists());
+    assert!(!path.exists());
 }
 
 #[tokio::test]
@@ -268,7 +269,10 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     })
     .expect("settings");
     assert_eq!(default.mode, Mode::Bundled);
-    assert_eq!(default.database_url, "postgres://db");
+    assert_eq!(
+        default.database,
+        DatabaseConfig::Postgres("postgres://db".into())
+    );
     assert_eq!(default.public_url, "https://prism3d.example");
     assert_eq!(default.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(
@@ -296,9 +300,9 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     assert_eq!(chosen.tailscale_api, "http://127.0.0.1:9100");
 }
 
-fn configured(database: &str, mode: &str) -> Result<Settings, String> {
+fn configured(database: Option<&str>, mode: &str) -> Result<Settings, StartError> {
     Settings::from_lookup(|key| match key {
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some(database.into()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => database.map(str::to_owned),
         "PRISM3D_PUBLIC_URL" => Some("https://stock.example".into()),
         "FILAMENT_MODE" => Some(mode.into()),
         _ => None,
@@ -307,11 +311,11 @@ fn configured(database: &str, mode: &str) -> Result<Settings, String> {
 
 #[test]
 fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
-    let database = "postgres://unused";
+    let database = Some("postgres://unused");
     assert_eq!(configured(database, "bundled").unwrap().mode, Mode::Bundled);
     for invalid in ["", "auto", "standalon"] {
         assert_eq!(
-            configured(database, invalid).unwrap_err(),
+            configured(database, invalid).unwrap_err().to_string(),
             "FILAMENT_MODE must be bundled, standalone or home-assistant"
         );
     }
@@ -322,8 +326,8 @@ fn standalone_requires_explicit_mode_and_defaults_to_loopback() {
 
 #[tokio::test]
 async fn app_requires_its_own_host_and_supervisor_configuration_before_connecting() {
-    let database = "not a database URL";
-    let app = configured(database, "home-assistant").unwrap();
+    let database = "postgres://unused";
+    let app = configured(Some(database), "home-assistant").unwrap();
     assert_eq!(app.mode, Mode::HomeAssistant);
     assert_eq!(app.bind.to_string(), "0.0.0.0:8099");
     assert_eq!(
@@ -432,35 +436,52 @@ async fn assert_postgres_subscriptions(pool: &PgPool) {
     assert!(!listens("printer_positions"), "{channels:?}");
 }
 
-// Only PostgreSQL can be configured as both stores, since Host has no SQLite backend.
 #[tokio::test]
 async fn standalone_rejects_one_database_for_both_owners_before_writing_either_history() {
     let db = test_support::postgres().await;
-    let config = configured(&db.url, "standalone").unwrap();
+    let config = configured(Some(&db.url), "standalone").unwrap();
     let refused = filament_service::start_with_identity(&config, &db.url, [0; 32], vec![]).await;
     assert!(matches!(refused, Err(StartError::SharedDatabase)));
     assert!(!pg_table_exists(&db.pool, "_sqlx_migrations").await);
 }
 
-#[tokio::test]
-async fn an_unusable_explicit_postgres_url_never_falls_back_to_sqlite() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("must-not-exist.sqlite");
-    let config = Settings::from_lookup(|name| match name {
-        "PRISM3D_FILAMENT_DATABASE_URL" => Some("postgres://[invalid".into()),
-        "PRISM3D_FILAMENT_SQLITE_PATH" => Some(path.to_str().unwrap().into()),
-        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
-        "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
-        "FILAMENT_CATALOG" | "FILAMENT_WEB_ROOT" => Some("/nonexistent".into()),
-        _ => None,
-    })
-    .unwrap();
-    let refused = filament_service::start(&config).await;
-    assert!(matches!(
-        refused,
-        Err(StartError::Database(sqlx::Error::Configuration(_)))
-    ));
-    assert!(!path.exists());
+#[test]
+fn an_invalid_explicit_postgres_url_never_selects_sqlite() {
+    for url in [
+        "",
+        " ",
+        "postgres://",
+        "postgres://[invalid",
+        "sqlite://wrong",
+    ] {
+        for release in ["bundled", "standalone", "home-assistant"] {
+            assert!(matches!(
+                configured(Some(url), release),
+                Err(StartError::DatabaseSetting(DatabaseSettingError::Url))
+            ));
+        }
+    }
+}
+
+#[test]
+fn explicitly_invalid_sqlite_paths_are_refused() {
+    for path in ["", ":memory:"] {
+        assert!(matches!(
+            Settings::from_lookup(
+                |key| (key == "PRISM3D_FILAMENT_SQLITE_PATH").then(|| path.into())
+            ),
+            Err(StartError::DatabaseSetting(DatabaseSettingError::Path))
+        ));
+    }
+}
+
+#[test]
+fn a_debug_diagnostic_for_database_config_does_not_disclose_the_postgres_password() {
+    let database =
+        DatabaseConfig::Postgres("postgres://fixture:private-password@db/filament".into());
+    assert_eq!(format!("{database:?}"), "Postgres([redacted])");
+    let sqlite = DatabaseConfig::Sqlite("fixture.sqlite3".into());
+    assert_eq!(format!("{sqlite:?}"), "Sqlite(\"fixture.sqlite3\")");
 }
 
 #[tokio::test]

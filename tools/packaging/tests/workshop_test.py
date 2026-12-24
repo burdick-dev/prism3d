@@ -3,8 +3,10 @@ import unittest
 from tools.packaging.checks import Problem
 from tools.packaging.tests.mutate import added, changed, without
 from tools.packaging.workshop import (
+    SQLITE_PATHS,
     Rule,
     check_caddy_filament,
+    check_chart_databases,
     check_chart_without_workflow,
     check_database_chart,
     check_default,
@@ -26,10 +28,15 @@ MACHINES_DATABASE = "postgres://machines-db.example.org/machines"
 LOCAL_FILAMENT_DATABASE = "postgres://filament@filament-postgres/filament"
 FILAMENT_DATABASE = "postgres://filament-db.example.org/filament"
 LOCAL_PROJECTS_DATABASE = "postgres://projects@projects-postgres/projects"
+LOCAL_STORAGE_DATABASE = "postgres://storage@storage-postgres/storage"
 PROJECTS_DATABASE = "postgres://projects-db.example.org/projects"
 SESSION = "test-workshop-session-key"
 OTLP = "collector.example.org:4318"
 COLLECTOR = "otel/collector:1"
+
+
+def database_mount(source: str = "prism3d_database", directory: str = "/var/lib/prism3d/database") -> dict[str, object]:
+    return {"type": "volume", "source": source, "target": directory}
 
 
 def socket_mount(*, read_only: bool = False) -> dict[str, object]:
@@ -62,34 +69,40 @@ def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external:
     }
     if "production_database" in networks:
         depends_on["production-postgres"] = {"condition": "service_healthy"}
+    connectivity: dict[str, object] = {"networks": {"default": None} if external else dict.fromkeys(networks)}
+    if not external and not networks:
+        connectivity = {"network_mode": "none"}
     return {
         "build": {"target": "prism3d"},
         "entrypoint": ["prism3d", "migrate"],
         "environment": db_env.copy(),
-        "networks": {"default": None} if external else dict.fromkeys(networks),
-        "depends_on": {} if external else depends_on,
+        **connectivity,
+        "depends_on": depends_on if networks else {},
+        "volumes": [database_mount()],
         "restart": "no",
     }
 
 
-def production_settings(*, external: bool, workflow: bool) -> dict[str, str]:
+def production_settings(*, external: bool, postgres: bool, workflow: bool) -> dict[str, str]:
     if not workflow:
         return {
             "WORKFLOW_PROFILE": "without_workflow",
             "PRISM3D_PRODUCTION_DATABASE_URL": "",
             "PRISM3D_HOST_GRANT_HISTORY": "",
         }
-    return {
+    result = {
         "WORKFLOW_PROFILE": "with_workflow",
-        "PRISM3D_PRODUCTION_DATABASE_URL": (
-            "postgres://production-db.example.org/production"
-            if external
-            else "postgres://production@production-postgres/production"
-        ),
         "PRISM3D_HOST_GRANT_HISTORY": (
             "50538d0c-6696-4b3a-865d-85e5d93a5208" if external else "805d3506-d941-42e7-9d10-472bf1fd9f44"
         ),
     }
+    if external or postgres:
+        result["PRISM3D_PRODUCTION_DATABASE_URL"] = (
+            "postgres://production-db.example.org/production"
+            if external
+            else "postgres://production@production-postgres/production"
+        )
+    return result
 
 
 def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
@@ -103,33 +116,43 @@ def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
     return topology
 
 
-def project_service(*, external: bool) -> dict[str, object]:
+def project_service(*, external: bool, postgres: bool, mixed: bool) -> dict[str, object]:
     dependencies = {}
     networks = {"default": None}
-    if not external:
+    env = {"PRISM3D_PUBLIC_URL": URL, "PROJECT_STORAGE_DATA_DIR": "/var/lib/project-storage"}
+    if external:
+        env["DATABASE_URL"] = PROJECTS_DATABASE
+    if postgres:
+        env["DATABASE_URL"] = LOCAL_PROJECTS_DATABASE
         networks["projects_database"] = None
         dependencies["projects-postgres"] = {"condition": "service_healthy"}
+    if postgres or mixed:
+        env["PRISM3D_STORAGE_DATABASE_URL"] = LOCAL_STORAGE_DATABASE
+        networks["storage_database"] = None
+        dependencies["storage-postgres"] = {"condition": "service_healthy"}
     return {
-        "environment": {
-            "PRISM3D_PUBLIC_URL": URL,
-            "DATABASE_URL": PROJECTS_DATABASE if external else LOCAL_PROJECTS_DATABASE,
-        },
+        "environment": env,
         "networks": networks,
         "depends_on": dependencies,
+        "volumes": [database_mount("projects_storage", "/var/lib/project-storage")],
     }
 
 
-def default(*, external: bool = False, projects: bool = True, workflow: bool = True) -> dict[str, object]:
+def default(
+    *, external: bool = False, projects: bool = True, workflow: bool = True, postgres: bool = False, mixed: bool = False
+) -> dict[str, object]:
     healthy = "http://127.0.0.1:8080/health"
-    db_env = {
-        "DATABASE_URL": DATABASE if external else LOCAL_DATABASE,
-        "PRISM3D_MACHINES_DATABASE_URL": MACHINES_DATABASE if external else LOCAL_MACHINES_DATABASE,
-        "PRISM3D_FILAMENT_DATABASE_URL": FILAMENT_DATABASE if external else LOCAL_FILAMENT_DATABASE,
-        **production_settings(external=external, workflow=workflow),
-    }
-    stores = {} if external else local_database_fixtures(workflow)
+    db_env = SQLITE_PATHS | production_settings(external=external, postgres=postgres, workflow=workflow)
+    if external or postgres:
+        db_env |= {
+            "DATABASE_URL": DATABASE if external else LOCAL_DATABASE,
+            "PRISM3D_MACHINES_DATABASE_URL": MACHINES_DATABASE if external else LOCAL_MACHINES_DATABASE,
+            "PRISM3D_FILAMENT_DATABASE_URL": FILAMENT_DATABASE if external else LOCAL_FILAMENT_DATABASE,
+        }
+    stores = local_database_fixtures(workflow) if postgres else {}
     networks: dict[str, object] = {network: {"internal": True} for network, _, _ in stores.values()}
     volumes: dict[str, object] = {
+        "prism3d_database": {},
         "prism3d_settings": {},
         "workshop_ingress": {
             "driver": "local",
@@ -154,7 +177,7 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
             "PRISM3D_SETTINGS_KEY_FILE": "/var/lib/prism3d/settings/key",
         },
         "networks": {"default": None, **dict.fromkeys(networks)},
-        "volumes": [socket_mount()],
+        "volumes": [socket_mount(), database_mount()],
     }
     services = {
         "proxy": compose_proxy(healthy, projects=projects, workflow=workflow),
@@ -162,21 +185,26 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
         "workshop-schema": schema_job(db_env, networks, external=external),
     }
     if projects:
-        if not external:
+        volumes["projects_storage"] = {}
+        if postgres:
             networks["projects_database"] = {"internal": True}
             volumes["projects_data"] = {}
-            services["projects-postgres"] = postgres("projects_database", "projects_data", "projects")
+            services["projects-postgres"] = postgres_service("projects_database", "projects_data", "projects")
+        if postgres or mixed:
+            networks["storage_database"] = {"internal": True}
+            volumes["storage_data"] = {}
+            services["storage-postgres"] = postgres_service("storage_database", "storage_data", "storage")
         services.update(
-            projects=project_service(external=external),
+            projects=project_service(external=external, postgres=postgres, mixed=mixed),
             searxng={},
         )
     for name, (network, volume, database) in stores.items():
         volumes[volume] = {}
-        services[name] = postgres(network, volume, database)
+        services[name] = postgres_service(network, volume, database)
     return {"networks": networks, "volumes": volumes, "services": services}
 
 
-def postgres(network: str, volume: str, db: str) -> dict[str, object]:
+def postgres_service(network: str, volume: str, db: str) -> dict[str, object]:
     return {
         "volumes": [{"source": volume, "target": "/var/lib/postgresql/data"}],
         "networks": {network: None},
@@ -194,21 +222,29 @@ class DefaultWorkshop(unittest.TestCase):
         open_port = {"host_ip": "0.0.0.0", "target": 5432}
         cases: list[tuple[Problem, object]] = [
             (
-                Problem(Rule.DATABASE_NETWORK_INTERNAL, "database"),
-                changed(valid, "networks", "database", "internal", to=False),
+                Problem(Rule.SCHEMA_DATABASE),
+                changed(valid, "services", "workshop-schema", "environment", "DATABASE_URL", to=LOCAL_DATABASE),
             ),
-            (Problem(Rule.ONE_LOOPBACK_PORT), changed(valid, "services", "postgres", "ports", to=[open_port])),
+            (
+                Problem(Rule.COMPOSE_APP_ENV),
+                changed(valid, "services", "prism3d", "environment", "DATABASE_URL", to=LOCAL_DATABASE),
+            ),
+            (
+                Problem(Rule.APP_DATABASE_URL, "storage"),
+                changed(valid, "services", "projects", "environment", "PRISM3D_STORAGE_DATABASE_URL", to=""),
+            ),
+            (
+                Problem(Rule.SQLITE_VOLUME, "prism3d_database"),
+                changed(valid, "volumes", "prism3d_database", "driver_opts", to={"type": "nfs"}),
+            ),
+            (
+                Problem(Rule.SQLITE_VOLUME, "workshop-schema"),
+                changed(valid, "services", "workshop-schema", "volumes", 0, "read_only", to=True),
+            ),
+            (Problem(Rule.ONE_LOOPBACK_PORT), changed(valid, "services", "prism3d", "ports", to=[open_port])),
             (Problem(Rule.PROXY_PORT), changed(valid, "services", "proxy", "ports", 0, "target", to=80)),
             (Problem(Rule.ONE_PRINTER_SERVICE), changed(valid, "services", "prism3d", "scale", to=2)),
             (Problem(Rule.ONE_PRINTER_SERVICE), without(valid, "services", "prism3d", "container_name")),
-            (
-                Problem(Rule.POSTGRES_VOLUME, "postgres"),
-                changed(valid, "services", "postgres", "volumes", 0, "source", to="scratch"),
-            ),
-            (
-                Problem(Rule.POSTGRES_NETWORK, "postgres"),
-                changed(valid, "services", "postgres", "networks", "default", to=None),
-            ),
             (Problem(Rule.PROXY_NETWORK), changed(valid, "services", "proxy", "networks", "database", to=None)),
             (
                 Problem(Rule.PRIVATE_ENVIRONMENT, "prism3d"),
@@ -217,10 +253,6 @@ class DefaultWorkshop(unittest.TestCase):
             (
                 Problem(Rule.APP_PUBLIC_URL, "projects"),
                 changed(valid, "services", "projects", "environment", "PRISM3D_PUBLIC_URL", to="http://localhost"),
-            ),
-            (
-                Problem(Rule.APP_DATABASE_NETWORK, "filament_database"),
-                without(valid, "services", "prism3d", "networks", "filament_database"),
             ),
         ]
         for problem, config in cases:
@@ -241,7 +273,7 @@ class DefaultWorkshop(unittest.TestCase):
                 self.assertEqual(check_default(config, URL), [Problem(Rule.APP_WAITS_FOR_SCHEMA, "prism3d")])
 
     def test_projects_waits_for_its_database_not_for_the_workshop(self) -> None:
-        valid = default()
+        valid = default(postgres=True)
         path = ("services", "projects", "depends_on")
         for config in (
             changed(valid, *path, "project-storage-init", to={"condition": "service_completed_successfully"}),
@@ -250,19 +282,29 @@ class DefaultWorkshop(unittest.TestCase):
             changed(valid, *path, "prism3d", to={"condition": "service_healthy"}),
         ):
             with self.subTest(config=config):
-                self.assertEqual(check_default(config, URL), [Problem(Rule.PROJECTS_STARTUP)])
+                self.assertEqual(check_default(config, URL, postgres=True), [Problem(Rule.PROJECTS_STARTUP)])
 
     def test_projects_postgres_is_private_to_projects(self) -> None:
-        valid = default()
+        valid = default(postgres=True)
         for config in (
             changed(valid, "services", "projects", "networks", "database", to=None),
             changed(valid, "services", "prism3d", "networks", "projects_database", to=None),
         ):
             with self.subTest(config=config):
-                self.assertEqual(check_default(config, URL), [Problem(Rule.APP_DATABASE_NETWORK, "projects")])
+                self.assertEqual(
+                    check_default(config, URL, postgres=True), [Problem(Rule.APP_DATABASE_NETWORK, "projects")]
+                )
+
+    def test_mixed_workshop_only_provisions_postgres_for_storage(self) -> None:
+        valid = default(mixed=True)
+        self.assertEqual(check_default(valid, URL, storage_postgres=True), [])
+        wrong_owner = changed(valid, "services", "projects", "environment", "DATABASE_URL", to=LOCAL_STORAGE_DATABASE)
+        self.assertEqual(
+            check_default(wrong_owner, URL, storage_postgres=True), [Problem(Rule.APP_DATABASE_URL, "projects")]
+        )
 
     def test_schema_is_one_shot_after_postgres_and_proxy_waits_for_the_server(self) -> None:
-        valid = default()
+        valid = default(postgres=True)
         schema = ("services", "workshop-schema")
         cases = (
             (Rule.SCHEMA_SERVICE, changed(valid, *schema, "entrypoint", to=["prism3d"])),
@@ -276,18 +318,27 @@ class DefaultWorkshop(unittest.TestCase):
         )
         for rule, config in cases:
             with self.subTest(rule=rule):
-                self.assertEqual(check_default(config, URL), [Problem(rule)])
+                self.assertEqual(check_default(config, URL, postgres=True), [Problem(rule)])
         self.assertEqual(
-            check_default(without(valid, "services", "proxy", "healthcheck"), URL),
+            check_default(without(valid, "services", "proxy", "healthcheck"), URL, postgres=True),
             [Problem(Rule.COMPOSE_PROBE, "proxy")],
         )
 
     def test_filament_requires_its_own_ready_postgres_and_both_tcp_health_paths(self) -> None:
-        valid = default()
+        valid = default(postgres=True)
+        self.assertEqual(check_default(valid, URL, postgres=True), [])
         cases = (
             (
                 Problem(Rule.DATABASE_NETWORK_INTERNAL, "filament_database"),
                 changed(valid, "networks", "filament_database", "internal", to=False),
+            ),
+            (
+                Problem(Rule.POSTGRES_NETWORK, "filament-postgres"),
+                changed(valid, "services", "filament-postgres", "networks", "default", to=None),
+            ),
+            (
+                Problem(Rule.APP_DATABASE_NETWORK, "filament_database"),
+                without(valid, "services", "prism3d", "networks", "filament_database"),
             ),
             (
                 Problem(Rule.POSTGRES_VOLUME, "filament-postgres"),
@@ -316,7 +367,7 @@ class DefaultWorkshop(unittest.TestCase):
         )
         for problem, config in cases:
             with self.subTest(problem=problem):
-                self.assertEqual(check_default(config, URL), [problem])
+                self.assertEqual(check_default(config, URL, postgres=True), [problem])
 
     def test_only_prism3d_and_the_read_only_proxy_get_the_private_socket(self) -> None:
         valid = default()
@@ -335,7 +386,7 @@ class DefaultWorkshop(unittest.TestCase):
             (Problem(Rule.SOCKET_MOUNTS, "proxy"), without(valid, "services", "proxy", "volumes", 0, "read_only")),
             (
                 Problem(Rule.SOCKET_MOUNTS, "projects"),
-                changed(valid, "services", "projects", "volumes", to=[socket_mount()]),
+                added(valid, "services", "projects", "volumes", item=socket_mount()),
             ),
             (
                 Problem(Rule.SOCKET_MOUNTS, "projects"),
@@ -539,6 +590,7 @@ def probe(url: str) -> dict[str, object]:
 def workflow_env(workflow: bool) -> dict[str, object]:
     values: dict[str, object] = {"WORKFLOW_PROFILE": "with_workflow" if workflow else "without_workflow"}
     if workflow:
+        values["PROJECTS_PROFILE"] = "with_projects"
         values["PRISM3D_PRODUCTION_DATABASE_URL"] = secret("auth", "PRISM3D_PRODUCTION_DATABASE_URL")
         values["PRISM3D_HOST_GRANT_HISTORY"] = secret("auth", "PRISM3D_HOST_GRANT_HISTORY")
     return values
@@ -648,6 +700,7 @@ def full_chart() -> list[object]:
             DATABASE_URL=database,
             PRISM3D_PUBLIC_URL=URL,
             PROJECT_BIND="127.0.0.1:8084",
+            PROJECT_STORAGE_DATA_DIR="/var/lib/project-storage",
         ),
     }
     telemetry = {
@@ -708,10 +761,6 @@ class WorkshopChart(unittest.TestCase):
             (Problem(Rule.IMAGE, "telemetry"), changed(valid, *TELEMETRY, "image", to="otel/collector:2")),
             (Problem(Rule.APP_PROBE, "prism3d"), without(valid, *PRISM3D, "readinessProbe")),
             (
-                Problem(Rule.APP_DATABASE_SECRET, "projects"),
-                changed(valid, *PROJECTS, "env", 0, to={"name": "DATABASE_URL", "value": DATABASE}),
-            ),
-            (
                 Problem(Rule.APP_PUBLIC_URL, "prism3d"),
                 changed(valid, *PRISM3D, "env", 1, "value", to="http://localhost"),
             ),
@@ -751,13 +800,9 @@ class WorkshopChart(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertEqual(self.check(rendered), [Problem(rule)])
 
-    def test_helm_requires_the_separate_filament_secret_and_a_probe_of_its_tcp_route(self) -> None:
+    def test_helm_requires_a_probe_of_the_filament_tcp_route(self) -> None:
         valid = full_chart()
         cases = (
-            (
-                Problem(Rule.APP_DATABASE_SECRET, "PRISM3D_FILAMENT_DATABASE_URL"),
-                changed(valid, *PRISM3D, "env", 4, "valueFrom", "secretKeyRef", "key", to="DATABASE_URL"),
-            ),
             (Problem(Rule.APP_PROBE, "prism3d"), without(valid, *PRISM3D, "readinessProbe", "exec", "command", -1)),
             (Problem(Rule.APP_PROBE, "prism3d"), changed(valid, *PRISM3D, "readinessProbe", "timeoutSeconds", to=4)),
             (
@@ -774,6 +819,35 @@ class WorkshopChart(unittest.TestCase):
         for problem, rendered in cases:
             with self.subTest(problem=problem):
                 self.assertEqual(self.check(rendered), [problem])
+
+    def test_postgres_owners_get_only_their_own_secret_and_projects_keeps_its_data_path(self) -> None:
+        postgres = frozenset({"host", "machines", "filament", "projects", "production"})
+        valid = full_chart()
+        self.assertEqual(check_chart_databases(valid, postgres), [])
+        cases = (
+            (
+                Problem(Rule.CHART_DATABASE, "projects"),
+                changed(valid, *PROJECTS, "env", 0, to={"name": "DATABASE_URL", "value": DATABASE}),
+            ),
+            (
+                Problem(Rule.CHART_DATABASE, "projects"),
+                added(
+                    valid,
+                    *PROJECTS,
+                    "env",
+                    item={"name": "PRISM3D_STORAGE_DATABASE_URL", **secret("auth", "PRISM3D_STORAGE_DATABASE_URL")},
+                ),
+            ),
+            (
+                Problem(Rule.CHART_DATABASE, "prism3d"),
+                changed(valid, *PRISM3D, "env", 4, "valueFrom", "secretKeyRef", "key", to="DATABASE_URL"),
+            ),
+            (Problem(Rule.CHART_DATABASE, "projects"), without(valid, *PROJECTS, "env", 3)),
+        )
+        for problem, rendered in cases:
+            with self.subTest(problem=problem):
+                assert isinstance(rendered, list)
+                self.assertEqual(check_chart_databases(rendered, postgres), [problem])
 
     def test_helm_keeps_the_socket_private_to_prism3d_and_the_read_only_proxy(self) -> None:
         valid = full_chart()

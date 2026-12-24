@@ -31,13 +31,24 @@ from tools.packaging.checks import (
     sequence,
     succeeds,
 )
+from tools.packaging.sqlite_claim import DATABASE_SECURITY, claim_mounts, private_directory, retained_claim
 from tools.process import ROOT, ToolError, exit_status, run
 
 CHART = CHARTS / "filament"
 GUIDE = ROOT / "docs" / "guides" / "filament-standalone.md"
 PUBLIC_URL = "https://filament.example.org"
 VALUES = f"image=prism3d-filament:local,publicUrl={PUBLIC_URL},existingSecret=filament-auth"
-INVALID = ("mode=bundled", "publicUrl=http://insecure.test", "replicas=2")
+INVALID = (
+    "mode=bundled",
+    "publicUrl=http://insecure.test",
+    "replicas=2",
+    "database.host=mysql",
+    "database.filament=",
+    "database.host=null",
+    "database.machines=sqlite",
+    "sqlite.size=",
+    "existingSecret=",
+)
 FILAMENT_DATABASE = "PRISM3D_FILAMENT_DATABASE_URL"
 HOST_DATABASE = "FILAMENT_STANDALONE_HOST_DATABASE_URL"
 EXTERNAL_DATABASES = {
@@ -48,6 +59,8 @@ LOCAL_DATABASES = {
     "postgres": ("database", "postgres_data", "filament", FILAMENT_DATABASE),
     "host-postgres": ("host_database", "host_data", "prism3d", "DATABASE_URL"),
 }
+DATABASE_DIR = "/var/lib/filament/database"
+DATABASE_VOLUME = "filament_database"
 SESSION_PATHS = ("/login", "/filament", "/api/filament/clients", "/api/filament/spoolman/addresses")
 MACHINE_PATHS = ("/api/filament/v1", "/api/filament/v1/spools", "/spoolman", "/spoolman/api/v1/spool")
 CHART_OPTIONS: tuple[dict[str, object], ...] = (
@@ -55,7 +68,12 @@ CHART_OPTIONS: tuple[dict[str, object], ...] = (
     {"providersSecret": "providers"},
     {"settingsKeySecret": "filament-settings"},
     {"providersSecret": "providers", "settingsKeySecret": "filament-settings", "settingsKeyReplace": True},
+    {"database": {"host": "postgres", "filament": "postgres"}},
+    {"database": {"host": "postgres"}, "sqlite": {"storageClassName": "local-disk", "size": "2Gi"}},
+    {"database": {"filament": "postgres"}},
 )
+SQLITE_VOLUME = "filament-databases"
+SQLITE_DIR = "/var/lib/filament/database"
 
 
 class Rule(Enum):
@@ -66,8 +84,11 @@ class Rule(Enum):
     DATABASE_NETWORK_INTERNAL = "the database network must be internal"
     SERVICES = "unexpected set of services"
     POSTGRES_VOLUME = "Postgres must keep data in its own volume"
+    SQLITE_VOLUME = "Filament must keep its SQLite databases on a writable local volume"
+    SQLITE_PATHS = "Filament must name separate local Host and Filament files"
     PRIVATE_PORTS = "Postgres and Filament must publish no port"
     POSTGRES_NETWORK = "Postgres must be on the database network only"
+    DATABASE_STARTUP = "Filament must join only the selected networks and wait for local databases to be healthy"
     PROXY_NETWORK = "the proxy must be on the default network only"
     PROXY_PORT = "the proxy must publish one port, 18080 on 127.0.0.1"
     BUILD_TARGET = "Filament must build the filament target"
@@ -90,7 +111,10 @@ class Rule(Enum):
     PROXY_IMAGE = "the chart's proxy must use the Compose package's proxy image"
     PROXY_UPSTREAM = "the proxy must be given only Filament's loopback address"
     LOOPBACK_BIND = "Filament must bind to loopback in standalone mode"
-    AUTH_SECRET = "Filament must read both database URLs and the session key from the existing Secret"
+    AUTH_SECRET = "Filament must read the session key from the existing Secret"
+    CHART_DATABASE = "Filament must receive only the selected owner SQLite path or PostgreSQL Secret reference"
+    CHART_SQLITE_CLAIM = "standalone SQLite needs a persistent local claim mounted only by Filament"
+    CHART_SQLITE_INIT = "the init container must prepare the private database directory as the Filament UID"
     PROVIDERS = "the providers Secret must be mounted read-only only when it is named"
     SETTINGS_KEY = "the settings key Secret must be mounted read-only only when it is named"
     ACCEPTED_INVALID = "the chart accepted a setting it must refuse"
@@ -98,20 +122,15 @@ class Rule(Enum):
     FORWARDED_HEADERS = "the proxy passed on the wrong identity, address or credential headers"
 
 
-def check_default(config: object, session_key: str) -> list[Problem]:
+def check_default(config: object, session_key: str, *, postgres: bool = False) -> list[Problem]:
     """The default standalone package, with a workshop's keys present in the environment."""
     found = Findings()
     services = at(config, "services")
     env = at(services, "filament", "environment")
     ports = sequence(at(services, "proxy", "ports"))
     found.expect(Rule.PROJECT_NAME, at(config, "name") == "prism3d-filament")
-    found.expect(Rule.SERVICES, set(keys(services)) == {"filament", "proxy", *LOCAL_DATABASES})
-    for store, (network, volume, name, key) in LOCAL_DATABASES.items():
-        found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", network, "internal"), store)
-        found.expect(Rule.POSTGRES_VOLUME, at(services, store, "volumes", 0, "source") == volume, store)
-        found.expect(Rule.POSTGRES_NETWORK, keys(at(services, store, "networks")) == [network], store)
-        found.expect(Rule.DATABASE_URL, at(env, key) == f"postgres://{name}@{store}/{name}", store)
-    found.expect(Rule.PRIVATE_PORTS, all(not at(services, name, "ports") for name in (*LOCAL_DATABASES, "filament")))
+    _check_compose_databases(found, config, postgres=postgres)
+    _check_sqlite_volume(found, config)
     found.expect(Rule.PROXY_NETWORK, keys(at(services, "proxy", "networks")) == ["default"])
     found.expect(
         Rule.PROXY_PORT,
@@ -129,6 +148,65 @@ def check_default(config: object, session_key: str) -> list[Problem]:
     )
     found.expect(Rule.SESSION_KEY, at(env, "PRISM3D_SESSION_KEY") == session_key)
     return found.problems
+
+
+def _check_compose_databases(found: Findings, config: object, *, postgres: bool) -> None:
+    services = at(config, "services")
+    app = at(services, "filament")
+    stores = LOCAL_DATABASES if postgres else {}
+    found.expect(Rule.SERVICES, set(keys(services)) == {"filament", "proxy", *stores})
+    found.expect(Rule.PRIVATE_PORTS, all(not at(services, name, "ports") for name in (*stores, "filament")))
+    found.expect(Rule.DATABASE_STARTUP, _uses_database_networks(app, stores))
+    env = at(app, "environment")
+    for store, (network, volume, name, key) in LOCAL_DATABASES.items():
+        if store in stores:
+            found.expect(Rule.DATABASE_NETWORK_INTERNAL, at(config, "networks", network, "internal"), store)
+            found.expect(Rule.POSTGRES_VOLUME, at(services, store, "volumes", 0, "source") == volume, store)
+            found.expect(Rule.POSTGRES_NETWORK, keys(at(services, store, "networks")) == [network], store)
+            found.expect(Rule.DATABASE_URL, at(env, key) == f"postgres://{name}@{store}/{name}", store)
+        else:
+            found.expect(Rule.POSTGRES_VOLUME_REMOVED, at(config, "volumes", volume) is None, store)
+            found.expect(Rule.POSTGRES_NETWORK, at(config, "networks", network) is None, store)
+            found.expect(Rule.DATABASE_URL, key not in keys(env), store)
+
+
+def _uses_database_networks(app: object, stores: dict[str, tuple[str, str, str, str]]) -> bool:
+    return (
+        set(keys(at(app, "networks"))) == {"default", *(network for network, _, _, _ in stores.values())}
+        and keys(at(app, "depends_on")) == sorted(stores)
+        and all(at(app, "depends_on", store, "condition") == "service_healthy" for store in stores)
+    )
+
+
+def _check_sqlite_volume(found: Findings, config: object) -> None:
+    env = at(config, "services", "filament", "environment")
+    found.expect(
+        Rule.SQLITE_PATHS,
+        all(
+            at(env, f"PRISM3D_{owner.upper()}_SQLITE_PATH") == f"{DATABASE_DIR}/{owner}.sqlite3"
+            for owner in ("host", "filament")
+        ),
+    )
+    volume = at(config, "volumes", DATABASE_VOLUME)
+    on_local_disk = (
+        volume is not None
+        and at(volume, "driver") in (None, "local")
+        and not at(volume, "driver_opts")
+        and not at(volume, "external")
+    )
+    found.expect(Rule.SQLITE_VOLUME, on_local_disk and _has_private_database_mount(at(config, "services")))
+
+
+def _has_private_database_mount(services: object) -> bool:
+    mount = at(services, "filament", "volumes", 0)
+    return (
+        at(mount, "type") == "volume"
+        and at(mount, "source") == DATABASE_VOLUME
+        and at(mount, "target") == DATABASE_DIR
+        and not at(mount, "read_only")
+        and at(mount, "volume") in (None, {})
+        and DATABASE_VOLUME not in field(at(services, "proxy", "volumes"), "source")
+    )
 
 
 def proxy_image(config: object) -> str:
@@ -216,11 +294,54 @@ def _check_app(found: Findings, env: Mapping[str, object]) -> None:
     found.expect(Rule.PUBLIC_URL, at(env, "PRISM3D_PUBLIC_URL", "value") == PUBLIC_URL)
     found.expect(
         Rule.AUTH_SECRET,
-        all(
-            at(env, key, "valueFrom", "secretKeyRef") == {"name": "filament-auth", "key": key}
-            for key in ("DATABASE_URL", FILAMENT_DATABASE, "PRISM3D_SESSION_KEY")
-        ),
+        at(env, "PRISM3D_SESSION_KEY", "valueFrom", "secretKeyRef")
+        == {"name": "filament-auth", "key": "PRISM3D_SESSION_KEY"},
     )
+
+
+def _check_chart_databases(found: Findings, env: Mapping[str, object], options: Mapping[str, object]) -> bool:
+    sqlite = False
+    for owner, key in (("host", "DATABASE_URL"), ("filament", FILAMENT_DATABASE)):
+        path_key = f"PRISM3D_{owner.upper()}_SQLITE_PATH"
+        if at(options, "database", owner) == "postgres":
+            secret = {"name": key, "valueFrom": {"secretKeyRef": {"name": "filament-auth", "key": key}}}
+            found.expect(Rule.CHART_DATABASE, env.get(key) == secret and path_key not in env, owner)
+        else:
+            sqlite = True
+            path = {"name": path_key, "value": f"{SQLITE_DIR}/{owner}.sqlite3"}
+            found.expect(Rule.CHART_DATABASE, env.get(path_key) == path and key not in env, owner)
+    return sqlite
+
+
+def _check_chart_sqlite(found: Findings, kinds: Mapping[str, object], enabled: bool, options: object) -> None:
+    deployment = at(kinds, "Deployment")
+    pod = at(deployment, "spec", "template", "spec")
+    claim = at(kinds, "PersistentVolumeClaim")
+    volume = at(index(at(pod, "volumes")), SQLITE_VOLUME)
+    mounts = claim_mounts(pod, SQLITE_VOLUME)
+    initializer = "filament-database-directory"
+    setup = at(index(at(pod, "initContainers")), initializer)
+    if not enabled:
+        found.expect(Rule.CHART_SQLITE_CLAIM, (claim, volume, mounts, setup) == (None, None, {}, None))
+        return
+    name = f"{at(deployment, 'metadata', 'name')}-databases"
+    disk = retained_claim(
+        claim, volume, name, SQLITE_VOLUME, at(options, "storageClassName"), at(options, "size") or "1Gi"
+    )
+    replacement = (at(deployment, "spec", "replicas"), at(deployment, "spec", "strategy", "type"))
+    expected_mounts = {
+        initializer: {"name": SQLITE_VOLUME, "mountPath": "/database"},
+        "filament": {"name": SQLITE_VOLUME, "mountPath": SQLITE_DIR, "subPath": "private"},
+    }
+    found.expect(
+        Rule.CHART_SQLITE_CLAIM,
+        disk
+        and replacement == (1, "Recreate")
+        and mounts == expected_mounts
+        and at(pod, "securityContext") == DATABASE_SECURITY,
+    )
+    image = at(index(at(pod, "containers")), "filament", "image")
+    found.expect(Rule.CHART_SQLITE_INIT, private_directory(setup, image))
 
 
 def _providers(
@@ -263,6 +384,8 @@ def check_chart(rendered: Sequence[object], options: Mapping[str, object], polic
     volumes = index(at(pod, "volumes"))
     _check_proxy(found, kinds, containers, policy, image)
     _check_app(found, env)
+    sqlite = _check_chart_databases(found, env, options)
+    _check_chart_sqlite(found, kinds, sqlite, options.get("sqlite"))
     found.expect(Rule.PROVIDERS, _providers(options.get("providersSecret"), env, mounts, volumes))
     found.expect(Rule.SETTINGS_KEY, _settings_key(options.get("settingsKeySecret"), env, mounts, volumes))
     if options.get("settingsKeyReplace"):
@@ -352,7 +475,7 @@ def echo_forwarded(image: str) -> str:
     return run(command, cwd=ROOT, stdin=ECHO.replace("ECHOED", ECHOED), capture=True).stdout
 
 
-def check() -> None:
+def _check_compose_packages() -> str:
     # A workshop key in the environment must never satisfy the standalone requirement.
     env = environment(
         {
@@ -382,6 +505,8 @@ def check() -> None:
     env["FILAMENT_STANDALONE_SESSION_KEY"] = session_key
     default = compose_config(arguments(), env)
     require(label, check_default(default, session_key))
+    local_postgres = compose_config(arguments("deploy/compose/filament.postgres.yaml"), env)
+    require(f"{label} with local Postgres", check_default(local_postgres, session_key, postgres=True))
     image = proxy_image(default)
 
     env["PRISM3D_DATABASE_URL"] = "postgres://workshop.example.org/prism3d"
@@ -408,8 +533,11 @@ def check() -> None:
             require(
                 f"{label} with a settings key", check_settings_key(config, key, str(key_file), replace, session_key)
             )
+    return image
 
-    run(["helm", "lint", CHART, "--set", VALUES], cwd=ROOT)
+
+def _check_chart_packages(image: str) -> None:
+    run(["helm", "lint", "--strict", CHART, "--set", VALUES], cwd=ROOT)
     chart = "standalone Filament chart"
     require(
         chart,
@@ -426,6 +554,10 @@ def check() -> None:
         rendered = helm_template("sandbox", CHART, VALUES, values_file=json.dumps(options) + "\n")
         require(f"{chart} with {json.dumps(options)}", check_chart(rendered, options, policy, image))
 
+
+def check() -> None:
+    image = _check_compose_packages()
+    _check_chart_packages(image)
     # Echo what Filament would see, inside a single network-isolated Caddy container.
     require("standalone Filament ingress", check_forwarded(forwarded(echo_forwarded(image))))
 

@@ -48,10 +48,10 @@ async fn migrate(
             command.env(common::machines::DATABASE_URL, url);
         }
     }
-    command.env(
-        "PRISM3D_FILAMENT_DATABASE_URL",
-        filament.map_or("", |db| db.url.as_str()),
-    );
+    match filament {
+        Some(db) => command.env("PRISM3D_FILAMENT_DATABASE_URL", &db.url),
+        None => command.env("FILAMENT_PROFILE", "without_filament"),
+    };
     if let Some((db, installed)) = production {
         command
             .env(
@@ -187,6 +187,50 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
 }
 
 #[tokio::test]
+async fn an_invalid_filament_profile_cannot_migrate_the_default_owners() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command
+        .current_dir(folder.path())
+        .env_clear()
+        .arg("migrate")
+        .env("FILAMENT_PROFILE", "off")
+        .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let refused = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(folder.path().read_dir().unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn migrate_refuses_one_file_for_host_and_filament_before_creating_any_owner_database() {
+    let folder = tempfile::tempdir().unwrap();
+    let shared = folder.path().join("shared.sqlite3");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command
+        .current_dir(folder.path())
+        .env_clear()
+        .arg("migrate")
+        .env("PRISM3D_HOST_SQLITE_PATH", &shared)
+        .env("PRISM3D_FILAMENT_SQLITE_PATH", &shared)
+        .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let refused = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(folder.path().read_dir().unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sign_in() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("host.sqlite3");
@@ -195,7 +239,7 @@ async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sig
         .current_dir(folder.path())
         .env_clear()
         .arg("migrate")
-        .env("PRISM3D_FILAMENT_DATABASE_URL", "")
+        .env("FILAMENT_PROFILE", "without_filament")
         .kill_on_drop(true);
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         command.env("LLVM_PROFILE_FILE", profile);
@@ -210,6 +254,7 @@ async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sig
         String::from_utf8_lossy(&output.stdout)
     );
     let machines_path = folder.path().join(machines::SQLITE_FILE);
+    assert!(!folder.path().join("filament.sqlite3").exists());
     let machines = Pool::Sqlite(
         sqlx::SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new().filename(machines_path),

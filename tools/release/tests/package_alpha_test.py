@@ -121,13 +121,17 @@ class ComposeBundles(unittest.TestCase):
                 "deploy/compose/no-projects.yaml",
                 "deploy/compose/no-searxng.yaml",
                 "deploy/compose/no-workflow.yaml",
+                "deploy/compose/postgres.yaml",
                 "deploy/compose/project-s3.yaml",
                 "deploy/compose/tailscale.yaml",
                 "deploy/compose/telemetry.yaml",
                 "deploy/compose/usb-camera.yaml",
             ],
         )
-        self.assertEqual(package_alpha.overlays(filament), ["deploy/compose/filament.external-db.yaml"])
+        self.assertEqual(
+            package_alpha.overlays(filament),
+            ["deploy/compose/filament.external-db.yaml", "deploy/compose/filament.postgres.yaml"],
+        )
 
 
 class Checksums(unittest.TestCase):

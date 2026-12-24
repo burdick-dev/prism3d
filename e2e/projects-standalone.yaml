@@ -1,31 +1,16 @@
 # Disposable Projects and a trusted local identity Host, without equipment apps.
 services:
-  identity-db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: fixture
-      POSTGRES_DB: identity
-      POSTGRES_HOST_AUTH_METHOD: trust
-    networks: [identity-database]
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fixture", "-d", "identity"]
-      interval: 1s
-      timeout: 3s
-      retries: 30
-
   identity-host:
     build:
       context: ..
       target: projects-host-fixture
     environment:
-      DATABASE_URL: postgres://fixture@identity-db/identity
+      PRISM3D_HOST_SQLITE_PATH: /var/lib/projects-host/database/host.sqlite3
       PRISM3D_BIND: 0.0.0.0:8080
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
       PRISM3D_SESSION_KEY: ${PROJECTS_E2E_SESSION_KEY:?Use run-projects-standalone.sh}
-    networks: [default, identity-database]
-    depends_on:
-      identity-db:
-        condition: service_healthy
+    volumes:
+      - identity_database:/var/lib/projects-host/database
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 1s
@@ -66,8 +51,6 @@ services:
       projects:
         condition: service_healthy
 
-networks:
-  identity-database:
-    internal: true
 volumes:
+  identity_database:
   projects_storage:

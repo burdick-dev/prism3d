@@ -1,0 +1,141 @@
+# Disposable Workshop only. Trust auth is safe only on these private, unpublished networks.
+services:
+  postgres:
+    image: &postgres postgres:17-alpine
+    networks: [database]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: prism3d
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: prism3d
+    healthcheck:
+      <<: &pg_health
+        interval: 2s
+        timeout: 5s
+        retries: 20
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
+
+  machines-postgres:
+    image: *postgres
+    networks: [machines_database]
+    volumes:
+      - machines_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: machines
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: machines
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "machines", "-d", "machines"]
+
+  filament-postgres:
+    image: *postgres
+    networks: [filament_database]
+    volumes:
+      - filament_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: filament
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: filament
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "filament", "-d", "filament"]
+
+  production-postgres:
+    image: *postgres
+    networks: [production_database]
+    volumes:
+      - production_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: production
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: production
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "production", "-d", "production"]
+
+  projects-postgres:
+    image: *postgres
+    networks: [projects_database]
+    volumes:
+      - projects_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: projects
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: projects
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "projects", "-d", "projects"]
+
+  storage-postgres:
+    image: *postgres
+    networks: [storage_database]
+    volumes:
+      - storage_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: storage
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: storage
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "storage", "-d", "storage"]
+
+  workshop-schema:
+    network_mode: !reset null
+    networks: &workshop_database_networks
+      database: {}
+      machines_database: {}
+      filament_database: {}
+      production_database: {}
+    environment: &workshop_database_urls
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
+      PRISM3D_MACHINES_DATABASE_URL: postgres://machines@machines-postgres/machines
+      PRISM3D_FILAMENT_DATABASE_URL: postgres://filament@filament-postgres/filament
+      PRISM3D_PRODUCTION_DATABASE_URL: postgres://production@production-postgres/production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      machines-postgres:
+        condition: service_healthy
+      filament-postgres:
+        condition: service_healthy
+      production-postgres:
+        condition: service_healthy
+
+  prism3d:
+    networks: *workshop_database_networks
+    environment: *workshop_database_urls
+
+  projects:
+    environment:
+      DATABASE_URL: postgres://projects@projects-postgres/projects
+      PRISM3D_STORAGE_DATABASE_URL: postgres://storage@storage-postgres/storage
+    networks: [projects_database, storage_database]
+    depends_on:
+      projects-postgres:
+        condition: service_healthy
+      storage-postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  machines_data:
+  filament_data:
+  production_data:
+  projects_data:
+  storage_data:
+
+networks:
+  database:
+    internal: true
+  machines_database:
+    internal: true
+  filament_database:
+    internal: true
+  production_database:
+    internal: true
+  projects_database:
+    internal: true
+  storage_database:
+    internal: true

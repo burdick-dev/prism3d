@@ -190,7 +190,7 @@ For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` 
 
 `setup` succeeds when `cargo` and `rustc` from `rust-toolchain.toml` are on `PATH`. It does not download crates.
 
-`docker compose up` is the throwaway workshop. It uses real services, Postgres,
+`docker compose up` is the throwaway workshop. It uses real services, per-owner SQLite files,
 and private managed local Storage, with no mocks. `e2e/run.sh` starts that same
 file plus `e2e/compose.yaml`, runs Playwright, and removes the sandbox. The extra
 file serves the Mock Service Worker handlers. It is not a substitute for
@@ -222,12 +222,12 @@ From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernet
 
 - `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. The workshop check also verifies that the migration gates are independent of app readiness and preserve the proxy's health check. Neither command contacts a cluster.
 - `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
-- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE`. It starts the full workshop, both omission profiles and standalone Filament in separate disposable Compose projects. Each installed owner gets a fresh database with its own tables and SQLx history, without earlier shared-layout tables; bundled and standalone Filament must apply the same baseline. The check also exercises required URLs, refusal of an invalid Projects PostgreSQL opt-in, forged-header denial, label preservation through Caddy after recreation and a Filament-only restore into an empty database. In the full workshop the Projects Discover profile and the Production queue fixture stay in their own databases. It does not replay older migrations.
+- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE`. It exercises SQLite-first installation and recreation, both omission profiles, standalone Filament, all-owner PostgreSQL and a mixed Workshop in separate disposable Compose projects. It checks the owners' tables and SQLx histories, retained keys and managed Library, invalid opt-ins, and the existing PostgreSQL-only fixture and Filament-only restore. It does not replay earlier migrations or implement coordinated snapshots.
 
-The recovery check first runs `workshop-schema` with only the Postgres
-dependencies of the selected workshop profile. It checks the job exits
-successfully without starting application services. Projects migrates
-independently when installed. The check publishes no host ports.
+The recovery check runs `workshop-schema` without application services before
+starting the Workshop. The job owns no server or printer session and prepares
+only the installed Workshop owners. Projects and Storage migrate independently
+when installed. The check publishes no host ports.
 
 Only with permission to create a disposable cluster, run the following **local Docker** test. It requires `kind` with Kubernetes 1.33 or later, `kubectl` and Docker with `save --platform`. Use non-`latest` local tags. The script creates a fresh single-node cluster with its own kubeconfig, never uses a current cluster, and removes the test cluster on exit. It installs both products in separate namespaces and restores Filament into a new Postgres instance with a fresh claim while retaining the other owners' databases. It checks database readiness with and without application ownership and exercises Host and Filament ingress while Projects is unavailable and after it recovers. It does not install a TLS controller or contact phones, printers or Home Assistant.
 
@@ -279,7 +279,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI. It checks only real cross-owner behavior in a disposable package with SQLite Machines and Projects and PostgreSQL peers. The full bundled browser suite, standalone owner suites, Supervisor ingress and package recovery are still local. The isolated `app-browser` matrix does not build or start packages.
+The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI. The existing lane checks real cross-owner behavior in the disposable all-PostgreSQL package. The SQLite and mixed composed runs, full bundled suite, standalone owner suites, Supervisor ingress and package persistence checks are local. The isolated `app-browser` matrix does not build or start packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -350,12 +350,11 @@ PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only" python3 -m 
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not evidence that any of the wider local suites ran.
 
-Do not count the composed check as release parity evidence for [#544](https://github.com/burdick-dev/prism3d/issues/544)
-or [#536](https://github.com/burdick-dev/prism3d/issues/536). A runnable SQLite-only workshop does not exist in
-this tree. Its absence is not grounds to skip either engine in an owner suite that already supports both:
-Storage runs its registry integration cases against disposable SQLite and PostgreSQL. Once both package
-configurations are runnable, #536 must select both automatically in parallel and require both to finish
-the same scenarios. A PostgreSQL package containing Storage's SQLite catalog is not a second flavor.
+[#536](https://github.com/burdick-dev/prism3d/issues/536) will select both `composed`
+(default SQLite) and `composed-postgres` automatically in parallel, verify which engines they
+use and require both to finish the same scenarios. Individual local runs do not implement
+that gate, and a mixed-engine package is not a substitute for either lane. Owner suites that
+support both engines still run with their own disposable databases.
 
 ## E2E build cache
 
@@ -427,14 +426,14 @@ fixture demonstrates an all-SQLite Workshop.
 For a direct Production run, set `PRODUCTION_TEST_ENGINE=sqlite` or
 `PRODUCTION_TEST_ENGINE=postgres` and run `cargo test --locked -p production-service`.
 The Workshop's `production_queue` suite reads both native databases through the
-same HTTP adapter and disposable Host. The packaged Workshop still opts into
-PostgreSQL for Production.
+same HTTP adapter and disposable Host. The packaged Workshop uses the Production
+SQLite file only when the workflow is selected, unless the owner opts into PostgreSQL.
 
 `cargo test --locked -p filament-service --test application sqlite_release::` starts the
 standalone binary with no PostgreSQL service or URL, signs in, and checks the same inventory
 and Host session after a process restart. `cargo test --locked -p prism3d --test filament_release`
 also checks the mixed-engine Workshop alongside the PostgreSQL comparison. Neither replaces
-the package-level SQLite recovery checks planned in #544.
+the [package persistence check](#package-checks).
 
 PRs keep inputs and completion receipts for GitHub's 30-day rerun window. `changes` resolves stable
 once for all selected owners and the merger. **Re-run failed jobs** reuses that version and successful

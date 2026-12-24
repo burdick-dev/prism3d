@@ -22,7 +22,9 @@ fn fixture() -> (tempfile::TempDir, PathBuf, BTreeMap<String, PathBuf>) {
 #[tokio::test]
 async fn fresh_local_install_keeps_one_catalog_and_the_same_default_across_restart() {
     let (_temp, path, roots) = fixture();
-    let (registry, lineage, initial, lock) = open(&path, roots.clone()).await.unwrap();
+    let database = Database::Sqlite(path.join("projects.sqlite3"));
+    let selected = || Catalog::select(Err(VarError::NotPresent), &database).unwrap();
+    let (registry, lineage, initial, lock) = open(&path, selected(), roots.clone()).await.unwrap();
     assert_eq!(
         registry.location(initial).await.unwrap().name,
         "Workshop Library"
@@ -31,24 +33,82 @@ async fn fresh_local_install_keeps_one_catalog_and_the_same_default_across_resta
     assert!(path.join("catalog.sqlite3").is_file());
     assert!(!path.join("library/catalog.sqlite3").exists());
     assert!(matches!(
-        open(&path, roots.clone()).await,
+        open(&path, selected(), roots.clone()).await,
         Err(Error::AlreadyRunning)
     ));
     drop((registry, lock));
-    let (registry, restarted_lineage, restarted_initial, _lock) = open(&path, roots).await.unwrap();
+    let (registry, restarted_lineage, restarted_initial, _lock) =
+        open(&path, selected(), roots).await.unwrap();
     assert_eq!((restarted_lineage, restarted_initial), (lineage, initial));
     assert!(registry.open(initial).await.is_ok());
 }
 
 #[tokio::test]
+async fn postgres_keeps_the_same_library_on_local_disk_without_creating_a_sqlite_catalog() {
+    let (_temp, path, roots) = fixture();
+    let postgres = test_support::postgres().await;
+    let projects = Database::Sqlite(path.join("projects.sqlite3"));
+    let selected = || Catalog::select(Ok(postgres.url.clone()), &projects).unwrap();
+    let (registry, lineage, initial, lock) = open(&path, selected(), roots.clone()).await.unwrap();
+    let original = registry.location(initial).await.unwrap();
+    let versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&postgres.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6]);
+    drop((registry, lock));
+    let (registry, next_lineage, next_initial, _lock) =
+        open(&path, selected(), roots).await.unwrap();
+    assert_eq!((next_lineage, next_initial), (lineage, initial));
+    assert_eq!(
+        registry.location(initial).await.unwrap().name,
+        original.name
+    );
+    assert!(registry.open(initial).await.is_ok());
+    assert!(!path.join("catalog.sqlite3").exists());
+}
+
+#[test]
+fn invalid_or_shared_storage_opt_ins_are_refused_before_starting() {
+    let projects = Database::postgres("postgres://projects@db/projects".into()).unwrap();
+    for invalid in ["sqlite:///catalog.sqlite3", "postgres://"] {
+        assert!(matches!(
+            Catalog::select(Ok(invalid.into()), &projects),
+            Err(Error::CatalogUrl)
+        ));
+    }
+    assert!(matches!(
+        Catalog::select(Ok("postgres://[".into()), &projects),
+        Err(Error::ParseCatalogUrl(url::ParseError::InvalidIpv6Address))
+    ));
+    assert!(matches!(
+        Catalog::select(
+            Ok("postgres://db/storage?sslmode=unknown".into()),
+            &projects
+        ),
+        Err(Error::CatalogOptions(sqlx::Error::Configuration(_)))
+    ));
+    assert!(matches!(
+        Catalog::select(
+            Ok("postgresql://storage@db:5432/projects".into()),
+            &projects
+        ),
+        Err(Error::SharedDatabase)
+    ));
+}
+
+#[tokio::test]
 async fn a_replaced_local_root_is_not_adopted_on_restart() {
     let (_temp, path, roots) = fixture();
-    let (registry, lineage, initial, lock) = open(&path, roots.clone()).await.unwrap();
+    let (registry, lineage, initial, lock) =
+        open(&path, Catalog::Sqlite, roots.clone()).await.unwrap();
     drop((registry, lock));
     let root = path.join("library");
     std::fs::rename(&root, path.join("prior")).unwrap();
     std::fs::create_dir(&root).unwrap();
-    let (registry, restarted_lineage, restarted_initial, _lock) = open(&path, roots).await.unwrap();
+    let (registry, restarted_lineage, restarted_initial, _lock) =
+        open(&path, Catalog::Sqlite, roots).await.unwrap();
     assert_eq!((restarted_lineage, restarted_initial), (lineage, initial));
     assert!(matches!(
         registry.open(initial).await,
@@ -60,7 +120,8 @@ async fn a_replaced_local_root_is_not_adopted_on_restart() {
 #[tokio::test]
 async fn an_existing_install_refuses_an_unreadable_catalog_binding_until_repaired() {
     let (_temp, path, roots) = fixture();
-    let (registry, lineage, initial, lock) = open(&path, roots.clone()).await.unwrap();
+    let (registry, lineage, initial, lock) =
+        open(&path, Catalog::Sqlite, roots.clone()).await.unwrap();
     let original = registry.location(initial).await.unwrap();
     drop((registry, lock));
 
@@ -75,7 +136,7 @@ async fn an_existing_install_refuses_an_unreadable_catalog_binding_until_repaire
         .await
         .unwrap();
     assert!(matches!(
-        open(&path, roots.clone()).await,
+        open(&path, Catalog::Sqlite, roots.clone()).await,
         Err(Error::Local(RegistryError::Database(
             sqlx::Error::Database(_)
         )))
@@ -86,7 +147,8 @@ async fn an_existing_install_refuses_an_unreadable_catalog_binding_until_repaire
         .unwrap();
     catalog.close().await.unwrap();
 
-    let (registry, after_lineage, after_initial, _lock) = open(&path, roots).await.unwrap();
+    let (registry, after_lineage, after_initial, _lock) =
+        open(&path, Catalog::Sqlite, roots).await.unwrap();
     assert_eq!((after_lineage, after_initial), (lineage, initial));
     let restored = registry.location(initial).await.unwrap();
     assert_eq!(
@@ -100,7 +162,7 @@ async fn storage_refuses_to_create_a_catalog_in_a_directory_open_to_other_users(
     let (_temp, path, _) = fixture();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
     assert!(matches!(
-        configured(&path, None, |_| None).await,
+        configured(&path, Catalog::Sqlite, None, |_| None).await,
         Err(Error::DataDirectory(error)) if error.kind() == io::ErrorKind::PermissionDenied
     ));
     assert!(!path.join("catalog.sqlite3").exists());
@@ -111,7 +173,7 @@ async fn a_missing_configured_s3_mount_refuses_startup_instead_of_running_local_
     let (_temp, path, _) = fixture();
     let missing_mount = path.join("not-mounted");
     assert!(matches!(
-        configured(&path, Some(missing_mount), |_| None).await,
+        configured(&path, Catalog::Sqlite, Some(missing_mount), |_| None).await,
         Err(Error::S3(s3::Error::Read(error))) if error.kind() == io::ErrorKind::NotFound
     ));
     assert!(!path.join("catalog.sqlite3").exists());
@@ -123,13 +185,13 @@ async fn fresh_start_refuses_nonempty_roots_and_private_catalog_overlap() {
     let existing = path.join("library/existing-prism3d-file");
     std::fs::write(&existing, b"old Library data").unwrap();
     assert!(matches!(
-        configured(&path, None, |_| None).await,
+        configured(&path, Catalog::Sqlite, None, |_| None).await,
         Err(Error::Local(RegistryError::Conflict))
     ));
     assert_eq!(std::fs::read(existing).unwrap(), b"old Library data");
     let input = serde_json::json!({"Accidental exposure": path}).to_string();
     assert!(matches!(
-        configured(&path, None, |name| {
+        configured(&path, Catalog::Sqlite, None, |name| {
             (name == "PROJECT_STORAGE_ROOTS").then(|| input.clone())
         })
         .await,
@@ -297,7 +359,9 @@ async fn serve(
     tokio::task::JoinHandle<io::Result<()>>,
     File,
 ) {
-    let (config, lock) = configured(path, slots, |_| None).await.unwrap();
+    let (config, lock) = configured(path, Catalog::Sqlite, slots, |_| None)
+        .await
+        .unwrap();
     let (listener, router, _) =
         project_service::start_database(database, "127.0.0.1:0".parse().unwrap(), config)
             .await

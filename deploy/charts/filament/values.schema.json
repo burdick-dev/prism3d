@@ -2,12 +2,34 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
+  "required": ["database", "sqlite"],
+  "definitions": {
+    "engine": { "type": "string", "enum": ["sqlite", "postgres"] }
+  },
   "properties": {
     "image": { "type": "string" },
     "publicUrl": { "type": "string", "pattern": "^(https://[^/?#@\\s]+|http://localhost(:[0-9]+)?)/?$" },
     "existingSecret": { "type": "string" },
     "settingsKeySecret": { "type": "string" },
     "settingsKeyReplace": { "type": "boolean" },
-    "providersSecret": { "type": "string" }
+    "providersSecret": { "type": "string" },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "filament"],
+      "properties": {
+        "host": { "$ref": "#/definitions/engine" },
+        "filament": { "$ref": "#/definitions/engine" }
+      }
+    },
+    "sqlite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "storageClassName"],
+      "properties": {
+        "size": { "type": "string", "minLength": 1 },
+        "storageClassName": { "type": "string" }
+      }
+    }
   }
 }

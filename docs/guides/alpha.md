@@ -53,15 +53,13 @@ session key across restarts and supply it from a secret manager.
 
 ### Helm
 
-Use a prepared namespace with the required Secrets and owner databases.
-Both charts' `auth` Secret needs `DATABASE_URL` for Host,
-`PRISM3D_FILAMENT_DATABASE_URL` for Filament and `PRISM3D_SESSION_KEY`.
-The workshop requires Kubernetes 1.33 or later, its own settings encryption
-key and `PRISM3D_MACHINES_DATABASE_URL`. When Projects is installed, also
-supply its storage encryption key and `PRISM3D_PROJECTS_DATABASE_URL`.
-With the workflow enabled it also needs
-`PRISM3D_PRODUCTION_DATABASE_URL` and `PRISM3D_HOST_GRANT_HISTORY`; see the
-[deployment guide](deployment.md#install-with-helm).
+Use a prepared namespace with the required Secrets and local persistent
+storage. SQLite-first versions need no PostgreSQL URLs unless explicitly
+configured for PostgreSQL. Both charts' `auth` Secret needs `PRISM3D_SESSION_KEY`.
+The workshop needs Kubernetes 1.33 or later and its own settings encryption
+key. With the workflow enabled it also needs `PRISM3D_HOST_GRANT_HISTORY`.
+See the [deployment guide](deployment.md#install-with-helm) for local disk
+classes, per-owner PostgreSQL opt-in and optional managed S3 destinations.
 
 ```sh
 version=0.1.0-alpha.1

@@ -3,6 +3,7 @@
 mod s3;
 
 use std::collections::BTreeMap;
+use std::env::VarError;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -12,14 +13,21 @@ use std::time::Duration;
 
 use prism3d_contracts::storage::objects_v1::LocationId;
 use prism3d_storage::registry::{Installation, LocalRegistry, RegistryError};
-use project_service::{Config, ManagedStorage};
+use project_service::{Config, Database, ManagedStorage};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use uuid::Uuid;
 
 const DEFAULT_ROOT: &str = "Workshop Library";
 const LIBRARY_DIR: &str = "library";
 const CATALOG: &str = "catalog.sqlite3";
+const DATABASE_URL: &str = "PRISM3D_STORAGE_DATABASE_URL";
 const DATABASE_TIMEOUT: Duration = Duration::from_secs(5);
+
+enum Catalog {
+    Sqlite,
+    Postgres(Box<PgConnectOptions>),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Error {
@@ -29,6 +37,14 @@ pub(super) enum Error {
     AlreadyRunning,
     #[error("invalid Projects startup configuration: {0}")]
     Projects(String),
+    #[error("{DATABASE_URL} must be a PostgreSQL connection URL")]
+    CatalogUrl,
+    #[error("{DATABASE_URL} must be a PostgreSQL connection URL")]
+    ParseCatalogUrl(#[from] url::ParseError),
+    #[error("{DATABASE_URL} must be a PostgreSQL connection URL")]
+    CatalogOptions(#[source] sqlx::Error),
+    #[error("Projects and managed Storage require separate databases")]
+    SharedDatabase,
     #[error("could not open the private managed Storage catalog")]
     Catalog(#[from] sqlx::Error),
     #[error("could not migrate the private managed Storage catalog")]
@@ -39,14 +55,81 @@ pub(super) enum Error {
     S3(#[from] s3::Error),
 }
 
-pub(super) async fn start() -> Result<(Config, File), Error> {
-    let path = PathBuf::from(std::env::var_os("PROJECT_STORAGE_DATA_DIR").unwrap_or_default());
+impl Catalog {
+    fn select(url: Result<String, VarError>, projects: &Database) -> Result<Self, Error> {
+        let url = match url {
+            Ok(url) => url,
+            Err(VarError::NotPresent) => return Ok(Self::Sqlite),
+            Err(VarError::NotUnicode(_)) => return Err(Error::CatalogUrl),
+        };
+        let options = postgres_options(&url)?;
+        if let Database::Postgres(projects) = projects
+            && let Ok(projects) = projects.parse::<PgConnectOptions>()
+            && postgres_destination(&options) == postgres_destination(&projects)
+        {
+            return Err(Error::SharedDatabase);
+        }
+        Ok(Self::Postgres(Box::new(options)))
+    }
+
+    async fn registry(
+        self,
+        directory: &Path,
+        roots: BTreeMap<String, PathBuf>,
+    ) -> Result<LocalRegistry, Error> {
+        match self {
+            Self::Sqlite => {
+                let options = SqliteConnectOptions::new()
+                    .filename(directory.join(CATALOG))
+                    .create_if_missing(true)
+                    .busy_timeout(DATABASE_TIMEOUT);
+                let pool = SqlitePoolOptions::new()
+                    .acquire_timeout(DATABASE_TIMEOUT)
+                    .connect_with(options)
+                    .await?;
+                Ok(LocalRegistry::sqlite(pool, roots).await?)
+            }
+            Self::Postgres(options) => {
+                let pool = PgPoolOptions::new()
+                    .acquire_timeout(DATABASE_TIMEOUT)
+                    .connect_with(*options)
+                    .await?;
+                Ok(LocalRegistry::postgres(pool, roots).await?)
+            }
+        }
+    }
+}
+
+fn postgres_options(url: &str) -> Result<PgConnectOptions, Error> {
+    let parsed = url::Url::parse(url)?;
+    let host = parsed.host().is_some()
+        || parsed
+            .query_pairs()
+            .any(|(key, value)| key == "host" && !value.is_empty());
+    if !host || !matches!(parsed.scheme(), "postgres" | "postgresql") {
+        return Err(Error::CatalogUrl);
+    }
+    url.parse().map_err(Error::CatalogOptions)
+}
+
+fn postgres_destination(options: &PgConnectOptions) -> (&str, Option<&Path>, u16, Option<&str>) {
+    (
+        options.get_host(),
+        options.get_socket().map(PathBuf::as_path),
+        options.get_port(),
+        options.get_database(),
+    )
+}
+
+pub(super) async fn start(path: &Path, projects: &Database) -> Result<(Config, File), Error> {
+    let catalog = Catalog::select(std::env::var(DATABASE_URL), projects)?;
     let slots = std::env::var_os("PROJECT_STORAGE_S3_DIR").map(PathBuf::from);
-    configured(&path, slots, |name| std::env::var(name).ok()).await
+    configured(path, catalog, slots, |name| std::env::var(name).ok()).await
 }
 
 async fn configured(
     path: &Path,
+    catalog: Catalog,
     slots: Option<PathBuf>,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<(Config, File), Error> {
@@ -57,7 +140,8 @@ async fn configured(
         Some(dir) => Some(s3::load(dir).await?),
         None => None,
     };
-    let (mut registry, lineage, initial, lock) = open(path, config.storage_roots().clone()).await?;
+    let (mut registry, lineage, initial, lock) =
+        open(path, catalog, config.storage_roots().clone()).await?;
     if let Some(deployment) = deployment {
         registry = registry.with_s3(deployment);
     }
@@ -67,21 +151,14 @@ async fn configured(
 
 async fn open(
     directory: &Path,
+    catalog: Catalog,
     roots: BTreeMap<String, PathBuf>,
 ) -> Result<(LocalRegistry, Uuid, LocationId, File), Error> {
     let catalog_dir = directory.to_path_buf();
     let lock = tokio::task::spawn_blocking(move || lock_directory(&catalog_dir))
         .await
         .map_err(|error| Error::DataDirectory(io::Error::other(error)))??;
-    let options = SqliteConnectOptions::new()
-        .filename(directory.join(CATALOG))
-        .create_if_missing(true)
-        .busy_timeout(DATABASE_TIMEOUT);
-    let pool = SqlitePoolOptions::new()
-        .acquire_timeout(DATABASE_TIMEOUT)
-        .connect_with(options)
-        .await?;
-    let registry = LocalRegistry::sqlite(pool, roots).await?;
+    let registry = catalog.registry(directory, roots).await?;
     let Installation { lineage, initial } = registry.installation().await?;
     // On restart do not make an offline default root gate Discover or other
     // locations. Storage verifies the saved marker before each use of it.

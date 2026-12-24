@@ -22,11 +22,14 @@ fn release_command() -> Command {
     command
 }
 
-fn workshop_command(host: &str, filament: &str, socket: &Path) -> Command {
+fn workshop_command(host: &str, filament: Option<&str>, socket: &Path) -> Command {
     let mut command = release_command();
+    match filament {
+        Some(url) => command.env("PRISM3D_FILAMENT_DATABASE_URL", url),
+        None => command.env("FILAMENT_PROFILE", "without_filament"),
+    };
     command
         .env("DATABASE_URL", host)
-        .env("PRISM3D_FILAMENT_DATABASE_URL", filament)
         .env("PRISM3D_FILAMENT_PROXY_SOCKET", socket)
         .env("PRISM3D_BIND", "127.0.0.1:0")
         .env("PRISM3D_PUBLIC_URL", "http://localhost:8080")
@@ -164,7 +167,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unix_socket(socket.clone())
         .build()
         .unwrap();
-    let mut command = workshop_command(&host.url, &filament.url, &socket);
+    let mut command = workshop_command(&host.url, Some(&filament.url), &socket);
     machines.configure(&mut command);
     let mut child = command
         .env(
@@ -247,7 +250,7 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
     );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    let mut command = workshop_command(&host.url, "", &socket);
+    let mut command = workshop_command(&host.url, None, &socket);
     machines.configure(&mut command);
     let invalid = command.output().await.unwrap();
     assert_eq!(invalid.status.code(), Some(1));
@@ -316,7 +319,7 @@ async fn only_an_enabled_workshop_mounts_the_sqlite_queue_and_not_the_journal() 
         let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = reserve.local_addr().unwrap();
         drop(reserve);
-        let mut command = workshop_command(&host.url, "", Path::new("unused"));
+        let mut command = workshop_command(&host.url, None, Path::new("unused"));
         command
             .env(common::machines::DATABASE_URL, &machines.url)
             .current_dir(folder.path())
@@ -359,9 +362,10 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
     );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    let mut command = workshop_command(&host.url, "", &socket);
+    let mut command = workshop_command(&host.url, None, &socket);
     machines.configure(&mut command);
-    for database in ["not-a-postgres-url", wrong_owner.url.as_str()] {
+    command.env_remove("FILAMENT_PROFILE");
+    for database in ["", "not-a-postgres-url", wrong_owner.url.as_str()] {
         let output = tokio::time::timeout(
             Duration::from_secs(15),
             command
@@ -380,15 +384,61 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
 }
 
 #[tokio::test]
+async fn the_workshop_refuses_a_damaged_inventory_catalog_then_serves_with_the_corrected_catalog() {
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let local = folder.path().canonicalize().unwrap();
+    let catalog = local.join("catalog");
+    std::fs::create_dir(&catalog).unwrap();
+    test_support::pack_catalog(&catalog, b"not a database");
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let mut command = workshop_command("", None, &socket);
+    command
+        .env_remove("DATABASE_URL")
+        .env_remove("FILAMENT_PROFILE")
+        .env("PRISM3D_HOST_SQLITE_PATH", local.join("host.sqlite3"))
+        .env(
+            "PRISM3D_MACHINES_SQLITE_PATH",
+            local.join("machines.sqlite3"),
+        )
+        .env(
+            "PRISM3D_FILAMENT_SQLITE_PATH",
+            local.join("filament.sqlite3"),
+        )
+        .env("FILAMENT_CATALOG", catalog);
+    let refused = tokio::time::timeout(Duration::from_secs(20), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+
+    let client = Client::builder()
+        .no_proxy()
+        .unix_socket(socket)
+        .build()
+        .unwrap();
+    let mut started = command
+        .env("FILAMENT_CATALOG", test_support::catalog())
+        .spawn()
+        .unwrap();
+    wait_ready(
+        &client,
+        &mut started,
+        "http://localhost/api/filament/health",
+    )
+    .await;
+    stop(&mut started).await;
+}
+
+#[tokio::test]
 async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
     let (host, machines) = tokio::join!(test_support::postgres(), MachinesDatabase::empty());
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let sqlite = folder.path().join("inventory.sqlite3");
-    let mut command = workshop_command(&host.url, "", &socket);
+    let mut command = workshop_command(&host.url, None, &socket);
     machines.configure(&mut command);
     command
-        .env_remove("PRISM3D_FILAMENT_DATABASE_URL")
+        .env_remove("FILAMENT_PROFILE")
         .env("PRISM3D_FILAMENT_SQLITE_PATH", &sqlite);
     let client = Client::builder()
         .no_proxy()
@@ -445,7 +495,7 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owne
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let host_path = folder.path().join("host.sqlite3");
-    let mut command = workshop_command("", &filament.url, &socket);
+    let mut command = workshop_command("", Some(&filament.url), &socket);
     machines.configure(&mut command);
     command
         .env_remove("DATABASE_URL")
@@ -590,7 +640,7 @@ async fn an_explicit_invalid_machines_database_url_does_not_fall_back_to_sqlite(
 }
 
 fn standalone_machines_command(folder: &Path) -> Command {
-    let mut command = workshop_command("", "", Path::new(""));
+    let mut command = workshop_command("", None, Path::new(""));
     command
         .current_dir(folder)
         .env_remove("DATABASE_URL")

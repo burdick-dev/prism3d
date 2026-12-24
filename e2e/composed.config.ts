@@ -2,8 +2,9 @@ import { defineConfig } from "@playwright/test";
 
 const project = process.env["COMPOSE_PROJECT_NAME"] ?? "";
 const port = Number(process.env["PRISM3D_E2E_PORT"]);
-if (!/^prism3d-e2e-composed-[a-f0-9]{8}$/.test(project) || !Number.isInteger(port) || port < 1024 || port > 65535) {
-  throw new Error("Use python3 -m tools.e2e.sandbox composed to start a fresh Workshop sandbox.");
+const disposable = /^prism3d-e2e-composed(?:-(?:postgres|mixed))?-[a-f0-9]{8}$/;
+if (!disposable.test(project) || !Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error("Use tools.e2e.sandbox composed, composed-postgres, or composed-mixed to start a fresh Workshop.");
 }
 
 export default defineConfig({

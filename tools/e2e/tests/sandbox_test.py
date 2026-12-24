@@ -34,6 +34,17 @@ class Files(unittest.TestCase):
         self.assertNotEqual(composed.config, SUITES["bundled"].config)
         self.assertTrue((ROOT / "e2e" / composed.config).is_file())
 
+    def test_composed_database_choices_keep_the_same_browser_scenario(self) -> None:
+        base = SUITES["composed"]
+        for name, overlay in (
+            ("composed-postgres", "deploy/compose/postgres.yaml"),
+            ("composed-mixed", "e2e/mixed-postgres.yaml"),
+        ):
+            with self.subTest(suite=name):
+                suite = SUITES[name]
+                self.assertEqual(suite.files, ("compose.yaml", overlay, "e2e/compose.yaml"))
+                self.assertEqual((suite.config, suite.setup_code), (base.config, base.setup_code))
+
 
 class Ports(unittest.TestCase):
     def test_ports_are_distinct_and_free(self) -> None:
@@ -87,19 +98,21 @@ class Building(unittest.TestCase):
 
     def test_composed_retags_loaded_images_without_building_or_removing_them(self) -> None:
         source = "prism3d-e2e-images-123-1"
-        with (
-            patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
-            patch("tools.e2e.sandbox.run") as run,
-        ):
-            sandbox = Sandbox("composed", None)
-            sandbox.build()
-            self.assertEqual(
-                [call.args[0] for call in run.call_args_list],
-                [
-                    ["docker", "tag", "--", f"{source}-{service}", f"{sandbox.project}-{service}"]
-                    for service in ("prism3d", "workshop-schema", "projects", "mocks")
-                ],
-            )
+        for name in ("composed", "composed-postgres", "composed-mixed"):
+            with (
+                self.subTest(suite=name),
+                patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
+                patch("tools.e2e.sandbox.run") as run,
+            ):
+                sandbox = Sandbox(name, None)
+                sandbox.build()
+                self.assertEqual(
+                    [call.args[0] for call in run.call_args_list],
+                    [
+                        ["docker", "tag", "--", f"{source}-{service}", f"{sandbox.project}-{service}"]
+                        for service in ("prism3d", "workshop-schema", "projects", "mocks")
+                    ],
+                )
 
     def test_composed_refuses_to_use_a_non_sandbox_image_project(self) -> None:
         with (

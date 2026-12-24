@@ -4,7 +4,7 @@ use std::{env, num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::Router;
 use filament_service::{
-    BundlePorts, Changes, Database, Settings,
+    BundlePorts, Changes, Database, DatabaseConfig, Settings,
     inventory::{ChangesReader, InventoryChange},
     machines::Machines,
 };
@@ -40,39 +40,29 @@ pub struct Inventory {
     pool: Database,
 }
 
-pub(super) struct InventoryConfig {
-    postgres_url: Option<String>,
-    sqlite_path: PathBuf,
-}
+pub(super) struct InventoryConfig(DatabaseConfig);
 
 impl InventoryConfig {
     pub(super) async fn read(host: &HostDatabaseConfig) -> Result<Option<Self>, String> {
-        let url = env::var("PRISM3D_FILAMENT_DATABASE_URL").ok();
-        // Existing omission overlays explicitly set an empty URL. An unset
-        // setting now installs the default SQLite owner.
-        if url.as_deref() == Some("") {
-            return Ok(None);
+        match env::var("FILAMENT_PROFILE").as_deref() {
+            Ok("without_filament") => return Ok(None),
+            Ok("with_filament") | Err(env::VarError::NotPresent) => {}
+            _ => return Err("FILAMENT_PROFILE is invalid".into()),
         }
-        let path = env::var_os("PRISM3D_FILAMENT_SQLITE_PATH").map_or_else(
-            || PathBuf::from(filament_service::DEFAULT_SQLITE_PATH),
-            Into::into,
-        );
-        filament_service::check_host_database(host, url.as_deref(), &path)
+        let database =
+            DatabaseConfig::read(|name| env::var(name)).map_err(|error| error.to_string())?;
+        filament_service::check_host_database(host, &database)
             .await
             .map_err(|error| error.to_string())?;
-        Ok(Some(Self {
-            postgres_url: url,
-            sqlite_path: path,
-        }))
+        Ok(Some(Self(database)))
     }
 
     pub(super) async fn prepare(self) -> Result<Inventory, String> {
-        let pool = filament_service::open_database(
-            self.postgres_url.as_deref().unwrap_or_default(),
-            &self.sqlite_path,
-        )
-        .await
-        .map_err(|error| format!("Filament {error}"))?;
+        let pool = self
+            .0
+            .open()
+            .await
+            .map_err(|error| format!("Filament {error}"))?;
         Ok(Inventory { pool })
     }
 }
@@ -107,7 +97,8 @@ async fn mount(
         "FILAMENT_MODE" => Some("bundled".into()),
         "FILAMENT_BIND" => None,
         name => env::var(name).ok(),
-    })?;
+    })
+    .map_err(|error| error.to_string())?;
     let (materials, materials_access) = bind_filament_materials();
     let (usage, usage_access) = bind_filament_usage();
     let (placement, placement_access) = bind_filament_placement();

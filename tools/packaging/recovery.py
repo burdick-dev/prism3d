@@ -7,27 +7,58 @@ builds of this checkout's prism3d, filament and projects targets.
 import base64
 import json
 import os
+import re
 import secrets
+import shutil
+import sqlite3
 import sys
+import tarfile
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from contextlib import closing
+from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from uuid import UUID
 
 from tools.packaging.checks import (
     Findings,
     Problem,
     at,
     exit_on_signals,
-    keys,
-    mapping,
     read_into,
     require,
     sequence,
     write_from,
 )
-from tools.packaging.owner_schema import HISTORY_QUERY, SCHEMA_QUERY, check_history, check_schema
+from tools.packaging.owner_schema import (
+    HISTORY_QUERY,
+    SCHEMA_QUERY,
+    SQLITE_HISTORY_QUERY,
+    SQLITE_SCHEMA_QUERY,
+    check_history,
+    check_schema,
+)
+from tools.packaging.recovery_layout import (
+    MACHINES,
+    MIXED,
+    POSTGRES_STANDALONE,
+    POSTGRES_WORKSHOP,
+    PRODUCTION,
+    PROJECT_STORES,
+    PROJECTS,
+    SETTINGS_KEY_FILE,
+    STANDALONE,
+    STORAGE,
+    STORAGE_DIR,
+    WITHOUT_PROJECTS,
+    WITHOUT_WORKFLOW,
+    WORKSHOP,
+    Database,
+    IsolationRule,
+    Package,
+    check_isolation,
+)
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 USAGE = "Usage: python3 -m tools.packaging.recovery [--images PRISM3D_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE]"
@@ -47,10 +78,6 @@ INVENTORY = """WITH shelf AS (
 INSERT INTO spools (id, place_id, starting_weight_grams, remaining_weight_grams, bought_as)
 SELECT gen_random_uuid(), id, 417, 417, 'spool' FROM shelf;
 """
-HOST_URL = "DATABASE_URL"
-MACHINES_URL = "PRISM3D_MACHINES_DATABASE_URL"
-FILAMENT_URL = "PRISM3D_FILAMENT_DATABASE_URL"
-PRODUCTION_URL = "PRISM3D_PRODUCTION_DATABASE_URL"
 DISCOVER_PROFILE = "2f3ff858-f3d6-41d9-95ad-f843b41c5edb"
 QUEUE_REQUEST = "749820b3-c6a2-4860-9385-b0b95725f4ae"
 QUEUE_FIXTURE = f"""WITH demand AS (
@@ -60,101 +87,14 @@ QUEUE_FIXTURE = f"""WITH demand AS (
 INSERT INTO plate_requests (id, submission_id, artifact_id, copies, requirements)
 SELECT '{QUEUE_REQUEST}', id, gen_random_uuid(), 2, '{{"format":"gcode"}}' FROM demand;
 """
-
-
-@dataclass(frozen=True)
-class Database:
-    """One owner store in a Compose deployment."""
-
-    service: str
-    name: str
-    volume: str
-    network: str
-    key: str
-
-    @property
-    def url(self) -> str:
-        return f"postgres://{self.name}@{self.service}/{self.name}"
-
-
-HOST = Database("postgres", "prism3d", "postgres_data", "database", HOST_URL)
-MACHINES = Database("machines-postgres", "machines", "machines_data", "machines_database", MACHINES_URL)
-MOUNTED = Database("filament-postgres", "filament", "filament_data", "filament_database", FILAMENT_URL)
-LOCAL = Database("postgres", "filament", "postgres_data", "database", FILAMENT_URL)
-LOCAL_HOST = Database("host-postgres", "prism3d", "host_data", "host_database", HOST_URL)
-PROJECTS = Database("projects-postgres", "projects", "projects_data", "projects_database", HOST_URL)
-PRODUCTION = Database("production-postgres", "production", "production_data", "production_database", PRODUCTION_URL)
-
-
-@dataclass(frozen=True)
-class Package:
-    """A Compose package and its installed data owners."""
-
-    name: str
-    files: tuple[str, ...]
-    databases: tuple[Database, ...]
-    app: str
-    port: int
-
-    @property
-    def schema_databases(self) -> tuple[Database, ...]:
-        return tuple(db for db in self.databases if db != PROJECTS) if self.app == "prism3d" else ()
-
-    @property
-    def services(self) -> set[str]:
-        names = {self.app, "proxy", *(db.service for db in self.databases)}
-        if self.schema_databases:
-            names.add("workshop-schema")
-        if PROJECTS in self.databases:
-            names.add("projects")
-        return names
-
-    def consumers(self, db: Database) -> tuple[str, ...]:
-        if db == PROJECTS:
-            return ("projects",)
-        if self.schema_databases:
-            return (self.app, "workshop-schema")
-        return (self.app,)
-
-    @property
-    def inventory(self) -> Database:
-        return next(db for db in self.databases if db.key == FILAMENT_URL)
-
-
-WORKSHOP = Package(
-    "workshop",
-    ("compose.yaml", "deploy/compose/no-searxng.yaml"),
-    (HOST, MACHINES, MOUNTED, PROJECTS, PRODUCTION),
-    "prism3d",
-    8080,
-)
-STANDALONE = Package("standalone", ("compose.filament.yaml",), (LOCAL_HOST, LOCAL), "filament", 8081)
-WITHOUT_WORKFLOW = replace(
-    WORKSHOP,
-    name="without-workflow",
-    files=(*WORKSHOP.files, "deploy/compose/no-workflow.yaml"),
-    databases=tuple(db for db in WORKSHOP.databases if db != PRODUCTION),
-)
-WITHOUT_PROJECTS = replace(
-    WITHOUT_WORKFLOW,
-    name="without-projects",
-    files=("compose.yaml", "deploy/compose/no-projects.yaml"),
-    databases=tuple(db for db in WITHOUT_WORKFLOW.databases if db != PROJECTS),
-)
+STORAGE_BINDING = """SELECT location.id, location.marker FROM storage_installation installation
+JOIN storage_locations location ON installation.initial_location = location.id WHERE installation.singleton = 1"""
 
 
 class Rule(Enum):
-    PROJECT_NAME = "the project must have the disposable name"
-    SERVICES = "unexpected set of services"
-    PUBLISHED = "no service may publish a port or join a network outside this project"
-    NETWORK_INTERNAL = "the default network must be internal"
-    SHARED_RESOURCE = "every network and volume must belong to this project"
-    POSTGRES_VOLUME = "Postgres must keep its data in its own volume"
-    POSTGRES_IDENTITY = "Postgres must have the expected database and role"
-    OWNER_NETWORK = "only the owner and its Postgres may join the private database network"
-    APP_SOURCE = "the app must be built from this checkout and use the package's database URL"
     REUSED = "refusing to reuse an existing project"
     MIGRATION_DEPENDENCIES = "migration-only startup must start only workshop-schema and the databases it migrates"
+    MIGRATION_EXIT = "the one-shot schema container must exit successfully"
     QUEUE_CHANGED = "missing or changed Production queue request"
     WRITE_ALLOWED = "expected a forbidden write"
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
@@ -164,6 +104,11 @@ class Rule(Enum):
     START_ACCEPTED = "expected startup to fail for the stated reason"
     RESTORE_SELECTION = "only the selected database may change during restore"
     SHARED_BASELINE = "standalone and bundled Filament must apply the same baseline"
+    LOCAL_FILES = "wrong set of persistent SQLite files"
+    INSTALLATION_KEYS = "the configured session key and existing settings key must survive recreation"
+    STORAGE_LOCATION = "the same default managed Library must remain available with its on-disk marker"
+    ROUTE = "unexpected HTTP status for the installed package profile"
+    RECREATION = "cold recreation must replace containers and retain the same SQLite files"
 
 
 @dataclass(frozen=True)
@@ -180,66 +125,6 @@ def images(argv: Sequence[str]) -> Images | None:
     if len(argv) == 4 and argv[0] == "--images":
         return Images(argv[1], argv[2], argv[3])
     raise ValueError(USAGE)
-
-
-def _check_resources(found: Findings, config: object, project: str) -> None:
-    """Every network and volume is created by, and named for, this project."""
-    for kind in ("networks", "volumes"):
-        for name, resource in mapping(at(config, kind)).items():
-            private = not at(resource, "external") and str(at(resource, "name")).startswith(f"{project}_")
-            found.expect(Rule.SHARED_RESOURCE, private, name)
-
-
-def _check_apps(found: Findings, services: dict[str, object], package: Package) -> None:
-    """Each app is built from this checkout and uses the package's own databases."""
-    apps: dict[str, dict[str, str]] = {}
-    for database in package.databases:
-        for app in package.consumers(database):
-            apps.setdefault(app, {})[database.key] = database.url
-    for app, urls in apps.items():
-        service = at(services, app)
-        configured = {key: at(service, "environment", key) for key in urls}
-        found.expect(Rule.APP_SOURCE, at(service, "image") is None and configured == urls, app)
-
-
-def _check_postgres(found: Findings, config: object, database: Database, consumers: tuple[str, ...]) -> None:
-    services = mapping(at(config, "services"))
-    service = at(services, database.service)
-    data = {"type": "volume", "source": database.volume, "target": "/var/lib/postgresql/data"}
-    mounted = [{key: at(volume, key) for key in data} for volume in sequence(at(service, "volumes"))]
-    found.expect(Rule.POSTGRES_VOLUME, data in mounted, database.service)
-    env = at(service, "environment")
-    found.expect(
-        Rule.POSTGRES_IDENTITY, at(env, "POSTGRES_USER") == at(env, "POSTGRES_DB") == database.name, database.service
-    )
-    network = database.network
-    attached = {name for name, spec in services.items() if network in mapping(at(spec, "networks"))}
-    private = at(config, "networks", network, "internal") is True
-    found.expect(
-        Rule.OWNER_NETWORK,
-        private and keys(at(service, "networks")) == [network] and attached == {database.service, *consumers},
-        database.service,
-    )
-
-
-def check_isolation(config: object, project: str, package: Package) -> list[Problem]:
-    """The package as rendered for this run touches nothing outside its own project."""
-    found = Findings()
-    services = mapping(at(config, "services"))
-    found.expect(Rule.PROJECT_NAME, at(config, "name") == project)
-    found.expect(Rule.SERVICES, set(services) == package.services)
-    for name, service in services.items():
-        found.expect(
-            Rule.PUBLISHED,
-            not sequence(at(service, "ports")) and at(service, "network_mode") in (None, "none"),
-            name,
-        )
-    found.expect(Rule.NETWORK_INTERNAL, at(config, "networks", "default", "internal"))
-    _check_resources(found, config, project)
-    for database in package.databases:
-        _check_postgres(found, config, database, package.consumers(database))
-    _check_apps(found, services, package)
-    return found.problems
 
 
 def check_unused(*listings: str) -> list[Problem]:
@@ -292,9 +177,69 @@ def check_refusal(status: int, said: str, subject: str, reason: str) -> list[Pro
 
 def check_migration_dependencies(package: Package, services: str) -> list[Problem]:
     found = Findings()
-    expected = {"workshop-schema", *(db.service for db in package.schema_databases)}
+    expected = {"workshop-schema", *(db.service for db in package.schema_databases if db in package.postgres)}
     found.expect(Rule.MIGRATION_DEPENDENCIES, set(services.splitlines()) == expected)
     return found.problems
+
+
+def copy_sqlite_files(archive: Path, name: str, destination: Path) -> set[str]:
+    """Read the stopped container's database directory, including uncheckpointed WALs."""
+    databases = set()
+    with tarfile.open(archive) as files:
+        for entry in files:
+            path = PurePosixPath(entry.name)
+            if path.parent != PurePosixPath(name) or not path.name.endswith((".sqlite3", ".sqlite3-wal")):
+                continue
+            if not entry.isfile():
+                raise ToolError(f"expected a regular SQLite file: {entry.name}")
+            source = files.extractfile(entry)
+            assert source is not None
+            with source, (destination / path.name).open("wb") as copy:
+                shutil.copyfileobj(source, copy)
+            databases.add(path.name.removesuffix("-wal"))
+    return databases
+
+
+def sqlite_owner(directory: Path, db: Database) -> tuple[str, str]:
+    path = directory / db.file
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+            schema = "\n".join(row[0] for row in connection.execute(SQLITE_SCHEMA_QUERY))
+            history = "\n".join("|".join(map(str, row)) for row in connection.execute(SQLITE_HISTORY_QUERY))
+    except sqlite3.Error as error:
+        raise ToolError(f"{db.name}: could not read {db.file}: {error}") from error
+    return schema, history
+
+
+@dataclass(frozen=True)
+class LocalInstallation:
+    """Stable public Library binding and settings key observed after startup."""
+
+    settings_key: str
+    location: str | None
+    marker: str | None
+
+
+def default_library(settings: object) -> str | None:
+    """The release's existing local managed destination, not a configured network root."""
+    locations = sequence(at(settings, "locations"))
+    if len(locations) != 1 or at(settings, "can_add_s3") is not False:
+        return None
+    location = locations[0]
+    destination = (at(location, "name"), at(location, "kind"), at(location, "external"))
+    if destination != ("Workshop Library", "filesystem", None):
+        return None
+    if not all(at(location, field) is True for field in ("is_default", "available")):
+        return None
+    identifier = at(location, "id")
+    return identifier if isinstance(identifier, str) else None
+
+
+def is_uuid(value: str | None) -> bool:
+    try:
+        return value is not None and UUID(value).int != 0
+    except ValueError:
+        return False
 
 
 class Run:
@@ -350,29 +295,39 @@ class Run:
     def up(self, *options: str) -> None:
         self.do("up", "--no-build", *options, "-d", "--wait", "--wait-timeout", "120")
 
+    def migrate_workshop(self) -> None:
+        self.do("up", "--no-build", "-d", "workshop-schema")
+        # Compose wait may only select running containers. SQLite init can
+        # already have exited by then; Docker wait handles either state by ID.
+        container = self.do("ps", "--all", "--quiet", "workshop-schema").strip()
+        status = self.engine("wait", container).strip() if container else "no schema container"
+        require(self.package.name, [] if status == "0" else [Problem(Rule.MIGRATION_EXIT, status)])
+
     def clean_install(self) -> None:
         if self.package.schema_databases:
-            self.do("up", "--no-build", "-d", "workshop-schema")
-            self.do("wait", "workshop-schema")
+            self.migrate_workshop()
             services = self.do("ps", "--all", "--services")
             require(self.package.name, check_migration_dependencies(self.package, services))
-            self.verify_databases("migration-only startup", self.package.schema_databases)
+            self.verify_postgres("migration-only startup", self.package.schema_databases)
+            self.verify_files(
+                "migration-only startup", "workshop-schema", self.package.database_dir, self.package.schema_databases
+            )
         self.up()
         require(
             self.package.name,
             []
             if set(self.do("ps", "--all", "--services").splitlines()) == self.package.services
-            else [Problem(Rule.SERVICES)],
+            else [Problem(IsolationRule.SERVICES)],
         )
 
     def stop_apps(self) -> None:
-        stores = {db.service for db in self.package.databases}
+        stores = {db.service for db in self.package.postgres}
         self.do("stop", "-t", "5", *sorted(self.package.services - stores))
 
     def database_ids(self) -> dict[Database, str]:
         """Database OIDs are independent of the data in a dump."""
         sql = "SELECT oid FROM pg_database WHERE datname = current_database()"
-        return {db: self.psql(db, sql).strip() for db in self.package.databases}
+        return {db: self.psql(db, sql).strip() for db in self.package.postgres}
 
     def restore(self, db: Database) -> None:
         dump = self.tmp / f"{db.service}.dump"
@@ -382,68 +337,113 @@ class Run:
         restore = self.compose(*self.postgres(db, "pg_restore"), "-d", db.name, "--exit-on-error")
         read_into(restore, dump, self.env)
 
-    def places(self, *options: str) -> str:
-        curl = ("exec", "-T", self.package.app, "curl", "-q", "--noproxy", "*", "-sS", "--max-time", "10")
-        return self.do(*curl, *options, f"http://proxy:{self.package.port}/api/filament/places")
+    def curl(self, service: str, address: str, *options: str) -> str:
+        command = ("exec", "-T", service, "curl", "-q", "--noproxy", "*", "-sS", "--max-time", "10")
+        return self.do(*command, *options, f"http://{address}")
+
+    def proxy(self, path: str, *options: str) -> str:
+        return self.curl(self.package.app, f"proxy:{self.package.port}{path}", *options)
 
     def denied(self, *headers: str) -> None:
         write = ("-H", "Content-Type: application/json", "-d", '{"kind":"shelf","name":"Guest write"}')
-        status = self.places("-o", "/dev/null", "-w", "%{http_code}", *write, *headers)
+        status = self.proxy("/api/filament/places", "-o", "/dev/null", "-w", "%{http_code}", *write, *headers)
         require(self.package.name, check_denied(status))
 
-    def verify_databases(self, stage: str, databases: Sequence[Database]) -> None:
+    def verify_routes(self) -> None:
+        self.denied()
+        self.denied(*ADMIN)
+        if not self.package.workshop:
+            return
+        status = ("-o", "/dev/null", "-w", "%{http_code}")
+        production = self.proxy("/api/production/queue", *status, *ADMIN)
+        expected = "401" if PRODUCTION in self.package.databases else "404"
+        projects = self.proxy("/api/projects/storage/settings", *status, *ADMIN)
+        found = Findings()
+        found.expect(Rule.ROUTE, production == expected, f"Production HTTP {production}")
+        # Caddy authenticates this API before choosing the Projects profile.
+        found.expect(Rule.ROUTE, projects == "401", f"Projects HTTP {projects}")
+        if PROJECTS not in self.package.databases:
+            document = self.curl("prism3d", "127.0.0.1:8080/_prism3d/release/projects", *status)
+            found.expect(Rule.ROUTE, document == "404", f"omitted Projects document HTTP {document}")
+        require(self.package.name, found.problems)
+
+    def verify_postgres(self, stage: str, databases: Sequence[Database]) -> None:
         for db in databases:
+            if db not in self.package.postgres:
+                continue
             label = f"{self.package.name} after {stage}"
             require(label, check_schema(db.name, self.psql(db, SCHEMA_QUERY)))
             require(label, check_history(db.name, self.psql(db, HISTORY_QUERY)))
 
-    def verify_data(self, stage: str, *, fresh: bool = False) -> None:
+    def verify_files(
+        self, stage: str, service: str, directory: PurePosixPath, databases: Sequence[Database]
+    ) -> dict[Database, str]:
         label = f"{self.package.name} after {stage}"
-        self.verify_databases(stage, self.package.databases)
+        expected = {db.file: db for db in databases if db not in self.package.postgres}
+        with tempfile.TemporaryDirectory(dir=self.tmp) as work:
+            path = Path(work)
+            archive = path / "databases.tar"
+            write_from(self.compose("cp", f"{service}:{directory}", "-"), archive, self.env)
+            present = copy_sqlite_files(archive, directory.name, path)
+            found = Findings()
+            found.expect(Rule.LOCAL_FILES, present == expected.keys(), f"{directory}: {sorted(present)}")
+            require(label, found.problems)
+            histories = {}
+            for db in expected.values():
+                schema, history = sqlite_owner(path, db)
+                require(label, check_schema(db.name, schema))
+                require(label, check_history(db.name, history))
+                histories[db] = history
+            return histories
+
+    def verify_data(self, stage: str, *, fresh: bool = False) -> LocalInstallation:
+        label = f"{self.package.name} after {stage}"
+        self.verify_postgres(stage, self.package.databases)
         found = Findings()
-        if PROJECTS in self.package.databases:
+        if PROJECTS in self.package.postgres:
             profiles = self.psql(PROJECTS, "select profile_id from discover_settings").splitlines()
             found.expect(Rule.DISCOVER_CHANGED, profiles == ([] if fresh else [DISCOVER_PROFILE]))
-        if PRODUCTION in self.package.databases:
+        if PRODUCTION in self.package.postgres:
             queue = self.psql(PRODUCTION, "select id, copies from plate_requests").splitlines()
             found.expect(Rule.QUEUE_CHANGED, queue == ([] if fresh else [f"{QUEUE_REQUEST}|2"]))
         require(label, found.problems)
-        self.denied()
-        self.denied(*ADMIN)
-        stock = json.loads(self.places("-f"))
+        self.verify_routes()
+        stock = json.loads(self.proxy("/api/filament/places", "-f"))
         require(label, check_empty(stock) if fresh else check_inventory(stock, self.original))
         self.original = labels(stock)
+        return self.installation(label)
+
+    def installation(self, label: str) -> LocalInstallation:
+        found = Findings()
+        session = self.do("exec", "-T", self.package.app, "printenv", "PRISM3D_SESSION_KEY").strip()
+        found.expect(Rule.INSTALLATION_KEYS, session == self.env["PRISM3D_SESSION_KEY"], self.package.app)
+        settings = ""
+        if self.package.workshop:
+            settings = self.do("exec", "-T", "prism3d", "cat", SETTINGS_KEY_FILE).strip()
+            found.expect(Rule.INSTALLATION_KEYS, re.fullmatch(r"[0-9a-f]{64}", settings), SETTINGS_KEY_FILE)
+        location = None
+        marker = None
+        if PROJECTS in self.package.databases:
+            # The trusted Projects listener sees exactly what a verified admin
+            # would see; the public proxy denial is checked separately.
+            payload = self.curl("projects", "127.0.0.1:8080/api/projects/storage/settings", "-f", *ADMIN)
+            location = default_library(json.loads(payload))
+            marker = self.do("exec", "-T", "projects", "cat", str(STORAGE_DIR / "library/.prism3d-storage")).strip()
+            found.expect(Rule.STORAGE_LOCATION, is_uuid(location) and is_uuid(marker))
+            if STORAGE in self.package.postgres:
+                binding = self.psql(STORAGE, STORAGE_BINDING).splitlines()
+                found.expect(Rule.STORAGE_LOCATION, binding == [f"{location}|{marker}"], "PostgreSQL binding")
+        require(label, found.problems)
+        return LocalInstallation(settings, location, marker)
 
     def seed(self) -> None:
         self.psql(self.package.inventory, INVENTORY)
-        if PROJECTS in self.package.databases:
+        if PROJECTS in self.package.postgres:
             self.psql(PROJECTS, f"insert into discover_settings (profile_id) values ('{DISCOVER_PROFILE}')")
-        if PRODUCTION in self.package.databases:
+        if PRODUCTION in self.package.postgres:
             self.psql(PRODUCTION, QUEUE_FIXTURE)
 
-    def verify_missing_url(self, url: str, service: str, *command: str) -> None:
-        compose = self.compose(
-            "run", "--rm", "-T", "--no-deps", "--entrypoint", "env", service, "-u", url, "timeout", "45", *command
-        )
-        result = run(compose, cwd=ROOT, env=self.env, capture=True, check=False)
-        subject = f"{service} without {url}"
-        require(self.package.name, check_refusal(result.returncode, result.stdout + result.stderr, subject, url))
-
-    def verify_required_urls(self) -> None:
-        if self.package.schema_databases:
-            for db in self.package.schema_databases:
-                # An empty Filament URL is how the reduced Printers fixture omits Filament.
-                if db != MOUNTED:
-                    self.verify_missing_url(db.key, "workshop-schema", "prism3d", "migrate")
-        else:
-            for db in self.package.databases:
-                self.verify_missing_url(db.key, "filament", "filament-service")
-        if PROJECTS in self.package.databases:
-            self.verify_projects_opt_in()
-
-    def verify_projects_opt_in(self) -> None:
-        # An absent URL selects SQLite. A present invalid URL must fail, not
-        # create a local owner database in place of the configured PostgreSQL.
+    def verify_invalid_url(self, service: str, db: Database, *command: str) -> None:
         result = run(
             self.compose(
                 "run",
@@ -452,11 +452,11 @@ class Run:
                 "--no-deps",
                 "--entrypoint",
                 "env",
-                "projects",
-                "DATABASE_URL=not-postgres",
+                service,
+                f"{db.key}=not-postgres",
                 "timeout",
                 "45",
-                "project-service",
+                *command,
             ),
             cwd=ROOT,
             env=self.env,
@@ -468,8 +468,8 @@ class Run:
             check_refusal(
                 result.returncode,
                 result.stdout + result.stderr,
-                "Projects PostgreSQL opt-in",
-                "DATABASE_URL must be a PostgreSQL connection URL",
+                f"{service} with invalid {db.name} URL",
+                f"{db.key} must be a PostgreSQL connection URL",
             ),
         )
 
@@ -486,22 +486,76 @@ class Run:
         for service in sorted(self.package.services & sources.keys()):
             self.engine("tag", "--", sources[service], f"{self.project}-{service}")
 
+    def owner_file_histories(self, stage: str) -> dict[Database, str]:
+        package = self.package
+        app_stores = [db for db in package.databases if db not in PROJECT_STORES]
+        histories = self.verify_files(stage, package.app, package.database_dir, app_stores)
+        if PROJECTS in package.databases:
+            histories.update(self.verify_files(stage, "projects", STORAGE_DIR, PROJECT_STORES))
+        return histories
+
+    def sqlite_file_ids(self) -> dict[str, str]:
+        """An empty but freshly recreated database is not a persistence proof."""
+        ids = {}
+        for service in (self.package.app, "projects"):
+            directory = STORAGE_DIR if service == "projects" else self.package.database_dir
+            paths = [
+                str(directory / db.file)
+                for db in self.package.databases
+                if db not in self.package.postgres and service == self.package.consumers(db)[0]
+            ]
+            if paths:
+                ids[service] = self.do("exec", "-T", service, "stat", "-c", "%i", *paths)
+        return ids
+
     def exercise(self) -> str:
         package = self.package
         print(f"{package.name}: fresh install", flush=True)
         self.clean_install()
-        self.verify_data("fresh install", fresh=True)
-        if package in (WORKSHOP, STANDALONE):
-            self.exercise_recovery()
-        return self.psql(package.inventory, HISTORY_QUERY)
+        initial = self.verify_data("fresh install", fresh=True)
+        if package.postgres == package.databases:
+            self.owner_file_histories("Postgres fresh install")
+            self.exercise_recovery(initial)
+            return self.psql(package.inventory, HISTORY_QUERY).strip()
 
-    def exercise_recovery(self) -> None:
-        self.verify_required_urls()
+        files = self.sqlite_file_ids()
+        container = self.do("ps", "-q", package.app).strip()
+        self.stop_apps()
+        histories = self.owner_file_histories("SQLite fresh install")
+        if package == WORKSHOP:
+            self.verify_invalid_url("workshop-schema", MACHINES, "prism3d", "migrate")
+            self.verify_invalid_url("prism3d", MACHINES, "prism3d")
+            self.verify_invalid_url("projects", PROJECTS, "project-service")
+            self.verify_invalid_url("projects", STORAGE, "project-service")
+        if package in (WORKSHOP, STANDALONE, MIXED):
+            print(f"{package.name}: cold recreation with retained volumes", flush=True)
+            self.up("--force-recreate")
+            after = self.verify_data("SQLite recreation", fresh=True)
+            current = self.do("ps", "-q", package.app).strip()
+            found = Findings()
+            found.expect(Rule.RECREATION, container and current and current != container, "application container")
+            found.expect(Rule.RECREATION, files == self.sqlite_file_ids(), "SQLite file IDs")
+            require(package.name, found.problems)
+            self.verify_installation_retained(initial, after)
+            self.stop_apps()
+            require(
+                package.name,
+                [] if histories == self.owner_file_histories("SQLite recreation") else [Problem(Rule.RECREATION)],
+            )
+        return histories[package.inventory]
+
+    def verify_installation_retained(self, before: LocalInstallation, after: LocalInstallation) -> None:
+        found = Findings()
+        found.expect(Rule.INSTALLATION_KEYS, before.settings_key == after.settings_key)
+        found.expect(Rule.STORAGE_LOCATION, (before.location, before.marker) == (after.location, after.marker))
+        require(self.package.name, found.problems)
+
+    def exercise_recovery(self, initial: LocalInstallation) -> None:
         self.seed()
         self.verify_data("inserting current-schema fixtures")
         print(f"{self.package.name}: recreating containers with retained volumes", flush=True)
         self.up("--force-recreate")
-        self.verify_data("recreate")
+        self.verify_installation_retained(initial, self.verify_data("recreate"))
 
         print(f"{self.package.name}: restoring Filament alone into an empty database", flush=True)
         self.stop_apps()
@@ -511,7 +565,7 @@ class Run:
         after = self.database_ids()
         changed = {db for db in before if after[db] != before[db]}
         require(self.package.name, [] if changed == {self.package.inventory} else [Problem(Rule.RESTORE_SELECTION)])
-        self.verify_data("Filament-only restore")
+        self.verify_installation_retained(initial, self.verify_data("Filament-only restore"))
 
     def check(self, local: Images | None) -> str:
         print(f"{self.project}: checking isolation", flush=True)
@@ -535,12 +589,21 @@ def check(local: Images | None) -> None:
     endpoint = output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).strip()
     if not endpoint.startswith("unix://"):
         raise ToolError("Package recovery requires a local Docker socket")
-    baseline: str | None = None
-    for package in (WORKSHOP, STANDALONE, WITHOUT_WORKFLOW, WITHOUT_PROJECTS):
+    baselines: dict[bool, str] = {}
+    for package in (
+        WORKSHOP,
+        STANDALONE,
+        WITHOUT_WORKFLOW,
+        WITHOUT_PROJECTS,
+        POSTGRES_WORKSHOP,
+        POSTGRES_STANDALONE,
+        MIXED,
+    ):
         with tempfile.TemporaryDirectory() as tmp:
             history = Run(package, endpoint, Path(tmp)).check(local)
-            require(package.name, [] if baseline in (None, history) else [Problem(Rule.SHARED_BASELINE)])
-            baseline = history
+            postgres = package.inventory in package.postgres
+            baseline = baselines.setdefault(postgres, history)
+            require(package.name, [] if baseline == history else [Problem(Rule.SHARED_BASELINE)])
     print("Workshop profiles and standalone Filament fresh install and recovery checks passed")
 
 

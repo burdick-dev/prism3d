@@ -26,9 +26,10 @@ legacy Library to try to attach it.
 ## Databases and recovery
 
 The [Projects migration history](../../apps/projects/service/migrations/README.md)
-and subsequent managed-object migration run in the dedicated Projects
-PostgreSQL database. For recovery of a compatible installation, retain that
-database, the Storage catalog and all enrolled destinations, including
+and subsequent managed-object migration run in the dedicated Projects database.
+By default `projects.sqlite3` and the Storage `catalog.sqlite3` are separate
+files on persistent local disk; [either owner can use PostgreSQL](deployment.md#database-selection).
+For recovery of a compatible installation, retain both databases and all enrolled destinations, including
 working directories, with their keys and configuration. Changing the
 deployment configuration does not move files: a mismatched destination is
 unavailable, not a replacement for the original.

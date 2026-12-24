@@ -46,6 +46,8 @@ use crate::moving;
 use crate::my_spools;
 use crate::tag_links::link_tag;
 
+mod store;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/filament/spools/untagged", get(untagged))
@@ -137,13 +139,7 @@ async fn link_spool(
     }
     let spool = history::current(change, code).await?;
     spool.in_use()?;
-    let tagged: bool = sqlx::query_scalar(
-        "select exists (select 1 from spool_tags where spool_id = $1 and kind <> 'nfc' \
-         and released_at is null)",
-    )
-    .bind(spool.id)
-    .fetch_one(&mut **change)
-    .await?;
+    let tagged = store::already_linked(change, spool.id).await?;
     if tagged {
         return Err(Failure::Conflict(
             "This spool already has an RFID tag. Remove it first.".to_string(),
@@ -236,22 +232,7 @@ async fn unlinked(
     caller: Option<Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
     state.reconcile_moves().await?;
-    let rows: Vec<Row> = sqlx::query_as(
-        "select p.id as place_id, pp.printer_id as printer, pp.unit_id, pp.position, pp.holder, pp.tag_kind as kind, \
-         upper(btrim(pp.tag)) as value, place_name(p.name, p.label, pr.name) as place, \
-         (select s.code from spools s where s.place_id = p.id and s.archived_at is null \
-             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
-             order by s.placed_at desc, s.number limit 1) as placed, \
-         pp.material, pp.color, pp.brand, pp.product \
-         from filament_slot_display pp join filament_machine_display pr on pr.id = pp.printer_id \
-         join places p on p.id = pp.place_id \
-         where pp.loaded and btrim(pp.tag) <> '' \
-         and not exists (select 1 from spool_tags t where t.kind = pp.tag_kind \
-             and t.value = upper(btrim(pp.tag)) and t.released_at is null) \
-         order by p.position, lower(place_name(p.name, p.label, pr.name)), pp.position",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+    let rows = store::unlinked(&state.pool).await?;
     let mut reviews = std::collections::HashMap::new();
     if let (Some(machines), Some(caller)) = (&state.machines, &caller) {
         let slots = SelectedSlot::all(&state.pool)

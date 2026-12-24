@@ -10,15 +10,13 @@ use axum::response::Response;
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::postgres::PgRow;
-use uuid::Uuid;
 
 use crate::Failure;
 use crate::access::Admin;
 
-/// An entry as settings shows it: one address bare, a range with its prefix. For a `cidr` column
-/// named `network`.
-pub const SHOWN: &str = "case when masklen(network) = case family(network) when 4 then 32 \
-                         else 128 end then host(network) else network::text end";
+pub(crate) mod store;
+
+use store::List;
 
 /// The longest name an entry may have.
 const NAME_LIMIT: usize = 80;
@@ -95,24 +93,6 @@ impl From<Option<Overlap>> for InTheWay {
     }
 }
 
-/// The oldest entry of `table`, a list with `name` and `network` columns, that overlaps any of
-/// `networks`, with the first of them it overlaps as `ours`.
-pub async fn overlap(
-    pool: &PgPool,
-    table: &'static str,
-    networks: &[&str],
-) -> Result<Option<Overlap>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select name, {SHOWN} as shown, network >>= network(ours.address::inet) as covers, \
-         (select {SHOWN} from (select network(ours.address::inet) as network) shown) as ours \
-         from {table}, unnest($1::text[]) with ordinality as ours(address, place) \
-         where network && network(ours.address::inet) order by ours.place, created_at limit 1"
-    )))
-    .bind(networks)
-    .fetch_optional(pool)
-    .await
-}
-
 /// The constraint that refused a write, if one did.
 pub fn refused_by(error: &sqlx::Error) -> Option<&str> {
     error
@@ -123,16 +103,15 @@ pub fn refused_by(error: &sqlx::Error) -> Option<&str> {
 /// What to say when `constraint` refuses an entry: the entry in the way is looked up in `table`.
 pub struct Refusal {
     pub constraint: &'static str,
-    pub table: &'static str,
+    pub table: List,
     pub says: fn(InTheWay) -> Failure,
 }
 
-/// Adds an entry to `table` (a settings list with `id`, `network`, `name`, `created_at` and the
-/// `last` column) and answers 201 with it, or the refusal of the constraint that kept it out.
+/// Adds an entry to a settings list and answers 201 with it, or the refusal of the constraint
+/// that kept it out.
 pub async fn add<T>(
     admin: Admin,
-    table: &'static str,
-    last: &'static str,
+    table: List,
     (network, name): (String, String),
     refusals: &[Refusal],
 ) -> Result<Response, Failure>
@@ -140,15 +119,7 @@ where
     T: for<'r> sqlx::FromRow<'r, PgRow> + Serialize + Send + Unpin,
 {
     let mut tx = admin.begin().await?;
-    let added: Result<T, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into {table} (id, network, name) values ($1, network($2::inet), $3) \
-         returning id, {SHOWN} as network, name, created_at, {last}"
-    )))
-    .bind(Uuid::new_v4())
-    .bind(&network)
-    .bind(&name)
-    .fetch_one(&mut *tx)
-    .await;
+    let added = store::insert::<T>(&mut tx, table, &network, &name).await;
     match added {
         Ok(entry) => {
             admin.commit(tx).await?;
@@ -177,7 +148,7 @@ pub async fn refused(
     let Some(refusal) = refusal else {
         return error.into();
     };
-    match overlap(pool, refusal.table, networks).await {
+    match store::overlap(pool, refusal.table, networks).await {
         Ok(found) => (refusal.says)(found.into()),
         Err(error) => error.into(),
     }

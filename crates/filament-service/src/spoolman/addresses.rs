@@ -2,8 +2,6 @@
 //! only code that reads or writes `spoolman_addresses`. It works whether or not the workshop
 //! requires sign-in: the programs it admits can't sign in, so their address is the only check.
 
-use std::net::IpAddr;
-
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
@@ -20,7 +18,6 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -31,7 +28,11 @@ use crate::network::InTheWay;
 use crate::network::Overlap;
 use crate::network::OverlapCode;
 use crate::network::Refusal;
-use crate::network::SHOWN;
+use crate::network::store::{self as networks, List};
+
+mod store;
+
+pub use store::{admits, covers};
 
 pub fn routes() -> Router<AppState> {
     manual_routes().route("/api/filament/spoolman/addresses/tailnet", post(add_device))
@@ -60,14 +61,7 @@ pub struct Address {
 }
 
 async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
-    let addresses: Vec<Address> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select s.id, {SHOWN} as network, s.name, s.created_at, s.last_request_at, \
-         s.tailnet_device, d.gone_since as device_gone_since \
-         from spoolman_addresses s left join tailnet_devices d on d.id = s.tailnet_device \
-         order by s.created_at, network, s.id"
-    )))
-    .fetch_all(&state.pool)
-    .await?;
+    let addresses = store::list(&state.pool).await?;
     Ok(Json(json!({ "addresses": addresses })).into_response())
 }
 
@@ -101,26 +95,19 @@ async fn add(
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
     let checked = network::checked(&adding.network, &adding.name)?;
-    network::add::<Address>(
-        admin,
-        "spoolman_addresses",
-        "last_request_at",
-        checked,
-        &REFUSALS,
-    )
-    .await
+    network::add::<Address>(admin, List::SpoolmanAddresses, checked, &REFUSALS).await
 }
 
 /// What refuses an entry: another entry, or a trusted proxy, in the way.
 const REFUSALS: [Refusal; 2] = [
     Refusal {
         constraint: "spoolman_addresses_no_overlap",
-        table: "spoolman_addresses",
+        table: List::SpoolmanAddresses,
         says: overlapping,
     },
     Refusal {
         constraint: "spoolman_addresses_apart",
-        table: "trusted_proxies",
+        table: List::TrustedProxies,
         says: proxy_in_the_way,
     },
 ];
@@ -151,14 +138,7 @@ async fn add_device(
 ) -> Result<Response, Failure> {
     let Json(adding) = adding?;
     let mut tx = admin.begin().await?;
-    let device: Option<(String, Vec<String>, bool)> = sqlx::query_as(
-        "select d.name, array(select host(a) from unnest(d.addresses) a), \
-         exists (select 1 from spoolman_addresses s where s.tailnet_device = d.id) \
-         from tailnet_devices d where d.id = $1 and d.gone_since is null",
-    )
-    .bind(&adding.device)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let device = store::device(&mut tx, &adding.device).await?;
     let Some((name, addresses, listed)) = device else {
         return Err(Failure::NotFound(
             "That device is not on the tailnet now. Reload to see the devices there are.".into(),
@@ -167,16 +147,7 @@ async fn add_device(
     if listed {
         return Err(Failure::Conflict(format!("{name} is already listed.")));
     }
-    let added: Result<Vec<Address>, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into spoolman_addresses (id, network, name, tailnet_device) \
-         select gen_random_uuid(), network(a::inet), $2, $3 from unnest($1::text[]) a \
-         returning id, {SHOWN} as network, name, created_at, last_request_at, tailnet_device"
-    )))
-    .bind(&addresses)
-    .bind(&name)
-    .bind(&adding.device)
-    .fetch_all(&mut *tx)
-    .await;
+    let added = store::insert_device_addresses(&mut tx, &name, &adding.device, &addresses).await;
     match added {
         Ok(added) => {
             admin.commit(tx).await?;
@@ -192,40 +163,13 @@ async fn add_device(
 
 async fn remove(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let mut tx = admin.begin().await?;
-    let removed = sqlx::query("delete from spoolman_addresses where id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let removed = networks::remove(&mut tx, List::SpoolmanAddresses, id).await?;
     admin.commit(tx).await?;
     if removed == 1 {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Err(Failure::NotFound("No entry has that id.".into()))
     }
-}
-
-/// The entry that admits `caller`, if one does, noting when it last made a request. Entries never
-/// overlap, so at most one does.
-pub async fn admits(pool: &PgPool, caller: IpAddr) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "update spoolman_addresses set last_request_at = now() where network >>= $1::inet \
-         returning id",
-    )
-    .bind(caller.to_string())
-    .fetch_optional(pool)
-    .await
-}
-
-/// Whether an entry still covers `caller`, without noting a request: an open websocket asks this,
-/// and holding one open is not making requests.
-pub async fn covers(pool: &PgPool, caller: IpAddr) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists (select 1 from spoolman_addresses where network >>= $1::inet)",
-    )
-    .bind(caller.to_string())
-    .fetch_one(pool)
-    .await
 }
 
 #[cfg(test)]

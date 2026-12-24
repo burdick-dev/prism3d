@@ -31,7 +31,9 @@ use crate::network::InTheWay;
 use crate::network::Overlap;
 use crate::network::OverlapCode;
 use crate::network::Refusal;
-use crate::network::SHOWN;
+use crate::network::store::{self as networks, List};
+
+pub(crate) mod store;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -57,12 +59,7 @@ pub struct Proxy {
 /// address, and the address this request reached the bundled proxy from, so a proxy in front of it
 /// can be recognized and trusted.
 async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, Failure> {
-    let proxies: Vec<Proxy> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select id, {SHOWN} as network, name, created_at, last_forwarded_at \
-         from trusted_proxies order by created_at, network, id"
-    )))
-    .fetch_all(&state.pool)
-    .await?;
+    let proxies = store::list(&state.pool).await?;
     let seen_from = caller_address::peer(&headers).map(|address| address.to_string());
     Ok(Json(json!({ "proxies": proxies, "seen_from": seen_from })).into_response())
 }
@@ -83,18 +80,17 @@ async fn add(
     let checked = network::checked(&adding.network, &adding.name)?;
     network::add::<Proxy>(
         admin,
-        "trusted_proxies",
-        "last_forwarded_at",
+        List::TrustedProxies,
         checked,
         &[
             Refusal {
                 constraint: "trusted_proxies_no_overlap",
-                table: "trusted_proxies",
+                table: List::TrustedProxies,
                 says: another_proxy,
             },
             Refusal {
                 constraint: "trusted_proxies_apart",
-                table: "spoolman_addresses",
+                table: List::SpoolmanAddresses,
                 says: allowed_address,
             },
         ],
@@ -143,18 +139,7 @@ const TAILSCALE_SERVE_NAME: &str = "Tailscale serve";
 /// trusted, by itself or within a range, is left as it is. Answers the proxies added.
 async fn tailscale_serve(admin: Admin) -> Result<Response, Failure> {
     let mut tx = admin.begin().await?;
-    // One statement, so an allowlist entry that refuses either address leaves both out.
-    let added: Result<Vec<Proxy>, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into trusted_proxies (id, network, name) \
-         select gen_random_uuid(), network(address::inet), $2 \
-         from unnest($1::text[]) with ordinality as serve(address, place) order by place \
-         on conflict do nothing \
-         returning id, {SHOWN} as network, name, created_at, last_forwarded_at"
-    )))
-    .bind(TAILSCALE_SERVE)
-    .bind(TAILSCALE_SERVE_NAME)
-    .fetch_all(&mut *tx)
-    .await;
+    let added = store::trust_serve(&mut tx).await;
     match added {
         Ok(mut added) => {
             tx.commit().await?;
@@ -165,7 +150,7 @@ async fn tailscale_serve(admin: Admin) -> Result<Response, Failure> {
         Err(error) if network::refused_by(&error) == Some("trusted_proxies_apart") => {
             tx.rollback().await?;
             let found =
-                network::overlap(&admin.pool, "spoolman_addresses", &TAILSCALE_SERVE).await?;
+                networks::overlap(&admin.pool, List::SpoolmanAddresses, &TAILSCALE_SERVE).await?;
             Err(allowed_address(found.into()))
         }
         Err(error) => Err(error.into()),
@@ -174,11 +159,7 @@ async fn tailscale_serve(admin: Admin) -> Result<Response, Failure> {
 
 async fn remove(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
     let mut tx = admin.begin().await?;
-    let removed = sqlx::query("delete from trusted_proxies where id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let removed = networks::remove(&mut tx, List::TrustedProxies, id).await?;
     tx.commit().await?;
     if removed == 1 {
         Ok(StatusCode::NO_CONTENT.into_response())

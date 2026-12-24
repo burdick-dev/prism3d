@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::pin::Pin;
+use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use super::Window;
@@ -26,15 +27,23 @@ uuid_id!(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineModel(String);
 
-impl TryFrom<&str> for MachineModel {
-    type Error = ReadinessError;
+impl FromStr for MachineModel {
+    type Err = ReadinessError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value.is_empty() || value.trim() != value {
             Err(ReadinessError::Unavailable)
         } else {
             Ok(Self(value.to_owned()))
         }
+    }
+}
+
+impl TryFrom<&str> for MachineModel {
+    type Error = ReadinessError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 

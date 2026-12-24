@@ -6,7 +6,9 @@ use reqwest::{Certificate, Client, RequestBuilder};
 use sqlx::PgPool;
 use tokio::sync::OnceCell;
 
-use super::{Failure, ISSUER, RESOURCE, Registration, credential, http::provider_error};
+use super::{
+    Failure, ISSUER, RESOURCE, Registration, credential, http::provider_error, store::clients,
+};
 use crate::error::{ApiError, ApiResult, internal};
 
 /// Only the loopback test server varies. No registration, account or
@@ -91,13 +93,9 @@ impl Connector {
         let app = self
             .app
             .get_or_try_init(|| async {
-                let id: Option<String> = sqlx::query_scalar(
-                    "select client_id from prusa_clients where redirect_uri = $1",
-                )
-                .bind(&redirect_uri)
-                .fetch_optional(pool)
-                .await
-                .map_err(internal("read Prusa client"))?;
+                let id = clients::find(pool, &redirect_uri)
+                    .await
+                    .map_err(internal("read Prusa client"))?;
                 if let Some(client_id) = id {
                     return Ok(Registration {
                         transport: self.transport().map_err(provider_error)?,
@@ -111,17 +109,9 @@ impl Connector {
                 let mut app = Registration::register_at(origin, self)
                     .await
                     .map_err(provider_error)?;
-                // Concurrent service starts must agree on the winning public client.
-                app.client_id = sqlx::query_scalar(
-                    "insert into prusa_clients (redirect_uri, client_id) values ($1, $2)
-                         on conflict (redirect_uri) do update set client_id = prusa_clients.client_id
-                         returning client_id",
-                )
-                .bind(&redirect_uri)
-                .bind(&app.client_id)
-                .fetch_one(pool)
-                .await
-                .map_err(internal("save Prusa client"))?;
+                app.client_id = clients::save(pool, &redirect_uri, &app.client_id)
+                    .await
+                    .map_err(internal("save Prusa client"))?;
                 Ok(app)
             })
             .await?;

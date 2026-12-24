@@ -2,11 +2,13 @@
 
 use std::net::Ipv4Addr;
 
+use sea_query::{Expr, ExprTrait, Func, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::{Postgres, Transaction};
+use sqlx::{AssertSqlSafe, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Accounts, STALE, Saved, camera, current};
+use super::{ACCOUNTS, Accounts, Action, BINDINGS, STALE, Saved, camera, current};
 use crate::error::{ApiResult, internal};
 
 #[derive(Deserialize)]
@@ -31,39 +33,53 @@ impl Accounts<'_> {
     ) -> ApiResult<()> {
         // Keep the locally checked grant current through the edit, even
         // if another request is replacing or revoking it.
-        sqlx::query_as::<_, Saved>(
-            "select id, name, revision, subject_hash, sealed_grant, checked_at
-             from prusa_accounts where profile_id = $1 and id = $2 and revision = $3 for update",
-        )
-        .bind(self.profile)
-        .bind(edit.account_id)
-        .bind(edit.revision)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(internal("lock personal Prusa connection"))?
-        .filter(|account| self.connected(account))
-        .ok_or(STALE)?;
+        let action = Action {
+            id: edit.account_id,
+            revision: edit.revision,
+        };
+        let (sql, args) = Query::select()
+            .columns(Saved::COLUMNS)
+            .from(ACCOUNTS)
+            .and_where(action.account_scope(self.profile))
+            .lock(LockType::Update)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with::<_, Saved, _>(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal("lock personal Prusa connection"))?
+            .filter(|account| self.connected(account))
+            .ok_or(STALE)?;
 
-        let updated = sqlx::query(
-            "update prusa_printers set name = $5, location = $6,
-                 buddy_camera_ip = case when $7 then $8 else buddy_camera_ip end,
-                 buddy_camera_id = case when $7 then $9 else buddy_camera_id end,
-                 cloud_snapshots = coalesce($10, cloud_snapshots)
-             where profile_id = $1 and account_id = $2 and verified_revision = $3 and id = $4",
-        )
-        .bind(self.profile)
-        .bind(edit.account_id)
-        .bind(edit.revision)
-        .bind(edit.id)
-        .bind(edit.name)
-        .bind(edit.location)
-        .bind(edit.buddy_camera.is_some())
-        .bind(edit.buddy_camera.flatten().map(|ip| ip.to_string()))
-        .bind(edit.buddy_camera.flatten().map(|_| Uuid::new_v4()))
-        .bind(edit.cloud_snapshots)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("edit personal Prusa printer"))?;
+        let camera_sent = Expr::val(edit.buddy_camera.is_some());
+        let camera = edit.buddy_camera.flatten();
+        let (sql, args) = Query::update()
+            .table(BINDINGS)
+            .value("name", edit.name)
+            .value("location", edit.location)
+            .value(
+                "buddy_camera_ip",
+                Expr::case(camera_sent.clone(), camera.map(|ip| ip.to_string()))
+                    .finally(Expr::col("buddy_camera_ip")),
+            )
+            .value(
+                "buddy_camera_id",
+                Expr::case(camera_sent, camera.map(|_| Uuid::new_v4()))
+                    .finally(Expr::col("buddy_camera_id")),
+            )
+            .value(
+                "cloud_snapshots",
+                Func::coalesce([
+                    Expr::val(edit.cloud_snapshots),
+                    Expr::col("cloud_snapshots"),
+                ]),
+            )
+            .and_where(action.binding_scope(self.profile))
+            .and_where(Expr::col("id").eq(edit.id))
+            .build_sqlx(PostgresQueryBuilder);
+        let updated = sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal("edit personal Prusa printer"))?;
         current(updated.rows_affected())?;
         tx.commit()
             .await

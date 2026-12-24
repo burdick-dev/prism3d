@@ -1,12 +1,16 @@
 //! A sign-in and the resulting grant belong to the same signed-in profile.
 //! The selected connection, name and revision are sealed before leaving Prism3D.
 
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::{Accounts, Action, STALE, current};
+use super::{
+    ACCOUNTS, Accounts, Action, BINDINGS, SIGN_INS, STALE, account_binding, current, postgres,
+};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::{ATTEMPT_LIFETIME, Grant, Pending};
 
@@ -45,17 +49,17 @@ pub(in crate::prusa) async fn require_target(
     profile: Uuid,
     action: Action,
 ) -> ApiResult<()> {
-    sqlx::query(
-        "select id from prusa_accounts
-         where profile_id = $1 and id = $2 and revision = $3 for share",
-    )
-    .bind(profile)
-    .bind(action.id)
-    .bind(action.revision)
-    .fetch_optional(db)
-    .await
-    .map_err(internal("check Prusa replacement"))?
-    .ok_or(STALE)?;
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(ACCOUNTS)
+        .and_where(action.account_scope(profile))
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await
+        .map_err(internal("check Prusa replacement"))?
+        .ok_or(STALE)?;
     Ok(())
 }
 
@@ -82,21 +86,32 @@ impl Accounts<'_> {
         if let Some(action) = target {
             require_target(&mut *tx, self.profile, action).await?;
         }
-        sqlx::query(
-            "insert into prusa_sign_ins
-                (profile_id, replacing, attempt_hash, sealed_attempt, attempt_until)
-             values ($1, $2, $3, $4, now() + interval '10 minutes')
-             on conflict (profile_id) do update set replacing = excluded.replacing,
-                attempt_hash = excluded.attempt_hash, sealed_attempt = excluded.sealed_attempt,
-                attempt_until = excluded.attempt_until",
-        )
-        .bind(self.profile)
-        .bind(target.map(|t| t.id))
-        .bind(&hash[..])
-        .bind(sealed)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("start Prusa sign-in"))?;
+        let attempt_columns = [
+            "replacing",
+            "attempt_hash",
+            "sealed_attempt",
+            "attempt_until",
+        ];
+        let (sql, args) = Query::insert()
+            .into_table(SIGN_INS)
+            .columns(["profile_id"].into_iter().chain(attempt_columns))
+            .values_panic([
+                self.profile.into(),
+                target.map(|t| t.id).into(),
+                hash.as_slice().into(),
+                sealed.into(),
+                postgres::after(ATTEMPT_LIFETIME.as_secs_f64()),
+            ])
+            .on_conflict(
+                OnConflict::column("profile_id")
+                    .update_columns(attempt_columns)
+                    .to_owned(),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal("start Prusa sign-in"))?;
         tx.commit()
             .await
             .map_err(internal("commit Prusa sign-in"))?;
@@ -107,6 +122,9 @@ impl Accounts<'_> {
     /// so a cancellation or a newer sign-in wins, even during a provider call.
     pub async fn claim(&self, state: String) -> ApiResult<Claimed> {
         let hash = Sha256::digest(state.as_bytes());
+        // PostgreSQL returns the pre-update verifier from the locked CTE, not
+        // the newly cleared column. One statement makes the claim single-use.
+        // ast-grep-ignore: owner-handwritten-query
         let sealed: Vec<u8> = sqlx::query_scalar(
             "with pending as (
                 select profile_id, sealed_attempt from prusa_sign_ins
@@ -156,56 +174,64 @@ impl Accounts<'_> {
         let mut tx = self.write().await?;
         // Lock the connection before the attempt, as in begin and disconnect.
         if let Some(action) = attempt.target {
-            sqlx::query("select id from prusa_accounts where profile_id = $1 and id = $2 and revision = $3 for update")
-                .bind(self.profile)
-                .bind(id)
-                .bind(action.revision)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(internal("lock Prusa replacement"))?
-                .ok_or(STALE)?;
-            // A different identity must select and prove its own printers.
-            // A failed replacement rolls this deletion back with the grant.
-            sqlx::query(
-                "delete from prusa_printers p using prusa_accounts a
-                 where p.profile_id = $1 and p.account_id = $2
-                   and a.profile_id = p.profile_id and a.id = p.account_id
-                   and a.subject_hash <> $3",
-            )
-            .bind(self.profile)
-            .bind(id)
-            .bind(&subject[..])
+            self.prepare_replacement(&mut tx, action, &subject).await?;
+        }
+        let (sql, args) = Query::delete()
+            .from_table(SIGN_INS)
+            .and_where(attempt_scope(self.profile, &attempt.hash))
+            .and_where(Expr::col("attempt_until").gt(Expr::current_timestamp()))
+            .and_where(Expr::col("sealed_attempt").is_null())
+            .build_sqlx(PostgresQueryBuilder);
+        let claimed = sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await
-            .map_err(internal("clear replaced Prusa bindings"))?;
-        }
-        let claimed = sqlx::query(
-            "delete from prusa_sign_ins where profile_id = $1 and attempt_hash = $2
-             and attempt_until > now() and sealed_attempt is null",
-        )
-        .bind(self.profile)
-        .bind(&attempt.hash[..])
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("complete Prusa sign-in"))?;
+            .map_err(internal("complete Prusa sign-in"))?;
         current(claimed.rows_affected())?;
-        let statement = if attempt.target.is_some() {
-            "update prusa_accounts set name = $2, subject_hash = $3, revision = $4,
-             sealed_grant = $5, checked_at = now(), check_id = null, check_until = null, verified_check = null,
-             poll_retry_at = case when subject_hash = $3 then poll_retry_at end,
-             poll_failures = case when subject_hash = $3 then poll_failures else 0 end
-             where profile_id = $6 and id = $1"
+        let (sql, args) = if attempt.target.is_some() {
+            let same_identity = Expr::col("subject_hash").eq(subject.as_slice());
+            Query::update()
+                .table(ACCOUNTS)
+                .value("name", attempt.name)
+                .value("subject_hash", subject.as_slice())
+                .value("revision", revision)
+                .value("sealed_grant", sealed)
+                .value("checked_at", Expr::current_timestamp())
+                .value("check_id", Expr::null())
+                .value("check_until", Expr::null())
+                .value("verified_check", Expr::null())
+                .value(
+                    "poll_retry_at",
+                    Expr::case(same_identity.clone(), Expr::col("poll_retry_at")),
+                )
+                .value(
+                    "poll_failures",
+                    Expr::case(same_identity, Expr::col("poll_failures")).finally(0),
+                )
+                .and_where(Expr::col("profile_id").eq(self.profile))
+                .and_where(Expr::col("id").eq(id))
+                .build_sqlx(PostgresQueryBuilder)
         } else {
-            "insert into prusa_accounts (id, name, subject_hash, revision, sealed_grant, profile_id)
-             values ($1, $2, $3, $4, $5, $6)"
+            Query::insert()
+                .into_table(ACCOUNTS)
+                .columns([
+                    "id",
+                    "name",
+                    "subject_hash",
+                    "revision",
+                    "sealed_grant",
+                    "profile_id",
+                ])
+                .values_panic([
+                    id.into(),
+                    attempt.name.into(),
+                    subject.as_slice().into(),
+                    revision.into(),
+                    sealed.into(),
+                    self.profile.into(),
+                ])
+                .build_sqlx(PostgresQueryBuilder)
         };
-        sqlx::query(statement)
-            .bind(id)
-            .bind(&attempt.name)
-            .bind(&subject[..])
-            .bind(revision)
-            .bind(sealed)
-            .bind(self.profile)
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await
             .map_err(save_error)?;
@@ -213,6 +239,45 @@ impl Accounts<'_> {
             .await
             .map_err(internal("commit Prusa account"))?;
         Ok(id)
+    }
+
+    async fn prepare_replacement(
+        &self,
+        tx: &mut PgConnection,
+        action: Action,
+        subject: &[u8; 32],
+    ) -> ApiResult<()> {
+        let (sql, args) = Query::select()
+            .column("id")
+            .from(ACCOUNTS)
+            .and_where(action.account_scope(self.profile))
+            .lock(LockType::Update)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal("lock Prusa replacement"))?
+            .ok_or(STALE)?;
+
+        // A different identity must select and prove its own printers.
+        // A failed replacement rolls this deletion back with the grant.
+        let replaced = Query::select()
+            .column("id")
+            .from(ACCOUNTS)
+            .and_where(account_binding(ACCOUNTS, BINDINGS))
+            .and_where(Expr::col("subject_hash").ne(subject.as_slice()))
+            .take();
+        let (sql, args) = Query::delete()
+            .from_table(BINDINGS)
+            .and_where(Expr::col("profile_id").eq(self.profile))
+            .and_where(Expr::col("account_id").eq(action.id))
+            .and_where(Expr::exists(replaced))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(tx)
+            .await
+            .map_err(internal("clear replaced Prusa bindings"))?;
+        Ok(())
     }
 }
 
@@ -229,13 +294,20 @@ fn save_error(error: sqlx::Error) -> ApiError {
     ApiError::internal("save Prusa account", "database write failed")
 }
 
+fn attempt_scope(profile: Uuid, hash: &[u8]) -> Expr {
+    Expr::col("profile_id")
+        .eq(profile)
+        .and(Expr::col("attempt_hash").eq(hash))
+}
+
 pub(in crate::prusa) async fn cancel(pool: &PgPool, profile: Uuid, state: &str) -> ApiResult<()> {
-    let result =
-        sqlx::query("delete from prusa_sign_ins where profile_id = $1 and attempt_hash = $2")
-            .bind(profile)
-            .bind(&Sha256::digest(state.as_bytes())[..])
-            .execute(pool)
-            .await
-            .map_err(internal("cancel Prusa"))?;
+    let (sql, args) = Query::delete()
+        .from_table(SIGN_INS)
+        .and_where(attempt_scope(profile, &Sha256::digest(state.as_bytes())))
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await
+        .map_err(internal("cancel Prusa"))?;
     current(result.rows_affected())
 }

@@ -1,9 +1,11 @@
 //! Personal connections. Every read, write and sealed credential is scoped
 //! to the session profile. No database lock spans a request to Prusa.
 
+use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{Failure, Grant, Registration, Tokens};
@@ -12,16 +14,34 @@ use crate::ai::key_check;
 use crate::error::{ApiError, ApiResult, internal};
 
 mod camera;
+pub(super) mod clients;
 mod consent;
 mod edit;
 pub(super) mod fleet;
 mod local;
+mod postgres;
 pub(super) use camera::PhotoTarget;
 pub(super) use consent::{Destination, cancel, require_target};
 pub(super) use edit::Edit;
 
 pub(super) const STALE: ApiError = ApiError::Conflict("Prusa connection changed. Check again.");
 pub(super) const NO_KEY: ApiError = ApiError::Unavailable("Restore the workshop settings key.");
+
+const ACCOUNTS: &str = "prusa_accounts";
+const BINDINGS: &str = "prusa_printers";
+const SIGN_INS: &str = "prusa_sign_ins";
+const POLL_DUE: &str = "prusa_poll_due";
+const LOCAL_MATCHES: &str = "prusa_local_matches";
+
+fn account_binding(account: &'static str, binding: &'static str) -> Expr {
+    Expr::col((account, "profile_id"))
+        .equals((binding, "profile_id"))
+        .and(Expr::col((account, "id")).equals((binding, "account_id")))
+}
+
+fn organization_id(column: Expr) -> Expr {
+    Func::cust("nullif").args([column, Expr::val("")]).into()
+}
 
 /// Called with the settings key check locked. Do not adopt another key while
 /// a grant needs the old one unless the operator explicitly requested recovery.
@@ -30,22 +50,31 @@ pub(crate) async fn approve_key_change(
     _key: &SettingsKey,
     replace: bool,
 ) -> Result<bool, sqlx::Error> {
-    if !replace
-        && sqlx::query_scalar::<_, bool>(
-            "select exists (select 1 from prusa_accounts where sealed_grant is not null)",
-        )
-        .fetch_one(&mut *change)
-        .await?
-    {
-        return Ok(false);
+    if !replace {
+        let grants = Query::select()
+            .column("id")
+            .from(ACCOUNTS)
+            .and_where(Expr::col("sealed_grant").is_not_null())
+            .take();
+        let (sql, args) = Query::select()
+            .expr(Expr::exists(grants))
+            .build_sqlx(PostgresQueryBuilder);
+        if sqlx::query_scalar_with::<_, bool, _>(AssertSqlSafe(sql), args)
+            .fetch_one(&mut *change)
+            .await?
+        {
+            return Ok(false);
+        }
     }
     // Pending sign-ins are sealed with the old key too.
-    sqlx::query("delete from prusa_sign_ins")
-        .execute(&mut *change)
-        .await?;
-    sqlx::query("delete from prusa_accounts")
-        .execute(change)
-        .await?;
+    for table in [SIGN_INS, ACCOUNTS] {
+        let (sql, args) = Query::delete()
+            .from_table(table)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *change)
+            .await?;
+    }
     Ok(true)
 }
 
@@ -54,6 +83,22 @@ pub(crate) async fn approve_key_change(
 pub(super) struct Action {
     pub id: Uuid,
     pub revision: Uuid,
+}
+
+impl Action {
+    fn account_scope(self, profile: Uuid) -> Expr {
+        Expr::col("profile_id")
+            .eq(profile)
+            .and(Expr::col("id").eq(self.id))
+            .and(Expr::col("revision").eq(self.revision))
+    }
+
+    fn binding_scope(self, profile: Uuid) -> Expr {
+        Expr::col("profile_id")
+            .eq(profile)
+            .and(Expr::col("account_id").eq(self.id))
+            .and(Expr::col("verified_revision").eq(self.revision))
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -72,6 +117,24 @@ pub(super) struct Saved {
     check_started_at: Option<DateTime<Utc>>,
 }
 
+impl Saved {
+    const COLUMNS: [&str; 6] = [
+        "id",
+        "name",
+        "revision",
+        "subject_hash",
+        "sealed_grant",
+        "checked_at",
+    ];
+
+    fn action(&self) -> Action {
+        Action {
+            id: self.id,
+            revision: self.revision,
+        }
+    }
+}
+
 pub(super) enum Check<'a> {
     Renewed,
     Verified,
@@ -88,16 +151,23 @@ pub(super) struct Accounts<'a> {
 }
 
 pub(super) async fn list(pool: &PgPool, profile: Uuid) -> ApiResult<Vec<Saved>> {
-    sqlx::query_as(
-        "select id, name, revision, subject_hash, sealed_grant, checked_at,
-          exists (select 1 from prusa_printers p where p.profile_id = a.profile_id
-                  and p.account_id = a.id and p.verified_revision = a.revision) as has_printers
-         from prusa_accounts a where profile_id = $1 order by lower(name)",
-    )
-    .bind(profile)
-    .fetch_all(pool)
-    .await
-    .map_err(internal("list Prusa accounts"))
+    let printers = Query::select()
+        .column("id")
+        .from(BINDINGS)
+        .and_where(account_binding(ACCOUNTS, BINDINGS))
+        .and_where(Expr::col("verified_revision").equals((ACCOUNTS, "revision")))
+        .take();
+    let (sql, args) = Query::select()
+        .columns(Saved::COLUMNS)
+        .expr_as(Expr::exists(printers), "has_printers")
+        .from(ACCOUNTS)
+        .and_where(Expr::col("profile_id").eq(profile))
+        .order_by_expr(Func::lower(Expr::col("name")).into(), Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
+        .map_err(internal("list Prusa accounts"))
 }
 
 fn current(count: u64) -> ApiResult<()> {
@@ -175,39 +245,55 @@ impl Accounts<'_> {
         action: Action,
         check: Uuid,
     ) -> ApiResult<Saved> {
-        sqlx::query_as(
-            "update prusa_accounts set check_id = $3, check_until = now() + interval '90 seconds'
-             where profile_id = $4 and id = $1 and revision = $2 and sealed_grant is not null
-               and (check_id is null or check_until < now())
-             returning id, name, revision, subject_hash, sealed_grant, checked_at,
-                       now() as check_started_at",
-        )
-        .bind(action.id)
-        .bind(action.revision)
-        .bind(check)
-        .bind(self.profile)
-        .fetch_optional(db)
-        .await
-        .map_err(internal("start Prusa check"))?
-        .ok_or(STALE)
+        const LEASE_SECONDS: i32 = 90;
+        let (sql, args) = Query::update()
+            .table(ACCOUNTS)
+            .value("check_id", check)
+            .value("check_until", postgres::after(LEASE_SECONDS))
+            .and_where(action.account_scope(self.profile))
+            .and_where(Expr::col("sealed_grant").is_not_null())
+            .and_where(
+                Expr::col("check_id")
+                    .is_null()
+                    .or(Expr::col("check_until").lt(Expr::current_timestamp())),
+            )
+            .returning(
+                Query::returning().exprs(
+                    Saved::COLUMNS
+                        .map(Expr::col)
+                        .into_iter()
+                        .chain([Expr::cust("CURRENT_TIMESTAMP AS check_started_at")]),
+                ),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(db)
+            .await
+            .map_err(internal("start Prusa check"))?
+            .ok_or(STALE)
     }
 
     /// A long batch must stop issuing calls when consent changes, even
     /// though the final conditional write also discards stale responses.
     pub async fn active(&self, id: Uuid, check: Uuid) -> Result<(), super::Failure> {
-        let active: bool = sqlx::query_scalar(
-            "select exists (select 1 from prusa_accounts where profile_id = $1
-             and id = $2 and check_id = $3 and check_until > now())",
-        )
-        .bind(self.profile)
-        .bind(id)
-        .bind(check)
-        .fetch_one(self.pool)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "check Prusa lease failed");
-            super::Failure::Unavailable
-        })?;
+        let lease = Query::select()
+            .column("id")
+            .from(ACCOUNTS)
+            .and_where(Expr::col("profile_id").eq(self.profile))
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("check_id").eq(check))
+            .and_where(Expr::col("check_until").gt(Expr::current_timestamp()))
+            .take();
+        let (sql, args) = Query::select()
+            .expr(Expr::exists(lease))
+            .build_sqlx(PostgresQueryBuilder);
+        let active: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_one(self.pool)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "check Prusa lease failed");
+                super::Failure::Unavailable
+            })?;
         active.then_some(()).ok_or(super::Failure::Unavailable)
     }
 
@@ -223,26 +309,36 @@ impl Accounts<'_> {
         let context = self.grant_context(saved.id, saved.revision, &saved.subject_hash);
         let sealed = tokens.map(|t| self.seal(&context, t)).transpose()?;
         let mut tx = self.write().await?;
-        let result = sqlx::query(
-            "update prusa_accounts set sealed_grant = $4,
-                check_id = case when $6 then check_id end,
-                check_until = case when $6 then check_until end,
-                checked_at = case when $5 then now() else checked_at end,
-                verified_check = case when $5 then $3 end
-             where profile_id = $7 and id = $1 and revision = $2 and check_id = $3
-               and (not $8 or check_until > now())",
-        )
-        .bind(saved.id)
-        .bind(saved.revision)
-        .bind(check)
-        .bind(sealed)
-        .bind(matches!(outcome, Check::Verified | Check::Polled))
-        .bind(matches!(outcome, Check::Renewed))
-        .bind(self.profile)
-        .bind(matches!(outcome, Check::Polled | Check::Photo))
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("save Prusa check"))?;
+        let verified = matches!(outcome, Check::Verified | Check::Polled);
+        let renewed = matches!(outcome, Check::Renewed);
+        let needs_live_lease = matches!(outcome, Check::Polled | Check::Photo);
+        let (sql, args) = Query::update()
+            .table(ACCOUNTS)
+            .value("sealed_grant", sealed)
+            .value(
+                "check_id",
+                Expr::case(Expr::val(renewed), Expr::col("check_id")),
+            )
+            .value(
+                "check_until",
+                Expr::case(Expr::val(renewed), Expr::col("check_until")),
+            )
+            .value(
+                "checked_at",
+                Expr::case(Expr::val(verified), Expr::current_timestamp())
+                    .finally(Expr::col("checked_at")),
+            )
+            .value("verified_check", verified.then_some(check))
+            .and_where(saved.action().account_scope(self.profile))
+            .and_where(Expr::col("check_id").eq(check))
+            .and_where_option(
+                needs_live_lease.then(|| Expr::col("check_until").gt(Expr::current_timestamp())),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        let result = sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal("save Prusa check"))?;
         current(result.rows_affected())?;
         if let Check::Failed(failure) = outcome {
             self.back_off(&mut tx, saved.id, failure).await?;
@@ -258,14 +354,13 @@ pub(super) async fn commit(tx: Transaction<'_, Postgres>) -> ApiResult<()> {
 }
 
 pub(super) async fn disconnect(pool: &PgPool, profile: Uuid, action: Action) -> ApiResult<()> {
-    let result = sqlx::query(
-        "delete from prusa_accounts where profile_id = $1 and id = $2 and revision = $3",
-    )
-    .bind(profile)
-    .bind(action.id)
-    .bind(action.revision)
-    .execute(pool)
-    .await
-    .map_err(internal("disconnect Prusa"))?;
+    let (sql, args) = Query::delete()
+        .from_table(ACCOUNTS)
+        .and_where(action.account_scope(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await
+        .map_err(internal("disconnect Prusa"))?;
     current(result.rows_affected())
 }

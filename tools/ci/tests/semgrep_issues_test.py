@@ -39,6 +39,10 @@ SECOND = Finding(
     vulnerability_classes=("Path Traversal", "Improper Input Validation"),
     owasp=("A01:2021 - Broken Access Control",),
 )
+ADVISORY = "GHSA-abcd-1234-efgh"
+BLOCKING_SCA = (
+    f"    src/example.py with lockfile uv.lock\n   \u276f\u276f❱ widget - {ADVISORY}\n           ❰❰ Blocking ❱❱\n"
+)
 
 
 def semgrep_match(finding: Finding, severity: str, **extra_fields: object) -> dict[str, object]:
@@ -65,6 +69,30 @@ def semgrep_match(finding: Finding, severity: str, **extra_fields: object) -> di
     }
 
 
+def supply_chain_match(
+    lockfile: str = "uv.lock", version: str = "1.2.0", *, ignored: bool = False
+) -> dict[str, object]:
+    return semgrep_match(
+        replace(FIRST, rule="ssc-fixture", path="src/example.py"),
+        "WARNING",
+        metadata={
+            "category": "security",
+            "dev.semgrep.actions": [],
+            "sca-vuln-database-identifier": ADVISORY,
+            "sca-severity": "MODERATE",
+            "sca-fix-versions": [{"widget": "1.3.0"}, {"other": "5.0"}],
+        },
+        sca_info={
+            "reachable": True,
+            "dependency_match": {
+                "lockfile": lockfile,
+                "found_dependency": {"package": "widget", "ecosystem": "pypi", "version": version, "line_number": 38},
+            },
+        },
+        is_ignored=ignored,
+    )
+
+
 class IssueFindings(unittest.TestCase):
     def test_only_high_and_critical_security_code_findings_are_selected(self) -> None:
         report = {
@@ -83,6 +111,15 @@ class IssueFindings(unittest.TestCase):
             ]
         }
         self.assertEqual(issue_findings(report), [FIRST, SECOND])
+
+    def test_dependency_selection_matches_semgreps_final_blocking_location(self) -> None:
+        report = {"results": [supply_chain_match(), supply_chain_match("other/uv.lock"), semgrep_match(FIRST, "HIGH")]}
+        self.assertEqual(issue_findings(report), [FIRST])
+        notes = BLOCKING_SCA.replace(f"- {ADVISORY}", f"-\n     {ADVISORY}")
+        dependency, code = issue_findings(report, notes)
+        self.assertEqual(code, FIRST)
+        self.assertEqual((dependency.severity, dependency.path, dependency.line), ("medium", "uv.lock", 38))
+        self.assertEqual(issue_findings({"results": [supply_chain_match(ignored=True)]}, notes), [])
 
     def test_classifications_accept_scalar_metadata_and_skip_empty_or_duplicate_values(self) -> None:
         match = semgrep_match(
@@ -170,11 +207,13 @@ class SemgrepIssues(unittest.TestCase):
         with patch.dict(os.environ, self.env | env, clear=True):
             return main([command, str(self.report)])
 
-    def scan_result(self, status: int, results: list[dict[str, object]]) -> int:
+    def scan_result(self, status: int, results: list[dict[str, object]], text: str = "") -> int:
         def stand_in(args: Sequence[str | Path], *, check: bool) -> CompletedProcess[str]:
-            self.assertEqual(args[:-1], ["semgrep", "ci", "--no-suppress-errors", "--json-output"])
+            self.assertEqual(args[:4], ["semgrep", "ci", "--no-suppress-errors", "--json-output"])
+            self.assertEqual(args[5], "--text-output")
             self.assertFalse(check)
-            Path(args[-1]).write_text(json.dumps({"results": results, "errors": []}), encoding="utf-8")
+            Path(args[4]).write_text(json.dumps({"results": results, "errors": []}), encoding="utf-8")
+            Path(args[6]).write_text(text, encoding="utf-8")
             return CompletedProcess(args, status)
 
         with patch("tools.ci.semgrep_issues.run", side_effect=stand_in):
@@ -205,6 +244,45 @@ class SemgrepIssues(unittest.TestCase):
             json.loads(self.report.read_text(encoding="utf-8")),
             [asdict(FIRST) | {"cwes": ["CWE-319"], "vulnerability_classes": [], "owasp": []}],
         )
+
+    def test_blocking_dependency_is_filed_without_a_code_excerpt_and_is_deduplicated(self) -> None:
+        self.assertEqual(self.scan_result(1, [supply_chain_match()], BLOCKING_SCA), 1)
+        self.assertEqual(self.outputs.read_text(encoding="utf-8").splitlines(), ["report=true"])
+        pages = [json.dumps([[]]), json.dumps([[{"name": "semgrep"}]])]
+        with (
+            patch("tools.ci.semgrep_issues.output", side_effect=pages),
+            patch("tools.ci.semgrep_issues.source_at_commit") as source,
+            patch("tools.ci.semgrep_issues.run") as run,
+        ):
+            run.return_value.stdout = '{"type":{"name":"Bug"}}'
+            self.assertEqual(self.command("publish"), 0)
+            source.assert_not_called()
+        label, issue = (json.loads(call.kwargs["stdin"]) for call in run.call_args_list)
+        self.assertEqual(label["name"], "medium")
+        self.assertEqual((issue["type"], issue["labels"]), ("Bug", ["semgrep", "medium"]))
+        details = dict(unescape(line).split(":** ", 1) for line in issue["body"].split("\n\n")[0].splitlines())
+        self.assertEqual(
+            details,
+            {
+                "- **Severity": "Medium",
+                "- **Lockfile": "uv.lock, line 38",
+                "- **Scanned commit": f"`{SHA}`",
+                "- **Package": "widget (pypi)",
+                "- **Advisory": ADVISORY,
+                "- **Installed version": "1.2.0",
+                "- **Fixed versions": "1.3.0",
+                "- **Policy": "Blocking",
+            },
+        )
+        text = BLOCKING_SCA.replace("uv.lock", "other/uv.lock")
+        self.assertEqual(self.scan_result(1, [supply_chain_match("other/uv.lock", "1.2.1")], text), 1)
+        closed = json.dumps([[{"state": "closed", "body": issue["body"]}]])
+        with (
+            patch("tools.ci.semgrep_issues.output", return_value=closed),
+            patch("tools.ci.semgrep_issues.run") as run,
+        ):
+            self.assertEqual(self.command("publish"), 0)
+            run.assert_not_called()
 
     def test_no_report_is_published_for_empty_or_failed_scans(self) -> None:
         for status, matches in ((0, []), (2, [semgrep_match(FIRST, "ERROR")])):

@@ -47,7 +47,7 @@ printer-service = { path = "../../apps/printers/service" }
 prism3d-ai = { path = "../ai" }
 prism3d-identity = { path = "../identity", features = ["ingress-fixture"] }
 jsonschema = { version = "0.66.1", default-features = false }
-resvg = { version = "0.50", default-features = false }
+resvg = { version = "0.51", default-features = false }
 rqrr = "0.11"
 tempfile = "3"
 test-support = { path = "../test-support" }

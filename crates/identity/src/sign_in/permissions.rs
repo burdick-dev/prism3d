@@ -9,8 +9,10 @@ use axum::{
     Json, Router,
     routing::{get, put},
 };
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{cookie::Session, passkey_store, policy, session};
@@ -270,14 +272,17 @@ pub async fn access(
     profile: Uuid,
     version: i64,
 ) -> Result<Option<Access>, sqlx::Error> {
-    let row: Option<(String, Option<Vec<Uuid>>)> = sqlx::query_as(
-        "select workshop_role, printer_ids from profiles
-         where id=$1 and access_version=$2 and not suspended for share",
-    )
-    .bind(profile)
-    .bind(version)
-    .fetch_optional(db)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["workshop_role", "printer_ids"])
+        .from("profiles")
+        .and_where(Expr::col("id").eq(profile))
+        .and_where(Expr::col("access_version").eq(version))
+        .and_where(Expr::col("suspended").not())
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    let row: Option<(String, Option<Vec<Uuid>>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?;
     Ok(row.map(|(role, printer_ids)| match role.as_str() {
         "admin" => Access::Admin { profile, version },
         _ => Access::Member {
@@ -289,8 +294,13 @@ pub async fn access(
 }
 
 pub(super) async fn version(pool: &PgPool, profile: Uuid) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar("select access_version from profiles where id=$1 and not suspended")
-        .bind(profile)
+    let (sql, args) = Query::select()
+        .column("access_version")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(profile))
+        .and_where(Expr::col("suspended").not())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await
 }

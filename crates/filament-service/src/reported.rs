@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use crate::Failure;
 use crate::details::Stored;
-use crate::details::stored;
+
+mod store;
 
 #[derive(Debug, Default, Serialize)]
 pub struct PrinterSlots {
@@ -82,31 +83,7 @@ pub async fn by_place(
     pool: &PgPool,
     catalog: &Catalog,
 ) -> Result<HashMap<Uuid, PrinterSlots>, Failure> {
-    let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select distinct on (p.id, pp.position) p.id as place_id, pp.seen_at, \
-         case when p.kind = 'ams' then pp.position end as position, \
-         pp.loaded, pp.material, pp.color, pp.remaining, pp.brand, pp.product, pp.note, \
-         owner.code as linked_code, \
-         case when owner.id is null and pp.tag_kind is not null and btrim(pp.tag) <> '' then \
-           jsonb_strip_nulls(jsonb_build_object('printer', pp.printer_id, 'kind', pp.tag_kind, \
-             'value', upper(btrim(pp.tag)), 'unit_id', pp.unit_id, \
-             'slot', case when pp.unit_id is not null then pp.position end, \
-             'holder', case when pp.unit_id is null then pp.holder end)) end as rfid_tag, \
-         array(select ",
-        stored!(),
-        " from spools s where s.place_id = p.id and s.archived_at is null \
-             and (s.catalog_id is not null or s.details is not null) \
-             and s.position is not distinct from (case when p.kind = 'ams' then pp.position end) \
-             order by s.number) as spools \
-         from filament_slot_display pp join places p on p.id = pp.place_id \
-         left join spool_tags t on pp.loaded and t.kind = pp.tag_kind \
-             and t.value = upper(btrim(pp.tag)) and t.released_at is null \
-         left join spools owner on owner.id = t.spool_id and owner.archived_at is null \
-         where pp.seen_at is not null \
-         order by p.id, pp.position, pp.seen_at desc, pp.printer_id",
-    ))
-    .fetch_all(pool)
-    .await?;
+    let rows = store::rows(pool).await?;
     let mut found: HashMap<Uuid, PrinterSlots> = HashMap::new();
     for row in rows {
         found.entry(row.place_id).or_default().add(catalog, row)?;

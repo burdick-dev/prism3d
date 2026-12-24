@@ -111,7 +111,7 @@ The checks are:
 
 - `changes`: selects service, web, browser and composed checks from the tested merge and checks for duplicate migration numbers
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
-- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, `tsc` on the behavioral tests, and ast-grep's named timeout and [data-owner query checks](owner-queries.md)
 - `rust-lint`, `service` and `rust-report`: workspace formatting and selected service packages' Clippy and [ratchet](#ratchet) checks run alongside the owner test jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host

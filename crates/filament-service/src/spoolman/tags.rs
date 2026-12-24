@@ -11,8 +11,11 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use filament::import::plan::tag_key;
+use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 
 use super::form::Fields;
 use super::form::answered;
@@ -80,11 +83,14 @@ pub async fn link(
         Err(Failure::Conflict(text)) => return taken(&state, &uid, &text).await,
         Err(failure) => return answered(failure),
     };
-    let added: chrono::DateTime<chrono::Utc> =
-        sqlx::query_scalar("select created_at from spool_tags where id = $1")
-            .bind(id)
-            .fetch_one(&state.pool)
-            .await?;
+    let (sql, args) = Query::select()
+        .column("created_at")
+        .from("spool_tags")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    let added: chrono::DateTime<chrono::Utc> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&state.pool)
+        .await?;
     let tag = json!({ "uid": uid, "format": "nfc", "added": time(added) });
     Ok((StatusCode::CREATED, Json(tag)).into_response())
 }
@@ -92,14 +98,30 @@ pub async fn link(
 /// A tag that can't be linked: on another spool, named with its number as Spoolman names it, or
 /// a spool that is used up.
 async fn taken(state: &AppState, uid: &str, text: &str) -> Result<Response, Failure> {
-    let holder: Option<i64> = sqlx::query_scalar(
-        "select s.number from spool_tags t join spools s on s.id = t.spool_id \
-         where t.kind = 'nfc' and t.released_at is null \
-         and upper(regexp_replace(t.value, '[^A-Za-z0-9]', '', 'g')) = $1 limit 1",
-    )
-    .bind(tag_key(uid))
-    .fetch_optional(&state.pool)
-    .await?;
+    let normalized = Func::upper(
+        Func::cust("regexp_replace")
+            .arg(Expr::col(("t", "value")))
+            .arg("[^A-Za-z0-9]")
+            .arg("")
+            .arg("g"),
+    );
+    let (sql, args) = Query::select()
+        .column(("s", "number"))
+        .from_as("spool_tags", "t")
+        .join_as(
+            JoinType::InnerJoin,
+            "spools",
+            "s",
+            Expr::col(("s", "id")).equals(("t", "spool_id")),
+        )
+        .and_where(Expr::col(("t", "kind")).eq("nfc"))
+        .and_where(Expr::col(("t", "released_at")).is_null())
+        .and_where(normalized.eq(tag_key(uid)))
+        .limit(1)
+        .build_sqlx(PostgresQueryBuilder);
+    let holder: Option<i64> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&state.pool)
+        .await?;
     let mut answer = json!({ "message": text });
     if let Some(holder) = holder {
         answer["spool_id"] = json!(holder);

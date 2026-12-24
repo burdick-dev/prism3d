@@ -14,9 +14,12 @@ use filament::catalog::Named;
 use filament::details::Details;
 use filament::details::differences;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query as SqlQuery, SelectStatement};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Stored;
 
 use crate::AppState;
@@ -77,18 +80,20 @@ impl Found {
     }
 }
 
-/// SQL for the custom spools linking reads, as [`Found`].
-macro_rules! customs {
-    ($where:literal) => {
-        concat!(
-            "select s.code, ",
-            stored!(),
-            " as details, s.starting_weight_grams::float8 as starting, s.bought_as \
-             from spools s where s.catalog_id is null and ",
-            $where,
-            " order by s.number"
+/// The custom spools linking reads, as [`Found`].
+fn customs() -> SelectStatement {
+    SqlQuery::select()
+        .column(("s", "code"))
+        .expr_as(Expr::cust(stored!()), "details")
+        .expr_as(
+            Expr::col(("s", "starting_weight_grams")).cast_as("float8"),
+            "starting",
         )
-    };
+        .column(("s", "bought_as"))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "catalog_id")).is_null())
+        .order_by(("s", "number"), Order::Asc)
+        .take()
 }
 
 /// The catalog color `spool` matches, if any.
@@ -163,7 +168,10 @@ pub fn suggestion(
 /// `GET /api/filament/spools/links`: for My spools, the custom spools you have that match a
 /// catalog color, one suggestion per color, in the order of their first added spool.
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
-    let found: Vec<Found> = sqlx::query_as(customs!("s.archived_at is null"))
+    let (sql, args) = customs()
+        .and_where(Expr::col(("s", "archived_at")).is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    let found: Vec<Found> = sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_all(&state.pool)
         .await?;
     let mut groups: Vec<(String, Vec<Custom>)> = Vec::new();
@@ -198,17 +206,19 @@ pub async fn one(
     Path(code): Path<SpoolCode>,
     Query(chosen): Query<Chosen>,
 ) -> Result<Response, Failure> {
-    let named: Option<Stored<details::Stored>> = sqlx::query_scalar(concat!(
-        "select ",
-        stored!(),
-        " from spools s where s.code = $1"
-    ))
-    .bind(code.as_str())
-    .fetch_optional(&state.pool)
-    .await?;
+    let (sql, args) = SqlQuery::select()
+        .expr(Expr::cust(stored!()))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "code")).eq(code.as_str()))
+        .build_sqlx(PostgresQueryBuilder);
+    let named: Option<Stored<details::Stored>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&state.pool)
+        .await?;
     let named = named.ok_or_else(no_spool)?;
-    let found: Option<Found> = sqlx::query_as(customs!("s.code = $1"))
-        .bind(code.as_str())
+    let (sql, args) = customs()
+        .and_where(Expr::col(("s", "code")).eq(code.as_str()))
+        .build_sqlx(PostgresQueryBuilder);
+    let found: Option<Found> = sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_optional(&state.pool)
         .await?;
     let spool = found.and_then(Found::custom);

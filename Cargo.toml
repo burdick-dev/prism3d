@@ -7,6 +7,10 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
 
+[workspace.dependencies]
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false }
+
 # Both MQTT releases require rustls-webpki 0.102, and the broker also pulls in rustls 0.22.
 # Remove these pins when both releases include https://github.com/bytebeamio/rumqtt/pull/1037.
 [patch.crates-io]

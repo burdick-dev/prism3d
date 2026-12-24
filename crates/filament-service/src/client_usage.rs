@@ -11,11 +11,11 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::details::Stored;
-use crate::details::stored;
 use crate::history::Change;
 use crate::history::current;
 use crate::history::record;
+
+mod store;
 
 /// What a print used, as a client measured it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,15 +110,8 @@ async fn weight(change: &mut Change<'_>, id: Uuid, amount: Amount) -> Result<Dec
         Amount::Grams(grams) => return kept(grams),
         Amount::Millimeters(millimeters) => millimeters,
     };
-    let stored: sqlx::types::Json<Stored> = sqlx::query_scalar(concat!(
-        "select ",
-        stored!(),
-        " from spools s where s.id = $1"
-    ))
-    .bind(id)
-    .fetch_one(&mut **change)
-    .await?;
-    let Some((diameter, density)) = stored.0.shown().as_ref().and_then(measures) else {
+    let stored = store::spool_details(change, id).await?;
+    let Some((diameter, density)) = stored.shown().as_ref().and_then(measures) else {
         return Err(Failure::Conflict(
             "This spool's diameter or density is not known, so a length can't be weighed. Report \
              grams instead, or add them to the spool."
@@ -128,9 +121,6 @@ async fn weight(change: &mut Change<'_>, id: Uuid, amount: Amount) -> Result<Dec
     kept(grams_of_length(millimeters, diameter, density))
 }
 
-/// The report the client sent before with `report`'s id, as it was sent.
-type Sent = (Uuid, f64, String, Option<String>);
-
 /// Whether `report` was sent before with its id: `true` for a retry of the same report, for the
 /// same spool, amount and print, and `false` for a new one. The same id for a different report
 /// is refused. The amount is compared as it was sent, so a length is not weighed again.
@@ -138,15 +128,7 @@ async fn seen(change: &mut Change<'_>, report: &Report, spool: Uuid) -> Result<b
     let (Some(id), Some(client)) = (&report.id, report.client()) else {
         return Ok(false);
     };
-    let first: Option<Sent> = sqlx::query_as(
-        "select spool_id, amount, amount_unit, print_ref from client_usage_reports \
-         where client_id = $1 and report_ref = $2",
-    )
-    .bind(client)
-    .bind(id)
-    .fetch_optional(&mut **change)
-    .await?;
-    let Some(first) = first else {
+    let Some(first) = store::sent(change, client, id).await? else {
         return Ok(false);
     };
     let (amount, unit) = report.amount.sent();
@@ -174,53 +156,9 @@ async fn keep(
     let (Some(id), Some(client)) = (&report.id, report.client()) else {
         return Ok(());
     };
-    let (amount, unit) = report.amount.sent();
-    let kept = sqlx::query(
-        "insert into client_usage_reports (client_id, report_ref, spool_id, grams, amount, \
-         amount_unit, print_ref) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing",
-    )
-    .bind(client)
-    .bind(id)
-    .bind(spool)
-    .bind(grams)
-    .bind(amount)
-    .bind(unit)
-    .bind(report.print.as_ref().map(|print| print.id.as_str()))
-    .execute(&mut **change)
-    .await?;
+    let kept = store::keep(change, (client, id), spool, grams, report).await?;
     // Nothing kept means the same id was kept meanwhile, for another spool.
-    (kept.rows_affected() == 1)
-        .then_some(())
-        .ok_or_else(conflict)
-}
-
-/// Adds `grams`, of which `taken` came off the spool, to the client's print on it.
-async fn add_to_print(
-    change: &mut Change<'_>,
-    (client, print): (Uuid, &Print),
-    spool: Uuid,
-    (grams, taken): (Decimal, Decimal),
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into client_prints (id, client_id, print_ref, spool_id, name, printer, outcome, \
-         grams, taken) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8) \
-         on conflict (client_id, print_ref, spool_id) do update set \
-         grams = client_prints.grams + excluded.grams, taken = client_prints.taken + excluded.taken, \
-         name = coalesce(excluded.name, client_prints.name), \
-         printer = coalesce(excluded.printer, client_prints.printer), \
-         outcome = coalesce(excluded.outcome, client_prints.outcome), updated_at = now()",
-    )
-    .bind(client)
-    .bind(&print.id)
-    .bind(spool)
-    .bind(&print.name)
-    .bind(&print.printer)
-    .bind(&print.outcome)
-    .bind(grams)
-    .bind(taken)
-    .execute(&mut **change)
-    .await?;
-    Ok(())
+    kept.then_some(()).ok_or_else(conflict)
 }
 
 /// Takes what `report` says a print used off the spool `code`, which must be in use.
@@ -241,15 +179,9 @@ pub async fn report(state: &AppState, code: &str, report: &Report) -> Result<(),
     }
     keep(&mut change, report, spool.id, grams).await?;
     let taken = grams.min(spool.remaining).max(Decimal::ZERO);
-    sqlx::query(
-        "update spools set remaining_weight_grams = remaining_weight_grams - $2 where id = $1",
-    )
-    .bind(spool.id)
-    .bind(taken)
-    .execute(&mut *change)
-    .await?;
+    store::deduct(&mut change, spool.id, taken).await?;
     if let (Some(print), Some(client)) = (&report.print, report.client()) {
-        add_to_print(&mut change, (client, print), spool.id, (grams, taken)).await?;
+        store::add_to_print(&mut change, (client, print), spool.id, (grams, taken)).await?;
     }
     let spoolman = match report.from {
         Reporter::Spoolman(entry) => Some(entry),

@@ -1,8 +1,12 @@
 //! How to reach each saved printer.
 
-use sqlx::PgPool;
+use sea_query::{Condition, Expr, ExprTrait, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use super::PRINTERS;
+use crate::postgres::is_not_distinct_from;
 use crate::printers::models;
 use crate::printers::protocol::Protocol;
 use crate::printers::protocol::Target;
@@ -72,23 +76,54 @@ fn to_connection(
 }
 
 pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
-    let row: Option<ConnectionRow> = sqlx::query_as(
-        "select id, connection_revision, bambu_observation_version, protocol, address, access_user, access_token, serial, model from printers
-         where id = $1 and address is not null",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?;
+    let (sql, args) = connected()
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    let row: Option<ConnectionRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.and_then(to_connection))
 }
 
 pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
-    let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "select id, connection_revision, bambu_observation_version, protocol, address, access_user, access_token, serial, model from printers where address is not null",
-    )
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = connected().build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<ConnectionRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     Ok(rows.into_iter().filter_map(to_connection).collect())
+}
+
+fn connected() -> SelectStatement {
+    Query::select()
+        .columns([
+            "id",
+            "connection_revision",
+            "bambu_observation_version",
+            "protocol",
+            "address",
+            "access_user",
+            "access_token",
+            "serial",
+            "model",
+        ])
+        .from(PRINTERS)
+        .and_where(Expr::col("address").is_not_null())
+        .take()
+}
+
+pub(super) fn matches_binding(printer: &Connection) -> Condition {
+    Condition::all()
+        .add(Expr::col("id").eq(printer.id))
+        .add(Expr::col("connection_revision").eq(printer.revision))
+        .add(Expr::col("address").eq(printer.address.as_str()))
+        .add(is_not_distinct_from(
+            Expr::col("access_token"),
+            printer.token.as_deref(),
+        ))
+        .add(is_not_distinct_from(
+            Expr::col("serial"),
+            printer.serial.as_deref(),
+        ))
 }
 
 /// The saved consent only applies to this exact session revision.
@@ -96,29 +131,31 @@ pub(in crate::printers) async fn manual_for(
     db: impl sqlx::PgExecutor<'_>,
     printer: &Connection,
 ) -> sqlx::Result<Option<bool>> {
-    sqlx::query_scalar(
-        "select bambu_manual from printers where id = $1 and connection_revision = $2
-         and address = $3 and access_token is not distinct from $4 and serial is not distinct from $5",
-    )
-    .bind(printer.id)
-    .bind(printer.revision)
-    .bind(&printer.address)
-    .bind(&printer.token)
-    .bind(&printer.serial)
-    .fetch_optional(db)
-    .await
+    let (sql, args) = Query::select()
+        .column("bambu_manual")
+        .from(PRINTERS)
+        .cond_where(matches_binding(printer))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await
 }
 
 pub(in crate::printers) async fn session_is_current(pool: &PgPool, printer: &Connection) -> bool {
-    sqlx::query_scalar(
-        "select exists (select from printers where id = $1 and connection_revision = $2
-                        and address is not null)",
-    )
-    .bind(printer.id)
-    .bind(printer.revision)
-    .fetch_one(pool)
-    .await
-    .unwrap_or(false)
+    let current = Query::select()
+        .expr(1)
+        .from(PRINTERS)
+        .and_where(Expr::col("id").eq(printer.id))
+        .and_where(Expr::col("connection_revision").eq(printer.revision))
+        .and_where(Expr::col("address").is_not_null())
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(current))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

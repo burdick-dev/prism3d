@@ -17,6 +17,7 @@ mod catalog;
 mod changes;
 mod client_usage;
 mod custom;
+mod database;
 mod deleting;
 mod details;
 mod details_edit;

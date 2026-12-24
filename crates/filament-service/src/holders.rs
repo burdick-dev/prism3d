@@ -13,7 +13,6 @@ use axum::response::Response;
 use filament::spool_change::NewReusableSpool;
 use filament::spool_code::SpoolCode;
 use serde::Deserialize;
-use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -23,21 +22,11 @@ use crate::finishing::answer;
 use crate::history::current;
 use crate::history::record;
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
-pub struct ReusableSpool {
-    id: Uuid,
-    name: String,
-    empty_grams: f64,
-}
+mod store;
 
 /// Every reusable spool type, by name.
 pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
-    let types: Vec<ReusableSpool> = sqlx::query_as(
-        "select id, name, empty_weight_grams::float8 as empty_grams from reusable_spool_types \
-         order by lower(name), id",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+    let types = store::list(&state.pool).await?;
     Ok(Json(json!({ "reusable_spools": types })).into_response())
 }
 
@@ -47,15 +36,7 @@ pub async fn add(
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let (name, empty) = form.check().map_err(Failure::Refused)?;
-    let added: ReusableSpool = sqlx::query_as(
-        "insert into reusable_spool_types (id, name, empty_weight_grams) values ($1, $2, $3) \
-         returning id, name, empty_weight_grams::float8 as empty_grams",
-    )
-    .bind(Uuid::new_v4())
-    .bind(name)
-    .bind(empty)
-    .fetch_one(&state.pool)
-    .await?;
+    let added = store::add(&state.pool, Uuid::new_v4(), name, empty).await?;
     Ok((StatusCode::CREATED, Json(added)).into_response())
 }
 
@@ -79,21 +60,10 @@ pub async fn put_on(
         change.commit().await?;
         return answer(&state, &code).await;
     }
-    let to: Option<(String, rust_decimal::Decimal)> =
-        sqlx::query_as("select name, empty_weight_grams from reusable_spool_types where id = $1")
-            .bind(form.reusable_spool_id)
-            .fetch_optional(&mut *change)
-            .await?;
-    let (name, grams) =
-        to.ok_or_else(|| Failure::Refused("That reusable spool type does not exist.".to_string()))?;
-    sqlx::query(
-        "update spools set own_spool_weight_grams = null, reusable_spool_type_id = $2 \
-         where id = $1",
-    )
-    .bind(spool.id)
-    .bind(form.reusable_spool_id)
-    .execute(&mut *change)
-    .await?;
+    let (name, grams) = store::find(&mut change, form.reusable_spool_id)
+        .await?
+        .ok_or_else(|| Failure::Refused("That reusable spool type does not exist.".to_string()))?;
+    store::set_holder(&mut change, spool.id, form.reusable_spool_id).await?;
     let detail = json!({
         "from": spool.holder(),
         "to": { "name": name, "grams": grams },

@@ -5,6 +5,7 @@
 
 use crate::support;
 
+use filament_service::StartError;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -323,7 +324,7 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
     .expect("older copies");
     let gold = service.add(red(json!({ "color_id": SILK_GOLD }))).await;
 
-    start_again(&service, newer_catalog()).await;
+    start_again(&service, newer_catalog()).await.unwrap();
 
     let (copy, edited) = stored(&service, &code).await;
     assert_eq!(copy["catalog_version"], "2026.12.13.1");
@@ -365,13 +366,73 @@ async fn a_newer_catalog_updates_linked_spools_but_not_values_edited_on_them() {
 }
 
 #[tokio::test]
+async fn the_catalog_restart_refuses_an_unreadable_copy_and_can_retry_after_repair() {
+    let service = service().await;
+    let code = service.add(red(json!({}))).await;
+    let catalog = newer_catalog();
+    sqlx::query("alter table spools rename column details to unavailable_details")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        start_again(&service, catalog.clone()).await,
+        Err(StartError::Refused(_))
+    ));
+
+    sqlx::query("alter table spools rename column unavailable_details to details")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    start_again(&service, catalog).await.unwrap();
+    assert_eq!(
+        stored(&service, &code).await.0["color"]["name"],
+        "Signal Red"
+    );
+}
+
+#[tokio::test]
+async fn the_catalog_restart_keeps_old_copies_if_their_history_cannot_be_written() {
+    let service = service().await;
+    let code = service.add(red(json!({}))).await;
+    let catalog = newer_catalog();
+    let before = stored(&service, &code).await;
+    sqlx::query(
+        "alter table spool_events add constraint reject_catalog_history
+         check (kind <> 'details_updated') not valid",
+    )
+    .execute(&service.pool)
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        start_again(&service, catalog.clone()).await,
+        Err(StartError::Refused(_))
+    ));
+    assert_eq!(stored(&service, &code).await, before);
+
+    sqlx::query("alter table spool_events drop constraint reject_catalog_history")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    start_again(&service, catalog).await.unwrap();
+    let stored = service.get(&format!("/api/filament/spools/{code}")).await;
+    assert_eq!(stored["color"]["name"], "Signal Red");
+    assert_eq!(kinds(&stored), ["added", "details_updated"]);
+}
+
+#[tokio::test]
 async fn the_same_catalog_or_an_empty_one_changes_no_copy() {
     let service = service().await;
     let code = service.add(red(json!({}))).await;
     let (before, _) = stored(&service, &code).await;
 
-    start_again(&service, test_support::catalog().to_path_buf()).await;
-    start_again(&service, "/nonexistent/catalog".into()).await;
+    start_again(&service, test_support::catalog().to_path_buf())
+        .await
+        .unwrap();
+    start_again(&service, "/nonexistent/catalog".into())
+        .await
+        .unwrap();
 
     let (after, _) = stored(&service, &code).await;
     assert_eq!(after, before);

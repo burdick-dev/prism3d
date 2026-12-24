@@ -61,7 +61,7 @@ Google's guide has no general async rules. These follow Microsoft's where linked
 
 ## Data and the outside world
 
-- **SQL takes bound parameters.** Never build a query with `format!` or string concatenation from a value. Only a module's `store` reads or writes its tables.
+- **SQL takes bound parameters.** Never build a query with `format!` or string concatenation from a value. Only a module's `store` reads or writes its tables. See [data-owner queries](owner-queries.md) for SeaQuery and backend-specific exceptions.
 - **Anything from outside is untrusted until parsed**: a request body, a printer message, a file, a model's answer, a header from a proxy. Bound its size before reading it.
 - **Log with `tracing` fields, not formatted strings**, so a value can be searched and redacted ([M-LOG-STRUCTURED](https://microsoft.github.io/rust-guidelines/guidelines/universal/#M-LOG-STRUCTURED)). No `println!`, `eprintln!` or `dbg!` in a service ([M-LOG-NOT-PRINT](https://microsoft.github.io/rust-guidelines/guidelines/libs/resilience/#M-LOG-NOT-PRINT)).
 - **Never log or return a credential**, an access code, a token, a session cookie or the contents of a person's file.

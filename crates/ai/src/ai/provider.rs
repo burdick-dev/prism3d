@@ -31,13 +31,24 @@ impl Kind {
     /// Every kind this version knows, as the database names them. Reads keep to these, so a kind a
     /// newer Prism3D adds is passed over here rather than failing the whole list mid-upgrade.
     pub const KNOWN: [&'static str; 6] = [
-        "anthropic",
-        "openai",
-        "gemini",
-        "xai",
-        "chatgpt",
-        "openai_compatible",
+        Self::Anthropic.stored_name(),
+        Self::Openai.stored_name(),
+        Self::Gemini.stored_name(),
+        Self::Xai.stored_name(),
+        Self::Chatgpt.stored_name(),
+        Self::OpenaiCompatible.stored_name(),
     ];
+
+    pub(super) const fn stored_name(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::Openai => "openai",
+            Self::Gemini => "gemini",
+            Self::Xai => "xai",
+            Self::Chatgpt => "chatgpt",
+            Self::OpenaiCompatible => "openai_compatible",
+        }
+    }
 
     /// Native providers have their own address and always need a key.
     pub fn native(self) -> bool {

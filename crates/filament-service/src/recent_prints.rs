@@ -14,8 +14,7 @@ use uuid::Uuid;
 
 use crate::Mode;
 
-/// How many prints the spool page lists.
-const SHOWN: i64 = 4;
+mod store;
 
 /// One print the spool fed.
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -43,37 +42,6 @@ struct SpoolPrint {
     print: Print,
 }
 
-/// Build two literal queries so standalone never asks Postgres to resolve a workshop table.
-macro_rules! recent_query {
-    ($jobs:literal) => {
-        concat!(
-            "select requested.id as spool_id, p.* \
-             from (select distinct unnest($1::uuid[]) as id) requested \
-             cross join lateral (select * from (",
-            $jobs,
-            "(select cp.id as job_id, cp.name, cp.printer, cp.updated_at as at, \
-                 case cp.outcome when 'cancelled' then 'stopped' \
-                   else coalesce(cp.outcome, 'ended') end as state, \
-                 null::float8 as progress, cp.grams::float8 as grams \
-               from client_prints cp where cp.spool_id = requested.id \
-               order by cp.updated_at desc, cp.id limit $2) \
-             ) prints order by at desc, job_id limit $2 \
-             ) p order by requested.id, p.at desc, p.job_id"
-        )
-    };
-}
-
-const BUNDLED: &str = recent_query!(
-    "(select sp.job_id, j.name, j.printer, \
-         coalesce(j.ended_at, j.started_at, min(sp.usage_at), min(sp.created_at)) as at, \
-         coalesce(j.state, case when bool_and(sp.settled) then 'ended' else 'printing' end) as state, \
-         j.progress, \
-         sum(sp.grams)::float8 as grams \
-       from spool_prints sp left join filament_job_display j on j.id = sp.job_id \
-       where sp.spool_id = requested.id \
-       group by sp.job_id, j.id order by at desc, sp.job_id limit $2) union all "
-);
-
 pub(crate) async fn save_summaries<'a>(
     tx: &mut Transaction<'_, Postgres>,
     summaries: impl Iterator<Item = &'a JobSummary>,
@@ -82,17 +50,7 @@ pub(crate) async fn save_summaries<'a>(
     if jobs.is_empty() {
         return Ok(());
     }
-    sqlx::query(
-        "insert into filament_job_display
-         select * from jsonb_populate_recordset(null::filament_job_display, $1)
-         on conflict (id) do update set name = excluded.name, printer = excluded.printer,
-             started_at = excluded.started_at, ended_at = excluded.ended_at,
-             state = excluded.state, progress = excluded.progress",
-    )
-    .bind(sqlx::types::Json(jobs))
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    store::save_summaries(tx, jobs).await
 }
 
 fn display(summary: &JobSummary) -> serde_json::Value {
@@ -121,15 +79,7 @@ pub async fn recent(
     spools: &[Uuid],
     mode: Mode,
 ) -> Result<HashMap<Uuid, Vec<Print>>, sqlx::Error> {
-    let query = match mode {
-        Mode::Standalone | Mode::HomeAssistant => recent_query!(""),
-        Mode::Bundled => BUNDLED,
-    };
-    let rows: Vec<SpoolPrint> = sqlx::query_as(query)
-        .bind(spools)
-        .bind(SHOWN)
-        .fetch_all(&mut **tx)
-        .await?;
+    let rows = store::recent(tx, spools, mode).await?;
     let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
     for SpoolPrint { spool_id, print } in rows {
         grouped.entry(spool_id).or_default().push(print);

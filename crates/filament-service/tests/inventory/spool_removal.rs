@@ -226,7 +226,7 @@ async fn deleting_with_a_replacement_moves_its_prints_drying_and_tags_and_takes_
 }
 
 #[tokio::test]
-async fn a_replacement_keeps_only_what_was_taken_off_it() {
+async fn a_replacement_charges_its_remaining_grams_to_the_oldest_print_first() {
     let service = service().await;
     let (first, second) = (spool(&service, None).await, spool(&service, None).await);
     let short = service
@@ -238,8 +238,13 @@ async fn a_replacement_keeps_only_what_was_taken_off_it() {
         }))
         .await;
     let other = spool(&service, None).await;
-    printed(&service, &first, 80.0, 80.0).await;
-    printed(&service, &first, 50.0, 50.0).await;
+    let newer = printed(&service, &first, 50.0, 50.0).await;
+    let older = printed(&service, &first, 80.0, 80.0).await;
+    sqlx::query("update spool_prints set created_at = now() - interval '1 day' where job_id = $1")
+        .bind(older)
+        .execute(&service.pool)
+        .await
+        .expect("older print happened first, even though it was recorded later");
     printed(&service, &second, 70.0, 70.0).await;
 
     let path = at(&first, &format!("?replacement={short}"));
@@ -247,15 +252,15 @@ async fn a_replacement_keeps_only_what_was_taken_off_it() {
     assert_eq!(status, 204);
     let left = service.get(&at(&short, "")).await;
     assert_eq!(left["remaining_grams"], 0.0, "down to 0 g, no further");
-    let taken: f64 = sqlx::query_scalar(
-        "select sum(p.taken)::float8 from spool_prints p join spools s on s.id = p.spool_id \
-         where s.code = $1",
+    let taken: Vec<(Uuid, f64)> = sqlx::query_as(
+        "select p.job_id, p.taken::float8 from spool_prints p join spools s on s.id = p.spool_id \
+         where s.code = $1 order by p.created_at",
     )
     .bind(&short)
-    .fetch_one(&service.pool)
+    .fetch_all(&service.pool)
     .await
     .expect("taken");
-    assert_eq!(taken, 100.0, "each print keeps what was actually taken");
+    assert_eq!(taken, [(older, 80.0), (newer, 20.0)]);
 
     let path = at(&second, &format!("?replacement={other}&take_usage=false"));
     let (status, _) = service.send(Method::DELETE, &path, None).await;

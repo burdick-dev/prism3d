@@ -96,13 +96,18 @@ impl Store {
                     .to_owned(),
             )
             .take();
-        with_pool!(self, insert, |pool, sql, args| {
+        let saved = Query::select()
+            .columns(["lineage", "initial_location"])
+            .from(INSTALLATION)
+            .and_where(Expr::col("singleton").eq(1_i32))
+            .take();
+        with_pool!(self, insert, |pool, sql, args, builder| {
             sqlx::query_with(sql, args).execute(pool).await?;
-            let (lineage, location): (Uuid, Uuid) = sqlx::query_as(
-                "select lineage, initial_location from storage_installation where singleton=1",
-            )
-            .fetch_one(pool)
-            .await?;
+            let (sql, args) = saved.build_sqlx(builder());
+            let (lineage, location): (Uuid, Uuid) =
+                sqlx::query_as_with(sqlx::AssertSqlSafe(sql), args)
+                    .fetch_one(pool)
+                    .await?;
             Ok(Installation {
                 lineage,
                 initial: location.into(),

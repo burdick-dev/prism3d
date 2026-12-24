@@ -1,8 +1,12 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::machines::JobId;
 use prism3d_contracts::machines::materials_v1::{JobProgress, JobState, JobSummary};
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
+
+use super::read::latest_event;
 
 #[derive(sqlx::FromRow)]
 struct Summary {
@@ -54,16 +58,30 @@ pub(in crate::printers) async fn material_job_summary(
     pool: &PgPool,
     job: JobId,
 ) -> sqlx::Result<Option<JobSummary>> {
-    let summary: Option<Summary> = sqlx::query_as(
-        "select j.name, j.printer_name, j.started_at, j.ended_at, j.usage_progress,
-                (select kind from job_events e where e.job_id = j.id
-                   and kind in ('paused', 'resumed', 'finished', 'stopped', 'failed')
-                 order by occurred_at desc, created_at desc limit 1) as latest_event
-         from jobs j where j.id = $1",
+    let event = latest_event(
+        Expr::col(("j", "id")),
+        &["paused", "resumed", "finished", "stopped", "failed"],
     )
-    .bind(Uuid::from(job))
-    .fetch_optional(pool)
-    .await?;
+    .column("kind")
+    .take();
+    let (sql, args) = Query::select()
+        .columns(
+            [
+                "name",
+                "printer_name",
+                "started_at",
+                "ended_at",
+                "usage_progress",
+            ]
+            .map(|col| ("j", col)),
+        )
+        .expr_as(Expr::from(event), "latest_event")
+        .from_as("jobs", "j")
+        .and_where(Expr::col(("j", "id")).eq(Uuid::from(job)))
+        .build_sqlx(PostgresQueryBuilder);
+    let summary: Option<Summary> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await?;
     Ok(summary.map(|row| row.into_contract(job)))
 }
 

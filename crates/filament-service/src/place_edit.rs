@@ -21,21 +21,15 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
-use crate::details::Stored;
-use crate::details::stored;
 use crate::history::Change;
 use crate::places;
-use crate::printer_places::attached;
-use crate::printer_places::current_holder;
 use crate::spool_name::spool_name;
+
+mod store;
 
 /// The id and kind of the place with `code`, locked until `change` ends.
 async fn locked(change: &mut Change<'_>, code: &str) -> Result<(Uuid, String), Failure> {
-    let found: Option<(Uuid, String)> =
-        sqlx::query_as("select id, kind from places where code = $1 for update")
-            .bind(places::normal(code))
-            .fetch_optional(&mut **change)
-            .await?;
+    let found = store::locked(change, &places::normal(code)).await?;
     found.ok_or_else(places::no_place)
 }
 
@@ -49,20 +43,7 @@ pub async fn add(
 ) -> Result<Response, Failure> {
     let Json(form) = form?;
     let place = checked(form, None)?;
-    // A new place goes last.
-    let code: String = sqlx::query_scalar(
-        "insert into places (id, kind, name, column_count, row_count, dehumidifier, position) \
-         values ($1, $2, $3, $4, $5, $6, (select coalesce(max(position), 0) + 1 from places)) \
-         returning code",
-    )
-    .bind(Uuid::new_v4())
-    .bind(place.kind.as_str())
-    .bind(&place.name)
-    .bind(place.grid.map(|grid| grid.columns))
-    .bind(place.grid.map(|grid| grid.rows))
-    .bind(place.dehumidifier)
-    .fetch_one(&state.pool)
-    .await?;
+    let code = store::add(&state.pool, &place).await?;
     Ok((StatusCode::CREATED, Json(json!({ "code": code }))).into_response())
 }
 
@@ -85,27 +66,14 @@ async fn rename(
     form: PlaceForm,
 ) -> Result<Response, Failure> {
     let name = form.rename().map_err(Failure::Refused)?;
-    sqlx::query("update places set name = $2 where id = $1")
-        .bind(id)
-        .bind(&name)
-        .execute(&mut *change)
-        .await?;
+    store::rename(&mut change, id, name).await?;
     change.commit().await?;
     Ok(Json(json!({ "code": code })).into_response())
 }
 
 /// Refuses to delete an AMS or external holder a printer still reports: it would come back.
 async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failure> {
-    let reported: bool = sqlx::query_scalar(concat!(
-        "select ",
-        attached!(),
-        " or ",
-        current_holder!(),
-        " from places p where p.id = $1",
-    ))
-    .bind(id)
-    .fetch_one(&mut **change)
-    .await?;
+    let reported = store::reported(change, id).await?;
     if reported {
         return Err(Failure::Conflict(
             "A printer reports it, so it would come back. Unplug it or remove the printer first."
@@ -118,19 +86,7 @@ async fn check_unreported(change: &mut Change<'_>, id: Uuid) -> Result<(), Failu
 /// Refuses to make the place with `id` smaller than `grid` while a spool sits in, or has its
 /// home in, a column or row it would lose, and names those spools.
 async fn check_size(change: &mut Change<'_>, id: Uuid, grid: Grid) -> Result<(), Failure> {
-    let spools: Vec<(String, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
-        "select s.code, ",
-        stored!(),
-        " from spools s where s.archived_at is null and ( \
-         (s.place_id = $1 and (s.spot_column > $2 or s.spot_row > $3)) \
-         or (s.home_place_id = $1 and (s.home_column > $2 or s.home_row > $3))) \
-         order by s.number",
-    ))
-    .bind(id)
-    .bind(grid.columns)
-    .bind(grid.rows)
-    .fetch_all(&mut **change)
-    .await?;
+    let spools = store::spools_losing_space(change, id, grid).await?;
     if spools.is_empty() {
         return Ok(());
     }
@@ -160,17 +116,7 @@ pub async fn edit(
     if let Some(grid) = place.grid {
         check_size(&mut change, id, grid).await?;
     }
-    sqlx::query(
-        "update places set name = $2, column_count = $3, row_count = $4, dehumidifier = $5 \
-         where id = $1",
-    )
-    .bind(id)
-    .bind(&place.name)
-    .bind(place.grid.map(|grid| grid.columns))
-    .bind(place.grid.map(|grid| grid.rows))
-    .bind(place.dehumidifier)
-    .execute(&mut *change)
-    .await?;
+    store::edit(&mut change, id, &place).await?;
     change.commit().await?;
     Ok(Json(json!({ "code": code })).into_response())
 }
@@ -181,12 +127,7 @@ pub async fn delete(
     State(state): State<AppState>,
     Path(code): Path<String>,
 ) -> Result<Response, Failure> {
-    let machine: bool = sqlx::query_scalar(
-        "select exists(select from places where code = $1 and kind in ('ams', 'external'))",
-    )
-    .bind(places::normal(&code))
-    .fetch_one(&state.pool)
-    .await?;
+    let machine = store::is_machine_place(&state.pool, &places::normal(&code)).await?;
     if machine {
         state.reconcile_before_delete().await?;
     }
@@ -197,12 +138,7 @@ pub async fn delete(
     } else {
         editable(&kind)?;
     }
-    let spools: i64 = sqlx::query_scalar(
-        "select count(*) from spools where place_id = $1 and archived_at is null",
-    )
-    .bind(id)
-    .fetch_one(&mut *change)
-    .await?;
+    let spools = store::remaining_spools(&mut change, id).await?;
     if spools > 0 {
         return Err(Failure::Conflict(
             "Move its spools first. A place with spools in it is not deleted.".to_string(),
@@ -211,21 +147,7 @@ pub async fn delete(
     if kind == "dryer" {
         check_dryer_empty(&mut change, id).await?;
     }
-    sqlx::query("update spools set place_id = null, spot_column = null, spot_row = null where place_id = $1")
-        .bind(id)
-        .execute(&mut *change)
-        .await?;
-    sqlx::query(
-        "update spools set home_place_id = null, home_column = null, home_row = null \
-         where home_place_id = $1",
-    )
-    .bind(id)
-    .execute(&mut *change)
-    .await?;
-    sqlx::query("delete from places where id = $1")
-        .bind(id)
-        .execute(&mut *change)
-        .await?;
+    store::remove(&mut change, id).await?;
     change.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -233,14 +155,7 @@ pub async fn delete(
 // An empty dryer may still be recording, or waiting for someone to identify
 // the spools. Do not lose its state through the settings cascade.
 async fn check_dryer_empty(change: &mut Change<'_>, id: Uuid) -> Result<(), Failure> {
-    let in_use: bool = sqlx::query_scalar(
-        "select exists (select from dryer_settings where place_id = $1 and tracking)
-             or exists (select from dryer_sessions where place_id = $1)
-             or exists (select from drying_entries where place_id = $1)",
-    )
-    .bind(id)
-    .fetch_one(&mut **change)
-    .await?;
+    let in_use = store::dryer_in_use(change, id).await?;
     if in_use {
         return Err(Failure::Conflict(
             "This dryer has drying records or a session in progress. It can't be deleted.".into(),
@@ -264,16 +179,9 @@ pub async fn order(
         "Too many places to order at once.".to_string(),
     )))?;
     let mut change = state.pool.begin().await?;
-    sqlx::query("update places set position = position + $1")
-        .bind(count)
-        .execute(&mut *change)
-        .await?;
+    store::shift_places(&mut change, count).await?;
     for (position, code) in (0..count).zip(&form.codes) {
-        sqlx::query("update places set position = $2 where code = $1")
-            .bind(places::normal(code))
-            .bind(position)
-            .execute(&mut *change)
-            .await?;
+        store::set_order(&mut change, &places::normal(code), position).await?;
     }
     change.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())

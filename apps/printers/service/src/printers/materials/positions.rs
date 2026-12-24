@@ -8,8 +8,10 @@ use prism3d_contracts::machines::materials_v1::{
     ReportedSlot, SlotReport,
 };
 use prism3d_contracts::machines::{AmsSerial, ReportedTag};
+use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::feed::{Location, Presence};
@@ -24,6 +26,8 @@ pub(super) struct MachineRow {
 }
 
 impl MachineRow {
+    pub(super) const COLUMNS: [&str; 5] = ["id", "name", "model", "status", "job_state"];
+
     pub fn availability(&self) -> Availability {
         match self.status.as_deref() {
             None => Availability::Unknown,
@@ -86,17 +90,45 @@ pub(in crate::printers) async fn slot_rows(
     db: &mut PgConnection,
     printer: Option<Uuid>,
 ) -> sqlx::Result<Vec<SlotRow>> {
-    sqlx::query_as(
-        "select printer_id, holder, unit_id, unit_serial, unit_model, label, position, attached,
-                loaded, unreported, material, color, brand, product, tag_kind, tag, note,
-                remaining, seen_at, placement_revision, topology_revision, ambiguous_tag, ambiguous_holder,
-                occupancy_recorded, report_lost
-         from printer_positions where $1::uuid is null or printer_id = $1
-         order by printer_id, holder, position",
-    )
-    .bind(printer)
-    .fetch_all(db)
-    .await
+    let (sql, args) = Query::select()
+        .columns([
+            "printer_id",
+            "holder",
+            "unit_id",
+            "unit_serial",
+            "unit_model",
+            "label",
+            "position",
+            "attached",
+            "loaded",
+            "unreported",
+            "material",
+            "color",
+            "brand",
+            "product",
+            "tag_kind",
+            "tag",
+            "note",
+            "remaining",
+            "seen_at",
+            "placement_revision",
+            "topology_revision",
+            "ambiguous_tag",
+            "ambiguous_holder",
+            "occupancy_recorded",
+            "report_lost",
+        ])
+        .from("printer_positions")
+        .and_where_option(printer.map(|printer| Expr::col("printer_id").eq(printer)))
+        .order_by_columns([
+            ("printer_id", Order::Asc),
+            ("holder", Order::Asc),
+            ("position", Order::Asc),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await
 }
 
 impl SlotRow {
@@ -274,13 +306,15 @@ fn holders(rows: &[SlotRow], online: bool) -> sqlx::Result<Vec<FdmHolder>> {
 }
 
 pub(super) async fn current(pool: &PgPool) -> sqlx::Result<Vec<CurrentMachine>> {
-    let mut tx = pool
-        .begin_with("begin isolation level repeatable read read only")
+    let mut tx = super::read_snapshot(pool).await?;
+    let (sql, args) = Query::select()
+        .columns(MachineRow::COLUMNS)
+        .from("printers")
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let machines: Vec<MachineRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut *tx)
         .await?;
-    let machines: Vec<MachineRow> =
-        sqlx::query_as("select id, name, model, status, job_state from printers order by id")
-            .fetch_all(&mut *tx)
-            .await?;
     let rows = slot_rows(&mut tx, None).await?;
     let mut grouped = rows
         .as_slice()

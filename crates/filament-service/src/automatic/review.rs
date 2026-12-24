@@ -5,8 +5,13 @@ use std::collections::HashMap;
 
 use chrono::Utc;
 use filament::spool_code::SpoolCode;
+use sea_query::{
+    Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query,
+    extension::postgres::PgFunc,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{Span, Time, Visit, history};
@@ -61,16 +66,21 @@ impl Correction {
     }
 
     async fn spans(&self, db: &mut PgConnection) -> Result<Vec<Span>, Failure> {
-        let codes: Vec<_> = self.spools.iter().map(|v| v.code.as_str()).collect();
+        let codes: Vec<_> = self.spools.iter().map(|v| v.code.clone()).collect();
         // A spool used up since the drying run can still have its history corrected.
-        let spools: HashMap<String, Uuid> = sqlx::query_as(
-            "select code, id from spools where code = any($1) and not on_order order by id for share",
-        )
-        .bind(codes)
-        .fetch_all(db)
-        .await?
-        .into_iter()
-        .collect();
+        let (sql, args) = Query::select()
+            .columns(["code", "id"])
+            .from("spools")
+            .and_where(Expr::col("code").eq(PgFunc::any(codes)))
+            .and_where(Expr::col("on_order").not())
+            .order_by("id", Order::Asc)
+            .lock(LockType::Share)
+            .build_sqlx(PostgresQueryBuilder);
+        let spools: HashMap<String, Uuid> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .collect();
         self.spools
             .iter()
             .map(|visit| {
@@ -96,13 +106,17 @@ pub(super) async fn apply(
 ) -> Result<(), Failure> {
     let mut tx = pool.begin().await?;
     let place = places::known(&mut *tx, code).await?;
-    let current: Option<Uuid> = sqlx::query_scalar(
-        "select revision from dryer_sessions where id = $1 and place_id = $2 and not active for update",
-    )
-    .bind(id)
-    .bind(place)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("revision")
+        .from("dryer_sessions")
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("active").not())
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let current: Option<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?;
     if current != Some(revision) {
         return Err(Failure::Conflict(
             "This session is still running or has changed. Reload the dryer.".into(),
@@ -111,19 +125,26 @@ pub(super) async fn apply(
     if let Some(mut edit) = edit {
         edit.validate()?;
         let spans = edit.spans(&mut tx).await?;
-        sqlx::query(
-            "update dryer_sessions set started_at = $2, ended_at = $3, corrected = true,
-             revision = gen_random_uuid(), reason = null, suggestions = '[]' where id = $1",
-        )
-        .bind(id)
-        .bind(edit.started_at)
-        .bind(edit.ended_at)
-        .execute(&mut *tx)
-        .await?;
+        let (sql, args) = Query::update()
+            .table("dryer_sessions")
+            .value("started_at", edit.started_at)
+            .value("ended_at", edit.ended_at)
+            .value("corrected", true)
+            .value("revision", Func::cust("gen_random_uuid"))
+            .value("reason", None::<&str>)
+            .value("suggestions", serde_json::Value::Array(Vec::new()))
+            .and_where(Expr::col("id").eq(id))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *tx)
+            .await?;
         history::replace(&mut tx, id, place, &spans).await?;
     } else {
-        sqlx::query("delete from dryer_sessions where id = $1")
-            .bind(id)
+        let (sql, args) = Query::delete()
+            .from_table("dryer_sessions")
+            .and_where(Expr::col("id").eq(id))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await?;
     }

@@ -11,9 +11,10 @@ use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
-
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 
 use super::Admitted;
 use super::feed;
@@ -54,11 +55,16 @@ pub async fn shaped(pool: &PgPool, keys: &[Value]) -> Result<Vec<Option<Value>>,
 
 /// Every filament the spools that are not removed or on order show, each once, by number.
 async fn shown(pool: &PgPool) -> Result<Vec<Value>, sqlx::Error> {
-    let codes: Vec<String> = sqlx::query_scalar(
-        "select code from spools where removed_at is null and not on_order order by number",
-    )
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("removed_at").is_null())
+        .and_where(Expr::col("on_order").not())
+        .order_by("number", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     let mut keys: Vec<Value> = Vec::new();
     for key in spool_reads::read(pool, &codes)
         .await?

@@ -14,11 +14,18 @@ use prism3d_contracts::machines::materials_v1::{
     MachinesMaterialsAccess, MaterialsReader, ReadError,
 };
 use prism3d_contracts::recovery_v1::RecoveryWindow;
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use crate::postgres::{read_snapshot, uuid};
+
 pub(super) use feed::{Fact, Location, Presence, append, lock_stream};
-pub(super) use occupancy::{accepted_stamps, publish_occupancy, record_occupancy};
+pub(super) use occupancy::{
+    accepted_stamps, has_ambiguous_positions, publish_occupancy, record_occupancy,
+    suppress_ambiguity,
+};
 pub use placement::PlacementPort;
 pub(super) use positions::slot_rows;
 
@@ -28,8 +35,13 @@ pub(super) use positions::slot_rows;
 pub(super) async fn retire(db: &mut sqlx::PgConnection, machine: Uuid) -> sqlx::Result<()> {
     lock_stream(db).await?;
     let before = slot_rows(db, Some(machine)).await?;
-    sqlx::query("update printer_positions set attached = false where printer_id = $1 and attached")
-        .bind(machine)
+    let (sql, args) = Query::update()
+        .table("printer_positions")
+        .value("attached", false)
+        .and_where(Expr::col("printer_id").eq(machine))
+        .and_where(Expr::col("attached"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *db)
         .await?;
     let after = slot_rows(db, Some(machine)).await?;
@@ -58,16 +70,18 @@ impl MaterialsPort {
     /// The restore coordinator must rotate the generation before resuming a
     /// restored database on a divergent timeline, with owners quiesced.
     pub async fn fence_restored_history(&self, restored: History) -> Result<History, ReadError> {
-        let generation: Uuid = sqlx::query_scalar(
-            "update machine_material_stream set generation = gen_random_uuid()
-             where source = $1 and generation = $2 returning generation",
-        )
-        .bind(Uuid::from(restored.source))
-        .bind(Uuid::from(restored.generation))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?
-        .ok_or(ReadError::DifferentHistory)?;
+        let (sql, args) = Query::update()
+            .table(feed::STREAM)
+            .value("generation", uuid())
+            .and_where(Expr::col("source").eq(Uuid::from(restored.source)))
+            .and_where(Expr::col("generation").eq(Uuid::from(restored.generation)))
+            .returning_col("generation")
+            .build_sqlx(PostgresQueryBuilder);
+        let generation: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?
+            .ok_or(ReadError::DifferentHistory)?;
         Ok(History {
             source: restored.source,
             generation: generation.into(),

@@ -15,10 +15,16 @@ use prism3d_contracts::host::{
 };
 use prism3d_home_assistant_protocol::client::{self, Connect, Error, Socket};
 use prism3d_identity::ingress::Ingress;
-use sqlx::{PgConnection, PgPool};
+use sea_query::{
+    Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::place_sensors::Places;
+
+const CONNECTION: &str = "home_assistant_connection";
 
 #[derive(Clone, sqlx::FromRow)]
 pub struct Connection {
@@ -86,46 +92,63 @@ impl SavedConnection {
         let mut tx = pool
             .begin_with("begin isolation level read committed")
             .await?;
-        // Bound the server-side lock wait as well as the command's deadline.
+        // Keep PostgreSQL's transaction-local timeout; SeaQuery has no SET LOCAL statement.
+        // ast-grep-ignore: owner-handwritten-query
         sqlx::query("set local statement_timeout = '5s'")
             .execute(&mut *tx)
             .await?;
-        let matched: Option<bool> = sqlx::query_scalar(
-            "select true from home_assistant_connection
-             where source_id = $1 and url = $2 and access_token = $3 for share",
-        )
-        .bind(self.source_id)
-        .bind(&self.credentials.url)
-        .bind(self.credentials.token())
-        .fetch_optional(&mut *tx)
-        .await?;
+        let (sql, args) = Query::select()
+            .expr(Expr::val(true))
+            .from(CONNECTION)
+            .and_where(Expr::col("source_id").eq(self.source_id))
+            .and_where(Expr::col("url").eq(self.credentials.url.as_str()))
+            .and_where(Expr::col("access_token").eq(self.credentials.token()))
+            .lock(LockType::Share)
+            .build_sqlx(PostgresQueryBuilder);
+        let matched: Option<bool> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut *tx)
+            .await?;
         Ok(matched.map(|_| Box::new(tx) as Box<dyn Send>))
     }
 }
 
+fn select_connection<const N: usize>(columns: [&'static str; N]) -> SelectStatement {
+    Query::select().columns(columns).from(CONNECTION).take()
+}
+
 pub async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
-    sqlx::query_as(
-        "select url, access_token, source_id, revision from home_assistant_connection
-         where access_token is not null",
-    )
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = select_connection(["url", "access_token", "source_id", "revision"])
+        .and_where(Expr::col("access_token").is_not_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
+}
+
+pub(super) async fn load_managed(pool: &PgPool) -> sqlx::Result<(String, Uuid, Uuid)> {
+    let (sql, args) =
+        select_connection(["url", "source_id", "revision"]).build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(pool)
+        .await
 }
 
 pub(crate) async fn current_source(
     db: impl sqlx::PgExecutor<'_>,
     revision: Uuid,
 ) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "select source_id from home_assistant_connection where revision = $1 for share",
-    )
-    .bind(revision)
-    .fetch_optional(db)
-    .await
+    let (sql, args) = select_connection(["source_id"])
+        .and_where(Expr::col("revision").eq(revision))
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await
 }
 
 pub(super) async fn summary(pool: &PgPool) -> Result<Option<(String, Uuid)>, sqlx::Error> {
-    sqlx::query_as("select url, revision from home_assistant_connection")
+    let (sql, args) = select_connection(["url", "revision"]).build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await
 }
@@ -134,16 +157,26 @@ pub(crate) async fn current_selection(
     db: &mut PgConnection,
     revision: Uuid,
 ) -> sqlx::Result<Option<(Uuid, String)>> {
-    sqlx::query_as(
-        "select source_id, url from home_assistant_connection where revision = $1 for share",
-    )
-    .bind(revision)
-    .fetch_optional(db)
-    .await
+    select_for_revision(db, revision, LockType::Share).await
 }
 
 pub(super) async fn revision(db: impl sqlx::PgExecutor<'_>) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("select revision from home_assistant_connection")
+    let (sql, args) = select_connection(["revision"]).build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await
+}
+
+async fn select_for_revision(
+    db: &mut PgConnection,
+    revision: Uuid,
+    lock: LockType,
+) -> sqlx::Result<Option<(Uuid, String)>> {
+    let (sql, args) = select_connection(["source_id", "url"])
+        .and_where(Expr::col("revision").eq(revision))
+        .lock(lock)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_optional(db)
         .await
 }
@@ -222,32 +255,35 @@ pub(super) async fn save(
         }
         None => None,
     };
-    let result = if let Some(revision) = expected_revision {
-        sqlx::query_scalar(
-            "update home_assistant_connection
-             set url = $1,
-                 access_token = $2,
-                 revision = default,
-                 source_id = case when url <> $1 then gen_random_uuid() else source_id end
-             where revision = $3
-             returning revision",
-        )
-        .bind(&connection.url)
-        .bind(connection.token())
-        .bind(revision)
-        .fetch_optional(&mut *tx)
-        .await
+    let url = connection.url.as_str();
+    let (sql, args) = if let Some(revision) = expected_revision {
+        Query::update()
+            .table(CONNECTION)
+            .value("url", url)
+            .value("access_token", connection.token())
+            .value("revision", Expr::keyword_default())
+            .value(
+                "source_id",
+                Expr::case(Expr::col("url").ne(url), Func::cust("gen_random_uuid"))
+                    .finally(Expr::col("source_id")),
+            )
+            .and_where(Expr::col("revision").eq(revision))
+            .returning_col("revision")
+            .build_sqlx(PostgresQueryBuilder)
     } else {
-        sqlx::query_scalar(
-            "insert into home_assistant_connection (url, access_token) values ($1, $2)
-             on conflict do nothing returning revision",
-        )
-        .bind(&connection.url)
-        .bind(connection.token())
-        .fetch_optional(&mut *tx)
-        .await
+        Query::insert()
+            .into_table(CONNECTION)
+            .columns(["url", "access_token"])
+            .values([Expr::val(url), Expr::val(connection.token())])
+            .expect("the new connection supplies both URL and token columns")
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .returning_col("revision")
+            .build_sqlx(PostgresQueryBuilder)
     };
-    let revision = result?.ok_or(WriteError::ConnectionChanged)?;
+    let revision = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(WriteError::ConnectionChanged)?;
     if let Some(source) = old_source {
         // A token rotation preserves identity, not prior access to readings.
         forget_readings(
@@ -286,8 +322,11 @@ pub(super) async fn remove(
         return Err(WriteError::ClimateBound);
     }
     check_power(power, source_id.into(), SourceChange::Remove).await?;
-    sqlx::query("delete from home_assistant_connection where source_id = $1")
-        .bind(source_id)
+    let (sql, args) = Query::delete()
+        .from_table(CONNECTION)
+        .and_where(Expr::col("source_id").eq(source_id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
     if matches!(places, Places::Separate { .. }) {
@@ -306,13 +345,9 @@ pub(super) async fn remove(
 async fn hold_source(tx: &mut PgConnection, revision: Uuid) -> Result<(Uuid, String), WriteError> {
     // Admin was verified in this transaction. Take Host's exclusive source
     // lock before reading committed state from owner-local probes.
-    sqlx::query_as(
-        "select source_id, url from home_assistant_connection where revision = $1 for update",
-    )
-    .bind(revision)
-    .fetch_optional(tx)
-    .await?
-    .ok_or(WriteError::ConnectionChanged)
+    select_for_revision(tx, revision, LockType::Update)
+        .await?
+        .ok_or(WriteError::ConnectionChanged)
 }
 
 async fn forget_readings(
@@ -323,24 +358,27 @@ async fn forget_readings(
     match places {
         Places::Absent => {}
         #[cfg(test)]
-        Places::Shared => {
-            let exists = sqlx::query_scalar::<_, bool>(
-                "select to_regclass('place_sensor_observations') is not null",
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if exists {
-                sqlx::query("delete from place_sensor_observations")
-                    .execute(tx)
-                    .await?;
-            }
-        }
+        Places::Shared => forget_shared_readings(tx).await?,
         Places::Separate { sensors, .. } => {
             sensors.forget(source.into()).await.map_err(|error| {
                 tracing::warn!(%error, "could not revoke Filament sensor readings");
                 WriteError::UnverifiedClimate
             })?
         }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+async fn forget_shared_readings(tx: &mut PgConnection) -> sqlx::Result<()> {
+    let exists: bool =
+        sqlx::query_scalar("select to_regclass('place_sensor_observations') is not null")
+            .fetch_one(&mut *tx)
+            .await?;
+    if exists {
+        sqlx::query("delete from place_sensor_observations")
+            .execute(tx)
+            .await?;
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! Filament accounting cases formerly exercised by writing Machines' private tables.
 
+use chrono::TimeDelta;
 use prism3d_contracts::{
     filament::{
         ledger_v1::{
@@ -56,6 +57,58 @@ async fn the_same_tag_reported_in_two_slots_cannot_assign_usage() {
     fixture.source.occupancy(other);
     fixture.source.usage(subject.print(1, at(2), 78.0));
     fixture.receiver().catch_up(pool).await.unwrap();
+    let attribution = fixture
+        .owner(None)
+        .attribution(&fixture.caller(), fixture.key(&subject))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attribution.mapping,
+        Mapping::Unassigned(Unassigned::AmbiguousOccupancy)
+    );
+    assert_eq!(weight(pool, stock).await, Some(1_000_000));
+}
+
+#[tokio::test]
+async fn occupancy_a_microsecond_before_the_print_is_not_the_prints_exact_evidence() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let subject = Subject::new();
+    let stock = spool(pool, 1000).await;
+    known_tag(pool, stock, at(1)).await;
+    let earlier = at(2);
+    let observed = earlier + TimeDelta::microseconds(1);
+    fixture.source.occupancy(OccupancyRevision {
+        state: Occupancy::Empty,
+        ..subject.occupied(earlier)
+    });
+    fixture.source.occupancy(subject.occupied(observed));
+    fixture.source.usage(subject.print(1, observed, 78.0));
+    fixture.receiver().catch_up(pool).await.unwrap();
+
+    let assigned = charge(
+        &fixture.owner(None),
+        &fixture.caller(),
+        fixture.key(&subject),
+    )
+    .await;
+    assert_eq!(assigned.spool(), stock.into());
+    assert_eq!(assigned.deducted(), Mass(20_000));
+}
+
+#[tokio::test]
+async fn equally_recent_observations_of_one_slot_do_not_choose_a_charge() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let subject = Subject::new();
+    let stock = spool(pool, 1000).await;
+    known_tag(pool, stock, at(1)).await;
+    fixture.source.occupancy(subject.occupied(at(2)));
+    fixture.source.occupancy(subject.occupied(at(2)));
+    fixture.source.usage(subject.print(1, at(2), 78.0));
+    fixture.receiver().catch_up(pool).await.unwrap();
+
     let attribution = fixture
         .owner(None)
         .attribution(&fixture.caller(), fixture.key(&subject))

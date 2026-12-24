@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::network;
 use crate::network::Network;
+use crate::trusted_proxies::store;
 
 /// The header the bundled proxy sets to the address a request reached it from.
 pub const CLIENT_ADDRESS: &str = "x-prism3d-client-address";
@@ -68,9 +69,7 @@ pub async fn caller(pool: &PgPool, headers: &HeaderMap) -> Result<Option<IpAddr>
     let Some(peer) = peer(headers) else {
         return Ok(None);
     };
-    let rows: Vec<(Uuid, String)> = sqlx::query_as("select id, network::text from trusted_proxies")
-        .fetch_all(pool)
-        .await?;
+    let rows = store::networks(pool).await?;
     let trusted: Vec<(Uuid, Network)> = rows
         .iter()
         .filter_map(|(id, text)| Network::parse(text).map(|network| (*id, network)))
@@ -80,10 +79,7 @@ pub async fn caller(pool: &PgPool, headers: &HeaderMap) -> Result<Option<IpAddr>
         .and_then(|value| value.to_str().ok());
     let walked = walk(peer, forwarded, &trusted);
     if !walked.through.is_empty() {
-        sqlx::query("update trusted_proxies set last_forwarded_at = now() where id = any($1)")
-            .bind(&walked.through)
-            .execute(pool)
-            .await?;
+        store::note_forwarded(pool, walked.through).await?;
     }
     Ok(walked.caller)
 }

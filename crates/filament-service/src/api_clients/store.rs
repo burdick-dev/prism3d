@@ -2,10 +2,11 @@
 
 use std::net::IpAddr;
 
-use chrono::DateTime;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 /// A client in use, as settings lists it. Its secret is never read back.
@@ -22,15 +23,33 @@ pub struct Client {
     pub last_address: Option<String>,
 }
 
-const CLIENT: &str = "id, name, scopes, created_at, last_token_at, last_request_at, host(last_address) as last_address";
+const CLIENTS: &str = "api_clients";
+const TOKENS: &str = "api_tokens";
+const CLIENT: [&str; 6] = [
+    "id",
+    "name",
+    "scopes",
+    "created_at",
+    "last_token_at",
+    "last_request_at",
+];
 
 /// The clients in use, oldest first.
 pub async fn list(pool: &PgPool) -> Result<Vec<Client>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "select {CLIENT} from api_clients where revoked_at is null order by created_at, id"
-    )))
-    .fetch_all(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns(CLIENT)
+        .expr_as(
+            Func::cust("host").arg(Expr::col("last_address")),
+            "last_address",
+        )
+        .from(CLIENTS)
+        .and_where(Expr::col("revoked_at").is_null())
+        .order_by("created_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 /// Adds a client, or answers `None` when a client in use already has its name.
@@ -40,16 +59,28 @@ pub async fn register(
     scopes: &[String],
     secret_hash: &[u8],
 ) -> Result<Option<Client>, sqlx::Error> {
-    let added = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "insert into api_clients (id, name, scopes, secret_hash) values ($1, $2, $3, $4) \
-         returning {CLIENT}"
-    )))
-    .bind(Uuid::new_v4())
-    .bind(name)
-    .bind(scopes)
-    .bind(secret_hash)
-    .fetch_one(change)
-    .await;
+    let (sql, args) = Query::insert()
+        .into_table(CLIENTS)
+        .columns(["id", "name", "scopes", "secret_hash"])
+        .values([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(name),
+            Expr::val(scopes.to_vec()),
+            Expr::val(secret_hash),
+        ])
+        .expect("each client column has one value")
+        .returning(
+            Query::returning().exprs(
+                CLIENT
+                    .map(Expr::col)
+                    .into_iter()
+                    .chain([Expr::cust("host(last_address) AS last_address")]),
+            ),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let added = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(change)
+        .await;
     match added {
         Ok(client) => Ok(Some(client)),
         Err(error) if name_taken(&error) => Ok(None),
@@ -66,16 +97,22 @@ fn name_taken(error: &sqlx::Error) -> bool {
 
 /// Revokes a client in use and ends its tokens. `false` when no client in use has that id.
 pub async fn revoke(change: &mut PgConnection, id: Uuid) -> Result<bool, sqlx::Error> {
-    let revoked = sqlx::query(
-        "update api_clients set revoked_at = now() where id = $1 and revoked_at is null",
-    )
-    .bind(id)
-    .execute(&mut *change)
-    .await?
-    .rows_affected()
+    let (sql, args) = Query::update()
+        .table(CLIENTS)
+        .value("revoked_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("revoked_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    let revoked = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *change)
+        .await?
+        .rows_affected()
         == 1;
-    sqlx::query("delete from api_tokens where client_id = $1")
-        .bind(id)
+    let (sql, args) = Query::delete()
+        .from_table(TOKENS)
+        .and_where(Expr::col("client_id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(change)
         .await?;
     Ok(revoked)
@@ -86,12 +123,15 @@ pub async fn credentials(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<Option<(Vec<u8>, Vec<String>)>, sqlx::Error> {
-    sqlx::query_as(
-        "select secret_hash, scopes from api_clients where id = $1 and revoked_at is null",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns(["secret_hash", "scopes"])
+        .from(CLIENTS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("revoked_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Keeps a token for `client` until `expires_at`, and clears tokens that have ended. Nothing is
@@ -104,28 +144,39 @@ pub async fn issue(
     expires_at: DateTime<Utc>,
 ) -> Result<bool, sqlx::Error> {
     let mut change = pool.begin().await?;
-    sqlx::query("delete from api_tokens where expires_at <= now()")
+    let (sql, args) = Query::delete()
+        .from_table(TOKENS)
+        .and_where(Expr::col("expires_at").lte(Expr::current_timestamp()))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
-    let in_use = sqlx::query(
-        "update api_clients set last_token_at = now() where id = $1 and revoked_at is null",
-    )
-    .bind(client)
-    .execute(&mut *change)
-    .await?
-    .rows_affected()
+    let (sql, args) = Query::update()
+        .table(CLIENTS)
+        .value("last_token_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(client))
+        .and_where(Expr::col("revoked_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    let in_use = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *change)
+        .await?
+        .rows_affected()
         == 1;
     if in_use {
-        sqlx::query(
-            "insert into api_tokens (token_hash, client_id, scopes, expires_at) \
-             values ($1, $2, $3, $4)",
-        )
-        .bind(token_hash)
-        .bind(client)
-        .bind(scopes)
-        .bind(expires_at)
-        .execute(&mut *change)
-        .await?;
+        let (sql, args) = Query::insert()
+            .into_table(TOKENS)
+            .columns(["token_hash", "client_id", "scopes", "expires_at"])
+            .values([
+                Expr::val(token_hash),
+                Expr::val(client),
+                Expr::val(scopes.to_vec()),
+                Expr::val(expires_at),
+            ])
+            .expect("each token column has one value")
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut *change)
+            .await?;
     }
     change.commit().await?;
     Ok(in_use)
@@ -136,23 +187,36 @@ pub async fn bearer(
     pool: &PgPool,
     token_hash: &[u8],
 ) -> Result<Option<(Uuid, Vec<String>)>, sqlx::Error> {
-    sqlx::query_as(
-        "select t.client_id, t.scopes from api_tokens t join api_clients c on c.id = t.client_id \
-         where t.token_hash = $1 and t.expires_at > now() and c.revoked_at is null",
-    )
-    .bind(token_hash)
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns([(TOKENS, "client_id"), (TOKENS, "scopes")])
+        .from(TOKENS)
+        .join(
+            JoinType::InnerJoin,
+            CLIENTS,
+            Expr::col((CLIENTS, "id")).equals((TOKENS, "client_id")),
+        )
+        .and_where(Expr::col((TOKENS, "token_hash")).eq(token_hash))
+        .and_where(Expr::col((TOKENS, "expires_at")).gt(Expr::current_timestamp()))
+        .and_where(Expr::col((CLIENTS, "revoked_at")).is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Notes that `client` called the public API now, from `address` when it could be told.
 pub async fn seen(pool: &PgPool, client: Uuid, address: Option<IpAddr>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "update api_clients set last_request_at = now(), last_address = $2::inet where id = $1",
-    )
-    .bind(client)
-    .bind(address.map(|address| address.to_string()))
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::update()
+        .table(CLIENTS)
+        .value("last_request_at", Expr::current_timestamp())
+        .value(
+            "last_address",
+            Func::cast_as(address.map(|address| address.to_string()), "inet"),
+        )
+        .and_where(Expr::col("id").eq(client))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }

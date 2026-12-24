@@ -7,6 +7,9 @@ use filament::details::SCHEMA;
 use filament::details::SizeKey;
 use filament::spool::Custom;
 use filament::spool::Start;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 
 use crate::AppState;
@@ -44,14 +47,14 @@ pub async fn start(state: &AppState, from: Option<&Start>) -> Result<Details, Fa
             details
         }
         Some(Start::Spool(code)) => {
-            let found: Option<Json<Stored>> = sqlx::query_scalar(concat!(
-                "select ",
-                stored!(),
-                " from spools s where s.code = $1"
-            ))
-            .bind(code.as_str())
-            .fetch_optional(&state.pool)
-            .await?;
+            let (sql, args) = Query::select()
+                .expr(Expr::cust(stored!()))
+                .from_as("spools", "s")
+                .and_where(Expr::col(("s", "code")).eq(code.as_str()))
+                .build_sqlx(PostgresQueryBuilder);
+            let found: Option<Json<Stored>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+                .fetch_optional(&state.pool)
+                .await?;
             found.and_then(|stored| stored.0.shown()).ok_or_else(|| {
                 Failure::Refused("That spool has no values to start from.".to_string())
             })?

@@ -15,9 +15,12 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query as SqlQuery, UnionType};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::Admitted;
@@ -76,13 +79,17 @@ pub async fn list(
             return Ok(invalid(loc, "bool_parsing", said, json!(given)));
         }
     };
-    let codes: Vec<String> = sqlx::query_scalar(
-        "select code from spools where removed_at is null and not on_order \
-         and ($1 or archived_at is null) order by number",
-    )
-    .bind(archived)
-    .fetch_all(&state.pool)
-    .await?;
+    let (sql, args) = SqlQuery::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("removed_at").is_null())
+        .and_where(Expr::col("on_order").not())
+        .and_where(Expr::val(archived).or(Expr::col("archived_at").is_null()))
+        .order_by("number", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(&state.pool)
+        .await?;
     let reads = spool_reads::read(&state.pool, &codes).await?;
     let spools: Vec<Value> = shaped(&state.pool, &reads)
         .await?
@@ -117,11 +124,15 @@ pub async fn found(
 ) -> Result<Result<(String, Value), Response>, sqlx::Error> {
     let not_found = |text: String| Err(message(StatusCode::NOT_FOUND, &text));
     let missing = || not_found(format!("No spool with ID {number} found."));
-    let code: Option<String> =
-        sqlx::query_scalar("select code from spools where number = $1 and not on_order")
-            .bind(number)
-            .fetch_optional(pool)
-            .await?;
+    let (sql, args) = SqlQuery::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("number").eq(number))
+        .and_where(Expr::col("on_order").not())
+        .build_sqlx(PostgresQueryBuilder);
+    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await?;
     let Some(code) = code else {
         return Ok(missing());
     };
@@ -207,22 +218,45 @@ struct UsedRow {
 /// When each spool first and last had filament taken off it: by a print the printer service
 /// reported, a client's print, or a usage report.
 async fn used(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, Used>, sqlx::Error> {
-    let rows: Vec<UsedRow> = sqlx::query_as(
-        "select spool_id, min(first_at) as first, max(last_at) as last from ( \
-           select spool_id, coalesce(usage_at, created_at) as first_at, \
-             coalesce(usage_at, created_at) as last_at \
-           from spool_prints where spool_id = any($1) and taken > 0 \
-           union all \
-           select spool_id, created_at, updated_at from client_prints \
-           where spool_id = any($1) and taken > 0 \
-           union all \
-           select spool_id, created_at, created_at from spool_events \
-           where spool_id = any($1) and kind = 'usage_reported' \
-         ) used group by spool_id",
-    )
-    .bind(ids)
-    .fetch_all(pool)
-    .await?;
+    let spools = Expr::col("spool_id").eq(PgFunc::any(ids.to_vec()));
+    let positive = Expr::col("taken").gt(Expr::Constant(0.into()));
+    let used_at = Func::coalesce([Expr::col("usage_at"), Expr::col("created_at")]);
+    let sources = SqlQuery::select()
+        .column("spool_id")
+        .expr_as(used_at.clone(), "first_at")
+        .expr_as(used_at, "last_at")
+        .from("spool_prints")
+        .and_where(spools.clone())
+        .and_where(positive.clone())
+        .union(
+            UnionType::All,
+            SqlQuery::select()
+                .columns(["spool_id", "created_at", "updated_at"])
+                .from("client_prints")
+                .and_where(spools.clone())
+                .and_where(positive)
+                .take(),
+        )
+        .union(
+            UnionType::All,
+            SqlQuery::select()
+                .columns(["spool_id", "created_at", "created_at"])
+                .from("spool_events")
+                .and_where(spools)
+                .and_where(Expr::col("kind").eq("usage_reported"))
+                .take(),
+        )
+        .take();
+    let (sql, args) = SqlQuery::select()
+        .column("spool_id")
+        .expr_as(Func::min(Expr::col("first_at")), "first")
+        .expr_as(Func::max(Expr::col("last_at")), "last")
+        .from_subquery(sources, "used")
+        .group_by_columns(["spool_id"])
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<UsedRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|row| {

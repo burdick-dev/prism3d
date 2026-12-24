@@ -76,13 +76,7 @@ pub(super) async fn hold_operation(
     printer: Uuid,
     db: &mut sqlx::PgConnection,
 ) -> Result<Option<(Access, GrantHold)>, sqlx::Error> {
-    let job_state: Option<String> = sqlx::query_scalar(
-        "select job_state from printers where id=$1 and status <> 'unavailable'",
-    )
-    .bind(printer)
-    .fetch_optional(&mut *db)
-    .await?
-    .flatten();
+    let job_state = super::store::observable_job_state(db, printer).await?;
     let job = match job_state.as_deref() {
         Some("standby" | "complete" | "cancelled" | "error") => JobControl::Idle,
         _ => JobControl::Observed,

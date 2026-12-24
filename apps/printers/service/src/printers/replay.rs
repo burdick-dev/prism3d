@@ -24,6 +24,6 @@ pub(super) fn decode<T: DeserializeOwned>(
     })
 }
 
-pub(super) fn sql_page_limit() -> i64 {
-    i64::try_from(PAGE_LIMIT).expect("the v1 replay page limit fits a Postgres bigint")
+pub(super) fn sql_page_limit() -> u64 {
+    u64::try_from(PAGE_LIMIT).expect("the v1 replay page limit fits a query limit")
 }

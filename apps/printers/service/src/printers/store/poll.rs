@@ -1,61 +1,144 @@
-use sqlx::PgPool;
-use sqlx::types::Json;
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, UpdateStatement};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 
-use super::Connection;
+use super::{Connection, PRINTERS, connection::matches_binding};
+use crate::postgres::{is_distinct_from, json};
 use crate::printers::errors::DOOR_OPEN;
-use crate::printers::status::PrinterStatus;
+use crate::printers::status::{PrinterStatus, Readings};
 
 // A printer that does not answer says nothing new: its last job and readings stay, timed by
 // when it was last seen. A pause, resume or end first seen after it answers again happened
 // at a time Prism3D did not see, so it is not given one.
-const RECORD: &str = "update printers
-         set status = $2,
-             job_state = CASE WHEN $19 THEN $3 ELSE job_state END,
-             job_name = CASE WHEN $19 THEN $4 ELSE job_name END,
-             preparation_job = case when preparation_job is not null and exists (
-                 select from jobs where id=preparation_job and printer_job_id <> $25
-             ) then null else preparation_job end,
-             job_progress = CASE WHEN $19 THEN $5 ELSE job_progress END,
-             print_duration = CASE WHEN $19 THEN $9 ELSE print_duration END,
-             remaining_seconds = CASE WHEN $19 THEN $14 ELSE remaining_seconds END,
-             job_ended_at = CASE
-                 WHEN $3 IN ('complete', 'cancelled', 'error')
-                     AND job_state IN ('printing', 'paused') AND status IS DISTINCT FROM 'unavailable'
-                     THEN now()
-                 WHEN $3 IN ('printing', 'paused') THEN NULL
-                 ELSE job_ended_at END,
-             plate_cleared = CASE WHEN $3 IN ('printing', 'paused') THEN false ELSE plate_cleared END,
-             seen_at = CASE WHEN $19 THEN now() ELSE seen_at END,
-             offline_since = CASE
-                 WHEN NOT $19 AND status IS DISTINCT FROM 'unavailable' THEN coalesce(seen_at, now())
-                 ELSE offline_since END,
-             back_at = CASE
-                 WHEN $19 AND status = 'unavailable' AND offline_since IS NOT NULL THEN now()
-                 ELSE back_at END,
-             paused_at = CASE
-                 WHEN $3 = 'paused' AND (job_state IS DISTINCT FROM 'paused' OR job_name IS DISTINCT FROM $4) THEN
-                     CASE WHEN status IS DISTINCT FROM 'unavailable' THEN now() END
-                 ELSE paused_at END,
-             resumed_at = CASE
-                 WHEN $3 = 'printing' AND job_state = 'paused' THEN
-                     CASE WHEN status IS DISTINCT FROM 'unavailable' THEN now() END
-                 ELSE resumed_at END,
-             nozzle_temp = CASE WHEN $6 THEN $7 ELSE nozzle_temp END,
-             bed_temp = CASE WHEN $6 THEN $8 ELSE bed_temp END,
-             chamber_temp = CASE WHEN $6 THEN $10 ELSE chamber_temp END,
-             toolheads = CASE WHEN $6 THEN $11 ELSE toolheads END,
-             slots = CASE WHEN $6 THEN $12 ELSE slots END,
-             light_on = CASE WHEN $6 THEN $13 ELSE light_on END,
-             details = CASE WHEN $6 THEN $15 ELSE details END,
-             prusa_hardware = CASE WHEN $19 THEN $23 ELSE prusa_hardware END,
-             snapmaker_hardware = $24,
-             errors = CASE WHEN $19 THEN $20 ELSE errors END,
-             door_opened_at = CASE WHEN NOT $19 THEN door_opened_at WHEN $21 THEN coalesce(door_opened_at, now()) END,
-             developer_mode = CASE WHEN NOT $19 THEN 'unverified' ELSE developer_mode END,
-             bambu_observation_version = bambu_observation_version +
-                 CASE WHEN NOT $19 AND developer_mode <> 'unverified' THEN 1 ELSE 0 END
-         where id = $1 and address = $16 and access_token is not distinct from $17
-           and serial is not distinct from $18 and connection_revision = $22";
+fn update_job(write: &mut UpdateStatement, status: &PrinterStatus) {
+    let state = Expr::val(status.job_state.as_deref());
+    let running = state.clone().is_in(["printing", "paused"]);
+    let previous_state = Expr::col("job_state");
+    let saw_transition = is_distinct_from(Expr::col("status"), "unavailable");
+    let known_time =
+        Expr::case(saw_transition.clone(), Expr::current_timestamp()).finally(Expr::null());
+    let superseded = Query::select()
+        .expr(1)
+        .from("jobs")
+        .and_where(Expr::col("id").eq(Expr::col((PRINTERS, "preparation_job"))))
+        .and_where(Expr::col("printer_job_id").ne(status.job_id.as_deref()))
+        .take();
+    write
+        .value(
+            "preparation_job",
+            Expr::case(
+                Expr::col("preparation_job")
+                    .is_not_null()
+                    .and(Expr::exists(superseded)),
+                Expr::null(),
+            )
+            .finally(Expr::col("preparation_job")),
+        )
+        .value(
+            "job_ended_at",
+            Expr::case(
+                state
+                    .clone()
+                    .is_in(["complete", "cancelled", "error"])
+                    .and(previous_state.clone().is_in(["printing", "paused"]))
+                    .and(saw_transition),
+                Expr::current_timestamp(),
+            )
+            .case(running.clone(), Expr::null())
+            .finally(Expr::col("job_ended_at")),
+        )
+        .value(
+            "plate_cleared",
+            Expr::case(running, false).finally(Expr::col("plate_cleared")),
+        )
+        .value(
+            "paused_at",
+            Expr::case(
+                state.clone().eq("paused").and(
+                    is_distinct_from(previous_state.clone(), "paused").or(is_distinct_from(
+                        Expr::col("job_name"),
+                        status.job_name.as_deref(),
+                    )),
+                ),
+                known_time.clone(),
+            )
+            .finally(Expr::col("paused_at")),
+        )
+        .value(
+            "resumed_at",
+            Expr::case(
+                state.eq("printing").and(previous_state.eq("paused")),
+                known_time,
+            )
+            .finally(Expr::col("resumed_at")),
+        );
+}
+
+fn answered(write: &mut UpdateStatement, update: &PrinterStatus) -> sqlx::Result<()> {
+    let door = if update.errors.iter().any(|error| error.message == DOOR_OPEN) {
+        Func::coalesce([Expr::col("door_opened_at"), Expr::current_timestamp()]).into()
+    } else {
+        Expr::null()
+    };
+    write
+        .value("job_state", update.job_state.as_deref())
+        .value("job_name", update.job_name.as_deref())
+        .value("job_progress", update.job_progress)
+        .value("print_duration", update.print_duration)
+        .value("remaining_seconds", update.remaining_seconds)
+        .value("seen_at", Expr::current_timestamp())
+        .value(
+            "back_at",
+            Expr::case(
+                Expr::col("status")
+                    .eq("unavailable")
+                    .and(Expr::col("offline_since").is_not_null()),
+                Expr::current_timestamp(),
+            )
+            .finally(Expr::col("back_at")),
+        )
+        .value(
+            "prusa_hardware",
+            update
+                .readings
+                .as_ref()
+                .and_then(|r| r.hardware)
+                .map(Vec::from),
+        )
+        .value("errors", json(&update.errors)?)
+        .value("door_opened_at", door);
+    Ok(())
+}
+
+fn unanswered(write: &mut UpdateStatement) {
+    write
+        .value("developer_mode", "unverified")
+        .value(
+            "bambu_observation_version",
+            Expr::col("bambu_observation_version")
+                .add(Expr::case(Expr::col("developer_mode").ne("unverified"), 1).finally(0)),
+        )
+        .value(
+            "offline_since",
+            Expr::case(
+                is_distinct_from(Expr::col("status"), "unavailable"),
+                Func::coalesce([Expr::col("seen_at"), Expr::current_timestamp()]),
+            )
+            .finally(Expr::col("offline_since")),
+        );
+}
+
+fn update_readings(write: &mut UpdateStatement, readings: &Readings) -> sqlx::Result<()> {
+    write
+        .value("nozzle_temp", readings.nozzle)
+        .value("bed_temp", readings.bed)
+        .value("chamber_temp", readings.chamber)
+        .value("toolheads", json(&readings.toolheads)?)
+        .value("slots", readings.slots.as_ref().map(json).transpose()?)
+        .value("light_on", readings.light)
+        .value("details", json(readings.card_details())?);
+    Ok(())
+}
 
 /// Saves one poll. `false` means no printer row matched: the printer was removed, or edited to
 /// a new address, key, or serial, so this poll is from a machine it no longer points at.
@@ -65,34 +148,30 @@ pub(in crate::printers) async fn record(
     printer: &Connection,
     update: &PrinterStatus,
 ) -> Result<bool, sqlx::Error> {
-    let answered = update.state != "unavailable";
-    let readings = update.readings.as_ref().filter(|_| answered);
-    let done = sqlx::query(RECORD)
-        .bind(printer.id)
-        .bind(&update.state)
-        .bind(&update.job_state)
-        .bind(&update.job_name)
-        .bind(update.job_progress)
-        .bind(readings.is_some())
-        .bind(readings.and_then(|readings| readings.nozzle))
-        .bind(readings.and_then(|readings| readings.bed))
-        .bind(update.print_duration)
-        .bind(readings.and_then(|readings| readings.chamber))
-        .bind(readings.map(|readings| Json(readings.toolheads.clone())))
-        .bind(readings.and_then(|readings| readings.slots.clone().map(Json)))
-        .bind(readings.and_then(|readings| readings.light))
-        .bind(update.remaining_seconds)
-        .bind(readings.map(|readings| Json(readings.card_details())))
-        .bind(&printer.address)
-        .bind(&printer.token)
-        .bind(&printer.serial)
-        .bind(answered)
-        .bind(Json(&update.errors))
-        .bind(update.errors.iter().any(|error| error.message == DOOR_OPEN))
-        .bind(printer.revision)
-        .bind(readings.and_then(|r| r.hardware))
-        .bind(readings.and_then(|r| r.snapmaker_hardware))
-        .bind(&update.job_id)
+    let readings = update
+        .readings
+        .as_ref()
+        .filter(|_| update.state != "unavailable");
+    let mut write = Query::update();
+    write
+        .table(PRINTERS)
+        .value("status", update.state.as_str())
+        .value(
+            "snapmaker_hardware",
+            readings.and_then(|r| r.snapmaker_hardware).map(Vec::from),
+        )
+        .cond_where(matches_binding(printer));
+    update_job(&mut write, update);
+    if update.state != "unavailable" {
+        answered(&mut write, update)?;
+    } else {
+        unanswered(&mut write);
+    }
+    if let Some(readings) = readings {
+        update_readings(&mut write, readings)?;
+    }
+    let (sql, args) = write.build_sqlx(PostgresQueryBuilder);
+    let done = sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(pool)
         .await?;
     Ok(done.rows_affected() > 0)

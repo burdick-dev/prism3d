@@ -17,6 +17,7 @@ pub(super) async fn migrate(pool: &PgPool) -> Result<(), StartError> {
     // SQLx uses the same history table name for every owner. Check the whole
     // database first, allowing only Projects relations (including future
     // relations added by its migrations) and its default history table.
+    // ast-grep-ignore: owner-handwritten-query
     let dedicated: bool = sqlx::query_scalar(
         "select (current_schema() = 'public' and not exists (
             select from pg_catalog.pg_class c

@@ -1,8 +1,12 @@
 //! People as local profiles (ADR 0004): a provider identity is linked to a profile by its issuer
 //! and subject, and only a one-time code makes a new profile.
 
+use sea_query::{
+    Expr, ExprTrait, JoinType, LockType, Order, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
 use sha2::Digest;
-use sqlx::{PgPool, PgTransaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, PgTransaction};
 use uuid::Uuid;
 
 /// The spool codes' alphabet: capitals and digits without 0, O, 1, I and L.
@@ -58,43 +62,95 @@ pub fn profile_name(name: &str) -> Option<String> {
 /// in the log. Once a profile exists, removes any setup code and returns `None`.
 pub async fn setup_code(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
     let mut change = pool.begin().await?;
-    sqlx::query("lock table join_codes in share row exclusive mode")
+    lock_join_codes(&mut change).await?;
+    let (sql, args) = Query::delete()
+        .from_table("join_codes")
+        .and_where(Expr::col("kind").eq("setup"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
-    sqlx::query("delete from join_codes where kind = 'setup'")
-        .execute(&mut *change)
-        .await?;
-    let anyone: bool = sqlx::query_scalar("select exists (select 1 from profiles)")
-        .fetch_one(&mut *change)
-        .await?;
-    if anyone {
+    if any_profiles(&mut *change).await? {
         change.commit().await?;
         return Ok(None);
     }
     let code = new_code();
-    sqlx::query("insert into join_codes (id, code_hash, kind) values ($1, $2, 'setup')")
-        .bind(Uuid::new_v4())
-        .bind(code_hash(&code))
+    let (sql, args) = Query::insert()
+        .into_table("join_codes")
+        .columns(["id", "code_hash", "kind"])
+        .values_panic([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(code_hash(&code)),
+            Expr::val("setup"),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
     change.commit().await?;
     Ok(Some(code))
 }
 
+pub(crate) async fn lock_join_codes(db: &mut PgConnection) -> sqlx::Result<()> {
+    // Serialize setup and recovery code replacements even when no code row exists.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query("lock table join_codes in share row exclusive mode")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// The id of a code that is still good, without using it up.
 pub async fn good_code(pool: &PgPool, code: &str) -> Result<Option<Uuid>, sqlx::Error> {
     // Enrollment rechecks this decision when consuming the code.
-    sqlx::query_scalar("select id from workshop_joinable_codes where code_hash=$1")
-        .bind(code_hash(code))
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("workshop_joinable_codes")
+        .and_where(Expr::col("code_hash").eq(code_hash(code)))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await
 }
 
 /// True while no profile exists, so the next person in needs the setup code.
 pub async fn nobody(pool: &PgPool) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("select not exists (select 1 from profiles)")
-        .fetch_one(pool)
+    Ok(!any_profiles(pool).await?)
+}
+
+pub(crate) async fn any_profiles(db: impl sqlx::PgExecutor<'_>) -> sqlx::Result<bool> {
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(
+            Query::select().expr(Expr::val(1)).from("profiles").take(),
+        ))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(db)
         .await
+}
+
+pub(crate) fn locked_roster() -> SelectStatement {
+    Query::select()
+        .column("id")
+        .from("profiles")
+        .order_by("id", Order::Asc)
+        .lock(LockType::Update)
+        .take()
+}
+
+pub(crate) async fn revoke_codes(db: &mut PgConnection, profile: Uuid) -> sqlx::Result<()> {
+    let (sql, args) = Query::delete()
+        .from_table("join_codes")
+        .and_where(
+            Expr::col("for_profile")
+                .eq(profile)
+                .or(Expr::col("created_by").eq(profile)),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn linked_session(
@@ -103,16 +159,23 @@ pub async fn linked_session(
     issuer: &str,
     subject: &str,
 ) -> Result<(Uuid, i64), sqlx::Error> {
-    sqlx::query_as(
-        "select s.link_id,p.access_version from profiles p
-         join profile_sign_ins s on s.profile_id=p.id
-         where p.id=$1 and not p.suspended and s.issuer=$2 and s.subject=$3",
-    )
-    .bind(profile)
-    .bind(issuer)
-    .bind(subject)
-    .fetch_one(pool)
-    .await
+    let (sql, args) = Query::select()
+        .columns([("s", "link_id"), ("p", "access_version")])
+        .from_as("profiles", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "profile_sign_ins",
+            "s",
+            Expr::col(("s", "profile_id")).eq(Expr::col(("p", "id"))),
+        )
+        .and_where(Expr::col(("p", "id")).eq(profile))
+        .and_where(Expr::col(("p", "suspended")).not())
+        .and_where(Expr::col(("s", "issuer")).eq(issuer))
+        .and_where(Expr::col(("s", "subject")).eq(subject))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(pool)
+        .await
 }
 
 /// A provider identity the sign-in host has already verified, with the code and
@@ -144,18 +207,16 @@ pub enum Admission {
 /// arrivals of one identity take turns, so the second finds the first's link.
 pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sqlx::Error> {
     let mut change = pool.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtext($1 || ' ' || $2))")
-        .bind(arrival.issuer)
-        .bind(arrival.subject)
-        .execute(&mut *change)
+    lock_arrival(&mut change, arrival).await?;
+    let (sql, args) = Query::select()
+        .column("profile_id")
+        .from("profile_sign_ins")
+        .and_where(Expr::col("issuer").eq(arrival.issuer))
+        .and_where(Expr::col("subject").eq(arrival.subject))
+        .build_sqlx(PostgresQueryBuilder);
+    let linked: Option<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *change)
         .await?;
-    let linked: Option<Uuid> = sqlx::query_scalar(
-        "select profile_id from profile_sign_ins where issuer = $1 and subject = $2",
-    )
-    .bind(arrival.issuer)
-    .bind(arrival.subject)
-    .fetch_optional(&mut *change)
-    .await?;
     if let Some(profile) = linked {
         super::bootstrap::confirm(&mut change, profile).await?;
         change.commit().await?;
@@ -168,18 +229,35 @@ pub async fn admit(pool: &PgPool, arrival: &Arrival<'_>) -> Result<Admission, sq
     if !join(&mut change, code, profile, arrival.name).await? {
         return Ok(Admission::CodeGone);
     }
-    sqlx::query(
-        "insert into profile_sign_ins (issuer, subject, profile_id, provider_name) \
-         values ($1, $2, $3, $4)",
-    )
-    .bind(arrival.issuer)
-    .bind(arrival.subject)
-    .bind(profile)
-    .bind(arrival.provider_name)
-    .execute(&mut *change)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("profile_sign_ins")
+        .columns(["issuer", "subject", "profile_id", "provider_name"])
+        .values_panic([
+            Expr::val(arrival.issuer),
+            Expr::val(arrival.subject),
+            Expr::val(profile),
+            Expr::val(arrival.provider_name),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *change)
+        .await?;
     change.commit().await?;
     Ok(Admission::Joined(profile))
+}
+
+async fn lock_arrival(db: &mut PgConnection, arrival: &Arrival<'_>) -> sqlx::Result<()> {
+    // The Postgres transaction lock serializes concurrent arrivals before a link exists.
+    let (sql, args) = Query::select()
+        .expr(Expr::cust_with_exprs(
+            "pg_advisory_xact_lock(hashtext($1 || ' ' || $2))",
+            [Expr::val(arrival.issuer), Expr::val(arrival.subject)],
+        ))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Consume a valid code and create a profile. The host must save its first
@@ -191,33 +269,58 @@ pub async fn join(
     name: &str,
 ) -> Result<bool, sqlx::Error> {
     let change = &mut **tx;
-    // Take the roster lock before any code lock, just like nomination.
-    sqlx::query("lock table profiles in row exclusive mode")
-        .execute(&mut *change)
+    lock_enrollment_roster(change).await?;
+    let (sql, args) = Query::delete()
+        .from_table("join_codes")
+        .and_where(Expr::col("id").eq(code))
+        .and_where(
+            Expr::col("id").in_subquery(
+                Query::select()
+                    .column("id")
+                    .from("workshop_joinable_codes")
+                    .and_where(Expr::col("id").eq(code))
+                    .take(),
+            ),
+        )
+        .returning_col("kind")
+        .build_sqlx(PostgresQueryBuilder);
+    let kind: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *change)
         .await?;
-    let kind: Option<String> = sqlx::query_scalar(
-        "delete from join_codes where id=$1 and id in
-         (select id from workshop_joinable_codes where id=$1) returning kind",
-    )
-    .bind(code)
-    .fetch_optional(&mut *change)
-    .await?;
     let Some(kind) = kind else {
         return Ok(false);
     };
     let admin = matches!(kind.as_str(), "setup" | "admin_recovery");
-    sqlx::query("insert into profiles (id, name, workshop_role) values ($1, $2, $3)")
-        .bind(id)
-        .bind(name)
-        .bind(if admin { "admin" } else { "member" })
+    let (sql, args) = Query::insert()
+        .into_table("profiles")
+        .columns(["id", "name", "workshop_role"])
+        .values_panic([
+            Expr::val(id),
+            Expr::val(name),
+            Expr::val(if admin { "admin" } else { "member" }),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
     if admin {
-        sqlx::query("delete from workshop_admin_bootstrap")
+        let (sql, args) = Query::delete()
+            .from_table("workshop_admin_bootstrap")
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(change)
             .await?;
     }
     Ok(true)
+}
+
+async fn lock_enrollment_roster(db: &mut PgConnection) -> sqlx::Result<()> {
+    // Take the PostgreSQL roster table lock before any code lock, just like nomination.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query("lock table profiles in row exclusive mode")
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

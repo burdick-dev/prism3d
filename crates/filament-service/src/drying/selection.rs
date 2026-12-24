@@ -2,7 +2,12 @@
 
 use std::collections::HashMap;
 
-use sqlx::PgConnection;
+use sea_query::{
+    CaseStatement, Expr, ExprTrait, LockType, Order, PostgresQueryBuilder, Query,
+    extension::postgres::PgFunc,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 use crate::Failure;
@@ -13,11 +18,14 @@ use crate::spool_name::spool_name;
 /// The id of the dryer with `code`, refusing a place that is not a dryer. A run somewhere else
 /// names no place.
 pub(super) async fn dryer(change: &mut PgConnection, code: &str) -> Result<Uuid, Failure> {
-    let found: Option<(Uuid, String)> =
-        sqlx::query_as("select id, kind from places where code = $1")
-            .bind(crate::places::normal(code))
-            .fetch_optional(&mut *change)
-            .await?;
+    let (sql, args) = Query::select()
+        .columns(["id", "kind"])
+        .from("places")
+        .and_where(Expr::col("code").eq(crate::places::normal(code)))
+        .build_sqlx(PostgresQueryBuilder);
+    let found: Option<(Uuid, String)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(change)
+        .await?;
     match found {
         None => Err(crate::places::no_place()),
         Some((id, kind)) if kind == "dryer" => Ok(id),
@@ -46,16 +54,25 @@ pub(crate) async fn in_use(
     change: &mut PgConnection,
     codes: &[&str],
 ) -> Result<Vec<Uuid>, Failure> {
+    let (sql, args) = Query::select()
+        .columns([("s", "code"), ("s", "id")])
+        .expr(
+            CaseStatement::new()
+                .case(Expr::col(("s", "on_order")), "is on order")
+                .case(Expr::col(("s", "archived_at")).is_not_null(), "is used up"),
+        )
+        .expr(Expr::cust(stored!()))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "code")).eq(PgFunc::any(
+            codes.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        )))
+        .order_by(("s", "id"), Order::Asc)
+        .lock_with_tables(LockType::Share, ["s"])
+        .build_sqlx(PostgresQueryBuilder);
     let found: Vec<(String, Uuid, Option<String>, sqlx::types::Json<Stored>)> =
-        sqlx::query_as(concat!(
-            "select s.code, s.id, case when s.on_order then 'is on order' \
-             when s.archived_at is not null then 'is used up' end, ",
-            stored!(),
-            " from spools s where s.code = any($1) order by s.id for share of s"
-        ))
-        .bind(codes)
-        .fetch_all(&mut *change)
-        .await?;
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_all(change)
+            .await?;
     let by_code: HashMap<String, (Uuid, Option<String>, sqlx::types::Json<Stored>)> = found
         .into_iter()
         .map(|(code, id, unready, stored)| (code, (id, unready, stored)))

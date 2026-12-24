@@ -16,14 +16,15 @@ use filament::catalog::Drying;
 use filament::catalog::Entry;
 use filament::catalog::FilamentEntry;
 use serde::Serialize;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
-use crate::details::stored;
+
+mod store;
+pub use store::rows;
 
 /// A spool is running low below this share of its starting weight.
 const RUNNING_LOW: f64 = 0.25;
@@ -258,35 +259,6 @@ fn spool(row: &Row, entry: Option<&Entry>) -> Spool {
     }
 }
 
-/// The spools you have, archived spools and spools on order left out, in the order they were
-/// added.
-pub async fn rows(pool: &PgPool) -> Result<Vec<Row>, sqlx::Error> {
-    sqlx::query_as(concat!(
-        "select s.id, s.code, ",
-        stored!(),
-        " as details, s.remaining_weight_grams::float8 as remaining_grams, \
-         s.starting_weight_grams::float8 as starting_grams, \
-         p.id as place_id, p.code as place_code, p.name as place_name, \
-         p.kind as place_kind, spot_text(p.name, p.column_count, \
-         p.row_count, s.spot_column, s.spot_row, s.position) as place_path, \
-         s.spot_column, s.spot_row, s.position, \
-         exists (select 1 from spool_tags t where t.spool_id = s.id and t.kind <> 'nfc' \
-                 and t.released_at is null) as has_rfid, \
-         spot_text(h.name, h.column_count, h.row_count, s.home_column, s.home_row, null) as home_path, \
-         m.left_from, m.left_at, s.seller, s.order_number \
-         from spools s left join filament_places p on p.id = s.place_id \
-         left join places h on h.id = s.home_place_id \
-         left join lateral (select l.detail->>'from' as left_from, s.placed_at as left_at \
-             from (select e.detail from spool_events e \
-                   where e.spool_id = s.id and e.kind = 'moved' \
-                   order by e.position desc limit 1) l \
-             where l.detail->>'to' is null) m on s.place_id is null \
-         where s.archived_at is null and not s.on_order order by s.number",
-    ))
-    .fetch_all(pool)
-    .await
-}
-
 /// Guest reads use the last committed reports from the background watcher.
 /// Never reconcile a printer or expose purchase fields on their behalf.
 pub async fn visible_rows(
@@ -312,12 +284,7 @@ pub async fn list(
 ) -> Result<Response, Failure> {
     let rows = visible_rows(&state, access).await?;
     let mut shelf = shelf(rows, &state.catalog);
-    let (used_up, on_order): (i64, i64) = sqlx::query_as(
-        "select count(*) filter (where archived_at is not null and removed_at is null), \
-         count(*) filter (where on_order) from spools",
-    )
-    .fetch_one(&state.pool)
-    .await?;
+    let (used_up, on_order) = store::counts(&state.pool).await?;
     shelf.counts.used_up = usize::try_from(used_up).unwrap_or_default();
     shelf.counts.on_order = usize::try_from(on_order).unwrap_or_default();
     Ok(Json(shelf).into_response())

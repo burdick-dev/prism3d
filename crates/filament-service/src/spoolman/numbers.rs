@@ -4,8 +4,10 @@
 
 use chrono::DateTime;
 use chrono::Utc;
+use sea_query::{Expr, ExprTrait, Func, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::{SqlxBinder, SqlxValues};
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 
 /// A vendor's or filament's number, and when it was first shown, as Spoolman's `registered`.
 #[derive(Debug, Clone, Copy, PartialEq, sqlx::FromRow)]
@@ -41,6 +43,8 @@ pub async fn vendors(
     pool: &PgPool,
     brands: &[String],
 ) -> Result<Vec<Option<Numbered>>, sqlx::Error> {
+    // DISTINCT ON the same folded key as the unique index, without changing the stored spelling.
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "insert into spoolman_vendors (brand) select distinct on (lower(b)) b from unnest($1::text[]) b \
          on conflict (lower(brand)) do nothing",
@@ -48,6 +52,8 @@ pub async fn vendors(
     .bind(brands)
     .execute(pool)
     .await?;
+    // WITH ORDINALITY maps duplicates and case variants back to their exact input positions.
+    // ast-grep-ignore: owner-handwritten-query
     let rows: Vec<Placed> = sqlx::query_as(
         "select b.place, v.number, v.created_at as registered \
          from unnest($1::text[]) with ordinality b (brand, place) \
@@ -64,14 +70,24 @@ pub async fn filaments(
     pool: &PgPool,
     keys: &[Value],
 ) -> Result<Vec<Option<Numbered>>, sqlx::Error> {
+    let source = Query::select()
+        .distinct()
+        .column("k")
+        .from_function(Func::cust("unnest").arg(Expr::val(keys.to_vec())), "k")
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table("spoolman_filaments")
+        .columns(["key"])
+        .select_from(source)
+        .expect("the source returns one key for the one key column")
+        .on_conflict(OnConflict::column("key").do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     let keys: Vec<sqlx::types::Json<&Value>> = keys.iter().map(sqlx::types::Json).collect();
-    sqlx::query(
-        "insert into spoolman_filaments (key) select distinct k from unnest($1::jsonb[]) k \
-         on conflict (key) do nothing",
-    )
-    .bind(&keys)
-    .execute(pool)
-    .await?;
+    // WITH ORDINALITY maps matching jsonb rows back to their input positions.
+    // ast-grep-ignore: owner-handwritten-query
     let rows: Vec<Placed> = sqlx::query_as(
         "select k.place, f.number, f.created_at as registered \
          from unnest($1::jsonb[]) with ordinality k (key, place) \
@@ -95,37 +111,52 @@ pub async fn filament(
     pool: &PgPool,
     number: i64,
 ) -> Result<Option<(Numbered, Value)>, sqlx::Error> {
-    let found: Option<Kept<sqlx::types::Json<Value>>> = sqlx::query_as(
-        "select number, created_at as registered, key as kept from spoolman_filaments \
-         where number = $1",
-    )
-    .bind(number)
-    .fetch_optional(pool)
-    .await?;
+    let (sql, args) = numbered("spoolman_filaments", "key", number);
+    let found: Option<Kept<sqlx::types::Json<Value>>> =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(pool)
+            .await?;
     Ok(found.map(|found| (found.numbered, found.kept.0)))
 }
 
 /// The vendor with `number`, and its brand as first shown, if one was ever given it.
 pub async fn vendor(pool: &PgPool, number: i64) -> Result<Option<(Numbered, String)>, sqlx::Error> {
-    let found: Option<Kept<String>> = sqlx::query_as(
-        "select number, created_at as registered, brand as kept from spoolman_vendors \
-         where number = $1",
-    )
-    .bind(number)
-    .fetch_optional(pool)
-    .await?;
+    let (sql, args) = numbered("spoolman_vendors", "brand", number);
+    let found: Option<Kept<String>> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await?;
     Ok(found.map(|found| (found.numbered, found.kept)))
+}
+
+fn numbered(table: &'static str, column: &'static str, number: i64) -> (String, SqlxValues) {
+    Query::select()
+        .column("number")
+        .expr_as(Expr::col("created_at"), "registered")
+        .expr_as(Expr::col(column), "kept")
+        .from(table)
+        .and_where(Expr::col("number").eq(number))
+        .build_sqlx(PostgresQueryBuilder)
 }
 
 /// The highest filament and vendor numbers given so far, 0 for none: a number above them is one
 /// given since.
 pub async fn latest(pool: &PgPool) -> Result<(i64, i64), sqlx::Error> {
-    sqlx::query_as(
-        "select (select coalesce(max(number), 0) from spoolman_filaments), \
-         (select coalesce(max(number), 0) from spoolman_vendors)",
-    )
-    .fetch_one(pool)
-    .await
+    let highest = |table| {
+        Query::select()
+            .expr(Func::coalesce([
+                Func::max(Expr::col("number")).into(),
+                Expr::Constant(0.into()),
+            ]))
+            .from(table)
+            .take()
+    };
+    let (sql, args) = Query::select()
+        .expr(highest("spoolman_filaments"))
+        .expr(highest("spoolman_vendors"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(pool)
+        .await
 }
 
 #[cfg(test)]

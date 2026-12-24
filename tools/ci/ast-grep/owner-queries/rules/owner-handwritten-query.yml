@@ -1,0 +1,72 @@
+# Domain queries only: reviewed migrations and the read-only filament catalog are not owner Rust.
+id: owner-handwritten-query
+language: Rust
+severity: error
+message: Build data-owner statements with SeaQuery. Keep backend-only SQL in a named, documented store operation.
+files:
+  - apps/printers/service/src/**/*.rs
+  - apps/production/service/src/**/*.rs
+  - apps/projects/service/src/**/*.rs
+  - crates/ai/src/**/*.rs
+  - crates/filament-service/src/**/*.rs
+  - crates/home-assistant/src/**/*.rs
+  - crates/identity/src/**/*.rs
+  - crates/prism3d/src/**/*.rs
+  - host/service/src/**/*.rs
+  - observations/service/src/**/*.rs
+  - storage/service/src/**/*.rs
+ignores:
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+rule:
+  all:
+    - any:
+        - kind: call_expression
+          has:
+            field: function
+            regex: '(?s)^(?:(?:::)?sqlx\s*::\s*)?(?:raw_sql|query(?:_as|_scalar)?|(?:query::)?QueryBuilder\s*::\s*(?:<.*>\s*::\s*)?new)(?:\s*::\s*<.*>)?$'
+        - kind: macro_invocation
+          has:
+            field: macro
+            regex: '^(?:(?:::)?sqlx\s*::\s*)?query(?:_file)?(?:_as|_scalar)?(?:_unchecked)?$'
+        # Rust parses unexpanded macro bodies as tokens, not call expressions.
+        - kind: identifier
+          regex: '^(?:raw_sql|query(?:_as|_scalar)?)$'
+          inside:
+            kind: token_tree
+          follows:
+            kind: identifier
+            regex: '^sqlx$'
+            stopBy:
+              not:
+                regex: '^::$'
+          precedes:
+            kind: token_tree
+        - kind: call_expression
+          has:
+            field: function
+            regex: '(?s)^(?:(?:::)?sqlx\s*::\s*)?(?:query(?:_as|_scalar)?_with|AssertSqlSafe)(?:\s*::\s*<.*>)?$'
+          any:
+            - pattern: $CALL($TEXT)
+            - pattern: $CALL($TEXT, $$$)
+    - not:
+        inside:
+          stopBy: end
+          all:
+            - any:
+                - kind: function_item
+                - kind: mod_item
+            - follows:
+                kind: attribute_item
+                regex: '^#\[\s*(?:cfg\(\s*test\s*\)|(?:tokio::)?test(?:\([^]]*\))?)\s*\]$'
+constraints:
+  TEXT:
+    any:
+      - kind: string_literal
+      - kind: raw_string_literal
+      - regex: '^(?:(?:\w+)\s*::\s*)*[A-Z][A-Z0-9_]+$'
+      - kind: macro_invocation
+        has:
+          field: macro
+          regex: '^(?:concat|format|include_str)$'

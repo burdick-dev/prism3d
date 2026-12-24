@@ -8,10 +8,15 @@ async fn wait_for_retry(api: &Api) {
          begin
              loop
                  perform pg_stat_clear_snapshot();
-                 exit when exists (select from pg_stat_activity
-                    where datname=current_database() and wait_event_type='Lock'
-                      and query like 'insert into project_artifacts%'
-                      and cardinality(pg_blocking_pids(pid)) > 0);
+                 exit when exists (
+                    select from pg_stat_activity a
+                    join pg_locks waiting on waiting.pid=a.pid
+                    join pg_locks holder on holder.relation=waiting.relation
+                        and holder.pid=any(pg_blocking_pids(a.pid))
+                    where a.datname=current_database() and a.wait_event_type='Lock'
+                      and waiting.relation='project_artifacts'::regclass
+                      and waiting.mode='RowExclusiveLock' and waiting.granted
+                      and holder.mode='RowExclusiveLock' and holder.granted);
                  if clock_timestamp() >= deadline then
                      raise exception 'retry did not wait for artifact receipt';
                  end if;

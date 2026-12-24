@@ -171,6 +171,30 @@ async fn a_saved_placement_cannot_use_the_location_of_a_removed_printer() {
 }
 
 #[tokio::test]
+async fn a_machine_review_cannot_confirm_a_move_to_a_shelf() {
+    let service = service().await;
+    let printer = Uuid::new_v4();
+    service.reads(printer, "ams:0", 1, None).await;
+    let review = service.slot_review(printer, "ams:0", 1).await.unwrap();
+    let shelf = place(&service, json!({"name":"Shelf","kind":"shelf"})).await;
+    let spool = spool_at(&service, None).await;
+    let url = format!("/api/filament/spools/{spool}");
+
+    let (status, body) = service
+        .send_reviewed(
+            Method::PUT,
+            &format!("{url}/place"),
+            Some(json!({"place": shelf})),
+            Some(&review),
+        )
+        .await;
+
+    assert_eq!(status, 409);
+    assert_eq!(body["code"], "stale_placement_review");
+    assert_eq!(service.get(&url).await["place"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_storage_move_can_confirm_its_occupants_without_a_machine_review() {
     let service = service().await;
     let shelf = place(&service, json!({"name":"Shelf","kind":"shelf"})).await;

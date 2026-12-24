@@ -5,6 +5,7 @@
 //! AMS reports and dryer sessions appear alongside them but cannot be edited here.
 
 mod selection;
+mod store;
 
 use std::collections::HashMap;
 
@@ -29,7 +30,6 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
-use crate::details::stored;
 use crate::number::whole;
 pub(crate) use selection::in_use;
 
@@ -139,24 +139,8 @@ pub async fn record_run(state: &AppState, form: &NewRun) -> Result<Uuid, Failure
         None => None,
     };
     let spools = in_use(&mut change, &codes).await?;
-    let id: Uuid = sqlx::query_scalar(
-        "insert into drying_entries (id, place_id, started_at, temperature_celsius, \
-         duration_seconds, notes) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id",
-    )
-    .bind(place)
-    .bind(form.timing.started_at)
-    .bind(form.timing.temperature_celsius)
-    .bind(seconds)
-    .bind(notes)
-    .fetch_one(&mut *change)
-    .await?;
-    sqlx::query(
-        "insert into drying_entry_spools (drying_entry_id, spool_id) select $1, unnest($2::uuid[])",
-    )
-    .bind(id)
-    .bind(&spools)
-    .execute(&mut *change)
-    .await?;
+    let id = store::insert(&mut change, place, &form.timing, seconds, notes).await?;
+    store::link_spools(&mut change, id, spools).await?;
     change.commit().await?;
     Ok(id)
 }
@@ -184,27 +168,8 @@ pub async fn correct(
 ) -> Result<(), Failure> {
     let seconds = timing.seconds()?;
     let notes = notes.map(|notes| notes.map(str::trim).filter(|notes| !notes.is_empty()));
-    let changed = sqlx::query(
-        "update drying_entries set temperature_celsius = $2, duration_seconds = $3, \
-         started_at = $4, notes = case when $5 then $6 else notes end, \
-         updated_at = clock_timestamp() where id = $1 \
-         and ams_spot_id is null and automatic_session_id is null",
-    )
-    .bind(id)
-    .bind(timing.temperature_celsius)
-    .bind(seconds)
-    .bind(timing.started_at)
-    .bind(notes.is_some())
-    .bind(notes.flatten())
-    .execute(&mut *change)
-    .await?;
-    if changed.rows_affected() == 0 {
-        let from_ams: Option<bool> =
-            sqlx::query_scalar("select ams_spot_id is not null from drying_entries where id = $1")
-                .bind(id)
-                .fetch_optional(&mut *change)
-                .await?;
-        return Err(match from_ams {
+    if !store::correct(change, id, timing, seconds, notes).await? {
+        return Err(match store::from_ams(change, id).await? {
             Some(true) => {
                 Failure::Conflict("The AMS recorded this run, so it can't be edited.".to_string())
             }
@@ -285,46 +250,13 @@ pub struct RunPlace {
     name: String,
 }
 
-// Only the bundled query may reference the workshop's AMS reports.
-macro_rules! runs_with_unit {
-    ($unit:literal) => {
-        concat!(
-            "select e.id, p.code as place_code, p.name as place_name, e.started_at, e.temperature_celsius, \
-             e.duration_seconds::float8 / 3600 as hours, e.notes, e.updated_at, \
-             e.automatic_session_id, coalesce(d.corrected, false) as corrected, \
-             d.detected_end is not null as detected_finish, \
-             d.target_temperature_celsius, d.target_seconds, d.peak_temperature_celsius, \
-             d.peak_watts as session_peak_watts, d.energy_kwh as session_energy_kwh, \
-             e.ams_spot_id is not null as from_ams, ",
-            $unit,
-            " as unit, array_agg(des.spool_id) filter (where des.spool_id = any($1)) as requested_spools, \
-             array_agg(s.code order by s.number) as codes, array_agg(",
-            stored!(),
-            " order by s.number) as details \
-             from drying_entries e join drying_entry_spools des on des.drying_entry_id = e.id \
-             join spools s on s.id = des.spool_id \
-             left join places p on p.id = e.place_id \
-             left join dryer_sessions d on d.id = e.automatic_session_id \
-             where e.id in (select drying_entry_id from drying_entry_spools where spool_id = any($1)) \
-             group by e.id, p.code, p.name, d.id order by e.started_at desc, e.id",
-        )
-    };
-}
-
 /// Each requested spool's runs, newest first. Each run still names all its spools.
 pub async fn runs(
     connection: &mut PgConnection,
     spools: &[Uuid],
     mode: crate::Mode,
 ) -> Result<HashMap<Uuid, Vec<Run>>, sqlx::Error> {
-    let query = match mode {
-        crate::Mode::Standalone | crate::Mode::HomeAssistant => runs_with_unit!("null::text"),
-        crate::Mode::Bundled => runs_with_unit!("e.ams_unit_name"),
-    };
-    let rows: Vec<RunRow> = sqlx::query_as(query)
-        .bind(spools)
-        .fetch_all(&mut *connection)
-        .await?;
+    let rows = store::runs(connection, spools, mode).await?;
     let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
     for row in rows {
         let run = Run {
@@ -366,14 +298,7 @@ pub async fn runs(
 
 /// When each dryer last started a run, for its card on Places and its own page.
 pub async fn last_dried(pool: &PgPool) -> Result<HashMap<Uuid, DateTime<Utc>>, sqlx::Error> {
-    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-        "select e.place_id, max(coalesce(d.started_at, e.started_at)) from drying_entries e \
-         left join dryer_sessions d on d.id = e.automatic_session_id \
-         where e.place_id is not null group by e.place_id",
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().collect())
+    Ok(store::last_dried(pool).await?.into_iter().collect())
 }
 
 #[test]

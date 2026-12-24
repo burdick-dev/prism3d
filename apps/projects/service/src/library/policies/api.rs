@@ -7,11 +7,13 @@ use axum::extract::{
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
-use super::{ApiError, Effective, KINDS, Layers, Rule, Scope};
+use super::{ApiError, Effective, KINDS, LOCATIONS, Layers, PROJECTS, Rule, SETTINGS, Scope};
 use crate::Profile;
 use crate::library::{Library, artifacts::lifecycle, settings, store};
 
@@ -74,11 +76,12 @@ async fn read(
     path: Target,
 ) -> Result<Json<Snapshot>, ApiError> {
     let scope = scope(path)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = match scope {
+        // The permission check and policy layers must see the same snapshot.
+        Scope::Project(_) => store::snapshot(&state.pool).await?,
+        Scope::Workshop | Scope::Location(_) => state.pool.begin().await?,
+    };
     if let Scope::Project(id) = scope {
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
         store::writer_location(&mut *tx, profile.0, id, false).await?;
     }
     Ok(Layers::load(&mut tx, scope).await?.snapshot())
@@ -159,22 +162,21 @@ impl Layers {
             rules.overrides.remove(&update.kind);
         }
         rules.version = Uuid::new_v4();
-        let rules = &*rules;
-        let query = match scope {
-            Scope::Workshop => {
-                sqlx::query("update project_storage_settings set revision_rules=$1 where singleton")
-                    .bind(rules)
-            }
-            Scope::Location(id) => {
-                sqlx::query("update project_storage_locations set revision_rules=$1 where id=$2")
-                    .bind(rules)
-                    .bind(id)
-            }
-            Scope::Project(id) => sqlx::query("update projects set revision_rules=$1 where id=$2")
-                .bind(rules)
-                .bind(id),
+        let rules = serde_json::to_value(&rules.0)
+            .map_err(ApiError::internal_cause("encode revision policies"))?;
+        let (table, owner) = match scope {
+            Scope::Workshop => (SETTINGS, Expr::col("singleton")),
+            Scope::Location(id) => (LOCATIONS, Expr::col("id").eq(id)),
+            Scope::Project(id) => (PROJECTS, Expr::col("id").eq(id)),
         };
-        query.execute(&mut **tx).await?;
+        let (sql, args) = Query::update()
+            .table(table)
+            .value("revision_rules", rules)
+            .and_where(owner)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
         Ok(())
     }
 }
@@ -200,17 +202,25 @@ async fn artifact_status(
 ) -> Result<Json<Protection>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     // Neither a hold nor a provenance link grants access to its other end.
-    sqlx::query_as(
-        "select a.pinned, r.state='kept' as protected
-         from project_artifacts a join project_artifact_retention r on r.artifact_id=a.id
-         where a.id=$1 and a.profile_id=$2 and r.state<>'removed'",
-    )
-    .bind(id)
-    .bind(profile.0)
-    .fetch_optional(&state.pool)
-    .await?
-    .map(Json)
-    .ok_or_else(ApiError::not_found)
+    let (sql, args) = Query::select()
+        .column(("a", "pinned"))
+        .expr_as(Expr::col(("r", "state")).eq("kept"), "protected")
+        .from_as("project_artifacts", "a")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_artifact_retention",
+            "r",
+            Expr::col(("r", "artifact_id")).equals(("a", "id")),
+        )
+        .and_where(Expr::col(("a", "id")).eq(id))
+        .and_where(Expr::col(("a", "profile_id")).eq(profile.0))
+        .and_where(Expr::col(("r", "state")).ne("removed"))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&state.pool)
+        .await?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
 }
 
 async fn pin_artifact(
@@ -238,15 +248,19 @@ async fn pin(
     let Json(pin) =
         body.map_err(|_rejection| ApiError::invalid("Choose whether to pin this revision."))?;
     let mut tx = store::lock_writer(&state.pool, profile.0, id).await?;
-    let result = sqlx::query(
-        "update project_file_revisions r set pinned=$3 from project_files f
-         where f.project_id=$1 and f.id=r.file_id and r.id=$2",
-    )
-    .bind(id)
-    .bind(revision)
-    .bind(pin.pinned)
-    .execute(&mut *tx)
-    .await?;
+    const REVISIONS: &str = "project_file_revisions";
+    const FILES: &str = "project_files";
+    let (sql, args) = Query::update()
+        .table(REVISIONS)
+        .value("pinned", pin.pinned)
+        .from(FILES)
+        .and_where(Expr::col((FILES, "project_id")).eq(id))
+        .and_where(Expr::col((FILES, "id")).equals((REVISIONS, "file_id")))
+        .and_where(Expr::col((REVISIONS, "id")).eq(revision))
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     if result.rows_affected() != 1 {
         return Err(ApiError::not_found());
     }

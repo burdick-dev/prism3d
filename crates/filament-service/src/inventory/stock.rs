@@ -14,7 +14,7 @@ use prism3d_contracts::{
     },
 };
 use rust_decimal::Decimal;
-use sqlx::{PgExecutor, types::Json};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{
@@ -22,13 +22,15 @@ use super::{
     stock_errors::{placement_failure, unavailable, write_error},
 };
 use crate::{
-    details::{Stored, stored},
+    details::Stored,
     history::{self, Change},
     machines::{active_place, commit_placement, lock_destination, rollback_placement},
     moving, print_usage,
 };
 
 type Answer<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
+
+mod store;
 
 impl SlotStockReader for Owner {
     fn resolve_slot<'a>(
@@ -56,7 +58,7 @@ impl StockMatcher for Owner {
                 .as_ref()
                 .ok_or(StockReadError::Forbidden)?
                 .authorize(grant)?;
-            Ok(stock_rows(&self.pool, None)
+            Ok(store::stock_rows(&self.pool, None)
                 .await?
                 .into_iter()
                 .filter(|spool| query.matches(spool))
@@ -81,8 +83,7 @@ impl Owner {
             return Ok(result);
         };
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
+        crate::database::read_snapshot(&mut tx)
             .await
             .map_err(unavailable)?;
         let rel = active_place(&mut *tx, target.machine, &target.position)
@@ -103,10 +104,10 @@ impl Owner {
                 place: place.into(),
                 spot,
             });
-            result.placed = stock_rows(&mut *tx, Some((place, position))).await?;
+            result.placed = store::stock_rows(&mut *tx, Some((place, position))).await?;
         }
         if let Some(reported) = reported {
-            result.tagged = tagged_stock(&mut *tx, reported).await?;
+            result.tagged = store::tagged_stock(&mut *tx, reported).await?;
             result.catalog_match = self.catalog_match(reported)?;
         }
         tx.commit().await.map_err(unavailable)?;
@@ -202,44 +203,6 @@ impl Row {
     }
 }
 
-macro_rules! spool_query {
-    ($where:literal) => {
-        concat!("select s.id, ", stored!(), " as details, s.catalog_id::text as catalog_color,
-            s.remaining_weight_grams as weight, s.place_id, s.position, s.spot_column, s.spot_row
-            from spools s ", $where,
-            " and s.archived_at is null and s.removed_at is null and not s.on_order order by s.number")
-    };
-}
-
-async fn stock_rows(
-    db: impl PgExecutor<'_>,
-    slot: Option<(Uuid, Option<i32>)>,
-) -> Result<Vec<StockSpool>, StockReadError> {
-    let rows: Vec<Row> = sqlx::query_as(spool_query!(
-        "where ($1::uuid is null or s.place_id = $1 and s.position is not distinct from $2)"
-    ))
-    .bind(slot.map(|(place, _)| place))
-    .bind(slot.and_then(|(_, slot)| slot))
-    .fetch_all(db)
-    .await
-    .map_err(unavailable)?;
-    rows.into_iter().map(Row::stock).collect()
-}
-
-async fn tagged_stock(
-    db: impl PgExecutor<'_>,
-    report: &LoadedSlot,
-) -> Result<Option<StockSpool>, StockReadError> {
-    let Some(tag) = &report.tag else {
-        return Ok(None);
-    };
-    sqlx::query_as(spool_query!(
-        "join spool_tags t on t.spool_id = s.id where t.released_at is null and t.kind = $1 and t.value = $2"
-    ))
-    .bind(&tag.kind).bind(tag.value.trim().to_ascii_uppercase()).fetch_optional(db)
-    .await.map_err(unavailable)?.map(Row::stock).transpose()
-}
-
 impl MachinePlacementWriter for Owner {
     fn confirm_placement<'a>(
         &'a self,
@@ -299,12 +262,7 @@ async fn place(
         .into_iter()
         .map(Into::into)
         .collect();
-    let (code, kind): (String, String) =
-        sqlx::query_as("select code, kind from places where id = $1 for share")
-            .bind(id)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(write_error)?;
+    let (code, kind) = store::shared_place(tx, id).await.map_err(write_error)?;
     let spot = if kind == "ams" {
         Spot::Ams(target.position.slot)
     } else {
@@ -340,24 +298,17 @@ async fn eligible(
     spool: Uuid,
     intent: &PlacementIntent,
 ) -> Result<String, PlacementError> {
-    let (code, place): (String, Option<Uuid>) = sqlx::query_as(
-        "select code, place_id from spools where id = $1 and archived_at is null
-         and not on_order and removed_at is null for update",
-    )
-    .bind(spool)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(crate::Failure::from)
-    .and_then(|row| row.ok_or_else(history::no_spool))
-    .map_err(placement_failure)?;
+    let (code, place) = store::eligible_spool(tx, spool)
+        .await
+        .map_err(crate::Failure::from)
+        .and_then(|row| row.ok_or_else(history::no_spool))
+        .map_err(placement_failure)?;
     match intent {
         PlacementIntent::TransferFrom(expected) if place != Some(Uuid::from(*expected)) => {
             return Err(PlacementError::Changed);
         }
         PlacementIntent::LinkTag(tag) => {
-            let linked: bool = sqlx::query_scalar(
-                "select exists(select from spool_tags where released_at is null and spool_id = $1 and kind <> 'nfc')",
-            ).bind(spool).fetch_one(&mut **tx).await.map_err(write_error)?;
+            let linked = store::has_rfid(tx, spool).await.map_err(write_error)?;
             if linked || tag.kind != "bambu_rfid" || tag.value.trim().is_empty() {
                 return Err(PlacementError::Refused);
             }

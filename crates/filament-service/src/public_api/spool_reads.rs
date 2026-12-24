@@ -11,7 +11,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::details::Stored;
-use crate::details::stored;
+
+mod store;
+pub use store::codes;
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct Row {
@@ -86,50 +88,11 @@ struct Related<T> {
 /// The spools with these codes, in the order of `codes`, from one snapshot.
 pub async fn read(pool: &PgPool, codes: &[String]) -> Result<Vec<Read>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("set transaction isolation level repeatable read, read only")
-        .execute(&mut *tx)
-        .await?;
-    let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select s.id, s.number, s.code, ",
-        stored!(),
-        " as details, s.catalog_id::text as color_id, \
-         s.remaining_weight_grams::float8 as remaining_grams, \
-         s.starting_weight_grams::float8 as starting_grams, s.bought_as, \
-         coalesce(s.own_spool_weight_grams, r.empty_weight_grams)::float8 as empty_grams, \
-         s.bought_on, s.seller, s.order_number, s.price::text as price, s.currency, s.lot, \
-         s.notes, s.created_at, s.archived_at, s.removed_at, s.on_order, \
-         greatest(s.created_at, (select max(e.created_at) from spool_events e \
-         where e.spool_id = s.id)) as updated_at, \
-         p.code as place_code, p.name as place_name, \
-         s.spot_column, s.spot_row, s.position, h.code as home_code, h.name as home_name, \
-         s.home_column, s.home_row \
-         from spools s left join filament_places p on p.id = s.place_id and p.kind <> 'used' \
-         left join places h on h.id = s.home_place_id \
-         left join reusable_spool_types r on r.id = s.reusable_spool_type_id \
-         where s.code = any($1)",
-    ))
-    .bind(codes)
-    .fetch_all(&mut *tx)
-    .await?;
+    crate::database::read_snapshot(&mut tx).await?;
+    let rows = store::rows(&mut tx, codes).await?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let tags: Vec<Related<Tag>> = sqlx::query_as(
-        "select spool_id, id, kind, value, created_at as added_at from spool_tags \
-         where spool_id = any($1) and released_at is null order by spool_id, created_at, id",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
-    let drying: Vec<Related<Drying>> = sqlx::query_as(
-        "select distinct on (d.spool_id) d.spool_id, e.id, e.started_at, e.duration_seconds, \
-         e.temperature_celsius, p.code as place_code, \
-         p.name as place_name \
-         from drying_entry_spools d join drying_entries e on e.id = d.drying_entry_id \
-         left join filament_places p on p.id = e.place_id \
-         where d.spool_id = any($1) order by d.spool_id, e.started_at desc, e.id desc",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
+    let tags = store::tags(&mut tx, &ids).await?;
+    let drying = store::drying(&mut tx, &ids).await?;
     tx.commit().await?;
     let mut tags = grouped(tags);
     let mut drying: HashMap<Uuid, Drying> = drying
@@ -170,32 +133,4 @@ pub struct Filter<'a> {
     pub tag: Option<String>,
     /// Whether removed spools are kept too.
     pub removed: bool,
-}
-
-/// The codes of the spools `filter` keeps, newest first.
-pub async fn codes(pool: &PgPool, filter: &Filter<'_>) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select s.code from spools s \
-         left join places p on p.id = s.place_id and p.kind <> 'used' \
-         where ($1::text is null \
-             or (case when s.on_order then 'on_order' when s.archived_at is null then 'in_stock' \
-             else 'used_up' end) = $1) \
-         and ($2::text is null or p.code = $2) \
-         and ($3::text is null or lower(s.catalog_id::text) = lower($3)) \
-         and ($4::text is null or exists (select 1 from spool_tags t where t.spool_id = s.id \
-             and t.released_at is null \
-             and upper(regexp_replace(t.value, '[^0-9A-Za-z]', '', 'g')) = $4)) \
-         and ($5::text is null or lower(btrim(coalesce(s.details_edited ->> 'filament.material', \
-             s.details -> 'filament' ->> 'material'))) = lower(btrim($5))) \
-         and ($6 or s.removed_at is null) \
-         order by s.created_at desc, s.number desc",
-    )
-    .bind(filter.state)
-    .bind(&filter.place)
-    .bind(filter.color_id)
-    .bind(&filter.tag)
-    .bind(filter.material)
-    .bind(filter.removed)
-    .fetch_all(pool)
-    .await
 }

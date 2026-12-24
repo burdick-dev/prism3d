@@ -13,8 +13,14 @@ use prism3d_contracts::host::{
 use prism3d_home_assistant::place_sensors::{
     PlaceBinding, PlaceBindings, PlaceReading, PlaceSensors,
 };
-use sqlx::{PgPool, types::Json};
+use sea_query::{Expr, ExprTrait, Func, LockType, PostgresQueryBuilder, Query as Statement};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool, types::Json};
 use uuid::Uuid;
+
+use super::store::BINDINGS;
+
+const OBSERVATIONS: &str = "place_sensor_observations";
 
 type Query<'a, T> = Pin<Box<dyn Future<Output = sqlx::Result<T>> + Send + 'a>>;
 
@@ -45,11 +51,7 @@ impl SourceBindings for Sensors {
             self.source_access.authorize(grant)?;
             let bound: bool = tokio::time::timeout(
                 Duration::from_secs(5),
-                sqlx::query_scalar(
-                    "select exists (select from place_climate_bindings where source_id = $1)",
-                )
-                .bind(Uuid::from(source))
-                .fetch_one(&self.pool),
+                binding_exists(&self.pool, source.into()),
             )
             .await
             .map_err(|error| {
@@ -71,17 +73,7 @@ impl SourceBindings for Sensors {
 
 impl PlaceSensors for Sensors {
     fn bindings<'a>(&'a self, source: SourceId, address: &'a str) -> Query<'a, PlaceBindings> {
-        Box::pin(async move {
-            let rows = sqlx::query_as(
-                "select place_id, revision, device_id, humidity, temperature, power, energy
-                 from place_climate_bindings where source_id = $1 and source = $2",
-            )
-            .bind(Uuid::from(source))
-            .bind(address)
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows.into_iter().collect())
-        })
+        Box::pin(bindings(&self.pool, source.into(), address, None))
     }
 
     fn publish<'a>(
@@ -102,6 +94,59 @@ impl PlaceSensors for Sensors {
     }
 }
 
+async fn binding_exists(pool: &PgPool, source: Uuid) -> sqlx::Result<bool> {
+    let bindings = Statement::select()
+        .expr(Expr::cust("1"))
+        .from(BINDINGS)
+        .and_where(Expr::col("source_id").eq(source))
+        .take();
+    let (sql, args) = Statement::select()
+        .expr(Expr::exists(bindings))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(pool)
+        .await
+}
+
+async fn bindings(
+    executor: impl PgExecutor<'_>,
+    source: Uuid,
+    address: &str,
+    lock: Option<LockType>,
+) -> sqlx::Result<PlaceBindings> {
+    let mut query = Statement::select();
+    query
+        .columns([
+            "place_id",
+            "revision",
+            "device_id",
+            "humidity",
+            "temperature",
+            "power",
+            "energy",
+        ])
+        .from(BINDINGS)
+        .and_where(Expr::col("source_id").eq(source))
+        .and_where(Expr::col("source").eq(address));
+    if let Some(lock) = lock {
+        query.lock(lock);
+    }
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<PlaceBinding> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(executor)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+async fn set_statement_timeout(tx: &mut PgConnection) -> sqlx::Result<()> {
+    // The server-side timeout is scoped to the projection transaction.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query("set local statement_timeout = '5s'")
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 async fn publish(
     pool: &PgPool,
     source: Uuid,
@@ -109,19 +154,22 @@ async fn publish(
     readings: Vec<PlaceReading>,
 ) -> sqlx::Result<PlaceBindings> {
     let mut tx = pool.begin().await?;
-    sqlx::query("set local statement_timeout = '5s'")
-        .execute(&mut *tx)
-        .await?;
-    let current: Vec<PlaceBinding> = sqlx::query_as(
-        "select place_id, revision, device_id, humidity, temperature, power, energy
-         from place_climate_bindings where source_id = $1 and source = $2 for share",
-    )
-    .bind(source)
-    .bind(address)
-    .fetch_all(&mut *tx)
-    .await?;
-    // Re-check exact bindings, taking a lock even if this is the first sample
-    // for a role. Revocation must also wait for an already dispatched commit.
+    set_statement_timeout(&mut tx).await?;
+    let current = bindings(&mut *tx, source, address, Some(LockType::Share)).await?;
+    upsert_readings(&mut tx, source, address, readings).await?;
+    tx.commit().await?;
+    Ok(current)
+}
+
+/// Expand the typed PostgreSQL recordset and recheck exact bindings under lock in the same write.
+/// Revocation must wait for an already dispatched commit, even on the first sample for a role.
+async fn upsert_readings(
+    tx: &mut PgConnection,
+    source: Uuid,
+    address: &str,
+    readings: Vec<PlaceReading>,
+) -> sqlx::Result<()> {
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "insert into place_sensor_observations
              (place_id, revision, role, entity_id, value, unit, source_id)
@@ -140,50 +188,49 @@ async fn publish(
     .bind(Json(readings))
     .bind(source)
     .bind(address)
-    .execute(&mut *tx)
+    .execute(tx)
     .await?;
-    tx.commit().await?;
-    Ok(current.into_iter().collect())
+    Ok(())
 }
 
 async fn reset(pool: &PgPool, source: Uuid, address: &str) -> sqlx::Result<PlaceBindings> {
     let mut tx = pool.begin().await?;
-    sqlx::query("set local statement_timeout = '5s'")
+    set_statement_timeout(&mut tx).await?;
+    let current = bindings(&mut *tx, source, address, Some(LockType::NoKeyUpdate)).await?;
+    let (sql, args) = Statement::update()
+        .table(OBSERVATIONS)
+        .value("value", None::<f64>)
+        .value("unit", None::<&str>)
+        .value("observed_at", Func::cust("clock_timestamp"))
+        .and_where(Expr::col("source_id").eq(source))
+        .and_where(Expr::col("value").is_not_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
-    let current: Vec<PlaceBinding> = sqlx::query_as(
-        "select place_id, revision, device_id, humidity, temperature, power, energy
-         from place_climate_bindings where source_id = $1 and source = $2 for no key update",
-    )
-    .bind(source)
-    .bind(address)
-    .fetch_all(&mut *tx)
-    .await?;
-    sqlx::query(
-        "update place_sensor_observations
-         set value = null, unit = null, observed_at = clock_timestamp()
-         where source_id = $1 and value is not null",
-    )
-    .bind(source)
-    .execute(&mut *tx)
-    .await?;
     tx.commit().await?;
-    Ok(current.into_iter().collect())
+    Ok(current)
 }
 
 async fn forget(pool: &PgPool, source: Uuid) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    sqlx::query("set local statement_timeout = '5s'")
-        .execute(&mut *tx)
-        .await?;
+    set_statement_timeout(&mut tx).await?;
     // A cancelled publisher may already be committing a row not yet visible.
     // Wait for its binding locks before deleting the source's projection.
-    sqlx::query("select from place_climate_bindings where source_id = $1 for no key update")
-        .bind(source)
+    let (sql, args) = Statement::select()
+        .expr(Expr::cust("1"))
+        .from(BINDINGS)
+        .and_where(Expr::col("source_id").eq(source))
+        .lock(LockType::NoKeyUpdate)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("delete from place_sensor_observations where source_id = $1")
-        .bind(source)
+    let (sql, args) = Statement::delete()
+        .from_table(OBSERVATIONS)
+        .and_where(Expr::col("source_id").eq(source))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
     tx.commit().await

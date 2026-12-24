@@ -18,8 +18,11 @@ use filament::place::Destination;
 use filament::spool_change::Weighing;
 use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query as SqlQuery};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Params;
@@ -132,12 +135,15 @@ pub async fn add_tag(
         return Err(Problem::invalid(errors));
     }
     let id = tags::add_nfc(&state, &code, value).await?;
-    let tag: Tag = sqlx::query_as(
-        "select id, kind, value, created_at as added_at from spool_tags where id = $1",
-    )
-    .bind(id)
-    .fetch_one(&state.pool)
-    .await?;
+    let (sql, args) = SqlQuery::select()
+        .columns(["id", "kind", "value"])
+        .expr_as(Expr::col("created_at"), "added_at")
+        .from("spool_tags")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    let tag: Tag = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&state.pool)
+        .await?;
     let answer =
         json!({ "id": tag.id, "kind": tag.kind, "value": tag.value, "added_at": tag.added_at });
     Ok((StatusCode::CREATED, Json(answer)).into_response())

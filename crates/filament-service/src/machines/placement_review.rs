@@ -18,6 +18,8 @@ use uuid::Uuid;
 use super::{Machines, SelectedSlot, occupancy};
 use crate::{AppState, Failure, history::Change};
 
+mod store;
+
 pub(super) struct ScreenReview {
     place: Uuid,
     seen_at: Option<DateTime<Utc>>,
@@ -223,26 +225,14 @@ pub(crate) async fn lock_destination(
     if mapped != Some(place) {
         return Ok(None);
     }
-    sqlx::query_scalar(
-        "select id from spools where place_id = $1 and position is not distinct from $2
-         and archived_at is null and removed_at is null and not on_order order by number for update",
-    )
-    .bind(place).bind(position).fetch_all(&mut **tx).await.map(Some)
+    store::lock_occupants(tx, place, position).await.map(Some)
 }
 
 type BySlot = HashMap<(Uuid, Option<i32>), Vec<Uuid>>;
 
 async fn preview_occupants(db: &PgPool, selected: &[SelectedSlot]) -> Result<BySlot, sqlx::Error> {
     let places: Vec<_> = selected.iter().map(|slot| slot.place_id).collect();
-    let rows: Vec<(Uuid, Option<i32>, Vec<Uuid>)> = sqlx::query_as(
-        "select place_id, position, array_agg(id order by number) from spools where place_id = any($1)
-           and archived_at is null and removed_at is null and not on_order group by place_id, position",
-    )
-    .bind(places).fetch_all(db).await?;
-    Ok(rows
-        .into_iter()
-        .map(|(place, position, spools)| ((place, position), spools))
-        .collect())
+    store::preview_occupants(db, places).await
 }
 
 fn screen_matches(

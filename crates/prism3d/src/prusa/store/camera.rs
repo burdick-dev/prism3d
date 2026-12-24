@@ -3,11 +3,14 @@
 
 use std::net::Ipv4Addr;
 
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Deserializer, Serialize};
+use sqlx::AssertSqlSafe;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Accounts, Action, STALE, Saved};
+use super::{ACCOUNTS, Accounts, Action, BINDINGS, STALE, Saved, account_binding, organization_id};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::discovery::printers::Key;
 
@@ -28,15 +31,19 @@ impl Accounts<'_> {
         let mut tx = self.write().await?;
         let saved = self.lease(&mut *tx, action, check).await?;
         let target = self.photo_target(&mut *tx, action, printer).await?;
-        let limited: bool = sqlx::query_scalar(
-            "select coalesce(poll_retry_at > now(),false) from prusa_accounts
-             where profile_id=$1 and id=$2",
-        )
-        .bind(self.profile)
-        .bind(action.id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(internal("check Prusa photo backoff"))?;
+        let (sql, args) = Query::select()
+            .expr(Func::coalesce([
+                Expr::col("poll_retry_at").gt(Expr::current_timestamp()),
+                Expr::val(false),
+            ]))
+            .from(ACCOUNTS)
+            .and_where(Expr::col("profile_id").eq(self.profile))
+            .and_where(Expr::col("id").eq(action.id))
+            .build_sqlx(PostgresQueryBuilder);
+        let limited: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal("check Prusa photo backoff"))?;
         if limited {
             return Err(ApiError::Status(axum::http::StatusCode::TOO_MANY_REQUESTS));
         }
@@ -50,19 +57,21 @@ impl Accounts<'_> {
         action: Action,
         printer: Uuid,
     ) -> ApiResult<PhotoTarget> {
-        let (id, organization_id, hardware) = sqlx::query_as(
-            "select provider_id, nullif(organization_id, ''), hardware from prusa_printers
-             where profile_id=$1 and account_id=$2 and verified_revision=$3 and id=$4
-               and cloud_snapshots for share",
-        )
-        .bind(self.profile)
-        .bind(action.id)
-        .bind(action.revision)
-        .bind(printer)
-        .fetch_optional(db)
-        .await
-        .map_err(internal("check Prusa photo binding"))?
-        .ok_or(STALE)?;
+        let (sql, args) = Query::select()
+            .column("provider_id")
+            .expr(organization_id(Expr::col("organization_id")))
+            .column("hardware")
+            .from(BINDINGS)
+            .and_where(action.binding_scope(self.profile))
+            .and_where(Expr::col("id").eq(printer))
+            .and_where(Expr::col("cloud_snapshots"))
+            .lock(LockType::Share)
+            .build_sqlx(PostgresQueryBuilder);
+        let (id, organization_id, hardware) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(db)
+            .await
+            .map_err(internal("check Prusa photo binding"))?
+            .ok_or(STALE)?;
         Ok(PhotoTarget {
             key: Key {
                 id,
@@ -127,18 +136,25 @@ impl Accounts<'_> {
     /// A media request rechecks only its own binding and sealed grant.
     /// Never refresh the grant or contact the provider on this path.
     pub async fn camera_target(&self, printer: Uuid, camera: Uuid) -> ApiResult<Option<Url>> {
-        let target = sqlx::query_as::<_, Target>(
-            "select a.*, p.buddy_camera_id, p.buddy_camera_ip from prusa_printers p
-             join prusa_accounts a on a.profile_id = p.profile_id and a.id = p.account_id
-             where p.profile_id = $1 and p.id = $2 and p.buddy_camera_id = $3
-               and p.verified_revision = a.revision and a.sealed_grant is not null",
-        )
-        .bind(self.profile)
-        .bind(printer)
-        .bind(camera)
-        .fetch_optional(self.pool)
-        .await
-        .map_err(internal("read personal Prusa camera"))?;
+        let (sql, args) = Query::select()
+            .column((ACCOUNTS, Asterisk))
+            .columns([(BINDINGS, "buddy_camera_id"), (BINDINGS, "buddy_camera_ip")])
+            .from(BINDINGS)
+            .join(
+                JoinType::InnerJoin,
+                ACCOUNTS,
+                account_binding(ACCOUNTS, BINDINGS),
+            )
+            .and_where(Expr::col((BINDINGS, "profile_id")).eq(self.profile))
+            .and_where(Expr::col((BINDINGS, "id")).eq(printer))
+            .and_where(Expr::col((BINDINGS, "buddy_camera_id")).eq(camera))
+            .and_where(Expr::col((BINDINGS, "verified_revision")).equals((ACCOUNTS, "revision")))
+            .and_where(Expr::col((ACCOUNTS, "sealed_grant")).is_not_null())
+            .build_sqlx(PostgresQueryBuilder);
+        let target = sqlx::query_as_with::<_, Target, _>(AssertSqlSafe(sql), args)
+            .fetch_optional(self.pool)
+            .await
+            .map_err(internal("read personal Prusa camera"))?;
         Ok(target
             .filter(|t| self.connected(&t.account))
             .and_then(|t| t.camera.url()))

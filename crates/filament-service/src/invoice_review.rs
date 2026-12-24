@@ -30,9 +30,11 @@ use filament::invoice::ai::Found;
 use filament::invoice::ai::Nothing;
 use filament::invoice::read;
 use filament::invoice::review;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 
 use crate::AppState;
 use crate::Failure;
@@ -205,15 +207,22 @@ async fn earlier(
     seller: &str,
     number: &str,
 ) -> Result<Option<Repeat>, sqlx::Error> {
-    let (spools, first): (i64, Option<DateTime<Utc>>) = sqlx::query_as(
-        "select count(*), min(created_at) from spools \
-         where removed_at is null and lower(btrim(seller)) = lower(btrim($1)) \
-         and btrim(order_number) = btrim($2)",
-    )
-    .bind(seller)
-    .bind(number)
-    .fetch_one(connection)
-    .await?;
+    let trimmed = |value: Expr| Func::cust("btrim").arg(value);
+    let (sql, args) = Query::select()
+        .expr(Func::count(Expr::col(Asterisk)))
+        .expr(Func::min(Expr::col("created_at")))
+        .from("spools")
+        .and_where(Expr::col("removed_at").is_null())
+        .and_where(
+            Expr::from(Func::lower(trimmed(Expr::col("seller"))))
+                .eq(Func::lower(trimmed(Expr::val(seller)))),
+        )
+        .and_where(Expr::from(trimmed(Expr::col("order_number"))).eq(trimmed(Expr::val(number))))
+        .build_sqlx(PostgresQueryBuilder);
+    let (spools, first): (i64, Option<DateTime<Utc>>) =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_one(connection)
+            .await?;
     Ok(first.map(|first| Repeat {
         added_on: first.date_naive(),
         spools,

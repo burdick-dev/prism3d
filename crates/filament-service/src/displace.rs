@@ -16,8 +16,10 @@ use crate::history::Change;
 use crate::machines::{HeldPlacement, local_target, rejected, wired};
 use crate::moving::spot_text;
 use crate::places;
-use crate::printer_places::current_holder;
 use crate::{AppState, Failure};
+
+mod store;
+pub(crate) use store::lock;
 
 /// The Places picker confirms a particular replacement. A move from the spool page or
 /// an older client without this field still uses the usual unconditional move.
@@ -38,15 +40,6 @@ pub struct Expected {
     from_place: Option<String>,
 }
 
-/// A position may be empty, so locking just the occupant would not serialize assignments.
-pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(place)
-        .execute(&mut **change)
-        .await?;
-    Ok(())
-}
-
 impl Expected {
     pub async fn check(
         &self,
@@ -59,14 +52,7 @@ impl Expected {
         if let Some(from) = &self.from_place {
             check_transfer(change, place, code, from).await?;
         }
-        let occupants: Vec<String> = sqlx::query_scalar(
-            "select code from spools where place_id = $1 and position is not distinct from $2 \
-             and archived_at is null order by number for update",
-        )
-        .bind(place)
-        .bind(to.position)
-        .fetch_all(&mut **change)
-        .await?;
+        let occupants = store::occupants(change, place, to.position).await?;
         if to.place.as_ref() != Some(&self.place) || occupants != self.occupants {
             return Err(Failure::StalePlacementReview(
                 "The spool in this position changed. Close the dialog and choose again.",
@@ -116,14 +102,7 @@ impl Expected {
         state: &AppState,
         position: Option<i32>,
     ) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar(
-            "select exists(select from places where code = $1
-             and (kind = 'external' or (kind = 'ams' and $2::int is not null)))",
-        )
-        .bind(places::normal(&self.place))
-        .bind(position)
-        .fetch_one(&state.pool)
-        .await
+        store::is_machine_target(&state.pool, &places::normal(&self.place), position).await
     }
 
     fn requires_machines(&self, token: Option<Uuid>) -> bool {
@@ -138,16 +117,7 @@ async fn check_transfer(
     code: &str,
     from: &str,
 ) -> Result<(), Failure> {
-    let current: Option<Uuid> = sqlx::query_scalar(
-        "select s.id from spools s join places source on source.id = s.place_id \
-         join places target on target.id = $1 and target.kind = 'external' \
-         where s.code = $2 and source.code = $3 for update of s",
-    )
-    .bind(place)
-    .bind(code)
-    .bind(from)
-    .fetch_optional(&mut **change)
-    .await?;
+    let current = store::transfer_candidate(change, place, code, from).await?;
     if current.is_none() {
         return Err(Failure::StalePlacementReview(
             "The spool or holder changed. Choose again.",
@@ -157,14 +127,7 @@ async fn check_transfer(
 }
 
 async fn require_holder(change: &mut Change<'_>, place: Uuid) -> Result<(), Failure> {
-    let current: Option<Uuid> = sqlx::query_scalar(concat!(
-        "select p.id from places p where p.id = $1 and ",
-        current_holder!(),
-        " for key share of p",
-    ))
-    .bind(place)
-    .fetch_optional(&mut **change)
-    .await?;
+    let current = store::current_external_holder(change, place).await?;
     if current.is_none() {
         return Err(Failure::Conflict(
             "This holder is no longer on a printer. Choose a current holder.".to_string(),
@@ -190,19 +153,13 @@ pub(crate) async fn displace(
         require_holder(change, place).await?;
     }
     let from = spot_text(change, place, None, position).await?;
-    sqlx::query(
-        "with gone as (update spools set place_id = null, spot_column = null, spot_row = null, \
-         position = null, placed_at = clock_timestamp() \
-         where place_id = $1 and position is not distinct from $2 and id <> $3 \
-         and archived_at is null returning id) \
-         insert into spool_events (id, spool_id, kind, detail) \
-         select gen_random_uuid(), id, 'moved', $4 from gone",
+    store::move_occupants_to_holding(
+        change,
+        place,
+        position,
+        keep,
+        json!({ "from": from, "to": null }),
     )
-    .bind(place)
-    .bind(position)
-    .bind(keep)
-    .bind(json!({ "from": from, "to": null }))
-    .execute(&mut **change)
     .await?;
     Ok(())
 }

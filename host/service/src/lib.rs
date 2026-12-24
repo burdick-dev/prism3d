@@ -22,6 +22,9 @@ mod pages;
 mod release;
 /// Postgres implementation of the Host's configured source contract.
 pub mod source_configuration;
+mod store;
+
+use store::register_supervisor;
 
 pub use config::{
     BundleConfig, LocalConfig, PreparedLocal, StartupError, prepare_local, read_settings_key,
@@ -35,6 +38,7 @@ pub use prism3d_identity::sign_in::routes as sign_in_routes;
 pub use prism3d_identity::{Host, Product};
 pub use release::WorkshopProfile;
 pub use source_configuration::PostgresSourceConfiguration;
+pub use store::validate_local_database;
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -50,57 +54,13 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     MIGRATOR.run(&mut *connection).await
 }
 
-/// Check that an operator CLI is pointed at an initialized local Host, not
-/// an inventory database, an unknown migration history, or a Supervisor Host.
-/// This check never creates or changes records.
-///
-/// # Errors
-/// Returns the database error if Host state cannot be read.
-pub async fn validate_local_database(pool: &PgPool) -> sqlx::Result<bool> {
-    let installed: bool =
-        sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is not null")
-            .fetch_one(pool)
-            .await?;
-    if !installed {
-        return Ok(false);
-    }
-    let history: Vec<(i64, Vec<u8>, bool)> = sqlx::query_as(
-        "select version, checksum, success from public._sqlx_migrations order by version",
-    )
-    .fetch_all(pool)
-    .await?;
-    if history.len() != MIGRATOR.iter().count()
-        || !MIGRATOR
-            .iter()
-            .zip(history)
-            .all(|(expected, (version, checksum, success))| {
-                success && version == expected.version && checksum == expected.checksum.as_ref()
-            })
-    {
-        return Ok(false);
-    }
-    sqlx::query_scalar(
-        "select not exists (select from public.home_assistant_connection where url = 'supervisor')",
-    )
-    .fetch_one(pool)
-    .await
-}
-
 /// Keep the verified Supervisor profile ID for Host-owned personal settings.
 /// The Supervisor remains the sole authority for ingress and grants.
 ///
 /// # Errors
 /// Returns the database error if the verified identity cannot be recorded.
 pub async fn record_supervisor_profile(pool: &PgPool, user: &VerifiedUser) -> sqlx::Result<()> {
-    sqlx::query(
-        "insert into profiles (id, name, suspended, printer_ids)
-         values ($1, 'Home Assistant user', true, '{}')
-         on conflict (id) do nothing",
-    )
-    .bind(user.profile())
-    .execute(pool)
-    .await?;
-    Ok(())
+    store::record_supervisor_profile(pool, user.profile().into()).await
 }
 
 /// Serve the current release's Settings document only to a verified profile.
@@ -146,26 +106,6 @@ pub async fn supervisor_settings_routes(
     )
     .await?;
     Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(routes))
-}
-
-/// Reserve the tokenless Supervisor source on first mount. Never overwrite
-/// a manual source, adopt a local identity store, or rotate it on restart.
-async fn register_supervisor(pool: &PgPool) -> sqlx::Result<()> {
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "insert into home_assistant_connection (url)
-         select 'supervisor'
-         where not exists (select from profiles) and not exists (select from join_codes)
-         on conflict (singleton) do nothing",
-    )
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query_scalar::<_, bool>(
-        "select true from home_assistant_connection where url = 'supervisor' for share",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await
 }
 
 /// Mount the Host's shell, health and sign-in routes without any app installed.

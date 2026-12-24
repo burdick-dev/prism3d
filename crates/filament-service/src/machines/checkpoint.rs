@@ -1,8 +1,12 @@
 use prism3d_contracts::machines::materials_v1::{Cursor, History, ReadError, VERSION};
-use sqlx::PgExecutor;
+use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgExecutor};
 use uuid::Uuid;
 
 use crate::history::Change;
+
+const CHECKPOINTS: &str = "filament_machines_checkpoints";
 
 pub(super) fn validate(after: Option<Cursor>, next: Cursor, len: usize) -> Result<(), ReadError> {
     if let Some(after) = after
@@ -21,12 +25,14 @@ pub(super) async fn read(
     db: impl PgExecutor<'_>,
     feed: &str,
 ) -> Result<Option<Cursor>, sqlx::Error> {
-    let row: Option<(Uuid, Uuid, i64)> = sqlx::query_as(
-        "select source, generation, position from filament_machines_checkpoints where feed = $1",
-    )
-    .bind(feed)
-    .fetch_optional(db)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["source", "generation", "position"])
+        .from(CHECKPOINTS)
+        .and_where(Expr::col("feed").eq(feed))
+        .build_sqlx(PostgresQueryBuilder);
+    let row: Option<(Uuid, Uuid, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(db)
+        .await?;
     row.map(|(source, generation, position)| {
         Ok(Cursor {
             version: VERSION,
@@ -45,17 +51,26 @@ pub(super) async fn save(
     feed: &str,
     cursor: Cursor,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into filament_machines_checkpoints (feed, source, generation, position)
-         values ($1, $2, $3, $4)
-         on conflict (feed) do update set position = excluded.position",
-    )
-    .bind(feed)
-    .bind(Uuid::from(cursor.history.source))
-    .bind(Uuid::from(cursor.history.generation))
-    .bind(i64::try_from(cursor.position).map_err(invalid_position)?)
-    .execute(&mut **tx)
-    .await?;
+    let position = i64::try_from(cursor.position).map_err(invalid_position)?;
+    let (sql, args) = Query::insert()
+        .into_table(CHECKPOINTS)
+        .columns(["feed", "source", "generation", "position"])
+        .values([
+            Expr::val(feed),
+            Expr::val(Uuid::from(cursor.history.source)),
+            Expr::val(Uuid::from(cursor.history.generation)),
+            Expr::val(position),
+        ])
+        .expect("each checkpoint column has one value")
+        .on_conflict(
+            OnConflict::column("feed")
+                .update_column("position")
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

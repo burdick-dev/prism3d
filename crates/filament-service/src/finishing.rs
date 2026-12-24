@@ -14,7 +14,6 @@ use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
@@ -25,6 +24,8 @@ use crate::history::no_spool;
 use crate::history::record;
 use crate::history::release_tags;
 use crate::one_spool::load;
+
+mod store;
 
 /// Answers with the spool after a change.
 pub async fn answer(state: &AppState, code: &str) -> Result<Response, Failure> {
@@ -56,13 +57,7 @@ fn weighed(weighing: &Weighing, spool: &Current, conflict: bool) -> Result<Decim
 
 /// Archives the spool as used up, with what it had left before.
 async fn use_up(change: &mut Change<'_>, spool: &Current, cause: &str) -> Result<(), Failure> {
-    sqlx::query(
-        "update spools set remaining_weight_grams = 0, archived_at = now(), archive_reason = null \
-         where id = $1",
-    )
-    .bind(spool.id)
-    .execute(&mut **change)
-    .await?;
+    store::use_up(change, spool.id).await?;
     let tags = release_tags(change, spool.id).await?;
     let detail = json!({ "from": spool.remaining, "cause": cause, "tags_released": tags });
     record(change, spool.id, "used_up", detail).await?;
@@ -91,11 +86,7 @@ pub async fn weigh_spool(
     let spool = current(&mut change, code).await?;
     spool.in_use()?;
     let remaining = weighed(weighing, &spool, conflict)?;
-    sqlx::query("update spools set remaining_weight_grams = $2 where id = $1")
-        .bind(spool.id)
-        .bind(remaining)
-        .execute(&mut *change)
-        .await?;
+    store::weigh(&mut change, spool.id, remaining).await?;
     let detail = json!({ "from": spool.remaining, "to": remaining });
     record(&mut change, spool.id, "weighed", detail).await?;
     if remaining.is_zero() {
@@ -141,11 +132,7 @@ pub async fn archive(
     let spool = current(&mut change, &code).await?;
     spool.in_use()?;
     let reason = archiving.reason.as_str();
-    sqlx::query("update spools set archived_at = now(), archive_reason = $2 where id = $1")
-        .bind(spool.id)
-        .bind(reason)
-        .execute(&mut *change)
-        .await?;
+    store::archive(&mut change, spool.id, reason).await?;
     let tags = release_tags(&mut change, spool.id).await?;
     let detail = json!({ "reason": reason, "grams": spool.remaining, "tags_released": tags });
     record(&mut change, spool.id, "archived", detail).await?;
@@ -184,15 +171,7 @@ pub async fn bring_back(state: &AppState, code: &str, weighing: &Weighing) -> Re
             "Give the weight it has left; a spool put back has more than 0 g.".to_string(),
         ));
     }
-    sqlx::query(
-        "update spools set remaining_weight_grams = $2, archived_at = null, archive_reason = null \
-         where id = $1",
-    )
-    .bind(spool.id)
-    .bind(remaining)
-    .execute(&mut *change)
-    .await?;
-    forget_lost_spots(&mut change, spool.id).await?;
+    store::restore(&mut change, spool.id, remaining).await?;
     record(
         &mut change,
         spool.id,
@@ -201,27 +180,5 @@ pub async fn bring_back(state: &AppState, code: &str, weighing: &Weighing) -> Re
     )
     .await?;
     change.commit().await?;
-    Ok(())
-}
-
-/// A used-up spool keeps its spot and its home's spot, but its place may have been made smaller
-/// meanwhile. A spot the place no longer has becomes "No spot yet".
-async fn forget_lost_spots(change: &mut Change<'_>, id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "update spools s set spot_column = null, spot_row = null from places p \
-         where s.id = $1 and p.id = s.place_id \
-         and (s.spot_column > p.column_count or s.spot_row > p.row_count)",
-    )
-    .bind(id)
-    .execute(&mut **change)
-    .await?;
-    sqlx::query(
-        "update spools s set home_column = null, home_row = null from places p \
-         where s.id = $1 and p.id = s.home_place_id \
-         and (s.home_column > p.column_count or s.home_row > p.row_count)",
-    )
-    .bind(id)
-    .execute(&mut **change)
-    .await?;
     Ok(())
 }

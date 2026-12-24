@@ -390,14 +390,14 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Printers | `printer-service` and the existing `prism3d` integration harness and binary |
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service`; the same owner tests run with SQLite and PostgreSQL |
-| Production | `production-service` |
+| Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds the SQLite Filament, Host and Projects owner passes to one
+instrumented dependency cache. It adds the SQLite Filament, Host, Projects and Production owner passes to one
 workspace PostgreSQL pass before exporting a single report. Both workflows use
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 
@@ -417,6 +417,12 @@ managed Storage catalog regardless of its owner engine. `e2e/run-projects-standa
 uses local SQLite for Projects but the existing PostgreSQL-backed Host fixture for sign-in.
 The composed Workshop browser sandbox also selects SQLite for Projects; its remaining
 PostgreSQL owners are unchanged. Neither fixture demonstrates an all-SQLite Workshop.
+
+For a direct Production run, set `PRODUCTION_TEST_ENGINE=sqlite` or
+`PRODUCTION_TEST_ENGINE=postgres` and run `cargo test --locked -p production-service`.
+The Workshop's `production_queue` suite reads both native databases through the
+same HTTP adapter and disposable Host. The packaged Workshop still opts into
+PostgreSQL for Production.
 
 `cargo test --locked -p filament-service --test application sqlite_release::` starts the
 standalone binary with no PostgreSQL service or URL, signs in, and checks the same inventory

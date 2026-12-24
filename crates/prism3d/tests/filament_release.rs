@@ -301,6 +301,53 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
 }
 
 #[tokio::test]
+async fn only_an_enabled_workshop_mounts_the_sqlite_queue_and_not_the_journal() {
+    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("production.sqlite3");
+    let client = Client::builder().no_proxy().build().unwrap();
+    for (profile, expected) in [
+        (None, StatusCode::NOT_FOUND),
+        (Some("without_workflow"), StatusCode::NOT_FOUND),
+        (Some("with_workflow"), StatusCode::UNAUTHORIZED),
+    ] {
+        let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = reserve.local_addr().unwrap();
+        drop(reserve);
+        let mut command = workshop_command(&host.url, &machines.url, "", Path::new("unused"));
+        command
+            .current_dir(folder.path())
+            .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
+            .env("PRISM3D_BIND", addr.to_string())
+            .env(
+                "PRISM3D_HOST_GRANT_HISTORY",
+                uuid::Uuid::from_u128(1).to_string(),
+            );
+        if let Some(profile) = profile {
+            command.env("WORKFLOW_PROFILE", profile);
+        }
+        let mut child = command.spawn().unwrap();
+        wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
+        let queue = client
+            .get(format!("http://{addr}/api/production/queue"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(queue.status(), expected);
+        assert_eq!(path.exists(), profile == Some("with_workflow"));
+        let journal = client
+            .post(format!(
+                "http://{addr}/api/production/request-input-preparations"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(journal.status(), StatusCode::NOT_FOUND);
+        stop(&mut child).await;
+    }
+}
+
+#[tokio::test]
 async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database() {
     let (host, machines, wrong_owner) = tokio::join!(
         test_support::postgres(),

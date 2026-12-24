@@ -40,6 +40,7 @@ OWNER_ENGINE_SETTINGS = {
     "filament": "FILAMENT_TEST_ENGINE",
     "host": "HOST_TEST_ENGINE",
     "projects": "PROJECTS_TEST_ENGINE",
+    "production": "PRODUCTION_TEST_ENGINE",
 }
 DATABASE_ENGINES = ("postgres", "sqlite")
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 PAIRED_HISTORIES = (
     "apps/filament/service/migrations",
+    "apps/production/service/migrations",
     "apps/projects/service/migrations",
     "host/service/migrations",
 )

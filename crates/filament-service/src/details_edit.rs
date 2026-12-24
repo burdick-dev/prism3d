@@ -14,10 +14,13 @@ use filament::details::Details;
 use filament::details::Edits;
 use filament::details::hex_color;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -52,14 +55,16 @@ pub async fn values(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
-    let found: Option<(sqlx::types::Json<Stored>, bool)> = sqlx::query_as(concat!(
-        "select ",
-        stored!(),
-        ", s.catalog_id is null from spools s where s.code = $1"
-    ))
-    .bind(code.as_str())
-    .fetch_optional(&state.pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .expr(Expr::cust(stored!()))
+        .expr(Expr::col(("s", "catalog_id")).is_null())
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "code")).eq(code.as_str()))
+        .build_sqlx(PostgresQueryBuilder);
+    let found: Option<(sqlx::types::Json<Stored>, bool)> =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&state.pool)
+            .await?;
     let (stored, custom) = found.ok_or_else(no_spool)?;
     let Stored { copy, edited, .. } = stored.0;
     let copy = copy.ok_or_else(no_copy)?;
@@ -91,11 +96,14 @@ pub async fn kept(state: &AppState, code: &str, copy: &Details) -> Result<Edits,
 
 /// Spool `code`'s own values, unchecked.
 pub async fn edits_of(state: &AppState, code: &str) -> Result<Edits, Failure> {
-    let edits: Option<sqlx::types::Json<Edits>> =
-        sqlx::query_scalar("select details_edited from spools where code = $1")
-            .bind(code)
-            .fetch_optional(&state.pool)
-            .await?;
+    let (sql, args) = Query::select()
+        .column("details_edited")
+        .from("spools")
+        .and_where(Expr::col("code").eq(code))
+        .build_sqlx(PostgresQueryBuilder);
+    let edits: Option<sqlx::types::Json<Edits>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&state.pool)
+        .await?;
     Ok(edits
         .ok_or_else(|| Failure::Refused("That spool is not there to copy.".to_string()))?
         .0)
@@ -139,14 +147,17 @@ pub async fn edit(
 /// Makes `changes` to the spool `code`'s own values in `change`, for the app and the public API
 /// alike.
 pub async fn apply(change: &mut Change<'_>, code: &str, changes: &Edits) -> Result<(), Failure> {
-    let found: Option<(Uuid, sqlx::types::Json<Stored>)> = sqlx::query_as(concat!(
-        "select s.id, ",
-        stored!(),
-        " from spools s where s.code = $1 for update"
-    ))
-    .bind(code)
-    .fetch_optional(&mut **change)
-    .await?;
+    let (sql, args) = Query::select()
+        .column(("s", "id"))
+        .expr(Expr::cust(stored!()))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "code")).eq(code))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let found: Option<(Uuid, sqlx::types::Json<Stored>)> =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **change)
+            .await?;
     let (id, stored) = found.ok_or_else(no_spool)?;
     let Stored { copy, edited, .. } = stored.0;
     let copy = copy.ok_or_else(no_copy)?;
@@ -163,9 +174,12 @@ pub async fn apply(change: &mut Change<'_>, code: &str, changes: &Edits) -> Resu
         })
         .collect();
     if !fields.is_empty() {
-        sqlx::query("update spools set details_edited = $2 where id = $1")
-            .bind(id)
-            .bind(sqlx::types::Json(&after))
+        let (sql, args) = Query::update()
+            .table("spools")
+            .value("details_edited", Value::Object(after.into_iter().collect()))
+            .and_where(Expr::col("id").eq(id))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut **change)
             .await?;
         record(change, id, "edited", json!({ "details": fields })).await?;

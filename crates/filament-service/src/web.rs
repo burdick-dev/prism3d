@@ -24,6 +24,9 @@ use axum::response::Redirect;
 use axum::response::Response;
 use axum::response::{Html, IntoResponse};
 use axum::routing::{MethodRouter, get, get_service};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use tower_http::services::ServeFile;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -101,8 +104,12 @@ async fn numbered(
     let Some(number) = spool_number(request.uri().path()) else {
         return Ok(next.run(request).await);
     };
-    let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
-        .bind(number)
+    let (sql, args) = Query::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("number").eq(number))
+        .build_sqlx(PostgresQueryBuilder);
+    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(&state.pool)
         .await?;
     let Some(code) = code else {

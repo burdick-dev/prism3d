@@ -7,8 +7,11 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
+use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
 use serde_json::json;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -52,23 +55,40 @@ struct UsedUp {
     order_number: Option<String>,
 }
 
+async fn rows(pool: &PgPool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
+    let private = |value: Expr| Expr::case(Expr::val(can_edit), value).finally(Expr::null());
+    let (sql, args) = Query::select()
+        .columns(["id", "code", "archived_at"])
+        .expr_as(Expr::cust(stored!()), "details")
+        .expr_as(
+            Expr::col("remaining_weight_grams").cast_as("float8"),
+            "remaining_grams",
+        )
+        .expr_as(
+            Expr::col("starting_weight_grams").cast_as("float8"),
+            "starting_grams",
+        )
+        .expr_as(private(Expr::col("price").cast_as("float8")), "price")
+        .expr_as(private(Expr::col("currency")), "currency")
+        .expr_as(private(Expr::col("archive_reason")), "reason")
+        .expr_as(private(Expr::col("seller")), "seller")
+        .expr_as(private(Expr::col("order_number")), "order_number")
+        .from_as("spools", "s")
+        .and_where(Expr::col("archived_at").is_not_null())
+        .and_where(Expr::col("removed_at").is_null())
+        .order_by("archived_at", Order::Desc)
+        .order_by("number", Order::Desc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
+}
+
 pub async fn list(
     State(state): State<AppState>,
     axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    let rows: Vec<Row> = sqlx::query_as(concat!(
-        "select s.id, s.code, ",
-        stored!(),
-        " as details, remaining_weight_grams::float8 as remaining_grams, \
-         starting_weight_grams::float8 as starting_grams, case when $1 then price::float8 end as price, \
-         case when $1 then currency end as currency, archived_at, case when $1 then archive_reason end as reason, \
-         case when $1 then seller end as seller, case when $1 then order_number end as order_number \
-         from spools s where archived_at is not null and removed_at is null \
-         order by archived_at desc, number desc",
-    ))
-    .bind(access.can_edit)
-    .fetch_all(&state.pool)
-    .await?;
+    let rows = rows(&state.pool, access.can_edit).await?;
     let spools: Vec<UsedUp> = rows
         .into_iter()
         .map(|row| {

@@ -118,7 +118,7 @@ The checks are:
 - `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real package with SQLite Machines and Projects and PostgreSQL peers. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
-Only scans of `refs/heads/main` publish GitHub issues. This includes the scheduled scan, manual runs on `main`, and the existing workflow-change push trigger. Pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high. It creates issues of type **Bug** with `semgrep` and either `high` or `critical`.
+Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high. It creates issues of type **Bug** with `semgrep` and either `high` or `critical`.
 
 Each issue gives the repository path, line range, scanned commit, and Semgrep explanation. It includes confidence, vulnerability class, CWE IDs and OWASP categories when Semgrep reports them. It shows a short excerpt from the matching Git blob rather than linking to the code or copying Semgrep's raw snippet or dataflow trace. Secret findings are not published.
 
@@ -392,15 +392,15 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Printers | `printer-service` and the existing `prism3d` integration harness and binary; the Machines tests run with SQLite and PostgreSQL |
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service`; the same owner tests run with SQLite and PostgreSQL |
-| Production | `production-service` |
+| Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds the SQLite Machines, Filament, Host and Projects owner passes to one
-workspace PostgreSQL pass before exporting a single report. Both workflows use
+instrumented dependency cache. It adds SQLite passes for Machines, Filament, Host, Projects and
+Production to one workspace PostgreSQL pass before exporting a single report. Both workflows use
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
@@ -423,6 +423,12 @@ managed Storage catalog regardless of its owner engine. `e2e/run-projects-standa
 uses local SQLite for Projects but the existing PostgreSQL-backed Host fixture for sign-in.
 The composed Workshop browser sandbox selects SQLite for Projects and Machines. Neither
 fixture demonstrates an all-SQLite Workshop.
+
+For a direct Production run, set `PRODUCTION_TEST_ENGINE=sqlite` or
+`PRODUCTION_TEST_ENGINE=postgres` and run `cargo test --locked -p production-service`.
+The Workshop's `production_queue` suite reads both native databases through the
+same HTTP adapter and disposable Host. The packaged Workshop still opts into
+PostgreSQL for Production.
 
 `cargo test --locked -p filament-service --test application sqlite_release::` starts the
 standalone binary with no PostgreSQL service or URL, signs in, and checks the same inventory

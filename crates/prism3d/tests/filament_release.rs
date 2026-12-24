@@ -6,7 +6,8 @@ use std::{path::Path, process::Stdio, time::Duration};
 
 use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
-use tokio::process::{Child, Command};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, ChildStdout, Command};
 
 mod common;
 
@@ -74,25 +75,16 @@ async fn ready(client: &Client, health: &str) -> bool {
         .is_ok_and(|r| r.status() == StatusCode::OK)
 }
 
-async fn rollback_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar(
-        "select xact_rollback from pg_stat_database where datname = current_database()",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-async fn wait_for_unavailable(pool: &PgPool, before: i64) {
-    // No other fixture uses this database. The failed read is an implicit
-    // transaction rollback, so this barrier need not know the log wording.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while rollback_count(pool).await <= before {
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("wait for the process to observe the failed reverse read");
+async fn wait_for_reverse_reader_failure(stdout: &mut ChildStdout) {
+    // This warning is emitted after the reverse reader forgets its revision.
+    // A database rollback can come from the independent material catch-up worker
+    // before the reverse reader sees the outage. The SSE reads assert recovery.
+    let mut lines = BufReader::new(stdout).lines();
+    tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+        .await
+        .expect("wait for the process to observe the failed reverse read")
+        .unwrap()
+        .expect("Workshop closed its diagnostics before the reverse reader observed the outage");
 }
 
 async fn next_invalidation(stream: &mut Response, event: &str, phase: &str) {
@@ -174,7 +166,14 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unwrap();
     let mut command = workshop_command(&host.url, &filament.url, &socket);
     machines.configure(&mut command);
-    let mut child = command.spawn().unwrap();
+    let mut child = command
+        .env(
+            "RUST_LOG",
+            "off,prism3d::filament_mount::reverse_inventory=warn",
+        )
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let health = "http://localhost/api/filament/health";
     wait_ready(&client, &mut child, health).await;
 
@@ -201,12 +200,11 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     next_invalidation(&mut events, "filament", "second write").await;
     next_invalidation(&mut inventory_events, "printer-slots", "second write").await;
     // Observe an unavailable owner, then restore the *same* revision.
-    let before = rollback_count(&filament.pool).await;
     sqlx::query("alter table filament_inventory_history rename to unavailable_history")
         .execute(&filament.pool)
         .await
         .unwrap();
-    wait_for_unavailable(&filament.pool, before).await;
+    wait_for_reverse_reader_failure(child.stdout.as_mut().unwrap()).await;
     sqlx::query("alter table unavailable_history rename to filament_inventory_history")
         .execute(&filament.pool)
         .await
@@ -302,6 +300,53 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap();
     assert_eq!(stored, 0);
     stop(&mut child).await;
+}
+
+#[tokio::test]
+async fn only_an_enabled_workshop_mounts_the_sqlite_queue_and_not_the_journal() {
+    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("production.sqlite3");
+    let client = Client::builder().no_proxy().build().unwrap();
+    for (profile, expected) in [
+        (None, StatusCode::NOT_FOUND),
+        (Some("without_workflow"), StatusCode::NOT_FOUND),
+        (Some("with_workflow"), StatusCode::UNAUTHORIZED),
+    ] {
+        let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = reserve.local_addr().unwrap();
+        drop(reserve);
+        let mut command = workshop_command(&host.url, &machines.url, "", Path::new("unused"));
+        command
+            .current_dir(folder.path())
+            .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
+            .env("PRISM3D_BIND", addr.to_string())
+            .env(
+                "PRISM3D_HOST_GRANT_HISTORY",
+                uuid::Uuid::from_u128(1).to_string(),
+            );
+        if let Some(profile) = profile {
+            command.env("WORKFLOW_PROFILE", profile);
+        }
+        let mut child = command.spawn().unwrap();
+        wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
+        let queue = client
+            .get(format!("http://{addr}/api/production/queue"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(queue.status(), expected);
+        assert_eq!(path.exists(), profile == Some("with_workflow"));
+        let journal = client
+            .post(format!(
+                "http://{addr}/api/production/request-input-preparations"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(journal.status(), StatusCode::NOT_FOUND);
+        stop(&mut child).await;
+    }
 }
 
 #[tokio::test]

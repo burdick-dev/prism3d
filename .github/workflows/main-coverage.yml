@@ -33,12 +33,13 @@ jobs:
       - name: Collect Rust coverage
         run: |
           MACHINES_TEST_ENGINE=postgres HOST_TEST_ENGINE=postgres FILAMENT_TEST_ENGINE=postgres PROJECTS_TEST_ENGINE=postgres \
-            cargo llvm-cov --workspace --no-report --locked
+            PRODUCTION_TEST_ENGINE=postgres cargo llvm-cov --workspace --no-report --locked
           MACHINES_TEST_ENGINE=sqlite cargo llvm-cov -p printer-service -p prism3d --no-report --locked
           FILAMENT_TEST_ENGINE=sqlite cargo llvm-cov -p filament-service --no-report --locked
           HOST_TEST_ENGINE=sqlite cargo llvm-cov --no-report --locked \
             -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant
           PROJECTS_TEST_ENGINE=sqlite cargo llvm-cov -p project-service --no-report --locked
+          PRODUCTION_TEST_ENGINE=sqlite cargo llvm-cov -p production-service --no-report --locked
           cargo llvm-cov report --lcov --output-path lcov.info
       - name: Install the Lit workspace, whose shared runtime the web app imports
         run: bun install --frozen-lockfile

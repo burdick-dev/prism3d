@@ -67,7 +67,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `printers::timelapses::{capture::save_frame, library::store::save}` | Only a frame accepted by the job update may be inserted; keep bulk mode changes paired with their locked printer IDs. |
 | Machines `printers::usage::store::append_postgres` | Allocate ordered usage positions with the tail update in one writable CTE. Both engines read replay bounds and changes in one snapshot. |
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
-| Production `store::contains_foreign_relations` | Check PostgreSQL's catalogs and schema ownership before SQLx migrations. |
+| Production `store::Store::{connect, connect_sqlite}` | Check each engine's schema catalog before migrations; verify SQLite entered WAL mode. |
 
 ### Filament on SQLite
 
@@ -146,6 +146,15 @@ The fleet stream follows a bounded SQLite journal of committed IDs and emits
 `reset` when its cursor falls behind or the journal becomes unavailable.
 PostgreSQL still uses `LISTEN` on `printer_changes`. Neither mechanism replaces
 the existing durable material, usage and recorded-print stream positions.
+
+### Production on SQLite
+
+Both engines page requests before aggregating reservations, in one statement.
+PostgreSQL keeps its native ordered UUID array; SQLite aggregates ordered UUID
+hex as JSON from the same BLOB IDs. The private preparation journal shares the
+same conflict-do-nothing insert and exact-binding lookup. Only the insert that
+commits a new intent may call Projects to acquire the hold. No transaction
+spans the owner call, and status reads do not modify either database.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
 calls to the direct SQLx query APIs, including ordinary qualified calls inside

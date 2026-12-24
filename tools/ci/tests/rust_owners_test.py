@@ -161,6 +161,7 @@ class OwnerPlan(unittest.TestCase):
             ("filament", "FILAMENT_TEST_ENGINE"),
             ("host", "HOST_TEST_ENGINE"),
             ("projects", "PROJECTS_TEST_ENGINE"),
+            ("production", "PRODUCTION_TEST_ENGINE"),
         ):
             with self.subTest(owner=owner):
                 self.check_engines(owner, setting)

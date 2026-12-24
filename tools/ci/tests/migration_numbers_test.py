@@ -43,6 +43,12 @@ class MigrationNumbers(unittest.TestCase):
             [MissingPair(2, sqlite.parent.parent / "postgres")],
         )
 
+    def test_production_requires_matching_baselines(self) -> None:
+        sqlite = self.add("apps/production/service", "sqlite/0001_queue.sql")
+        self.assertEqual(check_repository(self.root), [MissingPair(1, sqlite.parent.parent / "postgres")])
+        self.add("apps/production/service", "postgres/0001_queue.sql")
+        self.assertEqual(check_repository(self.root), [])
+
     def test_sql_without_a_number_is_not_silently_ignored(self) -> None:
         unnumbered = self.add("apps/projects/service", "missing_number.sql")
         self.assertEqual(check_repository(self.root), [Unnumbered(unnumbered)])

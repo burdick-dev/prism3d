@@ -1,5 +1,8 @@
 //! The Workshop migrates each registered owner without starting any app.
 
+#[path = "workshop_schema/production.rs"]
+mod production;
+
 use std::process::Output;
 use std::time::Duration;
 

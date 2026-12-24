@@ -10,7 +10,7 @@ neither the route nor a Production database. Filament is not needed for the
 queue.
 
 [The Production library](../../apps/production/service) reads its own
-Postgres database. Host issues the original caller proof and verifies
+SQLite or PostgreSQL database. Host issues the original caller proof and verifies
 `ViewProduction`; [its submitter adapter](../../host/service/src/identity/production.rs)
 checks the exact recorded profile and grant revision for `access_hold`. A
 missing, suspended or changed grant holds the row. If a required owner cannot
@@ -18,11 +18,28 @@ verify the answer, the request fails rather than returning an empty or partial
 queue. The viewer's original session is checked again before disclosing the
 page. The reads grant no rights to write or start.
 
-[Deployment](../guides/deployment.md#workshop-profiles-and-health) selects a
-separate Production database and the Host grant history. Ordinary restarts
-retain the installed history UUID; rotate it after a divergent Host restore so an old grant cannot
-appear current. This is an operator-supplied restore boundary, not automatic
-rollback detection.
+## Owner configuration
+
+An explicitly enabled `WORKFLOW_PROFILE=with_workflow` with Projects installed
+uses `PRISM3D_PRODUCTION_SQLITE_PATH` for a dedicated SQLite file
+(`production.sqlite3` relative to the working directory by default). Leave
+`PRISM3D_PRODUCTION_DATABASE_URL` **unset** for SQLite. Set it to a PostgreSQL
+connection URL naming a separate Production database to opt in; an empty,
+invalid, unreachable or wrong-owner selection fails startup without falling back.
+The one-shot `prism3d migrate` command and normal startup use the same owner
+selection and SQLx baselines. This is for fresh databases; it does not import
+or switch data between engines.
+
+The full [Compose and chart packages](../guides/deployment.md#workshop-profiles-and-health)
+still explicitly configure PostgreSQL for Production. Packaging SQLite defaults
+and persistent file placement are tracked by [#544](https://github.com/burdick-dev/prism3d/issues/544).
+Neither omission profile opens a Production database, even if its settings are
+present.
+
+Keep `PRISM3D_HOST_GRANT_HISTORY` set to the same non-nil UUID across ordinary
+restarts. Rotate it after a divergent Host restore so an old grant cannot appear
+current. This is an operator-supplied restore boundary, not automatic rollback
+detection.
 
 ## Internal request input preparation
 

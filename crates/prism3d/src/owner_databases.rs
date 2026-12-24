@@ -24,7 +24,7 @@ pub(super) async fn migrate() -> Result<(), RunError> {
 
 pub(super) async fn prepare(database: &HostDatabaseConfig) -> Result<Installed, RunError> {
     let machines_config = machines_database::Config::from_env()?;
-    let queue_config = production_mount::Config::from_lookup(|name| env::var(name).ok())?;
+    let queue_config = production_mount::Config::from_lookup(|name| env::var(name))?;
     let inventory = filament_mount::InventoryConfig::read(database).await?;
     let host = open_host(database).await?;
     let machines = machines_config.prepare().await?;

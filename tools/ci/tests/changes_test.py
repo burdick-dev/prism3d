@@ -21,7 +21,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(select(paths), Selection(rust=False, web=False))
 
     def test_a_web_change_selects_web_and_not_rust(self) -> None:
-        self.assertEqual(select(["web/src/workshop/card.tsx", "docs/README.md"]), Selection(rust=False, web=True))
+        self.assertEqual(select(["host/web/release.config.ts", "docs/README.md"]), Selection(rust=False, web=True))
 
     def test_each_web_layout_its_build_settings_and_its_tooling_select_web_and_not_rust(self) -> None:
         for path in (

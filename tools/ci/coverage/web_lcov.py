@@ -1,11 +1,10 @@
 """Complete the web app's LCOV report.
 
 `bun test --coverage` reports only the files a test imports, so a screen with no test would not
-count against coverage at all. This rewrites the first report's paths from the web directory to the
-repository root, appends the Lit elements' report when one is named, and adds every untested source
-file with each code line at zero hits.
+count against coverage at all. Both suites report paths from the repository root. Combine their
+reports and add each untested source file with every code line at zero hits.
 
-    python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info [coverage/lcov.info]
+    python3 -m tools.ci.coverage.web_lcov coverage/release/lcov.info [coverage/elements/lcov.info]
 """
 
 import re
@@ -18,9 +17,6 @@ from tools.ci.coverage.file_floors import WEB_SOURCE_ROOTS, web_source
 from tools.process import ToolError, exit_status
 
 _CLOSING = re.compile(r"[}\])];?,?")
-# `bun test` in `web/` names its files from there. The elements' report is already rooted at the repository.
-_FROM_WEB = re.compile(r"^SF:(src/.*)$", re.MULTILINE)
-_OUTSIDE_WEB = re.compile(r"^SF:\.\./((?:apps|host/web|shared/web)/.*)$", re.MULTILINE)
 _SOURCE_FILE = re.compile(r"^SF:(.*)$", re.MULTILINE)
 
 
@@ -101,11 +97,8 @@ def coalesce(report: str) -> str:
 
 
 def complete(report: str, sources: Mapping[str, str], elements: str | None = None) -> Completed:
-    """Root the reported paths, combine both harnesses' hits, and add each unmeasured source at zero."""
-    measured = _FROM_WEB.sub(lambda match: f"SF:web/{match.group(1)}", report)
-    measured = _OUTSIDE_WEB.sub(lambda match: f"SF:{match.group(1)}", measured)
-    if elements is not None:
-        measured = coalesce(f"{measured.rstrip()}\n{elements}")
+    """Combine both harnesses' hits and add each unmeasured source at zero."""
+    measured = report if elements is None else coalesce(f"{report.rstrip()}\n{elements}")
     covered = set(_SOURCE_FILE.findall(measured))
     missing = tuple(path for path in sources if path not in covered)
     text = "\n".join([measured.rstrip(), *(untested(path, sources[path]) for path in missing)]) + "\n"
@@ -136,7 +129,7 @@ def rewrite(report: Path, elements: Path | None = None) -> None:
 
 def main(argv: Sequence[str]) -> int:
     """Return the exit status for the command line."""
-    report = Path(argv[0]) if argv else Path("web/coverage/lcov.info")
+    report = Path(argv[0]) if argv else Path("coverage/release/lcov.info")
     elements = Path(argv[1]) if len(argv) > 1 else None
     return exit_status(lambda: rewrite(report, elements))
 

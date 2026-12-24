@@ -11,13 +11,13 @@ Each kind of code has one language and one place. Do not introduce another.
 | Code | Where | Language | Tests |
 | --- | --- | --- | --- |
 | Services and libraries | `crates/`, `host/service/`, `apps/*/service/` | Rust ([guide](rust.md)) | `cargo test` |
-| Web apps, and the Playwright scenarios and their fixtures | `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
+| Web apps, release entry points and Playwright scenarios | `apps/*/web/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
 | What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
 | Wrappers of a few lines that start Compose or Playwright | `e2e/run*.sh`, `.agents/` | POSIX `sh` | None while they decide nothing |
 
 - TypeScript is for the web apps and their browser tests. Do not write tooling in it.
-- Python is for tooling only. It never tests or probes product behavior ([which suite proves it](testing.md#which-suite-proves-it)), and nothing under `crates/` or `web/` depends on it.
+- Python is for tooling only. It never tests or probes product behavior ([which suite proves it](testing.md#which-suite-proves-it)), and neither the Rust services nor the shipped web code depend on it.
 - Shell is for a container that has no Python, or for a wrapper with nothing to decide. A script that parses data, keeps state across steps or has a branch worth testing is Python under `tools/`.
 - Do not add a `scripts/` folder or a loose script at the root. New tooling goes in the area of `tools/` it belongs to.
 
@@ -113,7 +113,7 @@ The checks are:
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
-- `web`: from `web/`, `bun test src` with coverage and `bun run build`; from the root, `bun run test:elements` with coverage, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The release build rejects React imports and dependency resolutions. The Lit checks reject broken copies of shipped code and verify that the bare host can switch from Filament to Printers without installing Filament alongside it
+- `web`: from the root, `bun run test:release` and `bun run test:elements` with coverage, `bun run build`, `bun run --filter @prism3d/host build:printers-only`, `bun run test:release-artifacts`, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The release build rejects React imports and dependency resolutions. The Lit checks reject broken copies of shipped code and verify that the bare host can switch from Filament to Printers without installing Filament alongside it
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `e2e`: the [packaged sandbox is temporarily local-only](#temporary-local-only-e2e); `Repository` expects this job to be skipped
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
@@ -126,7 +126,7 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
-In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `web/`, `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
+In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the application suites. The `rust` and `web` checks still report success. Changes under `apps/*/web/`, `host/web/`, `shared/web/`, or to the root Bun workspace, Biome configuration, bare-host tests or web-only coverage script select web tests, not Rust. A workflow, the coverage publishing action, `codecov.yml` or an empty diff selects both suites. Other non-documentation files select Rust. These rules do not determine which tests to run locally.
 
 The isolated browser matrix runs one selected app per runner. Implementation changes select the app itself.
 A changed browser manifest, conformance case or stand-in also selects its declared consumers. Versioned in-process
@@ -164,7 +164,9 @@ sh -n .agents/prepare .agents/setup
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-cd web && bun install --frozen-lockfile && bun test src && bunx tsc --noEmit
+bun install --frozen-lockfile
+bun run test:release
+bun run check:elements
 ```
 
 For the bare host, run `bun install --frozen-lockfile`, `bun run test:elements` and `bun run build:bare` from the root. In `e2e/`, run `bun install --frozen-lockfile`, then `bunx playwright install chromium` if needed, and `bunx playwright test -c bare-host.filament.config.ts`. That suite serves only the Filament build and its bare host, without Compose or workshop services.
@@ -322,11 +324,10 @@ sh e2e/run-standalone.sh --config owner.config.ts
 sh e2e/run-projects-standalone.sh --config owner.config.ts
 
 bun install --frozen-lockfile
-bun install --cwd web --frozen-lockfile
 bun run --cwd apps/printers/web build
 bun run --cwd apps/settings/web build
-(cd web && bun run vite build -c vite.printers-only.config.ts)
-PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist/printers-only" python3 -m tools.e2e.sandbox printers
+bun run --filter @prism3d/host build:printers-only
+PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only" python3 -m tools.e2e.sandbox printers
 ```
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not E2E evidence.
@@ -400,7 +401,7 @@ On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codeco
 - A flag whose job did not run, such as `rust` on a web-only change, carries its last result forward.
 - Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
 
-Web coverage combines the Bun reports for `web/src`, `apps/*/web/src`, `host/web/src` and `shared/web/src` under the existing web flag. `bun test --coverage` reports only the files a test imports, so `tools.ci.coverage.web_lcov` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
+Web coverage combines the Bun reports for `apps/*/web/src`, `host/web/src` and `shared/web/src` under the existing web flag. Both reports use repository-relative paths. `bun test --coverage` reports only the files a test imports, so `tools.ci.coverage.web_lcov` adds the rest at zero. A screen without a test lowers coverage rather than disappearing from the report. Integration tests count toward Rust coverage. The Playwright scenarios do not count toward either.
 
 For local patch coverage, use the flags and exclusions in [`codecov.yml`](../../codecov.yml) to identify eligible lines added or changed by the PR. Run the relevant tests with LCOV and compare the changed lines against the reports. At least 95% must be covered. If the selection misses changed code, expand it; a missing report or untested file is not an exemption. A passing test count or Playwright run is not coverage evidence.
 
@@ -410,9 +411,9 @@ To collect full local reports when needed:
 
 ```sh
 cargo llvm-cov --workspace --lcov --output-path lcov.info
-(cd web && bun test src --coverage --coverage-reporter=lcov --coverage-dir=coverage)
-bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage
-python3 -m tools.ci.coverage.web_lcov web/coverage/lcov.info coverage/lcov.info
+bun run test:release --coverage --coverage-reporter=lcov --coverage-dir=coverage/release
+bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage/elements
+python3 -m tools.ci.coverage.web_lcov coverage/release/lcov.info coverage/elements/lcov.info
 ```
 
 Do not lower the thresholds in `codecov.yml` to land a change. Add the test.

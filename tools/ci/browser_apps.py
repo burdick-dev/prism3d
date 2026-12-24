@@ -9,13 +9,11 @@ APP_PATHS = {
         "apps/filament/",
         "crates/filament-service/",
         "crates/filament/",
-        "web/filament/",
-        "web/src/filament/",
         "e2e/bare-host.filament.",
     ),
     "printers": ("apps/printers/",),
     "production": ("apps/production/web/", "e2e/bare-host.production."),
-    "projects": ("apps/projects/", "web/projects/"),
+    "projects": ("apps/projects/", "host/web/projects/"),
     "settings": ("apps/settings/",),
 }
 
@@ -35,7 +33,6 @@ CONTRACT_ROOTS = ("crates/contracts/src/", "shared/contracts/src/")
 SHARED_INPUTS = (
     "host/",
     "shared/",
-    "web/",
     "crates/prism3d/",
     "crates/ai/",
     "crates/home-assistant/",

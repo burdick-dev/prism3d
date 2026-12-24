@@ -75,7 +75,7 @@ function localPublications(surface: AssetSurface, apps: ReturnType<typeof releas
   );
 }
 
-/** Assemble the release document around the existing route entry until its screen moves. */
+/** Assemble the selected release document and publish the assets served at its mount. */
 export function releaseElements(surface: AssetSurface, selection: keyof typeof releases): Plugin[] {
   let apps: ReturnType<typeof releaseApps> = [];
   let standaloneFilament: ReturnType<typeof releaseApps> | undefined;

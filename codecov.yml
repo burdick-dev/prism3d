@@ -40,7 +40,6 @@ flags:
     carryforward: true
   web:
     paths:
-      - web/src/
       # A wildcard pattern matches the full path, unlike the literal prefixes.
       - "apps/*/web/src/**"
       - host/web/src/
@@ -53,11 +52,6 @@ ignore:
   - "storage/service/tests/**"
   - "apps/*/service/tests/**"
   - "shared/*/tests/**"
-  - "web/src/**/*.test.ts"
-  - "web/src/**/*.test.tsx"
-  - "web/src/workshop/fixtures.ts"
-  - "web/src/test/**"
-  - "web/src/main.ts"
   - "apps/*/web/**/__tests__/**"
   - "apps/*/web/**/*.test.ts"
   - "apps/*/web/**/*.test.tsx"

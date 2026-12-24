@@ -13,7 +13,7 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | Code | Proven by |
 | --- | --- |
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
-| Web screens and elements | `bun run test:elements` from the repository root; `bun test src` from `web/` for release entry and composition |
+| Web screens and elements | `bun run test:elements` and `bun run test:release` from the repository root; the latter checks release entry and composition |
 | Browser behavior owned by one app | The app's Playwright suite in `e2e/apps/` |
 | One app's browser behavior that needs real persisted state, device simulations or generated files | The app's local standalone `*.owner.browser.ts` suite against its actual API |
 | A publication used by another app | The shared owner/stand-in Playwright conformance suite |
@@ -147,7 +147,7 @@ bun run build:bare
 
 This suite checks lazy placement, style and script failure with reload recovery, and light DOM enforcement through the built manifest. Inventory navigation uses a guest fixture session and disposable catalog answers, not packaged authentication or an API service.
 
-Bun preloads the happy-dom setup under `shared/web/__tests__/` for owner suites. Use Testing Library DOM and user-event with the real element. The shared fake API answers `fetch`; inject an API response, not a replacement component. Release composition tests under `web/` use the real publications with a test import map resolver. Verify custom element registration, updates and disconnects in the harness before relying on them. Check layout, native focus and dialog behavior in Playwright.
+Bun preloads the happy-dom setup under `shared/web/__tests__/` for owner suites. Use Testing Library DOM and user-event with the real element. The shared fake API answers `fetch`; inject an API response, not a replacement component. The release composition suite under `host/web/workshop/` uses the real publications with a test import map resolver. Verify custom element registration, updates and disconnects in the harness before relying on them. Check layout, native focus and dialog behavior in Playwright.
 
 Reject a web test when any of these are true:
 

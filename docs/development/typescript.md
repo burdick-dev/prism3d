@@ -1,6 +1,6 @@
 # TypeScript
 
-TypeScript is the language of the web apps under `web/` and the Playwright scenarios under `e2e/`. It is not used for build or CI tooling ([tooling languages](ci.md#tooling-languages)).
+TypeScript is the language of the web apps under `apps/*/web`, the release assembly under `host/web`, the libraries under `shared/web` and the Playwright scenarios under `e2e/`. It is not used for general build or CI tooling ([tooling languages](ci.md#tooling-languages)).
 
 These rules start from the [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html). Where a rule here links to it, the reasoning there applies. Where the two differ, this guide wins and says so. Biome owns formatting, so Google's formatting rules do not apply. Layout, size limits and the element model are in [code structure](code-structure.md), and tests are in [testing](testing.md).
 
@@ -65,7 +65,7 @@ A `biome-ignore` names the rule and gives the reason on the same line, as [code 
 
 | Rule | Enforced by |
 | --- | --- |
-| `strict`, unused locals and parameters, no switch fall-through, `override` on an overriding member, index-signature access by brackets, a return on every path, exact optional properties, indexed access that may be `undefined` | `tsc`, through `web/tsconfig.json`, `shared/web/tsconfig.json` and `e2e/tsconfig.json` |
+| `strict`, unused locals and parameters, no switch fall-through, `override` on an overriding member, index-signature access by brackets, a return on every path, exact optional properties, indexed access that may be `undefined` | `tsc`, through `shared/web/tsconfig.json` and `e2e/tsconfig.json` |
 | Formatting, import order, function length and complexity, the recommended lint rules, which include no `!` assertion | Biome, through `biome.json`, with `--error-on-warnings` in CI |
 | No `enum`, no `namespace`, no default export outside a tool's configuration file | Biome, through `biome.json` |
 | Everything else in this guide | Review |

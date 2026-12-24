@@ -68,12 +68,13 @@ _RUST_SOURCE = re.compile(
     r"(?:(?:crates|shared)/[^/]+|(?:host|storage)/service|apps/[^/]+/service)/src/.*\.rs", re.DOTALL
 )
 _RUST_TEST = re.compile(r"[/_]tests(?:\.rs$|/)")
-# The web source roots: the first apps, then each app's own, the host's and the shared library's.
-WEB_SOURCE_ROOTS = ("web/src", "apps/*/web/src", "host/web/src", "shared/web/src")
-_WEB_SOURCE = re.compile(r"(?:web|apps/[^/]+/web|host/web|shared/web)/src/.*\.tsx?", re.DOTALL)
+WEB_SOURCE_ROOTS = ("apps/*/web/src", "host/web/src", "shared/web/src")
+_WEB_SOURCE = re.compile(r"(?:apps/[^/]+/web|host/web|shared/web)/src/.*\.tsx?", re.DOTALL)
 _WEB_TEST = re.compile(r"\.(?:test|d)\.tsx?$")
 # Entry points only mount an app; the Playwright scenarios run them.
-_WEB_ENTRY = re.compile(r"/main\.tsx$|^(host/)?web/src/main\.ts$")
+_WEB_ENTRY = re.compile(r"/main\.tsx$|^host/web/src/main\.ts$")
+# #729 moves these covered modules out of the former release package. Keep their base measurements.
+_MOVED_RELEASE = re.compile(r"web/src/(?:app-path|release/(?:document|transport)|workshop-(?:release|route))\.ts")
 
 
 def glob_pattern(glob: str) -> re.Pattern[str]:
@@ -130,7 +131,9 @@ def changed_sources(diff: str, ignore: Sequence[str]) -> list[Change]:
             index += 1
         if not _production(path, ignored):
             continue
-        existing = status != "A" and _production(old, ignored)
+        existing = status != "A" and (
+            _production(old, ignored) or (status.startswith("R") and _MOVED_RELEASE.fullmatch(old) is not None)
+        )
         changes.append(Change(path, old) if existing else Change(path))
     return changes
 

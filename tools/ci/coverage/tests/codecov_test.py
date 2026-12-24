@@ -45,7 +45,7 @@ STATUS = Status("codecov/patch", 22429695, "success", LATER)
 
 COMMITS = "https://codecov.invalid/commits"
 GITHUB = "https://github.invalid/commits/head"
-PATH = "web/src/view.ts"
+PATH = "host/web/src/view.ts"
 SETTINGS = Settings((), "95%")
 
 

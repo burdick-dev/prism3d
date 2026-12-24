@@ -108,7 +108,7 @@ impl Default for Options {
         Self {
             sessions: Sessions::new(Duration::from_millis(50)),
             workshop_index: None,
-            web_root: std::path::PathBuf::from("web/dist"),
+            web_root: std::path::PathBuf::from("tests/fixtures/no-web-build"),
             filaments: Arc::default(),
             cameras: prism3d::Cameras::new(Duration::from_millis(50)),
             bare_address: false,

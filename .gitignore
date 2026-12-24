@@ -3,13 +3,9 @@
 .DS_Store
 .claude/
 .delta/
-web/node_modules/
-web/dist/
-web/dist-filament/
-web/dist-projects/
-web/dist-projects-standalone/
 apps/*/web/dist/
 host/web/dist/
+host/web/dist-release/
 e2e/node_modules/
 e2e/server/node_modules/
 e2e/test-results/

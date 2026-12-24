@@ -66,11 +66,7 @@ FROM oven/bun:1 AS web
 WORKDIR /src
 COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json ./
 RUN bun install --frozen-lockfile
-WORKDIR /src/web
-COPY web/package.json web/bun.lock ./
-RUN bun install --frozen-lockfile
 COPY --parents apps/*/web host/web shared/web /src/
-COPY web/ ./
 ARG VITE_PRISM3D_VERSION
 ARG VITE_PRISM3D_BUILD
 ARG VITE_PRISM3D_PUBLISHED
@@ -114,7 +110,7 @@ RUN apt-get update \
 FROM scratch AS filament-assets
 COPY --from=catalog /catalog/catalog.sqlite.gz /catalog/manifest.json /usr/share/filament/catalog/
 COPY --from=catalog /catalog/licenses/ /usr/share/filament/licenses/
-COPY --from=web /src/web/dist-filament /usr/share/filament/web
+COPY --from=web /src/host/web/dist-release/filament /usr/share/filament/web
 COPY crates/filament/fonts/OFL.txt /usr/share/filament/licenses/figtree-OFL.txt
 
 # Standalone Filament, reached only through its proxy.
@@ -136,8 +132,8 @@ RUN useradd --system --user-group --uid 10001 --no-create-home --shell /usr/sbin
     && install -d -o projects -g projects -m 0700 \
         /var/lib/project-storage /var/lib/project-storage/library
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
-COPY --from=web /src/web/dist-projects /usr/share/projects/web
-COPY --from=web /src/web/dist-projects-standalone /usr/share/projects/standalone-web
+COPY --from=web /src/host/web/dist-release/projects /usr/share/projects/web
+COPY --from=web /src/host/web/dist-release/projects-standalone /usr/share/projects/standalone-web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
 ENV PROJECT_WEB_ROOT=/usr/share/projects/web
@@ -147,7 +143,7 @@ ENTRYPOINT ["project-service"]
 
 FROM runtime AS projects-host-fixture
 COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_host /usr/local/bin/projects-host
-COPY --from=web /src/web/dist-projects-standalone/index.html /usr/share/projects/standalone-web/index.html
+COPY --from=web /src/host/web/dist-release/projects-standalone/index.html /usr/share/projects/standalone-web/index.html
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host
 USER projects-host
 ENV PRISM3D_WEB_ROOT=/usr/share/projects/standalone-web
@@ -161,9 +157,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
-COPY --from=web /src/web/dist /app/web/dist
-COPY --from=web /src/web/dist-projects/index.html /app/web/dist/projects/index.html
-COPY --from=web /src/web/dist-projects/with-workflow.html /app/web/dist/projects/with-workflow.html
+COPY --from=web /src/host/web/dist-release/workshop /app/web/dist
+COPY --from=web /src/host/web/dist-release/projects/index.html /app/web/dist/projects/index.html
+COPY --from=web /src/host/web/dist-release/projects/with-workflow.html /app/web/dist/projects/with-workflow.html
 COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \

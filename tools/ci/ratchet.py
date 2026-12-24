@@ -46,7 +46,7 @@ CLIPPY_RULES = frozenset(
 )
 
 # The longest a source file may be. Tests are exempt.
-WEB_ROOTS = ("web/src", "apps/*/web", "host/web", "shared/web")
+WEB_ROOTS = ("apps/*/web", "host/web", "shared/web")
 WEB_LIMITS = ((".ts", 250), (".tsx", 250), (".css", 300))
 WEB_LINE_LIMITS = tuple((f"{root}/*{extension}", lines) for root in WEB_ROOTS for extension, lines in WEB_LIMITS)
 RUST_ROOTS = ("crates/*", "host/service", "storage/service", "apps/*/service", "shared/*")
@@ -110,7 +110,7 @@ def text_assertions(path: str, text: str) -> int:
 
 def double_assertions(path: str, text: str) -> int:
     """Count `as unknown as` in production web code. A test stand-in may use it."""
-    if is_test(path) or not path.startswith("web/src/") or not path.endswith((".ts", ".tsx")):
+    if is_test(path) or not path.endswith((".ts", ".tsx")) or line_limit(path) is None:
         return 0
     return text.count("as unknown as")
 

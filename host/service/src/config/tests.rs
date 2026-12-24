@@ -102,20 +102,19 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
 }
 
 #[test]
-fn web_root_uses_the_configured_directory_before_the_compiled_one() {
-    let compiled =
-        std::env::temp_dir().join(format!("prism3d-web-root-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&compiled);
+fn web_root_preserves_the_installed_override_and_defaults_to_packaged_workshop_not_bare_host() {
+    let source = tempfile::tempdir().expect("source root");
+    let bare = source.path().join("host/web/dist");
+    std::fs::create_dir_all(&bare).expect("bare web root");
+    std::fs::write(bare.join("index.html"), "<title>Bare host</title>").expect("bare index");
+    let local = std::path::Path::new("host/web/dist-release/workshop");
+    assert_eq!(super::resolve_web_root(None, source.path()), local);
+    let compiled = source.path().join(local);
     std::fs::create_dir_all(&compiled).expect("temp web root");
     std::fs::write(compiled.join("index.html"), "<div id=\"root\"></div>").expect("index");
     assert_eq!(
-        super::resolve_web_root(Some("/app/web/dist"), &compiled),
+        super::resolve_web_root(Some("/app/web/dist"), source.path()),
         std::path::PathBuf::from("/app/web/dist")
     );
-    assert_eq!(super::resolve_web_root(Some("  "), &compiled), compiled);
-    assert_eq!(
-        super::resolve_web_root(None, std::path::Path::new("/missing/web/dist")),
-        std::path::PathBuf::from("web/dist")
-    );
-    let _ = std::fs::remove_dir_all(&compiled);
+    assert_eq!(super::resolve_web_root(Some("  "), source.path()), compiled);
 }

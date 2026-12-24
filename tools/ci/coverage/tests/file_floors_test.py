@@ -29,7 +29,7 @@ from tools.process import ROOT, output
 CODECOV = json.loads(output(["yq", "-o=json", ".", ROOT / "codecov.yml"]))
 IGNORE = parse_settings(CODECOV).ignore
 PATH = "crates/prism3d/src/pages.rs"
-WEB = "web/src/new screen.tsx"
+WEB = "host/web/src/new screen.tsx"
 ADDED = Change(PATH)
 MODIFIED = Change(PATH, PATH)
 
@@ -120,7 +120,7 @@ class FileFloors(unittest.TestCase):
             )
 
     def test_a_rename_uses_the_old_path_but_a_move_from_outside_production_code_is_new(self) -> None:
-        old = "web/src/old screen.tsx"
+        old = "web/src/workshop-release.ts"
         host = "host/service/src/pages.rs"
         changes = changed_sources(f"R085\0{old}\0{WEB}\0R069\0{PATH}\0{host}\0R100\0tools/foo.rs\0{PATH}\0", IGNORE)
         self.assertEqual(changes, [Change(WEB, old), Change(host, PATH), ADDED])
@@ -175,7 +175,8 @@ class FileFloors(unittest.TestCase):
             return any(pattern.fullmatch(path) for pattern in flagged)
 
         self.assertTrue(kept("apps/filament/web/src/elements/spool/spool.ts"))
-        self.assertTrue(kept("web/src/workshop/card.tsx"))
+        self.assertTrue(kept("host/web/src/workshop-release.ts"))
+        self.assertFalse(kept("web/src/workshop-release.ts"))
         self.assertFalse(kept("apps/filament/service/src/lib.rs"))
 
     def test_tests_declarations_entry_points_other_files_and_codecov_ignores_are_not_production(self) -> None:
@@ -190,14 +191,12 @@ class FileFloors(unittest.TestCase):
             "apps/printers/service/tests/preferences.rs",
             "apps/printers/service/src/preferences/tests.rs",
             "apps/projects/service/tests/library/artifacts/protected_input.rs",
-            "web/src/__tests__/helpers.ts",
-            "web/src/feature.test.ts",
-            "web/src/test/fixtures.tsx",
-            "web/src/workshop/fixtures.ts",
-            "web/src/projects/main.tsx",
-            "web/src/main.ts",
-            "web/src/vite-env.d.ts",
-            "web/src/layout.css",
+            "host/web/src/__tests__/helpers.ts",
+            "host/web/src/feature.test.ts",
+            "host/web/workshop/__tests__/release-fixture.ts",
+            "host/web/workshop/entry.ts",
+            "host/web/src/vite-env.d.ts",
+            "host/web/src/layout.css",
             "apps/filament/web/src/elements/spool/__tests__/spool.test.ts",
             "apps/filament/web/vite.config.ts",
             "host/web/src/main.ts",
@@ -221,14 +220,14 @@ class FileFloors(unittest.TestCase):
             git("init", "-q")
             git("config", "user.name", "Test")
             git("config", "user.email", "test@example.com")
-            old = "web/src/old.tsx"
-            (root / "web/src").mkdir(parents=True)
+            old = "host/web/src/old.tsx"
+            (root / "host/web/src").mkdir(parents=True)
             (root / old).write_text("export const example = 42;", encoding="utf-8")
-            (root / "web/src/deleted.ts").write_text("discard", encoding="utf-8")
+            (root / "host/web/src/deleted.ts").write_text("discard", encoding="utf-8")
             git("add", ".")
             git("commit", "--no-gpg-sign", "-qm", "base")
             (root / old).rename(root / WEB)
-            git("rm", "-q", "web/src/deleted.ts")
+            git("rm", "-q", "host/web/src/deleted.ts")
             git("add", ".")
             git("commit", "--no-gpg-sign", "-qm", "move")
             self.assertEqual(pr_sources(MergeComparison("HEAD^", "HEAD"), IGNORE, root), [Change(WEB, old)])

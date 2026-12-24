@@ -14,6 +14,8 @@ Use the **same harness and machine** for the React baseline (`76c23fdfc32e3dd9f6
 
 Apply the harness files to the isolated baseline and candidate checkouts, leaving product files at the intended SHAs. Build the services from each revision’s Compose model: the React baseline has a separate `filament` container; from #537, the `prism3d` image serves Filament with its own `filament-postgres` database. If the candidate images are already built for the named project, skip the build and start them with this overlay and fresh databases. Use `WORKSHOP_BENCH_REVISION` to label the **built** revision, not the harness commit.
 
+The current Docker build assembles the Workshop in `host/web/dist-release/workshop` and still installs it at `/app/web/dist`. Let each revision’s Dockerfile supply its own artifacts; do not substitute a local web build or mount bare-host output.
+
 From the repository root, for the baseline:
 
 ```sh

@@ -7,10 +7,6 @@
   },
   "files": {
     "includes": [
-      "web/src/**",
-      "web/*.ts",
-      "web/*.json",
-      "!web/bun.lock",
       "apps/*/web/**",
       "host/web/**",
       "shared/web/**",
@@ -18,6 +14,7 @@
       "e2e/**/*.json",
       "!**/node_modules",
       "!**/dist",
+      "!**/dist-release",
       "scripts/*.ts",
       "*.json"
     ]
@@ -85,16 +82,6 @@
         "rules": {
           "style": {
             "noDefaultExport": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["web/src/workshop/screen.tsx", "web/src/settings/providers/section.tsx"],
-      "linter": {
-        "rules": {
-          "complexity": {
-            "noExcessiveLinesPerFunction": "off"
           }
         }
       }

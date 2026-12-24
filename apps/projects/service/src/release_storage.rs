@@ -26,7 +26,7 @@ const DATABASE_TIMEOUT: Duration = Duration::from_secs(5);
 
 enum Catalog {
     Sqlite,
-    Postgres(PgConnectOptions),
+    Postgres(Box<PgConnectOptions>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -69,7 +69,7 @@ impl Catalog {
         {
             return Err(Error::SharedDatabase);
         }
-        Ok(Self::Postgres(options))
+        Ok(Self::Postgres(Box::new(options)))
     }
 
     async fn registry(
@@ -92,7 +92,7 @@ impl Catalog {
             Self::Postgres(options) => {
                 let pool = PgPoolOptions::new()
                     .acquire_timeout(DATABASE_TIMEOUT)
-                    .connect_with(options)
+                    .connect_with(*options)
                     .await?;
                 Ok(LocalRegistry::postgres(pool, roots).await?)
             }

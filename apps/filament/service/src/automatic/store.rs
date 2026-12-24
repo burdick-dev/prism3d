@@ -78,9 +78,11 @@ pub(super) async fn configure(
     config: Option<Config>,
     sources: &Sources,
 ) -> Result<(), Failure> {
-    let (mut tx, source) = admin
-        .begin_after(async { Ok(sources.meter_source().await?) })
+    let mut authority = admin.fence().await?;
+    let source = sources
+        .meter_source_with(authority.host_transaction())
         .await?;
+    let mut tx = authority.begin().await?;
     let meter = source.scope();
     let place = lock_dryer(&mut tx, code).await?;
     let mut detector = worker::advance(&mut tx, place, meter).await?;

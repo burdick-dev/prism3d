@@ -1,6 +1,6 @@
 //! An AMS that learns its serial keeps its Filament place, stock and retained history.
 
-use crate::material_facts::{DryingSpot, Location, Presence, append, observed, occupancy, rfid};
+use crate::material_facts::{DryingSpot, Location, Presence, append, occupancy, rfid};
 use crate::support::{BASIC_RED, Service, service};
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -151,7 +151,7 @@ async fn an_ams_that_learns_its_serial_keeps_its_place_and_existing_drying_entry
     let (service, place) = anonymous_ams().await;
     let pool = &service.machines_pool;
     let dried = spool(&service, Some(&place), Some(2)).await;
-    let started = observed(pool).await;
+    let started = service.observation_time().await;
     let spot = DryingSpot {
         id: Uuid::new_v4(),
         run: Uuid::new_v4(),
@@ -198,7 +198,7 @@ async fn a_tag_read_with_the_new_serial_moves_its_spool_to_the_same_place() {
     service.tag(&tagged, TAG).await;
     ams(pool, H2D, Some(SERIAL)).await;
     service.reads(H2D, "ams:0", 4, Some(TAG)).await;
-    let seen = observed(pool).await;
+    let seen = service.observation_time().await;
     append(
         pool,
         &[occupancy(
@@ -259,7 +259,7 @@ async fn late_print_usage_without_a_serial_charges_the_retained_occupant_after_s
     let pool = &service.machines_pool;
     let fed = spool(&service, Some(&place), Some(2)).await;
     let location = slot(None, 2);
-    let at = observed(pool).await;
+    let at = service.observation_time().await;
     append(pool, &[occupancy(location, at, Presence::Loaded(None))]).await;
     service.catch_up_materials().await;
 

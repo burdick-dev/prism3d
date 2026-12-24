@@ -10,9 +10,11 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use prism3d_host::{checked_settings_key, read_settings_key, supervisor_settings_routes};
+use prism3d_host::{
+    HostDatabaseConfig, HostPool, StartupError, checked_settings_key, read_settings_key,
+    supervisor_settings_routes,
+};
 use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
-use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -21,8 +23,9 @@ use crate::{
     public_api, spoolman, web,
 };
 use crate::{
+    host_database::prepare_host,
     start_error::unread,
-    startup::{host_database_url, prepare, prepare_host, sensor_ports},
+    startup::{prepare, sensor_ports},
 };
 
 #[derive(Clone)]
@@ -38,9 +41,10 @@ pub struct HomeAssistant {
 pub async fn run(
     settings: &Settings,
     lookup: impl Fn(&str) -> Option<String>,
+    database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
 ) -> Result<(), StartError> {
     let verifier = Ingress::new(lookup("SUPERVISOR_TOKEN").unwrap_or_default())?;
-    let app = start_home_assistant(settings, verifier, lookup).await?;
+    let app = start_with_database(settings, verifier, lookup, database).await?;
     let (listener, router) = app.ingress;
     let human = crate::serve(listener, router);
     if let Some((listener, router)) = app.integrations {
@@ -56,6 +60,18 @@ pub async fn start_home_assistant(
     verifier: Ingress,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<HomeAssistant, StartError> {
+    start_with_database(settings, verifier, &lookup, || {
+        HostDatabaseConfig::from_lookup(&lookup)
+    })
+    .await
+}
+
+async fn start_with_database(
+    settings: &Settings,
+    verifier: Ingress,
+    lookup: impl Fn(&str) -> Option<String>,
+    database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+) -> Result<HomeAssistant, StartError> {
     if settings.mode != crate::Mode::HomeAssistant {
         return Err("Supervisor ingress requires the Home Assistant App database".into());
     }
@@ -64,7 +80,7 @@ pub async fn start_home_assistant(
         .map(|address| address.parse::<SocketAddr>())
         .transpose()
         .map_err(|_not_an_address| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
-    let host = prepare_host(settings, &host_database_url(&lookup)?).await?;
+    let host = prepare_host(settings, &database()?).await?;
     let (listener, state) = prepare(settings).await?;
     let index = web::standalone_index(&settings.web_root).await?;
     let key = checked_settings_key(&host, key, replace)
@@ -110,7 +126,7 @@ pub async fn start_home_assistant(
 #[derive(Clone)]
 struct Human {
     verifier: Ingress,
-    host: PgPool,
+    host: HostPool,
     index: Option<Arc<str>>,
 }
 

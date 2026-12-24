@@ -2,9 +2,9 @@
 //! refreshed when they are about to expire.
 
 use axum::http::StatusCode;
+use prism3d_host_db::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
-use sqlx::PgConnection;
 use sqlx::types::chrono::Utc;
 
 use super::store;
@@ -99,7 +99,11 @@ async fn refresh(state: &AppState, caller: &SignedIn, bound: Bound) -> ApiResult
 }
 
 /// The saved sign-in, held until `change` ends.
-async fn held(state: &AppState, change: &mut PgConnection, bound: Bound) -> ApiResult<Credential> {
+async fn held(
+    state: &AppState,
+    change: &mut Transaction<'_>,
+    bound: Bound,
+) -> ApiResult<Credential> {
     let sealed = store::held(change, bound.id)
         .await
         .map_err(error::internal("hold a sign-in"))?

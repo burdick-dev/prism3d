@@ -99,12 +99,7 @@ async fn answered(
 
 /// The model `role` names among `profile`'s choices, and whether a backup is left to try after it.
 async fn chosen(state: &AppState, profile: Uuid, role: Role) -> Result<(Held, bool), Response> {
-    let mut connection = state
-        .pool
-        .acquire()
-        .await
-        .map_err(|error| ApiError::internal("read model choices", error).into_response())?;
-    let (preferred, backup) = choices::read(&mut connection, profile, Feature::Invoice)
+    let (preferred, backup) = choices::read((&state.pool).into(), profile, Feature::Invoice)
         .await
         .map_err(|error| ApiError::internal("read model choices", error).into_response())?;
     match role {

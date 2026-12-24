@@ -320,7 +320,7 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
         assert_eq!(output.status.code(), Some(1));
         assert!(!socket.exists());
     }
-    prism3d_host::migrate(&wrong_owner.pool)
+    prism3d_host::migrate_postgres(&wrong_owner.pool)
         .await
         .expect("the wrong owner retains a valid Host database");
 }
@@ -381,5 +381,64 @@ async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
         .await
         .unwrap();
     assert_eq!(places["places"][0]["name"], "SQLite shelf");
+    stop(&mut restarted).await;
+}
+
+#[tokio::test]
+async fn the_workshop_reopens_its_sqlite_host_alongside_postgres_owners() {
+    let (machines, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let host_path = folder.path().join("host.sqlite3");
+    let mut command = workshop_command("", &machines.url, &filament.url, &socket);
+    command
+        .env_remove("DATABASE_URL")
+        .env("PRISM3D_HOST_SQLITE_PATH", &host_path);
+    let client = Client::builder()
+        .no_proxy()
+        .unix_socket(socket)
+        .build()
+        .unwrap();
+    let health = "http://localhost/health";
+    let check = || client.get("http://localhost/api/session/check").send();
+    let mut child = command.spawn().unwrap();
+    wait_ready(&client, &mut child, health).await;
+
+    let guest = check().await.unwrap();
+    assert_eq!(guest.status(), StatusCode::NO_CONTENT);
+    assert_eq!(guest.headers()["x-prism3d-role"], "guest");
+    let printers: i64 = sqlx::query_scalar("select count(*) from printers")
+        .fetch_one(&machines.pool)
+        .await
+        .unwrap();
+    assert_eq!(printers, 0);
+    create_place(&filament.pool, "Postgres shelf").await;
+    let places: serde_json::Value = client
+        .get("http://localhost/api/filament/places")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(places["places"][0]["name"], "Postgres shelf");
+
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&host_path))
+        .await
+        .expect("the shipped process opened the configured Host SQLite file");
+    let changed = sqlx::query("update sign_in_policy set required = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    pool.close().await;
+    stop(&mut child).await;
+
+    let mut restarted = command.spawn().unwrap();
+    wait_ready(&client, &mut restarted, health).await;
+    assert_eq!(check().await.unwrap().status(), StatusCode::UNAUTHORIZED);
     stop(&mut restarted).await;
 }

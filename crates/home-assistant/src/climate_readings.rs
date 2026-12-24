@@ -109,7 +109,7 @@ async fn readings(
         .begin()
         .await
         .map_err(internal("hold sensor source"))?;
-    if store::current_source(&mut *tx, saved.revision)
+    if store::current_source(&mut tx, saved.revision)
         .await
         .map_err(internal("verify sensor source"))?
         != Some(saved.source_id)

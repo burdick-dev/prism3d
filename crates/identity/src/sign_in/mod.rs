@@ -5,9 +5,8 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::AssertSqlSafe;
+use prism3d_host_db::{Engine, Pool, query_pool};
+use sea_query::{Expr, ExprTrait, Query};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use crate::app::see_other;
@@ -53,27 +52,33 @@ pub use token_fault::log_id_token_refusal;
 /// Run once on the migrated local host, before serving. A provider removed
 /// from the deployment must not revive old sessions if later restored. Keep
 /// the issuer/subject mapping so the person can sign in again.
-pub async fn prepare(
-    pool: &sqlx::PgPool,
-    providers: &[Provider],
-) -> Result<Option<String>, sqlx::Error> {
-    let (sql, args) = Query::update()
+pub async fn prepare(pool: &Pool, providers: &[Provider]) -> Result<Option<String>, sqlx::Error> {
+    // Generate a fresh opaque link id per row, not one id for the whole update.
+    let link = match pool.engine() {
+        Engine::Postgres => Expr::cust("gen_random_uuid()"),
+        Engine::Sqlite => Expr::cust("randomblob(16)"),
+    };
+    let update = Query::update()
         .table("profile_sign_ins")
-        .value("link_id", Expr::cust("gen_random_uuid()"))
-        .and_where(configured_issuer(&people::issuers(providers)).not())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .value("link_id", link)
+        .and_where(configured_issuer(pool.engine(), &people::issuers(providers)).not())
+        .take();
+    query_pool!(pool, update, query_with, execute)?;
     setup_code(pool).await
 }
 
-fn configured_issuer(issuers: &[String]) -> Expr {
-    // A bound PostgreSQL text array works even when no issuers are configured.
-    Expr::cust_with_exprs(
-        "($1 = ANY($2))",
-        [Expr::col("issuer"), Expr::val(issuers.to_vec())],
-    )
+fn configured_issuer(engine: Engine, issuers: &[String]) -> Expr {
+    // Bind the set as one value, including when no issuers are configured.
+    let column = Expr::col("issuer");
+    match engine {
+        Engine::Postgres => {
+            Expr::cust_with_exprs("($1 = ANY($2))", [column, Expr::val(issuers.to_vec())])
+        }
+        Engine::Sqlite => Expr::cust_with_exprs(
+            "(? IN (SELECT value FROM json_each(?)))",
+            [column, Expr::val(serde_json::json!(issuers))],
+        ),
+    }
 }
 
 /// Only the local sign-in host mounts these routes. People and Settings also

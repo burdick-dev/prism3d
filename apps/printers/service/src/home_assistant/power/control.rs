@@ -11,19 +11,14 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use uuid::Uuid;
 
-use super::store;
-use crate::PowerSource;
+use super::{BINDING_CHANGED, hold_error, store};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::permissions::Action;
+use crate::{PowerCheck, PowerSource};
 
 const SETUP_WAIT: Duration = Duration::from_secs(8);
 const SETUP_TIMEOUT: ApiError =
     ApiError::Unavailable("Could not verify the current power setup in time. Try again.");
-const BINDING_CHANGED: ApiError = ApiError::CodedConflict {
-    code: "home_assistant_power_binding_changed",
-    reason: "This power binding or Home Assistant connection changed. Refresh before trying again.",
-};
 const SWITCH_UNAVAILABLE: ApiError = ApiError::Conflict(
     "The linked switch is unavailable or no longer belongs to its bound device.",
 );
@@ -50,23 +45,16 @@ pub(super) async fn switch(
     let (saved, mut target) = preflight(&app, printer_id, request.revision).await?;
 
     let source = saved.version.source;
-    let (_authority, _credentials, mut tx) = timeout(SETUP_WAIT, async {
-        // Recheck Admin after the provider preflight. The shared lock order
-        // (Host authorization, Host source, Machines outlet and binding) lets
-        // source changes and binding changes wait without a reverse dependency.
-        let authority = app
-            .recheck(&headers, Action::Administer)
-            .await
-            .map_err(internal("verify power access"))?
-            .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
-        let credentials = saved
+    let (_host, mut tx) = timeout(SETUP_WAIT, async {
+        // Recheck Admin and verify the socket's credential after provider
+        // preflight, under one Host fence before locking the Machines outlet.
+        let host = saved
             .connection
-            .hold_credentials()
+            .hold(&headers, PowerCheck::Credentials)
             .await
-            .map_err(internal("verify current Home Assistant credentials"))?
-            .ok_or(BINDING_CHANGED)?;
+            .map_err(|error| hold_error(error, "verify power access"))?;
         let tx = exclusive_outlet(&app.pool, source, target.entity_id(), printer_id).await?;
-        Ok((authority, credentials, tx))
+        Ok((host, tx))
     })
     .await
     .map_err(|_elapsed| SETUP_TIMEOUT)??;

@@ -1,9 +1,8 @@
 //! An identity provider the deployment configured, and the URLs one may use.
 
-use base64::Engine;
-use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use base64::Engine as _;
+use prism3d_host_db::{Engine, Pool, query_tx};
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use uuid::Uuid;
 
 /// A provider from the deployment's providers file, checked when it was read.
@@ -164,30 +163,27 @@ pub fn public_origin(value: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sqlx::Error> {
+pub async fn consume_login_state(pool: &Pool, state: &str) -> Result<bool, sqlx::Error> {
     use sha2::Digest;
     let hash = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(sha2::Sha256::digest(state.as_bytes()));
     let mut tx = pool.begin().await?;
-    let (sql, args) = Query::delete()
+    let delete = Query::delete()
         .from_table("login_attempts")
-        .and_where(Expr::col("expires_at").lt(Expr::current_timestamp()))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
-    let (sql, args) = Query::insert()
+        .and_where(Expr::col("expires_at").lt(tx.now()))
+        .take();
+    query_tx!(&mut tx, delete, query_with, execute)?;
+    let expires_at = match tx.engine() {
+        Engine::Postgres => Expr::cust("CURRENT_TIMESTAMP + interval '5 minutes'"),
+        Engine::Sqlite => crate::database::sqlite_expiry(tx.now(), "+5 minutes"),
+    };
+    let insert = Query::insert()
         .into_table("login_attempts")
         .columns(["state_hash", "expires_at"])
-        .values_panic([
-            Expr::val(hash),
-            Expr::cust("CURRENT_TIMESTAMP + interval '5 minutes'"),
-        ])
+        .values_panic([Expr::val(hash), expires_at])
         .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .build_sqlx(PostgresQueryBuilder);
-    let inserted = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    let inserted = query_tx!(&mut tx, insert, query_with, execute)?;
     tx.commit().await?;
     Ok(inserted.rows_affected() == 1)
 }

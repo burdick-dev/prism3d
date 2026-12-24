@@ -348,7 +348,7 @@ async fn link(pool: &PgPool, issuer: &str, subject: &str) -> Uuid {
 }
 
 async fn member_cookie(app: &App, provider: Uuid) -> String {
-    let id = common::add_profile(&app.host.pool, "Ada").await;
+    let id = common::add_profile(app.host_postgres(), "Ada").await;
     linked(app, provider, id).await
 }
 
@@ -360,14 +360,14 @@ async fn linked(app: &App, provider: Uuid, profile: Uuid) -> String {
         .find(|p| p.id == provider)
         .unwrap()
         .issuer();
-    common::linked_cookie(&app.host.pool, provider, profile, issuer).await
+    common::linked_cookie(app.host_postgres(), provider, profile, issuer).await
 }
 
 async fn admin_cookie(app: &App, provider: Uuid) -> String {
     let id: Uuid = sqlx::query_scalar(
         "insert into profiles(id,name,workshop_role) values(gen_random_uuid(),'Ada','admin') returning id",
     )
-    .fetch_one(&app.host.pool)
+    .fetch_one(app.host_postgres())
     .await
     .unwrap();
     linked(app, provider, id).await
@@ -1192,7 +1192,7 @@ async fn the_setup_code_makes_the_first_profile_once() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
     require_sign_in(&db.host_pool).await;
-    let code = prism3d::setup_code(&db.host_pool)
+    let code = prism3d::setup_code(&db.host_store())
         .await
         .unwrap()
         .expect("setup code");
@@ -1222,7 +1222,7 @@ async fn the_setup_code_makes_the_first_profile_once() {
 
     let again = join(&app, provider, &code, "Mallory").await;
     assert_eq!(location(&again), "/login?error=code&next=%2Fsettings");
-    assert_eq!(prism3d::setup_code(&db.host_pool).await.unwrap(), None);
+    assert_eq!(prism3d::setup_code(&db.host_store()).await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -1306,7 +1306,7 @@ async fn an_identity_already_linked_signs_in_as_itself_and_leaves_the_code_unuse
 async fn a_name_that_is_blank_or_too_long_is_refused_before_the_provider() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    let code = prism3d::setup_code(&db.host_pool)
+    let code = prism3d::setup_code(&db.host_store())
         .await
         .unwrap()
         .expect("setup code");
@@ -1379,14 +1379,9 @@ async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_provider_no
 #[tokio::test]
 async fn setup_codes_are_replaced_at_each_start_and_end_once_someone_is_in() {
     let db = common::database().await;
-    let first = prism3d::setup_code(&db.host_pool)
-        .await
-        .unwrap()
-        .expect("first");
-    let second = prism3d::setup_code(&db.host_pool)
-        .await
-        .unwrap()
-        .expect("second");
+    let host = db.host_store();
+    let first = prism3d::setup_code(&host).await.unwrap().expect("first");
+    let second = prism3d::setup_code(&host).await.unwrap().expect("second");
     assert_ne!(first, second);
     assert_eq!(first.len(), 14, "{first}");
     assert!(
@@ -1400,7 +1395,7 @@ async fn setup_codes_are_replaced_at_each_start_and_end_once_someone_is_in() {
         .unwrap();
     assert_eq!(left, 1, "only the newest setup code works");
     link(&db.host_pool, "https://issuer.example", "someone").await;
-    assert_eq!(prism3d::setup_code(&db.host_pool).await.unwrap(), None);
+    assert_eq!(prism3d::setup_code(&host).await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -1412,7 +1407,7 @@ async fn a_setup_code_stops_working_once_someone_is_in() {
         issuer,
         ..
     } = workshop_with(&db, Options::default()).await;
-    let code = prism3d::setup_code(&db.host_pool)
+    let code = prism3d::setup_code(&db.host_store())
         .await
         .unwrap()
         .expect("setup code");

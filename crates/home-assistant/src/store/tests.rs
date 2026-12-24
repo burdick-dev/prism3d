@@ -3,22 +3,22 @@ use std::{pin::Pin, sync::Mutex};
 use prism3d_contracts::host::source_bindings_v1::{
     BindingReadError, SourceBindingsAccess, bind_source_bindings,
 };
-use sqlx::PgPool;
+use test_support::HostDatabase;
 
-use crate::observations::tests::postgres::{
-    ADDRESS, BINDING, PLACE, REVISION, SOURCE, bind_meter, configure, shared_database,
-};
+use crate::observations::storage::Binding;
+use crate::observations::tests::postgres::{bind_meter, shared_database};
+use crate::observations::tests::{ADDRESS, BINDING, PLACE, REVISION, SOURCE, configure};
 use crate::place_sensors::tests::Owner;
 
 use super::*;
 
-async fn saved(pool: &PgPool) -> SavedConnection {
+async fn saved(pool: &Pool) -> SavedConnection {
     load(pool).await.unwrap().expect("saved source")
 }
 
 #[tokio::test]
 async fn a_printer_only_host_can_rotate_credentials_and_remove_without_place_tables() {
-    let database = test_support::host_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
     assert_eq!(summary(pool).await.unwrap(), None);
     let initial = Connection::manual(ADDRESS.into(), "fixture".into());
@@ -54,7 +54,7 @@ async fn a_printer_only_host_can_rotate_credentials_and_remove_without_place_tab
     .await
     .unwrap();
     assert_ne!(revision, initial_revision);
-    assert_eq!(super::revision(pool).await.unwrap(), Some(revision));
+    assert_eq!(super::revision(pool.into()).await.unwrap(), Some(revision));
     let persisted = saved(pool).await;
     assert_eq!(
         (persisted.source_id, persisted.revision),
@@ -79,18 +79,13 @@ async fn a_printer_only_host_can_rotate_credentials_and_remove_without_place_tab
 
 #[tokio::test]
 async fn an_owner_binding_outage_does_not_allow_disconnecting_a_source() {
-    let database = shared_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
     let (owner, separate) = Owner::registered();
-    let bindings = Places::Shared
-        .bindings(pool, SOURCE.into(), ADDRESS)
-        .await
-        .unwrap();
     {
         let mut state = owner.state.lock().unwrap();
-        state.bindings = bindings;
+        state.bindings.insert(Binding::fixture_meter());
         state.binding_outage = true;
     }
     assert!(matches!(
@@ -115,7 +110,7 @@ async fn an_owner_binding_outage_does_not_allow_disconnecting_a_source() {
 
 #[tokio::test]
 async fn a_projection_outage_rolls_back_the_new_credential_and_leaves_rotation_retryable() {
-    let database = test_support::host_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
     let (owner, separate) = Owner::registered();
@@ -157,7 +152,7 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
     let database = shared_database().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
-    bind_meter(pool, ADDRESS).await;
+    bind_meter(database.postgres(), ADDRESS).await;
     sqlx::query(
         "insert into place_sensor_observations (place_id, revision, role, entity_id, source_id, value, unit)
          values ($1, $2, 'power', 'sensor.watts', $3, 31, 'W')",
@@ -165,7 +160,7 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
     .bind(PLACE)
     .bind(BINDING)
     .bind(SOURCE)
-    .execute(pool)
+    .execute(database.postgres())
     .await
     .unwrap();
     let connection = Connection::manual(ADDRESS.into(), "rotated-fixture".into());
@@ -180,7 +175,7 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
     .unwrap();
     assert_ne!(revision, REVISION);
     assert!(
-        crate::current_readings(pool, PLACE)
+        crate::current_readings(database.postgres(), PLACE)
             .await
             .unwrap()
             .is_empty()
@@ -194,7 +189,7 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
 
 #[tokio::test]
 async fn an_unavailable_machines_owner_blocks_source_changes_but_not_rotation() {
-    let database = test_support::host_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
     let (grant, access) = bind_source_bindings();
@@ -275,7 +270,7 @@ impl SourceBindings for MachinesProbe {
 
 #[tokio::test]
 async fn a_refreshed_revision_only_invalidates_a_socket_if_the_credential_changed() {
-    let database = test_support::host_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
     let authenticated = saved(pool).await;
@@ -293,6 +288,9 @@ async fn a_refreshed_revision_only_invalidates_a_socket_if_the_credential_change
     let hold = authenticated.hold_credentials(pool).await.unwrap();
     assert!(hold.is_some());
     drop(hold);
+    let mut tx = pool.begin().await.unwrap();
+    assert!(authenticated.matches_credentials(&mut tx).await.unwrap());
+    tx.rollback().await.unwrap();
 
     let updated = Connection::manual(ADDRESS.into(), "rotated-fixture".into());
     save(
@@ -311,13 +309,76 @@ async fn a_refreshed_revision_only_invalidates_a_socket_if_the_credential_change
             .unwrap()
             .is_none()
     );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(!authenticated.matches_credentials(&mut tx).await.unwrap());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_reopened_host_refuses_a_socket_from_the_replaced_source() {
+    let fixture = HostDatabase::start().await;
+    configure(&fixture.pool, ADDRESS).await;
+    let authenticated = saved(&fixture.pool).await;
+    let replacement_url = "https://replacement.invalid";
+    let replacement = Connection::manual(replacement_url.into(), "fixture".into());
+    let revision = save(
+        fixture.pool.begin().await.unwrap(),
+        &Places::Absent,
+        None,
+        &replacement,
+        Some(REVISION),
+    )
+    .await
+    .unwrap();
+    match &fixture.pool {
+        Pool::Postgres(pool) => pool.close().await,
+        Pool::Sqlite(pool) => pool.close().await,
+    }
+    let reopened = Pool::connect_existing(
+        fixture.postgres_url(),
+        &fixture.sqlite_path().unwrap_or_default(),
+    )
+    .await
+    .unwrap();
+
+    let persisted = saved(&reopened).await;
+    assert_ne!(persisted.source_id, SOURCE);
+    assert_ne!(persisted.revision, REVISION);
+    assert_eq!(persisted.revision, revision);
+    assert_eq!(persisted.credentials.url, replacement_url);
+    assert_eq!(persisted.credentials.token(), Some("fixture"));
+    assert!(
+        authenticated
+            .hold_credentials(&reopened)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
 async fn a_read_only_database_reports_the_write_failure_without_inventing_a_revision() {
-    let database = test_support::host_database().await;
+    let database = HostDatabase::start().await;
     let pool = &database.pool;
-    let tx = pool.begin_with("begin read only").await.unwrap();
+    let (tx, error_code) = match pool {
+        Pool::Postgres(pool) => (
+            Transaction::Postgres(pool.begin_with("begin read only").await.unwrap()),
+            "25006",
+        ),
+        Pool::Sqlite(pool) => {
+            let options = (*pool.connect_options())
+                .clone()
+                .read_only(true)
+                .create_if_missing(false);
+            let reader = sqlx::SqlitePool::connect_with(options).await.unwrap();
+            // Use a deferred transaction so the write, not the reservation,
+            // reports the read-only error that save must propagate.
+            (
+                Transaction::Sqlite(reader.begin().await.unwrap(), Default::default()),
+                "8",
+            )
+        }
+    };
     let update = Connection::manual(ADDRESS.into(), "fixture".into());
     let Err(WriteError::Database(error)) = save(tx, &Places::Absent, None, &update, None).await
     else {
@@ -328,9 +389,9 @@ async fn a_read_only_database_reports_the_write_failure_without_inventing_a_revi
             .as_database_error()
             .and_then(|db| db.code())
             .as_deref(),
-        Some("25006")
+        Some(error_code)
     );
-    assert_eq!(revision(pool).await.unwrap(), None);
+    assert_eq!(revision(pool.into()).await.unwrap(), None);
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 //! Drying entries use retained occupancy and participation, not the spool currently in a slot.
 
 use crate::{
-    material_facts::{DryingSpot, Location, Presence, append, observed, occupancy, rfid},
+    material_facts::{DryingSpot, Location, Presence, append, occupancy, rfid},
     support,
 };
 
@@ -96,7 +96,7 @@ async fn each_spool_shows_its_own_participation_in_the_same_ams_run() {
     service.tag(&tagged, TAG).await;
     let untagged = spool(&service, &ams, 8).await;
     let elsewhere = spool(&service, &ams, 1).await;
-    let started = observed(&service.machines_pool).await;
+    let started = service.observation_time().await;
     let run = Uuid::new_v4();
     let six = drying_spot(run, 6, started, Some(TAG));
     let eight = drying_spot(run, 8, started + TimeDelta::hours(1), None);
@@ -141,12 +141,7 @@ async fn each_spool_shows_its_own_participation_in_the_same_ams_run() {
 async fn delayed_drying_credits_the_recorded_visit_not_the_replacement_in_the_slot() {
     let (service, ams) = service().await;
     let first = spool(&service, &ams, 6).await;
-    let spot = drying_spot(
-        Uuid::new_v4(),
-        6,
-        observed(&service.machines_pool).await,
-        None,
-    );
+    let spot = drying_spot(Uuid::new_v4(), 6, service.observation_time().await, None);
     let (status, body) = service
         .send(
             Method::PUT,
@@ -175,12 +170,7 @@ async fn delayed_drying_credits_the_recorded_visit_not_the_replacement_in_the_sl
 async fn a_drying_fact_without_retained_occupancy_does_not_credit_a_placed_spool() {
     let (service, ams) = service().await;
     let here = spool(&service, &ams, 6).await;
-    let spot = drying_spot(
-        Uuid::new_v4(),
-        6,
-        observed(&service.machines_pool).await,
-        None,
-    );
+    let spot = drying_spot(Uuid::new_v4(), 6, service.observation_time().await, None);
     append(&service.machines_pool, &[spot.fact(1, None, Some(55))]).await;
 
     assert!(drying(&service, &here).await.is_empty());
@@ -202,7 +192,7 @@ async fn a_spool_that_left_before_a_known_target_keeps_its_own_unknown_target() 
     let (service, ams) = service().await;
     let first = spool(&service, &ams, 6).await;
     let second = spool(&service, &ams, 8).await;
-    let started = observed(&service.machines_pool).await;
+    let started = service.observation_time().await;
     let run = Uuid::new_v4();
     let six = drying_spot(run, 6, started, None);
     let eight = drying_spot(run, 8, started, None);
@@ -230,12 +220,7 @@ async fn a_spool_that_left_before_a_known_target_keeps_its_own_unknown_target() 
 async fn a_person_cannot_edit_a_drying_entry_recorded_by_machines() {
     let (service, ams) = service().await;
     let here = spool(&service, &ams, 6).await;
-    let spot = drying_spot(
-        Uuid::new_v4(),
-        6,
-        observed(&service.machines_pool).await,
-        None,
-    );
+    let spot = drying_spot(Uuid::new_v4(), 6, service.observation_time().await, None);
     append(
         &service.machines_pool,
         &[loaded(&spot), spot.fact(1, None, Some(55))],

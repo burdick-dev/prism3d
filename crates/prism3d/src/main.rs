@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use printer_service::{Equipment, Runtime};
 use prism3d::AppState;
-use prism3d_host::{BundleConfig, LocalIdentity, StartupError, WorkshopProfile};
+use prism3d_host::{
+    BundleConfig, HostDatabaseConfig, LocalIdentity, StartupError, WorkshopProfile,
+};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
@@ -77,7 +79,7 @@ async fn run() -> Result<(), RunError> {
         machines,
         filament,
         production,
-    } = owner_databases::prepare(&config.database_url).await?;
+    } = owner_databases::prepare(&config.database).await?;
     let proxy_socket = filament_mount::proxy_socket(filament.is_some())?;
     let workshop = WorkshopProfile::configured(production.is_some());
     let proxy = server::Proxy::bind(proxy_socket).await?;
@@ -177,15 +179,23 @@ fn answer(line: &str) -> Result<(), String> {
 /// web listener. Never resume printers or emit a recovery code in server logs.
 async fn permissions_command(args: &[String]) -> Result<(), String> {
     use prism3d::permissions;
-    let url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
-    let pool = sqlx::PgPool::connect(&url)
+    let database = HostDatabaseConfig::from_env().map_err(host_diagnostic)?;
+    let pool = database
+        .connect_existing()
         .await
         .or(Err("Cannot open Host database"))?;
     if !prism3d_host::validate_local_database(&pool)
         .await
         .or(Err("Cannot verify Host database"))?
     {
-        return Err("DATABASE_URL must select the initialized local Host database".into());
+        let setting = if database.postgres_url().is_some() {
+            "DATABASE_URL"
+        } else {
+            "PRISM3D_HOST_SQLITE_PATH"
+        };
+        return Err(format!(
+            "{setting} must select the initialized local Host database"
+        ));
     }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {

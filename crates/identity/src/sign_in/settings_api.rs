@@ -8,6 +8,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::routing::get;
+use prism3d_host_db::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
@@ -70,7 +71,7 @@ async fn sign_in_policy(
     headers: HeaderMap,
 ) -> ApiResult<Json<SignInPolicy>> {
     let mut tx = permissions::begin(&state, &headers, Action::Administer).await?;
-    let required = policy::required(&mut *tx)
+    let required = policy::required((&mut tx).into())
         .await
         .map_err(internal("sign-in policy read"))?;
     Ok(Json(SignInPolicy { required }))
@@ -106,7 +107,7 @@ async fn change_sign_in_policy(
 
 /// Only a current Admin can change the switch in either direction.
 async fn check_policy_change(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut Transaction<'_>,
     caller: Option<&Session>,
     require: bool,
     passkeys: bool,

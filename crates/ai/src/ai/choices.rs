@@ -10,9 +10,9 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::IntoResponse;
 use axum::routing::get;
+use prism3d_host_db::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
-use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::provider::Kind;
@@ -114,14 +114,14 @@ async fn choose(
 
 /// The choices after `picks`: each role sent on a connection the person may use, the rest kept.
 async fn merged(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     profile: Uuid,
     picks: Picks,
 ) -> ApiResult<(Option<Chosen>, Option<Chosen>)> {
     store::hold(change, profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
-    let (kept_preferred, kept_backup) = store::read(change, profile, Feature::Invoice)
+    let (kept_preferred, kept_backup) = store::read(change.into(), profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
     let sent: Vec<Uuid> = [&picks.preferred, &picks.backup]
@@ -173,12 +173,7 @@ fn model_name(sent: &str) -> ApiResult<String> {
 }
 
 async fn shown(state: &AppState, profile: Uuid) -> ApiResult {
-    let mut connection = state
-        .pool
-        .acquire()
-        .await
-        .map_err(error::internal("read model choices"))?;
-    let (preferred, backup) = store::read(&mut connection, profile, Feature::Invoice)
+    let (preferred, backup) = store::read((&state.pool).into(), profile, Feature::Invoice)
         .await
         .map_err(error::internal("read model choices"))?;
     let choices = Choices {

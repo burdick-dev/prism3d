@@ -18,7 +18,8 @@ use prism3d_contracts::machines::{
 };
 use prism3d_contracts::recovery_v1::RecoveryWindow;
 use prism3d_host::{
-    HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration, WorkshopProfile,
+    HomeAssistantMonitor, Host, HostDatabaseConfig, LocalIdentity, WorkshopProfile,
+    source_configuration::HostSourceConfiguration,
 };
 use sqlx::PgPool;
 
@@ -40,8 +41,13 @@ pub struct Inventory {
     pool: Database,
 }
 
-impl Inventory {
-    pub async fn prepare() -> Result<Option<Self>, String> {
+pub(super) struct InventoryConfig {
+    postgres_url: Option<String>,
+    sqlite_path: PathBuf,
+}
+
+impl InventoryConfig {
+    pub(super) async fn read(host: &HostDatabaseConfig) -> Result<Option<Self>, String> {
         let url = env::var("PRISM3D_FILAMENT_DATABASE_URL").ok();
         // Existing omission overlays explicitly set an empty URL. An unset
         // setting now installs the default SQLite owner.
@@ -52,10 +58,23 @@ impl Inventory {
             || PathBuf::from(filament_service::DEFAULT_SQLITE_PATH),
             Into::into,
         );
-        let pool = filament_service::open_database(url.as_deref().unwrap_or_default(), &path)
+        filament_service::check_host_database(host, url.as_deref(), &path)
             .await
-            .map_err(|error| format!("Filament {error}"))?;
-        Ok(Some(Self { pool }))
+            .map_err(|error| error.to_string())?;
+        Ok(Some(Self {
+            postgres_url: url,
+            sqlite_path: path,
+        }))
+    }
+
+    pub(super) async fn prepare(self) -> Result<Inventory, String> {
+        let pool = filament_service::open_database(
+            self.postgres_url.as_deref().unwrap_or_default(),
+            &self.sqlite_path,
+        )
+        .await
+        .map_err(|error| format!("Filament {error}"))?;
+        Ok(Inventory { pool })
     }
 }
 
@@ -109,7 +128,7 @@ async fn mount(
     );
     let (configuration, configuration_access) = bind_source_configuration();
     let sources = filament_service::place_climate::Sources::from_release(
-        Arc::new(PostgresSourceConfiguration::new(
+        Arc::new(HostSourceConfiguration::new(
             host.pool.clone(),
             configuration_access,
         )),

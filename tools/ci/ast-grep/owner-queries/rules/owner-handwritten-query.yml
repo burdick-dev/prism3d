@@ -10,6 +10,7 @@ files:
   - crates/ai/src/**/*.rs
   - apps/filament/service/src/**/*.rs
   - crates/home-assistant/src/**/*.rs
+  - crates/host-db/src/**/*.rs
   - crates/identity/src/**/*.rs
   - crates/prism3d/src/**/*.rs
   - host/service/src/**/*.rs

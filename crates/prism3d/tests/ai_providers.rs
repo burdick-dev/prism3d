@@ -67,7 +67,7 @@ impl Workshop {
         .await;
         Self {
             url: format!("{}/api/ai/providers", app.url),
-            host_pool: app.host.pool,
+            host_pool: db.host_pool.clone(),
             provider: id,
             fake,
         }
@@ -514,9 +514,9 @@ async fn without_a_settings_key_no_key_is_saved() {
 async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing() {
     let db = common::database().await;
     let first = settings_key();
-    let checked = |key: Option<prism3d::SettingsKey>| {
-        prism3d_host::checked_settings_key(&db.host_pool, key, false)
-    };
+    let host = db.host_store();
+    let checked =
+        |key: Option<prism3d::SettingsKey>| prism3d_host::checked_settings_key(&host, key, false);
     assert!(checked(None).await.expect("checked").is_none());
     assert!(checked(first.clone()).await.expect("checked").is_some());
     // With no key saved, a new settings key replaces the old one.
@@ -576,8 +576,9 @@ async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
     workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     let (_, keyless) = workshop.add(&ada, workshop.local("v1", None)).await;
 
+    let host = db.host_store();
     let checked =
-        |replace| prism3d_host::checked_settings_key(&db.host_pool, other_settings_key(), replace);
+        |replace| prism3d_host::checked_settings_key(&host, other_settings_key(), replace);
     assert!(checked(false).await.expect("checked").is_none());
     assert_eq!(workshop.sealed_keys().await.len(), 2);
     assert!(checked(true).await.expect("checked").is_some());
@@ -631,7 +632,8 @@ async fn a_change_checked_with_the_saved_key_is_refused_once_another_moves_the_p
 #[tokio::test]
 async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_it() {
     let db = common::database().await;
-    let checked = |key| prism3d_host::checked_settings_key(&db.host_pool, key, false);
+    let host = db.host_store();
+    let checked = |key| prism3d_host::checked_settings_key(&host, key, false);
     assert!(checked(settings_key()).await.expect("checked").is_some());
     // A save sealing a key with the current settings key, still under way, as `still_current`
     // leaves it: holding the check value's row with a share lock.

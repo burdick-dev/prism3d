@@ -40,19 +40,18 @@ async fn main() -> ExitCode {
             }
         };
     }
-    let lookup = |name: &str| std::env::var(name).ok();
     if !args.is_empty() {
-        return permissions(&args, lookup).await;
+        return permissions(&args).await;
     }
     finish(
-        filament_service::run(lookup)
+        filament_service::run_from_env()
             .await
             .map_err(|error| error.to_string()),
     )
 }
 
-async fn permissions(args: &[String], lookup: impl Fn(&str) -> Option<String>) -> ExitCode {
-    let result = match filament_service::permissions_command(args, lookup).await {
+async fn permissions(args: &[String]) -> ExitCode {
+    let result = match filament_service::permissions_from_env(args).await {
         Ok(output) => answer(&output),
         Err(error @ PermissionsError::NotStandaloneDatabase) => {
             tracing::error!(code = %"not_standalone_database", "{error}");

@@ -1,22 +1,29 @@
 //! Standalone and bundled products initialize one inventory owner.
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::Router;
 use prism3d_contracts::host::{
     configuration_v1::bind_source_configuration,
     source_bindings_v1::{SourceBindingsGrant, bind_source_bindings},
 };
-use prism3d_host::{HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration};
+use prism3d_host::{
+    HomeAssistantMonitor, Host, HostDatabaseConfig, HostPool, LocalIdentity, StartupError,
+    source_configuration::HostSourceConfiguration,
+};
 use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
-use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use crate::{
     Admission, AppState, LocalConfig, Mode, Sources, StartError, app, automatic, catalog, changes,
-    database::Pool, details, ingress, machines::Machines, place_climate::Sensors, standalone,
-    tailscale,
+    database::Pool, details, host_database::prepare_host, ingress, machines::Machines,
+    place_climate::Sensors, standalone, tailscale,
 };
 
 /// Catalog from the selected release image, with its manifest and licenses.
@@ -83,10 +90,7 @@ impl Settings {
 }
 
 /// Open and migrate Filament without initializing Host or starting a listener.
-pub async fn open_database(
-    postgres_url: &str,
-    sqlite_path: &std::path::Path,
-) -> Result<Pool, StartError> {
+pub async fn open_database(postgres_url: &str, sqlite_path: &Path) -> Result<Pool, StartError> {
     let pool = Pool::connect(
         (!postgres_url.is_empty()).then_some(postgres_url),
         sqlite_path,
@@ -196,7 +200,8 @@ pub async fn start_fixture_with_machines(
     ))
 }
 
-/// Start a local host without a settings key.
+/// Start a local Host on a fixture PostgreSQL database without a settings key.
+#[doc(hidden)]
 pub async fn start_with_identity(
     settings: &Settings,
     host_database_url: &str,
@@ -216,15 +221,30 @@ pub async fn start_with_identity(
     .await
 }
 
+/// Start the standalone router on an explicitly supplied fixture PostgreSQL database.
+#[doc(hidden)]
 pub async fn start_standalone(
     settings: &Settings,
     host_database_url: &str,
     config: LocalConfig,
 ) -> Result<(TcpListener, Router), StartError> {
+    let database = || {
+        HostDatabaseConfig::from_lookup(|name| {
+            (name == "DATABASE_URL").then(|| host_database_url.to_owned())
+        })
+    };
+    start_local(settings, database, config).await
+}
+
+async fn start_local(
+    settings: &Settings,
+    database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+    config: LocalConfig,
+) -> Result<(TcpListener, Router), StartError> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
     }
-    let host_pool = prepare_host(settings, host_database_url).await?;
+    let host_pool = prepare_host(settings, &database()?).await?;
     if !prism3d_host::validate_local_database(&host_pool)
         .await
         .map_err(crate::start_error::unread(
@@ -253,37 +273,13 @@ pub async fn start_standalone(
     ))
 }
 
-pub(super) fn host_database_url(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<String, StartError> {
-    lookup("DATABASE_URL")
-        .filter(|url| !url.is_empty())
-        .ok_or(StartError::MissingHostDatabase)
-}
-
-pub(super) async fn prepare_host(
-    settings: &Settings,
-    host_database_url: &str,
-) -> Result<PgPool, StartError> {
-    if host_database_url == settings.database_url {
-        return Err(StartError::SharedDatabase);
-    }
-    let host = PgPool::connect(host_database_url)
-        .await
-        .map_err(StartError::HostDatabase)?;
-    prism3d_host::migrate(&host)
-        .await
-        .map_err(StartError::HostMigration)?;
-    Ok(host)
-}
-
 pub(super) fn sensor_ports(
-    host: &PgPool,
+    host: &HostPool,
     inventory: &Pool,
 ) -> (Sources, Arc<Sensors>, SourceBindingsGrant) {
     let (grant, access) = bind_source_configuration();
     let sources = Sources::from_release(
-        Arc::new(PostgresSourceConfiguration::new(host.clone(), access)),
+        Arc::new(HostSourceConfiguration::new(host.clone(), access)),
         grant,
     );
     let (bindings, access) = bind_source_bindings();
@@ -334,6 +330,25 @@ async fn start_workers(
 
 /// Only workbench releases without Machines run the Filament executable.
 pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartError> {
+    run_with(&lookup, || HostDatabaseConfig::from_lookup(&lookup)).await
+}
+
+/// Serve the standalone or Supervisor release selected by the process environment.
+///
+/// # Errors
+/// Returns a startup diagnostic if configuration, storage, or serving fails.
+pub async fn run_from_env() -> Result<(), StartError> {
+    run_with(
+        |name| std::env::var(name).ok(),
+        HostDatabaseConfig::from_env,
+    )
+    .await
+}
+
+async fn run_with(
+    lookup: impl Fn(&str) -> Option<String>,
+    database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+) -> Result<(), StartError> {
     if Mode::parse(lookup("FILAMENT_MODE").as_deref())? == Mode::Bundled {
         return Err(
             "bundled Filament is served by prism3d; configure PRISM3D_FILAMENT_DATABASE_URL".into(),
@@ -343,10 +358,9 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
     let (listener, router) = match settings.mode {
         Mode::Standalone => {
             let config = LocalConfig::read(&lookup)?;
-            let host_url = host_database_url(lookup)?;
-            start_standalone(&settings, &host_url, config).await?
+            start_local(&settings, database, config).await?
         }
-        Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
+        Mode::HomeAssistant => return ingress::run(&settings, lookup, database).await,
         Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),
     };
     serve(listener, router).await

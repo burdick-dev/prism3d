@@ -14,6 +14,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::post;
+use prism3d_host_db::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
@@ -179,7 +180,7 @@ async fn saved_sign_in(
     profile: Uuid,
     pending: &Pending,
     credential: &Credential,
-    change: &mut sqlx::PgConnection,
+    change: &mut Transaction<'_>,
 ) -> ApiResult {
     let id = pending
         .replaces

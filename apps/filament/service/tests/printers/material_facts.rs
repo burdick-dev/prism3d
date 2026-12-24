@@ -60,14 +60,6 @@ impl DryingSpot<'_> {
     }
 }
 
-/// Use the database's observation clock after the fixture's preceding writes have committed.
-pub(super) async fn observed(pool: &PgPool) -> DateTime<Utc> {
-    sqlx::query_scalar("select clock_timestamp()")
-        .fetch_one(pool)
-        .await
-        .expect("observation time")
-}
-
 pub(super) async fn append(machines: &PgPool, facts: &[Value]) {
     // Keep allocation and facts in the same commit, including when a test publishes a page at once.
     sqlx::query(

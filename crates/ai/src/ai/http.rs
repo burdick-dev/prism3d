@@ -129,7 +129,7 @@ async fn read(State(state): State<AppState>, caller: SignedIn) -> ApiResult {
         .await
         .map_err(error::internal("read AI providers"))?;
     let keeps_keys = match state.settings_key.as_deref() {
-        Some(key) => key_check::keeps_keys(&state.pool, key)
+        Some(key) => key_check::keeps_host_keys(&state.pool, key)
             .await
             .map_err(error::internal("check the settings key"))?,
         None => false,

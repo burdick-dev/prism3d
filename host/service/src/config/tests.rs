@@ -2,7 +2,7 @@ use std::env::VarError;
 use std::error::Error;
 use std::net::SocketAddr;
 
-use super::{BundleConfig, StartupError};
+use super::{BundleConfig, HostDatabaseConfig, StartupError};
 
 fn deployment(name: &str) -> Result<String, VarError> {
     match name {
@@ -39,10 +39,9 @@ fn missing_required_values_are_reported_before_connecting() {
             false => deployment(name),
         })
     };
-    assert!(matches!(
-        without("DATABASE_URL"),
-        Err(StartupError::DatabaseUrl)
-    ));
+    let database = without("DATABASE_URL").unwrap().database;
+    assert_eq!(database.postgres_url(), None);
+    assert_eq!(database.sqlite_path(), std::path::Path::new("host.sqlite3"));
     assert!(matches!(
         without("PRISM3D_SESSION_KEY"),
         Err(StartupError::SessionKey)
@@ -61,7 +60,7 @@ fn an_invalid_database_url_encoding_is_distinguished_from_an_absent_url() {
     };
     assert!(matches!(
         BundleConfig::read(settings),
-        Err(StartupError::DatabaseUrlEncoding)
+        Err(StartupError::DatabaseUrl)
     ));
 }
 
@@ -88,7 +87,7 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
     let root = tempfile::tempdir().expect("web root");
     let config = BundleConfig::read(deployment).expect("local deployment");
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .connect_lazy(&config.database_url)
+        .connect_lazy(config.database.postgres_url().unwrap())
         .expect("identity database address");
     let index = "<!doctype html><title>Release</title>";
     tokio::fs::write(root.path().join("with-workflow.html"), index)
@@ -96,9 +95,88 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
         .expect("selected release entry");
     let host = config
         .identity
-        .into_host(pool, root.path(), "with-workflow.html")
+        .into_host(pool.into(), root.path(), "with-workflow.html")
         .expect("identity host");
     assert_eq!(host.web_index.as_deref(), Some(index));
+}
+
+#[tokio::test]
+async fn an_invalid_host_opt_in_never_opens_the_sqlite_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("isolated.sqlite3");
+    let database = |url: Option<&str>| {
+        HostDatabaseConfig::from_lookup(|name| match name {
+            "DATABASE_URL" => url.map(str::to_owned),
+            "PRISM3D_HOST_SQLITE_PATH" => Some(path.to_string_lossy().into_owned()),
+            "PRISM3D_FILAMENT_DATABASE_URL" => Some("not a valid connection".into()),
+            _ => None,
+        })
+    };
+    assert!(matches!(
+        database(Some(" ")),
+        Err(StartupError::DatabaseUrl)
+    ));
+    assert!(matches!(
+        database(Some("sqlite:host.sqlite3")),
+        Err(StartupError::DatabaseUrl)
+    ));
+    assert!(
+        database(Some("postgres://["))
+            .unwrap()
+            .connect()
+            .await
+            .is_err()
+    );
+    assert!(!path.exists());
+
+    let sqlite = database(None).unwrap();
+    assert_eq!(sqlite.sqlite_path(), path);
+    assert!(sqlite.connect_existing().await.is_err());
+    assert!(!path.exists());
+    let pool = sqlite.connect().await.unwrap();
+    crate::migrate(&pool).await.unwrap();
+    assert!(path.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "new Host files are private");
+    }
+    assert_eq!(pool.engine(), crate::HostEngine::Sqlite);
+    assert!(crate::validate_local_database(&pool).await.unwrap());
+    let reopened = sqlite.connect_existing().await.unwrap();
+    assert!(crate::validate_local_database(&reopened).await.unwrap());
+}
+
+#[tokio::test]
+async fn opening_a_host_file_never_creates_unconfigured_parent_directories() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+    let path = missing.join("host.sqlite3");
+    let config = HostDatabaseConfig::from_lookup(|name| {
+        (name == "PRISM3D_HOST_SQLITE_PATH").then(|| path.to_string_lossy().into_owned())
+    })
+    .unwrap();
+    assert!(config.connect().await.is_err());
+    assert!(!missing.exists());
+}
+
+#[test]
+fn sqlite_requires_a_file_and_postgres_does_not_read_its_path() {
+    for path in [" ", ":memory:"] {
+        let lookup = |name: &str| (name == "PRISM3D_HOST_SQLITE_PATH").then(|| path.into());
+        assert!(matches!(
+            HostDatabaseConfig::from_lookup(lookup),
+            Err(StartupError::DatabasePath)
+        ));
+        let pg = HostDatabaseConfig::from_lookup(|name| match name {
+            "DATABASE_URL" => Some("postgres://localhost/host".into()),
+            _ => lookup(name),
+        })
+        .unwrap();
+        assert_eq!(pg.postgres_url(), Some("postgres://localhost/host"));
+    }
 }
 
 #[test]

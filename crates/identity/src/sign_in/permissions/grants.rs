@@ -1,11 +1,11 @@
 use axum::http::HeaderMap;
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection};
+use prism3d_host_db::{Transaction, query_tx};
+use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
 use super::{Action, Error, hold};
 use crate::app::AppState;
+use crate::database::printer_ids_value;
 use crate::profiles::{locked_roster, revoke_codes};
 use crate::sign_in::{people, relying_party, session};
 
@@ -20,7 +20,7 @@ pub enum Grant {
 /// Lock the same ordered roster as profile removal. Never count a suspended
 /// Admin, a removed issuer or a passkey unavailable at the workshop address.
 pub(in crate::sign_in) async fn can_remove(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     target: Uuid,
     passkeys: bool,
     issuers: &[String],
@@ -38,10 +38,10 @@ pub(in crate::sign_in) async fn can_remove(
             .expr(Expr::val(1))
             .from("profile_sign_ins")
             .and_where(Expr::col("profile_id").eq(profile.clone()))
-            .and_where(super::super::configured_issuer(issuers))
+            .and_where(super::super::configured_issuer(db.engine(), issuers))
             .take(),
     );
-    let (sql, args) = Query::select()
+    let select = Query::select()
         .expr(Expr::exists(
             Query::select()
                 .expr(Expr::val(1))
@@ -52,10 +52,8 @@ pub(in crate::sign_in) async fn can_remove(
                 .and_where(Expr::val(passkeys).and(has_passkey).or(has_provider))
                 .take(),
         ))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .take();
+    query_tx!(db, select, query_scalar_with, fetch_one)
 }
 
 /// The server-side People write. No grant, role or identity from the
@@ -71,10 +69,8 @@ pub async fn change(
         .await
         .ok_or(Error::Denied)?;
     let mut tx = state.pool.begin().await?;
-    let (sql, args) = locked_roster().build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+    let roster = locked_roster(tx.engine());
+    query_tx!(&mut tx, roster, query_with, execute)?;
     if !hold(&mut tx, &caller, Action::Administer).await? {
         return Err(Error::Denied);
     }
@@ -95,7 +91,7 @@ pub async fn change(
 }
 
 async fn save(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     target: Uuid,
     expected_version: i64,
     grant: Grant,
@@ -105,18 +101,16 @@ async fn save(
         Grant::Member(ids) => ("member", ids, false),
         Grant::Suspended => ("member", Some(Vec::new()), true),
     };
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("profiles")
         .value("workshop_role", role)
-        .value("printer_ids", printers)
+        .value("printer_ids", printer_ids_value(db.engine(), printers))
         .value("suspended", suspended)
         .value("access_version", Expr::col("access_version").add(1))
         .and_where(Expr::col("id").eq(target))
         .and_where(Expr::col("access_version").eq(expected_version))
-        .build_sqlx(PostgresQueryBuilder);
-    let changed = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *db)
-        .await?;
+        .take();
+    let changed = query_tx!(db, update, query_with, execute)?;
     if changed.rows_affected() != 1 {
         return Err(Error::Conflict);
     }

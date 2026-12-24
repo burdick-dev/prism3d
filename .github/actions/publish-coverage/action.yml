@@ -1,57 +1,189 @@
 name: Publish coverage
-description: Send available Rust and web LCOV reports to Codecov and Repowise
+description: Validate and publish one LCOV report per selected source owner
 inputs:
-  rust-report:
-    description: Path to the Rust LCOV report, if collected
-  web-report:
-    description: Path to the web LCOV report, if collected
+  owners:
+    description: JSON array of selected source owner flags, or all for main
+    required: true
+  reports-dir:
+    description: Directory containing exactly one flag.lcov per selected flag
+    required: true
 
 runs:
   using: composite
   steps:
     - name: Validate all selected reports before uploading any
+      id: reports
       shell: bash
       env:
-        RUST_REPORT: ${{ inputs.rust-report }}
-        WEB_REPORT: ${{ inputs.web-report }}
+        COVERAGE_OWNERS: ${{ inputs.owners }}
+        REPORTS_DIR: ${{ inputs.reports-dir }}
       run: python3 -m tools.ci.coverage.reports validate
+    - name: Verify changed-source owners and carryforward baseline
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        COVERAGE_OWNERS: ${{ steps.reports.outputs.owners }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: python3 -m tools.ci.coverage.codecov guard
     - name: Upload coverage to Repowise
       shell: bash
       env:
-        RUST_REPORT: ${{ inputs.rust-report }}
-        WEB_REPORT: ${{ inputs.web-report }}
+        COVERAGE_OWNERS: ${{ steps.reports.outputs.owners }}
+        REPORTS_DIR: ${{ inputs.reports-dir }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: python3 -m tools.ci.coverage.reports repowise
 
-    - name: Publish Rust coverage to Codecov
-      if: inputs.rust-report != ''
+    # Keep these uploads together. A failed-job rerun must upload every selected
+    # owner again before notifying Codecov for the new attempt.
+    - name: Publish Filament service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'filament-service')
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
-        name: ${{ github.run_id }}-${{ github.run_attempt }}-rust
-        files: ${{ inputs.rust-report }}
-        flags: rust
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-filament-service
+        files: ${{ inputs.reports-dir }}/filament-service.lcov
+        flags: filament-service
         use_oidc: true
         disable_search: true
         fail_ci_if_error: true
-    - name: Publish web coverage to Codecov
-      if: inputs.web-report != ''
+    - name: Publish Host service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'host-service')
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
-        name: ${{ github.run_id }}-${{ github.run_attempt }}-web
-        files: ${{ inputs.web-report }}
-        flags: web
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-host-service
+        files: ${{ inputs.reports-dir }}/host-service.lcov
+        flags: host-service
         use_oidc: true
         disable_search: true
         fail_ci_if_error: true
+    - name: Publish Printers service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'printers-service')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-printers-service
+        files: ${{ inputs.reports-dir }}/printers-service.lcov
+        flags: printers-service
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Production service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'production-service')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-production-service
+        files: ${{ inputs.reports-dir }}/production-service.lcov
+        flags: production-service
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Projects service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'projects-service')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-projects-service
+        files: ${{ inputs.reports-dir }}/projects-service.lcov
+        flags: projects-service
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Shared service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'shared-service')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-shared-service
+        files: ${{ inputs.reports-dir }}/shared-service.lcov
+        flags: shared-service
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Storage service coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'storage-service')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-storage-service
+        files: ${{ inputs.reports-dir }}/storage-service.lcov
+        flags: storage-service
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Filament web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'filament-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-filament-web
+        files: ${{ inputs.reports-dir }}/filament-web.lcov
+        flags: filament-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Host web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'host-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-host-web
+        files: ${{ inputs.reports-dir }}/host-web.lcov
+        flags: host-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Printers web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'printers-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-printers-web
+        files: ${{ inputs.reports-dir }}/printers-web.lcov
+        flags: printers-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Production web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'production-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-production-web
+        files: ${{ inputs.reports-dir }}/production-web.lcov
+        flags: production-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Projects web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'projects-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-projects-web
+        files: ${{ inputs.reports-dir }}/projects-web.lcov
+        flags: projects-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Settings web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'settings-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-settings-web
+        files: ${{ inputs.reports-dir }}/settings-web.lcov
+        flags: settings-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+    - name: Publish Shared web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'shared-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-shared-web
+        files: ${{ inputs.reports-dir }}/shared-web.lcov
+        flags: shared-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+
     - name: Wait for Codecov to merge the reports
       id: merged
       shell: bash
       env:
         HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        RUST_REPORT: ${{ inputs.rust-report }}
-        WEB_REPORT: ${{ inputs.web-report }}
+        COVERAGE_OWNERS: ${{ steps.reports.outputs.owners }}
       run: |
         python3 -m tools.ci.coverage.codecov uploads
         echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"

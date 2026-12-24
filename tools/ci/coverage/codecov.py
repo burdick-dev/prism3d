@@ -30,6 +30,7 @@ from tools.ci.coverage.file_floors import (
     pr_sources,
     report_file_coverage,
 )
+from tools.ci.coverage.owners import Owner, read_owners, select
 from tools.ci.pr_merge import tested_merge
 from tools.process import ToolError, exit_status, output
 
@@ -134,11 +135,29 @@ class TimedOutError(ToolError):
 
 
 def uploads_ready(uploads: Sequence[Upload], flags: Sequence[str], attempt: str) -> bool:
-    """Every selected flag has a report from this run attempt that Codecov has merged, not just queued."""
-    merged = [upload for upload in uploads if upload.upload_type == "uploaded" and upload.state == "merged"]
-    return len(flags) > 0 and all(
-        any(upload.name == f"{attempt}-{flag}" and flag in upload.flags for upload in merged) for flag in flags
+    """Require exactly one merged upload per selected flag from this run attempt."""
+    expected = {f"{attempt}-{flag}": (flag,) for flag in flags}
+    current = [
+        upload for upload in uploads if upload.upload_type == "uploaded" and upload.name.startswith(f"{attempt}-")
+    ]
+    if not expected or len(current) != len(expected):
+        return False
+    return {upload.name: upload.flags for upload in current if upload.state == "merged"} == expected
+
+
+def has_legacy_coverage(uploads: Sequence[Upload]) -> bool:
+    """A merged language flag could mask a miss in the new disjoint owner reports."""
+    return any(
+        upload.state in ("merged", "complete") and {"rust", "web"}.intersection(upload.flags) for upload in uploads
     )
+
+
+def seeded(uploads: Sequence[Upload], flags: Sequence[str]) -> bool:
+    """A main baseline is one complete attempt with no overlapping legacy language uploads."""
+    if has_legacy_coverage(uploads):
+        return False
+    attempts = {match[1] for upload in uploads if (match := re.match(r"^(\d+-\d+)-", upload.name))}
+    return any(uploads_ready(uploads, flags, attempt) for attempt in attempts)
 
 
 def _check_result(name: str, checks: Sequence[Check], since: str) -> str | None:
@@ -344,10 +363,71 @@ def http_get(url: str, token: str | None = None) -> object | None:
         raise ToolError(f"{url}: {error}") from error
 
 
-def uploads_merged(fetch: Fetch, commit: str, flags: Sequence[str], attempt: str) -> bool:
-    """Ask Codecov once whether this attempt's reports are merged."""
-    data = fetch(f"{commit}uploads/?page_size=100", None)
-    return data is not None and uploads_ready(parse_uploads(data), flags, attempt)
+def commit_uploads(fetch: Fetch, commit: str) -> list[Upload] | None:
+    """Read every upload on a commit, including old attempts and carried-forward flags."""
+    page = 1
+    uploads: list[Upload] = []
+    while True:
+        suffix = "" if page == 1 else f"&page={page}"
+        data = fetch(f"{commit}uploads/?page_size=100{suffix}", None)
+        if data is None:
+            return None
+        uploads.extend(parse_uploads(data))
+        if not _mapping(data).get("next"):
+            return uploads
+        page += 1
+
+
+def uploads_merged(
+    fetch: Fetch, commit: str, flags: Sequence[str], attempt: str, carried: frozenset[str] = frozenset()
+) -> bool:
+    """Require this attempt's uploads and coverage evidence for every omitted flag."""
+    data = commit_uploads(fetch, commit)
+    if data is None:
+        return False
+    if has_legacy_coverage(data):
+        raise ToolError("Legacy Codecov rust/web uploads overlap owner flags on this head; use a fresh head SHA")
+    carried_flags = {
+        upload.flags[0]
+        for upload in data
+        if upload.upload_type == "carriedforward" and upload.state == "complete" and len(upload.flags) == 1
+    }
+    # Re-running all jobs keeps the same tested merge, but can narrow selection
+    # after main seeds a baseline. A measured flag from an earlier attempt of
+    # this run is also valid on this head; uploads from other runs are not.
+    run_id, current_attempt = attempt.split("-")
+    prior_flags = {
+        match[2]
+        for upload in data
+        if upload.upload_type == "uploaded"
+        and upload.state == "merged"
+        and (match := re.fullmatch(rf"{re.escape(run_id)}-(\d+)-(.+)", upload.name))
+        and int(match[1]) < int(current_attempt)
+        and upload.flags == (match[2],)
+    }
+    return uploads_ready(data, flags, attempt) and carried <= carried_flags | prior_flags
+
+
+def baseline_ready(fetch: Fetch, commits: str, base_sha: str, flags: Sequence[str]) -> bool:
+    """A partially selected run needs every owner on the exact tested base, not a nearby SHA."""
+    try:
+        data = commit_uploads(fetch, f"{commits}/{base_sha}/")
+    except ToolError:
+        # A failed lookup is not evidence that carryforward works. Select a full run instead.
+        return False
+    return data is not None and seeded(data, flags)
+
+
+def commits_endpoint(repository: str) -> str:
+    owner, _, repo = repository.partition("/")
+    if not owner or not repo:
+        raise ToolError("Missing Codecov repository")
+    return f"https://api.codecov.io/api/v2/github/{owner}/repos/{repo}/commits"
+
+
+def base_has_owner_coverage(repository: str, base_sha: str, fetch: Fetch = http_get) -> bool:
+    """Whether the selector can rely on carryforward instead of selecting the complete owner set."""
+    return baseline_ready(fetch, commits_endpoint(repository), base_sha, list(read_owners()))
 
 
 def github_verdict(fetch: Fetch, github: str, token: str, since: str) -> bool:
@@ -408,9 +488,36 @@ def results_ready(
 
 
 def _wait_for_uploads(commit: str, env: Mapping[str, str], fetch: Fetch) -> None:
-    flags = [flag for flag, report in (("rust", env.get("RUST_REPORT")), ("web", env.get("WEB_REPORT"))) if report]
-    attempt = f"{env.get('GITHUB_RUN_ID')}-{env.get('GITHUB_RUN_ATTEMPT')}"
-    wait_for(f"Codecov uploads {', '.join(flags)} ({attempt})", lambda: uploads_merged(fetch, commit, flags, attempt))
+    configured = read_owners()
+    flags = [owner.flag for owner in select(env.get("COVERAGE_OWNERS", ""), configured)]
+    carried = frozenset(configured.keys() - set(flags))
+    run, run_attempt = env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_RUN_ATTEMPT", "")
+    if not run.isdigit() or not run_attempt.isdigit():
+        raise ToolError("Missing Codecov run ID or attempt")
+    attempt = f"{run}-{run_attempt}"
+    wait_for(
+        f"Codecov uploads {', '.join(flags)} ({attempt})",
+        lambda: uploads_merged(fetch, commit, flags, attempt, carried),
+    )
+
+
+def guard_carryforward(commits: str, env: Mapping[str, str], fetch: Fetch) -> None:
+    """Only untouched owners may carry forward, and only when the base has full coverage."""
+    configured = read_owners()
+    selected = select(env.get("COVERAGE_OWNERS", ""), configured)
+    merge = tested_merge(env)
+    require_changed_owners(pr_sources(merge, read_settings().ignore), selected)
+    if len(selected) < len(configured):
+        base_sha = merge.base_sha
+        if not baseline_ready(fetch, commits, base_sha, list(configured)):
+            raise ToolError(f"Missing complete Codecov owner baseline for {base_sha}; run coverage for all owners")
+
+
+def require_changed_owners(changes: Sequence[Change], selected: Sequence[Owner]) -> None:
+    """An eligible changed file must be measured; carried-forward coverage cannot prove a new change."""
+    missing = [change.path for change in changes if not any(owner.owns(change.path) for owner in selected)]
+    if missing:
+        raise ToolError(f"Changed sources outside the selected coverage owners: {', '.join(missing)}")
 
 
 def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fetch) -> None:
@@ -438,18 +545,22 @@ def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fet
 
 
 def check(argv: Sequence[str], env: Mapping[str, str], fetch: Fetch = http_get) -> None:
-    """Run the `uploads` or `verdict` wait for the repository and commit named in the environment."""
-    owner, _, repo = env.get("GITHUB_REPOSITORY", "").partition("/")
+    """Verify this run's evidence or query whether partial coverage can be carried forward."""
+    commits = commits_endpoint(env.get("GITHUB_REPOSITORY", ""))
     sha = env.get("HEAD_SHA")
-    if not owner or not repo or not sha:
-        raise ToolError("Missing repository or commit SHA")
-    commits = f"https://api.codecov.io/api/v2/github/{owner}/repos/{repo}/commits"
+    if not sha:
+        raise ToolError("Missing Codecov commit SHA")
     if argv[:1] == ["uploads"]:
         _wait_for_uploads(f"{commits}/{sha}/", env, fetch)
     elif argv[:1] == ["verdict"]:
         _wait_for_verdict(commits, sha, env, fetch)
+    elif argv[:1] == ["guard"]:
+        guard_carryforward(commits, env, fetch)
+    elif argv[:1] == ["baseline"]:
+        ready = baseline_ready(fetch, commits, tested_merge(env).base_sha, list(read_owners()))
+        print("true" if ready else "false")
     else:
-        raise ToolError("Expected uploads or verdict")
+        raise ToolError("Expected baseline, guard, uploads, or verdict")
 
 
 def main(argv: Sequence[str]) -> int:

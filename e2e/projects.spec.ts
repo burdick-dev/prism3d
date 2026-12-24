@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
+import { openDiscoverSettings } from "./projects-settings";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
@@ -78,9 +79,7 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await page.reload();
   await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Open Library settings" }).click();
-  await expect(page).toHaveURL("/settings?category=projects");
-  await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
+  await openDiscoverSettings(page);
   await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
   await expect(page.getByText("Tavily", { exact: true })).toBeVisible();
 

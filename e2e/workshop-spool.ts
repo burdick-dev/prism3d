@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { remainingWeight } from "./spool-reading";
 
 export const slotPrinter = "Spool test U1";
 export const slotSpoolColor = "Tangerine sample";
@@ -78,4 +79,58 @@ export async function openSlotDetails(page: Page, name = slotPrinter) {
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "Ext 1 PLA", exact: true }).click();
   return card.getByRole("region", { name: "Filament in External 1", exact: true });
+}
+
+/** The packaged Printers consumer renders a real Filament publication without reloading. */
+export async function expectLiveSlotSpool(page: Page) {
+  const { code, path } = await addSlotSpool(page, await addSlotPrinter(page));
+
+  // Watch the browser's real stream without routing or replacing any requests.
+  const changedSpools = new Set<string>();
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  network.on("Network.eventSourceMessageReceived", ({ eventName, data }) => {
+    if (eventName !== "spools") return;
+    const event: unknown = JSON.parse(data);
+    if (event && typeof event === "object" && "ids" in event && Array.isArray(event.ids)) {
+      for (const id of event.ids) if (typeof id === "string") changedSpools.add(id);
+    }
+  });
+  let streamType: string | undefined;
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === "/api/filament/events") {
+      streamType = response.headers()["content-type"];
+    }
+  });
+  await page.goto("/");
+  const details = await openSlotDetails(page);
+  const openSpool = details.getByRole("link", { name: "Open spool →", exact: true });
+  await expect(openSpool).toHaveAttribute("href", path);
+  const reading = remainingWeight(details);
+  await expect(reading).toBeVisible();
+  await expect(reading).toHaveAttribute("value", String(slotWeight));
+  await expect.poll(() => streamType).toBe("text/event-stream");
+
+  const navigations: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  });
+  // Use the signed-in session, but no UI in this tab to trigger a local refresh.
+  changedSpools.clear();
+  const weighed = await page.request.post(`/api${path}/weight`, { data: { remaining_grams: 642.5 } });
+  expect(weighed.status()).toBe(200);
+  await expect.poll(() => changedSpools.has(code)).toBe(true);
+  await expect(reading).toHaveAttribute("value", "642.5");
+  await expect(reading).toBeVisible();
+  expect(navigations).toEqual([]);
+  await network.detach();
+
+  await openSpool.click();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
+  await expect(inventory).toHaveAttribute("href", "/filament");
+  await expect(inventory).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
 }

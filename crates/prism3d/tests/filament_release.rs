@@ -316,8 +316,9 @@ async fn only_an_enabled_workshop_mounts_the_sqlite_queue_and_not_the_journal() 
         let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = reserve.local_addr().unwrap();
         drop(reserve);
-        let mut command = workshop_command(&host.url, &machines.url, "", Path::new("unused"));
+        let mut command = workshop_command(&host.url, "", Path::new("unused"));
         command
+            .env(common::machines::DATABASE_URL, &machines.url)
             .current_dir(folder.path())
             .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET")
             .env("PRISM3D_BIND", addr.to_string())

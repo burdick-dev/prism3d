@@ -256,6 +256,7 @@ def workspace_change(path: str) -> Selection | None:
         "tools/workflows.py",
         "tools/repowise.py",
         ".github/dependabot.yml",
+        "justfile",
         "pyproject.toml",
         ".editorconfig",
         ".gitattributes",

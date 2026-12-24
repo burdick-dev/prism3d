@@ -19,6 +19,7 @@ Each kind of code has one language and one place. Do not introduce another.
 - TypeScript is for the web apps and their browser tests. Do not write tooling in it.
 - Python is for tooling only. It never tests or probes product behavior ([which suite proves it](testing.md#which-suite-proves-it)), and neither the Rust services nor the shipped web code depend on it.
 - Shell is for a container that has no Python, or for a wrapper with nothing to decide. A script that parses data, keeps state across steps or has a branch worth testing is Python under `tools/`.
+- The optional root [justfile](../../justfile) names local commands. Keep owner selection, validation and sandbox management in the existing tools, not in recipes. CI does not require `just`.
 - Do not add a `scripts/` folder or a loose script at the root. New tooling goes in the area of `tools/` it belongs to.
 
 Two files predate this layout and stay where they are until the catalog build replaces them: `scripts/filaments.ts`, which a Bun build stage runs, and `docker/fetch-catalog.sh`.
@@ -213,6 +214,36 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
 
 Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
+
+### Local shortcuts
+
+Run `just` from anywhere in the checkout to list commands. If you use mise, you can run
+`mise exec just@1.59.0 -- just` without changing your global tools. The shortcuts call the same
+tools as the direct commands below; they do not pick a PR's checks or publish results.
+
+```sh
+just setup             # Check Rust and install the locked Bun workspace
+just plan              # Preview CI selection for this branch and local changes
+just web printers      # Biome, component tests and the Printers web build
+just rust printers     # Printers service tests, without LLVM coverage
+just lint-rust printers
+just check printers    # All three owner checks above, not the bundle or browser suites
+just rust prism3d      # Combined Rust tests
+just e2e composed      # Disposable Workshop browser suite
+just tools             # Python tooling tests
+```
+
+`just plan` uses the local `origin/main` merge base and includes uncommitted work and non-ignored
+new files. Fetch `origin/main` first if needed. To try specific inputs instead, pass paths relative
+to the repository root, e.g. `just plan tools/ci/tests/workflow_test.py docs/README.md`.
+The preview uses the same path rules as CI but does not simulate GitHub's merge or query Codecov.
+
+Use `check` for `printers`, `filament`, `projects` or `production`. For web-only Settings use
+`just web settings`. Rust tests use the [owner's usual database passes](#rust-owner-checks);
+have Docker running for disposable databases. Web reports go to `coverage/web/<owner>/`.
+`just e2e` takes a [sandbox name](#browser-sandboxes) and optional Playwright arguments,
+for example `just e2e composed-postgres --grep sign-in`. Setup does not install system tools
+or start services. For coverage evidence, follow [local preflight](#local-preflight).
 
 ### Local development commands
 

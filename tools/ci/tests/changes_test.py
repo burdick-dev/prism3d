@@ -177,6 +177,7 @@ class Changes(unittest.TestCase):
 
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (
+            ("justfile", {"python"}),
             ("tools/ci/attribution.py", {"python"}),
             (".github/workflows/attribution.yml", {"python", "workflows"}),
             ("biome.json", {"biome-config"}),

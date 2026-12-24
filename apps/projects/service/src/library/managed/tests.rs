@@ -125,6 +125,28 @@ async fn a_fresh_storage_port_cannot_adopt_pre_milestone_library_metadata() {
 }
 
 #[tokio::test]
+async fn a_write_retry_cannot_change_the_size_recorded_for_the_same_digest() {
+    let f = Library::fresh().await;
+    let content = descriptor(b"original document");
+    let first = store::claim(&f.projects, f.location, content)
+        .await
+        .unwrap();
+    let conflicting = Content {
+        bytes: content.bytes - 1,
+        ..content
+    };
+    assert!(matches!(
+        store::claim(&f.projects, f.location, conflicting).await,
+        Err(Error::Evidence)
+    ));
+    let replay = store::claim(&f.projects, f.location, content)
+        .await
+        .unwrap();
+    assert_eq!(replay.request, first.request);
+    assert_eq!(replay.object, None);
+}
+
+#[tokio::test]
 async fn a_domain_link_with_the_wrong_logical_size_cannot_open_a_published_object() {
     let f = Library::fresh().await;
     let bytes = b"original document";

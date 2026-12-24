@@ -295,6 +295,26 @@ async fn filesystem_roots_are_allowlisted_stay_private_and_removed_ids_never_ret
 }
 
 #[tokio::test]
+async fn deployment_registration_skips_a_case_insensitive_name_collision() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(editable_config().await).await;
+    let profile = Uuid::new_v4();
+    let initial = read(&api, profile).await;
+    let mut add = external(&storage, &initial["revision"]);
+    add["name"] = json!("workshop library");
+    let before = save(&api, Some(profile), add, 200).await;
+
+    let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let after = read(&restarted, profile).await;
+    let locations = after["locations"].as_array().unwrap();
+    assert_eq!(locations.len(), 2);
+    assert_eq!(locations[0]["id"], before["locations"][0]["id"]);
+    assert_eq!(locations[0]["is_default"], true);
+    assert_eq!(locations[1]["name"], "Workshop Library 2");
+    assert_eq!(locations[1]["is_default"], false);
+}
+
+#[tokio::test]
 async fn correcting_an_unused_deployment_assigns_a_new_identity() {
     let storage = Rustfs::start().await;
     let profile = Uuid::new_v4();

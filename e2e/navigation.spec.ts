@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
+import { destinations } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 async function longFleet(page: Page) {
@@ -16,11 +17,6 @@ async function longFleet(page: Page) {
   await page.route("**/api/printers/events", (route) => route.abort());
   await signIn(page);
   await expect(page.getByRole("article")).toHaveCount(24);
-}
-
-/** Where each link in a navigation leads, in the order they are listed. */
-function destinations(nav: Locator) {
-  return nav.getByRole("link").evaluateAll((links: HTMLAnchorElement[]) => links.map((link) => link.pathname));
 }
 
 async function bounds(locator: Locator) {

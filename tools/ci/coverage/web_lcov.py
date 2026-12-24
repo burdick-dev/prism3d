@@ -105,11 +105,9 @@ def complete(report: str, sources: Mapping[str, str], elements: str | None = Non
     return Completed(text, missing)
 
 
-def source_files(root: Path = Path()) -> dict[str, str]:
+def source_files(root: Path = Path(), *, roots: Sequence[str] = WEB_SOURCE_ROOTS) -> dict[str, str]:
     """Read every production web source file, keyed by its path from the repository root."""
-    files = (
-        path for pattern in WEB_SOURCE_ROOTS for source in sorted(root.glob(pattern)) for path in source.rglob("*")
-    )
+    files = (path for pattern in roots for source in sorted(root.glob(pattern)) for path in source.rglob("*"))
     paths = sorted(path.relative_to(root).as_posix() for path in files if path.is_file())
     return {path: (root / path).read_text(encoding="utf-8") for path in paths if web_source(path)}
 

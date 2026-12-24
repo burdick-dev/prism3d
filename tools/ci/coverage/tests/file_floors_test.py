@@ -18,7 +18,6 @@ from tools.ci.coverage.file_floors import (
     Totals,
     changed_sources,
     file_coverage,
-    glob_pattern,
     needs_baseline,
     pr_sources,
     report_file_coverage,
@@ -145,18 +144,6 @@ class FileFloors(unittest.TestCase):
                 self.assertEqual(changes, [Change(new, PATH)])
                 self.assertEqual(file_coverage(changes, [file(94, name=new)], [file(93)]), [])
 
-    def test_the_codecov_rust_flag_keeps_service_sources_not_web_sources(self) -> None:
-        paths = [path if "*" in path else f"{path}**" for path in CODECOV["flags"]["rust"]["paths"]]
-        flagged = [glob_pattern(path) for path in paths]
-        for path in (
-            "apps/printers/service/src/display_preference/store.rs",
-            "apps/projects/service/src/lib.rs",
-            "apps/projects/service/src/library/artifacts.rs",
-            "storage/service/src/lib.rs",
-        ):
-            self.assertTrue(any(pattern.fullmatch(path) for pattern in flagged))
-        self.assertFalse(any(pattern.fullmatch("apps/printers/web/src/record.ts") for pattern in flagged))
-
     def test_app_host_and_shared_sources_are_production(self) -> None:
         paths = [
             "apps/filament/web/src/elements/spool/spool.ts",
@@ -165,19 +152,6 @@ class FileFloors(unittest.TestCase):
         ]
         diff = "".join(f"A\0{name}\0" for name in paths)
         self.assertEqual(changed_sources(diff, IGNORE), [Change(name) for name in paths])
-
-    def test_the_codecov_web_flag_keeps_nested_app_sources_and_not_an_app_service(self) -> None:
-        # Codecov reads a path without a wildcard as a prefix, and one with a wildcard against the whole path.
-        paths = [path if "*" in path else f"{path}**" for path in CODECOV["flags"]["web"]["paths"]]
-        flagged = [glob_pattern(path) for path in paths]
-
-        def kept(path: str) -> bool:
-            return any(pattern.fullmatch(path) for pattern in flagged)
-
-        self.assertTrue(kept("apps/filament/web/src/elements/spool/spool.ts"))
-        self.assertTrue(kept("host/web/src/workshop-release.ts"))
-        self.assertFalse(kept("web/src/workshop-release.ts"))
-        self.assertFalse(kept("apps/filament/service/src/lib.rs"))
 
     def test_tests_declarations_entry_points_other_files_and_codecov_ignores_are_not_production(self) -> None:
         skipped = [

@@ -1,105 +1,104 @@
-import json
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 
-from tools.ci.gate import InvalidChangesError, Unexpected, intended_skips, unexpected
+from tools.ci.changes import FULL, Selection, select
+from tools.ci.gate import InvalidChangesError, Unexpected, receipts, selection, unexpected
 
-JOBS = (
-    "scripts",
-    "lint",
-    "rust-lint",
-    "rust-shard",
-    "rust-build",
-    "rust",
-    "web-build",
-    "web",
-    "coverage",
-)
+ALWAYS = {"changes", "scripts", "lint"}
+SERVICE = {"rust-lint", "service", "rust-report"}
+WEB = {"web-build", "web-release"}
+JOBS = ALWAYS | SERVICE | WEB | {"app-browser", "e2e", "coverage"}
 
 
-def results(rust: bool, web: bool, *, apps: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Build the `needs` context a run reports when every job ends as the selection intends."""
-    skipped = intended_skips(rust, web, app_browser=bool(apps))
-    jobs: dict[str, Any] = {name: {"result": "skipped" if name in skipped else "success"} for name in JOBS}
-    jobs["e2e"] = {"result": "skipped"}
-    jobs["app-browser"] = {"result": "skipped" if "app-browser" in skipped else "success"}
-    jobs["changes"] = {
-        "result": "success",
-        "outputs": {
-            "rust": str(rust).lower(),
-            "web": str(web).lower(),
-            "browser-apps": json.dumps(apps),
-        },
-    }
+def results(plan: Selection, success: set[str]) -> dict[str, Any]:
+    """Represent job outcomes independently of the gate's skip rule."""
+    jobs: dict[str, Any] = {name: {"result": "success" if name in success else "skipped"} for name in JOBS}
+    jobs["changes"]["outputs"] = plan.outputs()
     return jobs
 
 
 class Gate(unittest.TestCase):
-    def test_only_the_intended_skips_pass_for_each_selection(self) -> None:
-        for rust, web in [(True, True), (True, False), (False, True), (False, False)]:
-            with self.subTest(rust=rust, web=web):
-                self.assertEqual(unexpected(results(rust, web)), [])
+    def test_the_plan_to_gate_path_allows_only_intended_skips(self) -> None:
+        for paths, selected in (
+            (["docs/development/ci.md"], set()),
+            (["apps/settings/web/src/page.ts"], WEB | {"app-browser", "coverage"}),
+            (["apps/printers/service/src/printers/mod.rs"], SERVICE | {"app-browser", "coverage"}),
+            (["e2e/apps/printers/fleet.browser.ts"], {"app-browser"}),
+            (["storage/service/src/registry.rs"], SERVICE | {"coverage"}),
+            (["crates/contracts/src/machines/usage_v1.rs"], JOBS),
+            (["shared/web/src/runtime/index.ts"], JOBS),
+        ):
+            with self.subTest(paths=paths):
+                plan = select(paths, {})
+                jobs = results(plan, ALWAYS | selected)
+                self.assertEqual(unexpected(jobs, selection(jobs)), [])
+                for job in sorted(JOBS - ALWAYS - selected):
+                    jobs[job]["result"] = "success"
+                    self.assertEqual(unexpected(jobs, selection(jobs)), [Unexpected(job, "success", "skipped")])
+                    jobs[job]["result"] = "skipped"
 
-    def test_a_documentation_only_change_skips_the_suites_but_not_scripts_or_lint(self) -> None:
-        self.assertEqual(
-            intended_skips(rust=False, web=False, app_browser=False),
-            frozenset({"rust-lint", "rust-shard", "rust-build", "web-build", "app-browser", "e2e", "coverage"}),
-        )
-
-    def test_a_web_only_change_with_local_only_e2e_still_requires_coverage(self) -> None:
-        jobs = results(False, True)
-        jobs["coverage"]["result"] = "skipped"
-        self.assertEqual(unexpected(jobs), [Unexpected("coverage", "skipped", "success")])
-
-    def test_any_required_job_that_fails_is_cancelled_or_is_skipped_blocks_the_gate(self) -> None:
+    def test_any_required_job_failure_cancellation_or_unexpected_skip_blocks_the_gate(self) -> None:
         for state in ("failure", "cancelled", "skipped"):
-            for name in (*JOBS, "changes"):
+            for name in sorted(JOBS):
                 with self.subTest(state=state, job=name):
-                    jobs = results(True, True)
+                    jobs = results(FULL, JOBS)
                     jobs[name]["result"] = state
-                    self.assertEqual(unexpected(jobs), [Unexpected(name, state, "success")])
+                    self.assertEqual(unexpected(jobs, selection(jobs)), [Unexpected(name, state, "success")])
 
-    def test_a_job_that_ran_when_it_should_have_been_skipped_blocks_the_gate(self) -> None:
-        jobs = results(False, False)
-        jobs["e2e"]["result"] = "success"
-        self.assertEqual(unexpected(jobs), [Unexpected("e2e", "success", "skipped")])
+    def test_missing_jobs_block_the_gate_even_when_expected_to_skip(self) -> None:
+        for job in sorted(JOBS - {"changes"}):
+            with self.subTest(job=job):
+                jobs = results(Selection(), ALWAYS)
+                del jobs[job]
+                expected = "success" if job in ALWAYS else "skipped"
+                self.assertEqual(unexpected(jobs, selection(jobs)), [Unexpected(job, "missing", expected)])
 
-    def test_a_job_added_to_the_workflow_is_required_without_changing_the_gate(self) -> None:
-        jobs = results(True, True)
-        jobs["new-job"] = {"result": "failure"}
-        self.assertEqual(unexpected(jobs), [Unexpected("new-job", "failure", "success")])
+    def test_new_workflow_jobs_are_required_until_the_gate_explicitly_allows_a_skip(self) -> None:
+        jobs = results(FULL, JOBS)
+        jobs["new-job"] = {"result": "skipped"}
+        self.assertEqual(unexpected(jobs, selection(jobs)), [Unexpected("new-job", "skipped", "success")])
 
-    def test_browser_jobs_skip_when_no_apps_are_selected(self) -> None:
-        jobs = results(False, True)
-        self.assertEqual(unexpected(jobs), [])
-        jobs["app-browser"]["result"] = "success"
-        self.assertEqual(unexpected(jobs), [Unexpected("app-browser", "success", "skipped")])
-
-    def test_failure_cancellation_and_unexpected_skip_of_a_selected_matrix_block_repository(self) -> None:
-        jobs = results(False, True, apps=("filament", "printers"))
-        self.assertEqual(unexpected(jobs), [])
-        for state in ("failure", "cancelled", "skipped"):
-            with self.subTest(state=state):
-                jobs["app-browser"]["result"] = state
-                self.assertEqual(unexpected(jobs), [Unexpected("app-browser", state, "success")])
-
-    def test_missing_matrix_job_cannot_satisfy_repository(self) -> None:
-        jobs = results(False, True, apps=("filament",))
-        del jobs["app-browser"]
-        self.assertEqual(unexpected(jobs), [Unexpected("app-browser", "missing", "success")])
-
-    def test_invalid_browser_selections_fail_instead_of_skipping(self) -> None:
-        for raw in (None, "", "{}", '"printers"', '["unknown"]', '["printers",null]', '["filament","filament"]'):
-            with self.subTest(raw=raw):
-                jobs = results(False, True)
-                jobs["changes"]["outputs"]["browser-apps"] = raw
+    def test_invalid_selections_fail_instead_of_skipping(self) -> None:
+        for key, raw in (
+            ("browser-apps", None),
+            ("browser-apps", '["printers","printers"]'),
+            ("web-owners", '["storage"]'),
+            ("web-owners", "{}"),
+            ("service-owners", '["settings"]'),
+            ("service-owners", '"printers"'),
+            ("service-owners", '["printers",null]'),
+            ("coverage-owners", '["printers-service"]'),
+            ("composed-backends", '["sqlite"]'),
+        ):
+            with self.subTest(key=key, raw=raw):
+                jobs = results(Selection(), ALWAYS)
+                jobs["changes"]["outputs"][key] = raw
                 with self.assertRaises(InvalidChangesError):
-                    unexpected(jobs)
+                    selection(jobs)
 
-    def test_a_missing_change_filter_output_is_not_a_documentation_only_change(self) -> None:
-        for outputs in ({"rust": "", "web": "false"}, {"web": "true"}, None):
-            with self.subTest(outputs=outputs):
-                jobs = results(False, False)
-                jobs["changes"]["outputs"] = outputs
-                with self.assertRaises(InvalidChangesError):
-                    unexpected(jobs)
+    def test_coverage_cannot_omit_a_selected_owner_even_if_the_coverage_job_passes(self) -> None:
+        jobs = results(FULL, JOBS)
+        jobs["changes"]["outputs"]["coverage-owners"] = "[]"
+        with self.assertRaises(InvalidChangesError):
+            selection(jobs)
+
+    def test_a_green_matrix_is_not_evidence_for_a_missing_owner_or_wrong_backend(self) -> None:
+        plan = select(["crates/contracts/src/machines/usage_v1.rs"], {})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "browser-filament").write_text("tested-merge\n")
+            (root / "browser-printers").write_text("stale-sha\n")
+            (root / "composed-sqlite").write_text("tested-merge\n")
+            self.assertCountEqual(
+                receipts(plan, root, "tested-merge"),
+                [
+                    Unexpected("composed-postgres", "missing", "receipt"),
+                    Unexpected("composed-sqlite", "unexpected", "no receipt"),
+                    Unexpected("browser-printers", "invalid", "receipt for tested merge"),
+                ],
+            )
+            (root / "composed-sqlite").rename(root / "composed-postgres")
+            (root / "browser-printers").write_text("tested-merge\n")
+            self.assertEqual(receipts(plan, root, "tested-merge"), [])

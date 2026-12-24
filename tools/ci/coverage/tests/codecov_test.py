@@ -1,7 +1,7 @@
 import os
 import unittest
 from contextlib import redirect_stdout
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import ClassVar
@@ -17,6 +17,7 @@ from tools.ci.coverage.codecov import (
     Status,
     TimedOutError,
     Upload,
+    baseline_ready,
     check,
     parse_checks,
     parse_report,
@@ -25,18 +26,23 @@ from tools.ci.coverage.codecov import (
     parse_uploads,
     project_passed,
     report_files,
+    require_changed_owners,
     result_for,
     results_ready,
+    seeded,
     uploads_merged,
     uploads_ready,
     verdict,
     wait_for,
 )
 from tools.ci.coverage.file_floors import Change, FileFailure, FileFloorsError, FileReport, InvalidTotalsError, Totals
+from tools.ci.coverage.owners import read_owners
 from tools.process import ToolError
 
-RUST = Upload("uploaded", "merged", ("rust",), "123-2-rust")
-WEB = Upload("uploaded", "merged", ("web",), "123-2-web")
+RUST = Upload("uploaded", "merged", ("host-service",), "123-2-host-service")
+WEB = Upload("uploaded", "merged", ("host-web",), "123-2-host-web")
+FLAGS = ("host-service", "host-web")
+LEGACY = Upload("uploaded", "merged", ("rust",), "121-1-rust")
 
 SINCE = "2026-12-19T20:43:44Z"
 LATER = "2026-12-19T20:44:47Z"
@@ -106,27 +112,102 @@ def ready(fetch: Answers, changes: list[Change], summary: Path | None = None) ->
 
 class Uploads(unittest.TestCase):
     def test_every_selected_flag_must_be_merged_on_this_run_attempt_not_just_queued(self) -> None:
-        self.assertTrue(uploads_ready([RUST, WEB], ["rust", "web"], "123-2"))
-        self.assertFalse(uploads_ready([RUST, replace(WEB, state="pending")], ["rust", "web"], "123-2"))
-        self.assertFalse(uploads_ready([RUST, replace(WEB, name="123-1-web")], ["rust", "web"], "123-2"))
-        self.assertFalse(uploads_ready([RUST, replace(WEB, upload_type="carriedforward")], ["rust", "web"], "123-2"))
-        self.assertFalse(uploads_ready([RUST, replace(WEB, flags=("rust",))], ["rust", "web"], "123-2"))
-        self.assertTrue(uploads_ready([WEB], ["web"], "123-2"))
+        self.assertTrue(uploads_ready([RUST, WEB], FLAGS, "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, state="pending")], FLAGS, "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, name="123-1-host-web")], FLAGS, "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, upload_type="carriedforward")], FLAGS, "123-2"))
+        self.assertFalse(uploads_ready([RUST, replace(WEB, flags=("host-service",))], FLAGS, "123-2"))
+        self.assertTrue(uploads_ready([WEB, replace(RUST, name="123-1-host-service")], ["host-web"], "123-2"))
+
+    def test_extra_duplicate_or_multiflagged_uploads_do_not_count(self) -> None:
+        for uploads in (
+            [RUST, WEB, replace(WEB, name="123-2-settings-web", flags=("settings-web",))],
+            [RUST, WEB, WEB],
+            [RUST, replace(WEB, flags=FLAGS)],
+            [RUST, RUST],
+        ):
+            with self.subTest(uploads=uploads):
+                self.assertFalse(uploads_ready(uploads, FLAGS, "123-2"))
 
     def test_no_selected_flag_is_never_ready(self) -> None:
         self.assertFalse(uploads_ready([], [], "123-2"))
 
     def test_codecov_is_asked_for_the_commits_uploads_and_an_unanswered_request_is_not_ready(self) -> None:
         url = f"{COMMITS}/head/uploads/?page_size=100"
-        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["web"], "name": "123-2-web"}]}
-        fetch = Answers({url: listed})
-        self.assertTrue(uploads_merged(fetch, f"{COMMITS}/head/", ["web"], "123-2"))
+        fetch = Answers({url: upload_page(WEB)})
+        self.assertTrue(uploads_merged(fetch, f"{COMMITS}/head/", ["host-web"], "123-2"))
         self.assertEqual(fetch.asked, [(url, None)])
-        self.assertFalse(uploads_merged(Answers({}), f"{COMMITS}/head/", ["web"], "123-2"))
+        self.assertFalse(uploads_merged(Answers({}), f"{COMMITS}/head/", ["host-web"], "123-2"))
+
+    def test_an_extra_upload_on_a_later_page_still_blocks_finalizing(self) -> None:
+        url = f"{COMMITS}/head/uploads/?page_size=100"
+        fetch = Answers({url: upload_page(WEB, next_page=url + "&page=2"), url + "&page=2": upload_page(RUST)})
+        self.assertFalse(uploads_merged(fetch, f"{COMMITS}/head/", ["host-web"], "123-2"))
+
+    def test_each_unselected_flag_needs_actual_carryforward_evidence(self) -> None:
+        url = f"{COMMITS}/head/uploads/?page_size=100"
+        carried = replace(RUST, name="CF[1] - 121-1-host-service", upload_type="carriedforward", state="complete")
+        for reports in (
+            (WEB,),
+            (WEB, replace(carried, state="pending")),
+            (WEB, replace(RUST, name="122-1-host-service")),
+        ):
+            with self.subTest(reports=reports):
+                self.assertFalse(
+                    uploads_merged(
+                        Answers({url: upload_page(*reports)}),
+                        f"{COMMITS}/head/",
+                        ["host-web"],
+                        "123-2",
+                        frozenset({"host-service"}),
+                    )
+                )
+        self.assertTrue(
+            uploads_merged(
+                Answers({url: upload_page(WEB, carried, carried)}),
+                f"{COMMITS}/head/",
+                ["host-web"],
+                "123-2",
+                frozenset({"host-service"}),
+            )
+        )
+
+    def test_a_legacy_upload_on_the_head_cannot_mask_owner_coverage(self) -> None:
+        url = f"{COMMITS}/head/uploads/?page_size=100"
+        for old in (LEGACY, replace(LEGACY, upload_type="carriedforward", state="complete")):
+            with self.subTest(old=old), self.assertRaises(ToolError):
+                uploads_merged(Answers({url: upload_page(WEB, old)}), f"{COMMITS}/head/", ["host-web"], "123-2")
 
     def test_uploads_are_read_from_codecovs_answer(self) -> None:
-        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["rust"], "name": "123-2-rust"}]}
-        self.assertEqual(parse_uploads(listed), [RUST])
+        self.assertEqual(parse_uploads(upload_page(RUST)), [RUST])
+
+
+def upload_page(*uploads: Upload, next_page: str | None = None) -> dict[str, object]:
+    return {"results": [{**asdict(upload), "flags": list(upload.flags)} for upload in uploads], "next": next_page}
+
+
+class Baseline(unittest.TestCase):
+    def test_partial_prs_need_a_complete_attempt_without_legacy_overlap(self) -> None:
+        self.assertTrue(seeded([RUST, WEB], FLAGS))
+        self.assertTrue(seeded([RUST, WEB, replace(WEB, name="124-1-host-web")], FLAGS))
+        self.assertFalse(seeded([RUST, replace(WEB, name="124-1-host-web")], FLAGS))
+        self.assertFalse(seeded([RUST, WEB, LEGACY], FLAGS))
+        self.assertFalse(seeded([LEGACY], FLAGS))
+        self.assertFalse(seeded([RUST, replace(WEB, upload_type="carriedforward", state="complete")], FLAGS))
+
+    def test_only_uploads_on_the_exact_base_allow_carryforward_selection(self) -> None:
+        query = f"{COMMITS}/base/uploads/?page_size=100"
+        lookup = Answers({query: upload_page(RUST, WEB)})
+        self.assertTrue(baseline_ready(lookup, COMMITS, "base", FLAGS))
+        self.assertFalse(baseline_ready(lookup, COMMITS, "other", FLAGS))
+        self.assertEqual(lookup.asked, [(query, None), (f"{COMMITS}/other/uploads/?page_size=100", None)])
+
+    def test_changed_production_cannot_carry_forward_from_an_unselected_owner(self) -> None:
+        owners = read_owners()
+        changes = [Change("apps/projects/web/src/view.ts", "apps/settings/web/src/old.ts")]
+        with self.assertRaises(ToolError):
+            require_changed_owners(changes, [owners["settings-web"]])
+        require_changed_owners(changes, [owners["projects-web"]])
 
 
 class Verdict(unittest.TestCase):
@@ -323,9 +404,10 @@ class CommandLine(unittest.TestCase):
 
     def test_uploads_asks_codecov_about_this_repositorys_commit_and_run_attempt(self) -> None:
         url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/uploads/?page_size=100"
-        listed = {"results": [{"upload_type": "uploaded", "state": "merged", "flags": ["web"], "name": "123-2-web"}]}
-        fetch = Answers({url: listed})
-        quietly(lambda: check(["uploads"], {**self.ENV, "WEB_REPORT": "web/lcov.info", "RUST_REPORT": ""}, fetch))
+        other_flags = read_owners().keys() - {"host-web"}
+        carried = [Upload("carriedforward", "complete", (flag,), f"CF[1] - 122-1-{flag}") for flag in other_flags]
+        fetch = Answers({url: upload_page(WEB, *carried)})
+        quietly(lambda: check(["uploads"], {**self.ENV, "COVERAGE_OWNERS": '["host-web"]'}, fetch))
         self.assertEqual(fetch.asked, [(url, None)])
 
     def test_a_missing_repository_commit_or_command_is_refused_without_asking_anyone(self) -> None:

@@ -103,9 +103,11 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      rust: ${{ steps.filter.outputs.rust }}
-      web: ${{ steps.filter.outputs.web }}
+      service-owners: ${{ steps.filter.outputs.service-owners }}
+      web-owners: ${{ steps.filter.outputs.web-owners }}
       browser-apps: ${{ steps.filter.outputs.browser-apps }}
+      composed-backends: ${{ steps.filter.outputs.composed-backends }}
+      coverage-owners: ${{ steps.filter.outputs.coverage-owners }}
       coverage-toolchain: ${{ steps.coverage-toolchain.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,10 +121,10 @@ jobs:
       - name: Check migration numbers across the PR checkout
         run: python3 -m tools.ci.migration_numbers
       # A failed-jobs rerun keeps this successful job's outputs and the successful
-      # shards' profiles, even if stable has moved to a different LLVM version.
+      # owners' profiles, even if stable has moved to a different LLVM version.
       - name: Resolve stable once for Rust coverage
         id: coverage-toolchain
-        if: steps.filter.outputs.rust == 'true'
+        if: steps.filter.outputs.service-owners != '[]'
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           version=$(rustc +stable --version)
@@ -132,7 +134,7 @@ jobs:
 
   rust-lint:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.service-owners != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,29 +143,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
-          components: rustfmt, clippy
+          components: rustfmt
       - name: Format
-        run: cargo fmt --check
-      - name: Cache Clippy dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-bin: false
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Keep lints the build does not yet deny within their budget
-        run: python3 -m tools.ci.ratchet clippy
+        run: cargo fmt --all --check
 
-  rust-shard:
+  service:
+    name: Service (${{ matrix.owner }})
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.service-owners != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [prism3d, projects, filament, interfaces]
+        owner: ${{ fromJSON(needs.changes.outputs.service-owners) }}
     env:
       # Keep line mappings for coverage without linking full debug info into every test.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      OWNER: ${{ matrix.owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,28 +167,33 @@ jobs:
       - uses: ./.github/actions/setup-rust-coverage
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
-          # Bambu import and codec units run in interfaces; camera integration tests run in prism3d.
-          with-ffmpeg: ${{ matrix.shard == 'prism3d' || matrix.shard == 'interfaces' }}
+          with-ffmpeg: ${{ matrix.owner == 'printers' }}
+      - name: Install Clippy for the selected toolchain
+        run: rustup component add clippy
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-coverage
           workspaces: . -> target/llvm-cov-target
           cache-bin: false
-          # Do not race to save four different subsets under the same key.
           save-if: false
-      - name: Test with coverage
-        run: python3 -m tools.ci.rust_shards "${{ matrix.shard }}" "$RUNNER_TEMP/rust-inputs"
+      - name: Lint the owner and its test targets
+        run: python3 -m tools.ci.rust_owners lint "$OWNER"
+      - name: Keep the owner's production lints within their budget
+        run: python3 -m tools.ci.ratchet clippy --owner "$OWNER"
+      - name: Build and test the owner with coverage
+        run: python3 -m tools.ci.rust_owners test "$OWNER" "$RUNNER_TEMP/rust-inputs"
       - name: Keep LLVM profiles and coverage maps
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-inputs-${{ matrix.shard }}
+          name: rust-inputs-${{ matrix.owner }}
           path: ${{ runner.temp }}/rust-inputs
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  rust-build:
-    needs: [changes, rust-shard]
+  rust-report:
+    needs: [changes, service]
+    if: needs.changes.outputs.service-owners != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,14 +202,18 @@ jobs:
       - uses: ./.github/actions/setup-rust-coverage
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
-      - name: Fetch all four shards
+      - name: Fetch the selected service coverage inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: rust-inputs-*
           path: ${{ runner.temp }}/rust-inputs
           merge-multiple: true
       - name: Combine Rust coverage
-        run: python3 -m tools.ci.rust_shards report "$RUNNER_TEMP/rust-inputs"
+        env:
+          SERVICE_OWNERS: ${{ needs.changes.outputs.service-owners }}
+        run: |
+          mapfile -t owners < <(jq -r '.[]' <<< "$SERVICE_OWNERS")
+          python3 -m tools.ci.rust_owners report "$RUNNER_TEMP/rust-inputs" "${owners[@]}"
       - name: Keep Rust coverage for the coverage job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -217,31 +222,38 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  rust:
-    needs: [changes, rust-lint, rust-build]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report the Rust result
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          REQUIRED: ${{ needs.changes.outputs.rust }}
-          LINT: ${{ needs.rust-lint.result }}
-          BUILD: ${{ needs.rust-build.result }}
-        run: |
-          set -eu
-          if [ "$CHANGES" != "success" ]; then
-            echo "Could not tell whether a Rust build was required." >&2
-            exit 1
-          fi
-          case "$REQUIRED:$LINT:$BUILD" in
-            true:success:success|false:skipped:skipped) exit 0 ;;
-            *) echo "Rust required: $REQUIRED; lint: $LINT; build: $BUILD" >&2; exit 1 ;;
-          esac
-
   web-build:
+    name: Web (${{ matrix.owner }})
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web-owners != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: ${{ fromJSON(needs.changes.outputs.web-owners) }}
+    env:
+      OWNER: ${{ matrix.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Test and build the web owner
+        run: python3 -m tools.ci.web_owners run "$OWNER" "$RUNNER_TEMP/web-inputs/$OWNER-web"
+      - name: Keep the owner's Bun coverage input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-inputs-${{ matrix.owner }}
+          path: ${{ runner.temp }}/web-inputs
+          if-no-files-found: error
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
+
+  web-release:
+    needs: changes
+    if: needs.changes.outputs.web-owners != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,37 +264,38 @@ jobs:
           bun-version: 1.4.4
       - name: Install the Lit workspace for release composition and the bare host
         run: bun install --frozen-lockfile
-      - name: Test and build the web apps
+      - name: Test shared release entry points with coverage
+        run: python3 -m tools.ci.web_owners release "$RUNNER_TEMP/web-inputs/release"
+      - name: Check web types, templates and dependency boundaries without composing packages
+        if: needs.changes.outputs.composed-backends == '[]'
+        run: bun run check:elements
+      - name: Verify the composed web and bare-host builds
+        if: needs.changes.outputs.composed-backends != '[]'
         run: |
-          bun run test:release --coverage --coverage-reporter=lcov --coverage-dir=coverage/release
           bun run build
           bun run --filter @prism3d/host build:printers-only
-      - name: Test the Lit elements and build the default Filament bare host
-        run: |
-          bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage/elements
           bun run build:bare
-      - name: Check release document artifacts after building the separate bare host
-        run: bun run test:release-artifacts
-      - name: Verify the Lit build gates
-        run: python3 -m tools.ci.lit_build
-      - name: Count untested screens at zero
-        run: python3 -m tools.ci.coverage.web_lcov coverage/release/lcov.info coverage/elements/lcov.info
-      - name: Keep web coverage for the coverage job
+          bun run test:release-artifacts
+          python3 -m tools.ci.lit_build
+      - name: Keep release harness coverage for its selected owners
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-web
-          path: coverage/release/lcov.info
+          name: web-inputs-release
+          path: ${{ runner.temp }}/web-inputs
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   # Only Rust and web produce reports. Docs-only changes produce no reports.
   coverage:
-    needs: [changes, scripts, lint, rust, web]
+    needs: [changes, scripts, lint, rust-lint, service, rust-report, web-build, web-release]
     if: >-
-      !cancelled() && needs.changes.result == 'success'
+      !failure() && !cancelled() && needs.changes.result == 'success'
       && needs.scripts.result == 'success' && needs.lint.result == 'success'
-      && needs.rust.result == 'success' && needs.web.result == 'success'
-      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true')
+      && needs.changes.outputs.coverage-owners != '[]'
+      && (needs.changes.outputs.service-owners == '[]'
+          || (needs.rust-lint.result == 'success' && needs.rust-report.result == 'success'))
+      && (needs.changes.outputs.web-owners == '[]'
+          || (needs.web-build.result == 'success' && needs.web-release.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -295,25 +308,34 @@ jobs:
           # Compare the tested merge tree to its base parent, including renames.
           fetch-depth: 2
           persist-credentials: false
-      # Each report is fetched by name into its own folder. Fetched by a pattern, a single
-      # artifact lands in the folder itself rather than one named after it.
       - name: Fetch the Rust coverage report
-        if: needs.changes.outputs.rust == 'true'
+        if: needs.changes.outputs.service-owners != '[]'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-rust
           path: ${{ runner.temp }}/coverage/rust
-      - name: Fetch the web coverage report
-        if: needs.changes.outputs.web == 'true'
+      - name: Fetch web coverage inputs
+        if: needs.changes.outputs.web-owners != '[]'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: coverage-web
-          path: ${{ runner.temp }}/coverage/web
+          pattern: web-inputs-*
+          path: ${{ runner.temp }}/web-inputs
+          merge-multiple: true
+      - name: Assemble and validate exact owner coverage
+        env:
+          COVERAGE_OWNERS: ${{ needs.changes.outputs.coverage-owners }}
+          RUST_REPORT: ${{ needs.changes.outputs.service-owners != '[]' && format('{0}/coverage/rust/lcov.info', runner.temp) || '' }}
+          WEB_ROOT: ${{ needs.changes.outputs.web-owners != '[]' && format('{0}/web-inputs', runner.temp) || '' }}
+        run: |
+          inputs=()
+          if [ -n "$RUST_REPORT" ]; then inputs+=(--rust "$RUST_REPORT"); fi
+          if [ -n "$WEB_ROOT" ]; then inputs+=(--web-root "$WEB_ROOT"); fi
+          python3 -m tools.ci.coverage.reports pack --owners "$COVERAGE_OWNERS" --out "$RUNNER_TEMP/owner-coverage" "${inputs[@]}"
       - name: Publish coverage
         uses: ./.github/actions/publish-coverage
         with:
-          rust-report: ${{ needs.changes.outputs.rust == 'true' && format('{0}/coverage/rust/lcov.info', runner.temp) || '' }}
-          web-report: ${{ needs.changes.outputs.web == 'true' && format('{0}/coverage/web/lcov.info', runner.temp) || '' }}
+          owners: ${{ needs.changes.outputs.coverage-owners }}
+          reports-dir: ${{ runner.temp }}/owner-coverage
 
   app-browser:
     needs: changes
@@ -359,97 +381,80 @@ jobs:
         if: matrix.app == 'settings'
         working-directory: e2e
         run: bunx playwright test -c contracts.config.ts --workers=2 --project='*-settings-stand-in'
+      - name: Record the completed browser owner
+        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/browser-$PRISM3D_BROWSER_APP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-result-browser-${{ matrix.app }}
+          path: ${{ runner.temp }}/browser-${{ matrix.app }}
+          if-no-files-found: error
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  # #573: E2E runs locally during the refactor. Restore change-based selection with the gate and cache warm-up.
+  # The full parity matrix needs #536/#544's real SQLite configuration.
+  # Standalone, ingress and package recovery remain separate local checks.
   e2e:
-    needs: changes
+    name: Composed Prism3D (${{ matrix.backend }})
+    needs: [changes, scripts, lint, rust-lint, service, web-build, web-release, app-browser]
     if: >-
-      github.event_name != 'pull_request'
-      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true')
+      !failure() && !cancelled() && needs.changes.result == 'success'
+      && needs.changes.outputs.composed-backends != '[]'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(needs.changes.outputs.composed-backends) }}
     env:
-      COMPOSE_PROJECT_NAME: prism3d-e2e
+      BACKEND: ${{ matrix.backend }}
+      PRISM3D_E2E_COMPOSED_IMAGE_PROJECT: prism3d-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Get the sandbox build targets and image names from Compose
+      - name: Get the composed sandbox build targets from Compose
         run: |
-          docker compose -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/sandbox.json"
-          FILAMENT_STANDALONE_SESSION_KEY=unused-for-build \
-            docker compose -f compose.filament.yaml build --print > "$RUNNER_TEMP/standalone-compose.json"
-          jq '.group.standalone = .group.default | del(.group.default)' \
-            "$RUNNER_TEMP/standalone-compose.json" > "$RUNNER_TEMP/standalone.json"
+          docker compose --env-file /dev/null -p "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT" \
+            -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/composed.json"
       - name: Build the sandbox images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: |
-            ${{ runner.temp }}/sandbox.json
-            ${{ runner.temp }}/standalone.json
-          targets: default,standalone
+          files: ${{ runner.temp }}/composed.json
+          targets: default
           set: "*.cache-from=type=gha,scope=e2e-rust"
           load: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Start the sandbox and install Chromium in parallel
-        run: |
-          (
-            cd e2e &&
-              bun install --frozen-lockfile &&
-              bunx playwright install --with-deps chromium
-          ) &
-          browser_pid=$!
-
-          # Wait for both tasks even on failure, before running tests or tearing down.
-          status=0
-          docker compose -f compose.yaml -f e2e/compose.yaml up --no-build -d --wait || status=$?
-          wait "$browser_pid" || status=$?
-          exit "$status"
-      - name: Run the behavioral tests
+      - name: Install Chromium system dependencies
         working-directory: e2e
-        run: bunx playwright test
-      - name: Check standalone Filament admission with a fresh database
-        env:
-          FILAMENT_E2E_IMAGE: prism3d-e2e-filament
-        run: sh e2e/run-standalone.sh
-      - name: Check Home Assistant App access through disposable Supervisor ingress
-        env:
-          FILAMENT_E2E_IMAGE: prism3d-e2e-filament
-        run: sh e2e/run-ingress.sh
-      - name: Exercise both packages with fresh, upgraded and restored databases
-        run: python3 -m tools.packaging.recovery --images prism3d-e2e-prism3d prism3d-e2e-filament prism3d-e2e-projects
-      - name: Remove the sandbox
-        if: always()
-        run: docker compose -f compose.yaml -f e2e/compose.yaml down -v --timeout 2
-
-  web:
-    needs: [changes, web-build]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report the web result
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          REQUIRED: ${{ needs.changes.outputs.web }}
-          RESULT: ${{ needs.web-build.result }}
         run: |
-          set -eu
-          if [ "$CHANGES" != "success" ]; then
-            echo "Could not tell whether the workshop screen tests were required." >&2
-            exit 1
-          fi
-          case "$REQUIRED:$RESULT" in
-            true:success|false:skipped) exit 0 ;;
-            *) echo "Web required: $REQUIRED; result: $RESULT" >&2; exit 1 ;;
-          esac
+          bun install --frozen-lockfile
+          bunx playwright install-deps chromium
+      - name: Exercise real owners through the composed workshop
+        run: |
+          test "$BACKEND" = postgres
+          python3 -m tools.e2e.sandbox composed
+      - name: Keep Playwright failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: composed-failure-${{ matrix.backend }}
+          path: e2e/test-results
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
+      - name: Record the completed workshop backend
+        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/composed-$BACKEND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-result-composed-${{ matrix.backend }}
+          path: ${{ runner.temp }}/composed-${{ matrix.backend }}
+          if-no-files-found: error
+          retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
   # This is the one GitHub Actions check Protect main should require from this workflow.
   repository:
     name: Repository
-    needs: [changes, scripts, lint, rust-lint, rust-shard, rust-build, rust, web-build, web, app-browser, e2e, coverage]
+    needs: [changes, scripts, lint, rust-lint, service, rust-report, web-build, web-release, app-browser, e2e, coverage]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -457,7 +462,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Fetch selected browser and workshop completion receipts
+        if: needs.app-browser.result == 'success' || needs.e2e.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ci-result-*
+          path: ${{ runner.temp }}/receipts
+          merge-multiple: true
       - name: Verify all applicable jobs completed successfully
         env:
           JOBS: ${{ toJSON(needs) }}
+          RECEIPTS: ${{ runner.temp }}/receipts
         run: python3 -m tools.ci.gate

@@ -24,6 +24,14 @@ export async function setUpWorkshop(page: Page, code: string) {
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 }
 
+/** Close a newly provisioned sandbox to anonymous visitors. */
+export async function requireWorkshopSignIn(page: Page) {
+  await page.goto("/settings");
+  const policy = page.getByRole("switch", { name: "Require sign-in" });
+  await policy.click();
+  await expect(policy).toBeChecked();
+}
+
 /** Signs in as Ada through the sandbox issuer, which global setup linked to her, and opens the workshop. */
 export async function signIn(page: Page) {
   await page.goto("/login");

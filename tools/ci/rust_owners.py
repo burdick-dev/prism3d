@@ -1,0 +1,253 @@
+"""Run one Rust owner's tests or lint, and combine selected owners' coverage."""
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from tools.process import ToolError, output, run
+
+OWNER_PACKAGES = {
+    "printers": ("printer-service", "prism3d"),
+    "filament": ("filament-service", "filament"),
+    "projects": ("project-service",),
+    "production": ("production-service",),
+    "host": ("prism3d-host", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
+    "storage": ("prism3d-storage",),
+    "shared": (
+        "prism3d-contracts",
+        "prism3d-http",
+        "prism3d-home-assistant-protocol",
+        "test-support",
+        "observations-bench",
+    ),
+}
+
+# Registry suites are gated in the source, so a test binary can exist but run
+# zero tests without this feature. It covers both SQLite and PostgreSQL.
+OWNER_FEATURES = {"storage": ("prism3d-storage/registry",)}
+
+# Cargo's package id, target kinds and target name identify an executable.
+Target = tuple[str, tuple[str, ...], str]
+
+
+class PlanError(ToolError):
+    """The Rust owner run cannot use the requested workspace or coverage inputs."""
+
+
+class PackageOwnershipError(PlanError):
+    """An owner is missing for a workspace package, or refers to a removed package."""
+
+    def __init__(self, unowned: set[str], absent: set[str]) -> None:
+        super().__init__(f"Cargo workspace ownership differs: unowned {sorted(unowned)}, absent {sorted(absent)}")
+        self.unowned, self.absent = unowned, absent
+
+
+class TargetMismatchError(PlanError):
+    """Cargo built different test executables than its metadata lists."""
+
+    def __init__(self, missing: Counter[Target], unexpected: Counter[Target]) -> None:
+        super().__init__(f"Cargo test targets differ: missing {dict(missing)}, unexpected {dict(unexpected)}")
+        self.missing, self.unexpected = missing, unexpected
+
+
+class ArtifactSetMismatchError(PlanError):
+    """The artifact staging directory does not match the selected owner set."""
+
+    def __init__(self, missing: set[str], unexpected: set[str]) -> None:
+        super().__init__(f"Rust coverage artifacts differ: missing {sorted(missing)}, unexpected {sorted(unexpected)}")
+        self.missing, self.unexpected = missing, unexpected
+
+
+class MissingInputError(PlanError):
+    """A selected owner's coverage maps or profiles are absent or empty."""
+
+    def __init__(self, owner: str, extension: str) -> None:
+        super().__init__(f"missing or empty {extension} data for {owner}")
+        self.owner, self.extension = owner, extension
+
+
+def workspace_packages() -> list[dict[str, Any]]:
+    """Read the packages and target declarations from the actual Cargo workspace."""
+    metadata = json.loads(output(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"]))
+    members = set(metadata["workspace_members"])
+    return [pkg for pkg in metadata["packages"] if pkg["id"] in members]
+
+
+def target_key(package_id: str, target: dict[str, Any]) -> Target:
+    return package_id, tuple(target["kind"]), target["name"]
+
+
+def plan(packages: Sequence[dict[str, Any]]) -> dict[str, list[Target]]:
+    """Assign every Cargo test target to the lane that owns its whole package."""
+    owners: dict[str, str] = {}
+    for name, names in OWNER_PACKAGES.items():
+        for package_name in names:
+            if package_name in owners:
+                raise PlanError(f"{package_name} is assigned to both {owners[package_name]} and {name}")
+            owners[package_name] = name
+    actual = {package["name"] for package in packages}
+    if actual != owners.keys():
+        raise PackageOwnershipError(actual - owners.keys(), owners.keys() - actual)
+
+    groups: dict[str, list[Target]] = {name: [] for name in OWNER_PACKAGES}
+    for package in packages:
+        groups[owners[package["name"]]].extend(
+            target_key(package["id"], target) for target in package["targets"] if target["test"]
+        )
+    return groups
+
+
+def scope(owner: str) -> list[str]:
+    """Share one explicit package and feature selection between test and lint."""
+    flags = [flag for package in OWNER_PACKAGES[owner] for flag in ("-p", package)]
+    for feature in OWNER_FEATURES.get(owner, ()):
+        flags.extend(["--features", feature])
+    return flags
+
+
+def verify(expected: Sequence[Target], actual: Sequence[Target]) -> None:
+    """Fail on any omitted (including feature-gated), duplicate or extra executable."""
+    planned, built = Counter(expected), Counter(actual)
+    if planned != built:
+        raise TargetMismatchError(planned - built, built - planned)
+
+
+def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[str, str]) -> list[str]:
+    """Use Cargo's artifact list, not a scan of the cache or a build-layout convention."""
+    # Keep compilation progress and rendered diagnostics on stderr as Cargo prints them.
+    build = subprocess.check_output([*command, "--no-run", "--message-format=json-render-diagnostics"], env=env)
+    artifacts = [
+        message
+        for line in build.splitlines()
+        if (message := json.loads(line))["reason"] == "compiler-artifact" and message.get("executable")
+    ]
+    verify(
+        expected,
+        [target_key(message["package_id"], message["target"]) for message in artifacts if message["profile"]["test"]],
+    )
+    # Integration tests can spawn non-test binaries through CARGO_BIN_EXE_*.
+    return [message["executable"] for message in artifacts]
+
+
+def test_owner(owner: str, root: Path) -> None:
+    """Build and run the owner's tests, then save its compact maps and profiles."""
+    targets = plan(workspace_packages())[owner]
+    if not targets:
+        raise PlanError(f"no Cargo test targets for {owner}")
+    # --tests selects targets with test=true inside these packages, not named
+    # integration tests across the workspace, and keeps Cargo's test runtime setup.
+    command = ["cargo", "test", "--locked", *scope(owner), "--tests"]
+    print(shlex.join(command), flush=True)
+
+    # Match main's cache layout, but never pick up profiles from a previous run.
+    directory = root.resolve() / owner
+    directory.mkdir(parents=True)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(Path("target/llvm-cov-target").resolve()))
+    settings = output(["cargo", "llvm-cov", "show-env"], env=env)
+    for item in shlex.split(settings):
+        key, _, value = item.partition("=")
+        env[key] = value
+    env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
+
+    binaries = build_tests(command, targets, env)
+    run(command, env=env)
+    libdir = output(["rustc", "--print", "target-libdir"]).strip()
+    cov = Path(libdir).parent / "bin/llvm-cov"
+    export_maps(cov, binaries, directory)
+
+
+def lint_owner(owner: str) -> None:
+    """Check Clippy's default and workspace lints on all targets of the selected packages."""
+    plan(workspace_packages())
+    run(["cargo", "clippy", "--locked", *scope(owner), "--all-targets", "--", "-D", "warnings"])
+
+
+def export_maps(cov: Path, binaries: Sequence[str], directory: Path) -> None:
+    """LLVM accepts one binary per conversion. Limit how many large binaries it reads at once."""
+
+    def convert(item: tuple[int, str]) -> None:
+        index, binary = item
+        run([cov, "convert-for-testing", binary, "-o", directory / f"{index}.map"])
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        # Consume the results so a failed conversion fails the owner.
+        list(workers.map(convert, enumerate(binaries)))
+
+
+def coverage_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list[Path]]:
+    """Require exactly one artifact directory per selected owner before inspecting any inputs."""
+    selected = set(owners)
+    if not selected or len(owners) != len(selected) or selected - OWNER_PACKAGES.keys():
+        raise PlanError(f"expected a nonempty set of known Rust owners, got {list(owners)}")
+    found: set[str] = set()
+    unexpected: set[str] = set()
+    for artifact in root.iterdir():
+        if artifact.name in selected and artifact.is_dir():
+            found.add(artifact.name)
+        else:
+            unexpected.add(artifact.name)
+    if found != selected or unexpected:
+        raise ArtifactSetMismatchError(selected - found, unexpected)
+
+    maps: list[Path] = []
+    profiles: list[Path] = []
+    for owner in owners:
+        for extension, files in [("map", maps), ("profraw", profiles)]:
+            inputs = sorted((root / owner).glob(f"*.{extension}"))
+            if not inputs or any(not path.is_file() or path.stat().st_size == 0 for path in inputs):
+                raise MissingInputError(owner, extension)
+            files.extend(inputs)
+    return maps, profiles
+
+
+def report(root: Path, owners: Sequence[str]) -> None:
+    """Merge only the selected owners' counters into lcov.info."""
+    maps, profiles = coverage_inputs(root.resolve(), owners)
+    # Let the same LLVM tools as main merge counters before computing line coverage.
+    # A fresh directory excludes stale binaries, and namespacing avoids PID collisions.
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        for profile in profiles:
+            (Path(directory) / f"{profile.parent.name}-{profile.name}").symlink_to(profile)
+        command = ["cargo", "llvm-cov", "report", "--lcov", "--output-path", "lcov.info"]
+        for path in maps:
+            command.extend(["--object", str(path)])
+        run(command, env=dict(os.environ, CARGO_LLVM_COV_TARGET_DIR=str(Path(directory).resolve())))
+
+
+def main(argv: Sequence[str]) -> int:
+    """Run an owner test or lint lane, or combine coverage from specified owners."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    test = actions.add_parser("test")
+    test.add_argument("owner", choices=OWNER_PACKAGES)
+    test.add_argument("directory", type=Path)
+    lint = actions.add_parser("lint")
+    lint.add_argument("owner", choices=OWNER_PACKAGES)
+    merge = actions.add_parser("report")
+    merge.add_argument("directory", type=Path)
+    merge.add_argument("owners", choices=OWNER_PACKAGES, nargs="+")
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "report":
+            report(args.directory, args.owners)
+        elif args.action == "lint":
+            lint_owner(args.owner)
+        else:
+            test_owner(args.owner, args.directory)
+    except (ToolError, OSError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -2,6 +2,11 @@ import itertools
 import unittest
 from typing import Any
 
+from tools.ci.changes import FULL, SERVICES, WEB
+from tools.ci.coverage.owners import read_owners
+from tools.ci.gate import JOBS
+from tools.ci.rust_owners import OWNER_PACKAGES
+from tools.ci.web_owners import OWNERS
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
@@ -15,9 +20,18 @@ class RepositoryWorkflow(unittest.TestCase):
         gate = self.jobs["repository"]
         self.assertEqual((gate["name"], gate["if"]), ("Repository", "always()"))
         self.assertEqual(sorted(gate["needs"]), sorted(name for name in self.jobs if name != "repository"))
+        self.assertEqual(set(gate["needs"]), JOBS)
+
+    def test_no_planned_owner_is_missing_a_runner_or_coverage_flag(self) -> None:
+        self.assertEqual(SERVICES, set(OWNER_PACKAGES))
+        self.assertEqual(WEB, set(OWNERS))
+        self.assertCountEqual(FULL.coverage, read_owners().keys())
 
     def test_coverage_starts_without_waiting_for_the_browser_scenarios(self) -> None:
-        self.assertEqual(sorted(self.jobs["coverage"]["needs"]), ["changes", "lint", "rust", "scripts", "web"])
+        self.assertEqual(
+            sorted(self.jobs["coverage"]["needs"]),
+            ["changes", "lint", "rust-lint", "rust-report", "scripts", "service", "web-build", "web-release"],
+        )
 
     def test_app_browser_is_independent_of_release_jobs_and_completes_each_selected_cell(self) -> None:
         job = self.jobs["app-browser"]

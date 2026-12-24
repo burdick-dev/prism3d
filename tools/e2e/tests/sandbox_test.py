@@ -2,7 +2,17 @@ import socket
 import unittest
 from unittest.mock import patch
 
-from tools.e2e.sandbox import SUITES, Sandbox, main, project_name, published, setup_code, take_turn, unused_ports
+from tools.e2e.sandbox import (
+    COMPOSED_IMAGE_PROJECT,
+    SUITES,
+    Sandbox,
+    main,
+    project_name,
+    published,
+    setup_code,
+    take_turn,
+    unused_ports,
+)
 from tools.process import ROOT, ToolError
 
 
@@ -17,6 +27,12 @@ class Files(unittest.TestCase):
             for file in suite.files:
                 with self.subTest(suite=name, file=file):
                     self.assertTrue((ROOT / file).is_file())
+
+    def test_composed_uses_the_bundle_but_selects_its_own_browser_suite(self) -> None:
+        composed = SUITES["composed"]
+        self.assertEqual(composed.files, SUITES["bundled"].files)
+        self.assertNotEqual(composed.config, SUITES["bundled"].config)
+        self.assertTrue((ROOT / "e2e" / composed.config).is_file())
 
 
 class Ports(unittest.TestCase):
@@ -40,6 +56,12 @@ class Ports(unittest.TestCase):
     def test_a_suite_without_ports_still_gets_its_settings(self) -> None:
         self.assertEqual(published(SUITES["ingress"], [])["FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE"], "false")
 
+    def test_composed_does_not_inherit_external_search_provider_settings(self) -> None:
+        with patch.dict("os.environ", {"PROJECT_DISCOVER_KEY": "outside-sandbox", "PROJECT_SERPER_ENABLED": "true"}):
+            env = Sandbox("composed", None).env
+            self.assertEqual(env["PROJECT_DISCOVER_KEY"], "")
+            self.assertEqual(env["PROJECT_SERPER_ENABLED"], "false")
+
     def test_printers_owner_uses_both_disposable_ports_and_only_the_test_camera(self) -> None:
         chosen = published(SUITES["printers"], [41000, 41001])
         self.assertEqual(
@@ -62,6 +84,31 @@ class Building(unittest.TestCase):
                 for port in suite.ports:
                     # Compose refuses port 0.
                     self.assertGreater(int(given.get(port, 0)), 0, port)
+
+    def test_composed_retags_loaded_images_without_building_or_removing_them(self) -> None:
+        source = "prism3d-e2e-images-123-1"
+        with (
+            patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
+            patch("tools.e2e.sandbox.run") as run,
+        ):
+            sandbox = Sandbox("composed", None)
+            sandbox.build()
+            self.assertEqual(
+                [call.args[0] for call in run.call_args_list],
+                [
+                    ["docker", "tag", "--", f"{source}-{service}", f"{sandbox.project}-{service}"]
+                    for service in ("prism3d", "workshop-schema", "projects", "mocks")
+                ],
+            )
+
+    def test_composed_refuses_to_use_a_non_sandbox_image_project(self) -> None:
+        with (
+            patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: "prism3d"}, clear=True),
+            patch("tools.e2e.sandbox.run") as run,
+        ):
+            with self.assertRaisesRegex(ToolError, "must name a prism3d-e2e-images-"):
+                Sandbox("composed", None).build()
+            run.assert_not_called()
 
 
 class SetupCode(unittest.TestCase):

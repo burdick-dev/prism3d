@@ -5,10 +5,11 @@ import json
 import os
 import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from tools.ci.browser_apps import browser_apps, published_uses
+from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
+from tools.ci.coverage.codecov import base_has_owner_coverage
 from tools.ci.pr_merge import tested_merge
 from tools.process import exit_status, output
 
@@ -25,27 +26,54 @@ DOCUMENTATION = (
     ".github/CODEOWNERS",
     "*.md",
 )
-WEB = (
-    "apps/*/web/*",
-    "host/web/*",
-    "shared/web/*",
-    "package.json",
-    "bun.lock",
-    "biome.json",
-    "e2e/bare-host.*.ts",
-    "tools/ci/coverage/web_lcov.py",
-    "tools/ci/lit_build.py",
-    "tools/ci/lit_publications.py",
+APPS = frozenset(APP_PATHS)
+SERVICES = APPS - {"settings"} | {"host", "shared", "storage"}
+WEB = APPS | {"host", "shared"}
+COMPOSED_BACKENDS = ("postgres",)
+
+SHARED_INPUTS = (
+    "host/",
+    "shared/",
+    "crates/prism3d/",
+    "crates/ai/",
+    "crates/home-assistant/",
+    "crates/identity/",
+    "crates/contracts/",
+    "crates/test-support/",
+    ".github/workflows/",
+    ".github/actions/",
+    "deploy/",
+    "docker/",
+    "tools/ci/",
 )
-BOTH = (".github/workflows/*", ".github/actions/publish-coverage/*", "codecov.yml")
+SHARED_FILES = {"Dockerfile", ".dockerignore", "codecov.yml"}
 
 
 @dataclass(frozen=True)
 class Selection:
-    """Whether the Rust suite and the web suite must run."""
+    """Owners checked in each layer and the real composed workshop backends."""
 
-    rust: bool
-    web: bool
+    service: frozenset[str] = frozenset()
+    web: frozenset[str] = frozenset()
+    browser: frozenset[str] = frozenset()
+    composed: tuple[str, ...] = ()
+
+    @property
+    def coverage(self) -> list[str]:
+        return sorted([*(f"{owner}-service" for owner in self.service), *(f"{owner}-web" for owner in self.web)])
+
+    def outputs(self) -> dict[str, str]:
+        values = {
+            "service-owners": sorted(self.service),
+            "web-owners": sorted(self.web),
+            "browser-apps": sorted(self.browser),
+            "composed-backends": list(self.composed),
+            "coverage-owners": self.coverage,
+        }
+        return {key: json.dumps(value, separators=(",", ":")) for key, value in values.items()}
+
+
+FULL = Selection(SERVICES, WEB, APPS, COMPOSED_BACKENDS)
 
 
 def matches(path: str, patterns: Iterable[str]) -> bool:
@@ -53,26 +81,57 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def suites(path: str) -> Selection:
-    """The suites one changed path selects."""
-    if matches(path, DOCUMENTATION):
-        return Selection(rust=False, web=False)
-    if matches(path, WEB):
-        return Selection(rust=False, web=True)
-    return Selection(rust=True, web=matches(path, BOTH))
+def app_change(path: str, owner: str) -> Selection:
+    """Check the implementation layer and its browser, not unrelated builds."""
+    app = frozenset({owner})
+    if path.startswith("e2e/"):
+        return Selection(browser=app)
+    if path.startswith(f"apps/{owner}/web/") or owner == "settings":
+        return Selection(web=app, browser=app)
+    if path.startswith((f"apps/{owner}/service/", "crates/")):
+        return Selection(service=app, browser=app)
+    return Selection(service=app, web=app, browser=app)
 
 
-def select(changed: Sequence[str]) -> Selection:
-    """Select suites for the changed paths. An empty diff selects both.
+def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection:
+    """Select the narrowest checks that can verify a changed boundary."""
+    published = frozenset(publication_owners(path, consumers))
+    if published:
+        return Selection(web=published, browser=published, composed=COMPOSED_BACKENDS)
+    modules = module_owners(path)
+    if modules is not None:
+        if not modules:
+            return FULL
+        apps = APPS & modules
+        return Selection((SERVICES & modules) | {"shared"}, apps, apps, COMPOSED_BACKENDS)
+    owner = app_owner(path)
+    if owner is not None:
+        return app_change(path, owner)
+    if path.startswith("storage/service/"):
+        return Selection(service=frozenset({"storage"}))
+    if path in SHARED_FILES or path.startswith(SHARED_INPUTS) or path.startswith("compose"):
+        return FULL
+    if path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"}:
+        return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
+    if path in {"bun.lock", "package.json", "biome.json"}:
+        return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
+    if path.startswith(("e2e/", "tools/e2e/")):
+        return Selection(browser=APPS, composed=COMPOSED_BACKENDS)
+    # A new workspace input or owner is not a reason to run less than before.
+    return FULL
 
-    Documentation selects nothing. The web sources, their build settings and their tooling select
-    web. Workflows, the coverage action and codecov.yml select both. Any other file selects Rust.
-    """
-    paths = [path for path in changed if path]
+
+def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selection:
+    """Select from the tested tree delta; docs skip app jobs and an empty diff runs all."""
+    paths = list(filter(None, changed))
     if not paths:
-        return Selection(rust=True, web=True)
-    selected = [suites(path) for path in paths]
-    return Selection(rust=any(s.rust for s in selected), web=any(s.web for s in selected))
+        return FULL
+    selected = [affected(path, consumers) for path in paths if not matches(path, DOCUMENTATION)]
+    service = frozenset().union(*(plan.service for plan in selected))
+    web = frozenset().union(*(plan.web for plan in selected))
+    browser = frozenset().union(*(plan.browser for plan in selected))
+    composed = COMPOSED_BACKENDS if len(browser) > 1 or any(plan.composed for plan in selected) else ()
+    return Selection(service, web, browser, composed)
 
 
 def write_selection(env: Mapping[str, str]) -> None:
@@ -80,14 +139,15 @@ def write_selection(env: Mapping[str, str]) -> None:
     merge = tested_merge(env)
     command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
     changed = list(filter(None, output(command).split("\0")))
-    selection = select(changed)
-    browser_paths = [path for path in changed if not matches(path, DOCUMENTATION)]
-    apps = browser_apps(browser_paths, published_uses(Path.cwd())) if browser_paths or not changed else []
+    selection = select(changed, published_uses(Path.cwd()))
+    flags = selection.coverage
+    if flags and flags != FULL.coverage and not base_has_owner_coverage(env["GITHUB_REPOSITORY"], merge.base_sha):
+        print(f"No complete owner coverage on tested base {merge.base_sha}; collecting all owner reports")
+        selection = replace(selection, service=SERVICES, web=WEB)
     with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
-        outputs.write(f"rust={str(selection.rust).lower()}\nweb={str(selection.web).lower()}\n")
-        outputs.write(f"browser-apps={json.dumps(apps, separators=(',', ':'))}\n")
-    print(f"Rust build required: {selection.rust}\nWeb tests required: {selection.web}")
-    print(f"Isolated browser suites: {apps}")
+        for key, value in selection.outputs().items():
+            outputs.write(f"{key}={value}\n")
+            print(f"{key}: {value}")
 
 
 def main(argv: Sequence[str]) -> int:

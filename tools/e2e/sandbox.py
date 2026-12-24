@@ -14,7 +14,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from tools.packaging.checks import exit_on_signals
@@ -49,8 +49,20 @@ BUNDLED = Suite(
     ports=("PRISM3D_E2E_PORT", "PRISM3D_E2E_MOCKS_PORT"),
     environment={"PRISM3D_PUBLIC_URL": "http://localhost:{PRISM3D_E2E_PORT}"},
 )
+COMPOSED = replace(
+    BUNDLED,
+    environment={
+        **BUNDLED.environment,
+        "PROJECT_DISCOVER_KEY": "",
+        "PROJECT_SERPER_ENABLED": "false",
+    },
+    config="composed.config.ts",
+    setup_code=("PRISM3D_E2E_COMPOSED_SETUP_CODE", "prism3d"),
+)
+COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 SUITES = {
     "bundled": BUNDLED,
+    "composed": COMPOSED,
     "usb": Suite(
         files=(*BUNDLED.files, "e2e/camera-test.compose.yaml"),
         ports=BUNDLED.ports,
@@ -184,6 +196,13 @@ class Sandbox:
         if self.image:
             # CI has already built this exact target for the bundled scenarios.
             run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
+        elif self.suite is COMPOSED and (source := self.env.get(COMPOSED_IMAGE_PROJECT)):
+            # Hosted Bake loaded exact-candidate images under its own Compose project.
+            # Give this run its own tags so cleanup never removes the source tags.
+            if not re.fullmatch(r"prism3d-e2e-images-[a-z0-9-]+", source):
+                raise ToolError(f"{COMPOSED_IMAGE_PROJECT} must name a prism3d-e2e-images-* build project")
+            for service in ("prism3d", "workshop-schema", "projects", "mocks"):
+                run(["docker", "tag", "--", f"{source}-{service}", f"{self.project}-{service}"], env=self.env)
         else:
             self.compose("build")
 
@@ -208,7 +227,7 @@ class Sandbox:
         self.compose("logs", "--no-color", "--tail", "40", check=False)
 
     def test(self, arguments: Sequence[str]) -> None:
-        private = {*self.suite.secrets, "FILAMENT_E2E_IMAGE"}
+        private = {*self.suite.secrets, "FILAMENT_E2E_IMAGE", COMPOSED_IMAGE_PROJECT}
         env = {key: value for key, value in self.env.items() if key not in private}
         run(["bunx", "playwright", "test", "-c", self.suite.config, *arguments], cwd=E2E, env=env)
 

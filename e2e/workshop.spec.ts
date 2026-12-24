@@ -3,7 +3,7 @@ import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { publishedUrl, releaseManifest } from "./release-document";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
-import { addSlotPrinter, addSlotSpool, openSlotDetails, slotSpoolColor, slotWeight } from "./workshop-spool";
+import { addSlotPrinter, addSlotSpool, expectLiveSlotSpool, openSlotDetails, slotWeight } from "./workshop-spool";
 
 test("a person signs in", async ({ page }) => {
   await signIn(page);
@@ -109,56 +109,7 @@ test("every app uses the saved dark canvas before its bundles load", async ({ pa
 
 test("an open printer slot shows its Filament spool, live weight, and link to the spool", async ({ page }) => {
   await signIn(page);
-  const { code, path } = await addSlotSpool(page, await addSlotPrinter(page));
-
-  // Watch the browser's real stream without routing or replacing any requests.
-  const changedSpools = new Set<string>();
-  const network = await page.context().newCDPSession(page);
-  await network.send("Network.enable");
-  network.on("Network.eventSourceMessageReceived", ({ eventName, data }) => {
-    if (eventName !== "spools") return;
-    const event: unknown = JSON.parse(data);
-    if (event && typeof event === "object" && "ids" in event && Array.isArray(event.ids)) {
-      for (const id of event.ids) if (typeof id === "string") changedSpools.add(id);
-    }
-  });
-  let streamType: string | undefined;
-  page.on("response", (response) => {
-    if (new URL(response.url()).pathname === "/api/filament/events") {
-      streamType = response.headers()["content-type"];
-    }
-  });
-  await page.goto("/");
-  const details = await openSlotDetails(page);
-  const openSpool = details.getByRole("link", { name: "Open spool →", exact: true });
-  await expect(openSpool).toHaveAttribute("href", path);
-  const reading = remainingWeight(details);
-  await expect(reading).toBeVisible();
-  await expect(reading).toHaveAttribute("value", String(slotWeight));
-  await expect.poll(() => streamType).toBe("text/event-stream");
-
-  const navigations: string[] = [];
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) navigations.push(frame.url());
-  });
-  // Use the signed-in session, but no UI in this tab to trigger a local refresh.
-  changedSpools.clear();
-  const weighed = await page.request.post(`/api${path}/weight`, { data: { remaining_grams: 642.5 } });
-  expect(weighed.status()).toBe(200);
-  await expect.poll(() => changedSpools.has(code)).toBe(true);
-  await expect(reading).toHaveAttribute("value", "642.5");
-  await expect(reading).toBeVisible();
-  expect(navigations).toEqual([]);
-  await network.detach();
-
-  await openSpool.click();
-  await expect(page).toHaveURL(path);
-  await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
-  const nav = page.getByRole("navigation", { name: "Main" });
-  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
-  await expect(inventory).toHaveAttribute("href", "/filament");
-  await expect(inventory).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
+  await expectLiveSlotSpool(page);
 });
 
 test("a printer card remains usable when Filament cannot load and shows the spool after reload", async ({ page }) => {

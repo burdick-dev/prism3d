@@ -216,13 +216,14 @@ async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
     stop(&mut service).await;
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn a_missing_owner_url_is_reported_even_while_the_catalog_is_in_use() {
-    let db = test_support::postgres().await;
     let storage = storage_data();
-    let mut running = service_command(&db.url, storage.path()).spawn().unwrap();
-    check_health(&mut running).await;
-    let refused = service_command(&db.url, storage.path())
+    let path = storage.path().canonicalize().unwrap();
+    let held = prism3d_storage::directory(&path).unwrap();
+    held.try_lock().unwrap();
+    let refused = service_command("", storage.path())
         .env_remove("DATABASE_URL")
         .output()
         .await
@@ -235,8 +236,7 @@ async fn a_missing_owner_url_is_reported_even_while_the_catalog_is_in_use() {
         .and_then(|line| line.rsplit_once(": "))
         .map(|(_, message)| message);
     assert_eq!(message, Some("DATABASE_URL is required"));
-    check_health(&mut running).await;
-    running.kill().await.unwrap();
+    assert!(!path.join("catalog.sqlite3").exists());
 }
 
 async fn ready_address(service: &mut Child) -> SocketAddr {

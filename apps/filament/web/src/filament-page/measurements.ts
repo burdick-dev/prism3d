@@ -30,66 +30,78 @@ export function propertyName(property: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const madeNotes: Partial<Record<NonNullable<Measurement["made"]>, string>> = {
-  moulded: " (moulded)",
-  annealed: " (annealed)",
-};
+const materialProperties = new Set([
+  "density",
+  "melt_flow_rate",
+  "glass_transition",
+  "crystallization_temperature",
+  "melting_temperature",
+  "water_absorption",
+]);
 
-export const reading = (measurement: Measurement | undefined) =>
-  measurement
-    ? `${resultAmount(measurement)} ${measurement.unit.replace(/m2$/, "m²")}${measurement.made ? (madeNotes[measurement.made] ?? "") : ""}`
-    : NONE;
+export const specimenOf = (result: Measurement) =>
+  result.made ?? (materialProperties.has(result.property) ? null : "unspecified");
 
-type Cell = "xy" | "z" | "name";
+export const measurementUnit = (unit: string) => unit.replace(/m2$/, "m²").replace(/cm3$/, "cm³");
+
+export const measurementValue = (result: Measurement) => `${resultAmount(result)} ${measurementUnit(result.unit)}`;
+
+export function reading(measurement: Measurement | undefined) {
+  if (!measurement) return NONE;
+  const { made } = measurement;
+  return `${measurementValue(measurement)}${made === "moulded" || made === "annealed" ? ` (${made})` : ""}`;
+}
+
+type Direction = "xy" | "z";
+type Cell = Direction | "other";
 
 export type Row = {
   property: string;
-  xy?: Measurement;
-  z?: Measurement;
-  value?: Measurement;
-  notes: Partial<Record<Cell, Note[]>>;
+  results: Record<Cell, Measurement[]>;
+  notes: Partial<Record<Direction | "name", Note[]>>;
   /** The unit a row with only held-back values would read in. */
   unit?: string | null;
 };
 
-const cellOf = (direction: string | null): Cell => (direction === "XY" ? "xy" : direction === "Z" ? "z" : "name");
+const columnOf = (direction: string | null): Direction | null =>
+  direction === "XY" ? "xy" : direction === "Z" ? "z" : null;
 
 function addResult(row: Row, measurement: Measurement) {
-  if (measurement.direction === "XY") row.xy ??= measurement;
-  else if (measurement.direction === "Z") row.z ??= measurement;
-  else row.value ??= measurement;
+  const column = measurement.made === "printed" ? columnOf(measurement.direction) : null;
+  row.results[column ?? "other"].push(measurement);
 }
 
 function addNote(row: Row, note: Note) {
-  const cell = cellOf(note.erratum.direction);
+  const cell = columnOf(note.erratum.direction) ?? "name";
   row.notes[cell] = [...(row.notes[cell] ?? []), note];
   row.unit ??= note.erratum.unit;
 }
 
 /** Held-back directions decide only when a row has no result of its own. */
-const directed = (row: Row) =>
-  row.xy !== undefined ||
-  row.z !== undefined ||
-  (row.value === undefined && (row.notes.xy !== undefined || row.notes.z !== undefined));
-const isThermal = (row: Row) => (row.value?.unit ?? row.unit) === "°C";
+export const hasPrintedColumns = (row: Row) =>
+  row.results.xy.length > 0 ||
+  row.results.z.length > 0 ||
+  (row.results.other.length === 0 && (row.notes.xy !== undefined || row.notes.z !== undefined));
+
+function groupOf(row: Row) {
+  if (hasPrintedColumns(row)) return "mechanical";
+  if ((row.results.other[0]?.unit ?? row.unit) === "°C") return "thermal";
+  return row.results.other.some((result) => specimenOf(result) !== null) ? "mechanical" : "other";
+}
 
 /** Each group preserves sheet order, with rows for held-back-only results at the end. */
 export function groups(datasheet: readonly Measurement[], notes: readonly Note[] = []) {
   const rows = new Map<string, Row>();
   const rowOf = (property: string) => {
-    const row = rows.get(property) ?? { property, notes: {} };
+    const row = rows.get(property) ?? { property, results: { xy: [], z: [], other: [] }, notes: {} };
     rows.set(property, row);
     return row;
   };
   for (const measurement of datasheet) addResult(rowOf(measurement.property), measurement);
   for (const note of notes) if (note.erratum.property !== null) addNote(rowOf(note.erratum.property), note);
-  const all = [...rows.values()];
-  const undirected = all.filter((row) => !directed(row));
-  return {
-    mechanical: all.filter(directed),
-    thermal: undirected.filter(isThermal),
-    other: undirected.filter((row) => !isThermal(row)),
-  };
+  const grouped: Record<ReturnType<typeof groupOf>, Row[]> = { mechanical: [], thermal: [], other: [] };
+  for (const row of rows.values()) grouped[groupOf(row)].push(row);
+  return grouped;
 }
 
 export type SheetFilament = Pick<Filament, "datasheet" | "data_sheet_url" | "safety_sheet_url"> & {

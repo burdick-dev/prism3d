@@ -76,7 +76,8 @@ async function findColor(form: ReturnType<typeof within>, name = /Cotton White/)
 test("the spool's copied measurements are not replaced by catalog results", async () => {
   await detail(spool, { [`GET ${filamentPath}`]: { body: catalogReply } });
   const sheet = within(await screen.findByRole("region", { name: "Datasheet" }));
-  expect(sheet.getByRole("cell", { name: "55 MPa" })).toBeInstanceOf(HTMLElement);
+  expect(sheet.getByText("55 MPa", { exact: true }).textContent).toBe("55 MPa");
+  expect(sheet.queryByText("52 MPa", { exact: true })).toBeNull();
   expect((await sheet.findByRole("link", { name: "Data sheet" })).getAttribute("href")).toBe(
     "https://example.com/polyterra.pdf",
   );
@@ -85,7 +86,7 @@ test("the spool's copied measurements are not replaced by catalog results", asyn
 test("a missing catalog filament does not hide the spool's copied measurements", async () => {
   await detail();
   const sheet = within(await screen.findByRole("region", { name: "Datasheet" }));
-  expect(sheet.getByRole("cell", { name: "55 MPa" })).toBeInstanceOf(HTMLElement);
+  expect(sheet.getByText("55 MPa", { exact: true }).textContent).toBe("55 MPa");
   expect(sheet.queryByRole("link", { name: "Data sheet" })).toBeNull();
 });
 

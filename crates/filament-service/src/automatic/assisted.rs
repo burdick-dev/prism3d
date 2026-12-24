@@ -128,24 +128,27 @@ async fn select_visits(
     start: Time,
     spools: Vec<Uuid>,
 ) -> Result<(), Failure> {
+    let selected = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(spools).cast_as("uuid[]")),
+            "spool_id",
+        )
+        .take();
     let participation = Query::select()
         .expr(Expr::val(id))
-        .column(("s", "unnest"))
+        .column(("s", "spool_id"))
         .expr(Func::greatest([
             Expr::col(("v", "arrived_at")),
             Expr::val(start),
         ]))
         .column(("v", "left_at"))
-        .from_function(
-            Func::cust("unnest").arg(Expr::val(spools).cast_as("uuid[]")),
-            "s",
-        )
+        .from_subquery(selected, "s")
         .join_as(
             JoinType::LeftJoin,
             "dryer_visits",
             "v",
             Expr::col(("v", "spool_id"))
-                .equals(("s", "unnest"))
+                .equals(("s", "spool_id"))
                 .and(Expr::col(("v", "place_id")).eq(place))
                 .and(
                     Expr::col(("v", "left_at"))

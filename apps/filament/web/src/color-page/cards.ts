@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { catalogSwatch } from "../catalog/swatches";
 import type { Color, Filament, Size } from "../data/catalog";
 import { grams, NONE, sourceName, swatchFill } from "../data/format";
 import { panelHead, sizeName, storeLinks } from "../filament-page/settings";
@@ -6,16 +7,23 @@ import { colorStores, colorValues, productNote } from "./color-values";
 
 const SCOPE = "filament-color-detail";
 
-export function colorCard(color: Color, id: string) {
+export function colorCard(color: Color, id: string, approximate?: string) {
   const source = color.sources["hex"];
-  const fill = swatchFill(color.hex, color.hexes);
+  const shade = catalogSwatch(color, approximate);
+  const fill = swatchFill(shade.hex, shade.hexes);
+  const title = {
+    sourced: "Catalog color",
+    approximate: "Approximate swatch · No published color code",
+    unknown: "No swatch · No published color code",
+  }[shade.kind];
+  const sourceNote = [color.hex, source ? sourceName(source) : null].filter(Boolean).join(" · ");
   return html`<section class="filament-panel color-card filament-color-detail-panel filament-color-detail-compact" aria-labelledby=${id}>
     ${panelHead(id, "Color", SCOPE, "Transmission distance (TD) describes how far light passes through the filament.")}
     <ul class="color-swatches filament-color-detail-swatches">
-      <li class="filament-color-detail-swatch">
-        <span class="color-block filament-color-detail-block" style=${fill ? `background: ${fill}` : nothing}></span>
-        <p class="name filament-color-detail-name">Catalog color</p>
-        <p class="notes filament-color-detail-notes">${[color.hex ?? NONE, source ? sourceName(source) : null].filter(Boolean).join(" · ")}</p>
+      <li class="filament-color-detail-swatch" data-swatch=${shade.kind}>
+        <span class="color-block filament-color-detail-block" style=${fill ? `background: ${fill}` : nothing} aria-hidden="true"></span>
+        <p class="name filament-color-detail-name">${title}</p>
+        ${shade.kind === "sourced" ? html`<p class="notes filament-color-detail-notes">${sourceNote}</p>` : nothing}
       </li>
     </ul>
     <dl class="color-values filament-color-detail-values">

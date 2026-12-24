@@ -1,0 +1,11 @@
+:is(filament-catalog, filament-filament-detail, filament-color-detail) .swatch {
+  display: inline-block;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+:is(filament-catalog, filament-filament-detail, filament-color-detail) .swatch.unknown {
+  border-style: dashed;
+  background: var(--sunken);
+}

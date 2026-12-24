@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mount, open, screen, waitFor, within } from "../../../__tests__/fixture";
 import { amareloPage, charcoalPage, polyterra } from "../../../catalog/__tests__/fixtures";
+import type { ColorPage } from "../../../data/catalog";
 import { listed, shelf } from "../../../my-spools/__tests__/fixtures";
 
 afterEach(() => document.body.replaceChildren());
@@ -23,6 +24,40 @@ const showAmarelo = (body: typeof amareloPage) =>
     { [amarelo]: { body }, [SHELF]: { body: shelf } },
     { attributes: { "record-id": amareloPage.color.id } },
   );
+
+test.each([
+  ["approximate", null, "#FF8C00", "#FF8C00"],
+  ["unknown", null, undefined, ""],
+  ["sourced", "#1B1B1B", "#FF8C00", "#1B1B1B"],
+] as const)("a %s swatch stays separate from measured color data and the label", async (kind, hex, fallback, fill) => {
+  const body: ColorPage = {
+    ...charcoalPage,
+    color: { ...color, hex, hexes: [], lab: null },
+    ...(fallback ? { approximate_swatch: fallback } : {}),
+  };
+  await mount(
+    "filament-color-detail",
+    { [COLOR]: { body }, [SHELF]: { body: shelf } },
+    {
+      attributes: { "record-id": id },
+    },
+  );
+  const details = await screen.findByRole("region", { name: "Color" });
+  const preview = details.querySelector<HTMLElement>("[data-swatch]");
+  expect(preview?.dataset["swatch"]).toBe(kind);
+  expect(preview?.querySelector<HTMLElement>(".color-block")?.style.background).toBe(fill);
+  expect(
+    screen.getByRole("heading", { level: 1 }).closest("header")?.querySelector<HTMLElement>(".swatch")?.style
+      .background,
+  ).toBe(fill);
+  const values = within(details).getAllByRole("definition");
+  expect(values[0]?.querySelector(".value")?.textContent).toBe(hex ? "27, 27, 27" : "—");
+  expect(values[1]?.querySelector(".value")?.textContent).toBe("—");
+  const label = within(await screen.findByRole("region", { name: "Catalog label" }));
+  expect(label.getByRole("link", { name: "View" }).getAttribute("href")).toBe(
+    `/api/filament/labels/colors/${id}.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=td`,
+  );
+});
 
 test("a translated color heading also exposes the manufacturer's original name", async () => {
   await showAmarelo(amareloPage);

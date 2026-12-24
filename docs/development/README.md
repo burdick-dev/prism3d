@@ -746,8 +746,14 @@ in addition to the existing filament search fields. Unlocalized reads, the publi
 previews, spool records, matching and imports use canonical data. The producer
 ([catalog #231](https://github.com/burdick-dev/prism3d-filament-catalog/issues/231)) owns the reviewed rows, keyed
 by canonical color ID and locale in `color_names`, and their provenance. The first artifact with this
-table is catalog 21. Its `color_swatches` table is required by the exact schema, but is not displayed
-until [#742](https://github.com/burdick-dev/prism3d/issues/742).
+table is catalog 21.
+
+For [approximate swatches (#742)](https://github.com/burdick-dev/prism3d/issues/742), the browser routes
+read the catalog's `color_swatches` table. A sourced HEX takes precedence, including a multi-color
+list, then a reviewed display-only approximation, then a neutral placeholder. Card `swatches`
+contain display HEX values or `null` for a placeholder. Filament detail adds a sparse `approximate_swatches`
+map keyed by canonical color ID, and color detail adds `approximate_swatch`, only when used. These
+fields do not replace `hex` or `hexes`, and are not part of filtering, matching, labels or the public API.
 
 The filament service draws labels, Classic 40 × 30 mm ([ADR 0017](../adr/0017-filament-labels.md)). `GET /api/filament/labels/colors/{id}.{png|svg|pdf}` draws a color's catalog label, whose QR code opens its page. `GET /api/filament/labels/spools/{code}.{png|svg|pdf}` draws a spool's library label, with its code, whose QR code opens `/filament/s/{code}`. The query takes:
 - `rgb`: `hex`, `rgb` or `none`.

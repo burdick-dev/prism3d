@@ -3,6 +3,7 @@ import { type Card, filamentHref } from "../data/catalog";
 import { counted, degrees, drying, summary } from "../data/format";
 import { link } from "../link";
 import { swatch } from "../swatch";
+import "./swatches.css";
 
 export function filamentCard(filament: Card) {
   const hidden = filament.color_count - filament.swatches.length;

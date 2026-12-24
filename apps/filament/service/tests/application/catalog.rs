@@ -52,6 +52,52 @@ async fn start_catalog(inventory: &OwnerDatabase) -> String {
 }
 
 #[tokio::test]
+async fn catalog_browsing_draws_approximate_swatches_without_giving_the_color_a_code() {
+    let folder = tempfile::tempdir().expect("disposable catalog");
+    let rows = format!(
+        "{}\n
+        UPDATE colors SET hex = NULL, families = '[]', sources = '{{}}' WHERE id = '0f6c2f6e-0001-4000-8000-000000000005';
+        INSERT INTO color_swatches VALUES ('0f6c2f6e-0001-4000-8000-000000000005', '#FF8C00');
+        INSERT INTO colors (id, filament_id, name) VALUES ('0f6c2f6e-0001-4000-8000-000000000006', 'prusa-petg', 'Unknown Shade');
+        UPDATE colors SET origin = 'ofdb' WHERE id = '0f6c2f6e-0001-4000-8000-000000000006';",
+        test_support::CATALOG_ROWS,
+    );
+    test_support::write_catalog(folder.path(), test_support::CATALOG_SCHEMA, &rows);
+    let inventory = OwnerDatabase::fresh().await;
+    let (listener, router) =
+        filament_service::start(&settings(&inventory, folder.path().to_path_buf()))
+            .await
+            .expect("start");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(filament_service::serve(listener, router));
+
+    let search = "/api/filament/catalog/filaments?q=prusa+orange";
+    let (status, page) = get(&address, search).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["filaments"][0]["swatches"], json!(["#FF8C00", null]));
+
+    let (status, filtered) = get(&address, &format!("{search}&color=orange")).await;
+    assert_eq!(status, 200);
+    assert_eq!(filtered["total"], 0);
+
+    let orange = "0f6c2f6e-0001-4000-8000-000000000005";
+    let (status, grid) = get(&address, "/api/filament/catalog/filaments/prusa-petg").await;
+    assert_eq!(status, 200);
+    assert_eq!(grid["approximate_swatches"], json!({ (orange): "#FF8C00" }));
+
+    let (status, detail) = get(
+        &address,
+        "/api/filament/catalog/colors/868521e4-3d15-525d-87eb-dcc86fc4c9ce",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(detail["color"]["id"], orange);
+    assert_eq!(detail["color"]["hex"], Value::Null);
+    assert_eq!(detail["color"]["lab"], Value::Null);
+    assert_eq!(detail["approximate_swatch"], "#FF8C00");
+}
+
+#[tokio::test]
 async fn the_filament_page_adds_only_resolved_names_without_changing_color_records() {
     let inventory = OwnerDatabase::fresh().await;
     let address = start_catalog(&inventory).await;

@@ -191,15 +191,15 @@ create table job_events (
     occurred_at text not null,
     spool_id blob check (length(spool_id) = 16),
     -- PostgreSQL numeric(12,3) grams, stored exactly as integer milligrams.
-    weight_grams integer check (weight_grams between 1 and 999999999999),
+    weight_milligrams integer check (weight_milligrams between 1 and 999999999999),
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%f','now') || '000Z'),
     message text,
     level text check (level in ('info', 'check', 'act', 'stop')),
     code text,
     said text,
     constraint job_events_filament_used check (
-        (kind = 'filament_used' and spool_id is not null and weight_grams is not null and weight_grams > 0)
-        or (kind <> 'filament_used' and spool_id is null and weight_grams is null)
+        (kind = 'filament_used' and spool_id is not null and weight_milligrams is not null and weight_milligrams > 0)
+        or (kind <> 'filament_used' and spool_id is null and weight_milligrams is null)
     ),
     constraint job_events_error check (
         (kind = 'error' and message is not null and level is not null)

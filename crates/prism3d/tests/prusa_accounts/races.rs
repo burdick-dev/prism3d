@@ -254,8 +254,8 @@ async fn swapping_sealed_grants_cannot_move_access_between_connections() {
     machines_query!(
         &db.pool,
         execute,
-        "update prusa_accounts a set sealed_grant = b.sealed_grant
-         from prusa_accounts b where a.id <> b.id",
+        "update prusa_accounts as a set sealed_grant = b.sealed_grant
+         from prusa_accounts as b where a.id <> b.id",
     )
     .unwrap();
     let calls = workshop.prusa.calls();

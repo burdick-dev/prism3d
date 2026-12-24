@@ -149,19 +149,7 @@ async fn job_events_keep_filament_use_separate_from_status() {
     }
 
     let spool = Uuid::new_v4();
-    machines_sql!(
-        &db.pool,
-        |timestamp| sqlx::query(
-            "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_grams)
-             values ($1, $2, 'filament_used', $3, $4, 12.5)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(job)
-        .bind(timestamp(at))
-        .bind(spool),
-        execute
-    )
-    .expect("filament used");
+    assert_eq!(save_filament_use(&db.pool, job, at, spool).await, 12_543);
 
     let rejected = machines_sql!(
         &db.pool,
@@ -176,6 +164,40 @@ async fn job_events_keep_filament_use_separate_from_status() {
     )
     .expect_err("filament use without a spool and weight is invalid");
     assert!(rejected.as_database_error().unwrap().is_check_violation());
+}
+
+async fn save_filament_use(
+    pool: &printer_service::database::Pool,
+    job: Uuid,
+    at: chrono::DateTime<chrono::Utc>,
+    spool: Uuid,
+) -> i64 {
+    machines_sql!(
+        pool,
+        |pg| sqlx::query_scalar(
+            "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_grams)
+             values ($1, $2, 'filament_used', $3, $4, 12.543)
+             returning cast(weight_grams * 1000 as bigint)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(job)
+        .bind(at)
+        .bind(spool)
+        .fetch_one(pg)
+        .await,
+        |local| sqlx::query_scalar(
+            "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_milligrams)
+             values ($1, $2, 'filament_used', $3, $4, 12543)
+             returning weight_milligrams",
+        )
+        .bind(Uuid::new_v4())
+        .bind(job)
+        .bind(at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+        .bind(spool)
+        .fetch_one(local)
+        .await
+    )
+    .expect("filament used")
 }
 
 #[tokio::test]

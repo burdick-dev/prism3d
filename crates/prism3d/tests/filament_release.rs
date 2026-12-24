@@ -481,10 +481,17 @@ async fn the_workshop_reopens_its_default_machines_file_after_process_restart() 
     for peer in ["profiles", "spools", "plate_requests"] {
         assert!(!common::machines::has_relation(&machines, peer).await);
     }
+    let peer = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", peer.local_addr().unwrap());
     let id = uuid::Uuid::new_v4();
     let stored = machines_sql!(
         &machines,
-        sqlx::query("insert into printers (id, name) values ($1, 'Fixture printer')").bind(id),
+        sqlx::query(
+            "insert into printers (id, name, protocol, address)
+             values ($1, 'Fixture printer', 'moonraker', $2)"
+        )
+        .bind(id)
+        .bind(&address),
         execute
     )
     .unwrap();

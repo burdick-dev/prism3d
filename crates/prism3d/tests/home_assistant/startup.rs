@@ -202,9 +202,9 @@ async fn the_binary_requires_the_settings_key_check_in_each_owner_store() {
         .unwrap();
     assert_key_registration(&db, false, false).await;
 
-    crate::machines_sql!(&db.pool, sqlx::query(hide_check), execute).unwrap();
+    reject_machines_check(&db.pool, true).await;
     assert_key_check_failure(&db, key.path(), "Machines").await;
-    crate::machines_sql!(&db.pool, sqlx::query(restore_check), execute).unwrap();
+    reject_machines_check(&db.pool, false).await;
     assert_key_registration(&db, true, false).await;
 
     let mut server = command(&db.host_url, &db.machines)
@@ -215,6 +215,27 @@ async fn the_binary_requires_the_settings_key_check_in_each_owner_store() {
     ready_address(&mut output, &mut String::new()).await;
     assert_key_registration(&db, true, true).await;
     stop(&mut server).await;
+}
+
+async fn reject_machines_check(pool: &printer_service::database::Pool, reject: bool) {
+    // Keep the owner schema recognizable so startup reaches the key check.
+    crate::machines_sql!(
+        pool,
+        |pg| sqlx::raw_sql(if reject {
+            "create function refuse_key_check() returns trigger language plpgsql as $$
+                begin raise exception 'fixture rejects key check'; end $$;
+             create trigger refuse_key_check before insert on ai_settings_key_check
+                for each row execute function refuse_key_check()"
+        } else {
+            "drop trigger refuse_key_check on ai_settings_key_check; drop function refuse_key_check()"
+        }).execute(pg).await.map(drop),
+        |local| sqlx::raw_sql(if reject {
+            "create trigger refuse_key_check before insert on ai_settings_key_check
+                begin select raise(abort, 'fixture rejects key check'); end"
+        } else {
+            "drop trigger refuse_key_check"
+        }).execute(local).await.map(drop)
+    ).unwrap();
 }
 
 async fn assert_key_check_failure(db: &common::Database, key: &std::path::Path, owner: &str) {

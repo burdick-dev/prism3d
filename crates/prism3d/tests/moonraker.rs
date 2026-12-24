@@ -531,10 +531,10 @@ async fn a_printer_keeps_its_last_readings_when_its_heaters_stop_answering() {
 async fn a_failed_printer_query_is_not_an_empty_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
-    // Break the list query without dropping views that depend on this column.
+    // Break the list query without dropping views that depend on the table.
     machines_sql!(
         &db.pool,
-        sqlx::query("alter table printers rename column address to address_moved"),
+        sqlx::query("alter table printers rename to unavailable_printers"),
         execute
     )
     .unwrap();

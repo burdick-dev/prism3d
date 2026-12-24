@@ -284,7 +284,8 @@ fn the_svg_carries_its_text_as_outlines_so_it_prints_without_the_font() {
     // Drawn with no fonts at all, the brand and the color name are still there, where Figma
     // puts them: the brand along the top and the name under the black bar.
     let options = resvg::usvg::Options::default();
-    let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options).expect("parses");
+    let resolvers = resvg::usvg::Resolvers::default();
+    let tree = resvg::usvg::Tree::from_data(file.as_bytes(), &options, &resolvers).expect("parses");
     let read = |text: &str| svg2pdf::usvg::Tree::from_str(text, &with_figtree()).expect("parses");
     assert!(
         !holds_text(read(&file).root()),

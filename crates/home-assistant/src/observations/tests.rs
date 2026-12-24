@@ -5,13 +5,36 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use futures::{FutureExt, SinkExt, StreamExt};
+use prism3d_host_db::{Pool, query_pool};
+use sea_query::{Expr, Query};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Instant, advance, pause, resume, timeout};
 use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
+use uuid::Uuid;
 
 use super::{Connection, Subscription, client::Error, listen, next_refresh};
+
+pub(crate) const SOURCE: Uuid = Uuid::from_u128(1);
+pub(crate) const REVISION: Uuid = Uuid::from_u128(2);
+pub(crate) const PLACE: Uuid = Uuid::from_u128(3);
+pub(crate) const BINDING: Uuid = Uuid::from_u128(4);
+pub(crate) const ADDRESS: &str = "http://fixture.invalid";
+
+pub(crate) async fn configure(pool: &Pool, address: &str) {
+    let query = Query::insert()
+        .into_table("home_assistant_connection")
+        .columns(["source_id", "revision", "url", "access_token"])
+        .values_panic([
+            Expr::val(SOURCE),
+            Expr::val(REVISION),
+            Expr::val(address),
+            Expr::val("fixture"),
+        ])
+        .take();
+    query_pool!(pool, query, query_with, execute).unwrap();
+}
 
 type Peer = WebSocketStream<TcpStream>;
 const LIMIT: Duration = Duration::from_secs(2);

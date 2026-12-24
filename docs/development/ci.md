@@ -115,7 +115,7 @@ The checks are:
 - `rust-lint`, `service` and `rust-report`: workspace formatting and selected service packages' Clippy and [ratchet](#ratchet) checks run alongside the owner test jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
-- `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real current PostgreSQL-backed package. The [wider release suites](#temporary-local-only-e2e) remain local
+- `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real package with SQLite Projects and PostgreSQL peers. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Only scans of `refs/heads/main` publish GitHub issues. This includes the scheduled scan, manual runs on `main`, and the existing workflow-change push trigger. Pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high. It labels them `semgrep` and either `semgrep-high` or `semgrep-critical`. The issue links to the scanned commit and workflow run rather than copying source snippets or scanner messages into the public tracker.
@@ -277,7 +277,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI. It checks only real cross-owner behavior and uses the current disposable PostgreSQL-backed package. The full bundled browser suite, standalone owner suites, Supervisor ingress and package recovery are still local. The isolated `app-browser` matrix does not build or start packages.
+The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI. It checks only real cross-owner behavior in a disposable package with SQLite Projects and PostgreSQL peers. The full bundled browser suite, standalone owner suites, Supervisor ingress and package recovery are still local. The isolated `app-browser` matrix does not build or start packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -391,19 +391,25 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service`; the same owner tests run with SQLite and PostgreSQL |
 | Production | `production-service` |
-| Host | `prism3d-host`, identity, AI and Home Assistant |
+| Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds the SQLite Filament and Projects owner passes to the
-workspace's PostgreSQL pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+instrumented dependency cache. It adds the SQLite Filament, Host and Projects owner passes to one
+workspace PostgreSQL pass before exporting a single report. Both workflows use
+`CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
 still provisions disposable PostgreSQL databases when a test uses the Host sign-in or Machines
 contracts. Verifying the read-only catalog does not exercise the Filament owner database.
+
+For Host, set `HOST_TEST_ENGINE=sqlite` or `HOST_TEST_ENGINE=postgres` and run
+`cargo test --locked -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant`.
+Host fixtures assert the selected native database. A Filament run does not override Host's
+database selector or the PostgreSQL-only peer fixtures it explicitly needs.
 
 For a direct Projects run, set `PROJECTS_TEST_ENGINE=sqlite` or `PROJECTS_TEST_ENGINE=postgres`
 and run `cargo test --locked -p project-service`. The Projects executable uses a separate
@@ -411,6 +417,12 @@ managed Storage catalog regardless of its owner engine. `e2e/run-projects-standa
 uses local SQLite for Projects but the existing PostgreSQL-backed Host fixture for sign-in.
 The composed Workshop browser sandbox also selects SQLite for Projects; its remaining
 PostgreSQL owners are unchanged. Neither fixture demonstrates an all-SQLite Workshop.
+
+`cargo test --locked -p filament-service --test application sqlite_release::` starts the
+standalone binary with no PostgreSQL service or URL, signs in, and checks the same inventory
+and Host session after a process restart. `cargo test --locked -p prism3d --test filament_release`
+also checks the mixed-engine Workshop alongside the PostgreSQL comparison. Neither replaces
+the package-level SQLite recovery checks planned in #544.
 
 PRs keep inputs and completion receipts for GitHub's 30-day rerun window. `changes` resolves stable
 once for all selected owners and the merger. **Re-run failed jobs** reuses that version and successful

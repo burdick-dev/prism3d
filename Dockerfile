@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
+    cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
     rm -r crates host apps shared storage
 
 # Cargo parses every workspace member even when building only one service.
@@ -34,13 +34,13 @@ RUN set -eu; \
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests \
-    crates/prism3d crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
+    crates/prism3d crates/host-db crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
     host/service apps/printers/service apps/production/service shared/http shared/home-assistant storage/service ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=apps/filament/service/tests --exclude=storage/service/tests \
-    apps/filament/service crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
+    apps/filament/service crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
     host/service shared/http shared/home-assistant storage/service ./
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 

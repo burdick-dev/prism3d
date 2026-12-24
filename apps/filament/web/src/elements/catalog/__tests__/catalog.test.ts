@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mount, open, screen, viewport, waitFor, within } from "../../../__tests__/fixture";
-import { card, overview, page, polyterra } from "../../../catalog/__tests__/fixtures";
+import { card, overview, page, polyterra, threeDFila } from "../../../catalog/__tests__/fixtures";
 
 const OVERVIEW = "GET /api/filament/catalog";
 const SEARCH = "GET /api/filament/catalog/filaments";
@@ -33,7 +33,11 @@ test("searching and filtering keep their choices in the address and ask the serv
     catalog,
     {
       [OVERVIEW]: { body: overview },
-      [SEARCH]: ({ query }) => ({ body: page(query === expected ? [card("silk", "Red Silk PETG")] : []) }),
+      [SEARCH]: ({ query }) => {
+        const filters = new URLSearchParams(query);
+        filters.delete("locale");
+        return { body: page(`?${filters}` === expected ? [card("silk", "Red Silk PETG")] : []) };
+      },
     },
     { narrow: false },
   );
@@ -53,7 +57,9 @@ test("searching and filtering keep their choices in the address and ask the serv
 test("an old address that asked for only owned filaments shows the whole catalog", async () => {
   await open(`${catalog}?owned=true`, {
     [OVERVIEW]: { body: overview },
-    [SEARCH]: ({ query }) => ({ body: page(query === "" ? [card("pla", "PolyTerra PLA")] : []) }),
+    [SEARCH]: ({ query }) => ({
+      body: page(new URLSearchParams(query).has("owned") ? [] : [card("pla", "PolyTerra PLA")]),
+    }),
   });
   await screen.findByRole("link", { name: "PolyTerra PLA" });
 });
@@ -100,7 +106,11 @@ test("phone filters carry over to the desktop rows, including choices outside th
     catalog,
     {
       [OVERVIEW]: { body: overview },
-      [SEARCH]: ({ query }) => ({ body: page(query === match ? [card("pc", "Carbon PC")] : []) }),
+      [SEARCH]: ({ query }) => {
+        const filters = new URLSearchParams(query);
+        filters.delete("locale");
+        return { body: page(`?${filters}` === match ? [card("pc", "Carbon PC")] : []) };
+      },
     },
     { narrow: false },
   );
@@ -126,7 +136,10 @@ test("Show more adds the next page after the cards already shown", async () => {
   const { user } = await mount("filament-catalog", {
     [OVERVIEW]: { body: overview },
     [SEARCH]: ({ query }) => ({
-      body: query === "?offset=48" ? page([card("last", "The last one")], 49, 48) : page(many("Filament"), 49),
+      body:
+        new URLSearchParams(query).get("offset") === "48"
+          ? page([card("last", "The last one")], 49, 48)
+          : page(many("Filament"), 49),
     }),
   });
   await user.click(await screen.findByRole("button", { name: "Show more" }));
@@ -139,13 +152,13 @@ test("retrying a failed next page keeps the first page and appends the recovered
   const first = page([card("first", "First filament")], 2);
   const { api, user } = await mount("filament-catalog", {
     [OVERVIEW]: { body: overview },
-    [SEARCH]: ({ query }) => (query ? { status: 503 } : { body: first }),
+    [SEARCH]: ({ query }) => (new URLSearchParams(query).has("offset") ? { status: 503 } : { body: first }),
   });
   await user.click(await screen.findByRole("button", { name: "Show more" }));
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("catalog_unread");
   expect(screen.getByRole("link", { name: "First filament" }).getAttribute("href")).toBe(`${catalog}/first`);
   api.route(SEARCH, ({ query }) => ({
-    body: query ? page([card("second", "Second filament")], 2, 1) : first,
+    body: new URLSearchParams(query).has("offset") ? page([card("second", "Second filament")], 2, 1) : first,
   }));
   await user.click(more());
   await screen.findByRole("link", { name: "Second filament" });
@@ -159,11 +172,12 @@ test("a next page still loading for an old search neither holds up nor joins the
   const { user } = await open(catalog, {
     [OVERVIEW]: { body: overview },
     [SEARCH]: ({ query }) => {
-      if (query === "?offset=48") {
+      const params = new URLSearchParams(query);
+      if (params.get("offset") === "48") {
         requested.resolve();
         return pending.promise;
       }
-      return { body: page(many(query === "?q=silk" ? "Silk" : "Any"), 60) };
+      return { body: page(many(params.get("q") === "silk" ? "Silk" : "Any"), 60) };
     },
   });
   await user.click(await screen.findByRole("button", { name: "Show more" }));
@@ -209,6 +223,40 @@ test("an unreadable catalog says so", async () => {
   await mount("filament-catalog", { [OVERVIEW]: { body: overview }, [SEARCH]: { status: 500 } });
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("catalog_unread");
   expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+test("a browser language change refreshes results for the same search", async () => {
+  let language = "en-GB";
+  const navigator = window.navigator;
+  const original = Object.getOwnPropertyDescriptor(navigator, "language");
+  Object.defineProperty(navigator, "language", { configurable: true, get: () => language });
+  try {
+    const fila = card(threeDFila.filament.id, "PLA", { brand: "3D Fila" });
+    const { user } = await open(`${catalog}?q=Yellow`, {
+      [OVERVIEW]: { body: overview },
+      [SEARCH]: ({ query }) => {
+        const params = new URLSearchParams(query);
+        const term = params.get("q");
+        const found = term === "Amarelo" || (term === "Yellow" && params.get("locale") === "en-GB");
+        return { body: page(found ? [fila] : []) };
+      },
+    });
+    await screen.findByRole("link", { name: "PLA" });
+
+    language = "pt-BR";
+    window.dispatchEvent(new Event("languagechange"));
+    await screen.findByRole("link", { name: "Add a custom spool" });
+    expect(screen.queryByRole("link", { name: "PLA" })).toBeNull();
+    expect(searchbox().value).toBe("Yellow");
+
+    await user.clear(searchbox());
+    await user.type(searchbox(), "Amarelo");
+    const result = await screen.findByRole("link", { name: "PLA" });
+    expect(result.getAttribute("href")).toBe(`${catalog}/${threeDFila.filament.id}`);
+  } finally {
+    if (original) Object.defineProperty(navigator, "language", original);
+    else Reflect.deleteProperty(navigator, "language");
+  }
 });
 
 test("an ended session goes to sign-in and comes back to the same search", async () => {

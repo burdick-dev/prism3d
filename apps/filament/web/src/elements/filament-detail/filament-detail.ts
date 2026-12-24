@@ -1,6 +1,7 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { addSpoolHref } from "../../add-spool/address";
+import { CatalogLocale } from "../../catalog/locale";
 import { type FilamentPage, getFilament } from "../../data/catalog";
 import { heldBack, notesByTile } from "../../data/errata";
 import { summary } from "../../data/format";
@@ -22,10 +23,10 @@ import { banner, uniqueId } from "../../ui";
 import "./filament-detail.css";
 
 const SCOPE = "filament-filament-detail";
-const filamentResource = (id: string) =>
+const filamentResource = (id: string, locale: string) =>
   resource(
-    [...keys.catalog, "filament", id],
-    async (context) => (await getFilament(id, context)) ?? ("missing" as const),
+    [...keys.catalog, "filament", id, locale],
+    async (context) => (await getFilament(id, context, locale)) ?? ("missing" as const),
     { staleTime: Infinity },
   );
 
@@ -35,6 +36,8 @@ class FilamentDetail extends LitElement {
   declare search: string;
   private readonly page = new ResourceController<FilamentPage | "missing">(this);
   private readonly section = uniqueId("filament-detail");
+  private readonly locale = new CatalogLocale(this);
+  private readLocale = "";
 
   constructor() {
     super();
@@ -47,8 +50,13 @@ class FilamentDetail extends LitElement {
   }
 
   protected override willUpdate(changed: ReadonlyMap<PropertyKey, unknown>) {
-    if (changed.has("recordId")) {
-      this.page.use(runtimeFor(this.ownerDocument), this.recordId ? filamentResource(this.recordId) : undefined);
+    const locale = this.locale.value;
+    if (changed.has("recordId") || this.readLocale !== locale) {
+      this.readLocale = locale;
+      this.page.use(
+        runtimeFor(this.ownerDocument),
+        this.recordId ? filamentResource(this.recordId, locale) : undefined,
+      );
     }
   }
 
@@ -71,7 +79,7 @@ class FilamentDetail extends LitElement {
       ${this.heading(filament, from)}
       <div class="filament-columns filament-filament-detail-columns">
         <div class="filament-main filament-filament-detail-main">
-          ${colors(filament.colors, value.owned, from, `${this.section}-colors`)}
+          ${colors(value, from, `${this.section}-colors`)}
           ${datasheet(filament, SCOPE, sheetId, { held, references: referencesOf(filament) })}
         </div>
         <div class="filament-side filament-filament-detail-side">

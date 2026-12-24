@@ -24,6 +24,7 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
     .await;
     let restart = |has_settings_key: bool| {
         let mut app = app.clone();
+        let host_pool = db.host_pool.clone();
         let prusa = prusa.clone();
         app.state.prusa = prism3d::prusa::Connector::loopback(addr, certificate.clone());
         if !has_settings_key {
@@ -36,7 +37,7 @@ async fn pending_sign_in_and_saved_grant_survive_restarting_with_the_same_origin
                 origin: app.state.public_url,
                 provider: id,
                 pool: app.state.pool,
-                host_pool: app.host.pool,
+                host_pool,
                 cookies: Default::default(),
                 prusa,
             }

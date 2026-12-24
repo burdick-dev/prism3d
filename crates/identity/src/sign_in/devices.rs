@@ -3,10 +3,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
-use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use prism3d_host_db::{Transaction, query_tx};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::device_codes::{self, Kind, Made};
@@ -16,6 +15,7 @@ use super::permissions::{self, Action};
 use super::profiles::profile_name;
 use super::session::current_session;
 use crate::app::AppState;
+use crate::database::lock;
 use crate::error::{ApiError, ApiResult, internal};
 
 pub fn routes() -> Router<AppState> {
@@ -34,7 +34,7 @@ async fn owner(
     state: &AppState,
     headers: &HeaderMap,
     fresh: bool,
-) -> ApiResult<(PgTransaction<'static>, Uuid)> {
+) -> ApiResult<(Transaction<'static>, Uuid)> {
     let caller = current_session(state, headers).await.ok_or(GONE)?;
     if fresh && !caller.recent() {
         return Err(GONE);
@@ -44,16 +44,13 @@ async fn owner(
         .begin()
         .await
         .map_err(internal("credential owner"))?;
-    let (sql, args) = Query::select()
+    let mut select = Query::select()
         .column("id")
         .from("profiles")
         .and_where(Expr::col("id").eq(caller.profile_id))
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal("credential owner"))?;
+        .take();
+    lock(&mut select, tx.engine(), LockType::Update);
+    query_tx!(&mut tx, select, query_with, execute).map_err(internal("credential owner"))?;
     if !permissions::hold(&mut tx, &caller, Action::Personal(caller.profile_id))
         .await
         .map_err(internal("credential owner"))?
@@ -86,7 +83,7 @@ async fn recovery_code(
     issue(tx, profile, Kind::Recovery).await
 }
 
-async fn issue(mut tx: PgTransaction<'_>, profile: Uuid, kind: Kind) -> ApiResult<Created> {
+async fn issue(mut tx: Transaction<'_>, profile: Uuid, kind: Kind) -> ApiResult<Created> {
     let made = device_codes::make(&mut tx, kind, profile)
         .await
         .map_err(internal("device code"))?;

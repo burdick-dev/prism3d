@@ -2338,6 +2338,7 @@ dependencies = [
  "chrono",
  "csv",
  "flate2",
+ "icu_locale_core",
  "image",
  "mail-parser",
  "pdf",
@@ -3263,6 +3264,7 @@ checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
 dependencies = [
  "displaydoc",
  "litemap",
+ "serde",
  "tinystr",
  "writeable",
  "zerovec",
@@ -5135,6 +5137,7 @@ dependencies = [
  "filament",
  "getrandom 0.4.4",
  "jsonwebtoken",
+ "prism3d-host-db",
  "prism3d-identity",
  "reqwest 0.12.28",
  "sea-query",
@@ -5166,6 +5169,7 @@ dependencies = [
  "futures",
  "prism3d-contracts",
  "prism3d-home-assistant-protocol",
+ "prism3d-host-db",
  "prism3d-identity",
  "sea-query",
  "sea-query-sqlx",
@@ -5198,9 +5202,11 @@ name = "prism3d-host"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "chrono",
  "prism3d-ai",
  "prism3d-contracts",
  "prism3d-home-assistant",
+ "prism3d-host-db",
  "prism3d-identity",
  "reqwest 0.12.28",
  "sea-query",
@@ -5215,6 +5221,17 @@ dependencies = [
  "tracing",
  "urlencoding",
  "uuid",
+]
+
+[[package]]
+name = "prism3d-host-db"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "sea-query",
+ "sea-query-sqlx",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]
@@ -5238,6 +5255,7 @@ dependencies = [
  "getrandom 0.4.4",
  "http 1.6.0",
  "jsonwebtoken",
+ "prism3d-host-db",
  "prism3d-http",
  "reqwest 0.12.28",
  "sea-query",
@@ -5246,6 +5264,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
+ "test-support",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
@@ -7617,10 +7636,12 @@ name = "test-support"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "prism3d-host-db",
  "rcgen",
  "rusqlite",
  "sha2 0.11.3",
  "sqlx",
+ "tempfile",
  "testcontainers",
  "tokio",
 ]
@@ -7805,6 +7826,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
+ "serde_core",
  "zerovec",
 ]
 
@@ -9243,6 +9265,7 @@ version = "0.11.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
 dependencies = [
+ "serde",
  "yoke",
  "zerofrom",
  "zerovec-derive",

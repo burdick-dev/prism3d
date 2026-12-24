@@ -555,7 +555,10 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
         device.post("/login/passkey/add", &addition).await.0,
         StatusCode::CONFLICT
     );
-    assert_eq!(permissions::roster(&db.host_pool).await.unwrap().len(), 2);
+    assert_eq!(
+        permissions::roster(&db.host_store()).await.unwrap().len(),
+        2
+    );
     let after = login(&app, &mut key).await;
     assert_eq!(
         preview(&app, &after, StatusCode::OK).await["role"],

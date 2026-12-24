@@ -85,15 +85,31 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
 }
 
 #[tokio::test]
-async fn the_program_still_requires_the_host_database_url() {
-    let refused = filament_service::run(|name| match name {
-        "FILAMENT_MODE" => Some("standalone".into()),
-        "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
-        "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
-        _ => None,
-    })
-    .await;
-    assert!(matches!(refused, Err(StartError::MissingHostDatabase)));
+async fn an_invalid_postgres_host_opt_in_creates_neither_owner_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let host = directory.path().join("host.sqlite3");
+    let filament = directory.path().join("filament.sqlite3");
+    for url in ["", "sqlite:wrong-engine.sqlite3", "postgres://["] {
+        let refused = filament_service::run(|name| match name {
+            "FILAMENT_MODE" => Some("standalone".into()),
+            "DATABASE_URL" => Some(url.into()),
+            "PRISM3D_HOST_SQLITE_PATH" => Some(host.to_string_lossy().into_owned()),
+            "PRISM3D_FILAMENT_SQLITE_PATH" => Some(filament.to_string_lossy().into_owned()),
+            "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
+            "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".into()),
+            _ => None,
+        })
+        .await;
+        assert!(match url {
+            "postgres://[" => matches!(refused, Err(StartError::HostDatabase(_))),
+            _ => matches!(
+                refused,
+                Err(StartError::Host(prism3d_host::StartupError::DatabaseUrl))
+            ),
+        });
+        assert!(!host.exists());
+        assert!(!filament.exists());
+    }
 }
 
 #[tokio::test]

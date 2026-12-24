@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::permissions::{Action, Job, hold};
+use prism3d_host::HostTransaction;
 use prism3d_identity::cookie::{Session, Way};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -39,6 +40,7 @@ async fn a_caller_expiring_while_waiting_for_the_profile_cannot_operate() {
         .fetch_one(&mut *operation)
         .await
         .unwrap();
+    let mut operation = HostTransaction::Postgres(operation);
     let exp = epoch_seconds() + 4;
     let caller = Session {
         way: Way::Linked {

@@ -76,7 +76,7 @@ class OwnerPlan(unittest.TestCase):
             ],
         )
         self.assertIn(("prism3d-ai", ("test",), "new_target"), groups["host"])
-        self.assertEqual(sum(len(targets) for targets in groups.values()), 21)
+        self.assertEqual(sum(len(targets) for targets in groups.values()), 22)
 
     def test_unowned_and_removed_packages_fail_even_if_no_target_is_testable(self) -> None:
         packages = [p for p in self.packages if p["name"] != "project-service"]
@@ -156,7 +156,11 @@ class OwnerPlan(unittest.TestCase):
             )
 
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
-        for owner, setting in (("filament", "FILAMENT_TEST_ENGINE"), ("projects", "PROJECTS_TEST_ENGINE")):
+        for owner, setting in (
+            ("filament", "FILAMENT_TEST_ENGINE"),
+            ("host", "HOST_TEST_ENGINE"),
+            ("projects", "PROJECTS_TEST_ENGINE"),
+        ):
             with self.subTest(owner=owner):
                 self.check_engines(owner, setting)
 

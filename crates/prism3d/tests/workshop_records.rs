@@ -10,7 +10,7 @@ async fn host_and_machines_migrations_can_run_again_without_changing_the_history
     assert!(!host_history.is_empty(), "migrated Host");
     assert!(!machines_history.is_empty(), "migrated Machines");
 
-    prism3d_host::migrate(&host.pool).await.unwrap();
+    prism3d_host::migrate_postgres(&host.pool).await.unwrap();
     printer_service::migrate(&machines.pool).await.unwrap();
     assert_eq!(migration_history(&host.pool).await, host_history);
     assert_eq!(migration_history(&machines.pool).await, machines_history);
@@ -236,7 +236,7 @@ async fn separated_owners_have_no_peer_relations_even_after_restart() {
     let filament = filament_database().await;
     assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;
 
-    prism3d_host::migrate(&host.pool).await.unwrap();
+    prism3d_host::migrate_postgres(&host.pool).await.unwrap();
     printer_service::migrate(&machines.pool).await.unwrap();
     filament_service::migrate(&filament.pool).await.unwrap();
     assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;

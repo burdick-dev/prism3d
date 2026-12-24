@@ -299,7 +299,7 @@ mod tests {
     use std::sync::Arc;
 
     use prism3d_contracts::host::configuration_v1::bind_source_configuration;
-    use prism3d_host::PostgresSourceConfiguration;
+    use prism3d_host::HostSourceConfiguration;
     use sqlx::PgPool;
 
     use super::*;
@@ -311,7 +311,10 @@ mod tests {
         crate::migrate(&inventory.pool).await.unwrap();
         let (grant, access) = bind_source_configuration();
         let sources = Sources::from_release(
-            Arc::new(PostgresSourceConfiguration::new(host.pool.clone(), access)),
+            Arc::new(HostSourceConfiguration::new(
+                host.pool.clone().into(),
+                access,
+            )),
             grant,
         );
         let place = pending_sample(&inventory.pool).await;

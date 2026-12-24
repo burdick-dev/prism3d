@@ -137,10 +137,23 @@ export type Filament = {
 };
 
 /** A filament, and how many spools you own of each of its colors. */
-export type FilamentPage = { attribution: string | null; filament: Filament; owned: Record<string, number> };
+export type FilamentPage = {
+  attribution: string | null;
+  filament: Filament;
+  owned: Record<string, number>;
+  /** Names resolved for the requested locale, keyed by canonical color ID. */
+  localized_names?: Readonly<Record<string, string>>;
+};
 
 /** A color, its filament, and how many spools of it you own. */
-export type ColorPage = { attribution: string | null; filament: Filament; color: Color; owned: number };
+export type ColorPage = {
+  attribution: string | null;
+  filament: Filament;
+  color: Color;
+  owned: number;
+  /** The name resolved for the requested locale, if any. */
+  localized_name?: string;
+};
 
 /** The catalog's search and filters, as they are kept in the page's address. */
 export type Filters = {
@@ -191,8 +204,16 @@ export async function read<T>(path: string, context: RequestContext): Promise<T>
 
 export const getOverview = (context: RequestContext) => read<Overview>("/api/filament/catalog", context);
 
-export const searchFilaments = (filters: Filters, offset: number, context: RequestContext) =>
-  read<Page>(`/api/filament/catalog/filaments${searchOf(filters, offset)}`, context);
+/** Locale belongs to catalog reads, not the shareable filter URL or canonical callers. */
+function localizedSearch(search: string, locale?: string): string {
+  if (!locale) return search;
+  const params = new URLSearchParams(search);
+  params.set("locale", locale);
+  return `?${params}`;
+}
+
+export const searchFilaments = (filters: Filters, offset: number, context: RequestContext, locale?: string) =>
+  read<Page>(`/api/filament/catalog/filaments${localizedSearch(searchOf(filters, offset), locale)}`, context);
 
 /** `null` when the service answers 404. */
 async function readOrMissing<T>(path: string, context: RequestContext): Promise<T | null> {
@@ -203,12 +224,18 @@ async function readOrMissing<T>(path: string, context: RequestContext): Promise<
 }
 
 /** `null` when the catalog has no filament with that id. */
-export const getFilament = (id: string, context: RequestContext) =>
-  readOrMissing<FilamentPage>(`/api/filament/catalog/filaments/${encodeURIComponent(id)}`, context);
+export const getFilament = (id: string, context: RequestContext, locale?: string) =>
+  readOrMissing<FilamentPage>(
+    `/api/filament/catalog/filaments/${encodeURIComponent(id)}${localizedSearch("", locale)}`,
+    context,
+  );
 
 /** `null` when the catalog has no color with that id. */
-export const getColor = (id: string, context: RequestContext) =>
-  readOrMissing<ColorPage>(`/api/filament/catalog/colors/${encodeURIComponent(id)}`, context);
+export const getColor = (id: string, context: RequestContext, locale: string) =>
+  readOrMissing<ColorPage>(
+    `/api/filament/catalog/colors/${encodeURIComponent(id)}${localizedSearch("", locale)}`,
+    context,
+  );
 
 /** A filament's page in the app. */
 export const filamentHref = (id: string) => `/filament/catalog/${encodeURIComponent(id)}`;

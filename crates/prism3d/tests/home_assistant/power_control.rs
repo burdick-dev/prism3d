@@ -223,6 +223,33 @@ async fn rotation_during_preflight_rejects_the_socket_authenticated_with_the_old
 }
 
 #[tokio::test]
+async fn the_switch_does_not_dispatch_when_host_cannot_recheck_its_grant_or_credential() {
+    for fault in [
+        "alter table profiles rename to missing_profiles",
+        "alter table home_assistant_connection rename to missing_source",
+    ] {
+        let workshop = PowerWorkshop::start().await;
+        let revision = bind(&workshop).await;
+        let (requested, resume) = workshop.ha.snapshot_pause.arm();
+        let command = switch(&workshop, json!({"state": "on", "revision": revision}));
+        let interrupt = async {
+            tokio::time::timeout(Duration::from_secs(3), requested)
+                .await
+                .unwrap()
+                .unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(fault))
+                .execute(&workshop.db.host_pool)
+                .await
+                .unwrap();
+            resume.send(()).unwrap();
+        };
+        let (response, ()) = tokio::join!(command, interrupt);
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_no_service(&workshop);
+    }
+}
+
+#[tokio::test]
 async fn rotation_waits_for_the_in_flight_switch_acknowledgement() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
@@ -476,7 +503,11 @@ fn assert_no_service(workshop: &PowerWorkshop) {
 }
 
 fn assert_service(workshop: &PowerWorkshop, service: &str) {
-    let requests = workshop.ha.services.lock().unwrap();
+    assert_mock_switch(&workshop.ha, service);
+}
+
+pub(super) fn assert_mock_switch(ha: &FakeHomeAssistant, service: &str) {
+    let requests = ha.services.lock().unwrap();
     assert_eq!(requests.len(), 1);
     let mut command = requests[0].clone();
     assert!(

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { mount, open, screen, waitFor, within } from "../../../__tests__/fixture";
-import { charcoalPage, polyterra } from "../../../catalog/__tests__/fixtures";
+import { amareloPage, charcoalPage, polyterra } from "../../../catalog/__tests__/fixtures";
 import { listed, shelf } from "../../../my-spools/__tests__/fixtures";
 
 afterEach(() => document.body.replaceChildren());
@@ -15,6 +15,42 @@ const mine = {
   ...shelf,
   groups: [{ filament: shelf.groups[0]?.filament ?? null, spools: [listed("G7QXA", "Charcoal Black", { color })] }],
 };
+
+const amarelo = `GET /api/filament/catalog/colors/${amareloPage.color.id}`;
+const showAmarelo = (body: typeof amareloPage) =>
+  mount(
+    "filament-color-detail",
+    { [amarelo]: { body }, [SHELF]: { body: shelf } },
+    { attributes: { "record-id": amareloPage.color.id } },
+  );
+
+test("a translated color heading also exposes the manufacturer's original name", async () => {
+  await showAmarelo(amareloPage);
+  const heading = await screen.findByRole("heading", { level: 1, name: "Yellow" });
+  const description = document.getElementById(heading.getAttribute("aria-describedby") ?? "");
+  expect(description?.contains(screen.getByText("Amarelo", { exact: true }))).toBe(true);
+});
+
+test.each([undefined, "Amarelo"])("no distinct translation (%p) shows the original just once", async (translation) => {
+  const { localized_name: _, ...original } = amareloPage;
+  await showAmarelo(translation === undefined ? original : { ...original, localized_name: translation });
+  const heading = await screen.findByRole("heading", { level: 1, name: "Amarelo" });
+  expect(heading.hasAttribute("aria-describedby")).toBe(false);
+  expect(screen.getAllByText("Amarelo", { exact: true })).toEqual([heading]);
+});
+
+test("a translated color still previews and opens the label for its canonical color ID without a locale", async () => {
+  await showAmarelo(amareloPage);
+  await screen.findByRole("heading", { level: 1, name: "Yellow" });
+  const card = within(await screen.findByRole("region", { name: "Catalog label" }));
+  const preview = card.getByRole("img", { name: "Catalog label preview" });
+  expect(preview.getAttribute("src")).toBe(
+    "/api/filament/labels/colors/fixture-amarelo.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=td&v=0",
+  );
+  expect(card.getByRole("link", { name: "View" }).getAttribute("href")).toBe(
+    "/api/filament/labels/colors/fixture-amarelo.png?rgb=hex&slot1=nozzle&slot2=bed&slot3=dry&slot4=td",
+  );
+});
 
 test("a color on its filament's page opens it, with its swatches and codes and their catalogs", async () => {
   const { user } = await open(`/filament/catalog/${filament}`, {

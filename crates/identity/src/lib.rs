@@ -6,6 +6,7 @@ mod app;
 pub mod bootstrap;
 pub mod cookie;
 pub mod cookie_headers;
+mod database;
 pub mod device_codes;
 pub mod ingress;
 mod pages;

@@ -20,7 +20,7 @@ OWNER_PACKAGES = {
     "filament": ("filament-service", "filament"),
     "projects": ("project-service",),
     "production": ("production-service",),
-    "host": ("prism3d-host", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
+    "host": ("prism3d-host", "prism3d-host-db", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
     "storage": ("prism3d-storage",),
     "shared": (
         "prism3d-contracts",
@@ -36,7 +36,11 @@ OWNER_PACKAGES = {
 OWNER_FEATURES = {"storage": ("prism3d-storage/registry",)}
 
 # Run both engines through the same selected owner lane and coverage artifacts.
-OWNER_ENGINE_SETTINGS = {"filament": "FILAMENT_TEST_ENGINE", "projects": "PROJECTS_TEST_ENGINE"}
+OWNER_ENGINE_SETTINGS = {
+    "filament": "FILAMENT_TEST_ENGINE",
+    "host": "HOST_TEST_ENGINE",
+    "projects": "PROJECTS_TEST_ENGINE",
+}
 DATABASE_ENGINES = ("postgres", "sqlite")
 
 # Cargo's package id, target kinds and target name identify an executable.

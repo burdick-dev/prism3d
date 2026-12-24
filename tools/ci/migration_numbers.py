@@ -6,7 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-PAIRED_HISTORIES = ("apps/filament/service/migrations", "apps/projects/service/migrations")
+PAIRED_HISTORIES = (
+    "apps/filament/service/migrations",
+    "apps/projects/service/migrations",
+    "host/service/migrations",
+)
 
 
 @dataclass(frozen=True)

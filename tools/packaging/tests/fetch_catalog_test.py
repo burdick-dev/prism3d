@@ -12,7 +12,7 @@ from tools.process import ROOT
 SCRIPT = ROOT / "docker/fetch-catalog.sh"
 PIN = ROOT / "docker/filament-catalog.Dockerfile"
 REPOSITORY = "ghcr.io/example/filament-catalog"
-ARTIFACT_TYPE = "application/vnd.burdick-dev.filament-catalog.v9"
+ARTIFACT_TYPE = "application/vnd.burdick-dev.filament-catalog.v10"
 
 # Serves a registry from a folder and logs every reference it is asked for.
 # oras manifest fetch --output <file> <reference> | oras blob fetch --output <file> <repo@digest>
@@ -62,7 +62,7 @@ class FetchCatalog(unittest.TestCase):
         self.digests = {
             "2026.12.12.2": self.publish(REPOSITORY, "2026.12.12.2"),
             "2026.12.12.3": self.publish(REPOSITORY, "2026.12.12.3"),
-            "4": self.publish(REPOSITORY, "4", "application/vnd.burdick-dev.filament-catalog.v4"),
+            "20": self.publish(REPOSITORY, "20", "application/vnd.burdick-dev.filament-catalog.v9"),
         }
         self.publish("localhost:5000/filament-catalog", "2026.12.12.2")
 
@@ -141,8 +141,8 @@ class FetchCatalog(unittest.TestCase):
         self.assertNotEqual(fetched.status, 0)
         self.assertEqual({name: (self.out / name).read_text() for name in kept}, kept)
 
-    def test_a_catalog_of_another_schemas_artifact_type_is_refused_and_nothing_written(self) -> None:
-        fetched = self.fetch(f"{REPOSITORY}:4@{self.digests['4']}")
+    def test_the_previous_schema_artifact_is_refused_and_nothing_written(self) -> None:
+        fetched = self.fetch(f"{REPOSITORY}:20@{self.digests['20']}")
         self.assertNotEqual(fetched.status, 0)
         self.assertFalse(self.out.exists())
 

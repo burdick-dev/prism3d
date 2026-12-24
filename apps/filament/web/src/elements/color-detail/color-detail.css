@@ -29,6 +29,10 @@ filament-color-detail .filament-color-detail-brand,
 filament-color-detail .filament-color-detail-heading-note {
   font: var(--type-body);
 }
+filament-color-detail .filament-color-detail-original-name {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
 filament-color-detail .filament-color-detail-heading-text {
   min-width: 0;
   flex: 1;

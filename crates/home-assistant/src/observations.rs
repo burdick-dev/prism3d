@@ -7,9 +7,12 @@ pub(crate) mod tests;
 
 use std::{collections::HashSet, time::Duration};
 
+use prism3d_host_db::Pool;
+#[cfg(test)]
 use sea_query::{Expr, ExprTrait, JoinType, Order, PostgresQueryBuilder, Query};
+#[cfg(test)]
 use sea_query_sqlx::SqlxBinder;
-use sqlx::types::chrono::{DateTime, Utc};
+#[cfg(test)]
 use sqlx::{AssertSqlSafe, PgPool};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, timeout_at};
@@ -28,12 +31,12 @@ const MIN_REFRESH: Duration = Duration::from_secs(1);
 
 /// A current measurement from the device bound to this place. Missing roles
 /// are unavailable, not zero. The binding revision identifies reassignments.
+#[cfg(test)]
 #[derive(Debug, sqlx::FromRow)]
 pub struct SensorReading {
     pub role: String,
     pub value: f64,
     pub unit: String,
-    pub observed_at: DateTime<Utc>,
     pub revision: Uuid,
 }
 
@@ -42,6 +45,7 @@ pub struct SensorReading {
 ///
 /// # Errors
 /// Returns a database error if the shared projection cannot be read.
+#[cfg(test)]
 pub async fn current_readings(pool: &PgPool, place_id: Uuid) -> sqlx::Result<Vec<SensorReading>> {
     let role = Expr::col(("o", "role"));
     let bound_entity = Expr::case(role.clone().eq("humidity"), Expr::col(("b", "humidity")))
@@ -52,7 +56,7 @@ pub async fn current_readings(pool: &PgPool, place_id: Uuid) -> sqlx::Result<Vec
         .case(role.clone().eq("power"), Expr::col(("b", "power")))
         .case(role.eq("energy"), Expr::col(("b", "energy")));
     let (sql, args) = Query::select()
-        .columns(["role", "value", "unit", "observed_at", "revision"].map(|col| ("o", col)))
+        .columns(["role", "value", "unit", "revision"].map(|col| ("o", col)))
         .from_as("place_sensor_observations", "o")
         .join_as(
             JoinType::InnerJoin,
@@ -101,7 +105,7 @@ impl From<client::Error> for Error {
     }
 }
 
-pub(crate) async fn run(pool: PgPool, places: Places, connection: Connection, revision: Uuid) {
+pub(crate) async fn run(pool: Pool, places: Places, connection: Connection, revision: Uuid) {
     let mut retry = FIRST_RETRY;
     loop {
         let started = Instant::now();
@@ -122,7 +126,7 @@ pub(crate) async fn run(pool: PgPool, places: Places, connection: Connection, re
     }
 }
 
-pub(crate) async fn invalidate(pool: &PgPool, places: &Places, revision: Uuid) {
+pub(crate) async fn invalidate(pool: &Pool, places: &Places, revision: Uuid) {
     if matches!(places, Places::Absent) {
         return;
     }
@@ -132,7 +136,7 @@ pub(crate) async fn invalidate(pool: &PgPool, places: &Places, revision: Uuid) {
 }
 
 async fn session(
-    pool: &PgPool,
+    pool: &Pool,
     places: &Places,
     connection: &Connection,
     revision: Uuid,

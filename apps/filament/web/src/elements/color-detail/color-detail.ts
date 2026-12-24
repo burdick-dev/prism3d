@@ -1,6 +1,7 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { addSpoolHref } from "../../add-spool/address";
+import { CatalogLocale, displayColorName } from "../../catalog/locale";
 import { colorCard, productDetails } from "../../color-page/cards";
 import { colorMeta } from "../../color-page/color-values";
 import { type ColorPage, filamentHref, getColor } from "../../data/catalog";
@@ -19,10 +20,14 @@ import { banner, uniqueId } from "../../ui";
 import "./color-detail.css";
 
 const SCOPE = "filament-color-detail";
-const colorResource = (id: string) =>
-  resource([...keys.catalog, "color", id], async (context) => (await getColor(id, context)) ?? ("missing" as const), {
-    staleTime: Infinity,
-  });
+const colorResource = (id: string, locale: string) =>
+  resource(
+    [...keys.catalog, "color", id, locale],
+    async (context) => (await getColor(id, context, locale)) ?? ("missing" as const),
+    {
+      staleTime: Infinity,
+    },
+  );
 
 class FilamentColorDetail extends LitElement {
   static override properties = { recordId: { attribute: "record-id" }, search: { type: String } };
@@ -30,6 +35,8 @@ class FilamentColorDetail extends LitElement {
   declare search: string;
   private readonly page = new ResourceController<ColorPage | "missing">(this);
   private readonly section = uniqueId("color-detail");
+  private readonly locale = new CatalogLocale(this);
+  private readLocale = "";
 
   constructor() {
     super();
@@ -42,8 +49,10 @@ class FilamentColorDetail extends LitElement {
   }
 
   protected override willUpdate(changed: ReadonlyMap<PropertyKey, unknown>) {
-    if (changed.has("recordId")) {
-      this.page.use(runtimeFor(this.ownerDocument), this.recordId ? colorResource(this.recordId) : undefined);
+    const locale = this.locale.value;
+    if (changed.has("recordId") || this.readLocale !== locale) {
+      this.readLocale = locale;
+      this.page.use(runtimeFor(this.ownerDocument), this.recordId ? colorResource(this.recordId, locale) : undefined);
     }
   }
 
@@ -86,14 +95,23 @@ class FilamentColorDetail extends LitElement {
     `;
   }
 
-  private heading({ filament, color, owned }: ColorPage) {
+  private heading({ filament, color, owned, localized_name }: ColorPage) {
     const from = capabilities().printers ? fromOf(this.search) : "";
+    const name = displayColorName(color.name, localized_name);
+    const originalId = name !== color.name ? `${this.section}-original` : nothing;
     return html`<header class="filament-title color-title filament-color-detail-heading">
       ${swatch({ hex: color.hex, hexes: color.hexes, size: 64 })}
       <div class="filament-color-detail-heading-text">
         <p class="brand filament-color-detail-brand">${filament.brand.name} ${filament.name}</p>
-        <h1 class="filament-color-detail-page-title" tabindex="-1">${color.name}</h1>
+        <h1 class="filament-color-detail-page-title" tabindex="-1" aria-describedby=${originalId}>${name}</h1>
         <p class="filament-color-detail-heading-note">${colorMeta(filament, color, owned)}</p>
+        ${
+          originalId === nothing
+            ? nothing
+            : html`
+          <p id=${originalId} class="filament-color-detail-original-name">Manufacturer color name: <bdi>${color.name}</bdi></p>
+        `
+        }
       </div>
       <div class="color-head-actions filament-color-detail-actions">
         <button type="button" class="pill secondary" @click=${() => focusLabelCard(this)}>Print label</button>

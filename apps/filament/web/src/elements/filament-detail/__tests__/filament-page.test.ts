@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
 import { mount, open, screen, waitFor, within } from "../../../__tests__/fixture";
-import { card, overview, page, polyterra, result } from "../../../catalog/__tests__/fixtures";
+import { card, overview, page, polyterra, result, threeDFila } from "../../../catalog/__tests__/fixtures";
 import type { Erratum, Filament } from "../../../data/catalog";
 import { shelf } from "../../../my-spools/__tests__/fixtures";
 
@@ -56,6 +56,23 @@ test("a card opens the filament's page, and Back and its back link return to the
   await user.click(await screen.findByRole("link", { name: "PolyTerra PLA" }));
   await user.click(await screen.findByRole("link", { name: "← Catalog" }));
   expect(window.location.pathname).toBe(catalog);
+});
+
+test("the Colors grid shows translated names in place and keeps links to the same colors", async () => {
+  await mount(
+    "filament-filament-detail",
+    {
+      [`GET /api/filament/catalog/filaments/${threeDFila.filament.id}`]: { body: threeDFila },
+      [SHELF]: { body: shelf },
+    },
+    { attributes: { "record-id": threeDFila.filament.id } },
+  );
+  const grid = within(await screen.findByRole("region", { name: "Colors" }));
+  expect(grid.getByRole("link", { name: "Yellow" }).getAttribute("href")).toBe(`${catalog}/colors/fixture-amarelo`);
+  expect(grid.queryByText("Amarelo", { exact: true })).toBeNull();
+  expect(grid.getByRole("link", { name: "Jabuticaba" }).getAttribute("href")).toBe(
+    `${catalog}/colors/fixture-jabuticaba`,
+  );
 });
 
 test("shows each color with what you own of it, the settings with their catalogs, and where to buy it", async () => {

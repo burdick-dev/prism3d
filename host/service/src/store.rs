@@ -1,12 +1,11 @@
 //! Queries for the Host's database validation, Supervisor setup and grants.
 
 use prism3d_contracts::host::identity_v1::ProfileId;
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use prism3d_host_db::{Engine, Pool, query_pool, query_tx};
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
-use super::MIGRATOR;
+use super::{POSTGRES_MIGRATOR, SQLITE_MIGRATOR};
 
 const CONNECTION: &str = "home_assistant_connection";
 const PROFILES: &str = "profiles";
@@ -18,31 +17,42 @@ const SUPERVISOR: &str = "supervisor";
 ///
 /// # Errors
 /// Returns the database error if Host state cannot be read.
-pub async fn validate_local_database(pool: &PgPool) -> sqlx::Result<bool> {
-    // PostgreSQL's to_regclass returns NULL if the SQLx history is absent.
-    let (sql, args) = Query::select()
-        .expr(
+pub async fn validate_local_database(pool: &Pool) -> sqlx::Result<bool> {
+    let (schema, migrator, history_exists) = match pool.engine() {
+        Engine::Postgres => (
+            "public",
+            &POSTGRES_MIGRATOR,
             Func::cust("to_regclass")
                 .arg("public._sqlx_migrations")
                 .is_not_null(),
-        )
-        .build_sqlx(PostgresQueryBuilder);
-    let installed: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await?;
+        ),
+        Engine::Sqlite => (
+            "main",
+            &SQLITE_MIGRATOR,
+            Expr::exists(
+                Query::select()
+                    .expr(1)
+                    .from(("main", "sqlite_schema"))
+                    .and_where(Expr::col("type").eq("table"))
+                    .and_where(Expr::col("name").eq("_sqlx_migrations"))
+                    .take(),
+            ),
+        ),
+    };
+    let statement = Query::select().expr(history_exists).take();
+    let installed: bool = query_pool!(pool, statement, query_scalar_with, fetch_one)?;
     if !installed {
         return Ok(false);
     }
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .columns(["version", "checksum", "success"])
-        .from(("public", "_sqlx_migrations"))
+        .from((schema, "_sqlx_migrations"))
         .order_by("version", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let history: Vec<(i64, Vec<u8>, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
-    if history.len() != MIGRATOR.iter().count()
-        || !MIGRATOR
+        .take();
+    let history: Vec<(i64, Vec<u8>, bool)> =
+        query_pool!(pool, statement, query_as_with, fetch_all)?;
+    if history.len() != migrator.iter().count()
+        || !migrator
             .iter()
             .zip(history)
             .all(|(expected, (version, checksum, success))| {
@@ -53,99 +63,69 @@ pub async fn validate_local_database(pool: &PgPool) -> sqlx::Result<bool> {
     }
     let supervisor = Query::select()
         .expr(Expr::val(true))
-        .from(("public", CONNECTION))
+        .from((schema, CONNECTION))
         .and_where(Expr::col("url").eq(SUPERVISOR))
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::not_exists(supervisor))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
+    let statement = Query::select().expr(Expr::not_exists(supervisor)).take();
+    query_pool!(pool, statement, query_scalar_with, fetch_one)
 }
 
-pub(super) async fn record_supervisor_profile(
-    pool: &PgPool,
-    profile: ProfileId,
-) -> sqlx::Result<()> {
-    let (sql, args) = Query::insert()
+pub(super) async fn record_supervisor_profile(pool: &Pool, profile: ProfileId) -> sqlx::Result<()> {
+    let printer_ids = match pool.engine() {
+        Engine::Postgres => Expr::val(Vec::<Uuid>::new()),
+        Engine::Sqlite => Expr::val("[]"),
+    };
+    let statement = Query::insert()
         .into_table(PROFILES)
         .columns(["id", "name", "suspended", "printer_ids"])
         .values([
             Expr::val(Uuid::from(profile)),
             Expr::val("Home Assistant user"),
             Expr::val(true),
-            Expr::val(Vec::<Uuid>::new()),
+            printer_ids,
         ])
         .expect("the profile supplies all four required insert fields")
         .on_conflict(OnConflict::column("id").do_nothing().to_owned())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, statement, query_with, execute)?;
     Ok(())
 }
 
 /// Reserve the tokenless Supervisor source on first mount. Never overwrite
 /// a manual source, adopt a local identity store, or rotate it on restart.
-pub(super) async fn register_supervisor(pool: &PgPool) -> sqlx::Result<()> {
+pub(super) async fn register_supervisor(pool: &Pool) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
     let profiles = Query::select().expr(Expr::val(true)).from(PROFILES).take();
     let join_codes = Query::select()
         .expr(Expr::val(true))
         .from("join_codes")
         .take();
-    let initial = Query::select()
+    let mut initial = Query::select()
         .expr(Expr::val(SUPERVISOR))
         .and_where(Expr::not_exists(profiles))
         .and_where(Expr::not_exists(join_codes))
         .take();
-    let (sql, args) = Query::insert()
+    let mut columns = vec!["url"];
+    if tx.engine() == Engine::Sqlite {
+        columns.extend(["source_id", "revision"]);
+        initial.expr(Uuid::new_v4()).expr(Uuid::new_v4());
+    }
+    let statement = Query::insert()
         .into_table(CONNECTION)
-        .columns(["url"])
+        .columns(columns)
         .select_from(initial)
-        .expect("the initial source provides the one insert column")
+        .expect("the initial source provides its insert columns")
         .on_conflict(OnConflict::column("singleton").do_nothing().to_owned())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
-    let (sql, args) = Query::select()
+        .take();
+    query_tx!(&mut tx, statement, query_with, execute)?;
+    let statement = Query::select()
         .expr(Expr::val(true))
         .from(CONNECTION)
         .and_where(Expr::col("url").eq(SUPERVISOR))
         .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with::<_, bool, _>(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *tx)
-        .await?;
+        .take();
+    let _: bool = query_tx!(&mut tx, statement, query_scalar_with, fetch_one)?;
     tx.commit().await
-}
-
-pub(super) async fn hold_sign_in_required(db: &mut PgConnection) -> sqlx::Result<bool> {
-    let (sql, args) = Query::select()
-        .column("required")
-        .from("sign_in_policy")
-        .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
-}
-
-pub(super) async fn active_access_version(
-    pool: &PgPool,
-    profile: ProfileId,
-) -> sqlx::Result<Option<i64>> {
-    let (sql, args) = Query::select()
-        .column("access_version")
-        .from(PROFILES)
-        .and_where(Expr::col("id").eq(Uuid::from(profile)))
-        .and_where(Expr::col("suspended").not())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
 }
 
 #[cfg(test)]

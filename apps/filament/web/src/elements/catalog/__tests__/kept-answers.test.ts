@@ -62,7 +62,7 @@ test("a changed first-page length discards offsets that no longer join its resul
     {
       [OVERVIEW]: { body: overview },
       [SEARCH]: ({ query }) => ({
-        body: query === "?offset=2" ? page([card("old", "Old third")], 4, 2) : initial,
+        body: new URLSearchParams(query).get("offset") === "2" ? page([card("old", "Old third")], 4, 2) : initial,
       }),
     },
     {
@@ -75,7 +75,7 @@ test("a changed first-page length discards offsets that no longer join its resul
   await screen.findByRole("link", { name: "Old third" });
   api.route(SEARCH, ({ query }) => ({
     body:
-      query === "?offset=1"
+      new URLSearchParams(query).get("offset") === "1"
         ? page([card("current", "Current second")], 2, 1)
         : page([card("updated", "Updated first")], 2),
   }));
@@ -92,7 +92,9 @@ test("Back retains revealed pages, but session replacement forgets that person's
   const replacement: Access = { role: "member", profile: "other", version: 0, printer_ids: null };
   const { user, runtime } = await open(path, {
     [OVERVIEW]: { body: overview },
-    [SEARCH]: ({ query }) => ({ body: query === "?offset=1" ? page([card("next", "Next PLA")], 2, 1) : rows }),
+    [SEARCH]: ({ query }) => ({
+      body: new URLSearchParams(query).get("offset") === "1" ? page([card("next", "Next PLA")], 2, 1) : rows,
+    }),
     "GET /api/filament/catalog/filaments/pla": { body: polyterra },
   });
   await user.click(await screen.findByRole("button", { name: "Show more" }));

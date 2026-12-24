@@ -13,7 +13,7 @@ test("deep links, catalog filters and browser history stay under ingress; source
     {
       [`GET ${api}/catalog`]: { body: overview },
       [`GET ${api}/catalog/filaments`]: ({ query }) => ({
-        body: page(query === "?material=PLA" ? [card(id, "PolyTerra PLA")] : []),
+        body: page(new URLSearchParams(query).get("material") === "PLA" ? [card(id, "PolyTerra PLA")] : []),
       }),
       [`GET ${api}/catalog/filaments/${id}`]: { body: polyterra },
       [`GET ${api}/spools`]: { body: shelf },

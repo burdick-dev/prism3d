@@ -6,10 +6,10 @@ from typing import Any
 from tools.ci.changes import FULL, Selection, select
 from tools.ci.gate import InvalidChangesError, Unexpected, receipts, selection, unexpected
 
-ALWAYS = {"changes", "scripts", "lint"}
+ALWAYS = {"changes"}
 SERVICE = {"rust-lint", "service", "rust-report"}
 WEB = {"web-build", "web-release"}
-JOBS = ALWAYS | SERVICE | WEB | {"app-browser", "e2e", "coverage"}
+JOBS = ALWAYS | SERVICE | WEB | {"app-browser", "e2e", "coverage", "scripts", "lint", "package"}
 
 
 def results(plan: Selection, success: set[str]) -> dict[str, Any]:
@@ -23,12 +23,20 @@ class Gate(unittest.TestCase):
     def test_the_plan_to_gate_path_allows_only_intended_skips(self) -> None:
         for paths, selected in (
             (["docs/development/ci.md"], set()),
-            (["apps/settings/web/src/page.ts"], WEB | {"app-browser", "coverage"}),
-            (["apps/printers/service/src/printers/mod.rs"], SERVICE | {"app-browser", "coverage"}),
-            (["e2e/apps/printers/fleet.browser.ts"], {"app-browser"}),
-            (["storage/service/src/registry.rs"], SERVICE | {"coverage"}),
-            (["crates/contracts/src/machines/usage_v1.rs"], JOBS),
-            (["shared/web/src/runtime/index.ts"], JOBS),
+            (["apps/settings/web/src/page.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
+            (
+                ["apps/printers/service/src/printers/mod.rs"],
+                SERVICE | {"scripts", "lint", "app-browser", "e2e", "coverage"},
+            ),
+            (["apps/printers/service/tests/preferences.rs"], SERVICE | {"scripts", "coverage"}),
+            (["e2e/apps/printers/fleet.browser.ts"], {"app-browser", "scripts", "lint"}),
+            (["storage/service/src/registry.rs"], SERVICE | {"scripts", "lint", "e2e", "coverage"}),
+            (
+                ["crates/contracts/src/machines/usage_v1.rs"],
+                SERVICE | WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"},
+            ),
+            (["shared/web/src/runtime/index.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
+            (["deploy/compose/filament.settings.yaml"], {"package"}),
         ):
             with self.subTest(paths=paths):
                 plan = select(paths, {})
@@ -71,6 +79,10 @@ class Gate(unittest.TestCase):
             ("service-owners", '["printers",null]'),
             ("coverage-owners", '["printers-service"]'),
             ("composed-backends", '["sqlite"]'),
+            ("rust-lanes", '["prism3d"]'),
+            ("rust-integration", '["printers"]'),
+            ("checks", '["all"]'),
+            ("tool-jobs", '["package"]'),
         ):
             with self.subTest(key=key, raw=raw):
                 jobs = results(Selection(), ALWAYS)

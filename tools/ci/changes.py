@@ -9,8 +9,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
+from tools.ci.check_inputs import CHECKS, LINT_CHECKS, PACKAGE_CHECKS, SCRIPT_CHECKS, checks_for
 from tools.ci.coverage.codecov import base_has_owner_coverage
 from tools.ci.pr_merge import tested_merge
+from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
 from tools.process import exit_status, output
 
 # Shell `case` patterns, where `*` also matches `/`.
@@ -27,48 +29,64 @@ DOCUMENTATION = (
     "*.md",
 )
 APPS = frozenset(APP_PATHS)
-SERVICES = APPS - {"settings"} | {"host", "shared", "storage"}
+SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
 COMPOSED_BACKENDS = ("postgres",)
+INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
+TOOL_JOBS = frozenset({"scripts", "lint", "package"})
 
-SHARED_INPUTS = (
-    "host/",
-    "shared/",
-    "crates/prism3d/",
-    "crates/ai/",
-    "crates/home-assistant/",
-    "crates/host-db/",
-    "crates/identity/",
-    "crates/contracts/",
-    "crates/test-support/",
-    ".github/workflows/",
-    ".github/actions/",
-    "deploy/",
-    "docker/",
-    "tools/ci/",
+# Rehearse the complete evidence pipeline when its own implementation changes.
+WORKFLOW_CANARY = (
+    ".github/workflows/repo.yml",
+    ".github/workflows/main-coverage.yml",
+    ".github/actions/setup-rust-coverage/*",
+    ".github/actions/publish-coverage/*",
+    "codecov.yml",
+    "tools/ci/changes.py",
+    "tools/ci/check_inputs.py",
+    "tools/ci/gate.py",
+    "tools/ci/pr_merge.py",
+    "tools/ci/browser_apps.py",
+    "tools/ci/rust_owners.py",
+    "tools/ci/web_owners.py",
+    "tools/ci/coverage/*",
 )
-SHARED_FILES = {"Dockerfile", ".dockerignore", "codecov.yml"}
-
-# Temporary in-tree Rust dependencies that do not yet go through a versioned
-# port. Only provider inputs, not changes confined to a provider's tests,
-# need these integration consumers. The prism3d bundle harness runs in Printers.
-LEGACY_SERVICE_READERS = {
-    "filament": frozenset({"printers"}),
-    "printers": frozenset({"filament"}),
-    "production": frozenset({"printers", "projects"}),
-    "projects": frozenset({"printers"}),
-    "storage": frozenset({"filament", "projects", "printers"}),
-}
 
 
 @dataclass(frozen=True)
 class Selection:
-    """Owners checked in each layer and the real composed workshop backends."""
+    """Independent owners, their integration evidence, and input-specific checks."""
 
     service: frozenset[str] = frozenset()
     web: frozenset[str] = frozenset()
     browser: frozenset[str] = frozenset()
     composed: tuple[str, ...] = ()
+    integration: frozenset[str] = frozenset()
+    checks: frozenset[str] = frozenset()
+
+    @property
+    def rust_lint(self) -> frozenset[str]:
+        # Host owns the bundle sources in Codecov; never replace its flag
+        # without the bundle's test maps, even on a coverage fallback.
+        return self.service | ({COMPOSITION} if "host" in self.service else self.integration & {COMPOSITION})
+
+    @property
+    def rust_lanes(self) -> frozenset[str]:
+        # The independent lane already runs the peer target if both were selected.
+        peers = {lane for lane in self.integration & PEER_TESTS.keys() if PEER_TESTS[lane][0] not in self.service}
+        return self.rust_lint | peers
+
+    @property
+    def tool_jobs(self) -> frozenset[str]:
+        return frozenset(
+            job
+            for job, selected in {
+                "scripts": self.checks & SCRIPT_CHECKS,
+                "lint": self.web or self.checks & LINT_CHECKS,
+                "package": self.checks & PACKAGE_CHECKS,
+            }.items()
+            if selected
+        )
 
     @property
     def coverage(self) -> list[str]:
@@ -81,11 +99,16 @@ class Selection:
             "browser-apps": sorted(self.browser),
             "composed-backends": list(self.composed),
             "coverage-owners": self.coverage,
+            "rust-integration": sorted(self.integration),
+            "rust-lanes": sorted(self.rust_lanes),
+            "rust-lint": sorted(self.rust_lint),
+            "checks": sorted(self.checks),
+            "tool-jobs": sorted(self.tool_jobs),
         }
         return {key: json.dumps(value, separators=(",", ":")) for key, value in values.items()}
 
 
-FULL = Selection(SERVICES, WEB, APPS, COMPOSED_BACKENDS)
+FULL = Selection(SERVICES, WEB, APPS, COMPOSED_BACKENDS, INTEGRATIONS, CHECKS)
 
 
 def matches(path: str, patterns: Iterable[str]) -> bool:
@@ -93,30 +116,43 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def service_owners(path: str, owner: str) -> frozenset[str]:
-    """Keep direct provider/consumer integration coverage while crates are still linked."""
-    if "/tests/" in path:
-        return frozenset({owner})
-    consumers = LEGACY_SERVICE_READERS.get(owner, frozenset())
-    if path.startswith("crates/filament/"):
-        # Host AI links the Filament import library, not the Filament service.
-        consumers |= {"host"}
-    return consumers | {owner}
+def tests_only(path: str) -> bool:
+    return matches(path, ("*/tests/*", "*/tests.rs", "*_tests.rs"))
 
 
-def app_change(path: str, owner: str) -> Selection:
+def service_change(path: str, owner: str) -> Selection:
+    owners = frozenset({owner})
+    if tests_only(path):
+        return Selection(service=owners)
+    integrations = frozenset({COMPOSITION})
+    if owner == "printers":
+        integrations |= {"filament-machines"}
+    elif owner == "production":
+        integrations |= {"projects-production"}
+    elif owner == "storage":
+        # Both services link and use the Storage implementation at runtime.
+        owners |= {"filament", "projects"}
+    elif path.startswith("crates/filament/"):
+        owners |= {"host"}  # Host AI links the import library, not the service.
+    return Selection(owners, browser=frozenset({owner}) & APPS, composed=COMPOSED_BACKENDS, integration=integrations)
+
+
+def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
     if path.startswith("e2e/"):
         return Selection(browser=app)
-    if path.startswith(f"apps/{owner}/web/") or owner == "settings":
-        return Selection(web=app, browser=app)
+    if path.startswith(f"apps/{owner}/web/"):
+        return Selection(web=app, browser=app, composed=COMPOSED_BACKENDS)
+    if path.startswith("apps/filament/service/api/"):
+        # The versioned docs and client fixtures are not build inputs to Rust.
+        return Selection()
     if path.startswith((f"apps/{owner}/service/", "crates/")):
-        return Selection(service=service_owners(path, owner), browser=app)
-    return Selection(service=app, web=app, browser=app)
+        return service_change(path, owner)
+    return None
 
 
-def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection:
+def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
     published = frozenset(publication_owners(path, consumers))
     if published:
@@ -124,37 +160,126 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     modules = module_owners(path)
     if modules is not None:
         if not modules:
-            return FULL
+            return None
         apps = APPS & modules
-        return Selection((SERVICES & modules) | {"shared"}, apps, apps, COMPOSED_BACKENDS)
+        return Selection((SERVICES & modules) | {"shared"}, apps, apps, COMPOSED_BACKENDS, frozenset({COMPOSITION}))
     owner = app_owner(path)
     if owner is not None:
         return app_change(path, owner)
+    return workspace_change(path)
+
+
+def workspace_change(path: str) -> Selection | None:
+    """Check non-app inputs; None requests the visible full-plan fallback."""
     if path.startswith("storage/service/"):
-        return Selection(service=service_owners(path, "storage"))
-    if path in SHARED_FILES or path.startswith(SHARED_INPUTS) or path.startswith("compose"):
+        return service_change(path, "storage")
+    if matches(path, WORKFLOW_CANARY):
         return FULL
-    if path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"}:
+    if path.startswith("crates/prism3d/"):
+        return service_change(path, "host")
+    if path.startswith(("host/service/", "crates/ai/", "crates/home-assistant/", "crates/identity/")):
+        plan = service_change(path, "host")
+        return plan if tests_only(path) else replace(plan, service=plan.service | {"filament"})
+    if path.startswith(("shared/http/", "shared/home-assistant/")):
+        # printer-service and Host (identity or Home Assistant) link these;
+        # Filament calls those Host libraries and its real Machines test ports.
+        owners = frozenset({"shared", "host", "printers", "filament"})
+        return Selection(service=owners, composed=COMPOSED_BACKENDS)
+    if tests_only(path) and path.startswith("crates/contracts/"):
+        return Selection(service=frozenset({"shared"}))
+    if matches(
+        path,
+        (
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "clippy.toml",
+            "rustfmt.toml",
+            "crates/test-support/*",
+            "crates/host-db/*",
+            "crates/contracts/Cargo.toml",
+        ),
+    ):
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
-    if path in {"bun.lock", "package.json", "biome.json"}:
+    if path.startswith("crates/observations-bench/"):
+        return Selection(service=frozenset({"shared"}))
+    if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*", "tools/ci/lit_*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
+    if matches(path, ("biome.json", "tools/ci/biome/*")):
+        return Selection()
+    if matches(
+        path,
+        (
+            "Dockerfile",
+            ".dockerignore",
+            "docker/*",
+            "scripts/*",
+            "deploy/container/*",
+            "compose.yaml",
+            "deploy/compose/postgres.yaml",
+        ),
+    ):
+        return Selection(composed=COMPOSED_BACKENDS)
+    if matches(path, ("compose.filament.yaml", "deploy/compose/filament.*.yaml", "deploy/charts/*")):
+        return Selection() if checks_for(path) & PACKAGE_CHECKS else None
+    if path.startswith("deploy/compose/"):
+        return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
     if path.startswith(("e2e/", "tools/e2e/")):
         return Selection(browser=APPS, composed=COMPOSED_BACKENDS)
-    # A new workspace input or owner is not a reason to run less than before.
-    return FULL
+    if path.startswith(
+        (
+            "tools/ci/",
+            "tools/packaging/",
+            "tools/profiling/",
+            "tools/release/",
+            "tools/tests/",
+            ".github/workflows/",
+            ".github/actions/",
+            ".agents/",
+            ".semgrep/",
+        )
+    ) or path in {
+        "tools/__init__.py",
+        "tools/process.py",
+        "tools/workflows.py",
+        "tools/repowise.py",
+        ".github/dependabot.yml",
+        "pyproject.toml",
+        ".editorconfig",
+        ".gitattributes",
+        ".gitignore",
+    }:
+        return Selection()
+    return None
+
+
+def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
+    plan = affected(path, consumers)
+    if plan is None:
+        print(f"Unclassified CI input {path!r}; selecting all checks")
+        return FULL
+    return replace(plan, checks=plan.checks | checks_for(path))
 
 
 def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selection:
     """Select from the tested tree delta; docs skip app jobs and an empty diff runs all."""
     paths = list(filter(None, changed))
     if not paths:
+        print("Empty tested-merge diff; selecting all checks")
         return FULL
-    selected = [affected(path, consumers) for path in paths if not matches(path, DOCUMENTATION)]
+    selected = [path_selection(path, consumers) for path in paths if not matches(path, DOCUMENTATION)]
     service = frozenset().union(*(plan.service for plan in selected))
     web = frozenset().union(*(plan.web for plan in selected))
     browser = frozenset().union(*(plan.browser for plan in selected))
     composed = COMPOSED_BACKENDS if len(browser) > 1 or any(plan.composed for plan in selected) else ()
-    return Selection(service, web, browser, composed)
+    return Selection(
+        service,
+        web,
+        browser,
+        composed,
+        frozenset().union(*(plan.integration for plan in selected)),
+        frozenset().union(*(plan.checks for plan in selected)),
+    )
 
 
 def write_selection(env: Mapping[str, str]) -> None:

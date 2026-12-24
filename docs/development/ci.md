@@ -109,10 +109,11 @@ The Repository workflow runs on pull requests. A new run cancels the previous ru
 
 The checks are:
 
-- `changes`: selects service, web, browser and composed checks from the tested merge and checks for duplicate migration numbers
-- `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
-- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, `tsc` on the behavioral tests, and ast-grep's named timeout and [data-owner query checks](owner-queries.md)
-- `rust-lint`, `service` and `rust-report`: workspace formatting and selected service packages' Clippy and [ratchet](#ratchet) checks run alongside the owner test jobs; the report combines their selected LLVM coverage inputs
+- `changes`: selects checks from the tested merge, before setting up any application toolchain. Checks migration numbers across the checkout when migration inputs or the validator change
+- `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, and the source [ratchet](#ratchet)
+- `package`: only the applicable [package checks](#package-checks): Workshop or Filament Compose and Helm, Tailscale, the catalog override build, Projects Storage boundaries, and private SearXNG transport. No job runs the telemetry check or the Helm sandbox
+- `lint`: actionlint, scoped Biome using the one root configuration, behavioral test tooling and type checking, the Filament and Spoolman API document checks, and ast-grep's named timeout and [data-owner query checks](owner-queries.md). Each step runs on its own inputs
+- `rust-lint`, `service` and `rust-report`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real package with SQLite Machines and Projects and PostgreSQL peers. The [wider release suites](#temporary-local-only-e2e) remain local
@@ -132,24 +133,29 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. [Filament](../../apps/filament/service/migrations/README.md) keeps matching versions across two independent engine histories. If two files in one history collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
-In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the owner checks, not the
-repository-wide tooling and policy checks. An implementation change selects its app's service or web checks
-and its isolated browser suite. Machines code under `apps/printers` selects Printers. Filament's current
-crates stay in the Filament lane; Settings has no service lane. Storage has an independent service lane.
-There is no Observations service lane. Directly linked Rust providers also select the package suites
-that exercise their existing integration. For example, the Printers lane retains the legacy Workshop
-tests that launch Filament, and Storage implementation changes run the Filament and Projects callers.
-Changes confined to a service's tests do not add those consumers.
+In the [Repository workflow](../../.github/workflows/repo.yml), documentation-only changes run selection
+and the required verdict without application lint, builds, tests, catalog, packaging or coverage.
+Independent policy workflows are not part of this selector. Selection uses both paths of a rename.
 
-A published browser manifest, owner conformance case or stand-in also selects the browser and web checks
-of its declared consumers. A versioned in-process port selects the shared contract tests and the affected
-owner and reader lanes from [`browser_apps.py`](../../tools/ci/browser_apps.py). Host, shared inputs,
-workflow changes, unknown build inputs and an empty diff fan out conservatively. Known root dependency
-inputs select the corresponding language. Multiple affected apps, contracts, Host and shared inputs
-also select the composed check; a plain single-app implementation change does not.
+| Tested-merge input | Evidence selected |
+| --- | --- |
+| Private Printers service implementation | Printers' `printer-service` checks, the separate `prism3d` Rust harness, and Filament's targeted Machines peer test. Existing Printers Chromium and composed Workshop checks also run. No independent Filament or Projects checks with a complete tested-base coverage baseline. |
+| Rust owner test only | Its owner lane, not a browser or new peer lane. Bundle tests use the `prism3d` harness. |
+| Private app web implementation | That app's Biome paths, web tests/build and existing Chromium; keep the composed release and Workshop checks. Settings and Production retain their existing isolated browser evidence, not new standalone service E2E lanes. |
+| Versioned in-process port or published browser manifest | The contract tests and the owner/readers from [`browser_apps.py`](../../tools/ci/browser_apps.py), or the web/browser owners derived from publication `uses`. Also run the applicable combined checks. |
+| Storage, Host or shared build input | Keep direct runtime consumers (e.g. Storage links into Filament and Projects). Shared language inputs such as `Cargo.lock`, `shared/web`, or `bun.lock` fan out within that language plus composition. |
+| API docs/adapter, migration, shell, tooling or package inputs | Select the applicable steps from [`check_inputs.py`](../../tools/ci/check_inputs.py). For example, `deploy/compose/filament.settings.yaml` selects the Filament package check; prose in its guide does not. |
+| Repository workflow, selector, runner or coverage pipeline | Rehearse the full evidence pipeline when its implementation changes. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+
+The Rust peer lane supplements its provider without claiming an independent owner run. The Filament
+`printers` executable uses the real `MaterialsPort`, `PlacementPort` and Machines database; the bundle's
+`bambu::usage_feed` proves durable consumption by Filament. Other linked Filament executables still run
+when Filament is selected. Production keeps the Projects `library` executable because it owns the
+protected-input tests against real Production; the executable also contains non-peer tests. If the peer
+owner is already selected, its independent lane provides the same executable without a duplicate run.
 
 The gate accepts only intended skips. A matrix result alone is not evidence that all its cells ran:
-selected service and web owners must supply coverage inputs, and each selected browser app and Workshop
+selected Rust lanes and web owners must supply coverage inputs, and each selected browser app and Workshop
 backend must supply a completion receipt for the tested merge SHA. Missing evidence fails `Repository`,
 even if GitHub reports an aggregate matrix result of success. Browser runs do not supply coverage.
 
@@ -388,7 +394,8 @@ packages and their production budgets. It runs in parallel so a service's tests 
 
 | Owner | Packages |
 | --- | --- |
-| Printers | `printer-service` and the existing `prism3d` integration harness and binary; the Machines tests run with SQLite and PostgreSQL |
+| Printers | `printer-service`; owner tests run with SQLite and PostgreSQL |
+| Combined Prism3D | `prism3d` integration harness and binary, with Machines on SQLite and PostgreSQL |
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service`; the same owner tests run with SQLite and PostgreSQL |
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
@@ -489,7 +496,9 @@ On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codeco
   verdict and exact Codecov reports must still pass. If the base run failed, recover its publication
   first, then retry PR coverage. A measured coverage failure needs a coverage fix, not a retry.
 
-Flag paths are disjoint and follow source ownership, not where a test ran. One owner can exercise a
+Flag paths are disjoint and follow source ownership, not where a test ran. The combined `prism3d` Rust
+harness has no new flag: its source remains in `host-service`, which always requires the bundle's maps.
+Peer lanes have no new flags either. One owner can exercise a
 second owner's code: the Rust merge and Bun report assembly keep those measured hits for flags selected
 in the same run. A flag that was not selected is carried forward, never overwritten by incidental hits.
 `bun test --coverage` reports only imported files, so assembly counts unimported production sources at

@@ -35,7 +35,7 @@ from tools.packaging.sqlite_claim import DATABASE_SECURITY, claim_mounts, privat
 from tools.process import ROOT, ToolError, exit_status, run
 
 CHART = CHARTS / "filament"
-GUIDE = ROOT / "docs" / "guides" / "filament-standalone.md"
+SETTINGS_OVERRIDE = "deploy/compose/filament.settings.yaml"
 PUBLIC_URL = "https://filament.example.org"
 VALUES = f"image=prism3d-filament:local,publicUrl={PUBLIC_URL},existingSecret=filament-auth"
 INVALID = (
@@ -231,19 +231,8 @@ def check_external_database(config: object) -> list[Problem]:
     return found.problems
 
 
-def guide_override(markdown: str) -> str:
-    """The opt-in settings key override, copied from the guide so the check runs what a person is told to use."""
-    lines = markdown.splitlines()
-    try:
-        start = lines.index("# filament-settings.yaml")
-        end = lines.index("```", start)
-    except ValueError as missing:
-        raise ToolError("standalone Filament: the guide no longer contains filament-settings.yaml") from missing
-    return "\n".join(lines[start:end]) + "\n"
-
-
 def check_settings_key(config: object, key: str, key_file: str, replace: str, session_key: str) -> list[Problem]:
-    """The guide's override: the key stays in its file and reaches Filament only."""
+    """The opt-in override keeps the key in its file and mounts it only on Filament."""
     found = Findings()
     services = at(config, "services")
     env = at(services, "filament", "environment")
@@ -520,16 +509,15 @@ def _check_compose_packages() -> str:
     )
 
     with tempfile.TemporaryDirectory() as fixture:
-        # Check the actual opt-in override from the guide, not a second example.
-        override = Path(fixture) / "settings.yaml"
-        override.write_text(guide_override(GUIDE.read_text()))
-        require(label, [] if refused(env, override) else [Problem(Rule.MISSING_KEY_PATH_ACCEPTED)])
+        require(label, [] if refused(env, SETTINGS_OVERRIDE) else [Problem(Rule.MISSING_KEY_PATH_ACCEPTED)])
         key_file = Path(fixture) / "key"
         key = secrets.token_hex(32)
         key_file.write_text(key + "\n")
         env["FILAMENT_STANDALONE_SETTINGS_KEY_FILE"] = str(key_file)
         for replace in ("false", "true"):
-            config = compose_config(arguments(override), {**env, "FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE": replace})
+            config = compose_config(
+                arguments(SETTINGS_OVERRIDE), {**env, "FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE": replace}
+            )
             require(
                 f"{label} with a settings key", check_settings_key(config, key, str(key_file), replace, session_key)
             )

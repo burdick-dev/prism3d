@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from tools.ci.changes import Selection
 from tools.ci.changes import main as select_suites
 from tools.ci.coverage.codecov import check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
@@ -86,19 +87,34 @@ class PullRequestMerge(unittest.TestCase):
         baseline.assert_called_once_with("owner/repo", self.base)
         self.assertEqual(
             self.read_outputs(),
-            {
-                "service-owners": "[]",
-                "web-owners": '["settings"]',
-                "browser-apps": '["settings"]',
-                "composed-backends": "[]",
-                "coverage-owners": '["settings-web"]',
-            },
+            Selection(
+                web=frozenset({"settings"}),
+                browser=frozenset({"settings"}),
+                composed=("postgres",),
+                checks=frozenset({"source"}),
+            ).outputs(),
         )
 
     def test_missing_owner_baseline_collects_full_coverage_without_widening_browser_selection(self) -> None:
+        path = "apps/printers/service/src/printers/history.rs"
+        self.git("switch", "-qc", "printers", self.base)
+        self.write_source(path)
+        head = self.commit("Private Printers source")
+        checkout, env = self.merge_checkout("printers", head)
         with (
-            chdir(self.checkout),
-            patch.dict(os.environ, self.env),
+            chdir(checkout),
+            patch.dict(os.environ, env),
+            patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
+        ):
+            self.assertEqual(select_suites([]), 0)
+        normal = {key: json.loads(value) for key, value in self.read_outputs().items()}
+        self.assertEqual(normal["service-owners"], ["printers"])
+        self.assertEqual(normal["rust-lanes"], ["filament-machines", "printers", "prism3d"])
+        self.assertEqual(normal["coverage-owners"], ["printers-service"])
+        self.assertEqual(normal["web-owners"], [])
+        with (
+            chdir(checkout),
+            patch.dict(os.environ, env),
             patch("tools.ci.changes.base_has_owner_coverage", return_value=False),
         ):
             self.assertEqual(select_suites([]), 0)
@@ -109,8 +125,58 @@ class PullRequestMerge(unittest.TestCase):
         self.assertEqual(
             plan["web-owners"], ["filament", "host", "printers", "production", "projects", "settings", "shared"]
         )
-        self.assertEqual(plan["browser-apps"], ["settings"])
-        self.assertEqual(plan["composed-backends"], [])
+        self.assertIn("prism3d", plan["rust-lanes"])
+        self.assertNotIn("filament-machines", plan["rust-lanes"])  # Full Filament already provides its target.
+        self.assertEqual(plan["browser-apps"], ["printers"])
+        self.assertEqual(plan["composed-backends"], ["postgres"])
+        self.assertEqual(plan["checks"], normal["checks"])
+
+    def write_source(self, path: str, text: str = "pub const CANDIDATE: u32 = 1;\n") -> None:
+        changed = self.source / path
+        changed.parent.mkdir(parents=True, exist_ok=True)
+        changed.write_text(text)
+
+    def merge_checkout(self, name: str, head: str) -> tuple[Path, dict[str, str]]:
+        self.git("switch", "-qc", f"merge-{name}", self.base)
+        self.git("merge", "--no-ff", "--no-gpg-sign", "-qm", "Tested merge", name)
+        return self.clone_merge(depth=2, branch=f"merge-{name}"), {
+            **self.env,
+            "GITHUB_SHA": self.git("rev-parse", "HEAD"),
+            "HEAD_SHA": head,
+        }
+
+    def test_docs_only_writes_empty_check_lists_without_asking_codecov_for_the_exact_base(self) -> None:
+        self.git("switch", "-qc", "docs", self.base)
+        self.write_source("docs/guides/filament-standalone.md", "# Filament deployment\n")
+        checkout, env = self.merge_checkout("docs", self.commit("Edit the guide"))
+        with (
+            chdir(checkout),
+            patch.dict(os.environ, env),
+            patch("tools.ci.changes.base_has_owner_coverage") as baseline,
+        ):
+            self.assertEqual(select_suites([]), 0)
+        baseline.assert_not_called()
+        self.assertEqual(self.read_outputs(), Selection().outputs())
+
+    def test_rename_keeps_both_owners_even_when_the_last_commit_changes_only_docs(self) -> None:
+        self.git("switch", "-q", "main")
+        old = "apps/printers/web/src/moved.ts"
+        new = "apps/projects/web/src/moved.ts"
+        self.write_source(old, "export const moved = true;\n")
+        (self.source / new).parent.mkdir(parents=True)
+        self.base = self.commit("Add the file being moved")
+        self.git("switch", "-qc", "rename")
+        self.git("mv", old, new)
+        self.commit("Move a component to another owner")
+        self.write_source("README.md", "# Final docs edit\n")
+        checkout, env = self.merge_checkout("rename", self.commit("Only documentation in the last commit"))
+        with (
+            chdir(checkout),
+            patch.dict(os.environ, env),
+            patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
+        ):
+            self.assertEqual(select_suites([]), 0)
+        self.assertEqual(json.loads(self.read_outputs()["web-owners"]), ["printers", "projects"])
 
     def test_contract_and_shared_diffs_produce_different_real_tested_merge_plans(self) -> None:
         for name, path, services, browsers in (
@@ -123,20 +189,15 @@ class PullRequestMerge(unittest.TestCase):
             (
                 "shared",
                 "shared/http/src/lib.rs",
-                ["filament", "host", "printers", "production", "projects", "shared", "storage"],
-                ["filament", "printers", "production", "projects", "settings"],
+                ["filament", "host", "printers", "shared"],
+                [],
             ),
         ):
             with self.subTest(path=path):
                 self.git("switch", "-qc", name, self.base)
-                changed = self.source / path
-                changed.parent.mkdir(parents=True)
-                changed.write_text("pub const CANDIDATE: u32 = 1;\n")
+                self.write_source(path)
                 head = self.commit(f"Candidate {name}")
-                self.git("switch", "-qc", f"merge-{name}", self.base)
-                self.git("merge", "--no-ff", "--no-gpg-sign", "-qm", "Tested merge", name)
-                env = {**self.env, "GITHUB_SHA": self.git("rev-parse", "HEAD"), "HEAD_SHA": head}
-                checkout = self.clone_merge(depth=2, branch=f"merge-{name}")
+                checkout, env = self.merge_checkout(name, head)
                 with (
                     chdir(checkout),
                     patch.dict(os.environ, env),

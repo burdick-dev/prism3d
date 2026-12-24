@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check, compare, parse
-from tools.ci.rust_owners import OWNER_PACKAGES, plan, scope, workspace_packages
+from tools.ci.rust_owners import LINT_PACKAGES, package_owners, scope, workspace_packages
 from tools.process import ROOT, ToolError, output
 
 BUDGET = Path(__file__).with_name("ratchet.txt")
@@ -173,9 +173,9 @@ def run_clippy(packages: Sequence[str] = ("--workspace",)) -> Iterable[str]:
 
 def scoped_budget(owners: Sequence[str], budget: dict[Key, int], packages: Sequence[dict[str, Any]]) -> dict[Key, int]:
     """Keep the selected crates' entries, without hiding entries outside any current crate."""
-    plan(packages)
+    package_owners(packages)
     roots = {package["name"]: Path(package["manifest_path"]).resolve().relative_to(ROOT).parent for package in packages}
-    selected = {package for owner in owners for package in OWNER_PACKAGES[owner]}
+    selected = {package for owner in owners for package in LINT_PACKAGES[owner]}
 
     def included(path: str) -> bool:
         # Find the nearest manifest root if one workspace package lives inside another.
@@ -208,7 +208,7 @@ def main(argv: Sequence[str]) -> int:
     """Check one group of rules against the budget."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("group", choices=["source", "clippy"])
-    parser.add_argument("--owner", choices=OWNER_PACKAGES, nargs="+", help="check the selected owners' Clippy budgets")
+    parser.add_argument("--owner", choices=LINT_PACKAGES, nargs="+", help="check the selected owners' Clippy budgets")
     parser.add_argument("--update", action="store_true", help="lower and remove budget entries that are out of date")
     parser.add_argument("--budget", type=Path, default=BUDGET)
     args = parser.parse_args(argv)

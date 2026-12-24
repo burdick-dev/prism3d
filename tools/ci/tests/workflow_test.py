@@ -1,18 +1,35 @@
 import itertools
+import json
 import os
+import re
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
-from tools.ci.changes import FULL, SERVICES, WEB
+from tools.ci.changes import FULL, SERVICES, WEB, select
 from tools.ci.coverage.owners import read_owners
 from tools.ci.gate import JOBS
 from tools.ci.rust_owners import OWNER_PACKAGES
+from tools.ci.tests.gate_test import results
 from tools.ci.web_owners import OWNERS
 from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, Sandbox
+from tools.process import run
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
+
+
+def contains_check(condition: str, outputs: dict[str, str]) -> bool:
+    """Evaluate the simple array guard used by the scoped jobs and package steps."""
+    match = re.fullmatch(
+        r"contains\(fromJSON\((?:needs\.changes|steps\.filter)\.outputs\.([\w-]+)\), '([\w-]+)'\)", condition
+    )
+    if match is None:
+        raise AssertionError(f"unsupported selection guard: {condition}")
+    key, value = match.groups()
+    return value in json.loads(outputs[key])
 
 
 class RepositoryWorkflow(unittest.TestCase):
@@ -29,6 +46,69 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertEqual(SERVICES, set(OWNER_PACKAGES))
         self.assertEqual(WEB, set(OWNERS))
         self.assertCountEqual(FULL.coverage, read_owners().keys())
+
+    def package_steps(self, outputs: dict[str, str]) -> set[str]:
+        steps = {
+            "workshop-package": "Check Workshop Compose and Helm",
+            "filament-package": "Check standalone Filament Compose and Helm",
+            "tailscale-package": "Check the Tailscale Compose file",
+            "catalog": "Build the catalog stage with FILAMENT_CATALOG_REFERENCE naming another catalog",
+            "project-storage": "Check packaged Projects Storage boundaries",
+            "project-search": "Check private SearXNG transport",
+        }
+        return {
+            label
+            for label, name in steps.items()
+            if contains_check(step(self.jobs["package"], name=name)["if"], outputs)
+        }
+
+    def test_workflow_guards_use_the_same_scoped_inputs_as_repository(self) -> None:
+        for path, active in (
+            ("docs/guides/filament-standalone.md", set()),
+            ("apps/printers/web/src/example.ts", {"scripts", "lint"}),
+            ("apps/printers/service/migrations/sqlite/0100_history.sql", {"migrations"}),
+            ("deploy/compose/filament.settings.yaml", {"package", "filament-package"}),
+            ("docker/filament-catalog.Dockerfile", {"package", "catalog"}),
+            (".github/workflows/attribution.yml", {"scripts", "lint"}),
+        ):
+            with self.subTest(path=path):
+                plan = select([path], {}).outputs()
+                chosen = {job for job in ("scripts", "lint", "package") if contains_check(self.jobs[job]["if"], plan)}
+                migrations = step(self.jobs["changes"], name="Check migration numbers across the PR checkout")
+                if contains_check(migrations["if"], plan):
+                    chosen.add("migrations")
+                if "package" in chosen:
+                    chosen.update(self.package_steps(plan))
+                self.assertEqual(chosen, active)
+
+    def test_repository_workflow_step_accepts_a_docs_only_run_and_blocks_bad_verdicts(self) -> None:
+        evaluate = step(self.jobs["repository"], name="Verify all applicable jobs completed successfully")["run"]
+        plans = (
+            (["docs/development/ci.md"], {"changes"}, "changes"),
+            (
+                ["apps/printers/service/tests/preferences.rs"],
+                {"changes", "scripts", "rust-lint", "service", "rust-report", "coverage"},
+                "service",
+            ),
+        )
+        with TemporaryDirectory() as directory:
+            for paths, completed, job in plans:
+                for verdict in ("success", "failure", "cancelled", "skipped"):
+                    with self.subTest(paths=paths, verdict=verdict):
+                        statuses = results(select(paths, {}), completed)
+                        statuses[job]["result"] = verdict
+                        invocation = run(
+                            ["bash", "-e", "-c", evaluate],
+                            env={
+                                **os.environ,
+                                "JOBS": json.dumps(statuses),
+                                "GITHUB_SHA": "tested-merge",
+                                "RECEIPTS": str(Path(directory) / "not-downloaded"),
+                            },
+                            capture=True,
+                            check=False,
+                        )
+                        self.assertEqual(invocation.returncode, 0 if verdict == "success" else 1)
 
     def test_the_workflow_build_project_reaches_the_sandbox_without_rebuilding(self) -> None:
         project = self.jobs["e2e"]["env"][COMPOSED_IMAGE_PROJECT]
@@ -48,7 +128,17 @@ class RepositoryWorkflow(unittest.TestCase):
     def test_coverage_starts_without_waiting_for_the_browser_scenarios(self) -> None:
         self.assertEqual(
             sorted(self.jobs["coverage"]["needs"]),
-            ["changes", "lint", "rust-lint", "rust-report", "scripts", "service", "web-build", "web-release"],
+            [
+                "changes",
+                "lint",
+                "package",
+                "rust-lint",
+                "rust-report",
+                "scripts",
+                "service",
+                "web-build",
+                "web-release",
+            ],
         )
 
     def test_app_browser_is_independent_of_release_jobs_and_completes_each_selected_cell(self) -> None:

@@ -8,13 +8,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.ci.changes import APPS, COMPOSED_BACKENDS, SERVICES, WEB, Selection
+from tools.ci.changes import APPS, COMPOSED_BACKENDS, INTEGRATIONS, SERVICES, TOOL_JOBS, WEB, Selection
+from tools.ci.check_inputs import CHECKS
+from tools.ci.rust_owners import LINT_PACKAGES, RUST_LANES
 
 JOBS = frozenset(
     {
         "changes",
         "scripts",
         "lint",
+        "package",
         "rust-lint",
         "service",
         "rust-report",
@@ -45,9 +48,10 @@ def intended_skips(plan: Selection) -> frozenset[str]:
     return frozenset(
         job
         for job, selected in {
-            "rust-lint": plan.service,
-            "service": plan.service,
-            "rust-report": plan.service,
+            **{job: job in plan.tool_jobs for job in TOOL_JOBS},
+            "rust-lint": plan.rust_lint,
+            "service": plan.rust_lanes,
+            "rust-report": plan.rust_lanes,
             "web-build": plan.web,
             "web-release": plan.web,
             "app-browser": plan.browser,
@@ -82,8 +86,20 @@ def selection(jobs: Mapping[str, Any]) -> Selection:
         owners(flags, "web-owners", WEB),
         owners(flags, "browser-apps", APPS),
         tuple(sorted(backends)),
+        owners(flags, "rust-integration", INTEGRATIONS),
+        owners(flags, "checks", CHECKS),
     )
-    if owners(flags, "coverage-owners", frozenset(plan.coverage)) != frozenset(plan.coverage):
+    expected = {
+        "coverage-owners": (frozenset(plan.coverage), frozenset(plan.coverage)),
+        "rust-lanes": (RUST_LANES, plan.rust_lanes),
+        "rust-lint": (frozenset(LINT_PACKAGES), plan.rust_lint),
+        "tool-jobs": (TOOL_JOBS, plan.tool_jobs),
+    }
+    for name, (known, selected) in expected.items():
+        if owners(flags, name, known) != selected:
+            raise InvalidChangesError
+    if plan.rust_lanes and not plan.service:
+        # No Rust report should be silently discarded without source-owner coverage.
         raise InvalidChangesError
     return plan
 

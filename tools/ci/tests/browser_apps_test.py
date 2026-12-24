@@ -20,7 +20,7 @@ class BrowserApps(unittest.TestCase):
             ("filament", "apps/filament/service/src/access.rs"),
             ("filament", "e2e/bare-host.filament.browser.ts"),
             ("filament", "e2e/bare-host.filament.config.ts"),
-            ("printers", "apps/printers/service/src/startup_tests.rs"),
+            ("printers", "apps/printers/service/src/printers/history.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
             ("production", "apps/production/web/src/elements/page/page.ts"),
             ("production", "e2e/bare-host.production.config.ts"),

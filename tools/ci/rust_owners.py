@@ -16,7 +16,7 @@ from typing import Any
 from tools.process import ToolError, output, run
 
 OWNER_PACKAGES = {
-    "printers": ("printer-service", "prism3d"),
+    "printers": ("printer-service",),
     "filament": ("filament-service", "filament"),
     "projects": ("project-service",),
     "production": ("production-service",),
@@ -30,6 +30,16 @@ OWNER_PACKAGES = {
         "observations-bench",
     ),
 }
+COMPOSITION = "prism3d"
+LINT_PACKAGES = {**OWNER_PACKAGES, COMPOSITION: ("prism3d",)}
+
+# These executables exercise the real peer ports. Combined Prism3D's
+# bambu::usage_feed additionally checks a real Filament reader after restart.
+PEER_TESTS = {
+    "filament-machines": ("filament", "filament-service", "printers"),
+    "projects-production": ("projects", "project-service", "library"),
+}
+RUST_LANES = frozenset({*LINT_PACKAGES, *PEER_TESTS})
 
 # Registry suites are gated in the source, so a test binary can exist but run
 # zero tests without this feature. It covers both SQLite and PostgreSQL.
@@ -38,6 +48,7 @@ OWNER_FEATURES = {"storage": ("prism3d-storage/registry",)}
 # Run both engines through the same selected owner lane and coverage artifacts.
 OWNER_ENGINE_SETTINGS = {
     "printers": "MACHINES_TEST_ENGINE",
+    COMPOSITION: "MACHINES_TEST_ENGINE",
     "filament": "FILAMENT_TEST_ENGINE",
     "host": "HOST_TEST_ENGINE",
     "projects": "PROJECTS_TEST_ENGINE",
@@ -96,10 +107,10 @@ def target_key(package_id: str, target: dict[str, Any]) -> Target:
     return package_id, tuple(target["kind"]), target["name"]
 
 
-def plan(packages: Sequence[dict[str, Any]]) -> dict[str, list[Target]]:
-    """Assign every Cargo test target to the lane that owns its whole package."""
+def package_owners(packages: Sequence[dict[str, Any]]) -> dict[str, str]:
+    """Assign every workspace package to exactly one primary lane."""
     owners: dict[str, str] = {}
-    for name, names in OWNER_PACKAGES.items():
+    for name, names in LINT_PACKAGES.items():
         for package_name in names:
             if package_name in owners:
                 raise PlanError(f"{package_name} is assigned to both {owners[package_name]} and {name}")
@@ -107,21 +118,40 @@ def plan(packages: Sequence[dict[str, Any]]) -> dict[str, list[Target]]:
     actual = {package["name"] for package in packages}
     if actual != owners.keys():
         raise PackageOwnershipError(actual - owners.keys(), owners.keys() - actual)
+    return owners
 
-    groups: dict[str, list[Target]] = {name: [] for name in OWNER_PACKAGES}
+
+def plan(packages: Sequence[dict[str, Any]]) -> dict[str, list[Target]]:
+    """Assign every test target once, and validate the peer targets separately."""
+    owners = package_owners(packages)
+    groups: dict[str, list[Target]] = {name: [] for name in LINT_PACKAGES}
+    package_ids = {package["name"]: package["id"] for package in packages}
     for package in packages:
         groups[owners[package["name"]]].extend(
             target_key(package["id"], target) for target in package["targets"] if target["test"]
         )
+    for lane, (owner, package_name, target) in PEER_TESTS.items():
+        expected = (package_ids[package_name], ("test",), target)
+        if groups[owner].count(expected) != 1:
+            raise PlanError(f"{lane}: missing or duplicate Cargo target {package_name}/{target}")
+        groups[lane] = [expected]
     return groups
 
 
 def scope(owner: str) -> list[str]:
     """Share one explicit package and feature selection between test and lint."""
-    flags = [flag for package in OWNER_PACKAGES[owner] for flag in ("-p", package)]
+    flags = [flag for package in LINT_PACKAGES[owner] for flag in ("-p", package)]
     for feature in OWNER_FEATURES.get(owner, ()):
         flags.extend(["--features", feature])
     return flags
+
+
+def test_scope(lane: str) -> tuple[list[str], str]:
+    """A peer job selects the actual linked test executable, not the peer's owner checks."""
+    if lane in PEER_TESTS:
+        owner, package_name, test = PEER_TESTS[lane]
+        return ["-p", package_name, "--test", test], owner
+    return [*scope(lane), "--tests"], lane
 
 
 def verify(expected: Sequence[Target], actual: Sequence[Target]) -> None:
@@ -154,7 +184,8 @@ def test_owner(owner: str, root: Path) -> None:
         raise PlanError(f"no Cargo test targets for {owner}")
     # --tests selects targets with test=true inside these packages, not named
     # integration tests across the workspace, and keeps Cargo's test runtime setup.
-    command = ["cargo", "test", "--locked", *scope(owner), "--tests"]
+    flags, engine_owner = test_scope(owner)
+    command = ["cargo", "test", "--locked", *flags]
     print(shlex.join(command), flush=True)
 
     # Match main's cache layout, but never pick up profiles from a previous run.
@@ -168,7 +199,7 @@ def test_owner(owner: str, root: Path) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    if setting := OWNER_ENGINE_SETTINGS.get(owner):
+    if setting := OWNER_ENGINE_SETTINGS.get(engine_owner):
         for engine in DATABASE_ENGINES:
             print(f"Testing the {owner} owner on {engine}", flush=True)
             run(command, env={**env, setting: engine})
@@ -181,7 +212,9 @@ def test_owner(owner: str, root: Path) -> None:
 
 def lint_owners(owners: Sequence[str]) -> None:
     """Check all selected packages together without rebuilding their common dependencies."""
-    plan(workspace_packages())
+    package_owners(workspace_packages())
+    packages = [flag for owner in owners for package in LINT_PACKAGES[owner] for flag in ("-p", package)]
+    run(["cargo", "fmt", "--check", *packages])
     flags = [flag for owner in owners for flag in scope(owner)]
     run(["cargo", "clippy", "--locked", *flags, "--all-targets", "--", "-D", "warnings"])
 
@@ -201,7 +234,7 @@ def export_maps(cov: Path, binaries: Sequence[str], directory: Path) -> None:
 def coverage_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list[Path]]:
     """Require exactly one artifact directory per selected owner before inspecting any inputs."""
     selected = set(owners)
-    if not selected or len(owners) != len(selected) or selected - OWNER_PACKAGES.keys():
+    if not selected or len(owners) != len(selected) or selected - RUST_LANES:
         raise PlanError(f"expected a nonempty set of known Rust owners, got {list(owners)}")
     found: set[str] = set()
     unexpected: set[str] = set()
@@ -243,13 +276,13 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     test = actions.add_parser("test")
-    test.add_argument("owner", choices=OWNER_PACKAGES)
+    test.add_argument("owner", choices=sorted(RUST_LANES))
     test.add_argument("directory", type=Path)
     lint = actions.add_parser("lint")
-    lint.add_argument("owners", choices=OWNER_PACKAGES, nargs="+")
+    lint.add_argument("owners", choices=LINT_PACKAGES, nargs="+")
     merge = actions.add_parser("report")
     merge.add_argument("directory", type=Path)
-    merge.add_argument("owners", choices=OWNER_PACKAGES, nargs="+")
+    merge.add_argument("owners", choices=sorted(RUST_LANES), nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.action == "report":

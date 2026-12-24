@@ -7,11 +7,11 @@ mod store;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, PgTransaction};
 use uuid::Uuid;
 
 use self::evidence::{Outcome, State};
 use super::status::PrinterStatus;
+use crate::database::{Pool, Transaction};
 pub use store::UsageFeed;
 
 /// The retained material observation controlling each slot at the accepted poll.
@@ -39,7 +39,7 @@ pub(super) struct Usage {
 
 impl Usage {
     pub(super) async fn start(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         subject: Subject,
         sample: Sample<'_>,
     ) -> sqlx::Result<()> {
@@ -51,7 +51,7 @@ impl Usage {
 
     pub(super) async fn observe(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         subject: Subject,
         update: &PrinterStatus,
     ) -> sqlx::Result<()> {
@@ -67,7 +67,7 @@ impl Usage {
 
     pub(super) async fn finish(
         &mut self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         subject: Subject,
         update: Option<&PrinterStatus>,
         finished: bool,
@@ -82,7 +82,7 @@ impl Usage {
 
     async fn record(
         &mut self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         subject: Subject,
         update: Option<&PrinterStatus>,
         outcome: Option<Outcome>,

@@ -53,6 +53,15 @@ Don't publish database ports or connect other containers to those networks.
 | Standalone | Filament | `postgres` / `postgres_data` | `filament` | `PRISM3D_FILAMENT_DATABASE_URL` |
 
 The current Compose and Helm packages still provide explicit PostgreSQL settings.
+For a fresh Workshop process configured outside those packages, omitting
+`PRISM3D_MACHINES_DATABASE_URL` selects SQLite for Printers. Set
+`PRISM3D_MACHINES_SQLITE_PATH` to a private file on local persistent storage;
+it defaults to `machines.sqlite3` in the process working directory. A configured
+PostgreSQL URL must connect to a dedicated Machines database. An empty, invalid
+or unreachable opt-in fails instead of opening a local file. This setting does
+not change the database for any other owner, move media or readings, or
+convert an existing installation.
+
 An installed Filament owner run without its PostgreSQL URL uses a local SQLite
 file instead. `PRISM3D_FILAMENT_SQLITE_PATH` selects that file; put it on
 persistent storage local to the one process that owns it. This does not

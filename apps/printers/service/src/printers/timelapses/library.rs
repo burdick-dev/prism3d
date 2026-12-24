@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -52,8 +53,8 @@ struct Clip {
     duration: Option<f64>,
     state: String,
     error: Option<String>,
-    choices: Vec<serde_json::Value>,
-    render: Option<serde_json::Value>,
+    choices: StoredJson<Vec<serde_json::Value>>,
+    render: Option<StoredJson<serde_json::Value>>,
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Library>> {

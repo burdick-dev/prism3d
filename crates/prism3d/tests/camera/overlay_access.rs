@@ -1,6 +1,7 @@
 //! An OBS link grants only selected readings and, separately, one camera.
 
 use super::*;
+use crate::machines_sql;
 use futures::SinkExt;
 use std::time::Instant;
 use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
@@ -40,11 +41,14 @@ async fn revoke(app: &App, grant: &Grant) {
 }
 
 async fn expire(db: &common::Database, grant: &Grant) {
-    sqlx::query("update overlay_tokens set expires_at = now() - interval '1 second' where id = $1")
-        .bind(grant.id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query("update overlay_tokens set expires_at = $2 where id = $1")
+            .bind(grant.id)
+            .bind(timestamp(chrono::DateTime::UNIX_EPOCH)),
+        execute
+    )
+    .unwrap();
 }
 
 // The equipment fixture supplies an Admin cookie even for WebSocket upgrades.
@@ -125,17 +129,19 @@ async fn a_link_works_without_sign_in_but_even_an_admin_needs_a_current_bearer()
 // workshop card. The public overlay must not present it as a live job.
 async fn printing(db: &common::Database) -> (App, Uuid) {
     let (app, id) = workshop(db, "rtsp://maker:s3cret@camera.invalid/live?key=hidden").await;
-    sqlx::query(
-        r#"update printers set job_state='printing', job_name='customers/private\rotor.gcode',
-           job_progress=0.25, print_duration=100, remaining_seconds=245,
-           nozzle_temp=218.5, bed_temp=59.5, chamber_temp=32.0,
-           details='{"layer":12,"total_layers":48,"wifi_dbm":-42,"bed_target":60}',
-           location='Private room', access_token='printer-secret'
-           where id=$1"#,
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            r#"update printers set job_state='printing', job_name='customers/private\rotor.gcode',
+               job_progress=0.25, print_duration=100, remaining_seconds=245,
+               nozzle_temp=218.5, bed_temp=59.5, chamber_temp=32.0,
+               details='{"layer":12,"total_layers":48,"wifi_dbm":-42,"bed_target":60}',
+               location='Private room', access_token='printer-secret'
+               where id=$1"#,
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     (app, id)
 }
@@ -164,13 +170,15 @@ async fn only_the_granted_fields_of_the_selected_printer_are_public() {
     let limited = json!({"data":{"name":"U1","progress":25}});
     assert_eq!(public_view(&admin, &minimal).await, limited);
     let other = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id,name,address,status,model)
-         values ($1,'Other','http://127.0.0.1:8','connected','snapmaker-u1')",
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id,name,address,status,model)
+             values ($1,'Other','http://127.0.0.1:8','connected','snapmaker-u1')",
+        )
+        .bind(other),
+        execute
     )
-    .bind(other)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let request = overlay(&obs)
         .bearer_auth(&minimal.token)
@@ -185,11 +193,13 @@ async fn a_link_tracks_pauses_and_missing_heaters_but_drops_offline_job_details(
     let fields = ["status", "file", "progress", "layers", "left", "chamber"];
     let link = grant(&app, id, &fields, false).await;
     assert_eq!(public_view(&app, &link).await["data"]["chamber"], 32.0);
-    sqlx::query("update printers set job_state='paused', chamber_temp=null where id=$1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set job_state='paused', chamber_temp=null where id=$1")
+            .bind(id),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         public_view(&app, &link).await,
         json!({"data":{
@@ -197,20 +207,23 @@ async fn a_link_tracks_pauses_and_missing_heaters_but_drops_offline_job_details(
             "layer":12, "total_layers":48, "left":245
         }})
     );
-    sqlx::query("update printers set status='unavailable' where id=$1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set status='unavailable' where id=$1").bind(id),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         public_view(&app, &link).await,
         json!({"data":{"status":"Offline"}})
     );
-    sqlx::query("update printers set status='connected', job_state='standby' where id=$1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set status='connected', job_state='standby' where id=$1")
+            .bind(id),
+        execute
+    )
+    .unwrap();
     assert_eq!(public_view(&app, &link).await["data"]["status"], "Idle");
 }
 
@@ -219,13 +232,15 @@ async fn overlay_estimates_remaining_time_but_never_exposes_private_preparation_
     let db = common::database().await;
     let (app, id) = printing(&db).await;
     let link = grant(&app, id, &["status", "progress", "left", "nozzle"], true).await;
-    sqlx::query(
-        r#"update printers set remaining_seconds=null, camera_rotation=90,
-        toolheads='[{"active":true,"temperature":215.0,"target":220.0,"label":"T0"}]' where id=$1"#,
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            r#"update printers set remaining_seconds=null, camera_rotation=90,
+            toolheads='[{"active":true,"temperature":215.0,"target":220.0,"label":"T0"}]' where id=$1"#,
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let output = public_view(&app, &link).await;
     assert_eq!(
@@ -233,11 +248,13 @@ async fn overlay_estimates_remaining_time_but_never_exposes_private_preparation_
         json!({"status":"Printing","progress":25,"left":300,"nozzle":215.0})
     );
     assert_eq!(output["camera"]["orientation"]["rotation"], 90);
-    sqlx::query(r#"update printers set details='{"preparing":"secret step"}' where id=$1"#)
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(r#"update printers set details='{"preparing":"secret step"}' where id=$1"#)
+            .bind(id),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         public_view(&app, &link).await["data"],
         json!({"status":"Preparing","nozzle":215.0})
@@ -250,14 +267,16 @@ async fn overlay_omits_an_estimate_without_usable_print_progress_and_duration() 
     let (app, id) = printing(&db).await;
     let link = grant(&app, id, &["left"], false).await;
     for (progress, duration) in [(0.005, 100.0), (1.0, 100.0), (0.25, 0.0)] {
-        sqlx::query(
-            "update printers set remaining_seconds=null, job_progress=$2, print_duration=$3 where id=$1",
+        machines_sql!(
+            &db.pool,
+            sqlx::query(
+                "update printers set remaining_seconds=null, job_progress=$2, print_duration=$3 where id=$1",
+            )
+            .bind(id)
+            .bind(progress)
+            .bind(duration),
+            execute
         )
-        .bind(id)
-        .bind(progress)
-        .bind(duration)
-        .execute(&db.pool)
-        .await
         .unwrap();
         assert_eq!(public_view(&app, &link).await, json!({"data":{}}));
     }
@@ -274,12 +293,14 @@ async fn temporarily_missing_camera_clears_output_until_the_same_source_returns(
         Some("rtsp://camera.invalid/other"),
         Some("rtsp://camera.invalid/front"),
     ] {
-        sqlx::query("update printers set camera_url=$2 where id=$1")
-            .bind(id)
-            .bind(url)
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        machines_sql!(
+            &db.pool,
+            sqlx::query("update printers set camera_url=$2 where id=$1")
+                .bind(id)
+                .bind(url),
+            execute
+        )
+        .unwrap();
         let request = overlay(&app).bearer_auth(&video.token);
         if url == Some("rtsp://camera.invalid/front") {
             assert_eq!(read_view(request).await["data"], json!({"name":"U1"}));

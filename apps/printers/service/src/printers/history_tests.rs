@@ -1,12 +1,155 @@
-//! Sampling and shaping a printer's history. Keeping and reading samples in Postgres is covered
-//! by `tests/history.rs`.
+//! Sampling, retaining and shaping a printer's history.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use sea_query::{Expr, ExprTrait, Query};
 
 use super::*;
+use crate::database::{query_pool, query_tx};
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
 use crate::printers::status::Toolhead;
+use crate::printers::store::{Connection, connection};
+use crate::test_database::Database;
 
 const START: i64 = 1_000_000;
+
+async fn printer(pool: &Pool) -> Connection {
+    let id = Uuid::new_v4();
+    let insert = Query::insert()
+        .into_table("printers")
+        .columns(["id", "name", "address"])
+        .values_panic([
+            Expr::val(id),
+            Expr::val("Fixture"),
+            Expr::val("fixture.test"),
+        ])
+        .take();
+    query_pool!(pool, insert, query_with, execute).unwrap();
+    connection(pool, id).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn each_saved_sample_preserves_its_own_nullable_target() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool).await;
+    let history = History::default();
+    let poll = status(None, None, 219.5);
+    keep(&db.pool, &printer, history.note(printer.id, &poll, START)).await;
+    // A replay of the original instant must not overwrite it.
+    let later = status(None, None, 200.0);
+    let duplicate = History::default().note(printer.id, &later, START);
+    keep(&db.pool, &printer, duplicate).await;
+    let history = History::default();
+    let view = history
+        .series(&db.pool, printer.id, "Left", Range::Day, START)
+        .await
+        .unwrap();
+    assert_eq!(
+        view.points,
+        [Point {
+            at: START,
+            value: Some(219.5),
+            target: Some(220.0)
+        }]
+    );
+    let view = history
+        .series(&db.pool, printer.id, "bed", Range::Day, START)
+        .await
+        .unwrap();
+    assert_eq!(view.points, [point(0, 60.0)]);
+}
+
+#[tokio::test]
+async fn expiry_drops_old_rows_but_keeps_the_exact_retention_boundary() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool).await;
+    for at in [START - KEPT - 1, START - KEPT] {
+        let sample = Sample {
+            at,
+            readings: vec![("bed".into(), 60.0, None)],
+        };
+        keep(&db.pool, &printer, Some(sample)).await;
+    }
+    let history = History::default();
+    let expiry = history.note(printer.id, &PrinterStatus::unavailable(), START);
+    keep(&db.pool, &printer, expiry).await;
+    let kept = Query::select()
+        .column("at")
+        .from("readings")
+        .and_where(Expr::col("printer_id").eq(printer.id))
+        .take();
+    let rows: Vec<DateTime<Utc>> =
+        query_pool!(&db.pool, kept, query_scalar_with, fetch_all).unwrap();
+    assert_eq!(rows, [DateTime::from_timestamp(START - KEPT, 0).unwrap()]);
+}
+
+#[tokio::test]
+async fn a_waiting_sample_cannot_put_old_readings_back_after_a_connection_edit() {
+    let db = Database::new().await;
+    let old = printer(&db.pool).await;
+    let sample = |at, value| {
+        Some(Sample {
+            at,
+            readings: vec![("bed".into(), value, None)],
+        })
+    };
+    keep(&db.pool, &old, sample(START, 65.0)).await;
+
+    let mut edit = db.pool.begin().await.unwrap();
+    let update = Query::update()
+        .table("printers")
+        .value("access_token", "fixture-token")
+        .and_where(Expr::col("id").eq(old.id))
+        .take();
+    query_tx!(&mut edit, update, query_with, execute).unwrap();
+    clear(&mut edit, old.id).await.unwrap();
+    let mut waiting = Box::pin(keep(&db.pool, &old, sample(START + EVERY, 66.0)));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut waiting)
+            .await
+            .is_err()
+    );
+    edit.commit().await.unwrap();
+    waiting.await;
+
+    let current = connection(&db.pool, old.id).await.unwrap().unwrap();
+    keep(&db.pool, &current, sample(START + 2 * EVERY, 70.0)).await;
+    let view = History::default()
+        .series(&db.pool, old.id, "bed", Range::Day, START + 2 * EVERY)
+        .await
+        .unwrap();
+    assert_eq!(view.points, [point(2 * EVERY, 70.0)]);
+}
+
+#[tokio::test]
+async fn this_print_uses_the_journal_start_when_an_earlier_session_saw_it_first() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool).await;
+    let started = DateTime::from_timestamp(START + 60, 750_000_000).unwrap();
+    let job = Query::insert()
+        .into_table("jobs")
+        .columns(["id", "printer_id", "started_at"])
+        .values_panic([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(printer.id),
+            Expr::val(started),
+        ])
+        .take();
+    query_pool!(&db.pool, job, query_with, execute).unwrap();
+    let now = START + 120;
+    let history = History::default();
+    let poll = status(Some("printing"), Some(0.0), 219.0);
+    keep(&db.pool, &printer, history.note(printer.id, &poll, now)).await;
+    let view = history
+        .series(&db.pool, printer.id, "bed", Range::Print, now)
+        .await
+        .unwrap();
+    assert_eq!(view.job_started, Some(START + 61));
+    assert_eq!(view.from, START + 61);
+    assert_eq!(view.points, [point(120, 60.0)]);
+}
 
 fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus {
     PrinterStatus {

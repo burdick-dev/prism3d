@@ -9,18 +9,43 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
+use crate::database::Engine;
 use crate::error::{ApiError, ApiResult, internal};
 
-#[derive(Deserialize, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "print_threshold", rename_all = "snake_case")]
-enum Threshold {
+pub(super) enum Threshold {
     Acceptance,
     FirstFlow,
     Completion,
 }
 
-#[derive(Deserialize, Serialize, sqlx::FromRow)]
+impl Threshold {
+    pub(super) fn expression(self, engine: Engine) -> sea_query::Expr {
+        let value = sea_query::Expr::val(match self {
+            Self::Acceptance => "acceptance",
+            Self::FirstFlow => "first_flow",
+            Self::Completion => "completion",
+        });
+        match engine {
+            Engine::Postgres => sea_query::Func::cast_as(value, "print_threshold").into(),
+            Engine::Sqlite => value,
+        }
+    }
+
+    pub(super) fn decode(value: &str) -> sqlx::Result<Self> {
+        match value {
+            "acceptance" => Ok(Self::Acceptance),
+            "first_flow" => Ok(Self::FirstFlow),
+            "completion" => Ok(Self::Completion),
+            _ => Err(sqlx::Error::Protocol(
+                "invalid retained print threshold".into(),
+            )),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
     threshold: Threshold,
@@ -59,3 +84,6 @@ async fn save(
         .map_err(internal("commit print recording policy"))?;
     Ok(response(saved))
 }
+
+#[cfg(test)]
+mod tests;

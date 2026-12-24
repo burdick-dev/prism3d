@@ -10,10 +10,13 @@ use prism3d_contracts::machines::usage_v1::{
     ChangePage, Cursor, FilamentUsageGrant, UsageOutcome, UsageReader, UsageRevision,
     bind_filament_usage,
 };
+use sea_query::{Asterisk, Expr, ExprTrait, Func, Order, Query};
 use serde_json::json;
 
 use super::*;
+use crate::database::query_pool;
 use crate::printers::{job_records, jobs::Jobs, status::Feed};
+use crate::test_database::Database;
 
 const TAG_A: &str = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const TAG_B: &str = "0718293A4B5C6D7E8F90A1B2C3D4E5F6";
@@ -42,7 +45,7 @@ fn at(seconds: i64) -> DateTime<Utc> {
 }
 
 struct Workshop {
-    db: test_support::Postgres,
+    db: Database,
     printer: Uuid,
     reader: UsageFeed,
     grant: FilamentUsageGrant,
@@ -50,18 +53,21 @@ struct Workshop {
 
 impl Workshop {
     async fn new() -> Self {
-        let db = test_support::postgres().await;
-        crate::migrate(&db.pool).await.expect("migrate");
+        let db = Database::new().await;
         let (grant, access) = bind_filament_usage();
         let reader = UsageFeed::new(db.pool.clone(), access);
         let printer = Uuid::new_v4();
-        sqlx::query(
-            "insert into printers (id, name, model, address) values ($1, 'Workshop H2D', 'H2D', 'fixture')",
-        )
-        .bind(printer)
-        .execute(&db.pool)
-        .await
-        .expect("printer");
+        let fixture = Query::insert()
+            .into_table("printers")
+            .columns(["id", "name", "model", "address"])
+            .values_panic([
+                Expr::val(printer),
+                Expr::val("Workshop H2D"),
+                Expr::val("H2D"),
+                Expr::val("fixture"),
+            ])
+            .take();
+        query_pool!(&db.pool, fixture, query_with, execute).expect("printer");
         Self {
             db,
             printer,
@@ -84,10 +90,12 @@ impl Workshop {
     }
 
     async fn ended(&self) -> Vec<bool> {
-        sqlx::query_scalar("select ended_at is not null from jobs order by started_at")
-            .fetch_all(&self.db.pool)
-            .await
-            .expect("jobs")
+        let jobs = Query::select()
+            .expr(Expr::col("ended_at").is_not_null())
+            .from("jobs")
+            .order_by("started_at", Order::Asc)
+            .take();
+        query_pool!(&self.db.pool, jobs, query_scalar_with, fetch_all).expect("jobs")
     }
 }
 
@@ -281,15 +289,7 @@ async fn a_failed_terminal_commit_is_retryable_without_a_later_report_of_the_end
     w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
         .await;
     let running = w.page(None).await;
-    sqlx::raw_sql(
-        "create function refuse_usage() returns trigger language plpgsql as
-         $$ begin raise exception 'usage refused'; end $$;
-         create trigger refuse_usage before insert on machines_usage_changes
-         for each row execute function refuse_usage();",
-    )
-    .execute(&w.db.pool)
-    .await
-    .unwrap();
+    refuse_usage(&w.db.pool, true).await;
 
     let finished = status("FINISH", 70, TAG_A);
     assert!(
@@ -299,19 +299,18 @@ async fn a_failed_terminal_commit_is_retryable_without_a_later_report_of_the_end
     );
     assert_eq!(w.ended().await, [false]);
     assert!(w.page(Some(running.next())).await.changes().is_empty());
-    let count: i64 = sqlx::query_scalar("select count(*) from job_events where kind = 'finished'")
-        .fetch_one(&w.db.pool)
-        .await
-        .unwrap();
+    let finished = Query::select()
+        .expr(Func::count(Expr::col(Asterisk)))
+        .from("job_events")
+        .and_where(Expr::col("kind").eq("finished"))
+        .take();
+    let count: i64 = query_pool!(&w.db.pool, finished, query_scalar_with, fetch_one).unwrap();
     assert_eq!(
         count, 0,
         "job outcome, latest evidence and feed rolled back together"
     );
 
-    sqlx::query("drop trigger refuse_usage on machines_usage_changes")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    refuse_usage(&w.db.pool, false).await;
     let mut another = status("RUNNING", 60, TAG_A);
     another.job_id = Some("144".into());
     w.observe(&mut jobs, &another, 130).await;
@@ -322,6 +321,31 @@ async fn a_failed_terminal_commit_is_retryable_without_a_later_report_of_the_end
     assert_eq!(usage.outcome, UsageOutcome::Finished);
     assert_eq!(usage.fact_id, only(&running).fact_id);
     assert_eq!(usage.percentages.map(|p| f64::from(p.latest)), Some(70.0));
+}
+
+async fn refuse_usage(pool: &Pool, refuse: bool) {
+    match pool {
+        Pool::Postgres(pool) => {
+            let sql = if refuse {
+                "create function refuse_usage() returns trigger language plpgsql as
+                 $$ begin raise exception 'usage refused'; end $$;
+                 create trigger refuse_usage before insert on machines_usage_changes
+                 for each row execute function refuse_usage();"
+            } else {
+                "drop trigger refuse_usage on machines_usage_changes"
+            };
+            sqlx::raw_sql(sql).execute(pool).await.unwrap();
+        }
+        Pool::Sqlite(pool) => {
+            let sql = if refuse {
+                "create trigger refuse_usage before insert on machines_usage_changes
+                 begin select raise(abort, 'usage refused'); end;"
+            } else {
+                "drop trigger refuse_usage"
+            };
+            sqlx::raw_sql(sql).execute(pool).await.unwrap();
+        }
+    }
 }
 
 #[tokio::test]
@@ -358,11 +382,12 @@ async fn a_rebound_machine_cannot_settle_the_previous_bindings_job() {
     w.observe(&mut jobs, &status("RUNNING", 76, TAG_A), 110)
         .await;
     let running = w.page(None).await;
-    sqlx::query("update printers set connection_revision = gen_random_uuid() where id = $1")
-        .bind(w.printer)
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    let bind = Query::update()
+        .table("printers")
+        .value("connection_revision", Uuid::new_v4())
+        .and_where(Expr::col("id").eq(w.printer))
+        .take();
+    query_pool!(&w.db.pool, bind, query_with, execute).unwrap();
 
     let mut rebound = Jobs::new(w.printer);
     w.observe(&mut rebound, &status("FINISH", 40, TAG_A), 120)
@@ -423,8 +448,13 @@ async fn an_initially_paused_job_and_its_resumed_state_are_resolved_from_saved_e
         JobState::Paused
     );
 
-    sqlx::query("update job_events set occurred_at = to_timestamp(100) where job_id = $1 and kind = 'paused'")
-        .bind(Uuid::from(job)).execute(&w.db.pool).await.unwrap();
+    let earlier = Query::update()
+        .table("job_events")
+        .value("occurred_at", at(100))
+        .and_where(Expr::col("job_id").eq(Uuid::from(job)))
+        .and_where(Expr::col("kind").eq("paused"))
+        .take();
+    query_pool!(&w.db.pool, earlier, query_with, execute).unwrap();
     let mut restarted = Jobs::new(w.printer);
     w.observe(&mut restarted, &status("RUNNING", -1, TAG_A), 110)
         .await;

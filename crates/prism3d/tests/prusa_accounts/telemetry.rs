@@ -56,10 +56,7 @@ async fn refresh(w: &Workshop, owner: Uuid, saved: &Value, data: Value) -> Value
 
 async fn during_listing(w: &Workshop) -> DateTime<Utc> {
     poll::waiting(w).await;
-    let at = sqlx::query_scalar("select now()")
-        .fetch_one(&w.pool)
-        .await
-        .unwrap();
+    let at = super::database::now(&w.pool).await;
     w.prusa.resume.notify_one();
     at
 }
@@ -72,10 +69,7 @@ async fn enrollment_and_manual_refresh_each_date_readings_before_their_listing()
     let account = w.connect(owner, "Home", "home").await;
     w.offer();
     let review = w.tested(owner, &account, json!([draft("Desk")])).await;
-    let reviewed: DateTime<Utc> = sqlx::query_scalar("select now()")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let reviewed = super::database::now(&db.pool).await;
     w.prusa.pause_next_listing();
     let (response, listing) = tokio::join!(w.post(owner, "enroll", review), during_listing(&w));
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
@@ -102,10 +96,13 @@ async fn only_verified_detail_readings_are_saved_and_only_for_the_owner() {
     let saved = enroll(&w, ada).await;
     assert_eq!(saved["telemetry"], readings());
     assert!(saved.get("job_id").is_none());
-    let stored: Value = sqlx::query_scalar("select telemetry from prusa_printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let stored: Value = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
+        "select telemetry from prusa_printers"
+    )
+    .unwrap();
     assert_eq!(stored, readings());
     w.connect(bob, "Home", "home.bob").await;
     assert!(w.fleet(bob).await.is_empty());
@@ -219,17 +216,17 @@ async fn a_binding_without_telemetry_gains_readings_on_refresh() {
     let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     let id = Uuid::new_v4();
-    sqlx::query(
+    machines_query!(
+        &db.pool,
+        execute,
         "insert into prusa_printers (profile_id,account_id,verified_revision,id,
          provider_id,organization_id,name,location,state,online)
          values ($1,$2,$3,$4,'a','42','Saved','Studio','IDLE',true)",
+        ada,
+        home.id,
+        home.revision,
+        id,
     )
-    .bind(ada)
-    .bind(home.id)
-    .bind(home.revision)
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let old = w.fleet(ada).await.remove(0);
     assert_eq!(old["id"], id.to_string());

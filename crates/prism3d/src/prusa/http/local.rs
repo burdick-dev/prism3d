@@ -4,9 +4,9 @@
 use axum::Json;
 use axum::extract::{State, rejection::JsonRejection};
 use axum::http::{HeaderMap, StatusCode};
+use printer_service::database::Transaction;
 use prism3d_host::HostTransaction;
 use serde::Deserialize;
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{Accounts, Action, AppState, Profile, STALE, accounts};
@@ -34,11 +34,7 @@ async fn authorize<'a>(
     headers: &HeaderMap,
     access: &'a Accounts<'_>,
     body: &Body,
-) -> ApiResult<(
-    HostTransaction<'static>,
-    Transaction<'a, Postgres>,
-    [u8; 32],
-)> {
+) -> ApiResult<(HostTransaction<'static>, Transaction<'a>, [u8; 32])> {
     let guard = state
         .recheck(headers, Permission::Administer)
         .await

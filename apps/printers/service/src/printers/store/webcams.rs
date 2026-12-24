@@ -1,14 +1,13 @@
 //! Only the session may replace the private webcam list. Only a printer
 //! edit may change which source the workshop is allowed to use.
 
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, extension::postgres::PgFunc};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{Connection, PRINTERS};
+use crate::database::{Engine, Pool, Transaction, expressions::uuid, query_pool, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
-use crate::postgres::{first_text_element, is_distinct_from, json, selectable_webcam, uuid};
+use crate::postgres::{is_distinct_from, json};
 use crate::printers::camera::{External, Format};
 use crate::printers::inputs::{CameraEdit, Primary};
 use crate::printers::moonraker::webcams::Webcam;
@@ -69,11 +68,12 @@ impl Selection {
 /// Called after the insert/update has locked this printer. A disappeared
 /// selection can be kept, but cannot be newly selected from a stale form.
 pub(in crate::printers) async fn save_camera(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     id: Uuid,
     change: CameraEdit,
 ) -> ApiResult<()> {
-    let (sql, args) = Query::select()
+    let engine = db.engine();
+    let camera = Query::select()
         .columns([
             "camera_source",
             "camera_url",
@@ -84,11 +84,9 @@ pub(in crate::printers) async fn save_camera(
         ])
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let mut selection: Selection = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *db)
-        .await
-        .map_err(internal("saved camera"))?;
+        .take();
+    let mut selection: Selection =
+        query_tx!(&mut *db, camera, query_as_with, fetch_one).map_err(internal("saved camera"))?;
     selection.apply(change)?;
     let source = selection.camera_source;
     let external = selection.external;
@@ -116,32 +114,46 @@ pub(in crate::printers) async fn save_camera(
         .value("snapshot_url", external.snapshot_url)
         .value(
             "camera_revision",
-            Expr::case(changed_primary, uuid()).finally(Expr::col("camera_revision")),
+            Expr::case(changed_primary, uuid(engine)).finally(Expr::col("camera_revision")),
         )
         .value(
             "still_revision",
-            Expr::case(changed_still, uuid()).finally(Expr::col("still_revision")),
+            Expr::case(changed_still, uuid(engine)).finally(Expr::col("still_revision")),
         )
         .and_where(Expr::col("id").eq(id));
     if let Some(uid) = source.strip_prefix("uid:") {
         update.and_where(
             Expr::col("camera_source")
                 .eq(source.as_str())
-                .or(Expr::exists(selectable_webcam(uid))),
+                .or(Expr::exists(selectable_webcam(engine, uid))),
         );
     }
-    let (sql, args) = update.build_sqlx(PostgresQueryBuilder);
-    let changed = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await
-        .map_err(internal("save camera selection"))?;
+    let changed =
+        query_tx!(db, update, query_with, execute).map_err(internal("save camera selection"))?;
     (changed.rows_affected() == 1)
         .then_some(())
         .ok_or(ApiError::Refused("camera"))
 }
 
+fn selectable_webcam(engine: Engine, uid: &str) -> SelectStatement {
+    if engine == Engine::Postgres {
+        return crate::postgres::selectable_webcam(uid);
+    }
+    let enabled = Expr::cust("\"device\".\"value\" -> '$.enabled'");
+    let uid_col = Expr::cust("\"device\".\"value\" ->> '$.uid'");
+    let url = Expr::cust("\"device\".\"value\" ->> '$.url'");
+    let signaling = Expr::cust("\"device\".\"value\" ->> '$.signaling'");
+    Query::select()
+        .expr(1)
+        .from_function(Func::cust("json_each").arg(Expr::col("webcams")), "device")
+        .and_where(uid_col.eq(uid))
+        .and_where(enabled.is_in(["true", "\"true\""]))
+        .and_where(url.is_not_null().or(signaling.is_not_null()))
+        .take()
+}
+
 /// Recheck a pending finish photo under the configuration lock before publishing it.
-pub(in crate::printers) async fn still_current(pool: &PgPool, id: Uuid, revision: Uuid) -> bool {
+pub(in crate::printers) async fn still_current(pool: &Pool, id: Uuid, revision: Uuid) -> bool {
     let current = Query::select()
         .expr(1)
         .from(PRINTERS)
@@ -149,32 +161,29 @@ pub(in crate::printers) async fn still_current(pool: &PgPool, id: Uuid, revision
         .and_where(Expr::col("still_revision").eq(revision))
         .and_where(Expr::col("address").is_not_null())
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(current))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
-        .unwrap_or(false)
+    query_pool!(
+        pool,
+        Query::select().expr(Expr::exists(current)),
+        query_scalar_with,
+        fetch_one
+    )
+    .unwrap_or(false)
 }
 
 /// Never open a discovered target from a previous run before confirming it.
-pub(in crate::printers) async fn reset_webcams(pool: &PgPool) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
+pub(in crate::printers) async fn reset_webcams(pool: &Pool) -> sqlx::Result<()> {
+    let reset = Query::update()
         .table(PRINTERS)
         .value("webcams", Expr::null())
         .and_where(Expr::col("webcams").is_not_null())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
-    Ok(())
+        .take();
+    query_pool!(pool, reset, query_with, execute).map(drop)
 }
 
 /// Keep Automatic stable across list reordering and transient errors. A
 /// failed read withdraws old URLs but does not forget the preferred UID.
 pub(in crate::printers) async fn record_webcams(
-    pool: &PgPool,
+    pool: &Pool,
     printer: &Connection,
     report: Option<Vec<Webcam>>,
 ) -> sqlx::Result<()> {
@@ -182,30 +191,29 @@ pub(in crate::printers) async fn record_webcams(
         .iter()
         .flatten()
         .filter(|camera| camera.playable())
-        .map(|camera| camera.uid.clone())
+        .map(|camera| camera.uid.as_str())
         .collect();
     let camera = Expr::col("automatic_camera");
-    let playable = Expr::val(playable);
     let mut update = Query::update();
     if report.is_some() {
         update.value(
             "automatic_camera",
-            Expr::case(camera.clone().eq(PgFunc::any(playable.clone())), camera)
-                .finally(first_text_element(playable)),
+            Expr::case(camera.clone().is_in(playable.iter().copied()), camera)
+                .finally(playable.first().copied()),
         );
     }
     let report = Expr::val(report.map(json).transpose()?);
-    let (sql, args) = update
+    let update = update
         .table(PRINTERS)
         .value("webcams", report.clone())
-        .value("webcam_revision", uuid())
+        .value("webcam_revision", uuid(pool.engine()))
         .and_where(Expr::col("id").eq(printer.id))
         .and_where(Expr::col("connection_revision").eq(printer.revision))
         .and_where(Expr::col("address").is_not_null())
         .and_where(is_distinct_from(Expr::col("webcams"), report))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
-    Ok(())
+        .take();
+    query_pool!(pool, update, query_with, execute).map(drop)
 }
+
+#[cfg(test)]
+mod tests;

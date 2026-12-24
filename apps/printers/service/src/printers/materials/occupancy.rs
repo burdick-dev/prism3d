@@ -5,14 +5,15 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use sea_query::{
-    Asterisk, CommonTableExpression, Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query,
-    TableRef,
+    Asterisk, CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, TableRef,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use crate::{postgres::is_distinct_from, printers::usage::OccupancyStamps};
+use crate::database::{Engine, Pool, Read, Transaction, query_pool, query_read, query_tx};
+use crate::{
+    postgres::{is_distinct_from, json},
+    printers::usage::OccupancyStamps,
+};
 
 use super::feed::{Fact, Location, Presence, append};
 use super::positions::{SlotRow, slot_rows};
@@ -20,7 +21,7 @@ use super::positions::{SlotRow, slot_rows};
 const POSITIONS: &str = "printer_positions";
 
 pub(in crate::printers) async fn has_ambiguous_positions(
-    pool: &PgPool,
+    pool: &Pool,
     printer: Uuid,
 ) -> sqlx::Result<bool> {
     let ambiguous = Query::select()
@@ -30,24 +31,24 @@ pub(in crate::printers) async fn has_ambiguous_positions(
         .and_where(Expr::col("attached"))
         .and_where(Expr::col("ambiguous_tag").or(Expr::col("ambiguous_holder")))
         .to_owned();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(ambiguous))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
+    query_pool!(
+        pool,
+        Query::select().expr(Expr::exists(ambiguous)),
+        query_scalar_with,
+        fetch_one
+    )
 }
 
 /// A simultaneous tag or mount is not evidence of movement. Clear suppression only
 /// on a fresh report of the position itself, not when another machine's report changes.
 pub(in crate::printers) async fn suppress_ambiguity(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
 ) -> sqlx::Result<bool> {
     let with = Query::with()
-        .cte(duplicate_tags())
+        .cte(duplicate_tags(db.engine()))
         .cte(duplicate_mounts())
-        .cte(ambiguity_flags(printer))
+        .cte(ambiguity_flags(db.engine(), printer))
         .to_owned();
     let flags = |table| {
         Expr::tuple([
@@ -62,7 +63,7 @@ pub(in crate::printers) async fn suppress_ambiguity(
             Expr::col((table, "position")),
         ])
     };
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table(TableRef::from(POSITIONS).alias("p"))
         .from("flags")
         .value("ambiguous_tag", Expr::col(("flags", "ambiguous_tag")))
@@ -70,15 +71,13 @@ pub(in crate::printers) async fn suppress_ambiguity(
         .and_where(key("p").eq(key("flags")))
         .and_where(is_distinct_from(flags("p"), flags("flags")))
         .with_cte(with)
-        .build_sqlx(PostgresQueryBuilder);
-    let done = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    let done = query_tx!(db, update, query_with, execute)?;
     Ok(done.rows_affected() > 0)
 }
 
-fn duplicate_tags() -> CommonTableExpression {
-    let tag = normalized_tag(Expr::col("tag"));
+fn duplicate_tags(engine: Engine) -> CommonTableExpression {
+    let tag = normalized_tag(engine, Expr::col("tag"));
     let query = Query::select()
         .column("tag_kind")
         .expr_as(tag.clone(), "tag")
@@ -99,16 +98,20 @@ fn duplicate_tags() -> CommonTableExpression {
 }
 
 fn duplicate_mounts() -> CommonTableExpression {
-    // Count distinct mounts, not all the slots on one mount. PostgreSQL counts composite keys.
-    let mount = Expr::tuple([Expr::col("printer_id"), Expr::col("holder")]);
-    let query = Query::select()
-        .column("unit_serial")
+    // Count distinct mounts, not all the slots on one mount.
+    let mounts = Query::select()
+        .distinct()
+        .columns(["unit_serial", "printer_id", "holder"])
         .from(POSITIONS)
         .and_where(Expr::col("attached"))
         .and_where(Expr::col("report_lost").not())
         .and_where(Expr::col("unit_serial").is_not_null())
+        .take();
+    let query = Query::select()
+        .column("unit_serial")
+        .from_subquery(mounts, "mounts")
         .group_by_col("unit_serial")
-        .and_having(Expr::from(Func::count_distinct(mount)).gt(1_i64))
+        .and_having(Expr::col(Asterisk).count().gt(1_i64))
         .to_owned();
     CommonTableExpression::new()
         .table_name("units")
@@ -116,7 +119,7 @@ fn duplicate_mounts() -> CommonTableExpression {
         .to_owned()
 }
 
-fn ambiguity_flags(printer: Uuid) -> CommonTableExpression {
+fn ambiguity_flags(engine: Engine, printer: Uuid) -> CommonTableExpression {
     let p = |col| Expr::col(("p", col));
     let other = p("printer_id").ne(printer);
     let tag = Expr::col(("tags", "tag"));
@@ -141,7 +144,7 @@ fn ambiguity_flags(printer: Uuid) -> CommonTableExpression {
             "tags",
             p("tag_kind")
                 .eq(Expr::col(("tags", "tag_kind")))
-                .and(normalized_tag(p("tag")).eq(tag))
+                .and(normalized_tag(engine, p("tag")).eq(tag))
                 .and(p("loaded"))
                 .and(p("unreported").not()),
         )
@@ -154,12 +157,16 @@ fn ambiguity_flags(printer: Uuid) -> CommonTableExpression {
         .to_owned()
 }
 
-fn normalized_tag(tag: Expr) -> Expr {
-    Func::upper(Func::cust("btrim").arg(tag)).into()
+fn normalized_tag(engine: Engine, tag: Expr) -> Expr {
+    let trim = match engine {
+        Engine::Postgres => "btrim",
+        Engine::Sqlite => "trim",
+    };
+    Func::upper(Func::cust(trim).arg(tag)).into()
 }
 
 pub(in crate::printers) async fn record_occupancy(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     before: &[SlotRow],
     observed_at: DateTime<Utc>,
 ) -> sqlx::Result<bool> {
@@ -168,7 +175,7 @@ pub(in crate::printers) async fn record_occupancy(
 }
 
 pub(in crate::printers) async fn publish_occupancy(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     before: &[SlotRow],
     after: Vec<SlotRow>,
     observed_at: DateTime<Utc>,
@@ -226,10 +233,13 @@ fn is_new_evidence(previous: Option<&SlotRow>, current: &SlotRow, presence: &Pre
 }
 
 async fn stamp(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     keys: &[SlotKey<'_>],
     observed_at: DateTime<Utc>,
 ) -> sqlx::Result<()> {
+    let Transaction::Postgres(pg) = db else {
+        return stamp_sqlite(db, keys, observed_at).await;
+    };
     // Zip the composite slot keys with PostgreSQL's multi-array unnest and stamp them atomically.
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
@@ -241,20 +251,43 @@ async fn stamp(
     .bind(keys.iter().map(|key| key.1).collect::<Vec<_>>())
     .bind(keys.iter().map(|key| key.2).collect::<Vec<_>>())
     .bind(observed_at)
-    .execute(db)
+    .execute(&mut **pg)
     .await?;
     Ok(())
+}
+
+async fn stamp_sqlite(
+    db: &mut Transaction<'_>,
+    keys: &[SlotKey<'_>],
+    observed_at: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    let saved =
+        |path: &'static str| Expr::cust_with_expr("json_extract(\"value\", ?)", Expr::val(path));
+    let slots = Query::select()
+        .expr(Func::cust("unhex").args([saved("$[0]"), Expr::val("-")]))
+        .expr(saved("$[1]"))
+        .expr(saved("$[2]"))
+        .from_function(Func::cust("json_each").arg(json(keys)?), "saved")
+        .take();
+    let stamp = Query::update()
+        .table(POSITIONS)
+        .value("occupancy_at", observed_at)
+        .and_where(
+            Expr::tuple(["printer_id", "holder", "position"].map(Expr::col)).in_subquery(slots),
+        )
+        .take();
+    query_tx!(db, stamp, query_with, execute).map(drop)
 }
 
 /// Only for the session that just accepted the report. A new observation in
 /// the same unchanged position inherits the exact existing occupancy fact
 /// time, not the time of a percentage-only update or an arbitrary current
 /// slot lookup from a past job.
-pub(in crate::printers) async fn accepted_stamps<'a>(
-    db: impl PgExecutor<'a>,
+pub(in crate::printers) async fn accepted_stamps(
+    db: Read<'_, '_>,
     printer: Uuid,
 ) -> sqlx::Result<OccupancyStamps> {
-    let (sql, args) = Query::select()
+    let stamps = Query::select()
         .columns(["holder", "unit_serial", "position", "occupancy_at"])
         .from(POSITIONS)
         .and_where(Expr::col("printer_id").eq(printer))
@@ -272,11 +305,9 @@ pub(in crate::printers) async fn accepted_stamps<'a>(
             Expr::col("note"),
             "may_be_on_external_holder",
         ))
-        .build_sqlx(PostgresQueryBuilder);
+        .take();
     let rows: Vec<(String, Option<String>, i32, DateTime<Utc>)> =
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(db)
-            .await?;
+        query_read!(db, stamps, query_as_with, fetch_all)?;
     Ok(rows
         .into_iter()
         .map(|(holder, serial, slot, at)| ((holder, serial, slot), at))

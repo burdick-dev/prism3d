@@ -1,16 +1,16 @@
 //! Demand from multiple viewers competes for one short account lease. The
 //! database clock, not a browser timer, decides which snapshots need a read.
 
-use sea_query::{Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, Postgres, Transaction};
+use printer_service::database::{Read, Transaction, expressions::lock};
+use printer_service::{query_pool, query_read, query_tx};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::{Accounts, Action, Change, Key, STALE};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::Failure;
 use crate::prusa::discovery::printers::{DetailTarget, PrinterPage};
-use crate::prusa::store::{ACCOUNTS, BINDINGS, POLL_DUE, Saved, organization_id, postgres};
+use crate::prusa::store::{ACCOUNTS, BINDINGS, POLL_DUE, Saved, dialect, organization_id};
 
 /// A stale check may be backing off or owned by another viewer.
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -38,33 +38,31 @@ pub(in crate::prusa) struct Batch(Vec<Binding>);
 
 impl Accounts<'_> {
     pub async fn cancel_poll(&self, action: Action, check: Uuid) -> ApiResult<()> {
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table(ACCOUNTS)
             .value("check_id", Expr::null())
             .value("check_until", Expr::null())
             .and_where(action.account_scope(self.profile))
             .and_where(Expr::col("check_id").eq(check))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(self.pool)
-            .await
+            .take();
+        query_pool!(self.pool, statement, query_with, execute)
             .map_err(internal("release cancelled Prusa poll"))?;
         Ok(())
     }
 
     pub async fn poll_due(&self, action: Action, check: Uuid) -> ApiResult<Option<(Saved, Batch)>> {
         let mut tx = self.write().await?;
-        let (sql, args) = Query::select()
+        let mut statement = Query::select()
             .columns(Saved::COLUMNS)
-            .expr_as(postgres::poll_ready(), "ready")
-            .from_as(ACCOUNTS, postgres::POLL_ACCOUNT)
+            .expr_as(dialect::poll_ready(tx.engine(), tx.now()), "ready")
+            .from_as(ACCOUNTS, dialect::POLL_ACCOUNT)
             .and_where(action.account_scope(self.profile))
-            .lock(LockType::Update)
-            .build_sqlx(PostgresQueryBuilder);
-        let candidate = sqlx::query_as_with::<_, Candidate, _>(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(internal("lock Prusa poll"))?
+            .take();
+        lock(&mut statement, tx.engine(), LockType::Update);
+        let candidate: Option<Candidate> =
+            query_tx!(&mut tx, statement, query_as_with, fetch_optional)
+                .map_err(internal("lock Prusa poll"))?;
+        let candidate = candidate
             .filter(|row| self.connected(&row.saved))
             .ok_or(STALE)?;
         if !candidate.ready {
@@ -75,7 +73,7 @@ impl Accounts<'_> {
         // Each provider request can take eight seconds. Leave headroom in
         // the 45-second detail budget and let older bindings go first.
         const MAX_DETAILS_PER_POLL: u64 = 4;
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .columns(["id", "provider_id"])
             .expr(organization_id(Expr::col("organization_id")))
             .column("hardware")
@@ -84,15 +82,13 @@ impl Accounts<'_> {
             .order_by("checked_at", Order::Asc)
             .order_by("id", Order::Asc)
             .limit(MAX_DETAILS_PER_POLL)
-            .build_sqlx(PostgresQueryBuilder);
-        let due = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut *tx)
-            .await
+            .take();
+        let due: Vec<_> = query_tx!(&mut tx, statement, query_as_with, fetch_all)
             .map_err(internal("select due Prusa bindings"))?;
         if due.is_empty() {
             return Ok(None);
         }
-        let saved = self.lease(&mut *tx, action, check).await?;
+        let saved = self.lease(&mut tx, action, check).await?;
         tx.commit().await.map_err(internal("claim Prusa poll"))?;
         let batch = due
             .into_iter()
@@ -112,7 +108,7 @@ impl Accounts<'_> {
     // provider delay when another manual attempt fails during the cooldown.
     pub(in crate::prusa::store) async fn back_off(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        tx: &mut Transaction<'_>,
         id: Uuid,
         failure: &Failure,
     ) -> ApiResult<()> {
@@ -123,20 +119,18 @@ impl Accounts<'_> {
             Failure::Limited(seconds) => std::cmp::max(*seconds, MIN_THROTTLE_SECONDS),
             _ => 0,
         };
-        let (sql, args) = Query::update()
+        let engine = tx.engine();
+        let statement = Query::update()
             .table(ACCOUNTS)
-            .value("poll_retry_at", postgres::poll_retry_at(minimum))
             .value(
-                "poll_failures",
-                Func::least([Expr::val(MAX_FAILURES), Expr::col("poll_failures").add(1)]),
+                "poll_retry_at",
+                dialect::poll_retry_at(engine, tx.now(), minimum),
             )
+            .value("poll_failures", dialect::cap_failures(engine, MAX_FAILURES))
             .and_where(Expr::col("profile_id").eq(self.profile))
             .and_where(Expr::col("id").eq(id))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await
-            .map_err(internal("delay Prusa poll"))?;
+            .take();
+        query_tx!(tx, statement, query_with, execute).map_err(internal("delay Prusa poll"))?;
         Ok(())
     }
 }
@@ -158,16 +152,16 @@ impl Batch {
             return Ok(false);
         };
         binding
-            .eligible(account.pool, account.profile, action, hardware)
+            .eligible(account.pool.into(), account.profile, action, hardware)
             .await
             .map_err(|_api_error| Failure::Unavailable)
     }
 }
 
 impl Binding {
-    async fn eligible<'a>(
+    async fn eligible(
         &self,
-        db: impl sqlx::Executor<'a, Database = Postgres>,
+        db: Read<'_, '_>,
         profile: Uuid,
         action: Action,
         hardware: Option<[u8; 32]>,
@@ -194,12 +188,8 @@ impl Binding {
                     .or(Expr::col("hardware").eq(digest.as_slice()))
             }))
             .take();
-        let (sql, args) = Query::select()
-            .expr(Expr::exists(due))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(db)
-            .await
+        let statement = Query::select().expr(Expr::exists(due)).take();
+        query_read!(db, statement, query_scalar_with, fetch_one)
             .map_err(internal("recheck due Prusa binding"))
     }
 }
@@ -221,7 +211,12 @@ impl Change<'_> {
                 continue;
             }
             if !binding
-                .eligible(&mut *self.tx, self.profile, action, printer.hardware)
+                .eligible(
+                    (&mut self.tx).into(),
+                    self.profile,
+                    action,
+                    printer.hardware,
+                )
                 .await?
             {
                 continue;
@@ -239,27 +234,27 @@ impl Change<'_> {
         // Failed details cool down independently of a successful account poll.
         const DETAIL_RETRY_SECONDS: i32 = 300;
         let due = Query::select().column("id").from(POLL_DUE).take();
-        let (sql, args) = Query::update()
+        let engine = self.tx.engine();
+        let statement = Query::update()
             .table(BINDINGS)
-            .value("poll_retry_at", postgres::after(DETAIL_RETRY_SECONDS))
+            .value(
+                "poll_retry_at",
+                dialect::after(engine, self.tx.now(), DETAIL_RETRY_SECONDS),
+            )
             .and_where(action.binding_scope(self.profile))
-            .and_where(postgres::matches_any(Expr::col("id"), failed))
+            .and_where(dialect::matches_id(engine, Expr::col("id"), failed))
             .and_where(Expr::col("id").in_subquery(due))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *self.tx)
-            .await
+            .take();
+        query_tx!(&mut self.tx, statement, query_with, execute)
             .map_err(internal("delay failed Prusa details"))?;
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table(ACCOUNTS)
             .value("poll_retry_at", Expr::null())
             .value("poll_failures", 0)
             .and_where(Expr::col("profile_id").eq(self.profile))
             .and_where(Expr::col("id").eq(self.account))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *self.tx)
-            .await
+            .take();
+        query_tx!(&mut self.tx, statement, query_with, execute)
             .map_err(internal("reset Prusa poll backoff"))?;
         Ok(())
     }

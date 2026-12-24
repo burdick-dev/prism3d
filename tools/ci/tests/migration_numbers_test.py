@@ -23,7 +23,7 @@ class MigrationNumbers(unittest.TestCase):
 
     def test_independent_services_can_reuse_numbers(self) -> None:
         self.add("crates/prism3d", "0001_initial.sql")
-        for service in ("apps/filament/service", "apps/projects/service"):
+        for service in ("apps/filament/service", "apps/printers/service", "apps/projects/service"):
             for engine in ("postgres", "sqlite"):
                 self.add(service, f"{engine}/0001_initial.sql")
         self.add("apps/projects/service", "README.md")
@@ -34,6 +34,13 @@ class MigrationNumbers(unittest.TestCase):
         self.assertEqual(
             check_repository(self.root),
             [MissingPair(2, postgres.parent.parent / "sqlite")],
+        )
+
+    def test_machines_requires_a_pair_even_when_only_sqlite_is_present(self) -> None:
+        sqlite = self.add("apps/printers/service", "sqlite/0002_cameras.sql")
+        self.assertEqual(
+            check_repository(self.root),
+            [MissingPair(2, sqlite.parent.parent / "postgres")],
         )
 
     def test_production_requires_matching_baselines(self) -> None:

@@ -10,10 +10,10 @@ use axum::{Json, Router};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::app::AppState;
+use crate::database::Pool;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::store::printer;
 
@@ -27,6 +27,7 @@ pub(in crate::printers) fn routes() -> Router<AppState> {
 pub(super) struct Grant {
     pub id: Uuid,
     pub printer_id: Uuid,
+    #[sqlx(json)]
     pub fields: Vec<String>,
     pub video_key: Option<Vec<u8>>,
     pub expires_at: f64,
@@ -36,7 +37,7 @@ fn token_hash(secret: &str) -> [u8; 32] {
     Sha256::digest(secret.as_bytes()).into()
 }
 
-pub(super) async fn lookup(pool: &PgPool, secret: &str) -> ApiResult<Grant> {
+pub(super) async fn lookup(pool: &Pool, secret: &str) -> ApiResult<Grant> {
     store::lookup(pool, &token_hash(secret))
         .await
         .map_err(internal("look up overlay token"))?
@@ -48,6 +49,7 @@ struct Summary {
     id: Uuid,
     printer_id: Uuid,
     label: String,
+    #[sqlx(json)]
     fields: Vec<String>,
     video: bool,
     expires_at: f64,
@@ -177,3 +179,6 @@ async fn revoke(
         .map_err(internal("commit overlay revocation"))?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[cfg(test)]
+mod tests;

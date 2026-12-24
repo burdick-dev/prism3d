@@ -1,16 +1,18 @@
 //! What an AMS's drying reports write to `ams_drying_runs` and `ams_drying_spots`, against a
-//! disposable Postgres. No AMS 3H report taken while drying has been published, so these reports
+//! disposable database. No AMS 3H report taken while drying has been published, so these reports
 //! are built to the fields Bambu Studio reads.
 
+use sea_query::{Expr, Order, Query};
 use serde_json::Value;
 use serde_json::json;
 
 use super::*;
+use crate::{database::query_pool, test_database::Database};
 use prism3d_contracts::machines::materials_v1::{
     AmsDryingInterval, DryingState, MaterialFact, MaterialsReader, bind_filament_materials,
 };
 
-async fn published(pool: &PgPool) -> Vec<AmsDryingInterval> {
+async fn published(pool: &Pool) -> Vec<AmsDryingInterval> {
     let (grant, access) = bind_filament_materials();
     let reader = crate::MaterialsPort::new(pool.clone(), access);
     reader
@@ -73,14 +75,13 @@ struct Recorded {
     ended_at: Option<DateTime<Utc>>,
 }
 
-async fn runs(pool: &PgPool) -> Vec<Recorded> {
-    sqlx::query_as(
-        "select unit_name, temperature_celsius, started_at, ended_at from ams_drying_runs \
-         order by started_at",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("runs")
+async fn runs(pool: &Pool) -> Vec<Recorded> {
+    let query = Query::select()
+        .columns(["unit_name", "temperature_celsius", "started_at", "ended_at"])
+        .from("ams_drying_runs")
+        .order_by("started_at", Order::Asc)
+        .take();
+    query_pool!(pool, query, query_as_with, fetch_all).expect("runs")
 }
 
 #[derive(Debug, PartialEq, sqlx::FromRow)]
@@ -92,32 +93,85 @@ struct Present {
     present_until: Option<DateTime<Utc>>,
 }
 
-async fn spots(pool: &PgPool) -> Vec<Present> {
-    sqlx::query_as(
-        "select position, tag, material, present_from, present_until from ams_drying_spots \
-         order by present_from, position",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("spots")
+async fn spots(pool: &Pool) -> Vec<Present> {
+    let query = Query::select()
+        .columns([
+            "position",
+            "tag",
+            "material",
+            "present_from",
+            "present_until",
+        ])
+        .from("ams_drying_spots")
+        .order_by_columns([("present_from", Order::Asc), ("position", Order::Asc)])
+        .take();
+    query_pool!(pool, query, query_as_with, fetch_all).expect("spots")
 }
 
-async fn database() -> (test_support::Postgres, Uuid) {
-    let postgres = test_support::postgres().await;
-    crate::migrate(&postgres.pool).await.expect("migrate");
+async fn database() -> (Database, Uuid) {
+    let db = Database::new().await;
     let printer = Uuid::new_v4();
-    sqlx::query("insert into printers (id, name, model) values ($1, 'h3c', 'H2C')")
-        .bind(printer)
-        .execute(&postgres.pool)
-        .await
-        .expect("printer");
-    (postgres, printer)
+    let query = Query::insert()
+        .into_table("printers")
+        .columns(["id", "name", "model"])
+        .values_panic([Expr::val(printer), Expr::val("h3c"), Expr::val("H2C")])
+        .take();
+    query_pool!(&db.pool, query, query_with, execute).expect("printer");
+    (db, printer)
+}
+
+enum Refuse {
+    End,
+    SpotEight,
+}
+
+impl Refuse {
+    async fn set(&self, pool: &Pool, active: bool) {
+        match pool {
+            Pool::Postgres(pool) => {
+                let statement = match (self, active) {
+                    (Self::End, true) => {
+                        "alter table ams_drying_runs add constraint refuse_ends check (ended_at is null)"
+                    }
+                    (Self::End, false) => "alter table ams_drying_runs drop constraint refuse_ends",
+                    (Self::SpotEight, true) => {
+                        "alter table ams_drying_spots add constraint refuse_eight check (position <> 8)"
+                    }
+                    (Self::SpotEight, false) => {
+                        "alter table ams_drying_spots drop constraint refuse_eight"
+                    }
+                };
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+            Pool::Sqlite(pool) => {
+                let statement = match (self, active) {
+                    (Self::End, true) => {
+                        "create trigger refuse_ends before update on ams_drying_runs \
+                         when new.ended_at is not null begin select raise(abort, 'test stop'); end"
+                    }
+                    (Self::End, false) => "drop trigger refuse_ends",
+                    (Self::SpotEight, true) => {
+                        "create trigger refuse_eight before insert on ams_drying_spots \
+                         when new.position = 8 begin select raise(abort, 'test spot'); end"
+                    }
+                    (Self::SpotEight, false) => "drop trigger refuse_eight",
+                };
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
 }
 
 #[tokio::test]
 async fn an_ams_3h_runs_survives_restart_but_spool_visits_do_not_bridge_the_gap() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&h3c("00", -1)))
@@ -199,8 +253,8 @@ async fn an_ams_3h_runs_survives_restart_but_spool_visits_do_not_bridge_the_gap(
 
 #[tokio::test]
 async fn a_spool_taken_out_or_swapped_mid_run_ends_its_time_and_one_put_in_starts_there() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     let first = [
         ("PLA", Some(TAG_A)),
@@ -244,8 +298,8 @@ async fn a_spool_taken_out_or_swapped_mid_run_ends_its_time_and_one_put_in_start
 
 #[tokio::test]
 async fn a_new_set_temperature_mid_run_is_the_runs_and_a_unit_that_cannot_dry_records_nothing() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&h3c("21", 55)))
@@ -280,7 +334,7 @@ fn no_ams() -> Value {
     json!({"print": {"ams": {"ams": []}}})
 }
 
-async fn open_spots(pool: &PgPool) -> usize {
+async fn open_spots(pool: &Pool) -> usize {
     spots(pool)
         .await
         .iter()
@@ -290,8 +344,8 @@ async fn open_spots(pool: &PgPool) -> usize {
 
 #[tokio::test]
 async fn an_ams_no_longer_listed_ends_its_spools_time_and_a_spool_back_counts_only_from_then() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
@@ -335,31 +389,38 @@ async fn an_ams_no_longer_listed_ends_its_spools_time_and_a_spool_back_counts_on
 
 #[tokio::test]
 async fn a_run_restored_after_a_restart_is_checked_against_a_report_without_its_ams() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
+    let started = DateTime::from_timestamp_micros(1_704_067_200_123_456).unwrap();
+    let restarted_at = DateTime::from_timestamp_micros(1_704_067_200_123_789).unwrap();
     let mut drying = Drying::default();
     drying
-        .after_poll(pool, printer, &poll(&one_spool("1023")))
-        .await;
+        .record_at(pool, printer, &poll(&one_spool("1023")), started, true)
+        .await
+        .unwrap();
     let mut restarted = Drying::default();
-    restarted.after_poll(pool, printer, &poll(&no_ams())).await;
-    assert_eq!(open_spots(pool).await, 0);
-    assert_eq!(runs(pool).await[0].ended_at, None);
+    restarted
+        .record_at(pool, printer, &poll(&no_ams()), restarted_at, true)
+        .await
+        .unwrap();
+    let recorded = runs(pool).await;
+    assert_eq!(recorded[0].started_at, started);
+    assert_eq!(recorded[0].ended_at, None);
+    let present = spots(pool).await;
+    assert_eq!(present[0].present_from, started);
+    assert_eq!(present[0].present_until, Some(started));
 }
 
 #[tokio::test]
 async fn a_run_whose_stop_was_not_written_is_not_reopened_by_a_later_run() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
         .await;
     // The database refuses to end a run for a while.
-    sqlx::query("alter table ams_drying_runs add constraint refuse_ends check (ended_at is null)")
-        .execute(pool)
-        .await
-        .expect("refuse");
+    Refuse::End.set(pool, true).await;
     drying
         .after_poll(pool, printer, &poll(&one_spool("1033")))
         .await;
@@ -367,10 +428,7 @@ async fn a_run_whose_stop_was_not_written_is_not_reopened_by_a_later_run() {
         .after_poll(pool, printer, &poll(&one_spool("1023")))
         .await;
     assert_eq!(runs(pool).await.len(), 1, "nothing written yet");
-    sqlx::query("alter table ams_drying_runs drop constraint refuse_ends")
-        .execute(pool)
-        .await
-        .expect("allow");
+    Refuse::End.set(pool, false).await;
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
         .await;

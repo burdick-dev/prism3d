@@ -13,7 +13,6 @@
 
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
-use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 mod store;
@@ -24,6 +23,7 @@ use super::status::Position;
 use super::status::PrinterStatus;
 use super::status::Slot;
 use super::status::UnitDrying;
+use crate::database::{Pool, Transaction};
 
 /// What was in one dried position, and when.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -223,12 +223,7 @@ impl Drying {
     }
 
     #[cfg(test)]
-    pub(super) async fn after_poll(
-        &mut self,
-        pool: &PgPool,
-        printer: Uuid,
-        update: &PrinterStatus,
-    ) {
+    pub(super) async fn after_poll(&mut self, pool: &Pool, printer: Uuid, update: &PrinterStatus) {
         if let Err(error) = self.record(pool, printer, update).await {
             tracing::warn!(%printer, %error, "drying runs were not recorded");
         }
@@ -237,7 +232,7 @@ impl Drying {
     #[cfg(test)]
     async fn record(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         printer: Uuid,
         update: &PrinterStatus,
     ) -> Result<bool, sqlx::Error> {
@@ -247,7 +242,7 @@ impl Drying {
 
     pub(super) async fn record_at(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         printer: Uuid,
         update: &PrinterStatus,
         now: DateTime<Utc>,
@@ -375,7 +370,7 @@ impl Drying {
     }
 }
 
-pub(super) async fn retire(db: &mut PgConnection, printer: Uuid) -> sqlx::Result<()> {
+pub(super) async fn retire(db: &mut Transaction<'_>, printer: Uuid) -> sqlx::Result<()> {
     for mut run in open_runs(db, printer).await? {
         run.end(Utc::now(), false);
         write(db, printer, &mut run).await?;

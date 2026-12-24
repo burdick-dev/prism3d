@@ -6,8 +6,8 @@ use super::*;
 
 #[tokio::test]
 async fn an_empty_drying_run_is_recorded_but_publishes_no_visit() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&pro("1023", [("", None); 4])))
@@ -19,29 +19,24 @@ async fn an_empty_drying_run_is_recorded_but_publishes_no_visit() {
 
 #[tokio::test]
 async fn a_refused_spot_leaves_no_partial_run_and_the_next_poll_retries_it() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
-    sqlx::query("alter table ams_drying_spots add constraint refuse_eight check (position <> 8)")
-        .execute(pool)
-        .await
-        .expect("refuse");
+    let (db, printer) = database().await;
+    let pool = &db.pool;
+    Refuse::SpotEight.set(pool, true).await;
 
     let mut drying = Drying::default();
     let report = poll(&h3c("21", 55));
-    assert!(drying.record(pool, printer, &report).await.is_err());
+    assert!(matches!(
+        drying.record(pool, printer, &report).await,
+        Err(sqlx::Error::Database(_))
+    ));
     assert!(runs(pool).await.is_empty());
     assert!(spots(pool).await.is_empty());
     assert!(published(pool).await.is_empty());
 
-    sqlx::query("alter table ams_drying_spots drop constraint refuse_eight")
-        .execute(pool)
-        .await
-        .expect("allow");
+    Refuse::SpotEight.set(pool, false).await;
     drying.record(pool, printer, &report).await.expect("retry");
-    let recorded: Vec<Uuid> = sqlx::query_scalar("select id from ams_drying_runs")
-        .fetch_all(pool)
-        .await
-        .expect("runs");
+    let query = Query::select().column("id").from("ams_drying_runs").take();
+    let recorded: Vec<Uuid> = query_pool!(pool, query, query_scalar_with, fetch_all).expect("runs");
     assert_eq!(recorded.len(), 1);
     let visits = published(pool).await;
     assert_eq!(visits.len(), 2);
@@ -55,8 +50,8 @@ async fn a_refused_spot_leaves_no_partial_run_and_the_next_poll_retries_it() {
 
 #[tokio::test]
 async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&h3c("21", 55)))
@@ -81,8 +76,8 @@ async fn a_report_that_does_not_say_whether_it_dries_never_credits_a_new_spool()
 
 #[tokio::test]
 async fn a_spool_that_left_keeps_the_temperature_it_dried_at() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&h3c("21", 55)))
@@ -91,20 +86,21 @@ async fn a_spool_that_left_keeps_the_temperature_it_dried_at() {
     let mut hotter = h3c("21", 65);
     hotter["print"]["ams"]["ams"][0]["tray"][7] = json!({"id": "7", "tray_type": ""});
     drying.after_poll(pool, printer, &poll(&hotter)).await;
-    let temperatures: Vec<(i32, Option<i32>)> = sqlx::query_as(
-        "select position, temperature_celsius from ams_drying_spots order by position",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("spots");
+    let query = Query::select()
+        .columns(["position", "temperature_celsius"])
+        .from("ams_drying_spots")
+        .order_by("position", Order::Asc)
+        .take();
+    let temperatures: Vec<(i32, Option<i32>)> =
+        query_pool!(pool, query, query_as_with, fetch_all).expect("spots");
     assert_eq!(temperatures, vec![(6, None), (8, Some(55))]);
     assert_eq!(runs(pool).await[0].temperature_celsius, Some(65));
 }
 
 #[tokio::test]
 async fn a_set_point_change_and_observed_stop_revise_the_same_visit() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut dryer = Drying::default();
     for (status, temperature) in [("21", 55), ("21", 65), ("21", 65), ("40", 65)] {
         dryer
@@ -132,8 +128,8 @@ async fn a_set_point_change_and_observed_stop_revise_the_same_visit() {
 
 #[tokio::test]
 async fn another_ams_in_the_same_holder_does_not_take_over_the_old_ones_run() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&h3c("21", 55)))
@@ -152,8 +148,8 @@ async fn another_ams_in_the_same_holder_does_not_take_over_the_old_ones_run() {
 
 #[tokio::test]
 async fn an_ams_that_cannot_dry_taking_the_holder_ends_the_old_units_run() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     drying
         .after_poll(pool, printer, &poll(&one_spool("1023")))
@@ -177,8 +173,8 @@ async fn an_ams_that_cannot_dry_taking_the_holder_ends_the_old_units_run() {
 
 #[tokio::test]
 async fn newly_reported_serial_does_not_relabel_the_original_visit() {
-    let (postgres, printer) = database().await;
-    let pool = &postgres.pool;
+    let (db, printer) = database().await;
+    let pool = &db.pool;
     let mut drying = Drying::default();
     let mut unnamed = one_spool("1023");
     let unit = &mut unnamed["print"]["ams"]["ams"][0];

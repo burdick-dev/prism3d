@@ -6,17 +6,17 @@ use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use printer_service::database::{Pool, Transaction, now};
+use printer_service::query_pool;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query};
 use serde::Serialize;
 use sqlx::types::Json;
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{AssertSqlSafe, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
     ACCOUNTS, Accounts, Action, BINDINGS, LOCAL_MATCHES, POLL_DUE, STALE, account_binding, camera,
-    current, organization_id, postgres,
+    current, dialect, organization_id,
 };
 use crate::error::{ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, Printer, Telemetry};
@@ -92,12 +92,13 @@ pub(in crate::prusa) struct Snapshot {
 }
 
 pub(in crate::prusa) async fn list(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     revisions: &[Uuid],
     can_manage_camera: bool,
 ) -> ApiResult<Vec<Snapshot>> {
-    let account = postgres::POLL_ACCOUNT;
+    let account = dialect::POLL_ACCOUNT;
+    let engine = pool.engine();
     let local_lost = Expr::col(("l", "seen_at"))
         .gt(Expr::col(("p", "checked_at")))
         .and(Expr::col(("l", "status")).eq("unavailable"));
@@ -108,12 +109,15 @@ pub(in crate::prusa) async fn list(
         Expr::col(("d", "supplement")),
         Expr::val(false),
     ]));
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column(("p", Asterisk))
         .column((account, "revision"))
         .expr_as(Expr::col((account, "name")), "connection")
         .expr_as(stale, "stale")
-        .expr_as(supplement.and(postgres::poll_ready()), "supplement_due")
+        .expr_as(
+            supplement.and(dialect::poll_ready(engine, now(engine))),
+            "supplement_due",
+        )
         .expr_as(Expr::col(("l", "id")), "local_id")
         .expr_as(Expr::col(("l", "connection_revision")), "local_revision")
         .from_as(BINDINGS, "p")
@@ -136,7 +140,8 @@ pub(in crate::prusa) async fn list(
             Expr::col(("d", "id")).equals(("p", "id")),
         )
         .and_where(Expr::col(("p", "profile_id")).eq(profile))
-        .and_where(postgres::matches_any(
+        .and_where(dialect::matches_id(
+            engine,
             Expr::col((account, "revision")),
             revisions.to_vec(),
         ))
@@ -144,10 +149,8 @@ pub(in crate::prusa) async fn list(
         .and_where(Expr::col(("p", "verified_revision")).equals((account, "revision")))
         .order_by(("p", "checked_at"), Order::Desc)
         .order_by(("p", "id"), Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let mut rows: Vec<Snapshot> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+        .take();
+    let mut rows: Vec<Snapshot> = query_pool!(pool, statement, query_as_with, fetch_all)
         .map_err(internal("read personal Prusa fleet"))?;
     // Multiple independently authorized connections can see one machine.
     // Present the newest snapshot once, without combining their readings.
@@ -171,12 +174,12 @@ pub(in crate::prusa) async fn list(
 }
 
 pub(in crate::prusa) async fn key(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     action: Action,
     id: Uuid,
 ) -> ApiResult<Key> {
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column(("p", "provider_id"))
         .expr(organization_id(Expr::col(("p", "organization_id"))))
         .from_as(BINDINGS, "p")
@@ -190,10 +193,8 @@ pub(in crate::prusa) async fn key(
         .and_where(Expr::col(("p", "account_id")).eq(action.id))
         .and_where(Expr::col(("a", "revision")).eq(action.revision))
         .and_where(Expr::col(("p", "id")).eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let (id, organization_id) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    let (id, organization_id) = query_pool!(pool, statement, query_as_with, fetch_optional)
         .map_err(internal("find personal Prusa printer"))?
         .ok_or(STALE)?;
     Ok(Key {
@@ -203,7 +204,7 @@ pub(in crate::prusa) async fn key(
 }
 
 pub(in crate::prusa) async fn remove(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     action: Action,
     id: Uuid,
@@ -214,22 +215,20 @@ pub(in crate::prusa) async fn remove(
         .and_where(account_binding(ACCOUNTS, BINDINGS))
         .and_where(Expr::col("revision").eq(action.revision))
         .take();
-    let (sql, args) = Query::delete()
+    let statement = Query::delete()
         .from_table(BINDINGS)
         .and_where(Expr::col("profile_id").eq(profile))
         .and_where(Expr::col("account_id").eq(action.id))
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::exists(account))
-        .build_sqlx(PostgresQueryBuilder);
-    let deleted = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await
+        .take();
+    let deleted = query_pool!(pool, statement, query_with, execute)
         .map_err(internal("remove personal Prusa printer"))?;
     current(deleted.rows_affected())
 }
 
 pub(in crate::prusa) struct Change<'a> {
-    tx: Transaction<'a, Postgres>,
+    tx: Transaction<'a>,
     profile: Uuid,
     account: Uuid,
     revision: Uuid,

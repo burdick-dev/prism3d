@@ -4,15 +4,14 @@
 use std::{path::Path, sync::Arc};
 
 use axum::Router;
-use printer_service::{Runtime, permissions::Action};
+use printer_service::{Runtime, database::Pool, permissions::Action};
 use prism3d_host::{Host, HostTransaction, LocalIdentity, WorkshopProfile};
-use sqlx::PgPool;
 
 /// State for the legacy bundled-only workflows. Route registration hands
 /// each independently built service its own state and explicit ports.
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: PgPool,
+    pub pool: Pool,
     pub printer: Runtime,
     pub identity: Arc<LocalIdentity>,
     pub public_url: String,

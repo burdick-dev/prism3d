@@ -319,7 +319,7 @@ impl Request<'_> {
         saved: &store::Saved,
         check: Uuid,
         mut page: PrinterPage,
-        tx: sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: printer_service::database::Transaction<'_>,
     ) -> ApiResult {
         let action = Action {
             id: saved.id,

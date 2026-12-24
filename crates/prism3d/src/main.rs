@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use printer_service::{Equipment, Runtime};
+use printer_service::{Equipment, Runtime, database::Pool};
 use prism3d::AppState;
 use prism3d_host::{
     BundleConfig, HostDatabaseConfig, LocalIdentity, StartupError, WorkshopProfile,
@@ -12,6 +12,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 mod filament_mount;
+mod machines_database;
 mod owner_databases;
 mod production_mount;
 mod server;
@@ -22,6 +23,8 @@ enum RunError {
     HomeAssistantSettings,
     #[error(transparent)]
     Production(#[from] production_mount::StartError),
+    #[error(transparent)]
+    Machines(#[from] machines_database::Error),
     #[error("{0}")]
     Other(String),
 }
@@ -145,7 +148,7 @@ async fn run() -> Result<(), RunError> {
 }
 
 async fn initialize_printers(
-    pool: &sqlx::PgPool,
+    pool: &Pool,
     host: &prism3d_host::Host,
     identity: &Arc<LocalIdentity>,
 ) -> Result<Runtime, String> {

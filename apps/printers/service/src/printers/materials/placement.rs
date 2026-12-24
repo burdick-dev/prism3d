@@ -10,28 +10,23 @@ use prism3d_contracts::machines::readiness_v1::{
     PlacementOperation, PlacementReader, PlacementReport, PlacementReview, PlacementSnapshot,
     PlacementState, PlacementTarget,
 };
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
+use crate::database::{Pool, Transaction, query_tx};
 use crate::permissions::{Access, Authority, GrantHold};
 
 use super::feed::{Presence, STREAM};
 use super::positions::{FALLBACK, MachineRow, SlotRow, slot_rows};
 
 pub struct PlacementPort {
-    pool: PgPool,
+    pool: Pool,
     identity: Arc<dyn Authority>,
     access: MachinesPlacementAccess,
 }
 
 impl PlacementPort {
-    pub fn new(
-        pool: PgPool,
-        identity: Arc<dyn Authority>,
-        access: MachinesPlacementAccess,
-    ) -> Self {
+    pub fn new(pool: Pool, identity: Arc<dyn Authority>, access: MachinesPlacementAccess) -> Self {
         Self {
             pool,
             identity,
@@ -93,9 +88,7 @@ impl PlacementReader for PlacementPort {
     ) -> PlacementOperation<'a, PlacementReview> {
         Box::pin(async move {
             self.authorize(grant, caller, target).await?;
-            let mut tx = super::read_snapshot(&self.pool)
-                .await
-                .map_err(unavailable)?;
+            let mut tx = self.pool.read().await.map_err(unavailable)?;
             let checked_at = Instant::now();
             let snapshot = snapshot(&mut tx, target)
                 .await?
@@ -114,7 +107,7 @@ impl PlacementReader for PlacementPort {
         Box::pin(async move {
             self.authorize(grant, caller, check.destination).await?;
             let authority = self.hold_authority(caller, check.destination).await?;
-            let mut tx = self.pool.begin().await.map_err(unavailable)?;
+            let mut tx = self.pool.begin_nowait().await.map_err(unavailable)?;
             lock_placement(&mut tx).await.map_err(unavailable)?;
             let snapshot = snapshot(&mut tx, check.destination).await?;
             self.access
@@ -123,13 +116,16 @@ impl PlacementReader for PlacementPort {
     }
 }
 
-async fn lock_placement(db: &mut PgConnection) -> sqlx::Result<()> {
+async fn lock_placement(db: &mut Transaction<'_>) -> sqlx::Result<()> {
     // Unlike a row lock, this also orders creation of a first attached report,
-    // serial transfer and printer removal. Refuse to queue behind a writer.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("lock table printers, printer_positions in share mode nowait")
-        .execute(db)
-        .await?;
+    // serial transfer and printer removal. SQLite already reserved its writer
+    // without waiting, before this transaction read any placement evidence.
+    if let Transaction::Postgres(tx) = db {
+        // ast-grep-ignore: owner-handwritten-query
+        sqlx::query("lock table printers, printer_positions in share mode nowait")
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -147,20 +143,18 @@ struct MachinePlacement {
 }
 
 async fn snapshot(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     target: &PlacementTarget,
 ) -> Result<Option<PlacementSnapshot>, PlacementError> {
     let id = Uuid::from(target.machine);
-    let (sql, args) = Query::select()
+    let machine = Query::select()
         .columns(MachineRow::COLUMNS)
         .columns(["connection_revision", "placement_revision"])
         .from("printers")
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let Some(machine): Option<MachinePlacement> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *db)
-        .await
-        .map_err(unavailable)?
+        .take();
+    let Some(machine): Option<MachinePlacement> =
+        query_tx!(&mut *db, machine, query_as_with, fetch_optional).map_err(unavailable)?
     else {
         return Ok(None);
     };
@@ -169,15 +163,13 @@ async fn snapshot(
     let Some(state) = address.state(&slots)? else {
         return Ok(None);
     };
-    let (sql, args) = Query::select()
+    let generation = Query::select()
         .column("generation")
         .from(STREAM)
         .and_where(Expr::col("singleton"))
-        .build_sqlx(PostgresQueryBuilder);
-    let generation: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
-        .map_err(unavailable)?;
+        .take();
+    let generation: Uuid =
+        query_tx!(db, generation, query_scalar_with, fetch_one).map_err(unavailable)?;
     Ok(Some(PlacementSnapshot {
         target: target.clone(),
         configuration: machine.connection_revision.into(),

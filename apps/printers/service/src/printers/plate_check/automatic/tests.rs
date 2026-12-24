@@ -1,32 +1,59 @@
 use super::*;
+use crate::database::query_pool;
 use crate::printers::{bambu, camera, jobs::Jobs, store as printers};
+use crate::test_database::Database;
+use sea_query::{Expr, ExprTrait, Query};
+use serde_json::json;
 use std::time::Duration;
+
+async fn fixture(pool: &Pool, protocol: &str, model: &str, enabled: bool) -> Uuid {
+    let id = Uuid::new_v4();
+    let query = Query::insert()
+        .into_table("printers")
+        .columns([
+            "id",
+            "name",
+            "address",
+            "protocol",
+            "model",
+            "plate_check_area",
+            "pre_print_enabled",
+        ])
+        .values_panic([
+            Expr::val(id),
+            Expr::val("Bench"),
+            Expr::val("printer.invalid"),
+            Expr::val(protocol),
+            Expr::val(model),
+            Expr::val(json!([[0, 0], [1, 0], [1, 1], [0, 1]])),
+            Expr::val(enabled),
+        ])
+        .take();
+    query_pool!(pool, query, query_with, execute).unwrap();
+    id
+}
 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_review_probe_requires_opt_in_and_expires_with_its_calibration() {
-    let db = test_support::machines_database().await;
+    let db = Database::new().await;
     let pool = &db.pool;
-    let id: Uuid = sqlx::query_scalar(
-        "insert into printers(id,name,address,protocol,model,plate_check_area)
-         values(gen_random_uuid(),'Bench','printer.invalid','moonraker','snapmaker-u1',
-                '[[0,0],[1,0],[1,1],[0,1]]') returning id",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let id = fixture(pool, "moonraker", "snapmaker-u1", false).await;
     let mut reference = Vec::new();
     image::DynamicImage::new_rgb8(8, 8)
         .write_with_encoder(image::codecs::jpeg::JpegEncoder::new(&mut reference))
         .unwrap();
-    sqlx::query("insert into plate_references(printer_id,name,image) values($1,'Empty',$2)")
-        .bind(id)
-        .bind(reference)
-        .execute(pool)
-        .await
-        .unwrap();
-
     let initial = store::read(pool.begin().await.unwrap(), id).await.unwrap();
+    let initial = store::save(
+        pool.begin().await.unwrap(),
+        id,
+        initial.revision,
+        store::Update::Add(initial.area.unwrap(), "Empty".into(), reference.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(initial.references.len(), 1);
+    assert_eq!(initial.references[0].image, reference);
     let mut review = pool.begin().await.unwrap();
     assert!(Probe::configured(&mut review, id).await.unwrap().is_none());
     assert!(
@@ -60,11 +87,12 @@ async fn a_review_probe_requires_opt_in_and_expires_with_its_calibration() {
     );
     review.commit().await.unwrap();
 
-    sqlx::query("update printers set camera_rotation=90 where id=$1")
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
+    let query = Query::update()
+        .table("printers")
+        .value("camera_rotation", 90_i16)
+        .and_where(Expr::col("id").eq(id))
+        .take();
+    query_pool!(pool, query, query_with, execute).unwrap();
     let mut review = pool.begin().await.unwrap();
     assert!(
         !Probe::current(&mut review, id, probe.revision())
@@ -72,21 +100,16 @@ async fn a_review_probe_requires_opt_in_and_expires_with_its_calibration() {
             .unwrap()
     );
     assert!(Probe::configured(&mut review, id).await.unwrap().is_none());
+    let reset = store::read(review, id).await.unwrap();
+    assert!(reset.area.is_none());
+    assert!(reset.references.is_empty());
 }
 
 #[tokio::test]
 async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
+    let db = Database::new().await;
     let pool = &db.pool;
-    let id: Uuid = sqlx::query_scalar(
-        "insert into printers(id,name,address,protocol,model,plate_check_area,pre_print_enabled)
-         values(gen_random_uuid(),'Atlas','printer.invalid','bambu','bambu-x1c',
-                '[[0,0],[1,0],[1,1],[0,1]]',true) returning id",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let id = fixture(pool, "bambu", "bambu-x1c", true).await;
     let printer = printers::connection(pool, id).await.unwrap().unwrap();
     let binding = printer.revision;
     let mut jobs = Jobs::new(id);
@@ -105,12 +128,13 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
         }
         jobs.observe(pool, &update).await.unwrap();
         let (job, revision) = jobs.take_preparation().unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
         assert!(
-            store::claim(&mut connection, id, binding, job, revision)
+            store::claim(&mut tx, id, binding, job, revision)
                 .await
                 .unwrap()
         );
+        tx.commit().await.unwrap();
         active = Some((job, revision));
     }
     let (job, revision) = active.unwrap();
@@ -118,6 +142,13 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
         .await
         .unwrap();
     reject_late(pool, id, binding, job, revision).await;
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        !store::claim(&mut tx, id, binding, job, revision)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
     // A queued worker may not open a camera after the observation expires.
     preparation(
         pool,
@@ -132,7 +163,7 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
     reject_late(pool, id, binding, job, revision).await;
 }
 
-async fn reject_late(pool: &PgPool, id: Uuid, binding: Uuid, job: Uuid, revision: Uuid) {
+async fn reject_late(pool: &Pool, id: Uuid, binding: Uuid, job: Uuid, revision: Uuid) {
     store::publish(pool, id, binding, job, revision, PlateAdvisory::Match)
         .await
         .unwrap();

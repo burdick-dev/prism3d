@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::camera;
 use crate::app::AppState;
+use crate::database::Pool;
 use crate::error::{ApiError, ApiResult, internal};
 #[cfg(unix)]
 pub use automatic::Probe;
@@ -189,7 +190,7 @@ async fn capture(
 }
 
 async fn photograph(
-    pool: &sqlx::PgPool,
+    pool: &Pool,
     cameras: &super::Cameras,
     id: Uuid,
     settings: Calibration,

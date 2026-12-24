@@ -18,14 +18,6 @@ pub(crate) fn epoch_numeric(value: Expr) -> Expr {
     Expr::cust_with_expr("extract(epoch from $1)", value)
 }
 
-/// Multiple replay and placement reads must see the same snapshot, with no writes.
-pub(crate) async fn read_snapshot(
-    pool: &sqlx::PgPool,
-) -> sqlx::Result<sqlx::PgTransaction<'static>> {
-    pool.begin_with("begin isolation level repeatable read read only")
-        .await
-}
-
 pub(crate) fn is_distinct_from(left: Expr, right: impl Into<Expr>) -> Expr {
     left.binary(BinOper::Custom("IS DISTINCT FROM"), right)
 }
@@ -44,12 +36,6 @@ pub(crate) fn minute_ago() -> Expr {
 
 pub(crate) fn hours_from_now(hours: i32) -> Expr {
     Expr::cust_with_expr("now() + make_interval(hours => $1)", Expr::val(hours))
-}
-
-pub(crate) fn overlay_revision() -> Expr {
-    // SeaQuery treats brackets as a quoted token and won't substitute expression
-    // placeholders inside them. This fixed projection is shared with token creation.
-    Expr::cust("array[connection_revision, camera_revision, still_revision, webcam_revision]")
 }
 
 pub(crate) fn without_connection_details(details: Expr) -> Expr {
@@ -74,8 +60,4 @@ pub(crate) fn selectable_webcam(uid: &str) -> SelectStatement {
                 .or(device.cast_json_field("signaling").is_not_null()),
         )
         .take()
-}
-
-pub(crate) fn first_text_element(array: Expr) -> Expr {
-    Expr::cust_with_expr("($1::text[])[1]", array)
 }

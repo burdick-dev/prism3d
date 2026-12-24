@@ -78,6 +78,45 @@ async fn wait_for_exchange(prusa: &fake::Prusa) {
 }
 
 #[tokio::test]
+async fn simultaneous_callbacks_for_one_attempt_exchange_only_one_code() {
+    let db = common::database().await;
+    let workshop = Workshop::new(&db).await;
+    let owner = common::add_profile(&db.host_pool, "Ada").await;
+    let state = workshop
+        .begin(owner, new_connection("Studio", "library"))
+        .await;
+    let (one, two) = tokio::join!(
+        workshop.callback_response(owner, &state, ("code", "one")),
+        workshop.callback_response(owner, &state, ("code", "two")),
+    );
+    let outcome = |response: reqwest::Response| {
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let origin = reqwest::Url::parse(&workshop.origin).unwrap();
+        let redirect = origin
+            .join(
+                response.headers()[reqwest::header::LOCATION]
+                    .to_str()
+                    .unwrap(),
+            )
+            .unwrap();
+        redirect
+            .query_pairs()
+            .find(|(key, _)| key == "prusa")
+            .unwrap()
+            .1
+            .into_owned()
+    };
+    let results = [outcome(one), outcome(two)];
+    let winner = match results.each_ref().map(String::as_str) {
+        ["connected", "stale"] => "one",
+        ["stale", "connected"] => "two",
+        _ => panic!("unexpected callback outcomes {results:?}"),
+    };
+    assert_eq!(workshop.prusa.calls().exchanges, [winner]);
+    assert_eq!(workshop.only_account(owner).await.name, "Studio");
+}
+
+#[tokio::test]
 async fn cancelling_during_exchange_prevents_replacement_and_replay() {
     let db = common::database().await;
     let workshop = Workshop::new(&db).await;
@@ -212,12 +251,12 @@ async fn swapping_sealed_grants_cannot_move_access_between_connections() {
     let ada = common::add_profile(&db.host_pool, "Ada").await;
     let first = workshop.connect(ada, "Studio", "studio-code").await;
     let second = workshop.connect(ada, "Lab", "lab-code").await;
-    sqlx::query(
-        "update prusa_accounts a set sealed_grant = b.sealed_grant
-         from prusa_accounts b where a.id <> b.id",
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_accounts as a set sealed_grant = b.sealed_grant
+         from prusa_accounts as b where a.id <> b.id",
     )
-    .execute(&db.pool)
-    .await
     .unwrap();
     let calls = workshop.prusa.calls();
     let accounts = workshop.status(ada).await.connections;
@@ -239,12 +278,14 @@ async fn changing_only_the_owner_of_an_intact_sealed_record_cannot_transfer_acce
     let grace = common::add_profile(&db.host_pool, "Grace").await;
     let saved = workshop.connect(ada, "Studio", "studio-code").await;
     let calls = workshop.prusa.calls();
-    sqlx::query("update prusa_accounts set profile_id = $1 where id = $2")
-        .bind(grace)
-        .bind(saved.id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_accounts set profile_id = $1 where id = $2",
+        grace,
+        saved.id
+    )
+    .unwrap();
     assert!(workshop.status(ada).await.connections.is_empty());
     let moved = workshop.only_account(grace).await;
     assert_eq!(moved.id, saved.id);
@@ -264,10 +305,7 @@ async fn deadlines_and_superseded_cancellations_cannot_claim_a_new_attempt() {
     let stale = workshop
         .begin(ada, new_connection("Studio", "library"))
         .await;
-    sqlx::query("update prusa_sign_ins set attempt_until = now() - interval '1 second'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    super::database::set_time(&db.pool, "prusa_sign_ins", "attempt_until", -1, None).await;
     workshop
         .callback(ada, &stale, ("code", "late"), "stale")
         .await;

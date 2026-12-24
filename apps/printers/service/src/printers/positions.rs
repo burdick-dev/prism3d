@@ -4,18 +4,19 @@
 
 use std::collections::HashMap;
 
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, extension::postgres::PgExpr};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::database::{Pool, Transaction, query_tx};
+use crate::postgres::json;
+
 use super::materials;
-use super::status::Filament;
 use super::status::Position;
 use super::status::PrinterStatus;
-use super::status::SlotTag;
 use super::usage::OccupancyStamps;
+
+mod upsert;
 
 /// What one session last wrote, so an unchanged report writes nothing.
 #[derive(Default)]
@@ -31,12 +32,7 @@ impl Positions {
     }
 
     #[cfg(test)]
-    pub(super) async fn after_poll(
-        &mut self,
-        pool: &PgPool,
-        printer: Uuid,
-        update: &PrinterStatus,
-    ) {
+    pub(super) async fn after_poll(&mut self, pool: &Pool, printer: Uuid, update: &PrinterStatus) {
         self.record(pool, printer, update, Utc::now()).await;
     }
 
@@ -44,7 +40,7 @@ impl Positions {
     /// snapshot or replay stream changed. Absence means no report was accepted.
     pub(super) async fn record(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         printer: Uuid,
         update: &PrinterStatus,
         observed_at: DateTime<Utc>,
@@ -71,7 +67,7 @@ impl Positions {
         }
     }
 
-    async fn record_gap(&mut self, pool: &PgPool, printer: Uuid, at: DateTime<Utc>) -> bool {
+    async fn record_gap(&mut self, pool: &Pool, printer: Uuid, at: DateTime<Utc>) -> bool {
         self.written = None;
         if self.gap_recorded {
             return false;
@@ -90,7 +86,7 @@ impl Positions {
 
     async fn record_report(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         printer: Uuid,
         reported: &[Position],
         at: DateTime<Utc>,
@@ -99,26 +95,16 @@ impl Positions {
         // A different printer can introduce or resolve ambiguity without
         // changing the contents of this printer's next report.
         if !changed && !materials::has_ambiguous_positions(pool, printer).await? {
-            return Ok((materials::accepted_stamps(pool, printer).await?, false));
+            return Ok((
+                materials::accepted_stamps(pool.into(), printer).await?,
+                false,
+            ));
         }
         let (stamps, durable_change) =
             write_at(pool, printer, reported, at, self.written.is_none()).await?;
         self.written = Some(reported.to_vec());
         Ok((stamps, changed || durable_change))
     }
-}
-
-/// The filament and tag a position reports, only while something is loaded in it.
-fn held_filament(position: &Position) -> Option<&Filament> {
-    position
-        .slot
-        .filament
-        .as_ref()
-        .filter(|_| position.slot.loaded)
-}
-
-fn held_tag(position: &Position) -> Option<&SlotTag> {
-    position.slot.tag.as_ref().filter(|_| position.slot.loaded)
 }
 
 /// A statement cannot change a row twice, so a position reported twice counts once, as its last
@@ -137,116 +123,6 @@ fn last_of_each(reported: &[Position]) -> Vec<&Position> {
         .collect()
 }
 
-// Compare occupancy as a row: a new percentage or loss of reporting is not a move, but
-// even an empty slot is new evidence when reporting resumes.
-const UPSERT: &str = "
-    insert into printer_positions as previous
-        (printer_id, holder, unit_id, unit_serial, unit_model, label, position, attached,
-         loaded, material, color, brand, product, tag_kind, tag, note, remaining, unreported,
-         occupancy_recorded, seen_at)
-    select $1, incoming.*, true, $19 from unnest(
-        $2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::int[], $8::bool[],
-        $9::bool[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[],
-        $15::text[], $16::text[], $17::float8[], $18::bool[]) as incoming
-    on conflict (printer_id, holder, position) do update set
-        unit_id = excluded.unit_id, unit_serial = excluded.unit_serial,
-        unit_model = excluded.unit_model, label = excluded.label, attached = true,
-        loaded = excluded.loaded, material = excluded.material, color = excluded.color,
-        brand = excluded.brand, product = excluded.product, tag_kind = excluded.tag_kind,
-        tag = excluded.tag, note = excluded.note, remaining = excluded.remaining,
-        unreported = excluded.unreported, occupancy_recorded = true, report_lost = false,
-        seen_at = case
-            when excluded.unreported then previous.seen_at
-            when $20 or previous.unreported or previous.report_lost or not previous.attached or not previous.occupancy_recorded or
-                (previous.loaded, previous.material, previous.color, previous.brand,
-                 previous.product, previous.tag_kind, previous.tag, previous.unit_serial)
-                is distinct from
-                (excluded.loaded, excluded.material, excluded.color, excluded.brand,
-                 excluded.product, excluded.tag_kind, excluded.tag, excluded.unit_serial)
-            then excluded.seen_at
-            else previous.seen_at end";
-
-/// Upserts the reported positions in one statement.
-async fn upsert(
-    tx: &mut PgConnection,
-    printer: Uuid,
-    reported: &[Position],
-    observed_at: DateTime<Utc>,
-    first: bool,
-) -> sqlx::Result<()> {
-    let sent = last_of_each(reported);
-    // PostgreSQL zips arrays with nullable elements that SeaQuery's SQLx binder cannot encode.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query(UPSERT)
-        .bind(printer)
-        .bind(sent.iter().map(|p| p.holder.as_str()).collect::<Vec<_>>())
-        .bind(sent.iter().map(|p| p.unit_id).collect::<Vec<_>>())
-        .bind(
-            sent.iter()
-                .map(|p| p.unit_serial.as_deref())
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| p.unit_model.as_deref())
-                .collect::<Vec<_>>(),
-        )
-        .bind(sent.iter().map(|p| p.label.as_deref()).collect::<Vec<_>>())
-        .bind(sent.iter().map(|p| p.position).collect::<Vec<_>>())
-        .bind(vec![true; sent.len()])
-        .bind(sent.iter().map(|p| p.slot.loaded).collect::<Vec<_>>())
-        .bind(
-            sent.iter()
-                .map(|p| p.slot.material.as_deref().filter(|_| p.slot.loaded))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| p.slot.color.as_deref().filter(|_| p.slot.loaded))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| held_filament(p).and_then(|f| f.brand.as_deref()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| held_filament(p).and_then(|f| f.name.as_deref()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| held_tag(p).map(|t| t.kind.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| held_tag(p).map(|t| t.value.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .bind(sent.iter().map(|p| p.note.as_deref()).collect::<Vec<_>>())
-        .bind(
-            sent.iter()
-                .map(|p| {
-                    p.slot
-                        .remaining
-                        .filter(|_| p.slot.loaded && !p.slot.unreported)
-                })
-                .collect::<Vec<_>>(),
-        )
-        .bind(
-            sent.iter()
-                .map(|p| uncertain_report(p, reported))
-                .collect::<Vec<_>>(),
-        )
-        .bind(observed_at)
-        .bind(first)
-        .execute(tx)
-        .await?;
-    Ok(())
-}
-
 fn uncertain_report(slot: &Position, all: &[Position]) -> bool {
     slot.slot.unreported
         || all.iter().any(|other| {
@@ -255,7 +131,7 @@ fn uncertain_report(slot: &Position, all: &[Position]) -> bool {
                 && (other.unit_serial != slot.unit_serial
                     || other.slot.unreported
                     || other.slot.loaded != slot.slot.loaded
-                    || held_tag(other) != held_tag(slot))
+                    || upsert::held_tag(other) != upsert::held_tag(slot))
         })
 }
 
@@ -263,7 +139,7 @@ fn uncertain_report(slot: &Position, all: &[Position]) -> bool {
 /// moves only for a position whose content changed.
 #[cfg(test)]
 pub(super) async fn write(
-    pool: &PgPool,
+    pool: &Pool,
     printer: Uuid,
     reported: &[Position],
 ) -> Result<(), sqlx::Error> {
@@ -273,7 +149,7 @@ pub(super) async fn write(
 }
 
 async fn write_at(
-    pool: &PgPool,
+    pool: &Pool,
     printer: Uuid,
     reported: &[Position],
     observed_at: DateTime<Utc>,
@@ -292,18 +168,18 @@ async fn write_at(
             row.occupancy_recorded = false;
         }
     }
-    upsert(&mut tx, printer, reported, observed_at, first).await?;
+    upsert::write(&mut tx, printer, reported, observed_at, first).await?;
     detach_transferred(&mut tx, printer, reported).await?;
     detach_missing(&mut tx, printer, reported).await?;
     let flags_changed = materials::suppress_ambiguity(&mut tx, printer).await?;
     let published = materials::record_occupancy(&mut tx, &before, observed_at).await?;
-    let stamps = materials::accepted_stamps(&mut *tx, printer).await?;
+    let stamps = materials::accepted_stamps((&mut tx).into(), printer).await?;
     tx.commit().await?;
     Ok((stamps, flags_changed || published))
 }
 
 async fn detach_transferred(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     reported: &[Position],
 ) -> sqlx::Result<()> {
@@ -313,32 +189,32 @@ async fn detach_transferred(
         .into_iter()
         .filter(|p| !uncertain_report(p, reported))
         .filter_map(|p| p.unit_serial.clone());
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("printer_positions")
         .from("printers")
         .value("attached", false)
         .and_where(Expr::col(("printers", "id")).eq(Expr::col(("printer_positions", "printer_id"))))
         .and_where(Expr::col(("printer_positions", "printer_id")).ne(printer))
         .and_where(Expr::col(("printer_positions", "attached")))
-        .and_where(Expr::col(("printer_positions", "unit_serial")).eq_any(serials))
+        .and_where(Expr::col(("printer_positions", "unit_serial")).is_in(serials))
         .and_where(
             Expr::col(("printers", "status"))
                 .is_null()
                 .or(Expr::col(("printers", "status")).eq("unavailable"))
                 .or(Expr::col(("printer_positions", "report_lost"))),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
-    Ok(())
+        .take();
+    query_tx!(db, update, query_with, execute).map(drop)
 }
 
 async fn detach_missing(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Uuid,
     reported: &[Position],
 ) -> sqlx::Result<()> {
+    let Transaction::Postgres(pg) = db else {
+        return detach_missing_sqlite(db, printer, reported).await;
+    };
     let holders: Vec<&str> = reported.iter().map(|p| p.holder.as_str()).collect();
     let numbers: Vec<i32> = reported.iter().map(|p| p.position).collect();
     // PostgreSQL zips holder and slot arrays before the anti-join: matching the two
@@ -353,25 +229,47 @@ async fn detach_missing(
     .bind(printer)
     .bind(&holders)
     .bind(&numbers)
-    .execute(db)
+    .execute(&mut **pg)
     .await?;
     Ok(())
 }
 
-async fn gap(pool: &PgPool, printer: Uuid, observed_at: DateTime<Utc>) -> sqlx::Result<bool> {
+async fn detach_missing_sqlite(
+    db: &mut Transaction<'_>,
+    printer: Uuid,
+    reported: &[Position],
+) -> sqlx::Result<()> {
+    let keys: Vec<_> = reported
+        .iter()
+        .map(|p| (p.holder.as_str(), p.position))
+        .collect();
+    let incoming = Query::select()
+        .expr(Expr::cust("json_extract(\"value\", '$[0]')"))
+        .expr(Expr::cust("json_extract(\"value\", '$[1]')"))
+        .from_function(Func::cust("json_each").arg(json(keys)?), "incoming")
+        .take();
+    let detach = Query::update()
+        .table("printer_positions")
+        .value("attached", false)
+        .and_where(Expr::col("printer_id").eq(printer))
+        .and_where(Expr::col("attached"))
+        .and_where(Expr::tuple(["holder", "position"].map(Expr::col)).not_in_subquery(incoming))
+        .take();
+    query_tx!(db, detach, query_with, execute).map(drop)
+}
+
+async fn gap(pool: &Pool, printer: Uuid, observed_at: DateTime<Utc>) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
     materials::lock_stream(&mut tx).await?;
     let before = materials::slot_rows(&mut tx, Some(printer)).await?;
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("printer_positions")
         .value("report_lost", true)
         .and_where(Expr::col("printer_id").eq(printer))
         .and_where(Expr::col("attached"))
         .and_where(Expr::col("report_lost").not())
-        .build_sqlx(PostgresQueryBuilder);
-    let lost = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    let lost = query_tx!(&mut tx, update, query_with, execute)?;
     if lost.rows_affected() != 0 {
         let after = materials::slot_rows(&mut tx, Some(printer)).await?;
         materials::publish_occupancy(&mut tx, &before, after, observed_at).await?;

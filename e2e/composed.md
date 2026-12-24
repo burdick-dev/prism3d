@@ -48,8 +48,9 @@ selecting fewer tests does not remove the image build cost on a cold runner.
 
 ## Database coverage
 
-The packaged sandbox runs Projects on SQLite and leaves Host, Machines, Filament,
-and Production on PostgreSQL. Projects also uses a separate, writable SQLite
+The browser sandbox runs Machines and Projects on SQLite and leaves Host, Filament,
+and Production on PostgreSQL. The migration command and the Workshop share the
+disposable Machines file. Projects also uses a separate, writable SQLite
 catalog for managed Storage, and Filament ships a read-only SQLite reference catalog.
 There is no packaged SQLite-only deployment to select today. This is one run of the
 current packaging, not the automatic two-deployment parity required by

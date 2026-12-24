@@ -2,6 +2,7 @@
 //! explicitly opened, local fixtures may serve camera data.
 
 use super::{App, Uuid, Value, anonymous, common, edit, json, listed, workshop};
+use crate::machines_sql;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -283,13 +284,15 @@ fn assert_still_only_without_secrets(printer: &Value) {
 async fn a_prusalink_printer_can_have_just_a_still_that_hides_its_secrets() {
     let (db, app) = common::serve_with_database().await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, status, model, access_token)
-         values ($1, 'Core', 'prusalink', 'http://127.0.0.1:9', 'connected', 'prusa-core-one', 'fixture-key')",
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, status, model, access_token)
+             values ($1, 'Core', 'prusalink', 'http://127.0.0.1:9', 'connected', 'prusa-core-one', 'fixture-key')",
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let still = saved(
         &app,

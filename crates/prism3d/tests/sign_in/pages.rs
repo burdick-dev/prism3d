@@ -46,16 +46,18 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
         Some(&"No printers connected.")
     );
 
-    sqlx::query(
-        "insert into printers (id, name, address, status, job_name, job_state)
-         values ($1, 'A & B', 'http://127.0.0.1:9', 'connected', $2, 'printing'),
-                ($3, 'Reserve', 'http://127.0.0.1:10', null, null, null)",
+    crate::machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, address, status, job_name, job_state)
+             values ($1, 'A & B', 'http://127.0.0.1:9', 'connected', $2, 'printing'),
+                    ($3, 'Reserve', 'http://127.0.0.1:10', null, null, null)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(r#"<img src="plate">.gcode"#)
+        .bind(Uuid::new_v4()),
+        execute
     )
-    .bind(Uuid::new_v4())
-    .bind(r#"<img src="plate">.gcode"#)
-    .bind(Uuid::new_v4())
-    .execute(&db.pool)
-    .await
     .unwrap();
     let page = fetch(app.url.clone(), None).await;
     assert_eq!(page.status(), 200);

@@ -3,13 +3,15 @@
 
 use std::time::Duration;
 
+use chrono::{DateTime, TimeDelta, Utc};
+use printer_service::{database::Pool, query_pool};
 use reqwest::{StatusCode, header};
+use sea_query::{Expr, ExprTrait, Query};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::enrollment::{SERIAL, draft};
-use super::{API, Account, Workshop, common, fake};
+use super::{API, Account, Workshop, common, database, fake};
 
 fn demand(account: &Account) -> Value {
     json!({"account_id":account.id, "revision":account.revision})
@@ -48,25 +50,58 @@ pub(super) async fn enroll(w: &Workshop, printers: Value) -> (Uuid, Account) {
     (owner, account)
 }
 
-pub(super) async fn link(pool: &PgPool) {
-    sqlx::query(
-        r#"insert into printers (id,name,protocol,address,status,seen_at,prusa_hardware,
-                                 job_state,bed_temp,details,nozzle_temp,toolheads)
-           select gen_random_uuid(),'Local','prusalink','http://127.0.0.1:9','connected',now(),
-                  hardware,'standby',24,'{"bed_target":0}',23,
-                  '[{"label":"T1","active":false,"temperature":23,"target":0}]'
-           from prusa_printers where provider_id = 'a'"#,
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+pub(super) async fn link(pool: &Pool) {
+    let local = Query::select()
+        .exprs([
+            Expr::val(Uuid::new_v4()),
+            Expr::val("Local"),
+            Expr::val("prusalink"),
+            Expr::val("http://127.0.0.1:9"),
+            Expr::val("connected"),
+            printer_service::database::now(pool.engine()),
+            Expr::col("hardware"),
+            Expr::val("standby"),
+            Expr::val(24.0),
+            Expr::val(json!({"bed_target":0})),
+            Expr::val(23.0),
+            Expr::val(json!([{"label":"T1","active":false,"temperature":23,"target":0}])),
+        ])
+        .from("prusa_printers")
+        .and_where(Expr::col("provider_id").eq("a"))
+        .take();
+    let statement = Query::insert()
+        .into_table("printers")
+        .columns([
+            "id",
+            "name",
+            "protocol",
+            "address",
+            "status",
+            "seen_at",
+            "prusa_hardware",
+            "job_state",
+            "bed_temp",
+            "details",
+            "nozzle_temp",
+            "toolheads",
+        ])
+        .select_from(local)
+        .unwrap()
+        .take();
+    query_pool!(pool, statement, query_with, execute).unwrap();
 }
 
-pub(super) async fn age(pool: &PgPool) {
-    sqlx::query("update prusa_printers set checked_at = now() - interval '1 hour'")
-        .execute(pool)
-        .await
-        .unwrap();
+pub(super) async fn age(pool: &Pool) {
+    database::set_time(pool, "prusa_printers", "checked_at", -3600, None).await;
+}
+
+async fn local_status(pool: &Pool, status: &str) {
+    let statement = Query::update()
+        .table("printers")
+        .value("status", status)
+        .value("seen_at", printer_service::database::now(pool.engine()))
+        .take();
+    query_pool!(pool, statement, query_with, execute).unwrap();
 }
 
 pub(super) async fn waiting(w: &Workshop) {
@@ -111,10 +146,13 @@ async fn only_same_origin_owner_demand_for_the_current_grant_can_poll() {
     account.revision = Uuid::new_v4();
     assert_eq!(poll(&w, ada, &account).await, StatusCode::CONFLICT);
     account.revision = revision;
-    sqlx::query("update prusa_printers set verified_revision = gen_random_uuid()")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set verified_revision = $1",
+        Uuid::new_v4()
+    )
+    .unwrap();
     assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
     w.action(ada, "disconnect", &account, StatusCode::NO_CONTENT)
         .await;
@@ -147,16 +185,14 @@ async fn cadence_tracks_last_checked_state_and_manual_refresh_still_works() {
         (true, "OFFLINE", 600),
     ] {
         for (elapsed, calls) in [(seconds - 10, 0), (seconds, 1)] {
-            sqlx::query(
-                "update prusa_printers set online = $1, state = $2,
-                 checked_at = now() - make_interval(secs => $3)",
-            )
-            .bind(online)
-            .bind(state)
-            .bind(f64::from(elapsed))
-            .execute(&db.pool)
-            .await
-            .unwrap();
+            let checked_at = database::shifted_time(&db.pool, -elapsed).await;
+            let statement = Query::update()
+                .table("prusa_printers")
+                .value("online", online)
+                .value("state", state)
+                .value("checked_at", checked_at)
+                .take();
+            query_pool!(&db.pool, statement, query_with, execute).unwrap();
             let before = w.prusa.calls();
             assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
             assert_eq!(
@@ -200,13 +236,14 @@ async fn replicas_share_one_verified_batch_for_only_due_bindings() {
     let (w, replica) = replicas(&db).await;
     let printers = json!([draft("A"), {"id":"b","name":"B"}, {"id":"c","name":"C"}]);
     let (ada, account) = enroll(&w, printers).await;
-    sqlx::query(
-        "update prusa_printers set checked_at = now() - interval '1 hour'
-         where provider_id in ('a','b')",
+    database::set_time(
+        &db.pool,
+        "prusa_printers",
+        "checked_at",
+        -3600,
+        Some(Expr::col("provider_id").is_in(["a", "b"])),
     )
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    .await;
     w.prusa.detail(
         "a",
         json!({
@@ -250,14 +287,8 @@ async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
     age(&db.pool).await;
     assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
     assert_eq!(w.prusa.calls(), before);
-    sqlx::query("update prusa_printers set checked_at = now() - interval '10 seconds'")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    sqlx::query("update printers set status = 'unavailable', seen_at = now()")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    database::set_time(&db.pool, "prusa_printers", "checked_at", -10, None).await;
+    local_status(&db.pool, "unavailable").await;
     let lost = &w.fleet(ada).await[0];
     assert_eq!(lost["stale"], true);
     assert!(lost.get("supplement_due").is_none());
@@ -270,10 +301,7 @@ async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
     w.prusa.pause_next_listing();
     let recover = async {
         waiting(&w).await;
-        sqlx::query("update printers set status = 'connected', seen_at = now()")
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        local_status(&db.pool, "connected").await;
         w.prusa.resume.notify_one();
     };
     let (status, ()) = tokio::join!(poll(&w, ada, &account), recover);
@@ -287,10 +315,12 @@ async fn a_newly_verified_detail_establishes_the_match_and_suspends_polling() {
     let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     link(&db.pool).await;
-    sqlx::query("update prusa_printers set hardware = null")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set hardware = null"
+    )
+    .unwrap();
     age(&db.pool).await;
     assert!(w.fleet(ada).await[0].get("supplement_due").is_none());
     let before = w.prusa.calls();
@@ -306,20 +336,22 @@ async fn replacement_does_not_transfer_another_identitys_cooldown() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
-    sqlx::query(
-        "update prusa_accounts set poll_retry_at = now() + interval '1 day', poll_failures = 3",
-    )
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    let deadline = database::shifted_time(&db.pool, 86_400).await;
+    let statement = Query::update()
+        .table("prusa_accounts")
+        .value("poll_retry_at", deadline)
+        .value("poll_failures", 3)
+        .take();
+    query_pool!(&db.pool, statement, query_with, execute).unwrap();
     let state = w.begin(ada, account.replacement("Other")).await;
     w.callback(ada, &state, ("code", "different"), "connected")
         .await;
-    let reset: bool = sqlx::query_scalar(
+    let reset: bool = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
         "select poll_retry_at is null and poll_failures = 0 from prusa_accounts",
     )
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert!(reset);
 }
@@ -341,29 +373,28 @@ async fn provider_failure_and_throttle_back_off_without_freshening_data() {
             w.prusa.reject_listing(status);
         }
         assert_eq!(poll(&w, ada, &account).await, status);
-        let delay: f64 = sqlx::query_scalar(
-            "select extract(epoch from poll_retry_at - now())::float8 from prusa_accounts",
+        let deadline: DateTime<Utc> = machines_query!(
+            &db.pool,
+            query_scalar,
+            fetch_one,
+            "select poll_retry_at from prusa_accounts"
         )
-        .fetch_one(&db.pool)
-        .await
         .unwrap();
-        assert!(delay > f64::from(seconds - 10));
+        assert!(deadline - database::now(&db.pool).await > TimeDelta::seconds(seconds - 10));
         let calls = w.prusa.calls();
         assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
         assert_eq!(w.prusa.calls(), calls);
         assert_eq!(w.fleet(ada).await, before);
-        sqlx::query("update prusa_accounts set poll_retry_at = now() - interval '1 second'")
-            .execute(&db.pool)
-            .await
-            .unwrap();
+        database::set_time(&db.pool, "prusa_accounts", "poll_retry_at", -1, None).await;
     }
     assert_eq!(poll(&w, ada, &account).await, StatusCode::NO_CONTENT);
     assert_ne!(w.fleet(ada).await, before);
-    let reset: bool = sqlx::query_scalar(
+    let reset: bool = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
         "select poll_retry_at is null and poll_failures = 0 from prusa_accounts",
     )
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert!(reset);
 }
@@ -385,10 +416,12 @@ async fn invalid_details_delay_only_the_failed_binding_and_remaps_skip_detail() 
     assert_eq!(fleet[0]["name"], "B");
     assert_eq!(fleet[0]["online"], false);
     assert_eq!(fleet[1]["state"], "IDLE");
-    sqlx::query("update prusa_printers set poll_retry_at = null")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set poll_retry_at = null"
+    )
+    .unwrap();
     w.prusa.offer_printers(json!({"structuredContent":{"items":[
         {"id":"a","name":"Other","organization_id":42,"serial":"CZPX0422X003XC01235"},
         {"id":"b","name":"B"}

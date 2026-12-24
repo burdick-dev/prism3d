@@ -2,8 +2,8 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+use printer_service::database::Pool;
 use reqwest::{Certificate, Client, RequestBuilder};
-use sqlx::PgPool;
 use tokio::sync::OnceCell;
 
 use super::{
@@ -85,7 +85,7 @@ impl Connector {
 
     pub(super) async fn registration(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         origin: &str,
         allow_registration: bool,
     ) -> ApiResult<&Registration> {

@@ -1,16 +1,15 @@
 //! Bambu Developer Mode evidence is written when the live reader accepts it, not on a poll.
 
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use sea_query::{Expr, ExprTrait, Query};
 
 use super::{Connection, PRINTERS, connection::matches_binding};
+use crate::database::{Pool, query_pool};
 use crate::printers::protocol::BambuObservation;
 
 /// Accepts an observation only from this connection. A conclusive result cancels manual
 /// consent atomically, including if the connection later returns to Unverified.
 pub(in crate::printers) async fn record_mode(
-    pool: &PgPool,
+    pool: &Pool,
     printer: &Connection,
     observed: BambuObservation,
 ) -> sqlx::Result<bool> {
@@ -20,7 +19,7 @@ pub(in crate::printers) async fn record_mode(
     let new_evidence = Expr::col("developer_mode")
         .ne(mode)
         .or(conclusive.clone().and(manual.clone()));
-    let (sql, args) = Query::update()
+    let observe = Query::update()
         .table(PRINTERS)
         .value("developer_mode", mode)
         .value(
@@ -32,17 +31,15 @@ pub(in crate::printers) async fn record_mode(
             Expr::col("bambu_observation_version").add(Expr::case(new_evidence, 1).finally(0)),
         )
         .cond_where(matches_binding(printer))
-        .build_sqlx(PostgresQueryBuilder);
-    let done = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    let done = query_pool!(pool, observe, query_with, execute)?;
     Ok(done.rows_affected() > 0)
 }
 
 /// A saved diagnosis does not count as a fresh report when the service starts. A revoked
 /// consent stays revoked.
-pub(in crate::printers) async fn reset_modes(pool: &PgPool) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
+pub(in crate::printers) async fn reset_modes(pool: &Pool) -> sqlx::Result<()> {
+    let reset = Query::update()
         .table(PRINTERS)
         .value("developer_mode", "unverified")
         .value("preparation_job", Expr::null())
@@ -56,11 +53,8 @@ pub(in crate::printers) async fn reset_modes(pool: &PgPool) -> sqlx::Result<()> 
                 .ne("unverified")
                 .or(Expr::col("preparation_job").is_not_null()),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
-    Ok(())
+        .take();
+    query_pool!(pool, reset, query_with, execute).map(drop)
 }
 
 #[cfg(test)]
@@ -71,9 +65,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_unverified_probe_cannot_grant_manual_against_a_live_conclusive_mode() {
-        let db = test_support::postgres().await;
+        let db = crate::test_database::Database::new().await;
         let pool = &db.pool;
-        crate::migrate(pool).await.expect("migrate");
         let model = models::find("bambu-x1c").unwrap();
         let target = Target {
             address: "printer.test",
@@ -89,7 +82,11 @@ mod tests {
                 target,
                 model,
             }
-            .insert(pool, Some((mode, BambuControls::MonitoringOnly)), None)
+            .insert(
+                pool.into(),
+                Some((mode, BambuControls::MonitoringOnly)),
+                None,
+            )
             .await
             .unwrap();
             let (id, revision) = (printer.id, printer.revision);
@@ -107,7 +104,7 @@ mod tests {
                 developer_mode: Some(DeveloperMode::Unverified),
                 bambu_manual: Some(true),
             };
-            assert!(!store::update(pool, id, manual_edit).await.unwrap());
+            assert!(!store::update(pool.into(), id, manual_edit).await.unwrap());
             let unchanged = store::printer(pool, id).await.unwrap().unwrap();
             assert_eq!(unchanged.developer_mode.as_deref(), Some(mode.as_str()));
             assert!(!unchanged.bambu_manual);

@@ -8,7 +8,7 @@ use filament_service::{
     inventory::{ChangesReader, InventoryChange},
     machines::Machines,
 };
-use printer_service::{MaterialsPort, PlacementPort, Runtime, UsageFeed};
+use printer_service::{MaterialsPort, PlacementPort, Runtime, UsageFeed, database::Pool};
 use prism3d_contracts::host::{
     configuration_v1::bind_source_configuration, source_bindings_v1::bind_source_bindings,
 };
@@ -21,7 +21,6 @@ use prism3d_host::{
     HomeAssistantMonitor, Host, HostDatabaseConfig, LocalIdentity, WorkshopProfile,
     source_configuration::HostSourceConfiguration,
 };
-use sqlx::PgPool;
 
 use super::RunError;
 
@@ -81,7 +80,7 @@ impl InventoryConfig {
 pub async fn configure(
     inventory: Option<Inventory>,
     host: &Host,
-    machines_pool: &PgPool,
+    machines_pool: &Pool,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
     workshop: WorkshopProfile,
@@ -98,7 +97,7 @@ pub async fn configure(
 async fn mount(
     Inventory { pool }: Inventory,
     host: &Host,
-    machines_pool: &PgPool,
+    machines_pool: &Pool,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
     workshop: WorkshopProfile,
@@ -173,7 +172,7 @@ async fn mount(
     Ok((router, with_power_bindings(monitor, machines_pool)))
 }
 
-fn with_power_bindings(monitor: HomeAssistantMonitor, machines: &PgPool) -> HomeAssistantMonitor {
+fn with_power_bindings(monitor: HomeAssistantMonitor, machines: &Pool) -> HomeAssistantMonitor {
     let (grant, access) = bind_source_bindings();
     monitor.with_power_bindings(
         printer_service::power_source_bindings(machines.clone(), access),

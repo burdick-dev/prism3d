@@ -1,11 +1,67 @@
 //! A loopback Moonraker job with a separate still endpoint. Recording is
 //! opt-in; the gallery and worker share the migrated Machines database.
 use super::*;
+use crate::machines_sql;
 use axum::{Json, Router, extract::RawQuery, routing::get};
 use std::sync::Mutex;
 
 const BASE: &str = "/api/printers/timelapses";
 const WAIT: Duration = Duration::from_secs(15);
+
+/// A stored job and clip for tests that do not need to capture live frames.
+pub(super) struct StoredClip<'a> {
+    pub(super) printer: Uuid,
+    pub(super) printer_name: &'a str,
+    pub(super) name: &'a str,
+    pub(super) state: &'a str,
+    pub(super) job_ended: bool,
+    pub(super) video: Option<&'a [u8]>,
+    pub(super) duration: Option<f64>,
+}
+
+impl StoredClip<'_> {
+    pub(super) async fn insert(&self, db: &common::Database) -> (Uuid, Uuid) {
+        let job = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let revision = Uuid::new_v4();
+        // A clip can outlive its printer. Keep the job association only for a saved printer.
+        machines_sql!(&db.pool, |pool, timestamp| {
+            let at = chrono::DateTime::UNIX_EPOCH;
+            let mut tx = pool.begin().await.unwrap();
+            sqlx::query(
+                "insert into jobs (id, printer_id, printer_name, created_at, started_at, ended_at)
+                 values ($1, (select id from printers where id = $2), $3, $4, $4, $5)",
+            )
+            .bind(job)
+            .bind(self.printer)
+            .bind(self.printer_name)
+            .bind(timestamp(at))
+            .bind(self.job_ended.then(|| timestamp(at)))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into timelapses
+                     (id, revision, job_id, printer_id, printer_name, name, kind, state, video, duration)
+                 values ($1, $2, $3, $4, $5, $6, 'layers', $7, $8, $9)",
+            )
+            .bind(id)
+            .bind(revision)
+            .bind(job)
+            .bind(self.printer)
+            .bind(self.printer_name)
+            .bind(self.name)
+            .bind(self.state)
+            .bind(self.video)
+            .bind(self.duration)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        });
+        (id, revision)
+    }
+}
 
 struct Print {
     report: (&'static str, u32),
@@ -97,16 +153,19 @@ async fn set(app: &App, id: Uuid, mode: &str) {
 }
 
 async fn until(db: &common::Database, predicate: &'static str) {
+    let sql = format!("select exists (select 1 from {predicate})");
+    wait_for(db, &sql).await;
+}
+
+async fn wait_for(db: &common::Database, sql: &str) {
     within(WAIT, async {
-        let mut sql = sqlx::QueryBuilder::new("select exists (select from ");
-        while !sql
-            .reset()
-            .push(predicate)
-            .push(")")
-            .build_query_scalar::<bool>()
-            .fetch_one(&db.pool)
-            .await
-            .unwrap()
+        // The caller supplies only static fixture predicates, never external input.
+        while !machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql)),
+            fetch_one
+        )
+        .unwrap()
         {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
@@ -122,14 +181,16 @@ async fn settings_apply_only_to_new_jobs_and_layer_numbers_are_not_replayed() {
     until(&db, "jobs where ended_at is null").await;
     set(&app, id, "layers").await;
     print.lock().unwrap().report = ("printing", 2);
-    until(&db, "printers where details->>'layer'='2'").await;
+    until(&db, "printers where cast(details->>'layer' as text)='2'").await;
     print.lock().unwrap().report = ("complete", 2);
     until(&db, "jobs where ended_at is not null").await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("select count(*) from timelapses")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap(),
+        machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, i64>("select count(*) from timelapses"),
+            fetch_one
+        )
+        .unwrap(),
         0
     );
     print.lock().unwrap().report = ("standby", 0);
@@ -142,32 +203,38 @@ async fn settings_apply_only_to_new_jobs_and_layer_numbers_are_not_replayed() {
     print.lock().unwrap().report = ("printing", 3);
     until(&db, "timelapse_frames where layer=3").await;
     print.lock().unwrap().report = ("printing", 2);
-    until(&db, "printers where details->>'layer'='2'").await;
+    until(&db, "printers where cast(details->>'layer' as text)='2'").await;
     print.lock().unwrap().report = ("complete", 4);
     until(
         &db,
         "timelapses t join jobs j on t.job_id=j.id where j.ended_at is not null",
     )
     .await;
-    let layers: Vec<i32> = sqlx::query_scalar("select layer from timelapse_frames order by layer")
-        .fetch_all(&db.pool)
-        .await
-        .unwrap();
+    let layers: Vec<i32> = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select layer from timelapse_frames order by layer"),
+        fetch_all
+    )
+    .unwrap();
     assert_eq!(layers, [1, 3]);
-    let (name, rotation): (String, i16) = sqlx::query_as("select name,rotation from timelapses")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let (name, rotation): (String, i16) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select name,rotation from timelapses"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!((name.as_str(), rotation), ("gear.gcode", 90));
 }
 
 async fn captured(db: &common::Database, layer: u32) {
-    while !sqlx::query_scalar::<_, bool>(
-        "select exists(select from timelapse_frames where layer=$1)",
+    while !machines_sql!(
+        &db.pool,
+        sqlx::query_scalar::<_, bool>(
+            "select exists(select 1 from timelapse_frames where layer=$1)"
+        )
+        .bind(i32::try_from(layer).unwrap()),
+        fetch_one
     )
-    .bind(layer as i32)
-    .fetch_one(&db.pool)
-    .await
     .unwrap()
     {
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -197,7 +264,7 @@ async fn a_missing_camera_is_reported_and_never_makes_an_empty_movie() {
         "timelapses where state='failed' and video is null and layers is null",
     )
     .await;
-    db.pool.close().await;
+    machines_sql!(&db.pool, |pool| pool.close().await);
     within(WAIT, task).await.unwrap();
 }
 
@@ -208,10 +275,12 @@ async fn a_capture_limit_is_visible_instead_of_silently_truncating_the_recording
     set(&app, id, "layers").await;
     print.lock().unwrap().report = ("printing", 1);
     within(WAIT, captured(&db, 1)).await;
-    sqlx::query("update timelapses set frame_bytes=536870912")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapses set frame_bytes=536870912"),
+        execute
+    )
+    .unwrap();
     print.lock().unwrap().report = ("printing", 2);
     until(&db, "timelapses where incomplete and layers=1").await;
     let library: Value = reqwest::get(format!("{}{BASE}", app.url))
@@ -226,7 +295,73 @@ async fn a_capture_limit_is_visible_instead_of_silently_truncating_the_recording
 
 #[tokio::test]
 async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
-    let Ok(movie) = std::process::Command::new("ffmpeg")
+    let Some(movie) = cancellation_movie() else {
+        return;
+    };
+    let (db, app) = common::serve_with_database().await;
+    let original = StoredClip {
+        printer: Uuid::new_v4(),
+        printer_name: "Studio",
+        name: "Vase",
+        state: "ready",
+        job_ended: false,
+        video: Some(&movie),
+        duration: Some(10.0),
+    };
+    let (id, revision) = original.insert(&db).await;
+    let render = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into timelapse_renders(id,clip_id,state,end_seconds,speed,replace_original)
+             values($1,$2,'queued',10,0.5,true)",
+        )
+        .bind(render)
+        .bind(id),
+        execute
+    )
+    .unwrap();
+    let task = tokio::spawn(prism3d::run_timelapses(
+        db.pool.clone(),
+        app.state.printer.sessions().clone(),
+    ));
+    until(
+        &db,
+        "timelapse_renders where state='running' and progress>0",
+    )
+    .await;
+    let response = common::client()
+        .post(format!("{}{BASE}/{id}/cancel", app.url))
+        .json(&json!({"render_id":render}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    // Let another queued job settle, proving the worker released the canceled one.
+    StoredClip {
+        printer: Uuid::new_v4(),
+        name: "Other",
+        state: "processing",
+        video: None,
+        duration: None,
+        ..original
+    }
+    .insert(&db)
+    .await;
+    until(&db, "timelapses where state='failed' and name='Other'").await;
+    let (saved, bytes): (Uuid, Vec<u8>) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select revision,video from timelapses where id=$1").bind(id),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(saved, revision);
+    assert_eq!(bytes, movie);
+    task.abort();
+}
+
+fn cancellation_movie() -> Option<Vec<u8>> {
+    let movie = std::process::Command::new("ffmpeg")
         .args([
             "-v",
             "error",
@@ -247,59 +382,9 @@ async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
             "pipe:1",
         ])
         .output()
-    else {
-        return;
-    };
+        .ok()?;
     assert!(movie.status.success());
-    let (db, app) = common::serve_with_database().await;
-    let (id,revision):(Uuid,Uuid)=sqlx::query_as(
-        "with job as (insert into jobs(id) values(gen_random_uuid()) returning id)
-         insert into timelapses(job_id,printer_id,printer_name,name,kind,state,video,duration)
-         select id,gen_random_uuid(),'Studio','Vase','layers','ready',$1,10 from job returning id,revision"
-    ).bind(&movie.stdout).fetch_one(&db.pool).await.unwrap();
-    let render: Uuid = sqlx::query_scalar(
-        "insert into timelapse_renders(clip_id,state,end_seconds,speed,replace_original)
-         values($1,'queued',10,0.5,true) returning id",
-    )
-    .bind(id)
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
-    let task = tokio::spawn(prism3d::run_timelapses(
-        db.pool.clone(),
-        app.state.printer.sessions().clone(),
-    ));
-    until(
-        &db,
-        "timelapse_renders where state='running' and progress>0",
-    )
-    .await;
-    let response = common::client()
-        .post(format!("{}{BASE}/{id}/cancel", app.url))
-        .json(&json!({"render_id":render}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 204);
-    // Let another queued job settle, proving the worker released the canceled one.
-    sqlx::query(
-        "with job as (insert into jobs(id) values(gen_random_uuid()) returning id)
-         insert into timelapses(job_id,printer_id,printer_name,name,kind,state)
-         select id,gen_random_uuid(),'Studio','Other','layers','processing' from job",
-    )
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    until(&db, "timelapses where state='failed' and name='Other'").await;
-    let (saved, bytes): (Uuid, Vec<u8>) =
-        sqlx::query_as("select revision,video from timelapses where id=$1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(saved, revision);
-    assert_eq!(bytes, movie.stdout);
-    task.abort();
+    Some(movie.stdout)
 }
 
 #[tokio::test]
@@ -327,43 +412,49 @@ async fn background_worker_renders_the_saved_frames_and_preserves_the_original_o
         app.state.printer.sessions().clone(),
     ));
     until(&db, "timelapses where state='ready'").await;
-    let (clip, bytes): (Uuid, Vec<u8>) = sqlx::query_as("select id,video from timelapses")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let (clip, bytes): (Uuid, Vec<u8>) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select id,video from timelapses"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(&bytes[4..8], b"ftyp");
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("select count(*) from timelapse_frames")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap(),
+        machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, i64>("select count(*) from timelapse_frames"),
+            fetch_one
+        )
+        .unwrap(),
         0
     );
     submit(&app, clip, false).await;
     until(&db, "timelapses where kind='edited' and state='ready'").await;
-    let original = sqlx::query_scalar::<_, Vec<u8>>("select video from timelapses where id=$1")
-        .bind(clip)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let original = saved_video(&db, clip).await;
     assert_eq!(original, bytes);
     submit(&app, clip, true).await;
-    until(&db, "timelapses where kind='edited' having count(*)=2").await;
-    let updated = sqlx::query_scalar::<_, Vec<u8>>("select video from timelapses where id=$1")
-        .bind(clip)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    wait_for(&db, "select count(*)=2 from timelapses where kind='edited'").await;
+    let updated = saved_video(&db, clip).await;
     assert_ne!(updated, bytes);
     task.abort();
 }
 
+async fn saved_video(db: &common::Database, clip: Uuid) -> Vec<u8> {
+    machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select video from timelapses where id=$1").bind(clip),
+        fetch_one
+    )
+    .unwrap()
+}
+
 async fn submit(app: &App, id: Uuid, replace: bool) {
-    let revision = sqlx::query_scalar::<_, Uuid>("select revision from timelapses where id=$1")
-        .bind(id)
-        .fetch_one(&app.state.pool)
-        .await
-        .unwrap();
+    let revision = machines_sql!(
+        &app.state.pool,
+        sqlx::query_scalar::<_, Uuid>("select revision from timelapses where id=$1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     let form = reqwest::multipart::Form::new()
         .text("start", "0")
         .text("end", "0.20")
@@ -387,17 +478,31 @@ async fn a_review_binds_only_the_selected_file_and_never_follows_a_replaced_prin
     let (app, printer) = bambu_printer(&db, "bambu-x1c", 9).await;
     let id = Uuid::new_v4();
     let choice = Uuid::new_v4();
-    sqlx::query("insert into jobs(id,printer_id,observed_binding,ended_at) values($1,$2,gen_random_uuid(),now())")
-        .bind(id).bind(printer).execute(&db.pool).await.unwrap();
-    sqlx::query(
-        "insert into timelapses (id,job_id,printer_id,printer_name,name,kind,state,choices)
-         values ($1,$1,$2,'Atlas','Gear','bambu','review',$3)",
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into jobs(id,printer_id,observed_binding,created_at,started_at,ended_at)
+             values($1,$2,$3,$4,$4,$4)"
+        )
+        .bind(id)
+        .bind(printer)
+        .bind(Uuid::new_v4())
+        .bind(timestamp(chrono::DateTime::UNIX_EPOCH)),
+        execute
     )
-    .bind(id)
-    .bind(printer)
-    .bind(json!([{"id":choice,"name":"gear.avi","size":400,"modified":null}]))
-    .execute(&db.pool)
-    .await
+    .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into timelapses (id,job_id,printer_id,printer_name,name,kind,state,choices,revision)
+             values ($1,$1,$2,'Atlas','Gear','bambu','review',$3,$4)",
+        )
+        .bind(id)
+        .bind(printer)
+        .bind(json!([{"id":choice,"name":"gear.avi","size":400,"modified":null}]))
+        .bind(Uuid::new_v4()),
+        execute
+    )
     .unwrap();
     let post = |suffix: &str| common::client().post(format!("{}{BASE}/{id}/{suffix}", app.url));
     let attach = |which: Uuid| post("attach").json(&json!({"choice_id":which}));

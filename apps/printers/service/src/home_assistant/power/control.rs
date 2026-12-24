@@ -7,12 +7,12 @@ use axum::http::StatusCode;
 use prism3d_contracts::host::configuration_v1::SourceId;
 use prism3d_home_assistant_protocol::client::{SwitchState, VerifiedSwitch};
 use serde::Deserialize;
-use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use uuid::Uuid;
 
 use super::{BINDING_CHANGED, hold_error, store};
 use crate::app::AppState;
+use crate::database::{Pool, Transaction};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::{PowerCheck, PowerSource};
 
@@ -121,11 +121,11 @@ async fn preflight(
 }
 
 async fn exclusive_outlet(
-    pool: &PgPool,
+    pool: &Pool,
     source: SourceId,
     entity_id: &str,
     printer_id: Uuid,
-) -> ApiResult<Transaction<'static, Postgres>> {
+) -> ApiResult<Transaction<'static>> {
     let mut tx = store::begin_guarded(pool)
         .await
         .map_err(internal("start power switch check"))?;

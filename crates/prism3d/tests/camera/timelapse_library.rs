@@ -1,5 +1,6 @@
 //! Exercise the equipment boundary and the stored library without a live capture worker.
 use super::*;
+use crate::machines_sql;
 
 const VIDEO: &[u8] = b"0123456789";
 
@@ -29,35 +30,35 @@ fn settings(app: &App, printers: Value) -> reqwest::RequestBuilder {
 }
 
 async fn clip(db: &common::Database, printer: Uuid, state: &str) -> Uuid {
-    sqlx::query_scalar(
-        "with job as (
-             insert into jobs (id, printer_id, printer_name, ended_at)
-             values (gen_random_uuid(), $1, 'Original printer', now())
-             returning id, printer_id, printer_name
-         )
-         insert into timelapses (job_id, printer_id, printer_name, name, kind, state, video)
-         select id, printer_id, printer_name, 'Vase', 'layers', $2,
-                case when $2 = 'ready' then $3::bytea end
-         from job returning id",
-    )
-    .bind(printer)
-    .bind(state)
-    .bind(VIDEO)
-    .fetch_one(&db.pool)
+    timelapses::StoredClip {
+        printer,
+        printer_name: "Original printer",
+        name: "Vase",
+        state,
+        job_ended: true,
+        video: (state == "ready").then_some(VIDEO),
+        duration: None,
+    }
+    .insert(db)
     .await
-    .unwrap()
+    .0
 }
 
 async fn render(db: &common::Database, clip: Uuid, state: &str) -> Uuid {
-    sqlx::query_scalar(
-        "insert into timelapse_renders (clip_id, state, progress)
-         values ($1, $2, 35) returning id",
+    let id = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into timelapse_renders (id, clip_id, state, progress)
+             values ($1, $2, $3, 35)",
+        )
+        .bind(id)
+        .bind(clip)
+        .bind(state),
+        execute
     )
-    .bind(clip)
-    .bind(state)
-    .fetch_one(&db.pool)
-    .await
-    .unwrap()
+    .unwrap();
+    id
 }
 
 #[tokio::test]
@@ -98,19 +99,18 @@ async fn assert_denied(app: &App, printer: Uuid, id: Uuid, cookie: &str, status:
 async fn only_saved_shared_printers_have_capture_settings_and_the_batch_is_atomic() {
     let db = common::database().await;
     let (app, bambu) = bambu_printer(&db, "bambu-h3c", 9).await;
-    let other: Uuid = sqlx::query_scalar(
-        "insert into printers (id, name, address, model)
-         values (gen_random_uuid(), 'U1', 'http://127.0.0.1:9', 'snapmaker-u1') returning id",
+    let other = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, address, model)
+             values ($1, 'U1', 'http://127.0.0.1:9', 'snapmaker-u1')",
+        )
+        .bind(other),
+        execute
     )
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
-    let unsaved: Uuid = sqlx::query_scalar(
-        "insert into printers (id, name) values (gen_random_uuid(), 'Unsaved') returning id",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let unsaved = overlay_tokens::unsaved_printer(&db).await;
     let private = overlay_tokens::private_printer(&db).await;
     let mut expected = json!({"clips": [], "printers":[
         {"id":bambu, "name":"H3C", "bambu":true, "mode":"off"},
@@ -166,36 +166,49 @@ async fn the_library_projects_public_metadata_and_keeps_historical_printer_names
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let ready = clip(&db, printer, "ready").await;
     let review = clip(&db, printer, "review").await;
-    sqlx::query("update timelapses set revision=id")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapses set revision=id"),
+        execute
+    )
+    .unwrap();
     let render = render(&db, ready, "failed").await;
-    sqlx::query(
-        "update timelapses set created_at = to_timestamp(1700000000.25),
-                layers = 120, duration = 4.5 where id = $1",
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "update timelapses set created_at = $2, layers = 120, duration = 4.5 where id = $1",
+        )
+        .bind(ready)
+        .bind(timestamp(
+            chrono::DateTime::from_timestamp(1_700_000_000, 250_000_000).unwrap()
+        )),
+        execute
     )
-    .bind(ready)
-    .execute(&db.pool)
-    .await
     .unwrap();
-    sqlx::query(
-        "update timelapses set created_at = to_timestamp(1700000001), kind = 'bambu',
-                choices = $2, error = 'choose_file' where id = $1",
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "update timelapses set created_at = $3, kind = 'bambu',
+                    choices = $2, error = 'choose_file' where id = $1",
+        )
+        .bind(review)
+        .bind(json!([
+            {"id":"one", "name":"1.mp4", "size":100, "modified":42},
+            {"id":"two", "name":"2.mp4", "size":200, "modified":43}
+        ]))
+        .bind(timestamp(
+            chrono::DateTime::from_timestamp(1_700_000_001, 0).unwrap()
+        )),
+        execute
     )
-    .bind(review)
-    .bind(json!([
-        {"id":"one", "name":"1.mp4", "size":100, "modified":42},
-        {"id":"two", "name":"2.mp4", "size":200, "modified":43}
-    ]))
-    .execute(&db.pool)
-    .await
     .unwrap();
-    sqlx::query("update timelapse_renders set error = 'encode_failed' where id = $1")
-        .bind(render)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapse_renders set error = 'encode_failed' where id = $1")
+            .bind(render),
+        execute
+    )
+    .unwrap();
     assert_eq!(
         library(&app).await,
         json!({
@@ -220,12 +233,14 @@ async fn playback_and_download_use_safe_mp4_headers_and_only_serve_ready_video()
     let db = common::database().await;
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let id = clip(&db, printer, "ready").await;
-    sqlx::query("update timelapses set name = $2 where id = $1")
-        .bind(id)
-        .bind("../private\\\".txt\r\nX-Injected: true")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapses set name = $2 where id = $1")
+            .bind(id)
+            .bind("../private\\\".txt\r\nX-Injected: true"),
+        execute
+    )
+    .unwrap();
     let client = common::client();
     let url = endpoint(&app);
     let video = format!("{url}/{id}/video");
@@ -313,16 +328,19 @@ async fn single_byte_ranges_support_seeks_suffixes_and_unsatisfiable_requests() 
     assert_eq!(changed.bytes().await.unwrap().as_ref(), VIDEO);
 }
 
-async fn replace_video(db: &common::Database, id: Uuid, video: &[u8]) -> Uuid {
-    sqlx::query_scalar(
-        "update timelapses set video = $2, revision = gen_random_uuid()
-         where id = $1 returning revision",
+pub(super) async fn replace_video(db: &common::Database, id: Uuid, video: &[u8]) -> Uuid {
+    let revision = Uuid::new_v4();
+    let affected = machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapses set video = $2, revision = $3 where id = $1")
+            .bind(id)
+            .bind(video)
+            .bind(revision),
+        execute
     )
-    .bind(id)
-    .bind(video)
-    .fetch_one(&db.pool)
-    .await
-    .unwrap()
+    .unwrap();
+    assert_eq!(affected, 1);
+    revision
 }
 
 #[tokio::test]
@@ -409,11 +427,12 @@ async fn streamed_playback_fails_if_a_later_chunk_is_deleted_or_replaced() {
         let first = chunks.next().await.unwrap().unwrap();
         assert_eq!(first.len(), 512 * 1024);
         if delete {
-            sqlx::query("delete from timelapses where id = $1")
-                .bind(id)
-                .execute(&db.pool)
-                .await
-                .unwrap();
+            machines_sql!(
+                &db.pool,
+                sqlx::query("delete from timelapses where id = $1").bind(id),
+                execute
+            )
+            .unwrap();
         } else {
             replace_video(&db, id, &vec![8; bytes.len()]).await;
         }
@@ -442,22 +461,25 @@ async fn deletion_waits_for_capture_and_render_but_allows_failed_or_finished_wor
         );
     }
     assert_eq!(library(&app).await, before);
-    sqlx::query("update timelapse_renders set state = 'failed' where clip_id = $1")
-        .bind(ready)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update timelapse_renders set state = 'failed' where clip_id = $1").bind(ready),
+        execute
+    )
+    .unwrap();
     send(remove(ready), 204).await;
     send(remove(ready), 404).await;
     send(client.get(format!("{}/{ready}/video", endpoint(&app))), 404).await;
     let failed = clip(&db, printer, "failed").await;
     send(remove(failed), 204).await;
     assert_eq!(library(&app).await["clips"].as_array().unwrap().len(), 3);
-    let counts: (i64, i64) = sqlx::query_as(
-        "select (select count(*) from jobs), (select count(*) from timelapse_renders)",
+    let counts: (i64, i64) = machines_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select (select count(*) from jobs), (select count(*) from timelapse_renders)"
+        ),
+        fetch_one
     )
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert_eq!(counts, (5, 1));
 }
@@ -467,35 +489,59 @@ async fn deletion_sees_a_render_queued_while_waiting_for_the_clip() {
     let db = common::database().await;
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let id = clip(&db, printer, "ready").await;
-    let mut tx = db.pool.begin().await.unwrap();
-    sqlx::query("select id from timelapses where id = $1 for update")
+    let request = common::client().delete(format!("{}/{id}", endpoint(&app)));
+    within(Duration::from_secs(5), async {
+        match &db.pool {
+            printer_service::database::Pool::Postgres(pool) => {
+                let mut tx = pool.begin().await.unwrap();
+                sqlx::query("select id from timelapses where id = $1 for update")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                tokio::join!(send(request, 409), enqueue_behind_pg_lock(tx, id));
+            }
+            printer_service::database::Pool::Sqlite(pool) => {
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+                sqlx::query(QUEUE_RENDER)
+                    .bind(Uuid::new_v4())
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                tokio::join!(send(request, 409), commit_when_admitted(tx, &db.host_pool));
+            }
+        }
+    })
+    .await;
+    assert_eq!(library(&app).await["clips"][0]["render"]["state"], "queued");
+}
+
+const QUEUE_RENDER: &str =
+    "insert into timelapse_renders (id, clip_id, state) values ($1, $2, 'queued')";
+
+async fn commit_when_admitted(tx: sqlx::SqliteTransaction<'_>, host: &sqlx::PgPool) {
+    wait_for_admin_write(host).await;
+    tx.commit().await.unwrap();
+}
+
+async fn enqueue_behind_pg_lock(mut tx: sqlx::PgTransaction<'_>, id: Uuid) {
+    while !sqlx::query_scalar::<_, bool>(
+        "select exists(select from pg_locks
+         where database = (select oid from pg_database where datname = current_database())
+           and relation = 'timelapses'::regclass and pg_backend_pid() = any(pg_blocking_pids(pid)))",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+    {
+        tokio::task::yield_now().await;
+    }
+    sqlx::query(QUEUE_RENDER)
+        .bind(Uuid::new_v4())
         .bind(id)
         .execute(&mut *tx)
         .await
         .unwrap();
-    let enqueue = async {
-        while !sqlx::query_scalar::<_, bool>(
-            "select exists(select from pg_locks
-             where database = (select oid from pg_database where datname = current_database())
-               and relation = 'timelapses'::regclass and pg_backend_pid() = any(pg_blocking_pids(pid)))",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap()
-        {
-            tokio::task::yield_now().await;
-        }
-        sqlx::query("insert into timelapse_renders (clip_id, state) values ($1, 'queued')")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-    };
-    let request = common::client().delete(format!("{}/{id}", endpoint(&app)));
-    within(Duration::from_secs(5), async {
-        tokio::join!(send(request, 409), enqueue);
-    })
-    .await;
-    assert_eq!(library(&app).await["clips"][0]["render"]["state"], "queued");
+    tx.commit().await.unwrap();
 }

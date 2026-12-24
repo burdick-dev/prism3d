@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::PgPool;
+use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -152,7 +152,7 @@ impl Sessions {
     pub(crate) fn restart(
         &self,
         http: reqwest::Client,
-        pool: PgPool,
+        pool: Pool,
         printer: store::Connection,
         reconnect: bool,
     ) {
@@ -195,7 +195,7 @@ impl Sessions {
     pub(crate) fn watch(
         &self,
         http: reqwest::Client,
-        pool: PgPool,
+        pool: Pool,
         printer: store::Connection,
         verified: Option<[u8; 32]>,
     ) {
@@ -255,7 +255,7 @@ type Tasks = Arc<std::sync::Mutex<HashMap<Uuid, Handle>>>;
 /// One printer's connection: poll, record, sleep, until the printer row is gone.
 struct Session {
     http: reqwest::Client,
-    pool: PgPool,
+    pool: Pool,
     id: Uuid,
     printer: store::Connection,
     live: Live,
@@ -380,7 +380,7 @@ impl Session {
 
 /// Starts a session for every saved printer. Called once at startup.
 pub async fn resume(
-    pool: &PgPool,
+    pool: &Pool,
     http: &reqwest::Client,
     sessions: &Sessions,
 ) -> Result<(), sqlx::Error> {

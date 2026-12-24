@@ -26,6 +26,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::common::{self, Database};
+use crate::machines_sql;
 
 #[path = "u1.rs"]
 mod u1;
@@ -263,16 +264,21 @@ impl Machine {
 
 async fn save(db: &Database, device: &Device, model: &'static str, router: Router) -> Machine {
     let address = common::serve_fake(router).await;
-    let (id, revision) = sqlx::query_as(
-        "insert into printers (id,name,address,access_token,model,status,job_state)
-         values (gen_random_uuid(),'Fixture',$1,$2,$3,'connected','standby')
-         returning id,connection_revision",
+    let id = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id,connection_revision,name,address,access_token,model,status,job_state)
+             values ($1,$2,'Fixture',$3,$4,$5,'connected','standby')",
+        )
+        .bind(id)
+        .bind(revision)
+        .bind(format!("http://{address}"))
+        .bind(&device.key)
+        .bind(model),
+        execute
     )
-    .bind(format!("http://{address}"))
-    .bind(&device.key)
-    .bind(model)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     Machine {
         id,
@@ -418,10 +424,12 @@ async fn staging_writes_the_exact_original_to_its_destination_without_starting()
     assert_eq!(stored, ORIGINAL);
     destination.assert_receipts(&[Recorded::Verified]);
     device.assert_transfers(1);
-    let observed: i64 = sqlx::query_scalar("select count(*) from jobs")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let observed: i64 = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from jobs"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(observed, 0);
 }
 

@@ -1,4 +1,4 @@
-//! Home Assistant settings through the workshop API, against Postgres and a fake HA endpoint.
+//! Home Assistant settings through the workshop API, with native Machines stores and a fake endpoint.
 #[path = "common/mod.rs"]
 mod anonymous;
 use anonymous::equipment as common;
@@ -19,7 +19,9 @@ use axum::Router;
 use axum::extract::WebSocketUpgrade;
 use axum::extract::ws::{Message, WebSocket};
 use axum::routing::get;
+use printer_service::database::{Pool, Transaction};
 use reqwest::{Client, Response, StatusCode};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -1180,19 +1182,14 @@ async fn rejects_a_binding_if_the_source_changes_away_and_back_during_discovery(
 #[tokio::test]
 async fn replacing_the_source_waits_for_a_fenced_binding_then_refuses_the_change() {
     let workshop = PowerWorkshop::start().await;
-    let mut printer_lock = workshop.db.pool.begin().await.unwrap();
-    let blocker: i32 =
-        sqlx::query_scalar("select pg_backend_pid() from printers where id = $1 for update")
-            .bind(workshop.printer)
-            .fetch_one(&mut *printer_lock)
-            .await
-            .unwrap();
+    let (printer_lock, blocker) =
+        hold_machines_write(&workshop.db.pool, "printers", "id", workshop.printer).await;
     let binding_url = workshop.binding(workshop.printer);
     let bind = workshop.put(&binding_url, "meter", json!({"power": "sensor.watts"}));
     tokio::pin!(bind);
     tokio::select! {
         result = &mut bind => panic!("binding did not wait on its printer: {result:?}"),
-        () = wait_for_pg_waiter(&workshop.db.pool, Some(blocker)) => {}
+        () = wait_for_power_fence(&workshop.db, blocker) => {}
     }
 
     let replacement = home_assistant().await;
@@ -1363,13 +1360,18 @@ impl PowerWorkshop {
     }
 }
 
-async fn printer(pool: &sqlx::PgPool) -> Uuid {
+async fn printer(pool: &Pool) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("insert into printers (id, name, address) values ($1, 'Offline printer', 'http://127.0.0.1:1')")
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
+    crate::machines_sql!(
+        pool,
+        sqlx::query(
+            "insert into printers (id, name, address)
+             values ($1, 'Offline printer', 'http://127.0.0.1:1')"
+        )
+        .bind(id),
+        execute
+    )
+    .unwrap();
     id
 }
 
@@ -1377,6 +1379,58 @@ async fn read_json(http: &Client, url: &str) -> Value {
     let response = http.get(url).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     response.json().await.unwrap()
+}
+
+async fn hold_machines_write(
+    pool: &Pool,
+    table: &'static str,
+    column: &'static str,
+    id: Uuid,
+) -> (Transaction<'static>, Option<i32>) {
+    let mut gate = pool.begin().await.unwrap();
+    // PostgreSQL needs a row lock; SQLite's transaction already reserves the writer slot.
+    let blocker = if pool.postgres().is_some() {
+        let lock = Query::select()
+            .expr(Expr::cust("pg_backend_pid()"))
+            .from(table)
+            .and_where(Expr::col(column).eq(id))
+            .lock(LockType::Update)
+            .take();
+        Some(printer_service::query_tx!(&mut gate, lock, query_scalar_with, fetch_one).unwrap())
+    } else {
+        None
+    };
+    (gate, blocker)
+}
+
+async fn wait_for_power_fence(db: &common::Database, blocker: Option<i32>) {
+    match &db.pool {
+        Pool::Postgres(pool) => wait_for_pg_waiter(pool, Some(blocker.unwrap())).await,
+        Pool::Sqlite(_) => wait_for_host_source_fence(&db.host_pool).await,
+    }
+}
+
+async fn wait_for_host_source_fence(pool: &sqlx::PgPool) {
+    // SQLite doesn't expose blocked writers. Observe the Host source guard instead,
+    // which the request takes after discovery/preflight and before the Machines write.
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match sqlx::query_scalar::<_, bool>(
+                "select true from home_assistant_connection for update nowait",
+            )
+            .fetch_one(pool)
+            .await
+            {
+                Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => {
+                    break;
+                }
+                result => assert!(result.unwrap()),
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the request holds its Host source fence while Machines is locked");
 }
 
 async fn wait_for_pg_waiter(pool: &sqlx::PgPool, blocker: Option<i32>) {
@@ -1606,7 +1660,7 @@ async fn answer_query(
     send(
         socket,
         json!({
-            "id": command["id"], "type": "result", "success": !result.is_null(), "result": result
+            "id": command["id"], "type": "result", "success": !Value::is_null(&result), "result": result
         }),
     )
     .await

@@ -52,7 +52,9 @@ pub(super) async fn get(
         .await
         .map_err(internal("recheck Prusa photo viewer"))?;
     let mut tx = account.checked(&saved, check, tokens, outcome).await?;
-    let current = account.photo_target(&mut *tx, action, target.id).await;
+    let current = account
+        .photo_target((&mut tx).into(), action, target.id)
+        .await;
     // Release the lease and preserve any token change even when the
     // session or the selected binding disappeared during provider I/O.
     store::commit(tx).await?;
@@ -85,7 +87,7 @@ async fn active(
 ) -> Result<(), Failure> {
     account.active(target.action().id, check).await?;
     let current = account
-        .photo_target(account.pool, target.action(), target.id)
+        .photo_target(account.pool.into(), target.action(), target.id)
         .await
         .or(Err(Failure::Unavailable))?;
     if current != *binding || state.current_profile(headers).await != Some(account.profile) {

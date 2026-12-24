@@ -118,10 +118,12 @@ fn assert_private(listed: &str) {
 
 async fn hardware(db: &Database) -> Option<Vec<u8>> {
     let (digest, prusa, serial): (Option<Vec<u8>>, Option<Vec<u8>>, Option<String>) =
-        sqlx::query_as("select snapmaker_hardware, prusa_hardware, serial from printers")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+        crate::machines_sql!(
+            &db.pool,
+            sqlx::query_as("select snapmaker_hardware, prusa_hardware, serial from printers"),
+            fetch_one
+        )
+        .unwrap();
     assert_eq!(prusa, None);
     assert_eq!(serial, None);
     digest

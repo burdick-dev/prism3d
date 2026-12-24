@@ -92,12 +92,14 @@ async fn an_observed_preparation_issues_one_advisory_without_controlling_the_pri
     app.state.printer.sessions().stop(id);
     app.state.printer.resume().await.unwrap();
     assert!(
-        sqlx::query_scalar::<_, bool>(
-            "select preparation_result is null from printers where id=$1"
+        crate::machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, bool>(
+                "select preparation_result is null from printers where id=$1"
+            )
+            .bind(id),
+            fetch_one
         )
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
         .unwrap()
     );
     assert_eq!(camera.count.load(Ordering::SeqCst), 1);
@@ -147,12 +149,12 @@ async fn disabling_during_capture_discards_the_late_preparation_result() {
         .await
         .unwrap();
     admin_view(&app, "checking").await;
-    let revision: Uuid =
-        sqlx::query_scalar("select plate_check_revision from printers where id=$1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let revision: Uuid = crate::machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select plate_check_revision from printers where id=$1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     let response = post(
         &app,
         &format!("/{id}/plate-check"),
@@ -162,13 +164,15 @@ async fn disabling_during_capture_discards_the_late_preparation_result() {
     .unwrap();
     assert_eq!(response.status(), 200);
     camera.release.notify_one();
-    let cleared: bool = sqlx::query_scalar(
-        "select preparation_job is null and preparation_result is null
-        and not pre_print_enabled and not plate_cleared from printers where id=$1",
+    let cleared: bool = crate::machines_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "select preparation_job is null and preparation_result is null
+             and not pre_print_enabled and not plate_cleared from printers where id=$1",
+        )
+        .bind(id),
+        fetch_one
     )
-    .bind(id)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert!(cleared);
     assert!(printer.sent().await.is_empty());

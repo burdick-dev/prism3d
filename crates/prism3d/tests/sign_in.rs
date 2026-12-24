@@ -867,10 +867,18 @@ async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
         workshop_notes(&empty).last(),
         Some(&"No printers connected.")
     );
-    sqlx::query("insert into printers(id, name, address, status, job_name, job_state) values
-        (gen_random_uuid(), 'Studio <A>', 'http://printer.invalid', 'connected', 'private.gcode', 'printing'),
-        (gen_random_uuid(), 'Idle', 'http://other.invalid', 'connected', null, null)")
-        .execute(&db.pool).await.unwrap();
+    crate::machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers(id, name, address, status, job_name, job_state) values
+             ($1, 'Studio <A>', 'http://printer.invalid', 'connected', 'private.gcode', 'printing'),
+             ($2, 'Idle', 'http://other.invalid', 'connected', null, null)"
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4()),
+        execute
+    )
+    .unwrap();
     let list = Page::parse(&page("/").await.text().await.unwrap());
     assert_eq!(
         printer_cards(&list),

@@ -6,6 +6,8 @@ use prism3d_contracts::host::production_access_v1::{
 use prism3d_contracts::machines::MachineId;
 use uuid::Uuid;
 
+use crate::store;
+
 use super::{Access, LocalIdentity, permissions};
 use permissions::Action;
 
@@ -38,9 +40,7 @@ impl LocalProductionSubmitters {
         submitter: RecordedSubmitter,
     ) -> Result<Option<i64>, ProductionAccessError> {
         let version =
-            sqlx::query_scalar("select access_version from profiles where id=$1 and not suspended")
-                .bind(Uuid::from(submitter.profile))
-                .fetch_optional(&self.identity.inner.host.pool)
+            store::active_access_version(&self.identity.inner.host.pool, submitter.profile)
                 .await
                 .map_err(unavailable)?;
         Ok(version.filter(|&n| self.revision(submitter.profile, n) == submitter.revision))

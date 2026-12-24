@@ -3,11 +3,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::device_codes::{self, Kind, Made};
+use super::passkey_store;
 use super::people::GONE;
 use super::permissions::{self, Action};
 use super::profiles::profile_name;
@@ -41,8 +44,13 @@ async fn owner(
         .begin()
         .await
         .map_err(internal("credential owner"))?;
-    sqlx::query("select id from profiles where id=$1 for update")
-        .bind(caller.profile_id)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(caller.profile_id))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await
         .map_err(internal("credential owner"))?;
@@ -103,15 +111,11 @@ async fn rename_passkey(
 ) -> ApiResult<StatusCode> {
     let (mut tx, profile) = owner(&state, &headers, false).await?;
     let label = profile_name(&body.label).ok_or(ApiError::Status(StatusCode::BAD_REQUEST))?;
-    let renamed = sqlx::query("update passkeys set label = $3 where id = $1 and profile_id = $2")
-        .bind(id)
-        .bind(profile)
-        .bind(label)
-        .execute(&mut *tx)
+    let renamed = passkey_store::rename(&mut tx, id, profile, &label)
         .await
         .map_err(internal("rename passkey"))?;
     tx.commit().await.map_err(internal("rename passkey"))?;
-    if renamed.rows_affected() == 0 {
+    if !renamed {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -123,14 +127,9 @@ async fn remove_passkey(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let (mut tx, profile) = owner(&state, &headers, true).await?;
-    let (still_there, left): (bool, i64) = sqlx::query_as(
-        "select coalesce(bool_or(id = $2), false), count(*) from passkeys where profile_id = $1",
-    )
-    .bind(profile)
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(internal("remove passkey"))?;
+    let (still_there, left) = passkey_store::removal_status(&mut tx, id, profile)
+        .await
+        .map_err(internal("remove passkey"))?;
     if !still_there {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -139,10 +138,7 @@ async fn remove_passkey(
             "This is the last passkey on the profile. Remove the profile instead.",
         ));
     }
-    sqlx::query("delete from passkeys where id = $1 and profile_id = $2")
-        .bind(id)
-        .bind(profile)
-        .execute(&mut *tx)
+    passkey_store::remove(&mut tx, id, profile)
         .await
         .map_err(internal("remove passkey"))?;
     tx.commit().await.map_err(internal("remove passkey"))?;

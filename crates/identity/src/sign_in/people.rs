@@ -9,15 +9,17 @@ use axum::http::StatusCode;
 use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::post;
+use sea_query::{Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::cookie::Session;
 use super::permissions::{self, Access, Action};
-use super::profiles::new_code;
+use super::profiles::{locked_roster, new_code};
 use super::session::current_session;
 use crate::app::AppState;
 use crate::error::ApiError;
@@ -84,26 +86,20 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
         Some(Access::Guest) => (None, false),
         None => return Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
     };
-    let mut people: Vec<Person> = sqlx::query_as(
-        "select p.id, p.name, p.workshop_role, p.suspended, p.access_version, p.printer_ids, \
-         coalesce(array_agg(s.provider_name order by s.created_at) \
-         filter (where s.provider_name is not null), '{}') as sign_ins \
-         from profiles p left join profile_sign_ins s on s.profile_id = p.id \
-         where $1 or p.id=$2 group by p.id order by p.created_at, p.id",
-    )
-    .bind(admin)
-    .bind(you)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("people"))?;
-    let passkeys: Vec<PasskeyView> = sqlx::query_as(
-        "select id, profile_id, label, created_at, last_used_at from passkeys \
-         where profile_id=$1 order by created_at, id",
-    )
-    .bind(you)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("passkeys"))?;
+    let mut people = visible_people(&state.pool, you, admin)
+        .await
+        .map_err(internal("people"))?;
+    let (sql, args) = Query::select()
+        .columns(["id", "profile_id", "label", "created_at", "last_used_at"])
+        .from("passkeys")
+        .and_where(Expr::col("profile_id").eq(you))
+        .order_by("created_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let passkeys: Vec<PasskeyView> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(internal("passkeys"))?;
     for passkey in passkeys {
         if let Some(person) = people
             .iter_mut()
@@ -112,19 +108,67 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
             person.passkeys.push(passkey);
         }
     }
-    let invites = sqlx::query_as(
-        "select id, created_at, expires_at from join_codes \
-         where $1 and kind = 'invite' and expires_at > now() order by created_at, id",
-    )
-    .bind(admin)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("invites"))?;
+    let (sql, args) = Query::select()
+        .columns(["id", "created_at", "expires_at"])
+        .from("join_codes")
+        .and_where(Expr::val(admin))
+        .and_where(Expr::col("kind").eq("invite"))
+        .and_where(Expr::col("expires_at").gt(Expr::current_timestamp()))
+        .order_by("created_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    let invites = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(internal("invites"))?;
     Ok(Json(People {
         you,
         people,
         invites,
     }))
+}
+
+async fn visible_people(
+    pool: &PgPool,
+    you: Option<Uuid>,
+    admin: bool,
+) -> sqlx::Result<Vec<Person>> {
+    // The outer join must yield an empty sign-in list, not a null array entry.
+    let names = Expr::cust_with_exprs(
+        "array_agg($1 ORDER BY $2) FILTER (WHERE $1 IS NOT NULL)",
+        [
+            Expr::col(("s", "provider_name")),
+            Expr::col(("s", "created_at")),
+        ],
+    );
+    let (sql, args) = Query::select()
+        .columns([
+            ("p", "id"),
+            ("p", "name"),
+            ("p", "workshop_role"),
+            ("p", "suspended"),
+            ("p", "access_version"),
+            ("p", "printer_ids"),
+        ])
+        .expr_as(
+            Func::coalesce([names, Expr::val(Vec::<String>::new())]),
+            "sign_ins",
+        )
+        .from_as("profiles", "p")
+        .join_as(
+            JoinType::LeftJoin,
+            "profile_sign_ins",
+            "s",
+            Expr::col(("s", "profile_id")).eq(Expr::col(("p", "id"))),
+        )
+        .and_where(Expr::val(admin).or(Expr::col(("p", "id")).eq(you)))
+        .group_by_col(("p", "id"))
+        .order_by(("p", "created_at"), Order::Asc)
+        .order_by(("p", "id"), Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 #[derive(Serialize)]
@@ -157,17 +201,25 @@ async fn create_invite(
     }
     let id = Uuid::new_v4();
     let code = new_code();
-    let expires_at = sqlx::query_scalar(
-        "insert into join_codes (id, code_hash, kind, expires_at, created_by) \
-         values ($1, $2, 'invite', now() + make_interval(days => $3), $4) returning expires_at",
-    )
-    .bind(id)
-    .bind(super::profiles::code_hash(&code))
-    .bind(INVITE_DAYS)
-    .bind(caller.profile_id)
-    .fetch_one(&mut *change)
-    .await
-    .map_err(internal("invite"))?;
+    let (sql, args) = Query::insert()
+        .into_table("join_codes")
+        .columns(["id", "code_hash", "kind", "expires_at", "created_by"])
+        .values_panic([
+            Expr::val(id),
+            Expr::val(super::profiles::code_hash(&code)),
+            Expr::val("invite"),
+            Expr::cust_with_expr(
+                "CURRENT_TIMESTAMP + make_interval(days => $1)",
+                Expr::val(INVITE_DAYS),
+            ),
+            Expr::val(caller.profile_id),
+        ])
+        .returning_col("expires_at")
+        .build_sqlx(PostgresQueryBuilder);
+    let expires_at = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *change)
+        .await
+        .map_err(internal("invite"))?;
     change.commit().await.map_err(internal("invite"))?;
     Ok((
         StatusCode::CREATED,
@@ -196,8 +248,12 @@ async fn withdraw_invite(
     {
         return Err(GONE);
     }
-    let withdrawn = sqlx::query("delete from join_codes where id = $1 and kind = 'invite'")
-        .bind(id)
+    let (sql, args) = Query::delete()
+        .from_table("join_codes")
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("kind").eq("invite"))
+        .build_sqlx(PostgresQueryBuilder);
+    let withdrawn = sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await
         .map_err(internal("withdraw invite"))?;
@@ -252,7 +308,8 @@ async fn remove(
     id: Uuid,
 ) -> Result<Removal, sqlx::Error> {
     let mut change = pool.begin().await?;
-    let everyone: Vec<Uuid> = sqlx::query_scalar("select id from profiles order by id for update")
+    let (sql, args) = locked_roster().build_sqlx(PostgresQueryBuilder);
+    let everyone: Vec<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_all(&mut *change)
         .await?;
     if !permissions::hold(&mut change, caller, Action::Administer).await? {
@@ -264,8 +321,11 @@ async fn remove(
     if !super::permissions::can_remove(&mut change, id, passkeys, issuers).await? {
         return Ok(Removal::Last);
     }
-    sqlx::query("delete from profiles where id = $1")
-        .bind(id)
+    let (sql, args) = Query::delete()
+        .from_table("profiles")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
     change.commit().await?;

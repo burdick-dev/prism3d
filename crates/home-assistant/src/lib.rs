@@ -128,10 +128,7 @@ async fn supervisor_routes_with_places(
     ingress: Ingress,
     places: place_sensors::Places,
 ) -> sqlx::Result<Router> {
-    let (url, source_id, revision) =
-        sqlx::query_as("select url, source_id, revision from home_assistant_connection")
-            .fetch_one(&pool)
-            .await?;
+    let (url, source_id, revision) = store::load_managed(&pool).await?;
     let connection = store::SavedConnection {
         credentials: store::Connection {
             url,

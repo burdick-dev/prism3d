@@ -45,6 +45,9 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `tailscale::store::upsert_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
 | Filament `tailscale::store::remove_old_addresses` | `DELETE USING` consults the current device and compares against the networks in its `inet[]`. |
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |
+| Host Identity `bootstrap::freeze_roster`, `profiles::{lock_join_codes, lock_enrollment_roster}` | Table locks serialize nomination, code rotation, and enrollment even when there is no existing record to lock. Preserve their lock order. |
+| Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
+| Host Home Assistant `store::SavedConnection::hold_credentials` | `SET LOCAL statement_timeout` bounds server-side lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
 | Projects `library::managed::store::select_initial` | Generate the settings revision in PostgreSQL only if the owner still has no default. Binding and initial selection share the settings row lock. |
 

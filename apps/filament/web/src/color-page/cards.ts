@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { styleMap } from "lit/directives/style-map.js";
 import { catalogSwatch } from "../catalog/swatches";
 import type { Color, Filament, Size } from "../data/catalog";
 import { grams, NONE, sourceName, swatchFill } from "../data/format";
@@ -21,7 +22,7 @@ export function colorCard(color: Color, id: string, approximate?: string) {
     ${panelHead(id, "Color", SCOPE, "Transmission distance (TD) describes how far light passes through the filament.")}
     <ul class="color-swatches filament-color-detail-swatches">
       <li class="filament-color-detail-swatch" data-swatch=${shade.kind}>
-        <span class="color-block filament-color-detail-block" style=${fill ? `background: ${fill}` : nothing} aria-hidden="true"></span>
+        <span class="color-block filament-color-detail-block" style=${styleMap({ background: fill, borderStyle: fill ? undefined : "dashed" })} aria-hidden="true"></span>
         <p class="name filament-color-detail-name">${title}</p>
         ${shade.kind === "sourced" ? html`<p class="notes filament-color-detail-notes">${sourceNote}</p>` : nothing}
       </li>

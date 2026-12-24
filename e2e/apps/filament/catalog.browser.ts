@@ -4,6 +4,7 @@ import {
   card,
   charcoalPage,
   overview,
+  polyterra,
   page as results,
   threeDFila,
 } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";

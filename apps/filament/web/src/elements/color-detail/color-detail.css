@@ -121,9 +121,6 @@ filament-color-detail .filament-color-detail-block {
   background: var(--sunken);
   object-fit: cover;
 }
-filament-color-detail [data-swatch="unknown"] .filament-color-detail-block {
-  border-style: dashed;
-}
 filament-color-detail .filament-color-detail-values {
   margin: 0;
 }

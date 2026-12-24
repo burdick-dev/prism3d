@@ -1,0 +1,23 @@
+rules:
+  - id: prism3d-contract-publication-path
+    message: >-
+      Semgrep CI flags request data flowing into publication manifest paths
+      (javascript.express.file.fs-express.fs-express). In the contract server,
+      select a preconfigured loader rather than passing route values to a publisher.
+    metadata:
+      source: https://semgrep.dev/r/javascript.express.file.fs-express.fs-express
+    severity: ERROR
+    languages: [typescript]
+    paths:
+      include:
+        - "e2e/contracts/server.ts"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              function $FUNCTION(..., $INPUT, ...) { ... }
+          - focus-metavariable: $INPUT
+    pattern-sinks:
+      - pattern-either:
+          - pattern: publishOwner(...)
+          - pattern: publishStandIn(...)

@@ -9,12 +9,14 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::Catalog;
+use super::CatalogLocale;
 use super::Drying;
 use super::Error;
 use super::Family;
 use super::Owned;
 use super::Range;
 use super::Temperatures;
+use super::localized::LOCALIZED_NAME;
 use super::read::json;
 
 /// Cards on a page unless the caller asks for another number.
@@ -151,7 +153,18 @@ impl Catalog {
     /// search longer than [`MAX_QUERY`] characters or with more than [`MAX_WORDS`] words is
     /// refused, never cut short.
     pub fn search(&self, query: &Query, owned: &Owned) -> Result<Page<'_>, Error> {
-        let (filters, values) = filters(query)?;
+        self.search_for_locale(query, owned, None)
+    }
+
+    /// Catalog browse search also matches the name displayed for this locale. The canonical
+    /// color name is always searched, and no other locale contributes names.
+    pub fn search_for_locale(
+        &self,
+        query: &Query,
+        owned: &Owned,
+        locale: Option<&CatalogLocale>,
+    ) -> Result<Page<'_>, Error> {
+        let (filters, values) = filters(query, locale)?;
         let owned = serde_json::to_string(owned).unwrap_or_else(|_| "{}".into());
         let mut params: Vec<&dyn ToSql> = vec![&owned];
         params.extend(values.iter().map(|value| value as &dyn ToSql));
@@ -213,32 +226,9 @@ fn words(query: &Query) -> Result<Vec<String>, Error> {
 }
 
 /// The `and …` clauses a query's filters add, and the values they bind, numbered from `?2`.
-fn filters(query: &Query) -> Result<(String, Vec<String>), Error> {
-    let mut sql = String::new();
+fn filters(query: &Query, locale: Option<&CatalogLocale>) -> Result<(String, Vec<String>), Error> {
     let mut values: Vec<String> = Vec::new();
-    // Binds a value and answers its number: `?1` is the owned counts.
-    fn bind(values: &mut Vec<String>, value: String) -> usize {
-        values.push(value);
-        values.len() + 1
-    }
-    let words = words(query)?;
-    if !words.is_empty() {
-        // Every word, bound as one JSON array, must be in the brand, name or material, or in the
-        // name of one of its colors. A support's material, such as PLA-S, also reads as "support",
-        // as the page names it, and what the maker's sheet says it is made of counts as its
-        // material: a search for HIPS finds a support for ABS made of it.
-        let at = bind(
-            &mut values,
-            serde_json::to_string(&words).unwrap_or_else(|_| "[]".into()),
-        );
-        sql.push_str(&format!(
-            " and not exists (select 1 from json_each(?{at}) w where not ( \
-               instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '') || ' ' || coalesce(f.made_of, '') \
-                          || iif(f.material like '%_-S', ' support', '')), w.value) > 0 \
-               or exists (select 1 from colors c where c.filament_id = f.id \
-                          and instr(fold(c.name), w.value) > 0)))"
-        ));
-    }
+    let mut sql = word_filter(&words(query)?, locale, &mut values);
     if let Some(material) = &query.material {
         let at = bind(&mut values, material.to_lowercase());
         sql.push_str(&format!(" and fold(f.material) = ?{at}"));
@@ -262,6 +252,41 @@ fn filters(query: &Query) -> Result<(String, Vec<String>), Error> {
         ));
     }
     Ok((sql, values))
+}
+
+/// Binds a value and answers its number: `?1` is the owned counts.
+fn bind(values: &mut Vec<String>, value: String) -> usize {
+    values.push(value);
+    values.len() + 1
+}
+
+/// Every search word must match a name or material. A support also reads as "support",
+/// and a search for HIPS finds a support for ABS that its sheet says is made of HIPS.
+fn word_filter(
+    words: &[String],
+    locale: Option<&CatalogLocale>,
+    values: &mut Vec<String>,
+) -> String {
+    if words.is_empty() {
+        return String::new();
+    }
+    let localized = if let Some(locale) = locale {
+        values.push(locale.tag().to_owned()); // LOCALIZED_NAME binds the locale at ?2.
+        format!(" or instr(fold(({LOCALIZED_NAME})), w.value) > 0")
+    } else {
+        String::new()
+    };
+    let at = bind(
+        values,
+        serde_json::to_string(words).unwrap_or_else(|_| "[]".into()),
+    );
+    format!(
+        " and not exists (select 1 from json_each(?{at}) w where not ( \
+           instr(fold(b.name || ' ' || f.name || ' ' || coalesce(f.material, '') || ' ' || coalesce(f.made_of, '') \
+                      || iif(f.material like '%_-S', ' support', '')), w.value) > 0 \
+           or exists (select 1 from colors c where c.filament_id = f.id \
+                      and (instr(fold(c.name), w.value) > 0{localized}))))"
+    )
 }
 
 fn card(row: &Row) -> rusqlite::Result<Card> {

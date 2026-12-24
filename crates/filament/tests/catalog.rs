@@ -2,6 +2,7 @@
 //! memory and asked with SQL (ADR 0018).
 
 use filament::catalog::Catalog;
+use filament::catalog::CatalogLocale;
 use filament::catalog::Entry;
 use filament::catalog::ErratumKind;
 use filament::catalog::Error;
@@ -43,6 +44,129 @@ fn written(name: &str, schema: &str, rows: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("prism3d-catalog-{name}-{}", std::process::id()));
     test_support::write_catalog(&folder, schema, rows);
     folder
+}
+
+#[test]
+fn display_name_prefers_the_requested_region_then_the_language() {
+    let catalog = catalog();
+    for (tag, name) in [
+        ("PT-br", Some("Escarlate")),
+        ("pt-PT", Some("Vermelho")),
+        ("pt-BR-u-nu-latn", Some("Escarlate")),
+        ("fr", None),
+        ("ptx", None),
+    ] {
+        let locale = CatalogLocale::parse(Some(tag)).expect("language");
+        let actual = catalog.localized_name(BASIC_RED, &locale).expect("answer");
+        assert_eq!(actual.as_deref(), name, "{tag}");
+    }
+}
+
+#[test]
+fn a_locale_without_a_reviewed_color_name_leaves_it_out_of_the_grid_names() {
+    let catalog = catalog();
+    let locale = CatalogLocale::parse(Some("pt")).expect("language");
+    let names = catalog
+        .localized_names("bambu-pla-basic", &locale)
+        .expect("names");
+    assert_eq!(
+        names,
+        [(BASIC_RED.to_owned(), "Vermelho".to_owned())].into()
+    );
+    assert_eq!(
+        catalog.localized_name(BASIC_JADE, &locale).expect("answer"),
+        None
+    );
+}
+
+#[test]
+fn an_unreadable_display_name_is_a_query_error_not_a_missing_translation() {
+    use rusqlite::types::Type;
+
+    // SQLite's TEXT affinity still permits a blob. An unreadable value is not an omitted row.
+    let rows = format!(
+        "{}\nUPDATE color_names SET name = x'81' WHERE color_id = '{BASIC_RED}' AND locale = 'pt';",
+        test_support::CATALOG_ROWS,
+    );
+    let folder = written("localized-name-type", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder)
+        .expect("readable schema")
+        .expect("catalog");
+    let locale = CatalogLocale::parse(Some("pt")).expect("language");
+
+    let grid = catalog
+        .localized_names("bambu-pla-basic", &locale)
+        .expect_err("malformed name must not disappear from the grid");
+    assert!(
+        matches!(
+            grid,
+            Error::Failed(rusqlite::Error::InvalidColumnType(1, _, Type::Blob))
+        ),
+        "{grid:?}"
+    );
+    let detail = catalog
+        .localized_name(BASIC_RED, &locale)
+        .expect_err("malformed name must not become a fallback");
+    assert!(
+        matches!(
+            detail,
+            Error::Failed(rusqlite::Error::InvalidColumnType(0, _, Type::Blob))
+        ),
+        "{detail:?}"
+    );
+}
+
+#[test]
+fn a_display_name_does_not_change_the_canonical_color_on_a_label() {
+    let catalog = catalog();
+    let (filament, color) = catalog.color(RED_ALIAS).expect("lookup").expect("color");
+    let label = filament::label::Label::for_color(
+        &filament,
+        &color,
+        filament::label::Choices::COLOR,
+        "https://example.test".to_owned(),
+    );
+    assert_eq!(label.color, "Red");
+    assert_eq!(color.id, BASIC_RED);
+}
+
+#[test]
+fn search_only_adds_the_one_display_name_for_that_locale() {
+    let catalog = catalog();
+    for (tag, term, total) in [
+        (Some("pt-PT"), "Bambu vermelho", 1),
+        (Some("pt-BR"), "Bambu escarlate", 1),
+        (Some("pt-BR"), "vermelho", 0),
+        (Some("pt-BR"), "red", 1),
+        (Some("fr"), "escarlate", 0),
+        (None, "escarlate", 0),
+    ] {
+        let locale = CatalogLocale::parse(tag);
+        let query = Query {
+            q: Some(term.into()),
+            ..Query::default()
+        };
+        let page = catalog
+            .search_for_locale(&query, &Owned::new(), locale.as_ref())
+            .expect("answer");
+        assert_eq!(page.total, total, "{tag:?}: {term}");
+        assert_eq!(
+            page.filaments
+                .iter()
+                .map(|card| card.id.as_str())
+                .collect::<Vec<_>>(),
+            if total == 1 {
+                vec!["bambu-pla-basic"]
+            } else {
+                vec![]
+            },
+        );
+    }
+    let query = Query {
+        q: Some("Escarlate".into()),
+        ..Query::default()
+    };
+    assert_eq!(ids(&catalog, &query), Vec::<String>::new());
 }
 
 #[test]

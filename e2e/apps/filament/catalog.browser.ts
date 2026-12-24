@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import {
+  amareloPage,
   card,
   charcoalPage,
   overview,
   page as results,
+  threeDFila,
 } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";
 import type { NewSpools } from "../../../apps/filament/web/src/data/add-spools";
 import { listed } from "../../../apps/filament/web/src/my-spools/__tests__/fixtures";
@@ -14,6 +16,51 @@ const filament = "/filament/catalog/polymaker-polyterra-pla";
 const color = "/filament/catalog/colors/polyterra-black";
 const chosen = card("polymaker-polyterra-pla", "PolyTerra PLA");
 const other = card("invented-petg", "Practice PETG", { material: "PETG" });
+
+test.describe("catalog color names on a phone in English", () => {
+  test.use({ locale: "en-GB", viewport: { width: 390, height: 844 } });
+
+  test("either spelling opens the same color, with the localized name leading", async ({ context, page }) => {
+    const filamentId = threeDFila.filament.id;
+    const colorId = amareloPage.color.id;
+    const fila = card(filamentId, "PLA", { brand: "3D Fila", color_count: 2 });
+    await fixture(context, {
+      "GET /api/filament/catalog": json(overview),
+      "GET /api/filament/catalog/filaments": (route, request, url) => {
+        const term = url.searchParams.get("q");
+        const found = term === "Amarelo" || (term === "Yellow" && url.searchParams.get("locale") === "en-GB");
+        return json(results(found ? [fila] : []))(route, request, url);
+      },
+      [`GET /api/filament/catalog/filaments/${filamentId}`]: (route, request, url) => {
+        const { localized_names: _, ...original } = threeDFila;
+        return json(url.searchParams.get("locale") === "en-GB" ? threeDFila : original)(route, request, url);
+      },
+      [`GET /api/filament/catalog/colors/${colorId}`]: (route, request, url) => {
+        const { localized_name: _, ...original } = amareloPage;
+        return json(url.searchParams.get("locale") === "en-GB" ? amareloPage : original)(route, request, url);
+      },
+      "GET /api/filament/spools": json(emptyStock),
+    });
+
+    await page.goto("/filament/catalog");
+    const search = page.getByRole("searchbox", { name: "Search the catalog" });
+    await search.fill("Amarelo");
+    await expect(page.getByRole("link", { name: "PLA", exact: true })).toBeVisible();
+    await search.fill("unmatched color");
+    await expect(page.getByRole("link", { name: "PLA", exact: true })).toHaveCount(0);
+    await search.fill("Yellow");
+    await expect(page).toHaveURL("/filament/catalog?q=Yellow");
+    await page.getByRole("link", { name: "PLA", exact: true }).click();
+    const grid = page.getByRole("region", { name: "Colors" });
+    await expect(grid.getByRole("link", { name: "Jabuticaba" })).toBeVisible();
+    await expect(grid.getByRole("link", { name: "Amarelo" })).toHaveCount(0);
+    await grid.getByRole("link", { name: "Yellow" }).click();
+    await expect(page).toHaveURL(`/filament/catalog/colors/${colorId}`);
+    const heading = page.getByRole("heading", { level: 1, name: "Yellow" });
+    await expect(heading).toBeFocused();
+    await expect(page.getByText("Amarelo", { exact: true })).toBeVisible();
+  });
+});
 
 test("Filament opens My spools and restores catalog search and material after Back", async ({ context, page }) => {
   await fixture(context, {

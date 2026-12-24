@@ -4,6 +4,7 @@ import { type Card, filtersFrom, type Page, searchFilaments } from "../data/cata
 import { keys, readValue, resource } from "../data/query";
 
 type Found = { total: number; cards: Card[]; attribution: string | null };
+type Visit = { search: string; locale: string; key: string };
 
 /** The offsets a person revealed. The runtime still owns every answer and its freshness. */
 const revealed = new WeakMap<Session, Map<string, number[]>>();
@@ -24,34 +25,40 @@ export class CatalogResults {
   private readonly pages = new Map<number, ResourceController<Page>>();
   private runtime: BrowserRuntime | undefined;
   private session: Session | null = null;
-  private search = "";
+  private visit: Visit | undefined;
 
   constructor(private readonly host: ReactiveControllerHost) {}
 
-  use(runtime: BrowserRuntime | undefined, search: string) {
+  use(runtime: BrowserRuntime | undefined, search: string, locale: string) {
     const session = runtime?.session ?? null;
-    if (this.runtime === runtime && this.session === session && this.search === search && this.pages.size > 0) return;
-    for (const page of this.pages.values()) {
-      page.use(undefined, undefined);
-      this.host.removeController(page);
-    }
-    this.pages.clear();
+    const key = JSON.stringify([locale, search]);
+    if (this.runtime === runtime && this.session === session && this.visit?.key === key) return;
+    this.discardFrom(0);
     this.runtime = runtime;
     this.session = session;
-    this.search = search;
-    const shown = session ? revealed.get(session)?.get(search) : undefined;
-    for (const offset of shown ?? [0]) this.open(offset);
+    const visit: Visit = { search, locale, key };
+    this.visit = visit;
+    const shown = session ? revealed.get(session)?.get(key) : undefined;
+    for (const offset of shown ?? [0]) this.open(offset, visit);
   }
 
-  private open(offset: number) {
-    const search = this.search;
+  private discardFrom(offset: number) {
+    for (const [start, page] of this.pages) {
+      if (start < offset) continue;
+      page.use(undefined, undefined);
+      this.host.removeController(page);
+      this.pages.delete(start);
+    }
+  }
+
+  private open(offset: number, { search, locale }: Visit) {
     const page = new ResourceController<Page>(this.host);
     this.pages.set(offset, page);
     page.use(
       this.runtime,
       resource(
-        [...keys.catalog, "search", search, offset],
-        (context) => searchFilaments(filtersFrom(search), offset, context),
+        [...keys.catalog, "search", search, offset, locale],
+        (context) => searchFilaments(filtersFrom(search), offset, context, locale),
         {
           staleTime: Infinity,
           reportRefreshing: true,
@@ -89,7 +96,8 @@ export class CatalogResults {
 
   more() {
     const found = this.found;
-    if (!found || this.busy || found.cards.length >= found.total) return;
+    const visit = this.visit;
+    if (!visit || !found || this.busy || found.cards.length >= found.total) return;
     const offset = found.cards.length;
     const existing = this.pages.get(offset);
     if (existing) {
@@ -97,14 +105,9 @@ export class CatalogResults {
       return;
     }
     // A refresh can change the last page's length. Offsets past that boundary no longer join it.
-    for (const [start, page] of this.pages) {
-      if (start < offset) continue;
-      page.use(undefined, undefined);
-      this.host.removeController(page);
-      this.pages.delete(start);
-    }
-    this.open(offset);
-    if (this.session) rememberOffsets(this.session, this.search, [...this.pages.keys()]);
+    this.discardFrom(offset);
+    this.open(offset, visit);
+    if (this.session) rememberOffsets(this.session, visit.key, [...this.pages.keys()]);
     this.host.requestUpdate();
   }
 }

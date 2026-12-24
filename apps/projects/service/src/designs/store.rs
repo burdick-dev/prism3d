@@ -1,6 +1,8 @@
+mod order;
+
 use sea_query::{
-    CommonTableExpression, Cond, Condition, Expr, ExprTrait, Func, LockType, OnConflict, Order,
-    PostgresQueryBuilder, Query, WithClause,
+    Cond, Condition, Expr, ExprTrait, Func, LockType, OnConflict, Order, PostgresQueryBuilder,
+    Query,
 };
 use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
@@ -221,7 +223,7 @@ pub(super) async fn update(pool: &PgPool, owner: Uuid, request: Update) -> Resul
     match request.change {
         Change::Edit { id, details } => edit(&mut tx, owner, id, details).await?,
         Change::Link { id, target } => link(&mut tx, owner, id, target).await?,
-        Change::Move { id, before } => move_before(&mut tx, owner, id, before).await?,
+        Change::Move { id, before } => order::move_before(&mut tx, owner, id, before).await?,
         Change::SetAside { id } => transition(&mut tx, owner, id, "active", "set_aside").await?,
         Change::Resume { id } => transition(&mut tx, owner, id, "set_aside", "active").await?,
         Change::Complete { id } => transition(&mut tx, owner, id, "active", "completed").await?,
@@ -351,66 +353,6 @@ async fn transition(
         .table(DESIGNS)
         .value("status", to)
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
-async fn move_before(
-    tx: &mut PgTransaction<'_>,
-    owner: Uuid,
-    id: Uuid,
-    before: Option<Uuid>,
-) -> Result<(), ApiError> {
-    if before == Some(id) {
-        return Err(ApiError::invalid(
-            "Choose a different design to move before.",
-        ));
-    }
-    // Reuse only active slots. Set-aside and completed items keep their places.
-    let (sql, args) = Query::select()
-        .columns(["id", "position"])
-        .from(DESIGNS)
-        .and_where(Expr::col("profile_id").eq(owner))
-        .and_where(Expr::col("status").eq("active"))
-        .order_by("position", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await?;
-    let (mut ids, positions): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-    let from = ids.iter().position(|&item| item == id).ok_or(MISSING)?;
-    ids.remove(from);
-    let to = match before {
-        Some(anchor) => ids.iter().position(|&item| item == anchor).ok_or(MISSING)?,
-        None => ids.len(),
-    };
-    ids.insert(to, id);
-    // Unnest the arrays together so each design gets its matching slot in one update.
-    let slots = Query::select()
-        .expr(Expr::asterisk())
-        .from_function(
-            Func::cust("unnest")
-                .arg(Expr::val(ids).cast_as("uuid[]"))
-                .arg(Expr::val(positions).cast_as("bigint[]")),
-            "slots",
-        )
-        .take();
-    let next = CommonTableExpression::new()
-        .table_name("next")
-        .columns(["id", "pos"])
-        .query(slots)
-        .to_owned();
-    let (sql, args) = Query::update()
-        .with_cte(WithClause::new().cte(next).to_owned())
-        .table(DESIGNS)
-        .from("next")
-        .value("position", Expr::col(("next", "pos")))
-        .and_where(Expr::col((DESIGNS, "profile_id")).eq(owner))
-        .and_where(Expr::col((DESIGNS, "id")).equals(("next", "id")))
-        .and_where(Expr::col((DESIGNS, "position")).ne(Expr::col(("next", "pos"))))
         .build_sqlx(PostgresQueryBuilder);
     sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)

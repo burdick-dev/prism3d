@@ -92,6 +92,16 @@ class BlockingDependency:
     line: int
 
 
+def _reported_blocking(path: object, lockfile: str, title: str, blocked: Blocking) -> bool:
+    return isinstance(path, str) and (
+        (path, title) in blocked or (f"{path} with lockfile {lockfile}", title) in blocked
+    )
+
+
+def _lockfile_line(value: object) -> int:
+    return value if type(value) is int and value > 0 else 1
+
+
 def dependency_match(
     match: Mapping[str, object], extra: Mapping[str, object], blocked: Blocking
 ) -> BlockingDependency | None:
@@ -103,11 +113,10 @@ def dependency_match(
     package = _token(found.get("package"))
     advisory = _token(metadata.get("sca-vuln-database-identifier"))
     lockfile = dependency.get("lockfile")
-    path = match.get("path")
-    if not package or not advisory or not isinstance(lockfile, str) or not isinstance(path, str):
+    if not package or not advisory or not isinstance(lockfile, str):
         return None
     title = _compact(f"{package} - {advisory}")
-    if (path, title) not in blocked and (f"{path} with lockfile {lockfile}", title) not in blocked:
+    if not _reported_blocking(match.get("path"), lockfile, title, blocked):
         return None
     details = Dependency.parse(
         {
@@ -119,5 +128,4 @@ def dependency_match(
         }
     )
     severity = _SEVERITY.get(str(metadata.get("sca-severity")), "unknown")
-    line = found.get("line_number")
-    return BlockingDependency(details, severity, lockfile, line if type(line) is int and line > 0 else 1)
+    return BlockingDependency(details, severity, lockfile, _lockfile_line(found.get("line_number")))

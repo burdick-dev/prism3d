@@ -310,6 +310,15 @@ def ensure_labels(endpoint: str, findings: list[Finding]) -> None:
         request_create(endpoint, {"name": name, "color": color, "description": description})
 
 
+def create_issue(endpoint: str, finding: Finding, repo: str, sha: str, run_id: str) -> None:
+    source = "" if finding.dependency else source_at_commit(sha, finding.path)
+    fields = finding.issue(repo, sha, run_id, source)
+    created = record(json.loads(request_create(endpoint, fields)))
+    issue_type = created.get("type")
+    if not isinstance(issue_type, dict) or issue_type.get("name") != ISSUE_TYPE:
+        raise ToolError(f"GitHub created issue #{created.get('number')} without type {ISSUE_TYPE}")
+
+
 def publish(report: Path, env: Mapping[str, str]) -> None:
     require_main(env)
     repo, run_id = env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"]
@@ -325,12 +334,7 @@ def publish(report: Path, env: Mapping[str, str]) -> None:
     if pending:
         ensure_labels(f"repos/{repo}/labels", list(pending.values()))
     for finding in pending.values():
-        source = "" if finding.dependency else source_at_commit(sha, finding.path)
-        fields = finding.issue(repo, sha, run_id, source)
-        created = record(json.loads(request_create(issues, fields)))
-        issue_type = created.get("type")
-        if not isinstance(issue_type, dict) or issue_type.get("name") != ISSUE_TYPE:
-            raise ToolError(f"GitHub created issue #{created.get('number')} without type {ISSUE_TYPE}")
+        create_issue(issues, finding, repo, sha, run_id)
 
 
 def main(argv: list[str] | None = None) -> int:

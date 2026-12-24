@@ -5,7 +5,11 @@ use prism3d_contracts::machines::{
     Position,
     readiness_v1::{PlacementError, PlacementTarget},
 };
-use sqlx::{PgExecutor, PgPool};
+use sea_query::{
+    BinOper, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
 use uuid::Uuid;
 
 /// Exact Filament-local selector associated with a Machines display slot.
@@ -21,14 +25,29 @@ pub(crate) struct SelectedSlot {
     pub(super) seen_at: Option<DateTime<Utc>>,
 }
 
-macro_rules! select_slot {
-    ($clause:literal) => {
-        concat!(
-            "select d.place_id, p.code, d.printer_id, d.holder, d.unit_serial, d.position, d.unit_id, d.seen_at
-             from filament_slot_display d join places p on p.id = d.place_id ",
-            $clause
+fn select_slot() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "place_id",
+                "printer_id",
+                "holder",
+                "unit_serial",
+                "position",
+                "unit_id",
+                "seen_at",
+            ]
+            .map(|column| ("d", column)),
         )
-    };
+        .column(("p", "code"))
+        .from_as("filament_slot_display", "d")
+        .join_as(
+            JoinType::InnerJoin,
+            "places",
+            "p",
+            Expr::col(("p", "id")).equals(("d", "place_id")),
+        )
+        .take()
 }
 
 impl SelectedSlot {
@@ -37,14 +56,18 @@ impl SelectedSlot {
         code: &str,
         position: Option<i32>,
     ) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as(select_slot!(
-            "where p.code = $1 and ((d.unit_id is null and $2::int is null)
-             or (d.unit_id is not null and d.position = $2))"
-        ))
-        .bind(code)
-        .bind(position)
-        .fetch_optional(db)
-        .await
+        let unit = Expr::col(("d", "unit_id"));
+        let holder = unit.clone().is_null().and(Expr::val(position).is_null());
+        let slot = unit
+            .is_not_null()
+            .and(Expr::col(("d", "position")).eq(position));
+        let (sql, args) = select_slot()
+            .and_where(Expr::col(("p", "code")).eq(code))
+            .and_where(holder.or(slot))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(db)
+            .await
     }
 
     pub(crate) async fn by_slot(
@@ -54,21 +77,33 @@ impl SelectedSlot {
         slot: Option<i32>,
         holder: Option<&str>,
     ) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as(select_slot!(
-            "where d.printer_id = $1 and d.unit_id is not distinct from $2
-               and (($2::int is not null and d.position = $3)
-                    or ($2 is null and d.holder = coalesce($4, 'external') and d.position = 1))"
-        ))
-        .bind(machine)
-        .bind(unit)
-        .bind(slot)
-        .bind(holder)
-        .fetch_optional(db)
-        .await
+        let position = Expr::col(("d", "position"));
+        let ams = Expr::val(unit).is_not_null().and(position.clone().eq(slot));
+        let external = Expr::val(unit)
+            .is_null()
+            .and(
+                Expr::col(("d", "holder"))
+                    .eq(Func::coalesce([Expr::val(holder), Expr::val("external")])),
+            )
+            .and(position.eq(1_i32));
+        let (sql, args) = select_slot()
+            .and_where(Expr::col(("d", "printer_id")).eq(machine))
+            .and_where(
+                Expr::col(("d", "unit_id")).binary(BinOper::Custom("IS NOT DISTINCT FROM"), unit),
+            )
+            .and_where(ams.or(external))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(db)
+            .await
     }
 
     pub(crate) async fn all(db: &PgPool) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as(select_slot!("order by d.place_id, d.position"))
+        let (sql, args) = select_slot()
+            .order_by(("d", "place_id"), Order::Asc)
+            .order_by(("d", "position"), Order::Asc)
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
             .fetch_all(db)
             .await
     }

@@ -73,6 +73,10 @@ jobs:
         run: |
           bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-snapshot-tests
           bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/projects/service/src/discover
+      - name: Keep data-owner queries in the query builder
+        run: |
+          bunx --no-install ast-grep test --config tools/ci/ast-grep/owner-queries/sgconfig.yml --skip-snapshot-tests
+          bunx --no-install ast-grep scan --config tools/ci/ast-grep/owner-queries/sgconfig.yml
       - name: Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients

@@ -111,7 +111,7 @@ The checks are:
 
 - `changes`: selects the suites and checks for duplicate migration numbers before Rust builds start
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
-- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
+- `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, `tsc` on the behavioral tests, and ast-grep's named timeout and [data-owner query checks](owner-queries.md)
 - `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the limits in [code structure](code-structure.md), the Clippy [ratchet](#ratchet), and the tests under `cargo llvm-cov`
 - `web`: from the root, `bun run test:release` and `bun run test:elements` with coverage, `bun run build`, `bun run --filter @prism3d/host build:printers-only`, `bun run test:release-artifacts`, `bun run build:bare`, and `python3 -m tools.ci.lit_build`. The release build rejects React imports and dependency resolutions. The Lit checks reject broken copies of shipped code and verify that the bare host can switch from Filament to Printers without installing Filament alongside it
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host

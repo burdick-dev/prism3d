@@ -28,8 +28,15 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `details::store::lock_refresh` | The transaction-scoped advisory lock serializes catalog refresh across simultaneous starts. |
 | Filament `details::store::save_copies` | A typed JSON recordset and a data-modifying CTE write one batch and derive its history from only the returned updated rows, in spool order. |
 | Filament `details::store::outdated_copies` | JSON text extraction distinguishes a missing copy from a present copy whose catalog version is null. |
+| Filament `displace::store::lock` | The place-key advisory lock serializes assignments even when a position has no occupant to lock. |
+| Filament `displace::store::move_occupants_to_holding` | A data-modifying CTE records history from precisely the displaced spools in the same statement. |
 | Filament `machines::occupancy::store::latest_observations` | `FETCH FIRST … WITH TIES` must retain all observations sharing the latest timestamp so uncertain evidence cannot charge a spool. |
 | Filament `machines::occupancy::store::queue_reconciliation` | Extract the machine from usage evidence and cast it to UUID before matching pending records. |
+| Filament `print_usage::store::lock` | The transaction advisory lock serializes the receiver, corrections, and review against the same usage ledger. |
+| Filament `printer_places::store::external_place` | The literal partial-index predicate must remain visible in the `ON CONFLICT` target when PostgreSQL uses a cached generic plan. |
+| Filament `printer_places::store::write_slots` | A typed JSON batch drives the snapshot delete and upsert in one statement; a no-op doesn't invalidate the UI. |
+| Filament `printer_places::store::notify_places` | The existing PostgreSQL notification is sent in the same transaction as the display changes. |
+| Filament `recent_prints::store::save_summaries` | The PostgreSQL display row type decodes a JSON batch for a single upsert. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
 | Projects `library::managed::store::select_initial` | Generate the settings revision in PostgreSQL only if the owner still has no default. Binding and initial selection share the settings row lock. |
 
@@ -47,3 +54,12 @@ interpret custom builder expressions, follow aliases or track the provenance
 of runtime strings.
 Review those seams too. Keep handwritten exceptions on the exact call in the
 named store and list the reason here; do not exempt an entire store.
+
+The `lint` job runs the rule's fixtures and scans the owner source roots. To
+make the same checks locally, install the pinned tooling with
+`bun install --frozen-lockfile` and run from the repository root:
+
+```sh
+bunx --no-install ast-grep test --config tools/ci/ast-grep/owner-queries/sgconfig.yml --skip-snapshot-tests
+bunx --no-install ast-grep scan --config tools/ci/ast-grep/owner-queries/sgconfig.yml
+```

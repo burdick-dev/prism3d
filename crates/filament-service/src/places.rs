@@ -27,11 +27,10 @@ use crate::my_spools::Row;
 use crate::my_spools::rows;
 use crate::my_spools::running_low;
 use crate::my_spools::shelf;
-use crate::printer_places::attached;
-use crate::printer_places::current_holder;
-use crate::printer_places::shown_holder;
 use crate::reported;
 use crate::reported::PrinterSlots;
+
+mod store;
 
 /// A spool as a place card shows it.
 #[derive(Debug, Serialize)]
@@ -160,37 +159,6 @@ fn chip(row: &Row) -> Chip {
     }
 }
 
-/// Every place in your order, then by name. An external holder is left out once its printer no
-/// longer reports it and nothing is in it.
-async fn place_rows(state: &AppState) -> Result<Vec<PlaceRow>, sqlx::Error> {
-    if !state.mode.has_printers() {
-        return sqlx::query_as(
-            "select id, code, name, kind, column_count, row_count, dehumidifier, position, \
-             printer_id, null::text as printer_name, null::text as printer_model, label, \
-             unit_model, position_count, false as attached, false as printer_offline, \
-             null::text as job_state from places where kind in ('shelf', 'cabinet', 'dryer') \
-             order by position, lower(name), id",
-        )
-        .fetch_all(&state.pool)
-        .await;
-    }
-    sqlx::query_as(concat!(
-        "select p.id, p.code, place_name(p.name, p.label, pr.name) as name, p.kind, \
-         p.column_count, p.row_count, p.dehumidifier, p.position, p.printer_id, pr.name as printer_name, \
-         pr.model as printer_model, p.label, p.unit_model, p.position_count, ",
-        attached!(),
-        " or ",
-        current_holder!(),
-        " as attached, pr.status is not distinct from 'unavailable' as printer_offline, pr.job_state \
-         from places p left join filament_machine_display pr on pr.id = p.printer_id \
-         where p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
-        shown_holder!(),
-        ") order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
-    ))
-    .fetch_all(&state.pool)
-    .await
-}
-
 /// Places with the spools in each, and the spools in none.
 pub async fn overview(
     State(state): State<AppState>,
@@ -200,7 +168,7 @@ pub async fn overview(
     if access.can_edit {
         state.reconcile_moves().await?;
     }
-    let places = place_rows(&state).await?;
+    let places = store::rows(&state.pool, state.mode).await?;
     let mut slots = if state.mode.has_printers() {
         reported::by_place(&state.pool, &state.catalog).await?
     } else {
@@ -303,10 +271,7 @@ pub async fn id_of(
     executor: impl sqlx::PgExecutor<'_>,
     code: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("select id from places where code = $1")
-        .bind(normal(code))
-        .fetch_optional(executor)
-        .await
+    store::id_of(executor, &normal(code)).await
 }
 
 /// The id of the place with `code`, or the refusal that no place has it.
@@ -322,13 +287,7 @@ pub async fn one(
 ) -> Result<Response, Failure> {
     let visible = crate::my_spools::visible_rows(&state, access).await?;
     let id = known(&state.pool, &code).await?;
-    let place: Option<OnePlace> = sqlx::query_as(
-        "select id, code, name, kind, column_count, row_count, dehumidifier \
-         from filament_places where id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let place = store::one(&state.pool, id).await?;
     let place = place.ok_or_else(no_place)?;
     let rows: Vec<Row> = visible
         .into_iter()

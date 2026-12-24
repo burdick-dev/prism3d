@@ -12,6 +12,12 @@ use prism3d_contracts::{
         },
     },
 };
+use sea_query::{
+    BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query, SelectStatement,
+    extension::postgres::PgFunc,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -223,22 +229,41 @@ pub(crate) async fn lock_destination(
     if mapped != Some(place) {
         return Ok(None);
     }
-    sqlx::query_scalar(
-        "select id from spools where place_id = $1 and position is not distinct from $2
-         and archived_at is null and removed_at is null and not on_order order by number for update",
-    )
-    .bind(place).bind(position).fetch_all(&mut **tx).await.map(Some)
+    let (sql, args) = active_occupants()
+        .column("id")
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("position").binary(BinOper::Custom("IS NOT DISTINCT FROM"), position))
+        .order_by("number", Order::Asc)
+        .lock_exclusive()
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await
+        .map(Some)
 }
 
 type BySlot = HashMap<(Uuid, Option<i32>), Vec<Uuid>>;
 
+fn active_occupants() -> SelectStatement {
+    Query::select()
+        .from("spools")
+        .and_where(Expr::col("archived_at").is_null())
+        .and_where(Expr::col("removed_at").is_null())
+        .and_where(Expr::col("on_order").not())
+        .take()
+}
+
 async fn preview_occupants(db: &PgPool, selected: &[SelectedSlot]) -> Result<BySlot, sqlx::Error> {
     let places: Vec<_> = selected.iter().map(|slot| slot.place_id).collect();
-    let rows: Vec<(Uuid, Option<i32>, Vec<Uuid>)> = sqlx::query_as(
-        "select place_id, position, array_agg(id order by number) from spools where place_id = any($1)
-           and archived_at is null and removed_at is null and not on_order group by place_id, position",
-    )
-    .bind(places).fetch_all(db).await?;
+    let (sql, args) = active_occupants()
+        .columns(["place_id", "position"])
+        .expr(Expr::cust("array_agg(id order by number)"))
+        .and_where(Expr::col("place_id").eq(PgFunc::any(places)))
+        .group_by_columns(["place_id", "position"])
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(Uuid, Option<i32>, Vec<Uuid>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(place, position, spools)| ((place, position), spools))

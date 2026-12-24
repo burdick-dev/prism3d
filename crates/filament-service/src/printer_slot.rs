@@ -22,8 +22,9 @@ use crate::AppState;
 use crate::Failure;
 use crate::details::Stored;
 use crate::details::entry;
-use crate::details::stored;
 use crate::machines::SelectedSlot;
+
+mod store;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/filament/printer-slot", get(slot))
@@ -71,11 +72,7 @@ async fn slot_place(
     pool: &sqlx::PgPool,
     slot: &SelectedSlot,
 ) -> Result<Option<SlotPlace>, sqlx::Error> {
-    let holder: Option<(uuid::Uuid, String, String)> =
-        sqlx::query_as("select id, code, name from places where id = $1")
-            .bind(slot.place_id)
-            .fetch_optional(pool)
-            .await?;
+    let holder = store::slot_place(pool, slot.place_id).await?;
     Ok(holder.map(|(id, code, name)| SlotPlace {
         id,
         code,
@@ -91,34 +88,6 @@ struct Report {
     brand: Option<String>,
     product: Option<String>,
     color: Option<String>,
-}
-
-async fn report(pool: &sqlx::PgPool, slot: &SelectedSlot) -> Result<Report, sqlx::Error> {
-    sqlx::query_as(
-        "select tag_kind, tag, brand, product, color from filament_slot_display
-         where place_id = $1 and position = coalesce($2, 1) and loaded",
-    )
-    .bind(slot.place_id)
-    .bind(slot.inventory_position())
-    .fetch_optional(pool)
-    .await
-    .map(Option::unwrap_or_default)
-}
-
-/// The spool a person put in the slot's place, for a slot whose tag names none: the one placed
-/// there most recently.
-async fn placed(pool: &sqlx::PgPool, place: &SlotPlace) -> Result<Option<Tagged>, sqlx::Error> {
-    sqlx::query_as::<_, Tagged>(concat!(
-        "select s.code, ",
-        stored!(),
-        " as details, s.remaining_weight_grams from spools s where s.place_id = $1 \
-         and s.position is not distinct from $2 and s.archived_at is null \
-         order by s.placed_at desc nulls last, s.number limit 1",
-    ))
-    .bind(place.id)
-    .bind(place.position)
-    .fetch_optional(pool)
-    .await
 }
 
 /// A spool as the printer card names it.
@@ -169,7 +138,7 @@ async fn slot(
         None => None,
     };
     let placed = match (&spool, &place) {
-        (None, Some(place)) => placed(&state.pool, place).await?.map(named),
+        (None, Some(place)) => store::placed(&state.pool, place).await?.map(named),
         _ => None,
     };
     Ok(Json(json!({
@@ -211,7 +180,7 @@ async fn select(
     )
     .await?;
     let facts = match &selected {
-        Some(selected) => report(&state.pool, selected).await?,
+        Some(selected) => store::report(&state.pool, selected).await?,
         None => Report::default(),
     };
     Ok((selected, facts))
@@ -220,18 +189,7 @@ async fn select(
 async fn tagged(pool: &sqlx::PgPool, report: &Report) -> Result<Option<Tagged>, sqlx::Error> {
     match (report.tag_kind.as_deref(), report.tag.as_deref()) {
         (Some(kind), Some(tag)) if !tag.trim().is_empty() => {
-            sqlx::query_as::<_, Tagged>(concat!(
-                "select s.code, ",
-                stored!(),
-                " as details, s.remaining_weight_grams from spool_tags t \
-                 join spools s on s.id = t.spool_id \
-                 where t.kind = $1 and t.value = $2 and t.released_at is null \
-                   and s.archived_at is null and s.removed_at is null and not s.on_order",
-            ))
-            .bind(kind)
-            .bind(tag.trim().to_ascii_uppercase())
-            .fetch_optional(pool)
-            .await
+            store::tagged(pool, kind, tag.trim().to_ascii_uppercase()).await
         }
         _ => Ok(None),
     }

@@ -2,6 +2,12 @@
 //! once. A tag is on one spool at a time.
 
 use filament::import::plan::tag_key;
+use sea_query::{
+    Asterisk, CommonTableExpression, Expr, ExprTrait, Func, PostgresQueryBuilder, Query,
+    extension::postgres::PgFunc,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use sqlx::Postgres;
 use sqlx::Transaction;
 use uuid::Uuid;
@@ -21,14 +27,20 @@ pub async fn link_tag(
         return Err(taken(kind));
     }
     let id = Uuid::new_v4();
-    let linked =
-        sqlx::query("insert into spool_tags (id, spool_id, kind, value) values ($1, $2, $3, $4)")
-            .bind(id)
-            .bind(spool)
-            .bind(kind)
-            .bind(tag)
-            .execute(&mut **transaction)
-            .await;
+    let (sql, args) = Query::insert()
+        .into_table("spool_tags")
+        .columns(["id", "spool_id", "kind", "value"])
+        .values([
+            Expr::val(id),
+            Expr::val(spool),
+            Expr::val(kind),
+            Expr::val(tag),
+        ])
+        .expect("each tag column has one value")
+        .build_sqlx(PostgresQueryBuilder);
+    let linked = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **transaction)
+        .await;
     match linked {
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Err(taken(kind)),
         other => other.map(|_| id).map_err(Failure::from),
@@ -67,26 +79,63 @@ pub async fn link_nfc_tags(
     if nfc_linked(transaction, &keys).await? {
         return Err(taken("nfc"));
     }
+    insert_nfc_batch(transaction, links)
+        .await
+        .map_err(|error| match error {
+            sqlx::Error::Database(error) if error.is_unique_violation() => taken("nfc"),
+            other => Failure::from(other),
+        })
+}
+
+async fn insert_nfc_batch(
+    transaction: &mut Transaction<'_, Postgres>,
+    links: &[(Uuid, String)],
+) -> sqlx::Result<()> {
     let (spools, tags): (Vec<Uuid>, Vec<String>) = links.iter().cloned().unzip();
-    sqlx::query(
-        "insert into spool_tags (id, spool_id, kind, value) \
-         select gen_random_uuid(), spool, 'nfc', tag from unnest($1::uuid[], $2::text[]) as t(spool, tag)",
-    )
-    .bind(spools)
-    .bind(tags)
-    .execute(&mut **transaction)
-    .await
-    .map(|_| ())
-    .map_err(|error| match error {
-        sqlx::Error::Database(error) if error.is_unique_violation() => taken("nfc"),
-        other => Failure::from(other),
-    })
+    // Name the two unnested columns in the CTE, since a function's table alias cannot name
+    // them in SeaQuery. Keep two bound arrays regardless of batch size.
+    let pairs = Query::select()
+        .column(("t", Asterisk))
+        .from_function(
+            Func::cust("unnest")
+                .arg(Func::cast_as(spools, "uuid[]"))
+                .arg(Func::cast_as(tags, "text[]")),
+            "t",
+        )
+        .take();
+    let links = CommonTableExpression::new()
+        .table_name("links")
+        .columns(["spool", "tag"])
+        .query(pairs)
+        .to_owned();
+    let rows = Query::select()
+        .expr(Func::cust("gen_random_uuid"))
+        .column("spool")
+        .expr("nfc")
+        .column("tag")
+        .from("links")
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table("spool_tags")
+        .columns(["id", "spool_id", "kind", "value"])
+        .select_from(rows)
+        .expect("each NFC tag column has one value")
+        .with_cte(links)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **transaction)
+        .await
+        .map(|_| ())
 }
 
 /// Waits for any other change linking an NFC tag. One lock for every NFC tag, not one per tag,
 /// so an import of thousands holds just one.
 async fn lock_nfc(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: nfc tag'))")
+    let key = Func::cust("hashtext").arg("filament: nfc tag");
+    let (sql, args) = Query::select()
+        .expr(Func::cust("pg_advisory_xact_lock").arg(key))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **transaction)
         .await
         .map(|_| ())
@@ -97,11 +146,24 @@ async fn nfc_linked(
     transaction: &mut Transaction<'_, Postgres>,
     keys: &[String],
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists (select 1 from spool_tags where kind = 'nfc' and released_at is null \
-         and upper(regexp_replace(value, '[^A-Za-z0-9]', '', 'g')) = any($1))",
-    )
-    .bind(keys)
-    .fetch_one(&mut **transaction)
-    .await
+    let normalized = Func::upper(
+        Func::cust("regexp_replace")
+            .arg(Expr::col("value"))
+            .arg("[^A-Za-z0-9]")
+            .arg("")
+            .arg("g"),
+    );
+    let linked = Query::select()
+        .expr(Expr::Constant(1.into()))
+        .from("spool_tags")
+        .and_where(Expr::col("kind").eq("nfc"))
+        .and_where(Expr::col("released_at").is_null())
+        .and_where(Expr::from(normalized).eq(PgFunc::any(keys.to_vec())))
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(linked))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **transaction)
+        .await
 }

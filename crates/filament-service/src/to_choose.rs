@@ -11,8 +11,10 @@ use filament::catalog::Catalog;
 use filament::catalog::ColorChoice;
 use filament::spool::ToChoose;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::types::Json as Stored;
+use sqlx::{AssertSqlSafe, PgPool, types::Json as Stored};
 
 use crate::AppState;
 use crate::Failure;
@@ -45,11 +47,7 @@ pub async fn choices(
     State(state): State<AppState>,
     Path(code): Path<SpoolCode>,
 ) -> Result<Response, Failure> {
-    let found: Option<Option<Stored<ToChoose>>> =
-        sqlx::query_scalar("select to_choose from spools where code = $1")
-            .bind(code.as_str())
-            .fetch_optional(&state.pool)
-            .await?;
+    let found = stored_choices(&state.pool, &code).await?;
     let to_choose = found
         .ok_or_else(no_spool)?
         .ok_or_else(|| Failure::Conflict("This spool's filament is already chosen.".to_string()))?;
@@ -60,4 +58,18 @@ pub async fn choices(
         attribution: state.catalog.attribution().map(str::to_string),
     })
     .into_response())
+}
+
+async fn stored_choices(
+    pool: &PgPool,
+    code: &str,
+) -> sqlx::Result<Option<Option<Stored<ToChoose>>>> {
+    let (sql, args) = Query::select()
+        .column("to_choose")
+        .from("spools")
+        .and_where(Expr::col("code").eq(code))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }

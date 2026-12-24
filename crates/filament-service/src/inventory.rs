@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use filament::catalog::Catalog;
 use prism3d_contracts::{filament::stock_v1::StockMatchAccess, host::identity_v1::Identity};
-use sqlx::PgPool;
+use sea_query::{Func, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::machines::Machines;
@@ -74,7 +76,11 @@ impl ChangesReader {
     /// # Errors
     /// An unavailable owner cannot establish a watermark.
     pub async fn current(&self) -> Result<InventoryRevision, sqlx::Error> {
-        sqlx::query_as("select source, generation, revision from filament_inventory_history")
+        let (sql, args) = Query::select()
+            .columns(["source", "generation", "revision"])
+            .from("filament_inventory_history")
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
             .fetch_one(&self.0)
             .await
     }
@@ -111,8 +117,13 @@ impl ChangesReader {
 pub async fn fence_divergent_restore(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     crate::print_usage::lock(&mut tx).await?;
-    sqlx::query(
-        "update filament_inventory_history set generation = gen_random_uuid(), receipts_fenced = true",
-    ).execute(&mut *tx).await?;
+    let (sql, args) = Query::update()
+        .table("filament_inventory_history")
+        .value("generation", Func::cust("gen_random_uuid"))
+        .value("receipts_fenced", true)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await
 }

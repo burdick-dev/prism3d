@@ -45,7 +45,7 @@ async fn render(
     let mut edit = Edit::read(body.map_err(|error| ApiError::Status(error.status()))?).await?;
 
     // Don't hold an admin grant or a clip lock while receiving the upload.
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let (revision, ready, duration) = store::lock_clip(&mut tx, clip)
         .await
         .map_err(internal("read timelapse for editing"))?
@@ -93,7 +93,7 @@ async fn cancel(
 ) -> ApiResult<StatusCode> {
     let Path(clip) = path.map_err(|error| ApiError::Status(error.status()))?;
     let Json(input) = body.map_err(|error| ApiError::Status(error.status()))?;
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     if !store::cancel(&mut tx, clip, input.render_id)
         .await
         .map_err(internal("cancel timelapse render"))?

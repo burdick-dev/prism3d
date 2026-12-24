@@ -9,15 +9,14 @@ use reqwest::StatusCode;
 use reqwest::header;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 const CAMERAS: &str = "/api/printers/camera-preferences";
 const DISPLAY: &str = "/api/printers/display-preference";
 
-async fn serve(pool: &PgPool, provider: prism3d::Provider) -> String {
+async fn serve(db: &common::Database, provider: prism3d::Provider) -> String {
     common::serve_with(
-        pool,
+        db,
         common::Options {
             providers: vec![provider],
             ..common::Options::default()
@@ -48,91 +47,15 @@ async fn save(url: &str, cookie: &str, preference: &Value) -> StatusCode {
         .status()
 }
 
-async fn migrate_through(pool: &PgPool, version: i64) {
-    sqlx::migrate::Migrator::with_migrations(
-        sqlx::migrate!()
-            .iter()
-            .filter(|migration| migration.version <= version)
-            .cloned()
-            .collect(),
-    )
-    .run(pool)
-    .await
-    .expect("prepare the pre-upgrade schema");
-}
-
-#[tokio::test]
-async fn upgrading_from_0033_keeps_saved_views_and_adds_camera_defaults() {
-    let db = test_support::postgres().await;
-    migrate_through(&db.pool, 33).await;
-    let cards = add_profile(&db.pool, "Ada").await;
-    let compact = add_profile(&db.pool, "Grace").await;
-    sqlx::query("update profiles set fleet_default_view = 'compact' where id = $1")
-        .bind(compact)
-        .execute(&db.pool)
-        .await
-        .expect("save Compact before the camera preference migration");
-
-    prism3d::migrate(&db.pool)
-        .await
-        .expect("apply the camera preference migration");
-    let new = add_profile(&db.pool, "Katherine").await;
-    let provider = common::test_provider();
-    let provider_id = provider.id;
-    let base = serve(&db.pool, provider).await;
-    for (profile, view) in [(cards, "cards"), (compact, "compact"), (new, "cards")] {
-        let cookie = profile_cookie(&db.pool, provider_id, profile).await;
-        assert_eq!(
-            read_profile_preference(&format!("{base}{DISPLAY}"), &cookie).await,
-            json!({ "default_view": view, "profile_scope": profile })
-        );
-        assert_eq!(
-            read_profile_preference(&format!("{base}{CAMERAS}"), &cookie).await,
-            defaults(profile)
-        );
-    }
-}
-
-#[tokio::test]
-async fn upgrading_from_0062_preserves_camera_settings_at_the_original_frame_rate() {
-    let db = test_support::postgres().await;
-    migrate_through(&db.pool, 62).await;
-    let profile = add_profile(&db.pool, "Ada").await;
-    sqlx::query(
-        "update profiles set camera_live_feeds = 'limited', camera_max_live_feeds = 3,
-                camera_snapshot_interval_seconds = 30, camera_show_without_camera = false
-          where id = $1",
-    )
-    .bind(profile)
-    .execute(&db.pool)
-    .await
-    .expect("save camera settings before the frame rate migration");
-
-    prism3d::migrate(&db.pool).await.expect("upgrade profiles");
-    let provider = common::test_provider();
-    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
-    assert_eq!(
-        read_profile_preference(&url, &cookie).await,
-        json!({
-            "live_feeds": "limited",
-            "max_live_feeds": 3,
-            "snapshot_interval_seconds": 30,
-            "show_without_camera": false,
-            "profile_scope": profile,
-        })
-    );
-}
-
 #[tokio::test]
 async fn camera_settings_persist_for_one_profile_without_changing_its_default_view() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let ada = add_profile(&db.pool, "Ada").await;
-    let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = profile_cookie(&db.pool, provider.id, ada).await;
-    let grace_cookie = profile_cookie(&db.pool, provider.id, grace).await;
-    let base = serve(&db.pool, provider.clone()).await;
+    let ada = add_profile(&db.host_pool, "Ada").await;
+    let grace = add_profile(&db.host_pool, "Grace").await;
+    let ada_cookie = profile_cookie(&db.host_pool, provider.id, ada).await;
+    let grace_cookie = profile_cookie(&db.host_pool, provider.id, grace).await;
+    let base = serve(&db, provider.clone()).await;
     let view = json!({ "default_view": "compact", "profile_scope": ada });
     assert_eq!(
         save(&format!("{base}{DISPLAY}"), &ada_cookie, &view).await,
@@ -140,6 +63,10 @@ async fn camera_settings_persist_for_one_profile_without_changing_its_default_vi
     );
 
     let url = format!("{base}{CAMERAS}");
+    assert_eq!(
+        read_profile_preference(&url, &ada_cookie).await,
+        defaults(ada)
+    );
     let mut saved = json!({
         "live_feeds": "limited",
         "max_live_feeds": 16,
@@ -161,7 +88,7 @@ async fn camera_settings_persist_for_one_profile_without_changing_its_default_vi
         StatusCode::NO_CONTENT
     );
 
-    let restarted = serve(&db.pool, provider).await;
+    let restarted = serve(&db, provider).await;
     let url = format!("{restarted}{CAMERAS}");
     assert_eq!(read_profile_preference(&url, &ada_cookie).await, saved);
     assert_eq!(
@@ -178,9 +105,9 @@ async fn camera_settings_persist_for_one_profile_without_changing_its_default_vi
 async fn older_clients_preserve_the_frame_rate_limit_and_only_zero_clears_it() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let profile = add_profile(&db.host_pool, "Ada").await;
+    let cookie = profile_cookie(&db.host_pool, provider.id, profile).await;
+    let url = format!("{}{CAMERAS}", serve(&db, provider).await);
 
     let mut legacy = defaults(profile);
     assert_eq!(save(&url, &cookie, &legacy).await, StatusCode::NO_CONTENT);
@@ -207,11 +134,11 @@ async fn older_clients_preserve_the_frame_rate_limit_and_only_zero_clears_it() {
 async fn a_stale_camera_save_leaves_both_profiles_unchanged() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let ada = add_profile(&db.pool, "Ada").await;
-    let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = profile_cookie(&db.pool, provider.id, ada).await;
-    let grace_cookie = profile_cookie(&db.pool, provider.id, grace).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let ada = add_profile(&db.host_pool, "Ada").await;
+    let grace = add_profile(&db.host_pool, "Grace").await;
+    let ada_cookie = profile_cookie(&db.host_pool, provider.id, ada).await;
+    let grace_cookie = profile_cookie(&db.host_pool, provider.id, grace).await;
+    let url = format!("{}{CAMERAS}", serve(&db, provider).await);
 
     let mut stale = read_profile_preference(&url, &ada_cookie).await;
     stale["live_feeds"] = json!("paused");
@@ -234,12 +161,12 @@ async fn a_stale_camera_save_leaves_both_profiles_unchanged() {
 async fn camera_preferences_require_a_current_session_even_in_an_open_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let removed = add_profile(&db.pool, "Ada").await;
-    let old_cookie = profile_cookie(&db.pool, provider.id, removed).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let removed = add_profile(&db.host_pool, "Ada").await;
+    let old_cookie = profile_cookie(&db.host_pool, provider.id, removed).await;
+    let url = format!("{}{CAMERAS}", serve(&db, provider).await);
     sqlx::query("delete from profiles where id = $1")
         .bind(removed)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("remove the profile before its next request");
 
@@ -266,29 +193,28 @@ async fn camera_preferences_require_a_current_session_even_in_an_open_workshop()
 }
 
 #[tokio::test]
-async fn a_camera_save_that_updates_no_profile_is_not_acknowledged() {
+async fn a_camera_save_that_writes_no_preference_is_not_acknowledged() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let profile = add_profile(&db.host_pool, "Ada").await;
+    let cookie = profile_cookie(&db.host_pool, provider.id, profile).await;
+    let url = format!("{}{CAMERAS}", serve(&db, provider).await);
     let mut preference = read_profile_preference(&url, &cookie).await;
     preference["live_feeds"] = json!("paused");
 
-    // Suppress writes on this disposable database to exercise the zero-row result
-    // without depending on the timing of an actual profile removal.
+    // A suppressed upsert reports zero rows affected even though Host admits the profile.
     sqlx::raw_sql(
         "create function skip_camera_save() returns trigger language plpgsql as $$
          begin
              return null;
          end;
          $$;
-         create trigger skip_camera_save before update of camera_live_feeds on profiles
+         create trigger skip_camera_save before insert on machine_profile_preferences
              for each row execute function skip_camera_save();",
     )
     .execute(&db.pool)
     .await
-    .expect("suppress camera preference updates in the test database");
+    .expect("suppress camera preference inserts in the test database");
 
     assert_eq!(
         save(&url, &cookie, &preference).await,
@@ -304,9 +230,9 @@ async fn a_camera_save_that_updates_no_profile_is_not_acknowledged() {
 async fn invalid_camera_settings_are_rejected_without_a_partial_save() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = profile_cookie(&db.pool, provider.id, profile).await;
-    let url = format!("{}{CAMERAS}", serve(&db.pool, provider).await);
+    let profile = add_profile(&db.host_pool, "Ada").await;
+    let cookie = profile_cookie(&db.host_pool, provider.id, profile).await;
+    let url = format!("{}{CAMERAS}", serve(&db, provider).await);
     let mut initial = defaults(profile);
     initial["max_fps"] = json!(5);
     assert_eq!(save(&url, &cookie, &initial).await, StatusCode::NO_CONTENT);
@@ -357,34 +283,36 @@ async fn postgres_rejects_invalid_camera_settings_and_fleet_view() {
          declare
              profile uuid;
          begin
-             insert into profiles (id, name) values (gen_random_uuid(), 'Ada') returning id into profile;
+             insert into machine_profile_preferences (profile_id) values (gen_random_uuid())
+                 returning profile_id into profile;
              begin
-                 update profiles set fleet_default_view = 'list' where id = profile;
+                 update machine_profile_preferences set fleet_default_view = 'list' where profile_id = profile;
                  raise exception 'Postgres accepted an unknown default layout';
              exception when check_violation then null;
              end;
              begin
-                 update profiles set camera_live_feeds = 'always' where id = profile;
+                 update machine_profile_preferences set camera_live_feeds = 'always' where profile_id = profile;
                  raise exception 'Postgres accepted an unknown playback mode';
              exception when check_violation then null;
              end;
              begin
-                 update profiles set camera_max_live_feeds = 0 where id = profile;
+                 update machine_profile_preferences set camera_max_live_feeds = 0 where profile_id = profile;
                  raise exception 'Postgres accepted a limit below one';
              exception when check_violation then null;
              end;
              begin
-                 update profiles set camera_max_live_feeds = 17 where id = profile;
+                 update machine_profile_preferences set camera_max_live_feeds = 17 where profile_id = profile;
                  raise exception 'Postgres accepted a limit above sixteen';
              exception when check_violation then null;
              end;
              begin
-                 update profiles set camera_snapshot_interval_seconds = 20 where id = profile;
+                 update machine_profile_preferences set camera_snapshot_interval_seconds = 20
+                     where profile_id = profile;
                  raise exception 'Postgres accepted an unsupported snapshot interval';
              exception when check_violation then null;
              end;
              begin
-                 update profiles set camera_max_fps = 3 where id = profile;
+                 update machine_profile_preferences set camera_max_fps = 3 where profile_id = profile;
                  raise exception 'Postgres accepted an unsupported frame rate limit';
              exception when check_violation then null;
              end;

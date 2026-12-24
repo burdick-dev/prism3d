@@ -9,7 +9,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use filament_service::{inventory::Owner, machines::Machines, migrate_standalone};
+use filament_service::{inventory::Owner, machines::Machines, migrate};
 use prism3d_contracts::{
     filament::{ledger_v1::UsageKey, stock_v1::StockMatchAccess},
     host::identity_v1::{
@@ -38,7 +38,7 @@ pub(super) struct Fixture {
 impl Fixture {
     pub async fn new() -> Self {
         let db = test_support::postgres().await;
-        migrate_standalone(&db.pool).await.unwrap();
+        migrate(&db.pool).await.unwrap();
         let (issuer, audience) = bind_caller_audience();
         Self {
             db,

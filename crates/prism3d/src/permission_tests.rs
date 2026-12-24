@@ -14,8 +14,7 @@ fn epoch_seconds() -> u64 {
 
 #[tokio::test]
 async fn a_caller_expiring_while_waiting_for_the_profile_cannot_operate() {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
+    let db = test_support::host_database().await;
     let profile = Uuid::new_v4();
     let link = sqlx::query_scalar(
         "with saved as (

@@ -65,6 +65,7 @@ impl Inventory {
 pub async fn configure(
     inventory: Option<Inventory>,
     host: &Host,
+    machines_pool: &PgPool,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
     workshop: WorkshopProfile,
@@ -73,20 +74,21 @@ pub async fn configure(
         let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
             .await
             .map_err(|_error| RunError::HomeAssistantSettings)?;
-        return Ok((Router::new(), monitor));
+        return Ok((Router::new(), with_power_bindings(monitor, machines_pool)));
     };
-    mount(inventory, host, identity, printer, workshop).await
+    mount(inventory, host, machines_pool, identity, printer, workshop).await
 }
 
 async fn mount(
     Inventory { database_url, pool }: Inventory,
     host: &Host,
+    machines_pool: &PgPool,
     identity: &Arc<LocalIdentity>,
     printer: &Runtime,
     workshop: WorkshopProfile,
 ) -> Result<(Router, HomeAssistantMonitor), RunError> {
     let settings = Settings::from_lookup(|name| match name {
-        "DATABASE_URL" => Some(database_url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(database_url.clone()),
         "PRISM3D_PUBLIC_URL" => Some(host.public_url.clone()),
         "FILAMENT_MODE" => Some("bundled".into()),
         "FILAMENT_BIND" => None,
@@ -95,15 +97,15 @@ async fn mount(
     let (materials, materials_access) = bind_filament_materials();
     let (usage, usage_access) = bind_filament_usage();
     let (placement, placement_access) = bind_filament_placement();
-    let materials_port = Arc::new(MaterialsPort::new(host.pool.clone(), materials_access));
-    let usage_port = Arc::new(UsageFeed::new(host.pool.clone(), usage_access));
+    let materials_port = Arc::new(MaterialsPort::new(machines_pool.clone(), materials_access));
+    let usage_port = Arc::new(UsageFeed::new(machines_pool.clone(), usage_access));
     let machines = Machines::new(
         materials_port.clone(),
         materials,
         usage_port.clone(),
         usage,
         Arc::new(PlacementPort::new(
-            host.pool.clone(),
+            machines_pool.clone(),
             prism3d::printer_authority(identity.clone()),
             placement_access,
         )),
@@ -153,7 +155,15 @@ async fn mount(
         printer.clone(),
         filament_changes,
     ));
-    Ok((router, monitor))
+    Ok((router, with_power_bindings(monitor, machines_pool)))
+}
+
+fn with_power_bindings(monitor: HomeAssistantMonitor, machines: &PgPool) -> HomeAssistantMonitor {
+    let (grant, access) = bind_source_bindings();
+    monitor.with_power_bindings(
+        printer_service::power_source_bindings(machines.clone(), access),
+        grant,
+    )
 }
 
 async fn maintain_history(

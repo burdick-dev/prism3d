@@ -165,7 +165,7 @@ async fn only_admins_can_see_or_change_calibration_or_request_photos() {
     let (app, id, _) = fixture(&db).await;
     let endpoint = url(&app, id);
     let initial = get(&endpoint).await;
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     for (cookie, status) in [("other=guest", 401), (member.as_str(), 403)] {
         let client = common::client();
         for request in [

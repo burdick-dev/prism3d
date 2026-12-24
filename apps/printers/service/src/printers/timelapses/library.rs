@@ -106,7 +106,7 @@ async fn save(
     })?;
     let modes = input.validate()?;
     let ids: Vec<_> = modes.keys().copied().collect();
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let saved = store::lock_printers(&mut tx, &ids)
         .await
         .map_err(internal("check timelapse printers"))?;
@@ -142,7 +142,7 @@ async fn remove(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> ApiResult<StatusCode> {
     let id = clip_id(path)?;
-    let tx = state.admin_write(&headers).await?;
+    let (tx, _grant) = state.admin_write(&headers).await?;
     match store::remove(tx, id)
         .await
         .map_err(internal("delete timelapse"))?

@@ -11,11 +11,12 @@ separate from using Home Assistant sensors.
 | Prism3D workshop | `compose.yaml` | `deploy/charts/prism3d` | `prism3d` |
 | Filament by Prism3D | `compose.filament.yaml` | `deploy/charts/filament` | `filament` |
 
-Never layer the product files, share their databases, or switch modes
-against an existing database. Use separate domains, keys, providers and
-backups. Standalone starts only Filament, Caddy and a dedicated Postgres
-database. It does not need printer tables, Projects, a bucket or search.
-Invalid modes and incompatible migration histories stop startup.
+These packages require a **fresh install**. Never layer the product files or
+share databases across owners or installations. Use separate domains, keys,
+providers and backups. Standalone runs Filament with its own Host and inventory
+databases. It does not need Machines, Projects, a bucket or search. Filament uses
+the same schema in each package; that does not make switching product modes an
+installation migration.
 
 ## Start a local sandbox
 
@@ -37,32 +38,40 @@ ephemeral session key if omitted. Standalone always requires its own
 32 random bytes) across restarts. Keep credentials out of Git, terminal
 history, shared logs and expanded `docker compose config` output.
 
-The workshop sandbox starts `postgres` for Host and Printers, and
-`filament-postgres` for Filament. It also starts `projects-postgres` when Projects
-is installed and `production-postgres` when the Production queue is enabled. Each trusts
-only a separate, private Compose network. Don't publish their ports or join
-other containers to those networks. For a lasting deployment use dedicated
-Postgres 17 databases with migration-capable owners, private connections and
-the appropriate overlay:
+Provision one database per **installed data owner**. The Compose sandbox
+provisions these automatically with separate roles, volumes and private networks.
+Don't publish database ports or connect other containers to those networks.
 
-| Additional file (after the product file) | Required URL variables |
+| Product | Owner | Compose service / volume | Database and role | Application environment |
+|---|---|---|---|---|
+| Workshop | Host | `postgres` / `postgres_data` | `prism3d` | `DATABASE_URL` |
+| Workshop | Machines | `machines-postgres` / `machines_data` | `machines` | `PRISM3D_MACHINES_DATABASE_URL` |
+| Workshop | Filament | `filament-postgres` / `filament_data` | `filament` | `PRISM3D_FILAMENT_DATABASE_URL` |
+| Workshop, with Projects | Projects | `projects-postgres` / `projects_data` | `projects` | `DATABASE_URL` on the Projects service only |
+| Workshop, with the workflow | Production | `production-postgres` / `production_data` | `production` | `PRISM3D_PRODUCTION_DATABASE_URL` |
+| Standalone | Host | `host-postgres` / `host_data` | `prism3d` | `DATABASE_URL` |
+| Standalone | Filament | `postgres` / `postgres_data` | `filament` | `PRISM3D_FILAMENT_DATABASE_URL` |
+
+For a lasting deployment, provision private Postgres 17 databases with
+migration-capable owners and use the appropriate overlay:
+
+| Additional file (after the product file) | Required variables |
 |---|---|
-| `deploy/compose/external-db.yaml` | `PRISM3D_DATABASE_URL`, `PRISM3D_FILAMENT_DATABASE_URL`; `PRISM3D_PROJECTS_DATABASE_URL` when Projects is installed; `PRISM3D_PRODUCTION_DATABASE_URL` and `PRISM3D_HOST_GRANT_HISTORY` when the workflow is enabled |
-| `deploy/compose/filament.external-db.yaml` | `FILAMENT_STANDALONE_DATABASE_URL` |
+| `deploy/compose/external-db.yaml` | `PRISM3D_DATABASE_URL` (Host), `PRISM3D_MACHINES_DATABASE_URL`, `PRISM3D_FILAMENT_DATABASE_URL`; `PRISM3D_PROJECTS_DATABASE_URL` when Projects is installed; `PRISM3D_PRODUCTION_DATABASE_URL` and `PRISM3D_HOST_GRANT_HISTORY` when the workflow is enabled |
+| `deploy/compose/filament.external-db.yaml` | `FILAMENT_STANDALONE_HOST_DATABASE_URL` (Host), `PRISM3D_FILAMENT_DATABASE_URL` |
 
 These omit the bundled databases. Supply `postgres://` URLs from a secret
-manager, percent-encoding the credentials. The workshop's URLs must point
-to different databases; use a separate role for each. Only `prism3d` and
-`workshop-schema` receive the Filament and Production URLs. Only `projects`
-receives the Projects URL, as its `DATABASE_URL`. An installed module with
-a missing URL refuses startup. The Host grant history is a non-secret,
+manager, percent-encoding the credentials. URLs must address different
+databases, even when the databases are on the same Postgres server; use a
+separate role for each. Only `prism3d` and `workshop-schema` receive the
+workshop's Host, Machines, Filament and enabled Production URLs. The Host grant history is a non-secret,
 installation-specific UUID. Keep it across ordinary restarts; use a new
 UUID after a divergent Host restore. The default Compose UUID is for the
 disposable sandbox. Keep the same `-p` and ordered
 `-f` arguments for every operation, including logs and backups. Always list the
 product file first: Compose resolves every file's relative paths from its folder. Add profile overlays **after**
-the database choice and local custom mounts last. For an existing project,
-follow [Upgrade and restore](#upgrade-and-restore) before changing overlays.
+the database choice and local custom mounts last. See
+[recovery](#upgrade-and-restore) before changing an existing installation.
 
 ## Ingress and identity
 
@@ -120,9 +129,10 @@ pod loopback. Keep untrusted sidecars out of these pods.
 
 In a dedicated namespace provision these Secrets outside Helm:
 
-- `auth`: `DATABASE_URL` and `PRISM3D_SESSION_KEY`, plus
-  `PRISM3D_FILAMENT_DATABASE_URL` for the workshop and
-  `PRISM3D_PROJECTS_DATABASE_URL` when the Projects sidecar is enabled. When
+- `auth`: `DATABASE_URL` (Host), `PRISM3D_FILAMENT_DATABASE_URL` and
+  `PRISM3D_SESSION_KEY` for either product. The workshop also requires
+  `PRISM3D_MACHINES_DATABASE_URL` and, when the Projects sidecar is enabled,
+  `PRISM3D_PROJECTS_DATABASE_URL`. When
   the workflow is enabled, also set `PRISM3D_PRODUCTION_DATABASE_URL` and
   `PRISM3D_HOST_GRANT_HISTORY`. Only Projects reads its database key, and
   only the Host reads the session key.
@@ -138,24 +148,19 @@ In a dedicated namespace provision these Secrets outside Helm:
 
 Use managed Postgres or install the optional **single-instance**, non-HA
 `deploy/charts/postgres` chart with a default storage class. Install a release
-per configured database: four for a full workshop, or one for standalone
-Filament. Each database release needs
-its own Secret with `POSTGRES_PASSWORD` (bootstrap) and `APP_PASSWORD`.
-In the `workshop` example below, use
-`postgres://prism3d:<encoded-app-password>@db-local/prism3d` for `DATABASE_URL`
-`postgres://filament:<encoded-app-password>@db-stock/filament` for
-`PRISM3D_FILAMENT_DATABASE_URL`,
-`postgres://projects:<encoded-app-password>@db-library/projects` for
-`PRISM3D_PROJECTS_DATABASE_URL`, and
-`postgres://production:<encoded-app-password>@db-queue/production` for
-`PRISM3D_PRODUCTION_DATABASE_URL`. For standalone Filament use the `inventory`
-namespace and only one release with `database=filament`. Initialization runs
-only on an empty claim. Rotating the Secret alone does not rotate a database
-password.
+per installed owner. Each database release needs its own Secret with
+`POSTGRES_PASSWORD` (bootstrap) and `APP_PASSWORD`. Build the Secret URL as
+`postgres://<database>:<encoded-app-password>@db-<release>/<database>` using
+the service and database names below. For standalone use the `inventory`
+namespace and provision Host (`database=prism3d`) and Filament
+(`database=filament`) with their own Secrets. Initialization runs only on an
+empty claim. Rotating the Secret alone does not rotate a database password.
 
 ```sh
 helm install local deploy/charts/postgres -n workshop --wait \
   --set database=prism3d,existingSecret=db,size=8Gi
+helm install machines deploy/charts/postgres -n workshop --wait \
+  --set database=machines,existingSecret=machines-db,size=8Gi
 helm install stock deploy/charts/postgres -n workshop --wait \
   --set database=filament,existingSecret=stock-db,size=8Gi
 helm install library deploy/charts/postgres -n workshop --wait \
@@ -168,7 +173,7 @@ helm install workshop deploy/charts/prism3d -n workshop --wait \
   --set projects.settingsKeySecret=storage-key,projects.storageSecret=bucket
 ```
 
-For **standalone** with its own prepared database:
+For **standalone** with its own prepared Host and Filament databases:
 
 ```sh
 helm install inventory deploy/charts/filament -n inventory --wait \
@@ -201,14 +206,12 @@ is different. The [read-only queue](../development/production-queue.md) runs ins
 independent slicer or CAD processes to enable today; see
 [ADR 0010](../adr/0010-running-services.md#the-services).
 
-In workshop Compose, `workshop-schema` waits for the Workshop, Filament and
-enabled Production Postgres health checks when local. It checks the Workshop
-for legacy shared data before applying its migrations, and checks for a
-nonempty legacy queue before initializing Production. Prism3D and bundled Projects wait for
-that successful exit; it never connects to Projects Postgres. Projects
-and standalone Filament run their own migrations before listening.
-The migration command receives the Workshop, Filament and enabled Production URLs
-but no session key, and does not start listeners or connect to printers.
+In workshop Compose, `workshop-schema` waits for the Host, Machines, Filament
+and enabled Production databases when local. The job runs the same owner
+migrations as normal Prism3D startup, with no session key, HTTP listener or
+printer connection. Prism3D waits for the job; Projects has its own startup
+and does not wait for the job or share its database. Standalone Filament
+runs the Host and Filament migrations before listening.
 If it fails, inspect
 `docker compose ... logs workshop-schema` or
 `kubectl -n workshop logs prism3d-workshop-0 -c workshop-schema` privately.
@@ -244,126 +247,58 @@ telemetry. Neither the collector nor its destination is a sign-in service.
 
 ## Upgrade and restore
 
-The old workshop package used one shared database with a Filament sidecar.
-There is no in-place upgrade from that pre-Milestone 1 layout. Keep the
-original database or volume, its backup, and the matching deployment files
-and images. Do not reset that workshop, point both URLs at its database, or
-restore its shared dump into either new owner store. Use a different Compose
-project or Helm release with fresh databases to evaluate this release.
+There is no upgrade or data import from a previous pre-Milestone 1 schema,
+including previous packages that already put some owners in separate databases.
+Keep the old release, databases, keys and files intact. Evaluate this release
+under a new Compose project or Helm release with fresh databases and separate
+Library storage. Don't reuse old volumes or claims, edit SQLx histories or
+restore an old shared dump into an owner database.
 
-With the **same** Compose project, the new files still point the Workshop
-at `postgres_data`. Compose can create the new empty `filament_data` volume
-and start PostgreSQL, but `workshop-schema` checks the Workshop history
-first. It rejects legacy history before initializing Filament's schema,
-changing inventory, or opening a listener. With Helm, the current chart
-requires the selected database URLs in the auth Secret. Its
-`workshop-schema` job checks them in the same order; a refused job must not
-be worked around by replacing the stored database or rerunning migrations
-with blank history.
+For recovery of a compatible owner-database installation:
 
-The same rule applies to a workshop that already split Filament but still
-stored Projects in the Workshop database. If Projects tables or migration
-history are present, `workshop-schema` refuses **before applying migrations**;
-the server refuses if started directly too. Compose may create an empty
-`projects_data` volume, but the Projects service cannot pass the startup gate.
-Helm's init container prevents the application containers from starting.
-Disabling Projects does not turn a mixed Workshop database into a supported
-store. Keep the old database, Library storage, keys and matching release
-intact. To retain access, keep using that compatible release. Do not remove
-tables or history, bypass the schema job, or point the new Library at the
-old bucket or managed roots with an empty database. There is no supported
-conversion from the shared layout. For a new evaluation use separate fresh
-databases **and** separate Library storage. An existing owner-only Projects
-database uses its existing migrations and can be kept or restored as below.
+1. Record the release revision and image digests, origin, profile selection and
+   owner-to-database mapping. Stop application writes and background workers, not
+   Postgres. Confirm the old printer connection owner is stopped.
+2. Export a separate encrypted backup for **each installed owner** in the
+   Compose table above (or its external/Helm equivalent). Keep the matching
+   settings encryption key, session key and provider files outside the dumps.
+   Preserve `prism3d_settings` or the standalone settings-key file if used.
+   When Projects is installed, preserve `project_storage_keys`,
+   `project_storage_settings_keys`, object storage (`projects_blobs` in the
+   sandbox) and any managed filesystem roots, with their keys. A Projects dump
+   does not contain those bytes. If the workflow is enabled, preserve the Host
+   grant history with its configuration and back up Production separately.
+3. Start only the destination databases and restore each selected dump into its
+   matching empty database. Use compatible images, the original origin and keys,
+   and the saved release selection. In Helm use a new `existingSecret` naming
+   the selected destination URLs (leave unselected owners' URLs unchanged). On
+   Compose review `config --services` with the complete file list before
+   starting the application. Don't run `down -v` on retained installs or reuse
+   another installation's database claim.
+4. Before reopening traffic, check health, sign-in, permissions, a known spool
+   and label, and a Projects file if installed. Restoring one owner does not roll
+   back its peers; reconcile references to records outside that restore point.
+   Rotate the Host grant history after a divergent **Host** restore. Never start
+   a second printer owner or replay equipment commands to verify recovery.
 
-The Production queue check refuses to replace a nonempty legacy queue with a
-new store. Preserve the original database and release. Do not delete queue
-records to get past the check; this release does not migrate them.
-
-1. Record the current revision, image digests, profile files and origin.
-   Stop writes, including background workers, before backup. Keep Postgres
-   running. On Compose stop `proxy` and either `filament` (standalone) or
-   `prism3d` and, if installed, `projects` (workshop). For Helm take the
-   application workload offline, not the database StatefulSets. Confirm
-   the old connection owner has stopped.
-2. Take an encrypted backup of each database, matching settings and identity
-   keys, provider files and any project objects and filesystem roots.
-   For Compose preserve `prism3d_settings`, `project_storage_keys`,
-   `project_storage_settings_keys` and `projects_blobs` when present. Back up
-   the workflow's `production_data` separately from `postgres_data` and
-   `filament_data`. Record the Host grant history with the deployment settings.
-   Standalone has its own optional settings-key file. Never use key
-   replacement as a restore strategy. Never share dumps; they include
-   private records and credentials.
-3. **Before the first upgrade from an anonymous Postgres volume**, dump
-   the old database using the old Compose files. Both sandboxes now mount
-   a project-scoped `postgres_data` volume; the workshop has a separate
-   `filament_data` volume and, when installed, `projects_data`. A new named
-   volume does not adopt the old data automatically. For a compatible dump,
-   start only the matching database container and restore it before starting
-   any application.
-   Retain the old volume until you verify recovery. Do not run `down -v`
-   on retained installations. Helm's `data-db-local-0` claim survives
-   uninstall; do not reuse it for another product.
-4. For ordinary upgrades keep the volumes, update the images together and
-   run `docker compose ... up --build -d --wait` or `helm upgrade` with
-   the complete saved configuration and `--wait`. The selected schemas are
-   migrated before Prism3D starts. If initialization
-   fails, keep traffic off, inspect private
-   logs, and correct configuration or recover forward. Do not edit SQLx
-   history or assume rolling back an image rolls back the database.
-5. **When changing Compose profiles or database overlays**, keep the same
-   dedicated project name. After backup, run `docker compose ... stop`
-   using the old files. For an external database cutover,
-   restore each dump to its matching new empty database before starting applications.
-   Review `docker compose ... config --services` with the complete **new**
-   file list. Use `docker compose ... up --build -d --wait --remove-orphans`
-   with that list to remove omitted containers, not their named volumes.
-   Verify `docker compose ... ps --all --orphans --services` against the
-   new list before reopening traffic. Expect no `postgres`, `filament-postgres`,
-   `projects-postgres` or `production-postgres` after switching to external Postgres.
-   Without the workflow, `production-postgres` is omitted without losing Projects.
-   Expect no `projects`, `projects-postgres`, `project-storage-init`, `rustfs`
-   or `searxng` with `deploy/compose/no-projects.yaml`. Keep the old volumes and
-   backups until recovery is verified.
-6. To recover, restore into **fresh** dedicated databases, restore the
-   matching files and keys, and start compatible images with the original
-   origin. For Helm use a new `existingSecret` pointing at the restored
-   databases so the pod is recreated. Before enabling traffic, check health,
-   sign-in, a known place and spool, their labels, permissions and a Projects
-   file if applicable. Never start a second printer owner for verification.
-
-Run from the checkout with `BACKUP_DIR` set to a protected backup directory.
-For the workshop sandbox stopped except for Postgres:
+For example, export Workshop Machines into a protected `BACKUP_DIR` while
+application services are stopped. Repeat for the installed owners, replacing
+the service, role and database with the matching row in the table. For
+standalone use `compose.filament.yaml` with the standalone session key set.
 
 ```sh
 umask 077
-docker compose -p workshop -f compose.yaml exec -T postgres \
-  pg_dump -U prism3d -Fc prism3d > "$BACKUP_DIR/workshop.dump"
-docker compose -p workshop -f compose.yaml exec -T filament-postgres \
-  pg_dump -U filament -Fc filament > "$BACKUP_DIR/workshop-filament.dump"
-docker compose -p workshop -f compose.yaml exec -T projects-postgres \
-  pg_dump -U projects -Fc projects > "$BACKUP_DIR/workshop-projects.dump"
-# On the fresh destination, with Postgres running and no application writers:
-docker compose -p workshop -f compose.yaml exec -T postgres \
-  pg_restore -U prism3d -d prism3d --exit-on-error < "$BACKUP_DIR/workshop.dump"
-docker compose -p workshop -f compose.yaml exec -T filament-postgres \
-  pg_restore -U filament -d filament --exit-on-error < "$BACKUP_DIR/workshop-filament.dump"
-docker compose -p workshop -f compose.yaml exec -T projects-postgres \
-  pg_restore -U projects -d projects --exit-on-error < "$BACKUP_DIR/workshop-projects.dump"
+docker compose -p workshop -f compose.yaml exec -T machines-postgres \
+  pg_dump -U machines -Fc machines > "$BACKUP_DIR/machines.dump"
+# On the fresh destination project with only the selected Postgres running:
+docker compose -p workshop-recovery -f compose.yaml exec -T machines-postgres \
+  pg_restore -U machines -d machines --exit-on-error < "$BACKUP_DIR/machines.dump"
 ```
 
-For the standalone sandbox, keep `FILAMENT_STANDALONE_SESSION_KEY` set.
-Replace `prism3d-filament` if you chose a different project name:
-
-```sh
-umask 077
-docker compose -p prism3d-filament -f compose.filament.yaml exec -T postgres \
-  pg_dump -U filament -Fc filament > "$BACKUP_DIR/filament.dump"
-# On the fresh destination, with Postgres running and no application writers:
-docker compose -p prism3d-filament -f compose.filament.yaml exec -T postgres \
-  pg_restore -U filament -d filament --exit-on-error < "$BACKUP_DIR/filament.dump"
-```
+These are recovery inputs for [#622](https://github.com/burdick-dev/prism3d/issues/622)
+and [#544](https://github.com/burdick-dev/prism3d/issues/544), not an online
+snapshot service. Independently timed dumps taken during writes do not establish
+a consistent point across owners and file storage.
 
 ### Physical label acceptance
 

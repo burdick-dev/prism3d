@@ -3,7 +3,6 @@
 
 use crate::support;
 
-use filament_service::bundled_migrator;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -598,17 +597,16 @@ async fn two_spools_put_in_one_slot_at_once_leave_one_there() {
 }
 
 #[tokio::test]
-async fn a_printer_place_becomes_its_printers_external_holder_with_its_spools() {
+async fn an_external_holder_stays_visible_with_its_spools_until_they_are_moved() {
     let postgres = test_support::postgres().await;
-    bundled_migrator()
-        .run_to(6, &postgres.pool)
+    filament_service::migrate(&postgres.pool)
         .await
-        .expect("migrations to 0006");
+        .expect("inventory baseline");
     let place = Uuid::from_u128(10);
     for statement in [
-        "insert into places (id, kind, name, printer_id) values \
-         ('00000000-0000-0000-0000-00000000000a', 'printer', 'H2D', \
-          '00000000-0000-0000-0000-000000000001')",
+        "insert into places (id, kind, name, printer_id, holder, label) values \
+         ('00000000-0000-0000-0000-00000000000a', 'external', 'H2D', \
+          '00000000-0000-0000-0000-000000000001', 'external', 'External')",
         "insert into spools (id, place_id, remaining_weight_grams, starting_weight_grams, \
          catalog_id, bought_as) values (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', \
          800, 1000, '0f6c2f6e-0001-4000-8000-000000000001', 'refill')",

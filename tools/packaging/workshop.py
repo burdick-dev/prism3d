@@ -27,12 +27,15 @@ from tools.packaging.checks import (
     mapping,
     require,
     sequence,
+    succeeds,
 )
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 PUBLIC_URL = "https://workshop.example.org"
 OTLP_HOST = "collector.example.org:4318"
 DATABASE_URL = "postgres://db.example.org/prism3d"
+MACHINES_DATABASE = "PRISM3D_MACHINES_DATABASE_URL"
+MACHINES_DATABASE_URL = "postgres://machines-db.example.org/machines"
 FILAMENT_DATABASE_URL = "postgres://filament-db.example.org/filament"
 FILAMENT_DATABASE = "PRISM3D_FILAMENT_DATABASE_URL"
 PRODUCTION_DATABASE = "PRISM3D_PRODUCTION_DATABASE_URL"
@@ -49,6 +52,7 @@ SESSION_KEY = "PRISM3D_SESSION_KEY"
 SETTINGS_KEY_FILE = "PRISM3D_SETTINGS_KEY_FILE"
 SANDBOX_DATABASES = {
     "DATABASE_URL": "postgres://prism3d@postgres/prism3d",
+    MACHINES_DATABASE: "postgres://machines@machines-postgres/machines",
     FILAMENT_DATABASE: "postgres://filament@filament-postgres/filament",
 }
 SOCKET_DIR = "/run/prism3d/ingress"
@@ -57,6 +61,7 @@ CADDY_HOME = {"XDG_CONFIG_HOME": "/tmp", "XDG_DATA_HOME": "/tmp"}
 INGRESS_OWNER = "10001:10001"
 LEGACY_FILAMENT_ENV = {"FILAMENT_BIND", "FILAMENT_MODE", "FILAMENT_UPSTREAM"}
 PRIVATE_ENV = {
+    MACHINES_DATABASE,
     FILAMENT_DATABASE,
     PROJECTS_DATABASE,
     PRODUCTION_DATABASE,
@@ -67,6 +72,7 @@ PRIVATE_ENV = {
 }
 SANDBOX_POSTGRES = {
     "postgres": ("database", "postgres_data", "prism3d"),
+    "machines-postgres": ("machines_database", "machines_data", "machines"),
     "filament-postgres": ("filament_database", "filament_data", "filament"),
     PRODUCTION_POSTGRES: ("production_database", "production_data", "production"),
 }
@@ -127,8 +133,9 @@ class Rule(Enum):
     PROXY_PROFILES = "the proxy must be told Projects and the workflow are off, and nothing else"
     POSTGRES_REMOVED = "an external database must remove the Postgres service"
     POSTGRES_VOLUME_REMOVED = "an external database must remove the Postgres volume"
+    MISSING_DATABASE_URL = "external Compose accepted a missing required database URL"
     APP_DATABASE_URL = "the app must use the external database URL"
-    PROJECTS_STARTUP = "Projects must pass the workshop migration gate and use only its own database"
+    PROJECTS_STARTUP = "Projects must start independently of the workshop migration gate"
     INGRESS_POLICY = "the chart must ship the checked-in Caddyfile"
     HEALTH_POLICY = "the chart must ship the checked-in health.yaml"
     ONE_REPLICA = "the workshop must run one replica"
@@ -155,9 +162,8 @@ class Rule(Enum):
     DATABASE_SECRET = "the database chart must not create a Secret"
 
 
-def _waits_for(service: object, expected: dict[str, str], *, except_for: str = "") -> bool:
+def _waits_for(service: object, expected: dict[str, str]) -> bool:
     depends = mapping(at(service, "depends_on"))
-    depends.pop(except_for, None)
     return keys(depends) == sorted(expected) and all(
         at(depends, name, "condition") == condition and at(depends, name, "required") is not False
         for name, condition in expected.items()
@@ -327,7 +333,7 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
         return  # The service-set check already reports an omitted Projects service.
     networks = {"default", "project_storage"}
     expected_peers: set[str] = set()
-    gates = {"workshop-schema": "service_completed_successfully"}
+    gates: dict[str, str] = {}
     if sandbox:
         networks.add(PROJECTS_NETWORK)
         expected_peers.update(("projects", PROJECTS_POSTGRES))
@@ -339,7 +345,13 @@ def _check_projects_database(found: Findings, config: object, url: str, *, sandb
         "projects",
     )
     found.expect(Rule.APP_DATABASE_URL, at(projects, "environment", "DATABASE_URL") == url, "projects")
-    found.expect(Rule.PROJECTS_STARTUP, _waits_for(projects, gates, except_for="project-storage-init"))
+    dependencies = mapping(at(projects, "depends_on"))
+    storage = dependencies.pop("project-storage-init", None)
+    found.expect(
+        Rule.PROJECTS_STARTUP,
+        storage == {"condition": "service_completed_successfully", "required": False}
+        and _waits_for({"depends_on": dependencies}, gates),
+    )
 
 
 def _sandbox_workshop(config: object, services: set[str]) -> Findings:
@@ -376,12 +388,13 @@ def check_default(config: object, public_url: str) -> list[Problem]:
     return found.problems
 
 
-def check_no_workflow(config: object) -> list[Problem]:
-    found = _sandbox_workshop(config, SANDBOX_SERVICES - {PRODUCTION_POSTGRES})
+def check_no_workflow(config: object, *, search: bool = True) -> list[Problem]:
+    omitted = {PRODUCTION_POSTGRES} if search else {PRODUCTION_POSTGRES, "searxng"}
+    found = _sandbox_workshop(config, SANDBOX_SERVICES - omitted)
     found.expect(Rule.STAGING_VOLUME, at(config, "volumes", "project_staging") is None)
     found.expect(Rule.PROJECTS_KEPT, at(config, "services", "projects") is not None)
     found.expect(
-        Rule.STAGING_DIRECTORY, at(config, "services", "projects", "environment", "PROJECT_STAGING_DIR") is None
+        Rule.STAGING_DIRECTORY, at(config, "services", "projects", "environment", "PROJECT_STAGING_DIR") in (None, "")
     )
     found.expect(
         Rule.WORKFLOW_PROFILE, at(config, "services", "proxy", "environment", "WORKFLOW_PROFILE") == "without_workflow"
@@ -398,7 +411,7 @@ def check_no_projects(config: object) -> list[Problem]:
 def _check_no_projects_compose(found: Findings, config: object, *, sandbox: bool) -> None:
     volumes = {"prism3d_settings", "workshop_ingress"}
     if sandbox:
-        volumes.update(("postgres_data", "filament_data"))
+        volumes.update(volume for _, volume, _ in _local_postgres(False).values())
     found.expect(Rule.VOLUMES, keys(at(config, "volumes")) == sorted(volumes))
     found.expect(
         Rule.PROXY_PROFILES,
@@ -427,7 +440,7 @@ def check_external_database(
     found.expect(
         Rule.APP_DATABASE_NETWORK,
         keys(at(services, "prism3d", "networks")) == ["default"]
-        and not {"filament_database", PROJECTS_NETWORK, "production_database"}.intersection(
+        and not {network for network, _, _ in (*SANDBOX_POSTGRES.values(), PROJECTS_STORE)}.intersection(
             keys(at(config, "networks"))
         ),
         "prism3d",
@@ -441,6 +454,7 @@ def check_external_database(
         config,
         {
             "DATABASE_URL": database_url,
+            MACHINES_DATABASE: MACHINES_DATABASE_URL,
             FILAMENT_DATABASE: filament_database_url,
             **_workflow_settings(PRODUCTION_DATABASE_URL, EXTERNAL_HOST_HISTORY, workflow),
         },
@@ -515,7 +529,8 @@ def _helm_workflow(workflow: bool) -> dict[str, object]:
 
 def _check_schema_init(found: Findings, schema: object, apps: dict[str, object], workflow: bool) -> None:
     prism3d = at(apps, "prism3d")
-    env = [_auth_secret("DATABASE_URL"), _auth_secret(FILAMENT_DATABASE), *_helm_workflow(workflow).values()]
+    env: list[object] = [_auth_secret(key) for key in ("DATABASE_URL", MACHINES_DATABASE, FILAMENT_DATABASE)]
+    env.extend(_helm_workflow(workflow).values())
     found.expect(
         Rule.SCHEMA_INIT,
         at(schema, "command") == ["prism3d", "migrate"]
@@ -591,7 +606,7 @@ def _check_helm_ingress(found: Findings, pod: object) -> None:
 
 def _check_helm_identity(found: Findings, workshop: object, volumes: object) -> None:
     prism3d = index(at(workshop, "env"))
-    for key in ("DATABASE_URL", FILAMENT_DATABASE):
+    for key in ("DATABASE_URL", MACHINES_DATABASE, FILAMENT_DATABASE):
         found.expect(Rule.APP_DATABASE_SECRET, at(prism3d, key) == _auth_secret(key), key)
     found.expect(
         Rule.PRINTER_ENVIRONMENT,
@@ -850,6 +865,10 @@ def _check_compose_packages() -> str:
 
     require("workshop Compose", check_default(compose(), PUBLIC_URL))
     require("workshop Compose without the workflow", check_no_workflow(compose("deploy/compose/no-workflow.yaml")))
+    require(
+        "workshop Compose without search or workflow",
+        check_no_workflow(compose("deploy/compose/no-searxng.yaml", "deploy/compose/no-workflow.yaml"), search=False),
+    )
     require("workshop Compose without Projects", check_no_projects(compose("deploy/compose/no-projects.yaml")))
     telemetry_config = compose("deploy/compose/telemetry.yaml")
     require("workshop Compose with telemetry", check_telemetry_overlay(telemetry_config))
@@ -859,16 +878,35 @@ def _check_compose_packages() -> str:
         _sandbox_workshop(compose("deploy/compose/tailscale.yaml"), SANDBOX_SERVICES | {"tailscale"}).problems,
     )
     env["PRISM3D_DATABASE_URL"] = DATABASE_URL
+    env[MACHINES_DATABASE] = MACHINES_DATABASE_URL
     env[FILAMENT_DATABASE] = FILAMENT_DATABASE_URL
     env[PRODUCTION_DATABASE] = PRODUCTION_DATABASE_URL
     env[HOST_HISTORY] = EXTERNAL_HOST_HISTORY
     env[PROJECTS_DATABASE] = PROJECTS_DATABASE_URL
     session_key = base64.b64encode(secrets.token_bytes(32)).decode()
     env[SESSION_KEY] = session_key
+    external = "deploy/compose/external-db.yaml"
+    command = [
+        "docker",
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-f",
+        "compose.yaml",
+        "-f",
+        external,
+        "config",
+        "--quiet",
+    ]
+    for key in ("PRISM3D_DATABASE_URL", MACHINES_DATABASE, FILAMENT_DATABASE):
+        require(
+            "external workshop",
+            [Problem(Rule.MISSING_DATABASE_URL, key)] if succeeds(command, {**env, key: ""}) else [],
+        )
     require(
         "workshop Compose with an external database",
         check_external_database(
-            compose("deploy/compose/external-db.yaml"),
+            compose(external),
             DATABASE_URL,
             FILAMENT_DATABASE_URL,
             session_key,
@@ -880,7 +918,7 @@ def _check_compose_packages() -> str:
     require(
         "workshop Compose with external databases and no workflow",
         check_external_database(
-            compose("deploy/compose/external-db.yaml", "deploy/compose/no-workflow.yaml"),
+            compose(external, "deploy/compose/no-workflow.yaml"),
             DATABASE_URL,
             FILAMENT_DATABASE_URL,
             session_key,
@@ -892,7 +930,7 @@ def _check_compose_packages() -> str:
     require(
         "workshop Compose with an external database and no Projects",
         check_external_database(
-            compose("deploy/compose/external-db.yaml", "deploy/compose/no-projects.yaml"),
+            compose(external, "deploy/compose/no-projects.yaml"),
             DATABASE_URL,
             FILAMENT_DATABASE_URL,
             session_key,

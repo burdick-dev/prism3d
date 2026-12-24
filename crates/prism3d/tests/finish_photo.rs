@@ -142,7 +142,7 @@ async fn printing_with_still() -> (common::Database, App, Print, Arc<AtomicUsize
         cameras: prism3d::Cameras::with_fixture(Duration::from_secs(10), camera),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let port = camera.port();
     let created = common::client()
         .post(format!("{}/api/printers", app.url))
@@ -228,7 +228,7 @@ async fn a_finished_job_keeps_the_newest_photo_of_its_last_stretch() {
         cameras: prism3d::Cameras::with_fixture(Duration::ZERO, camera),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let body = json!({"name": "U1", "address": address, "model": "snapmaker-u1"});
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))

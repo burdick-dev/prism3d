@@ -28,7 +28,7 @@ async fn a_provider_edit_or_removal_cannot_outlive_admin_authority() -> sqlx::Re
         browser(ADMIN).put(&url).json(&edit),
         browser(ADMIN).delete(&url),
     ] {
-        let mut lock = app.db.pool.begin().await?;
+        let mut lock = app.host.pool.begin().await?;
         sqlx::query("select id from ai_providers for update")
             .execute(&mut *lock)
             .await?;
@@ -86,7 +86,7 @@ async fn revoking_during_the_model_lookup_keeps_the_file_local() -> sqlx::Result
         }),
     );
     let request = reader(&app, adapter).await;
-    let mut lock = app.db.pool.begin().await?;
+    let mut lock = app.host.pool.begin().await?;
     sqlx::query("lock table ai_model_choices in access exclusive mode")
         .execute(&mut *lock)
         .await?;

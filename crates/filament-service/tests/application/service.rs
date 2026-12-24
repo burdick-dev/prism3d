@@ -44,7 +44,7 @@ fn settings(database_url: &str) -> Settings {
 
 #[tokio::test]
 async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_path() {
-    let workshop = test_support::migrated_by_prism3d().await;
+    let workshop = test_support::host_database().await;
     let postgres = test_support::postgres().await;
     let prism3d_history = || {
         sqlx::query_scalar::<_, i64>("select count(*) from _sqlx_migrations")
@@ -54,7 +54,7 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     let (listener, router) = filament_service::start(&settings(&postgres.url))
         .await
         .expect("start");
-    assert!(table_exists(&postgres.pool, filament_service::MIGRATION_HISTORY).await);
+    assert!(table_exists(&postgres.pool, "_sqlx_migrations").await);
     assert!(!table_exists(&postgres.pool, "printers").await);
     assert!(!table_exists(&workshop.pool, "spools").await);
     assert_eq!(prism3d_history().await.expect("prism3d history"), before);
@@ -108,9 +108,11 @@ async fn the_program_requires_a_database_url_before_connecting() {
         String::from_utf8_lossy(&missing.stdout)
     );
 
-    let run = |database_url: Option<&'static str>| {
+    let host = test_support::postgres().await;
+    let run = |inventory: Option<&'static str>, host: Option<String>| {
         filament_service::run(move |name| match name {
-            "DATABASE_URL" => database_url.map(str::to_owned),
+            "DATABASE_URL" => host.clone(),
+            "PRISM3D_FILAMENT_DATABASE_URL" => inventory.map(str::to_owned),
             "FILAMENT_MODE" => Some("standalone".into()),
             "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
             "PRISM3D_PUBLIC_URL" => Some(PUBLIC_URL.into()),
@@ -118,12 +120,59 @@ async fn the_program_requires_a_database_url_before_connecting() {
             _ => None,
         })
     };
-    // Changing only DATABASE_URL moves the refusal from configuration to connection.
-    assert!(matches!(run(None).await, Err(StartError::Refused(_))));
     assert!(matches!(
-        run(Some("not a database url")).await,
+        run(None, Some(host.url.clone())).await,
+        Err(StartError::Refused(_))
+    ));
+    assert!(matches!(
+        run(Some("not an inventory URL"), None).await,
+        Err(StartError::MissingHostDatabase)
+    ));
+    assert!(matches!(
+        run(Some("not an inventory URL"), Some(host.url.clone())).await,
         Err(StartError::Database(_))
     ));
+}
+
+#[tokio::test]
+async fn standalone_entry_point_serves_from_two_fresh_owner_databases() {
+    let (host, inventory) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = reserved.local_addr().unwrap();
+    drop(reserved);
+    let service = filament_service::run(|name| match name {
+        "FILAMENT_MODE" => Some("standalone".into()),
+        "DATABASE_URL" => Some(host.url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(inventory.url.clone()),
+        "FILAMENT_BIND" => Some(address.to_string()),
+        "PRISM3D_PUBLIC_URL" => Some(format!("http://localhost:{}", address.port())),
+        "PRISM3D_SESSION_KEY" => Some("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU=".into()),
+        "FILAMENT_CATALOG" => Some("/nonexistent/catalog".into()),
+        _ => None,
+    });
+    tokio::pin!(service);
+    let health = format!("http://{address}/api/filament/health");
+    let (status, body) = tokio::select! {
+        result = &mut service => panic!("standalone stopped during startup: {result:?}"),
+        response = tokio::time::timeout(std::time::Duration::from_secs(20), wait_for_health(&health)) => {
+            response.expect("standalone Filament starts")
+        }
+    };
+    assert_eq!(status, 200);
+    assert_eq!(body, "ok");
+    assert!(table_exists(&host.pool, "profiles").await);
+    assert!(!table_exists(&host.pool, "spools").await);
+    assert!(!table_exists(&inventory.pool, "profiles").await);
+    assert!(table_exists(&inventory.pool, "spools").await);
+}
+
+async fn wait_for_health(url: &str) -> (reqwest::StatusCode, String) {
+    loop {
+        if let Ok(response) = reqwest::get(url).await {
+            return (response.status(), response.text().await.unwrap());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
 }
 
 #[tokio::test]
@@ -139,7 +188,7 @@ async fn the_program_refuses_to_start_on_an_invalid_public_origin_or_bind_addres
         Some("http://prism3d.example"),
     ] {
         let refused = filament_service::run(|name| match name {
-            "DATABASE_URL" => Some("postgres://unused".to_string()),
+            "PRISM3D_FILAMENT_DATABASE_URL" => Some("postgres://unused".to_string()),
             "FILAMENT_MODE" => Some("standalone".into()),
             "PRISM3D_PUBLIC_URL" => url.map(str::to_string),
             _ => None,
@@ -149,7 +198,7 @@ async fn the_program_refuses_to_start_on_an_invalid_public_origin_or_bind_addres
     }
 
     let bad_bind = filament_service::run(|name| match name {
-        "DATABASE_URL" => Some("postgres://unused".to_string()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some("postgres://unused".to_string()),
         "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example".to_string()),
         "FILAMENT_MODE" => Some("standalone".into()),
         "FILAMENT_BIND" => Some("port 8080".to_string()),
@@ -173,12 +222,14 @@ async fn the_program_refuses_bundled_mode_before_opening_a_database() {
 fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise() {
     let url = || Some("postgres://db".to_string());
     let default = Settings::from_lookup(|name| match name {
-        "DATABASE_URL" => url(),
+        "DATABASE_URL" => Some("postgres://host".into()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => url(),
         "PRISM3D_PUBLIC_URL" => Some("https://prism3d.example/".to_string()),
         _ => None,
     })
     .expect("settings");
     assert_eq!(default.mode, Mode::Bundled);
+    assert_eq!(default.database_url, "postgres://db");
     assert_eq!(default.public_url, "https://prism3d.example");
     assert_eq!(default.bind.to_string(), "0.0.0.0:8080");
     assert_eq!(
@@ -191,7 +242,7 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
     );
     assert_eq!(default.tailscale_api, "https://api.tailscale.com");
     let chosen = Settings::from_lookup(|name| match name {
-        "DATABASE_URL" => url(),
+        "PRISM3D_FILAMENT_DATABASE_URL" => url(),
         "PRISM3D_PUBLIC_URL" => Some("http://127.0.0.1:8080".to_string()),
         "FILAMENT_BIND" => Some("127.0.0.1:9000".to_string()),
         "FILAMENT_CATALOG" => Some("/data/catalog".to_string()),
@@ -208,7 +259,7 @@ fn it_listens_on_port_8080_and_reads_the_baked_in_catalog_unless_told_otherwise(
 
 fn configured(database: &str, mode: &str) -> Result<Settings, String> {
     Settings::from_lookup(|key| match key {
-        "DATABASE_URL" => Some(database.into()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(database.into()),
         "PRISM3D_PUBLIC_URL" => Some("https://stock.example".into()),
         "FILAMENT_MODE" => Some(mode.into()),
         _ => None,
@@ -253,7 +304,7 @@ async fn app_requires_its_own_host_and_supervisor_configuration_before_connectin
         (Some("fixture"), "FILAMENT_INTEGRATION_BIND"),
     ] {
         let refused = filament_service::run(|name| match name {
-            "DATABASE_URL" => Some(database.into()),
+            "PRISM3D_FILAMENT_DATABASE_URL" => Some(database.into()),
             "PRISM3D_PUBLIC_URL" => Some(app.public_url.clone()),
             "FILAMENT_MODE" => Some("home-assistant".into()),
             "PRISM3D_SESSION_KEY" => Some("not a fallback".into()),
@@ -281,13 +332,13 @@ async fn standalone_cannot_start_in_proxy_identity_mode_even_on_loopback() {
 }
 
 #[tokio::test]
-async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop() {
-    let standalone = test_support::postgres().await;
+async fn standalone_starts_with_separate_empty_inventory_and_host_databases() {
+    let (standalone, host) = tokio::join!(test_support::postgres(), test_support::postgres());
     let mut config = configured(&standalone.url, "standalone").unwrap();
     config.bind.set_port(0);
     let mut key = [0; 32];
     getrandom::fill(&mut key).unwrap();
-    let (listener, router) = filament_service::start_with_identity(&config, key, vec![])
+    let (listener, router) = filament_service::start_with_identity(&config, &host.url, key, vec![])
         .await
         .expect("start");
     let address = listener.local_addr().unwrap();
@@ -303,9 +354,18 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
         response.json::<serde_json::Value>().await.unwrap(),
         serde_json::json!({ "places": [], "not_placed": [] })
     );
-    for table in ["printers", "printer_positions", "jobs", "_sqlx_migrations"] {
+    for table in [
+        "printers",
+        "printer_positions",
+        "jobs",
+        "profiles",
+        "ai_providers",
+        "home_assistant_connection",
+    ] {
         assert!(!table_exists(&standalone.pool, table).await, "{table}");
     }
+    assert!(table_exists(&host.pool, "profiles").await);
+    assert!(!table_exists(&host.pool, "spools").await);
     // A spawned printer worker logs failed reads rather than failing HTTP requests.
     // Check the subscriptions separately from the inventory response.
     let listeners: Vec<String> = sqlx::query_scalar(
@@ -320,16 +380,21 @@ async fn standalone_starts_on_empty_postgres_and_never_falls_back_to_a_workshop(
     assert!(listens("filament_changes"), "{channels:?}");
     assert!(!listens("printer_positions"), "{channels:?}");
 
-    let workshop = test_support::postgres().await;
-    filament_service::migrate(&workshop.pool).await.unwrap();
-    config.database_url.clone_from(&workshop.url);
-    let refused = filament_service::start_with_identity(&config, key, vec![]).await;
-    assert!(matches!(
-        refused,
-        Err(StartError::Migration(
-            MigrateError::VersionMissing(_) | MigrateError::VersionMismatch(0)
-        ))
-    ));
+    // Mounting the same inventory in a different release no longer changes its history.
+    drop(
+        filament_service::start(&settings(&standalone.url))
+            .await
+            .unwrap(),
+    );
+}
+
+#[tokio::test]
+async fn standalone_rejects_one_database_for_both_owners_before_writing_either_history() {
+    let db = test_support::postgres().await;
+    let config = configured(&db.url, "standalone").unwrap();
+    let refused = filament_service::start_with_identity(&config, &db.url, [0; 32], vec![]).await;
+    assert!(matches!(refused, Err(StartError::SharedDatabase)));
+    assert!(!table_exists(&db.pool, "_sqlx_migrations").await);
 }
 
 #[tokio::test]
@@ -355,37 +420,27 @@ async fn it_refuses_to_start_when_its_port_is_taken() {
 
 #[tokio::test]
 async fn bundled_startup_refuses_to_adopt_the_workshop_database() {
-    let workshop = test_support::migrated_by_prism3d().await;
-    let refused = filament_service::start(&settings(&workshop.url)).await;
-    assert!(matches!(
-        refused,
-        Err(StartError::Migration(MigrateError::ExecuteMigration(_, 0)))
-    ));
-    assert!(!table_exists(&workshop.pool, "spools").await);
-}
-
-#[tokio::test]
-async fn bundled_startup_refuses_a_standalone_database() {
-    let postgres = test_support::postgres().await;
-    filament_service::migrate_standalone(&postgres.pool)
-        .await
-        .expect("standalone database");
-    let refused = filament_service::start(&settings(&postgres.url)).await;
-    assert!(
-        matches!(
-            refused,
-            Err(StartError::Migration(MigrateError::VersionMissing(_)))
-        ),
-        "must not serve standalone"
+    let (host, machines) = tokio::join!(
+        test_support::host_database(),
+        test_support::machines_database()
     );
+    for peer in [&host, &machines] {
+        let refused = filament_service::start(&settings(&peer.url)).await;
+        assert!(matches!(
+            refused,
+            Err(StartError::Migration(
+                MigrateError::VersionMismatch(1) | MigrateError::VersionMissing(_)
+            ))
+        ));
+        assert!(!table_exists(&peer.pool, "spools").await);
+    }
 }
 
 #[tokio::test]
 async fn it_refuses_to_start_when_a_migration_fails() {
     let postgres = test_support::postgres().await;
     // A history table that is not one: the migrator cannot read it, so nothing may start.
-    assert_eq!(filament_service::MIGRATION_HISTORY, "_filament_migrations");
-    sqlx::query("create table _filament_migrations (unexpected int)")
+    sqlx::query("create table _sqlx_migrations (unexpected int)")
         .execute(&postgres.pool)
         .await
         .expect("create a broken history");

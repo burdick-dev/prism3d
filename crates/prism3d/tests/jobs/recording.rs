@@ -35,7 +35,7 @@ async fn only_admins_can_read_or_update_the_workshop_policy_and_stale_edits_conf
     let url = format!("{}/api/printers/recording-policy", app.url);
     let initial = policy(&app).await;
     assert_eq!(initial["threshold"], "first_flow");
-    let visitor = anonymous::serve(&db.pool).await;
+    let visitor = anonymous::serve(&db).await;
     let guest = format!("{}/api/printers/recording-policy", visitor.url);
     for request in [
         common::client().get(&guest),
@@ -43,7 +43,7 @@ async fn only_admins_can_read_or_update_the_workshop_policy_and_stale_edits_conf
     ] {
         assert_eq!(request.send().await.unwrap().status(), 401);
     }
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     for request in [
         common::client().get(&url),
         common::client().put(&url).json(&initial),
@@ -133,16 +133,25 @@ async fn heating_progress_and_estimates_are_not_flow_and_cancellation_is_still_a
 #[tokio::test]
 async fn flow_survives_restart_and_policy_changes_without_legacy_production_tables() {
     let db = common::database().await;
-    // Dispose of the obsolete workflow schema only in this private test
-    // database. RESTRICT also proves that neither jobs nor the physical view
-    // still has a schema dependency on it.
-    sqlx::query(
-        "drop table production_start_authorizations, production_bed_reviews,
-                    production_jobs, production_requests, production_submissions restrict",
+    let legacy_tables: Vec<String> = sqlx::query_scalar(
+        "select table_name from information_schema.tables
+         where table_schema = 'public'
+           and table_name in ('production_start_authorizations', 'production_bed_reviews',
+                              'production_jobs', 'production_requests', 'production_submissions')",
     )
-    .execute(&db.pool)
+    .fetch_all(&db.pool)
     .await
     .unwrap();
+    assert_eq!(legacy_tables, Vec::<String>::new());
+    let legacy_column: bool = sqlx::query_scalar(
+        "select exists(select from information_schema.columns
+         where table_schema = 'public' and table_name in ('jobs', 'recorded_prints')
+           and column_name = 'dispatch_review_id')",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert!(!legacy_column);
     let Bench { printer, id, app } = bench(&db, report("printing", "1", Value::Null)).await;
     until_jobs(&db, id, &[("same.gcode", Some("1"), false, &["started"])]).await;
     change(&app, "completion").await;

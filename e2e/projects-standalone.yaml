@@ -7,8 +7,6 @@ services:
       POSTGRES_DB: identity
       POSTGRES_HOST_AUTH_METHOD: trust
     networks: [identity-database]
-    volumes:
-      - ../crates/filament-service/migrations/standalone/0033_local_identity.sql:/docker-entrypoint-initdb.d/identity.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fixture", "-d", "identity"]
       interval: 1s

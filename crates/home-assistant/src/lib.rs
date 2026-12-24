@@ -9,12 +9,15 @@ mod observations;
 pub mod place_sensors;
 mod store;
 
+use std::sync::Arc;
+
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
+use prism3d_contracts::host::source_bindings_v1::SourceBindingsGrant;
 use prism3d_home_assistant_protocol::{client, devices};
 use prism3d_identity::ingress::{Ingress, VerifiedUser};
 use prism3d_identity::sign_in::permissions::{self, Access, Action};
@@ -98,9 +101,33 @@ async fn local(State(host): State<Host>, mut request: Request, next: Next) -> Ap
     Ok(response)
 }
 
-/// Only mount behind the host's ingress gate. No connection editor, saved
-/// token, test endpoint or manual fallback exists in this distribution.
-pub async fn supervisor_routes(pool: PgPool, ingress: Ingress) -> sqlx::Result<Router> {
+/// Mount Supervisor sensors through Filament's registered projection, never its database.
+/// Only mount behind the Host's ingress gate.
+///
+/// # Errors
+/// Returns a database error if the Host's provisioned Supervisor source cannot be read.
+pub async fn supervisor_routes_with_filament(
+    pool: PgPool,
+    ingress: Ingress,
+    sensors: Arc<dyn place_sensors::PlaceSensors>,
+    grant: SourceBindingsGrant,
+) -> sqlx::Result<Router> {
+    supervisor_routes_with_places(
+        pool,
+        ingress,
+        place_sensors::Places::Separate {
+            sensors,
+            grant: Arc::new(grant),
+        },
+    )
+    .await
+}
+
+async fn supervisor_routes_with_places(
+    pool: PgPool,
+    ingress: Ingress,
+    places: place_sensors::Places,
+) -> sqlx::Result<Router> {
     let (url, source_id, revision) =
         sqlx::query_as("select url, source_id, revision from home_assistant_connection")
             .fetch_one(&pool)
@@ -113,7 +140,7 @@ pub async fn supervisor_routes(pool: PgPool, ingress: Ingress) -> sqlx::Result<R
         source_id,
         revision,
     };
-    let monitor = HomeAssistantMonitor::managed(&pool, connection.clone());
+    let monitor = HomeAssistantMonitor::managed(&pool, connection.clone(), places.clone());
     let status = get(move || async move {
         Json(
             monitor
@@ -125,7 +152,7 @@ pub async fn supervisor_routes(pool: PgPool, ingress: Ingress) -> sqlx::Result<R
     });
     Ok(sensor_routes(Sensors {
         pool,
-        places: place_sensors::Places::Shared,
+        places,
         managed: Some(connection),
         printers: false,
     })

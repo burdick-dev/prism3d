@@ -111,7 +111,7 @@ async fn an_off_push_revokes_manual_across_a_service_restart_without_another_pol
 
     app.state.printer.sessions().stop(id.parse()?);
     printer.set_print([("bed_temper", json!(70.0))]).await;
-    let restarted = common::serve(&db.pool).await;
+    let restarted = common::serve(&db).await;
     restarted.state.printer.resume().await?;
     let successor = listed_when(&restarted, |printer| printer["bed_temp"] == 70.0).await;
     assert_eq!(successor["developer_mode"], "unverified");
@@ -202,7 +202,7 @@ async fn start_manual_with_slow_polls(
 ) -> Result<(common::Database, App, String), Box<dyn std::error::Error>> {
     let db = database().await;
     let app = common::serve_with(
-        &db.pool,
+        &db,
         common::Options {
             sessions: prism3d::Sessions::new(Duration::from_secs(3600)),
             ..common::Options::default()

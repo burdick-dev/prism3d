@@ -18,10 +18,10 @@ fn camera_edit(printer: &Value, target: Value) -> Value {
 
 impl Workshop {
     pub(super) async fn admin(&self, name: &str) -> Uuid {
-        let profile = common::add_profile(&self.pool, name).await;
+        let profile = common::add_profile(&self.host_pool, name).await;
         sqlx::query("update profiles set workshop_role = 'admin' where id = $1")
             .bind(profile)
-            .execute(&self.pool)
+            .execute(&self.host_pool)
             .await
             .unwrap();
         profile
@@ -70,7 +70,7 @@ impl Workshop {
 #[tokio::test]
 async fn a_camera_is_private_even_from_an_admin_with_the_same_printer_and_account_name() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let bob = w.admin("Bob").await;
     let (_, desk) = w.enrolled(ada).await;
@@ -97,7 +97,7 @@ async fn a_camera_is_private_even_from_an_admin_with_the_same_printer_and_accoun
 #[tokio::test]
 async fn the_real_websocket_route_rejects_foreign_origins_guests_and_other_admins() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let owner = w.admin("Ada").await;
     let other = w.admin("Bob").await;
     let (_, printer) = w.enrolled(owner).await;
@@ -139,13 +139,13 @@ async fn the_real_websocket_route_rejects_foreign_origins_guests_and_other_admin
 #[tokio::test]
 async fn members_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (_, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, ADDRESS).await;
     sqlx::query("update profiles set workshop_role = 'member' where id = $1")
         .bind(ada)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let restricted = w.fleet(ada).await.remove(0);
@@ -170,7 +170,7 @@ async fn members_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera(
                  where id = $1",
     )
     .bind(ada)
-    .execute(&db.pool)
+    .execute(&db.host_pool)
     .await
     .unwrap();
     assert_eq!(
@@ -184,7 +184,7 @@ async fn members_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera(
 #[tokio::test]
 async fn malformed_non_private_and_noncanonical_targets_never_replace_a_camera() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (_, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, ADDRESS).await;
@@ -234,7 +234,7 @@ async fn malformed_non_private_and_noncanonical_targets_never_replace_a_camera()
 #[tokio::test]
 async fn only_explicit_camera_changes_rotate_or_forget_the_media_id() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (_, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, "172.16.0.1").await;
@@ -265,7 +265,7 @@ async fn only_explicit_camera_changes_rotate_or_forget_the_media_id() {
 #[tokio::test]
 async fn reconsent_restores_labels_but_not_the_camera_and_revocation_ends_access() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (home, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, ADDRESS).await;
@@ -297,7 +297,7 @@ async fn reconsent_restores_labels_but_not_the_camera_and_revocation_ends_access
 #[tokio::test]
 async fn a_lost_binding_does_not_pass_its_camera_to_the_next_enrollment() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (home, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, ADDRESS).await;

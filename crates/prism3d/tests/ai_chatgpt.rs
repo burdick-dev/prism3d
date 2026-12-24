@@ -20,13 +20,13 @@ use fake::CLIENT_ID;
 
 struct Workshop {
     url: String,
-    pool: PgPool,
+    host_pool: PgPool,
     provider: Uuid,
     accounts: Accounts,
 }
 
 impl Workshop {
-    async fn new(pool: &PgPool, settings_key: Option<prism3d::SettingsKey>) -> Self {
+    async fn new(db: &common::Database, settings_key: Option<prism3d::SettingsKey>) -> Self {
         let provider = common::test_provider();
         let id = provider.id;
         let accounts = fake::accounts().await;
@@ -47,18 +47,18 @@ impl Workshop {
             ai_reach,
             ..common::Options::default()
         };
-        let app = common::serve_with(pool, options).await;
+        let app = common::serve_with(db, options).await;
         Self {
             url: format!("{}/api/ai", app.url),
-            pool: pool.clone(),
+            host_pool: app.host.pool,
             provider: id,
             accounts,
         }
     }
 
     async fn person(&self) -> String {
-        let profile = common::add_profile(&self.pool, "Ada").await;
-        common::profile_cookie(&self.pool, self.provider, profile).await
+        let profile = common::add_profile(&self.host_pool, "Ada").await;
+        common::profile_cookie(&self.host_pool, self.provider, profile).await
     }
 
     async fn send(
@@ -164,7 +164,7 @@ impl Workshop {
 
     async fn sealed(&self) -> Vec<u8> {
         sqlx::query_scalar("select sealed_key from ai_providers where kind = 'chatgpt'")
-            .fetch_one(&self.pool)
+            .fetch_one(&self.host_pool)
             .await
             .expect("a sealed sign-in")
     }
@@ -173,7 +173,7 @@ impl Workshop {
 /// A workshop with a settings key, and Ada signed in to it. The database lives as long as the first value.
 async fn signed_in() -> (common::Database, Workshop, String) {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person().await;
     (db, workshop, ada)
 }

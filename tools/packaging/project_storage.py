@@ -137,12 +137,9 @@ def check() -> None:
         override = Path(fixture) / "override.json"
         override.write_text(json.dumps(probe_override(image)))
         # The credentials-only probe never runs project-service. Retain its
-        # initializer dependency but do not build or start the schema job or databases.
+        # initializer dependency but do not start the Projects database.
         skip_databases = Path(fixture) / "skip-databases.yaml"
-        skip_databases.write_text(
-            "services:\n  projects:\n    depends_on:\n"
-            "      projects-postgres: !reset null\n      workshop-schema: !reset null\n"
-        )
+        skip_databases.write_text("services:\n  projects:\n    depends_on:\n      projects-postgres: !reset null\n")
         compose: list[str | Path] = [
             *base,
             "-f",

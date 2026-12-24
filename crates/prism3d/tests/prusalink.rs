@@ -222,7 +222,7 @@ fn fake(prusa: &Prusa) -> axum::Router {
 async fn workshop(prusa: &Prusa) -> (common::Database, App, String) {
     let address = common::serve_fake(fake(prusa)).await;
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     (db, app, address)
 }
 

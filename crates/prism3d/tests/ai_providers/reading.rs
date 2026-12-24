@@ -59,8 +59,8 @@ impl Workshop {
 }
 
 /// A workshop with Ada signed in and a local server connected.
-async fn local(pool: &sqlx::PgPool) -> (Workshop, String, Value) {
-    let workshop = Workshop::new(pool, settings_key()).await;
+async fn local(db: &common::Database) -> (Workshop, String, Value) {
+    let workshop = Workshop::new(db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, local) = workshop.add(&ada, workshop.local("v1", None)).await;
     (workshop, ada, local)
@@ -73,7 +73,7 @@ fn seller(read: &Value) -> &str {
 #[tokio::test]
 async fn the_preferred_model_reads_a_photo_as_an_image_and_an_email_as_its_text() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     workshop.choose(&ada, &local, "qwen3-vl", None).await;
     let (status, read) = workshop.read(&ada, "preferred", PHOTO).await;
     assert_eq!(status, StatusCode::OK, "{read}");
@@ -87,7 +87,7 @@ async fn the_preferred_model_reads_a_photo_as_an_image_and_an_email_as_its_text(
 #[tokio::test]
 async fn each_native_provider_is_asked_in_its_own_way() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     for (kind, model) in [
         ("anthropic", "claude-sonnet-5-5"),
@@ -109,7 +109,7 @@ async fn each_native_provider_is_asked_in_its_own_way() {
 #[tokio::test]
 async fn a_failed_preferred_model_says_whether_a_backup_is_left_to_try() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     workshop
         .choose(&ada, &local, "broken", Some("qwen3-vl"))
         .await;
@@ -134,7 +134,7 @@ async fn a_failed_preferred_model_says_whether_a_backup_is_left_to_try() {
 #[tokio::test]
 async fn a_model_that_takes_no_images_says_so() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     workshop.choose(&ada, &local, "blind", None).await;
     let (status, failed) = workshop.read(&ada, "preferred", PHOTO).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
@@ -147,7 +147,7 @@ async fn a_model_that_takes_no_images_says_so() {
 #[tokio::test]
 async fn a_file_with_no_purchase_or_no_items_is_not_a_failure() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     for (model, code) in [("empty", "no_purchase"), ("bare", "no_items")] {
         workshop.choose(&ada, &local, model, Some("qwen3-vl")).await;
         let (status, read) = workshop.read(&ada, "preferred", PHOTO).await;
@@ -159,7 +159,7 @@ async fn a_file_with_no_purchase_or_no_items_is_not_a_failure() {
 #[tokio::test]
 async fn only_the_callers_own_choices_are_used() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     let grace = workshop.person("Grace").await;
     let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
     workshop
@@ -180,7 +180,7 @@ async fn only_the_callers_own_choices_are_used() {
 #[tokio::test]
 async fn a_file_is_refused_before_any_model_is_asked() {
     let db = common::database().await;
-    let (workshop, ada, local) = local(&db.pool).await;
+    let (workshop, ada, local) = local(&db).await;
     workshop.choose(&ada, &local, "qwen3-vl", None).await;
     let (status, _) = workshop.read("", "preferred", PHOTO).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

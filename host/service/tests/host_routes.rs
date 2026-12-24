@@ -6,6 +6,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::routing::get;
+use prism3d_contracts::host::configuration_v1::SourceId;
+use prism3d_contracts::host::source_bindings_v1::{
+    BindingPresence, BindingReadError, SourceBindings, SourceBindingsGrant, bind_source_bindings,
+};
+use prism3d_home_assistant::place_sensors::{PlaceBindings, PlaceReading, PlaceSensors};
 use prism3d_host::{
     HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, WorkshopProfile,
     bundle_routes, host_routes, read_settings_key, settings_routes, supervisor_settings_routes,
@@ -58,6 +63,27 @@ impl Drop for Server {
 }
 
 #[tokio::test]
+async fn local_host_validation_requires_the_exact_sqlx_history() {
+    let database = test_support::postgres().await;
+    let pool = &database.pool;
+    assert!(!prism3d_host::validate_local_database(pool).await.unwrap());
+    prism3d_host::migrate(pool).await.unwrap();
+    prism3d_host::migrate(pool).await.unwrap();
+    assert!(prism3d_host::validate_local_database(pool).await.unwrap());
+    let history: Vec<String> =
+        sqlx::query_scalar("select description from _sqlx_migrations where success")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(history, ["host"]);
+    sqlx::query("update _sqlx_migrations set checksum = '\\x00'")
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(!prism3d_host::validate_local_database(pool).await.unwrap());
+}
+
+#[tokio::test]
 async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
     let database = database().await;
     let mut config = support::config();
@@ -82,7 +108,9 @@ async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
         .await
         .unwrap();
     assert_eq!(setup, Some(enrollment));
-    let monitor = HomeAssistantMonitor::start(&database.pool).await.unwrap();
+    let monitor = HomeAssistantMonitor::start_without_filament(&database.pool)
+        .await
+        .unwrap();
     let settings = settings_routes(
         &prepared.identity,
         prepared.settings_key,
@@ -344,30 +372,23 @@ async fn production_requires_a_current_signed_in_profile_even_in_an_open_worksho
 }
 
 #[tokio::test]
-async fn supervisor_settings_need_the_seeded_source_and_do_not_mount_manual_configuration() {
-    let database = test_support::postgres().await;
+async fn supervisor_settings_start_with_the_host_baseline_but_do_not_mount_manual_configuration() {
+    let database = database().await;
     // The managed monitor can only open sockets to this disposable loopback peer.
     let endpoint = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ingress = Ingress::fixture(endpoint.local_addr().unwrap().port());
-    sqlx::raw_sql(include_str!(
-        "../../../crates/filament-service/migrations/home-assistant/0037_app_source.sql"
-    ))
-    .execute(&database.pool)
+    let (grant, _) = bind_source_bindings();
+    let routes = supervisor_settings_routes(
+        database.pool.clone(),
+        ingress,
+        None,
+        Reach::default(),
+        std::sync::Arc::new(NoPlaceBindings),
+        grant,
+    )
     .await
     .unwrap();
-    sqlx::query("delete from home_assistant_connection")
-        .execute(&database.pool)
-        .await
-        .unwrap();
-    let pool = &database.pool;
-    let routes =
-        || supervisor_settings_routes(pool.clone(), ingress.clone(), None, Reach::default());
-    assert!(matches!(routes().await, Err(sqlx::Error::RowNotFound)));
-    sqlx::query("insert into home_assistant_connection (url) values ('supervisor')")
-        .execute(pool)
-        .await
-        .unwrap();
-    let server = Server::start(routes().await.unwrap()).await;
+    let server = Server::start(routes).await;
     for path in ["/api/settings/home-assistant/status", "/api/ai/providers"] {
         assert_eq!(server.get(path).await.status(), StatusCode::UNAUTHORIZED);
     }
@@ -375,4 +396,41 @@ async fn supervisor_settings_need_the_seeded_source_and_do_not_mount_manual_conf
         server.get("/api/settings/home-assistant").await.status(),
         StatusCode::NOT_FOUND
     );
+}
+
+type Answer<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+struct NoPlaceBindings;
+
+impl SourceBindings for NoPlaceBindings {
+    fn binding_presence<'a>(
+        &'a self,
+        _: &'a SourceBindingsGrant,
+        _: SourceId,
+    ) -> Answer<'a, Result<BindingPresence, BindingReadError>> {
+        Box::pin(async { Ok(BindingPresence::Clear) })
+    }
+}
+
+impl PlaceSensors for NoPlaceBindings {
+    fn bindings<'a>(&'a self, _: SourceId, _: &'a str) -> Answer<'a, sqlx::Result<PlaceBindings>> {
+        Box::pin(async { Ok(PlaceBindings::new()) })
+    }
+
+    fn publish<'a>(
+        &'a self,
+        _: SourceId,
+        _: &'a str,
+        _: Vec<PlaceReading>,
+    ) -> Answer<'a, sqlx::Result<PlaceBindings>> {
+        Box::pin(async { Ok(PlaceBindings::new()) })
+    }
+
+    fn reset<'a>(&'a self, _: SourceId, _: &'a str) -> Answer<'a, sqlx::Result<PlaceBindings>> {
+        Box::pin(async { Ok(PlaceBindings::new()) })
+    }
+
+    fn forget(&self, _: SourceId) -> Answer<'_, sqlx::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
 }

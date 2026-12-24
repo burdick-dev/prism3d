@@ -110,19 +110,15 @@ impl Session {
         // Never wait for pushall while holding these locks: its mode report may need the gate.
         let _gate = self.configuration.lock().await;
         let current = binding(&self.pool, &self.printer).await?;
-        let mut tx = self.pool.begin().await.map_err(database)?;
         let action = Action::Operate {
             machine: self.id.into(),
             job: JobControl::Observed,
         };
-        if caller
-            .hold(&mut tx, action)
+        let (_, _grant) = caller
+            .hold(action)
             .await
             .map_err(database)?
-            .is_none()
-        {
-            return Err(Error::Denied);
-        }
+            .ok_or(Error::Denied)?;
         let result = commands::publish_if_current(&self.tasks, self.id, Error::Stale, || {
             self.recovery
                 .record(&current, || live.recover(current.model, request))
@@ -130,7 +126,6 @@ impl Session {
         if result.is_ok() {
             tracing::info!(printer = %self.id, actor = %Uuid::from(caller.profile_id), action = ?request.action, "recovery request queued");
         }
-        // No DB writes: dropping the transaction releases the permission locks.
         result
     }
 }

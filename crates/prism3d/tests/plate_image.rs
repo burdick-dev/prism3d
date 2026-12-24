@@ -105,7 +105,7 @@ async fn fake_moonraker(print: Print) -> String {
 async fn bench(print: Print) -> (common::Database, App, String) {
     let address = fake_moonraker(print).await;
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({ "name": "Bench U1", "address": address, "model": "snapmaker-u1" }))

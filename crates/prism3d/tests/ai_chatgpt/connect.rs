@@ -214,7 +214,7 @@ async fn chatgpt_is_never_connected_or_changed_with_a_key() {
 #[tokio::test]
 async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let (status, _) = workshop
         .send("", Method::POST, "/chatgpt/sign-in", Some(json!({})))
         .await;
@@ -225,7 +225,7 @@ async fn only_a_signed_in_profile_with_a_settings_key_signs_in() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let keyless = Workshop::new(&db.pool, None).await;
+    let keyless = Workshop::new(&db, None).await;
     let ada = keyless.person().await;
     let (status, refusal) = keyless
         .send(&ada, Method::POST, "/chatgpt/sign-in", Some(json!({})))
@@ -250,7 +250,7 @@ async fn a_settings_key_other_than_the_saved_one_saves_no_sign_in() {
     let other = prism3d::SettingsKey::from_hex(&"cd".repeat(32)).expect("a key");
     sqlx::query("insert into ai_settings_key_check (sealed) values ($1)")
         .bind(other.seal_check().expect("sealed"))
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("name another key");
     let pasted = workshop.approved(&ada, "first").await;

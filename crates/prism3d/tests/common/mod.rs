@@ -26,18 +26,28 @@ pub fn session_key() -> &'static [u8; 32] {
     })
 }
 
-/// A migrated, isolated database on disposable Postgres.
+/// Independent migrated owner databases on disposable Postgres.
 pub struct Database {
-    _postgres: test_support::Postgres,
+    _machines: test_support::Postgres,
+    _host: test_support::Postgres,
     pub pool: PgPool,
+    pub host_pool: PgPool,
+    pub host_url: String,
+    pub machines_url: String,
 }
 
 pub async fn database() -> Database {
-    let postgres = test_support::postgres().await;
-    prism3d::migrate(&postgres.pool).await.expect("migrate");
+    let (machines, host) = tokio::join!(
+        test_support::machines_database(),
+        test_support::host_database()
+    );
     Database {
-        pool: postgres.pool.clone(),
-        _postgres: postgres,
+        pool: machines.pool.clone(),
+        host_pool: host.pool.clone(),
+        host_url: host.url.clone(),
+        machines_url: machines.url.clone(),
+        _machines: machines,
+        _host: host,
     }
 }
 
@@ -121,14 +131,14 @@ impl Default for Options {
     }
 }
 
-pub async fn serve(pool: &PgPool) -> App {
-    serve_with(pool, Options::default()).await
+pub async fn serve(db: &Database) -> App {
+    serve_with(db, Options::default()).await
 }
 
 /// Starts the default app on a fresh disposable database, without saving any printers.
 pub async fn serve_with_database() -> (Database, App) {
     let db = database().await;
-    let app = serve(&db.pool).await;
+    let app = serve(&db).await;
     (db, app)
 }
 
@@ -138,11 +148,11 @@ pub fn bambu_trust() -> prism3d::BambuTrust {
         .expect("the loopback Bambu CA is valid")
 }
 
-pub async fn serve_with(pool: &PgPool, options: Options) -> App {
-    serve_with_cookie(pool, options, None).await
+pub async fn serve_with(db: &Database, options: Options) -> App {
+    serve_with_cookie(db, options, None).await
 }
 
-pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<String>) -> App {
+pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<String>) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind app");
@@ -152,7 +162,7 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
     );
     let host = Host {
         product: Product::Prism3D,
-        pool: pool.clone(),
+        pool: db.host_pool.clone(),
         session_key: Arc::new(*session_key()),
         // Browsers offer passkeys at localhost, never at a bare IP address.
         public_url: if options.bare_address {
@@ -165,7 +175,12 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
         web_index: options.workshop_index.map(Into::into),
     };
     let identity = Arc::new(LocalIdentity::new(host.clone()));
-    let ports = prism3d::printer_ports(pool.clone(), reqwest::Client::new(), identity.clone());
+    let ports = prism3d::printer_ports(
+        db.pool.clone(),
+        host.pool.clone(),
+        reqwest::Client::new(),
+        identity.clone(),
+    );
     let bambu = bambu_trust();
     let cameras = options.cameras.trusting_bambu(bambu.clone());
     let equipment = Equipment {
@@ -181,39 +196,48 @@ pub async fn serve_with_cookie(pool: &PgPool, options: Options, cookie: Option<S
         .await
         .expect("listen for printer changes");
     let state = AppState {
-        pool: pool.clone(),
+        pool: db.pool.clone(),
         printer,
         identity,
         public_url: host.public_url.clone(),
         settings_key: options.settings_key.map(Arc::new),
         prusa: options.prusa,
     };
+    let (grant, access) = prism3d_contracts::host::source_bindings_v1::bind_source_bindings();
     let app = App {
         url,
         host,
         state,
         web_root: options.web_root,
-        home_assistant: prism3d::HomeAssistantMonitor::start(pool)
+        home_assistant: prism3d::HomeAssistantMonitor::start_without_filament(&db.host_pool)
             .await
-            .expect("start Home Assistant monitor"),
+            .expect("start Home Assistant monitor")
+            .with_power_bindings(
+                printer_service::power_source_bindings(db.pool.clone(), access),
+                grant,
+            ),
         ai_reach: options.ai_reach,
         app_routes: options.app_routes,
     };
-    let mut router = app.router();
-    if let Some(cookie) = cookie {
-        let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
-        router = router.layer(axum::middleware::map_request(
-            move |mut request: axum::extract::Request| {
-                request
-                    .headers_mut()
-                    .entry(axum::http::header::COOKIE)
-                    .or_insert(value.clone());
-                async move { request }
-            },
-        ));
-    }
+    let router = with_default_cookie(app.router(), cookie);
     tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
     app
+}
+
+fn with_default_cookie(router: axum::Router, cookie: Option<String>) -> axum::Router {
+    let Some(cookie) = cookie else {
+        return router;
+    };
+    let value = axum::http::HeaderValue::from_str(&cookie).unwrap();
+    router.layer(axum::middleware::map_request(
+        move |mut request: axum::extract::Request| {
+            request
+                .headers_mut()
+                .entry(axum::http::header::COOKIE)
+                .or_insert(value.clone());
+            async move { request }
+        },
+    ))
 }
 
 /// Waits for the single test printer as the workshop sees it, from the list or a live update.

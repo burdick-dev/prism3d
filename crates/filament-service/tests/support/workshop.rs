@@ -1,4 +1,4 @@
-//! Compose real owner ports on the workshop database, with a fixture-only identity issuer.
+//! Compose real owner ports on separate databases, with a fixture-only identity issuer.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -11,7 +11,7 @@ use axum::{
 use filament_service::{Settings, machines::Machines, place_climate::Sources};
 use printer_service::{
     MaterialsPort, PlacementPort, UsageFeed,
-    permissions::{Access, Authority, Decision},
+    permissions::{Access, Authority, Decision, GrantHold},
 };
 use prism3d_contracts::{
     host::{
@@ -28,7 +28,7 @@ use prism3d_contracts::{
 };
 use prism3d_host::PostgresSourceConfiguration;
 use prism3d_identity::ForwardedIdentity;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -41,7 +41,7 @@ pub(super) struct Workshop {
 }
 
 impl Workshop {
-    pub(super) fn new(database: test_support::Postgres) -> Self {
+    pub(super) fn new(host: &PgPool, database: test_support::Postgres) -> Self {
         let pool = &database.pool;
         let (issuer, audience) = bind_caller_audience();
         let (materials, materials_access) = bind_filament_materials();
@@ -62,7 +62,7 @@ impl Workshop {
         let (configuration, configuration_access) = bind_source_configuration();
         let sources = Sources::from_release(
             Arc::new(PostgresSourceConfiguration::new(
-                pool.clone(),
+                host.clone(),
                 configuration_access,
             )),
             configuration,
@@ -184,19 +184,22 @@ impl Authority for FixtureAuthority {
 
     fn hold<'a>(
         &'a self,
-        _: &'a mut PgConnection,
         caller: &'a Caller,
-        action: Action,
-    ) -> Decision<'a, Option<Access>> {
-        Box::pin(async move { Ok(self.placement(caller, action).ok()) })
+        actions: &'a [Action],
+    ) -> Decision<'a, Option<(Access, GrantHold)>> {
+        Box::pin(async move {
+            let Some((first, rest)) = actions.split_first() else {
+                return Ok(None);
+            };
+            Ok(self.placement(caller, *first).ok().and_then(|access| {
+                rest.iter()
+                    .all(|action| self.placement(caller, *action).is_ok())
+                    .then(|| (access, GrantHold::new(())))
+            }))
+        })
     }
 
-    fn recheck<'a>(
-        &'a self,
-        _: &'a HeaderMap,
-        _: &'a mut PgConnection,
-        _: Action,
-    ) -> Decision<'a, bool> {
+    fn recheck<'a>(&'a self, _: &'a HeaderMap, _: Action) -> Decision<'a, Option<GrantHold>> {
         Box::pin(async { panic!("the placement port must use admitted callers") })
     }
 }

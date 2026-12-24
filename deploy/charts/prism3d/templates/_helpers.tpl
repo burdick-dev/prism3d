@@ -19,6 +19,11 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
     secretKeyRef:
       name: {{ required "Set existingSecret to a dedicated Secret" .Values.existingSecret | quote }}
       key: DATABASE_URL
+- name: PRISM3D_MACHINES_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.existingSecret | quote }}
+      key: PRISM3D_MACHINES_DATABASE_URL
 {{- end -}}
 
 {{- define "prism3d.filamentDatabase" -}}

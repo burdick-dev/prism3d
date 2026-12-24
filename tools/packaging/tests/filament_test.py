@@ -3,6 +3,9 @@ from collections.abc import Mapping
 
 from tools.packaging.checks import Problem
 from tools.packaging.filament import (
+    EXTERNAL_DATABASES,
+    FILAMENT_DATABASE,
+    HOST_DATABASE,
     MACHINE_PATHS,
     SESSION_PATHS,
     Forwarded,
@@ -20,7 +23,6 @@ from tools.packaging.tests.mutate import added, changed, without
 from tools.process import ToolError
 
 SESSION = "standalone-session-key"
-DATABASE = "postgres://db.example.org/filament"
 KEY = "0123456789abcdef" * 4
 KEY_FILE = "/tmp/fixture/key"
 PROXY = "caddy:2-alpine"
@@ -33,13 +35,16 @@ def default() -> dict[str, object]:
         "PRISM3D_PUBLIC_URL": "http://localhost:18080",
         "PRISM3D_SETTINGS_KEY_REPLACE": "false",
         "PRISM3D_SESSION_KEY": SESSION,
+        "DATABASE_URL": "postgres://prism3d@host-postgres/prism3d",
+        FILAMENT_DATABASE: "postgres://filament@postgres/filament",
     }
     return {
         "name": "prism3d-filament",
-        "networks": {"database": {"internal": True}},
+        "networks": {"database": {"internal": True}, "host_database": {"internal": True}},
         "services": {
             "filament": {"build": {"target": "filament"}, "environment": environment},
             "postgres": {"volumes": [{"source": "postgres_data"}], "networks": {"database": None}},
+            "host-postgres": {"volumes": [{"source": "host_data"}], "networks": {"host_database": None}},
             "proxy": {
                 "image": PROXY,
                 "networks": {"default": None},
@@ -58,11 +63,8 @@ class StandaloneCompose(unittest.TestCase):
         env = ("services", "filament", "environment")
         cases: list[tuple[Rule, object]] = [
             (Rule.PROJECT_NAME, changed(valid, "name", to="workshop")),
-            (Rule.DATABASE_NETWORK_INTERNAL, without(valid, "networks", "database", "internal")),
             (Rule.SERVICES, changed(valid, "services", "prism3d", to={})),
-            (Rule.POSTGRES_VOLUME, changed(valid, "services", "postgres", "volumes", 0, "source", to="scratch")),
             (Rule.PRIVATE_PORTS, changed(valid, "services", "filament", "ports", to=[{"published": "8080"}])),
-            (Rule.POSTGRES_NETWORK, changed(valid, "services", "postgres", "networks", "default", to=None)),
             (Rule.PROXY_NETWORK, changed(valid, "services", "proxy", "networks", "database", to=None)),
             (Rule.PROXY_PORT, changed(valid, "services", "proxy", "ports", 0, "host_ip", to="0.0.0.0")),
             (
@@ -86,21 +88,49 @@ class StandaloneCompose(unittest.TestCase):
         with self.assertRaises(ToolError):
             proxy_image(without(default(), "services", "proxy", "image"))
 
-    def test_an_external_database_removes_postgres_and_reaches_filament(self) -> None:
+    def test_both_local_databases_have_a_private_network_and_volume(self) -> None:
+        valid = default()
+        for service, network in (("postgres", "database"), ("host-postgres", "host_database")):
+            for rule, config in (
+                (Rule.DATABASE_NETWORK_INTERNAL, without(valid, "networks", network, "internal")),
+                (Rule.POSTGRES_VOLUME, changed(valid, "services", service, "volumes", 0, "source", to="scratch")),
+                (Rule.POSTGRES_NETWORK, changed(valid, "services", service, "networks", "default", to=None)),
+            ):
+                with self.subTest(service=service, rule=rule):
+                    self.assertEqual(check_default(config, SESSION), [Problem(rule, service)])
+
+    def test_external_databases_remove_both_stores_and_reach_filament(self) -> None:
         valid: dict[str, object] = {
             "volumes": {},
-            "services": {"filament": {"environment": {"DATABASE_URL": DATABASE}}, "proxy": {}},
+            "services": {
+                "filament": {
+                    "environment": {
+                        "DATABASE_URL": EXTERNAL_DATABASES[HOST_DATABASE],
+                        FILAMENT_DATABASE: EXTERNAL_DATABASES[FILAMENT_DATABASE],
+                    }
+                },
+                "proxy": {},
+            },
         }
-        self.assertEqual(check_external_database(valid, DATABASE), [])
-        workshop = "postgres://workshop.example.org/prism3d"
-        cases: list[tuple[Rule, object]] = [
-            (Rule.SERVICES, changed(valid, "services", "postgres", to={})),
-            (Rule.POSTGRES_VOLUME_REMOVED, changed(valid, "volumes", "postgres_data", to={})),
-            (Rule.DATABASE_URL, changed(valid, "services", "filament", "environment", "DATABASE_URL", to=workshop)),
+        self.assertEqual(check_external_database(valid), [])
+        cases = [
+            (Problem(Rule.SERVICES), changed(valid, "services", "host-postgres", to={})),
+            (Problem(Rule.POSTGRES_VOLUME_REMOVED, "postgres"), changed(valid, "volumes", "postgres_data", to={})),
+            (
+                Problem(Rule.DATABASE_URL),
+                changed(
+                    valid,
+                    "services",
+                    "filament",
+                    "environment",
+                    FILAMENT_DATABASE,
+                    to=EXTERNAL_DATABASES[HOST_DATABASE],
+                ),
+            ),
         ]
-        for rule, config in cases:
-            with self.subTest(rule=rule):
-                self.assertEqual(check_external_database(config, DATABASE), [Problem(rule)])
+        for problem, config in cases:
+            with self.subTest(problem=problem):
+                self.assertEqual(check_external_database(config), [problem])
 
 
 def with_settings_key(replace: str) -> dict[str, object]:
@@ -172,6 +202,7 @@ def chart(options: Mapping[str, object]) -> list[object]:
         variable("FILAMENT_MODE", "standalone"),
         variable("PRISM3D_PUBLIC_URL", "https://filament.example.org"),
         secret("DATABASE_URL"),
+        secret(FILAMENT_DATABASE),
         secret("PRISM3D_SESSION_KEY"),
     ]
     mounts: list[dict[str, object]] = []
@@ -233,7 +264,11 @@ class StandaloneChart(unittest.TestCase):
             (Rule.PROXY_UPSTREAM, added(valid, *PROXY_CONTAINER, "env", item=variable("PRISM3D_SESSION_KEY", "key"))),
             (Rule.LOOPBACK_BIND, changed(valid, *FILAMENT, "env", 0, "value", to="0.0.0.0:8080")),
             (Rule.PUBLIC_URL, changed(valid, *FILAMENT, "env", 2, "value", to="http://localhost:18080")),
-            (Rule.AUTH_SECRET, changed(valid, *FILAMENT, "env", 4, to=variable("PRISM3D_SESSION_KEY", "inline"))),
+            (
+                Rule.AUTH_SECRET,
+                changed(valid, *FILAMENT, "env", 4, "valueFrom", "secretKeyRef", "key", to="DATABASE_URL"),
+            ),
+            (Rule.AUTH_SECRET, changed(valid, *FILAMENT, "env", 5, to=variable("PRISM3D_SESSION_KEY", "inline"))),
         ]
         for rule, rendered in cases:
             with self.subTest(rule=rule):

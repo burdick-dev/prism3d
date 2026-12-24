@@ -8,59 +8,32 @@ From the repository root, `bun install` once, then `bun run check` lints and che
 
 ## Workshop permissions
 
-The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately. Read the [upgrade procedure](workshop-permissions.md#bootstrap-and-upgrade) before migrating.
+The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately.
 
 ## Direct printing: Moonraker transfer
 
-The following transfer and U1 sections describe the [legacy integration fixtures](../../crates/prism3d/tests/production/legacy), not a released browser route, slicer destination or print button. The released [Production queue](production-queue.md) is read-only. File intake, preparation, transfer and permission to start a machine are separate decisions.
+The released [Production queue](production-queue.md) is read-only. There is no
+shipped transfer, bed review or start workflow and no legacy dispatch schema to
+enable one. The Machines-internal Moonraker transfer and [U1 preflight](#u1-transfer-preflight)
+remain exercised with loopback devices. Upload verification is not authority to
+start or proof that a physical print took place.
 
-1. [Upload a private desktop export](#stage-a-private-sliced-file-without-a-project) to Projects. This creates no production work. No Library project is required.
-2. For one loose `.gcode` file, the trusted workflow calls `prepare` with the current session, prepared profile, artifact ID, decision UUID, reviewed printer and requirements. Projects verifies ownership and the inspected single plate, atomically acquires separate pending [storage references](#production-reference-protection) for the request and job, and returns the original digest. Prism3D rechecks authority and commits one request and its reservation together. Neither step sends bytes to a printer.
-3. Call `stage` separately with the submitter's session and the **job ID only**. An Admin role alone cannot fetch another person's file. Projects verifies both pending holds and the stored original. Prism3D compares the bytes to the committed digest. After the live printer probe it rechecks the holds, digest, reservation, artifact identity and printer binding before the upload. Do not pass browser-supplied bytes to the lower-level `stage_gcode` interface.
-
-Retry preparation with the same decision UUID and selections. Request and job IDs are stable per profile and decision. A failed claim leaves no unassigned queue entry. A failure between services can leave protective holds; retry rather than releasing them on an unknown result. Neither preparation nor transfer promotes a hold to live. Replaying a pre-0054 submission recovers its receipt without filling in a missing digest. Work without the original digest or printer binding cannot be transferred.
-
-The compatibility Compose mount is `/run/project-staging`; the fixture uses a disposable private directory instead. Only Projects and Prism3D mount the compatibility directory (UID 10001, mode 0700); Prism3D mounts it read-only. The socket trusts the workshop to assert the session profile. Never mount it in a proxy, expose it over TCP or put it in a user-accessible storage root. Standalone Projects leaves `PROJECT_STAGING_DIR` unset and needs no printer service.
-
-- Staging and dispatch require an HTTPS Moonraker address with a trusted certificate. Plain HTTP is allowed only for a numeric loopback address. An existing HTTP LAN connection can still monitor a printer but cannot stage or start a private file. This restriction does not change existing monitoring or controls.
-- The current adapter accepts a single loose G-code file (up to 64 MiB) for a matching configured Moonraker model. The worker checks live Klipper readiness, standby and an inactive virtual SD card. After the probe it rechecks the actor, submitter, reservation, printer grant and binding. These checks are **not** full compatibility, material mapping or clearance checks. The session continues to handle authorized controls, including Stop, during file I/O.
-- The session commits an opaque destination before making at most one [Moonraker upload](https://moonraker.readthedocs.io/en/stable/external_api/file_manager/#file-upload) per job. It sends `root=gcodes`, `print=false` and the checksum. It does not follow redirects. A valid response must identify the expected file and report neither a start nor an enqueue. The worker compares a fresh download to the original bytes because file processors can modify uploaded G-code.
-- `Uploaded` means the receipt and readback matched and that decision was committed. Only a previously verified upload can return `Present` on a fresh, matching readback. A reserved destination with a missing receipt (including a timeout, crash or failed commit) requires reconciliation. A reported start or enqueue is recorded outside the network deadline and blocks retries. Matching bytes alone never clear either condition. Never repeat an uncertain physical start. Neither result authorizes a print.
-
-`cargo test -p prism3d --test production transfer::` uses disposable Postgres and loopback devices, including parallel transfers. On Linux and macOS, `transfer::artifacts` also runs Projects on its own database with temporary managed storage. No hardware support, confirmed dispatch or physical outcome is claimed from these fixtures.
+The Projects compatibility socket still uses `/run/project-staging`. It trusts
+the workshop to assert the session profile. Never mount it in a proxy, expose it
+over TCP or put it in a user-accessible storage root. Standalone Projects leaves
+`PROJECT_STAGING_DIR` unset and needs no printer service.
 
 ### U1 bed clearance after transfer
 
-The trusted workflow uses two separate `ArtifactStaging` operations. Neither is a browser endpoint or a start instruction.
-
-1. After a verified U1 transfer, the submitter calls `review_bed` with the current session and job ID. Projects supplies the protected original. Prism3D verifies its digest and inspects the [U1 settings](#u1-transfer-preflight) again. Present the job, printer, tool and required surface from the returned `BedReview`. Keep that review on the server. Opening another review supersedes the previous one.
-2. At **that printer**, remove any previous print and debris and check that the installed surface is seated and matches the export. The submitter must explicitly report the observed printer and installed surface to `clear_bed`. Do not preselect the answer from the file. If the bed is not clear, use `BedCheck::NotClear`. If the surface differs, install the matching plate or re-slice.
-
-The operator has two minutes from review to complete the check. The original submitter needs a current session and printer grant, not an Admin's approval. Other profiles, including Admins, cannot answer on the submitter's behalf. Each review accepts one answer, even if it is negative or verification fails. The printer session repeats live preflight and verifies the existing file without uploading. Expiry, changed assignments, an intervening observed job or an outage require fresh review. Migration `0056_bed_review.sql` keeps the evidence with the exact file, transfer, operator and machine.
-
-This records a human observation, **not** sensor verification or permission to print. It does not set the printer card's `plate_cleared` flag. A camera image, an idle poll, a previous answer or acknowledging a finished job cannot clear the next bed. A start still needs [separate confirmation and fresh checks](#single-use-u1-start-authorization). Run `cargo test -p prism3d --test production transfer::artifacts::bed` on Linux or macOS with Docker.
-
-When enabled, present `BedReview::plate_advisory()` alongside the required surface. `None` means disabled. `Match` means no obvious change, `Change` a possible obstruction. Treat `Alignment`, `Lighting`, `Proportions` and `Unavailable` as inconclusive. The check runs once per review, without keeping database locks over camera I/O. The workflow rechecks the reservation, grant, bed and review after capture. A changed calibration invalidates the result. Camera failure does not spend the answer or extend the review.
+The retired workflow's review is not a current feature. The [protected
+dispatch contract](protected-dispatch-v1.md) describes the intended boundary.
+A camera advisory or a printer card's plate-clear flag does not approve a start.
 
 ### Single-use U1 start authorization
 
-These are internal Rust operations, not browser endpoints. **`start_print` can start a physical machine.** Use only disposable loopback fixtures for development. No live equipment is authorized by these instructions.
-
-1. After `clear_bed` succeeds, present the exact reviewed job and printer. Only a separate, explicit decision by the same submitter calls `ArtifactStaging::confirm_start`. The first request spends that decision before file or device I/O. Under the reservation lock, the printer session commits the [start instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation) against the unique cleared review. That review binds the two Projects references, artifact, digest, single loose plate, destination, printer revision, surface, direct tool mapping, material and operator. No login credential is stored.
-2. Keep the returned `StartAuthorization` in the trusted workflow. Its lifetime is at most **30 seconds from the confirmation request**, capped by the original two-minute bed review. `ArtifactStaging::start_print` claims it once. The printer session verifies the protected original, live U1, printer copy and reservation, then commits a single attempt marker. It promotes only the job's [Projects reference](#production-reference-protection) to live. The request stays pending.
-3. The session reads the current history baseline, repeats readiness and byte verification, and locks the exact job, printer, grant and unexpired attempt. Only then may it send one `POST /printer/print/start` with the verified server-generated filename. There is no redirect, retry, replacement upload or automatic queueing. Moonraker cannot atomically compare and start a file; exclude concurrent writers. Only HTTP 200 with `{"result":"ok"}` confirms acceptance. Even an HTTP 200 can contain a U1 refusal.
-4. A session replacement or an authorized Stop, pause, resume, motion or heater command invalidates the outstanding review. Stop remains available during verification. Once the start is on the wire it cannot be recalled; check the actual printer state.
-5. If a check fails or the workflow is interrupted, look up `production::start_state` by job ID. This is a recovery journal, **not** a readiness check, a bearer credential or an instruction to resume automatically. A new review can supersede an unused instruction, never a possible start.
-
-| Journal state | Recovery |
-| --- | --- |
-| No instruction, `Confirmed`, `Claimed` or `Expired` | No attempt marker exists. A lost handle or failed check needs a fresh bed review and confirmation. An in-flight claim cannot be claimed twice. |
-| `Uncertain` | The session committed the marker but has no durable acknowledgement. Even a crash before sending requires reconciliation. Keep the printer reserved. The worker requests an uncertain hold on failure; a lost notification can leave the hold live. Neither state releases the bytes. Never retry the command. |
-| `Reconciled` | The session committed `Started` on acknowledgement, or a trusted reconciler recorded `Started` or `NotStarted` with independent evidence via `reconcile_start`. This never re-arms the job. A start is not fulfillment; separately record the outcome with `decide`. A verified non-start cannot receive credit. |
-
-Migration `0057_start_authorization.sql` enforces one possible start per job. `0058_moonraker_dispatch.sql` links at most one independently observed `jobs` row to the acknowledged review. The U1 [start response](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/klippy_apis.py#L136-L147) has no job ID. The session requires the next sequential [history ID](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/history.py#L329-L341), an active poll on the same printer revision, the exact opaque transfer name, an existing file with the expected size, and a start timestamp from final dispatch through two seconds after acknowledgement. Keep clocks synchronized. Missing, ambiguous or reused IDs stay unlinked. A manual reconciliation alone cannot supply this link.
-
-This correlation is evidence for [#299](https://github.com/burdick-dev/prism3d/issues/299), not a control grant, recording threshold, permanent retention decision or accepted plate. Run `cargo test -p prism3d --test production transfer::artifacts::bed::start` against disposable services and the loopback U1.
+The fresh baseline does not install a Production attempt journal or start
+caller. The [dispatch status contract](module-contracts.md#machines-dispatch-status-v1)
+requires reconciliation, not replay, after an uncertain start.
 
 ### Print history recording policy
 
@@ -88,9 +61,10 @@ Prism3D owns [plate requests](https://github.com/burdick-dev/prism3d/issues/366)
 - `failed`, `cancelled` and `rejected` count past outcomes, including jobs already replaced. A replacement names one unsuccessful predecessor on the same request. It cannot be claimed twice. Rejecting a previously accepted plate requires a reason and removes its credit; it never changes the printer's record.
 - `access_hold` means the submitter is missing, suspended or no longer has the recorded grant version. Reconciliation can still finish. A false value is not proof of current file rights, machine compatibility or safety.
 
-**Integration boundary:** `prism3d::production` exposes Rust operations for a trusted workflow, not browser writes. `submit` derives the submitter from the session and checks the prepared profile. The workflow must first verify production rights and acquire [Projects references](#production-reference-protection) for each exact input. Use each pending reference ID as the request ID. Retry a lost receipt with the same profile-scoped decision key, ordered selections and reference IDs. A deliberate repeat uses a fresh key and holds. Loose G-code and BGCODE have no plate number; sliced 3MF uses the positive number inspected by Projects, not a list index.
-
-`claim` requires a distinct job reference and a compatible, reviewed target. It checks local grants, demand, the saved idle state and competing claims; it does **not** perform live preflight. `decide` records a trusted fulfillment decision by job ID. Neither operation sends commands. There is no browser submission, scheduler or automatic correlation with observed jobs. Do not expose these operations directly to clients. Test with `cargo test -p prism3d --test production` against disposable Postgres.
+There is no submission route, scheduler or automatic correlation with observed
+jobs. The [inactive queue](production-queue.md) uses its own PostgreSQL database
+and does not authorize machine commands. Test the admitted read with
+`cargo test --locked -p prism3d --test production_queue` against disposable Postgres.
 
 ## About build metadata
 
@@ -110,7 +84,7 @@ Library and Workspace use the same owner build, `bun run --filter @prism3d/proje
 
 Keep `/projects/assets/` for the release's static files. Standalone proxies must forward the short page paths as well as existing `/projects` bookmarks. `/projects`, `/projects/` and `/projects/discover` still open Discover. Add new page paths explicitly in `project-service`; unknown paths and missing assets must not fall back to Discover.
 
-The service starts against a dedicated Postgres `DATABASE_URL` with its own `_project_migrations` history in `public`. Bundle and standalone run the same startup and migrations. The standalone web document (`bun run build:projects-standalone` from `web/` after `bun run build:elements`) places the same Projects build with the shared Lit frame, sign-in and Settings. It expects a trusted Host and proxy to supply identity and admit `/settings` and Projects routes. Run `sh e2e/run-projects-standalone.sh` to exercise that contract with the real Projects service and disposable local identity and Projects databases. The fixture is not a production standalone distribution: Compose and Helm installation, Home Assistant-only identity, and production upgrade and recovery remain [#500](https://github.com/burdick-dev/prism3d/issues/500). Do not expose the service directly or accept profile headers from clients.
+The service starts against a dedicated Postgres `DATABASE_URL` with SQLx's `_sqlx_migrations` history in `public`. Bundle and standalone run the same startup and migrations. The standalone web document (`bun run build:projects-standalone` from `web/` after `bun run build:elements`) places the same Projects build with the shared Lit frame, sign-in and Settings. It expects a trusted Host and proxy to supply identity and admit `/settings` and Projects routes. Run `sh e2e/run-projects-standalone.sh` to exercise that contract with the real Projects service and disposable local identity and Projects databases. The fixture is not a production standalone distribution: Compose and Helm installation, Home Assistant-only identity, and production upgrade and recovery remain [#500](https://github.com/burdick-dev/prism3d/issues/500). Do not expose the service directly or accept profile headers from clients.
 
 Discover shows transient web results only. [Built-in SearXNG and hosted search](../guides/discover.md) are independent. Compose sets `PROJECT_SEARXNG_ENABLED=true` and mounts `/run/project-search/searxng.sock` for Projects to call SearXNG. Keep SearXNG on its own network: it needs internet access, but must not reach the Projects listener that trusts Caddy's profile header. Run `python3 -m tools.packaging.project_search` to check network separation and socket access without submitting a search.
 

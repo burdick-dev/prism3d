@@ -34,7 +34,7 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
             .send()
     };
     let profile = sqlx::query_scalar::<_, uuid::Uuid>("select id from profiles where name = 'Ada'")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .expect("passkey profile");
     let checks = ["check?require_profile=true", "profile"];
@@ -47,7 +47,7 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
     // Check session expiry once the stored credential is gone, independently of the People UI.
     sqlx::query("delete from passkeys where profile_id = $1")
         .bind(profile)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("revoke credential");
     for path in checks {
@@ -62,12 +62,12 @@ async fn projects_still_requires_a_valid_session_in_an_open_workshop() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
     sqlx::query("update sign_in_policy set required = false")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .expect("turn off sign-in");
 
     let profile = sqlx::query_scalar::<_, uuid::Uuid>("select id from profiles where name = 'Ada'")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .expect("passkey profile");
     let url = format!("{}/api/session/profile", app.url);
@@ -107,7 +107,7 @@ async fn projects_still_requires_a_valid_session_in_an_open_workshop() {
 #[tokio::test]
 async fn an_open_workshop_still_shows_the_sign_in_page() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let page = common::client()
         .get(format!("{}/login", app.url))
         .send()
@@ -123,10 +123,10 @@ async fn with_passkeys_offered_the_sign_in_page_does_not_skip_to_the_only_provid
         providers: vec![common::test_provider()],
         ..Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     sqlx::query("insert into profiles (id, name) values ($1, 'Ada')")
         .bind(uuid::Uuid::new_v4())
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let page = common::client()
@@ -154,7 +154,7 @@ fn made_up_options() -> Value {
 #[tokio::test]
 async fn a_join_needs_a_name_its_own_ceremony_and_a_passkey_made_for_it() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let code = setup_code(&db).await;
     let mut key = Authenticator::new(&app.state.public_url);
     let mut browser = Browser::new(&app);
@@ -206,7 +206,7 @@ async fn a_passkey_that_names_no_profile_signs_no_one_in() {
 #[tokio::test]
 async fn a_used_code_makes_no_second_profile() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let code = setup_code(&db).await;
     let mut first = Browser::new(&app);
     let mut ada = Authenticator::new(&first.origin);
@@ -226,7 +226,7 @@ async fn a_used_code_makes_no_second_profile() {
 #[tokio::test]
 async fn two_browsers_racing_one_code_make_one_profile() {
     let db = common::database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let code = setup_code(&db).await;
     let mut first = Browser::new(&app);
     let mut second = Browser::new(&app);
@@ -256,7 +256,7 @@ async fn two_browsers_racing_one_code_make_one_profile() {
         StatusCode::CONFLICT
     );
     let profiles: i64 = sqlx::query_scalar("select count(*) from profiles")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(profiles, 1);
@@ -315,7 +315,7 @@ async fn removing_a_passkey_ends_the_sessions_it_signed_in() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
     sqlx::query("delete from passkeys")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(who(&app, Some(session)).await, None);
@@ -342,7 +342,7 @@ async fn at_a_bare_address_there_are_no_passkeys_and_sign_in_stays_off() {
         bare_address: true,
         ..Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     let choices: Value = common::client()
         .get(format!("{}/api/sign-in", app.url))
         .send()
@@ -401,7 +401,7 @@ async fn someone_with_only_a_passkey_counts_as_someone_who_can_still_sign_in() {
         StatusCode::NO_CONTENT
     );
     let grace: String = sqlx::query_scalar("select id::text from profiles where name = 'Grace'")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .unwrap();
 
@@ -442,7 +442,7 @@ async fn removing_someone_withdraws_the_invites_they_made() {
     let grace = browser.session().unwrap();
     assert_eq!(invite(grace).await.unwrap().status(), StatusCode::FORBIDDEN);
     let grace_id: uuid::Uuid = sqlx::query_scalar("select id from profiles where name='Grace'")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .unwrap();
     let mut headers = axum::http::HeaderMap::new();
@@ -477,7 +477,7 @@ async fn removing_someone_withdraws_the_invites_they_made() {
         .unwrap();
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
     let invites: i64 = sqlx::query_scalar("select count(*) from join_codes where kind = 'invite'")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(invites, 1, "only Ada's invite is left");

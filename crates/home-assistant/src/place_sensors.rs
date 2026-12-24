@@ -10,6 +10,7 @@ use prism3d_contracts::host::{
     configuration_v1::{SourceConfiguration, SourceError, SourceGrant, SourceHold, SourceId},
     source_bindings_v1::{SourceBindings, SourceBindingsGrant},
 };
+#[cfg(test)]
 use sqlx::PgPool;
 
 use crate::observations::storage;
@@ -71,7 +72,8 @@ pub trait PlaceSensors: SourceBindings {
 #[derive(Clone)]
 pub(crate) enum Places {
     Absent,
-    /// The existing standalone, Supervisor and shared-database releases.
+    /// In-crate provider fixtures exercise the legacy projection SQL only.
+    #[cfg(test)]
     Shared,
     Separate {
         sensors: Arc<dyn PlaceSensors>,
@@ -82,12 +84,13 @@ pub(crate) enum Places {
 impl Places {
     pub(crate) async fn bindings(
         &self,
-        pool: &PgPool,
+        #[cfg(test)] pool: &PgPool,
         source: SourceId,
         address: &str,
     ) -> sqlx::Result<PlaceBindings> {
         match self {
             Self::Absent => Ok(PlaceBindings::new()),
+            #[cfg(test)]
             Self::Shared => {
                 storage::shared_bindings(&mut *pool.acquire().await?, source, address).await
             }

@@ -72,13 +72,13 @@ async fn real_bundle_reads_only_the_production_database_and_current_host_grants(
     let workshop = common::database().await;
     let production = test_support::postgres().await;
     let app = common::serve_with(
-        &workshop.pool,
+        &workshop,
         options(Store::connect(&production.url).await.unwrap()),
     )
     .await;
     let provider = common::test_provider().id;
-    let author = common::session_cookie(&workshop.pool, provider).await;
-    let viewer = common::admin_cookie(&workshop.pool, provider).await;
+    let author = common::session_cookie(&workshop.host_pool, provider).await;
+    let viewer = common::admin_cookie(&workshop.host_pool, provider).await;
     let actor = submitter(&app, &author).await;
     let (submission, request, machine) = seed_queue(&production.pool, actor).await;
     let response = common::client()
@@ -103,11 +103,11 @@ async fn real_bundle_reads_only_the_production_database_and_current_host_grants(
 
     sqlx::query("update profiles set suspended=true where id=$1")
         .bind(Uuid::from(actor.profile))
-        .execute(&workshop.pool)
+        .execute(&workshop.host_pool)
         .await
         .unwrap();
     let restarted = common::serve_with(
-        &workshop.pool,
+        &workshop,
         options(Store::connect(&production.url).await.unwrap()),
     )
     .await;
@@ -132,11 +132,11 @@ async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
     let workshop = common::database().await;
     let production = test_support::postgres().await;
     let app = common::serve_with(
-        &workshop.pool,
+        &workshop,
         options(Store::connect(&production.url).await.unwrap()),
     )
     .await;
-    let admin = common::admin_cookie(&workshop.pool, common::test_provider().id).await;
+    let admin = common::admin_cookie(&workshop.host_pool, common::test_provider().id).await;
     let queue = format!("{}/api/production/queue", app.url);
     let client = common::client();
     let forged = client
@@ -154,7 +154,7 @@ async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
         .unwrap();
     assert_eq!(mutation.status(), StatusCode::METHOD_NOT_ALLOWED);
 
-    let omitted = common::serve_with(&workshop.pool, common::Options::default()).await;
+    let omitted = common::serve_with(&workshop, common::Options::default()).await;
     let absent = client
         .get(format!("{}/api/production/queue", omitted.url))
         .send()
@@ -174,8 +174,21 @@ async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
         .unwrap();
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
 
+    sqlx::query("alter table unavailable rename to plate_requests")
+        .execute(&production.pool)
+        .await
+        .unwrap();
+    let recovered = client
+        .get(&queue)
+        .header("Cookie", &admin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(recovered.status(), StatusCode::OK);
+    assert_eq!(recovered.json::<Value>().await.unwrap(), json!([]));
+
     sqlx::query("alter table profiles rename to unavailable")
-        .execute(&workshop.pool)
+        .execute(&workshop.host_pool)
         .await
         .unwrap();
     let unavailable = client
@@ -205,11 +218,11 @@ async fn revocation_while_the_queue_read_waits_prevents_disclosure() {
     let workshop = common::database().await;
     let production = test_support::postgres().await;
     let app = common::serve_with(
-        &workshop.pool,
+        &workshop,
         options(Store::connect(&production.url).await.unwrap()),
     )
     .await;
-    let cookie = common::session_cookie(&workshop.pool, common::test_provider().id).await;
+    let cookie = common::session_cookie(&workshop.host_pool, common::test_provider().id).await;
     let viewer = submitter(&app, &cookie).await;
     seed_queue(&production.pool, viewer).await;
     let mut gate = production.pool.begin().await.unwrap();
@@ -231,7 +244,7 @@ async fn revocation_while_the_queue_read_waits_prevents_disclosure() {
         .expect("the queue read waited after authenticating the viewer");
     sqlx::query("update profiles set access_version=access_version+1 where id=$1")
         .bind(Uuid::from(viewer.profile))
-        .execute(&workshop.pool)
+        .execute(&workshop.host_pool)
         .await
         .unwrap();
     gate.commit().await.unwrap();

@@ -42,13 +42,10 @@ pub(super) async fn cleared(
         .begin()
         .await
         .map_err(internal("begin plate clearance"))?;
-    if super::access::hold_operation(&caller, id, &mut tx)
+    let (_, _grant) = super::access::hold_operation(&caller, id, &mut tx)
         .await
         .map_err(internal("verify printer access"))?
-        .is_none()
-    {
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
     if store::clear_plate(&mut tx, id, body.ended_at)
         .await
         .map_err(internal("plate cleared"))?

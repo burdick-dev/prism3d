@@ -37,10 +37,8 @@ struct Bundle {
 
 impl Bundle {
     async fn start() -> Self {
-        let (workshop, inventory) = tokio::join!(
-            test_support::migrated_by_prism3d(),
-            test_support::postgres()
-        );
+        let (workshop, inventory) =
+            tokio::join!(test_support::host_database(), test_support::postgres());
         filament_service::migrate(&inventory.pool).await.unwrap();
         let web = tempfile::tempdir().unwrap();
         tokio::fs::write(web.path().join(DOCUMENT), "<title>Reduced Filament</title>")

@@ -303,7 +303,7 @@ async fn workshop(db: &common::Database, camera: &str) -> (App, Uuid) {
         url.set_host(Some("camera.invalid")).unwrap();
         camera = url.to_string();
     }
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(db, options).await;
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, status, model)
@@ -642,9 +642,9 @@ async fn a_web_page_with_no_stream_beside_it_is_named_as_a_page() {
 async fn the_camera_needs_a_session_once_sign_in_is_required() {
     let db = common::database().await;
     let (_admin, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
-    let app = anonymous::serve(&db.pool).await;
+    let app = anonymous::serve(&db).await;
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
@@ -856,7 +856,7 @@ async fn bambu_printer(db: &common::Database, model: &str, camera_port: u16) -> 
         cameras: prism3d::Cameras::with_bambu_port(Duration::from_millis(50), camera_port),
         ..common::Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(db, options).await;
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)

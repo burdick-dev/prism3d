@@ -12,13 +12,17 @@ use axum::routing::get;
 use axum::{Extension, Json, Router};
 use prism3d_host::{checked_settings_key, read_settings_key, supervisor_settings_routes};
 use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use crate::start_error::unread;
 use crate::{
-    AppState, Settings, StartError, access, api_clients, api_token, caller_address, public_api,
-    spoolman, web,
+    AppState, Settings, Sources, StartError, access, api_clients, api_token, caller_address,
+    public_api, spoolman, web,
+};
+use crate::{
+    start_error::unread,
+    startup::{host_database_url, prepare, prepare_host, sensor_ports},
 };
 
 #[derive(Clone)]
@@ -60,20 +64,35 @@ pub async fn start_home_assistant(
         .map(|address| address.parse::<SocketAddr>())
         .transpose()
         .map_err(|_not_an_address| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
-    let (listener, state) = crate::prepare(settings).await?;
+    let host = prepare_host(settings, &host_database_url(&lookup)?).await?;
+    let (listener, state) = prepare(settings).await?;
     let index = web::standalone_index(&settings.web_root).await?;
-    let key = checked_settings_key(&state.pool, key, replace)
+    let key = checked_settings_key(&host, key, replace)
         .await
         .map_err(unread("Cannot check the App settings key"))?;
+    let (sources, sensors, bindings) = sensor_ports(&host, &state.pool);
     let shared = supervisor_settings_routes(
-        state.pool.clone(),
+        host.clone(),
         verifier.clone(),
         key.map(Arc::new),
         Default::default(),
+        sensors,
+        bindings,
     )
     .await
     .map_err(unread("Cannot load Home Assistant App sensor source"))?;
-    let router = human(state.clone(), verifier, shared, index, &settings.web_root);
+    let router = human(
+        state.clone(),
+        Human {
+            verifier,
+            host,
+            index,
+        },
+        shared,
+        sources.clone(),
+        &settings.web_root,
+    );
+    tokio::spawn(crate::automatic::watch(state.pool.clone(), sources));
     let integrations = if let Some(address) = integrations {
         let private = TcpListener::bind(address)
             .await
@@ -88,16 +107,23 @@ pub async fn start_home_assistant(
     })
 }
 
+#[derive(Clone)]
+struct Human {
+    verifier: Ingress,
+    host: PgPool,
+    index: Option<Arc<str>>,
+}
+
 fn human(
     state: AppState,
-    verifier: Ingress,
+    human: Human,
     shared: Router,
-    index: Option<Arc<str>>,
+    sources: Sources,
     root: &std::path::Path,
 ) -> Router {
     let clients = api_clients::routes().route_layer(middleware::from_fn(access::administration));
     let entry = get({
-        let index = index.clone();
+        let index = human.index.clone();
         move |Extension(base): Extension<Prefix>| async move {
             index
                 .map(|html| document(&html, &base.0))
@@ -112,16 +138,12 @@ fn human(
                 Redirect::to(&format!("{}/filament", base.0))
             }),
         );
-    let sources = crate::place_climate::Sources::from_host_database(state.pool.clone());
     crate::private_routes(&state, sources)
         .merge(clients)
         .merge(shared.with_state(()))
         .route("/api/session/permissions", get(permissions))
         .merge(pages)
-        .route_layer(middleware::from_fn_with_state(
-            (verifier, state.pool.clone(), index),
-            authenticate,
-        ))
+        .route_layer(middleware::from_fn_with_state(human, authenticate))
         .nest_service(
             "/filament/assets",
             tower_http::services::ServeDir::new(root.join("assets")),
@@ -176,7 +198,11 @@ async fn supervisor_only(
 }
 
 async fn authenticate(
-    State((verifier, pool, index)): State<(Ingress, sqlx::PgPool, Option<Arc<str>>)>,
+    State(Human {
+        verifier,
+        host,
+        index,
+    }): State<Human>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(base): Extension<Prefix>,
     mut request: Request,
@@ -203,9 +229,7 @@ async fn authenticate(
     }
     // Only the stable ID is persisted for foreign keys. Never save a grant,
     // a display name, an ingress session or a Supervisor token.
-    if sqlx::query("insert into profiles(id) values ($1) on conflict (id) do nothing")
-        .bind(user.profile())
-        .execute(&pool)
+    if prism3d_host::record_supervisor_profile(&host, &user)
         .await
         .is_err()
     {

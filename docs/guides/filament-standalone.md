@@ -1,12 +1,12 @@
 # Sign in to standalone Filament
 
-Standalone Filament keeps its own profiles, grants and inventory. Use an empty
-Postgres database, a separate session key and a dedicated hostname. Never point
-it at a workshop database or copy anyone's credentials.
+Standalone Filament uses one empty Postgres database for Host profiles and grants
+and another for the inventory. Use a separate session key and a dedicated
+hostname. Never point either URL at a workshop database or copy credentials.
 
 See [alpha deployment](deployment.md) for external Postgres, Helm installation,
-backups and recovery. Before upgrading from an anonymous Compose database
-volume, follow the [volume migration instructions](deployment.md#upgrade-and-restore).
+backups and [recovery](deployment.md#upgrade-and-restore). This package does not
+upgrade existing pre-Milestone 1 databases.
 
 ## Disposable Compose sandbox
 
@@ -37,8 +37,8 @@ clients and the Spoolman allowlist. Unavailable integrations have no
 controls or background requests. The self-hosted app does not require a
 printer, Library or Workspace.
 
-Only Caddy publishes a port. Postgres trusts its isolated sandbox network;
-do not add other containers to it. `FILAMENT_STANDALONE_PORT` changes both
+Only Caddy publishes a port. Each Postgres service trusts its own isolated
+sandbox network; do not add other containers to either. `FILAMENT_STANDALONE_PORT` changes both
 the loopback port and the default browser address. Behind a TLS proxy, set
 `FILAMENT_STANDALONE_PUBLIC_URL` to the exact HTTPS origin before enrollment.
 Keep the session key (base64 for at least 32 random bytes) for subsequent
@@ -53,9 +53,10 @@ unset FILAMENT_STANDALONE_SESSION_KEY
 ## Private Helm deployment
 
 Use an image built from the Dockerfile's `filament` target. Supply an existing
-Secret with `DATABASE_URL` for a private standalone Postgres database and
-`PRISM3D_SESSION_KEY` for this installation. Do not put their values in Helm
-arguments. To render locally without installing anything:
+Secret with `DATABASE_URL` for Host, `PRISM3D_FILAMENT_DATABASE_URL` for the
+separate inventory database and `PRISM3D_SESSION_KEY` for this installation.
+Do not put their values in Helm arguments. To render locally without
+installing anything:
 
 ```sh
 helm template sandbox deploy/charts/filament \

@@ -36,10 +36,9 @@ impl AppState {
     pub(crate) async fn recheck(
         &self,
         headers: &axum::http::HeaderMap,
-        db: &mut sqlx::PgConnection,
         action: Action,
-    ) -> Result<bool, sqlx::Error> {
-        self.identity.recheck(headers, db, action).await
+    ) -> Result<Option<sqlx::PgTransaction<'static>>, sqlx::Error> {
+        self.identity.hold_request(headers, action).await
     }
 }
 

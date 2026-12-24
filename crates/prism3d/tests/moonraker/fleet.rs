@@ -29,16 +29,8 @@ async fn assert_location_refused(response: reqwest::Response) {
 }
 
 #[tokio::test]
-async fn upgrading_an_existing_printer_lists_no_location_or_generic_brand() {
-    let db = test_support::postgres().await;
-    let before_location = sqlx::migrate::Migrator::with_migrations(
-        sqlx::migrate!()
-            .iter()
-            .filter(|migration| migration.version < 26)
-            .cloned()
-            .collect(),
-    );
-    before_location.run(&db.pool).await.unwrap();
+async fn a_saved_generic_printer_without_a_location_lists_both_fields_as_null() {
+    let db = common::database().await;
     let id = Uuid::new_v4();
     sqlx::query(
         "insert into printers (id, name, protocol, address, model)
@@ -48,9 +40,7 @@ async fn upgrading_an_existing_printer_lists_no_location_or_generic_brand() {
     .execute(&db.pool)
     .await
     .unwrap();
-    prism3d::migrate(&db.pool).await.unwrap();
-
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let printers = listed(&app).await;
     assert_eq!(printers.len(), 1);
     assert_eq!(printers[0]["id"], json!(id));
@@ -61,13 +51,13 @@ async fn upgrading_an_existing_printer_lists_no_location_or_generic_brand() {
 #[tokio::test]
 async fn revocation_during_the_printer_probe_prevents_enrollment() {
     let (db, app) = common::serve_with_database().await;
-    let pool = db.pool.clone();
+    let host_pool = db.host_pool.clone();
     let printer = moonraker_router(printer_fixture(false)).layer(axum::middleware::map_response(
         move |reply: axum::response::Response| {
-            let pool = pool.clone();
+            let host_pool = host_pool.clone();
             async move {
                 sqlx::query("update profiles set access_version=access_version+1")
-                    .execute(&pool)
+                    .execute(&host_pool)
                     .await
                     .unwrap();
                 reply
@@ -84,7 +74,7 @@ async fn revocation_during_the_printer_probe_prevents_enrollment() {
 async fn adding_a_printer_lists_its_trimmed_location_and_catalog_brand() {
     let db = common::database().await;
     let moonraker = fake_moonraker(false).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut body = snapmaker(&moonraker.address);
     let location = "é".repeat(80);
     body["location"] = json!(format!(" \t{location}  "));
@@ -101,7 +91,7 @@ async fn adding_a_printer_lists_its_trimmed_location_and_catalog_brand() {
 async fn an_overlong_location_prevents_adding_a_printer() {
     let db = common::database().await;
     let moonraker = fake_moonraker(false).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut body = snapmaker(&moonraker.address);
     body["location"] = json!("x".repeat(81));
 
@@ -113,7 +103,7 @@ async fn an_overlong_location_prevents_adding_a_printer() {
 async fn editing_a_location_sets_preserves_and_clears_it_without_reconnecting() {
     let db = common::database().await;
     let moonraker = fake_moonraker(false).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = create(&app, &snapmaker(&moonraker.address)).await;
 
     // Edit the saved printer with no session running. A metadata write must not start one.

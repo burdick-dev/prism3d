@@ -380,7 +380,7 @@ async fn guests_and_members_cannot_queue_or_cancel_renders() {
     let (other, other_revision) = clip(&db).await;
     assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 202);
     let queued = render_id(&db, id).await.unwrap();
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     for (cookie, expected) in [("unrelated=guest", 401), (member.as_str(), 403)] {
         let edit = render(&app, other, other_revision, form(&EDIT));
         for request in [edit, cancel(&app, id, queued)] {

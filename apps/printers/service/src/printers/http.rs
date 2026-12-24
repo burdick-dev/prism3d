@@ -172,10 +172,10 @@ async fn connect(
     };
     if model.protocol == Protocol::PrusaLink {
         let _gate = state.sessions.configuration().lock().await;
-        let tx = state.admin_write(&headers).await?;
+        let (tx, _grant) = state.admin_write(&headers).await?;
         return printer.save_prusalink(&state, tx, None, camera).await;
     }
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let connection = printer
         .insert(&mut *tx, access, None)
         .await
@@ -310,7 +310,7 @@ async fn apply_edit(
     let _gate = state.sessions.configuration().lock().await;
     let restart_as = changes.restart_as;
     let reconnect = changes.reconnect;
-    let tx = state.admin_write(headers).await?;
+    let (tx, _grant) = state.admin_write(headers).await?;
     if !save(tx, id, changes).await? {
         let exists = store::connection(&state.pool, id)
             .await
@@ -372,7 +372,7 @@ async fn remove(
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
     let _gate = state.sessions.configuration().lock().await;
-    let tx = state.admin_write(&headers).await?;
+    let (tx, _grant) = state.admin_write(&headers).await?;
     let removed = store::remove(tx, id)
         .await
         .map_err(internal("printer removal"))?;

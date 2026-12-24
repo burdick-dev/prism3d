@@ -92,7 +92,7 @@ async fn history(app: &common::App, id: &str, query: &str) -> reqwest::Response 
 async fn each_reading_a_session_polls_is_kept_for_the_panels_graphs() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = add(&app, &address).await;
 
     let mut bed = Value::Null;
@@ -153,7 +153,7 @@ async fn each_reading_a_session_polls_is_kept_for_the_panels_graphs() {
 #[tokio::test]
 async fn a_printer_without_a_session_or_a_query_without_a_range_is_refused() {
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let unknown = uuid::Uuid::new_v4().to_string();
     let response = history(&app, &unknown, "series=bed&range=24h").await;
     assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
@@ -165,7 +165,7 @@ async fn a_printer_without_a_session_or_a_query_without_a_range_is_refused() {
 async fn samples_outlast_a_restart_of_the_service_and_old_ones_are_deleted() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let first = common::serve(&db.pool).await;
+    let first = common::serve(&db).await;
     let id = add(&first, &address).await;
     until(async || samples(&db, &id).await > 0).await;
 
@@ -183,7 +183,7 @@ async fn samples_outlast_a_restart_of_the_service_and_old_ones_are_deleted() {
 
     // A restarted service on the same database starts a new session, whose first sample prunes.
     first.state.printer.sessions().stop(printer);
-    let second = common::serve(&db.pool).await;
+    let second = common::serve(&db).await;
     second.state.printer.resume().await.unwrap();
     until(async || {
         let old: i64 = sqlx::query_scalar(
@@ -219,7 +219,7 @@ async fn samples_outlast_a_restart_of_the_service_and_old_ones_are_deleted() {
 async fn removing_a_printer_deletes_its_samples() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = add(&app, &address).await;
     until(async || samples(&db, &id).await > 0).await;
     let removed = reqwest::Client::new()
@@ -261,7 +261,7 @@ async fn a_printer_pointed_at_another_address_starts_its_history_again() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
     let other = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = add(&app, &address).await;
     until(async || samples(&db, &id).await > 0).await;
     sample_from(&db, &id, "1 hour", 58.0).await;
@@ -296,7 +296,7 @@ async fn old_samples_are_deleted_while_a_printer_does_not_answer() {
     let db = database().await;
     let off = Arc::new(AtomicBool::new(false));
     let address = common::serve_fake(moonraker_until(off.clone())).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = add(&app, &address).await;
     until(async || samples(&db, &id).await > 0).await;
 
@@ -313,7 +313,7 @@ async fn old_samples_are_deleted_while_a_printer_does_not_answer() {
 async fn this_print_starts_when_the_open_job_was_first_seen_after_a_restart_of_the_service() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let id = add(&app, &address).await;
     let printer = uuid::Uuid::parse_str(&id).unwrap();
     until(async || {

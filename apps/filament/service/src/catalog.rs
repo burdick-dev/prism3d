@@ -136,6 +136,8 @@ struct FilamentPage<'a> {
     owned: Owned,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     localized_names: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    approximate_swatches: BTreeMap<String, String>,
 }
 
 async fn filament(
@@ -158,11 +160,13 @@ async fn filament(
         Some(locale) => state.catalog.localized_names(&filament.id, &locale)?,
         None => BTreeMap::new(),
     };
+    let approximate_swatches = state.catalog.approximate_swatches(&filament.id)?;
     Ok(Json(FilamentPage {
         attribution: state.catalog.attribution(),
         filament,
         owned: mine,
         localized_names,
+        approximate_swatches,
     })
     .into_response())
 }
@@ -175,6 +179,8 @@ struct ColorPage<'a> {
     owned: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     localized_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approximate_swatch: Option<String>,
 }
 
 /// One color with its filament, for the color's page, and how many spools you own of it.
@@ -191,12 +197,17 @@ async fn color(
         Some(locale) => state.catalog.localized_name(&color.id, &locale)?,
         None => None,
     };
+    let approximate_swatch = state
+        .catalog
+        .approximate_swatches(&filament.id)?
+        .remove(&color.id);
     Ok(Json(ColorPage {
         attribution: state.catalog.attribution(),
         filament,
         owned: owned.get(&color.id).copied().unwrap_or(0),
         color,
         localized_name,
+        approximate_swatch,
     })
     .into_response())
 }

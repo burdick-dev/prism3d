@@ -4,18 +4,41 @@ import re
 import tempfile
 import unittest
 from collections.abc import Sequence
+from contextlib import chdir
 from dataclasses import asdict, replace
+from html import unescape
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from tools.ci.semgrep_issues import Finding, issue_findings, main
-from tools.process import ToolError
+from tools.ci.semgrep_issues import Finding, issue_findings, main, source_at_commit
+from tools.process import ToolError, output
 from tools.workflows import load
 
 SHA = "a" * 40
-FIRST = Finding("b" * 128 + "_0", "high", "example.rule", "src/name (test).ts", 5)
-SECOND = Finding("c" * 128 + "_0", "critical", "example.other", "src/other.ts", 12)
+FIRST = Finding(
+    "b" * 128 + "_0",
+    "high",
+    "example.rule",
+    "src/name (test).ts",
+    5,
+    message="Use a secure transport.",
+    confidence="LOW",
+    cwes=("CWE-319",),
+)
+SECOND = Finding(
+    "c" * 128 + "_0",
+    "critical",
+    "example.other",
+    "src/other.ts",
+    12,
+    end_line=13,
+    message="Validate the input.",
+    confidence="HIGH",
+    cwes=("CWE-22",),
+    vulnerability_classes=("Path Traversal", "Improper Input Validation"),
+    owasp=("A01:2021 - Broken Access Control",),
+)
 
 
 def semgrep_match(finding: Finding, severity: str, **extra_fields: object) -> dict[str, object]:
@@ -23,12 +46,19 @@ def semgrep_match(finding: Finding, severity: str, **extra_fields: object) -> di
         "check_id": finding.rule,
         "path": finding.path,
         "start": {"line": finding.line},
+        "end": {"line": finding.end_line or finding.line},
         "extra": {
             "fingerprint": finding.fingerprint,
             "severity": severity,
-            "metadata": {"category": "security"},
+            "metadata": {
+                "category": "security",
+                "confidence": finding.confidence,
+                "cwe": list(finding.cwes),
+                "vulnerability_class": list(finding.vulnerability_classes),
+                "owasp": list(finding.owasp),
+            },
             "is_ignored": False,
-            "message": "invented source embedded in a rule message",
+            "message": finding.message,
             "lines": "invented source snippet",
             **extra_fields,
         },
@@ -47,12 +77,31 @@ class IssueFindings(unittest.TestCase):
                 semgrep_match(FIRST, "ERROR", sca_info={"reachable": True}),
                 semgrep_match(FIRST, "ERROR", secret_hash="hash"),
                 semgrep_match(FIRST, "ERROR", validation_state="CONFIRMED_VALID"),
-                semgrep_match(FIRST, "ERROR"),
+                semgrep_match(FIRST, "ERROR", metadata={"category": "security", "confidence": "LOW", "cwe": "CWE-319"}),
                 semgrep_match(FIRST, "HIGH"),
                 semgrep_match(SECOND, "CRITICAL"),
             ]
         }
         self.assertEqual(issue_findings(report), [FIRST, SECOND])
+
+    def test_classifications_accept_scalar_metadata_and_skip_empty_or_duplicate_values(self) -> None:
+        match = semgrep_match(
+            FIRST,
+            "HIGH",
+            metadata={
+                "category": "security",
+                "vulnerability_class": "Mishandled Sensitive Information",
+                "owasp": [None, " ", "A02:2021 - Cryptographic Failures", " A02:2021 - Cryptographic Failures "],
+            },
+        )
+        (finding,) = issue_findings({"results": [match]})
+        self.assertEqual(
+            [unescape(line) for line in finding.classification_details()],
+            [
+                "- **Vulnerability class:** Mishandled Sensitive Information",
+                "- **OWASP:** A02:2021 - Cryptographic Failures",
+            ],
+        )
 
     def test_an_unusable_identity_or_source_location_refuses_the_report(self) -> None:
         match = semgrep_match(FIRST, "HIGH")
@@ -65,6 +114,40 @@ class IssueFindings(unittest.TestCase):
         for bad in bad_matches:
             with self.subTest(bad=bad), self.assertRaises(ToolError):
                 issue_findings({"results": [bad]})
+
+    def test_excerpt_comes_from_the_scan_commit_not_the_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, chdir(temporary):
+            output(["git", "init", "-q"])
+            file = Path("sample.rs")
+            file.write_text("fn scanned() {}\n", encoding="utf-8")
+            output(["git", "add", "--", str(file)])
+            identity = ["-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture"]
+            output(["git", *identity, "commit", "-qm", "sample"])
+            sha = output(["git", "rev-parse", "HEAD"]).strip()
+            file.write_text("fn uncommitted() {}\n", encoding="utf-8")
+            self.assertEqual(source_at_commit(sha, str(file)), "fn scanned() {}\n")
+            self.assertEqual(source_at_commit(sha, "not-tracked.rs"), "")
+
+    def test_report_message_and_code_cannot_escape_their_markdown_blocks(self) -> None:
+        finding = replace(
+            FIRST,
+            message="@mention <tag> [name](https://example.invalid)",
+            vulnerability_classes=("<tag>",),
+            end_line=30,
+        )
+        self.assertIn("- **Vulnerability class:** &#60;tag&#62;", finding.classification_details())
+        source = "\n".join([""] * 4 + ["```", "<script>", "x" * 181, *map(str, range(30))])
+        body = finding.issue("owner/repo", SHA, "1234", source)["body"]
+        assert isinstance(body, str)
+        message = body.split("\n\n")[2]
+        self.assertEqual(
+            message,
+            "&#64;mention &#60;tag&#62; &#91;name&#93;&#40;https&#58;&#47;&#47;example&#46;invalid&#41;",
+        )
+        block = body.split("\n\n")[4].splitlines()
+        self.assertEqual(
+            block, ["    ```", "    <script>", f"    {'x' * 180}…", *[f"    {i}" for i in range(9)], "    …"]
+        )
 
 
 class SemgrepIssues(unittest.TestCase):
@@ -118,7 +201,10 @@ class SemgrepIssues(unittest.TestCase):
     def test_main_scan_keeps_blocking_status_and_emits_only_issue_metadata(self) -> None:
         self.assertEqual(self.scan_result(1, [semgrep_match(FIRST, "ERROR")]), 1)
         self.assertEqual(self.outputs.read_text(encoding="utf-8").splitlines(), ["report=true"])
-        self.assertEqual(json.loads(self.report.read_text(encoding="utf-8")), [asdict(FIRST)])
+        self.assertEqual(
+            json.loads(self.report.read_text(encoding="utf-8")),
+            [asdict(FIRST) | {"cwes": ["CWE-319"], "vulnerability_classes": [], "owasp": []}],
+        )
 
     def test_no_report_is_published_for_empty_or_failed_scans(self) -> None:
         for status, matches in ((0, []), (2, [semgrep_match(FIRST, "ERROR")])):
@@ -137,7 +223,9 @@ class SemgrepIssues(unittest.TestCase):
         with (
             patch("tools.ci.semgrep_issues.output", side_effect=pages) as output,
             patch("tools.ci.semgrep_issues.run") as run,
+            patch("tools.ci.semgrep_issues.source_at_commit", return_value="\n" * 11 + "fn first() {}\nfn last() {}\n"),
         ):
+            run.return_value.stdout = '{"type":{"name":"Bug"}}'
             self.assertEqual(self.command("publish", GITHUB_EVENT_NAME="schedule"), 0)
         self.assertEqual(
             output.call_args_list[0].args[0],
@@ -163,21 +251,36 @@ class SemgrepIssues(unittest.TestCase):
         self.assertEqual(
             json.loads(label_call.kwargs["stdin"]),
             {
-                "name": "semgrep-critical",
+                "name": "critical",
                 "color": "b60205",
-                "description": "Critical-severity Semgrep Code finding",
+                "description": "Critical-severity issue",
             },
         )
         self.assertEqual(issue_call.args[0][2], "repos/owner/repo/issues")
         issue = json.loads(issue_call.kwargs["stdin"])
-        self.assertEqual(issue["labels"], ["semgrep", "semgrep-critical"])
+        self.assertEqual(issue["labels"], ["semgrep", "critical"])
+        self.assertEqual(issue["type"], "Bug")
         self.assertEqual(
             re.findall(r"\]\((https://[^)]+)\)", issue["body"]),
             [
                 "https://semgrep.dev/r/example.other",
-                f"https://github.com/owner/repo/blob/{SHA}/src/other.ts#L12",
                 "https://github.com/owner/repo/actions/runs/1234",
             ],
+        )
+        details, _, explanation, _, code, *_ = issue["body"].split("\n\n")
+        self.assertEqual(explanation, "Validate the input&#46;")
+        self.assertEqual(code.splitlines(), ["    fn first() {}", "    fn last() {}"])
+        self.assertEqual(
+            dict(unescape(line).split(":** ", 1) for line in details.splitlines()),
+            {
+                "- **Severity": "Critical",
+                "- **Location": "src/other.ts, lines 12-13",
+                "- **Scanned commit": f"`{SHA}`",
+                "- **Confidence": "High",
+                "- **Vulnerability class": "Path Traversal, Improper Input Validation",
+                "- **CWE": "CWE-22",
+                "- **OWASP": "A01:2021 - Broken Access Control",
+            },
         )
 
     def test_manual_main_scan_can_publish_and_reruns_skip_recorded_issue(self) -> None:
@@ -185,21 +288,30 @@ class SemgrepIssues(unittest.TestCase):
         with (
             patch("tools.ci.semgrep_issues.output", return_value="[]"),
             patch("tools.ci.semgrep_issues.run") as run,
+            patch("tools.ci.semgrep_issues.source_at_commit", return_value=""),
         ):
+            run.return_value.stdout = '{"type":{"name":"Bug"}}'
             self.assertEqual(self.command("publish", GITHUB_EVENT_NAME="workflow_dispatch"), 0)
-        label, severity, issue = (json.loads(call.kwargs["stdin"]) for call in run.call_args_list)
-        self.assertEqual((label["name"], severity["name"]), ("semgrep", "semgrep-high"))
-        self.assertEqual(issue["labels"], ["semgrep", "semgrep-high"])
-        self.assertEqual(
-            re.findall(r"\]\((https://github\.com/[^)]+/blob/[^)]+)\)", issue["body"]),
-            [f"https://github.com/owner/repo/blob/{SHA}/src/name%20%28test%29.ts#L5"],
-        )
+        *labels, issue = (json.loads(call.kwargs["stdin"]) for call in run.call_args_list)
+        self.assertCountEqual([label["name"] for label in labels], ["semgrep", "high"])
+        self.assertEqual(issue["labels"], ["semgrep", "high"])
+        self.assertEqual(len(issue["body"].split("\n\n")), 5)
         with (
             patch("tools.ci.semgrep_issues.output", return_value=json.dumps([[issue]])),
             patch("tools.ci.semgrep_issues.run") as run,
         ):
             self.assertEqual(self.command("publish"), 0)
             run.assert_not_called()
+
+    def test_a_silently_dropped_type_fails_the_publisher(self) -> None:
+        self.report.write_text(json.dumps([asdict(FIRST)]), encoding="utf-8")
+        with (
+            patch("tools.ci.semgrep_issues.output", return_value="[]"),
+            patch("tools.ci.semgrep_issues.run") as run,
+            patch("tools.ci.semgrep_issues.source_at_commit", return_value=""),
+        ):
+            run.return_value.stdout = '{"number":9,"type":null}'
+            self.assertEqual(self.command("publish"), 1)
 
     def test_lookup_failure_never_creates_issues(self) -> None:
         self.report.write_text(json.dumps([asdict(FIRST)]), encoding="utf-8")

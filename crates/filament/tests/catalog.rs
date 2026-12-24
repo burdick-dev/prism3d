@@ -47,6 +47,71 @@ fn written(name: &str, schema: &str, rows: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn sourced_single_and_multicolor_codes_take_precedence_over_reviewed_fallbacks() {
+    let blue_purple = "0f6c2f6e-0001-4000-8000-000000000004";
+    let rows = format!(
+        "{}\n
+        UPDATE colors SET hex = NULL WHERE id = '{blue_purple}';
+        INSERT INTO color_swatches VALUES ('{BASIC_RED}', '#994433'), ('{blue_purple}', '#EECC22');",
+        test_support::CATALOG_ROWS,
+    );
+    let folder = written("sourced-swatches", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder).expect("readable").expect("catalog");
+    for filament in ["bambu-pla-basic", "bambu-pla-silk"] {
+        assert_eq!(
+            catalog.approximate_swatches(filament).expect("catalog"),
+            Default::default()
+        );
+    }
+    let page = catalog
+        .search(
+            &Query {
+                brand: Some("brand-bambu".into()),
+                ..Query::default()
+            },
+            &Owned::new(),
+        )
+        .expect("catalog");
+    assert_eq!(page.filaments[0].swatches[3].as_deref(), Some("#C12E1F"));
+    assert_eq!(page.filaments[1].swatches[0].as_deref(), Some("#2850E0"));
+}
+
+#[test]
+fn an_invalid_display_swatch_is_refused_when_the_catalog_opens() {
+    let rows = format!(
+        "{}\nINSERT INTO color_swatches VALUES ('{BASIC_RED}', '#FF8CZZ');",
+        test_support::CATALOG_ROWS,
+    );
+    let folder = written("invalid-swatch", test_support::CATALOG_SCHEMA, &rows);
+    let Err(Unreadable::Rows { place, found, .. }) = Catalog::open(&folder) else {
+        panic!("the invalid display swatch should be rejected");
+    };
+    assert_eq!(place, "color_swatches.hex");
+    assert_eq!(found, [BASIC_RED]);
+}
+
+#[test]
+fn an_unreadable_swatch_id_is_not_silently_treated_as_no_approximation() {
+    use rusqlite::types::Type;
+
+    let rows = format!(
+        "{}\n
+        INSERT INTO colors (id, filament_id, name, origin) VALUES (x'81', 'bambu-pla-basic', 'Clay', 'ofdb');
+        INSERT INTO color_swatches VALUES (x'81', '#884422');",
+        test_support::CATALOG_ROWS,
+    );
+    let folder = written("invalid-swatch-id", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder).expect("readable").expect("catalog");
+    let error = catalog
+        .approximate_swatches("bambu-pla-basic")
+        .expect_err("unreadable color ID");
+    assert!(matches!(
+        error,
+        Error::Failed(rusqlite::Error::InvalidColumnType(0, _, Type::Blob))
+    ));
+}
+
+#[test]
 fn display_name_prefers_the_requested_region_then_the_language() {
     let catalog = catalog();
     for (tag, name) in [
@@ -240,7 +305,13 @@ fn every_filament_is_listed_by_brand_then_name() {
     assert_eq!(card.diameters, [1.75, 2.85]);
     assert_eq!(card.color_count, 4);
     // Its colors by name.
-    assert_eq!(card.swatches, ["#0086D6", "#FFFFFF", "#A5DAC2", "#C12E1F"]);
+    assert_eq!(
+        card.swatches
+            .iter()
+            .map(Option::as_deref)
+            .collect::<Vec<_>>(),
+        ["#0086D6", "#FFFFFF", "#A5DAC2", "#C12E1F"].map(Some)
+    );
     let drying = card.drying.expect("drying");
     assert_eq!((drying.temperature, drying.hours), (Some(55.0), Some(8.0)));
     let nozzle = card.nozzle.expect("nozzle");

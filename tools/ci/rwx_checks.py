@@ -17,33 +17,35 @@ HELM_ARCHIVE = "helm-v3.19.4-linux-amd64.tar.gz"
 HELM_SHA256 = "759c656fbd9c11e6a47784ecbeac6ad1eb16a9e76d202e51163ab78504848862"
 
 
-def check_tasks(plan: Selection) -> list[dict[str, object]]:
+def check_task(plan: Selection, job: str) -> dict[str, object]:
     """Keep independent checks on the tested checkout; only Bun consumers need the root install."""
     outputs = plan.outputs()
-    tasks: list[dict[str, object]] = []
-    for job in sorted(plan.tool_jobs):
-        env = {"CHECKS": outputs["checks"]}
-        task: dict[str, object] = {
-            "key": job,
-            "use": "selection",
-            "run": f"python3 -B -m tools.ci.rwx_checks {job}",
-            "env": env,
-        }
-        if job == "lint":
-            env["WEB_OWNERS"] = outputs["web-owners"]
-            if plan.web or plan.checks & (LINT_CHECKS - {"workflows"}):
-                task["use"] = "web-dependencies"
-            if "api" in plan.checks:
-                env["HEAD_SHA"] = "${{ init.head-sha }}"
-            if "workflows" in plan.checks:
-                task["docker"] = True
-        if job == "package":
-            task["docker"] = True
+    env = {"CHECKS": outputs["checks"]}
+    task: dict[str, object] = {
+        "key": job,
+        "use": "selection",
+        "run": f"python3 -B -m tools.ci.rwx_checks {job}",
+        "env": env,
+        "outputs": {"filesystem": False},
+    }
+    if job == "lint":
+        env["WEB_OWNERS"] = outputs["web-owners"]
+        if plan.web or plan.checks & (LINT_CHECKS - {"workflows"}):
+            task["use"] = "web-dependencies"
+        if "api" in plan.checks:
+            env["HEAD_SHA"] = "${{ init.head-sha }}"
+        task["docker"] = "workflows" in plan.checks
+    elif job == "package":
+        task["docker"] = True
+    elif "python" in plan.checks:
         # Python tests inspect real Cargo metadata and package charts and Compose downloads.
-        if job == "scripts" and "python" in plan.checks:
-            task["use"] = ["selection", "rust"]
-            task["docker"] = True
-        tasks.append(task)
+        task["use"] = ["selection", "rust"]
+        task["docker"] = True
+    return task
+
+
+def check_tasks(plan: Selection) -> list[dict[str, object]]:
+    tasks = [check_task(plan, job) for job in sorted(plan.tool_jobs)]
     if "migrations" in plan.checks:
         tasks.append({"key": "migrations", "use": "selection", "run": "python3 -B -m tools.ci.migration_numbers"})
     return tasks
@@ -78,21 +80,25 @@ def prepare(job: str, checks: set[str], temp: Path, env: dict[str, str]) -> None
         env["PATH"] = f"{temp}/linux-amd64:{env['PATH']}"
 
 
-def run_job(job: str) -> None:
-    """Run each selected step in its own shell, keeping the workflow's pins and working directories."""
-    if "CHECKS" not in os.environ or (job == "lint" and "WEB_OWNERS" not in os.environ):
-        raise ToolError(f"Missing Repository selection for RWX task {job}")
-    checks = set(json.loads(os.environ["CHECKS"]))
-    web = bool(json.loads(os.environ.get("WEB_OWNERS", "[]")))
+def selected_steps(job: str, checks: set[str], web: bool) -> list[dict[str, str]]:
     steps = load(".github/workflows/repo.yml")["jobs"][job]["steps"]
     # Checkout and the root install already came from selection and web-dependencies.
-    chosen = [
+    return [
         step
         for step in steps
         if "run" in step
         and step.get("if") != "steps.bun.outcome == 'success'"
         and selected(step.get("if", ""), checks, web=web)
     ]
+
+
+def run_job(job: str) -> None:
+    """Run each selected step in its own shell, keeping the workflow's pins and working directories."""
+    if "CHECKS" not in os.environ or (job == "lint" and "WEB_OWNERS" not in os.environ):
+        raise ToolError(f"Missing Repository selection for RWX task {job}")
+    checks = set(json.loads(os.environ["CHECKS"]))
+    web = bool(json.loads(os.environ.get("WEB_OWNERS", "[]")))
+    chosen = selected_steps(job, checks, web)
     if not chosen:
         raise ToolError(f"No Repository steps for selected RWX task {job}")
     with TemporaryDirectory() as temp:

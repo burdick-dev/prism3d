@@ -36,7 +36,7 @@ class CheckTasks(unittest.TestCase):
     def test_api_lint_without_web_owners_keeps_the_checkout_and_expected_pr_head(self) -> None:
         lint = tasks(select(["apps/filament/service/api/v1.yaml"], {}))["lint"]
         self.assertEqual(lint["use"], "web-dependencies")
-        self.assertNotIn("docker", lint)
+        self.assertIs(lint["docker"], False)
         self.assertNotIn("filter", lint)
         self.assertEqual(json.loads(lint["env"]["WEB_OWNERS"]), [])
         self.assertEqual(lint["env"]["HEAD_SHA"], "${{ init.head-sha }}")

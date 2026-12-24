@@ -12,7 +12,6 @@ use axum::routing::get;
 use axum::routing::post;
 use serde::Deserialize;
 use serde::Serialize;
-use sqlx::PgPool;
 
 use super::communities;
 use super::communities::Entry;
@@ -23,6 +22,7 @@ use super::store;
 use super::valid_key;
 use crate::Config;
 use crate::Profile;
+use crate::database::Pool;
 use crate::vault::Vault;
 
 mod searxng;
@@ -32,14 +32,14 @@ type Api<T> = Result<T, StatusCode>;
 
 #[derive(Clone)]
 struct Discover {
-    pool: PgPool,
+    pool: Pool,
     builtin: Arc<Vec<Entry>>,
     providers: Arc<[Provider]>,
     vault: Option<Arc<Vault>>,
     web: provider::WebSearch,
 }
 
-pub(crate) fn routes(pool: PgPool, config: Config) -> Result<Router, reqwest::Error> {
+pub(crate) fn routes(pool: Pool, config: Config) -> Result<Router, reqwest::Error> {
     let web = provider::WebSearch::new()?;
     Ok(router(Discover {
         pool,

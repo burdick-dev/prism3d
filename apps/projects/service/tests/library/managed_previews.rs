@@ -72,13 +72,15 @@ fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 async fn object_id(api: &Api, location: Uuid, bytes: &[u8]) -> Uuid {
-    sqlx::query_scalar(
-        "select object_id from project_managed_objects where location_id=$1 and digest=$2",
+    owner_sql!(
+        api.pool(),
+        sqlx::query_scalar(
+            "select object_id from project_managed_objects where location_id=$1 and digest=$2",
+        )
+        .bind(location)
+        .bind(Sha256::digest(bytes).as_slice()),
+        fetch_one
     )
-    .bind(location)
-    .bind(Sha256::digest(bytes).as_slice())
-    .fetch_one(api.pool())
-    .await
     .unwrap()
 }
 
@@ -108,13 +110,14 @@ async fn a_managed_local_cover_requires_its_saved_object_reference() {
     // The bytes still exist in Storage, but Projects has lost the reference
     // that binds this revision's cover to them.
     let object = object_id(&f.api, f.location, &image).await;
-    let removed =
+    let removed = owner_sql!(
+        f.api.pool(),
         sqlx::query("update project_managed_objects set object_id=null where object_id=$1")
-            .bind(object)
-            .execute(f.api.pool())
-            .await
-            .unwrap();
-    assert_eq!(removed.rows_affected(), 1);
+            .bind(object),
+        execute
+    )
+    .unwrap();
+    assert_eq!(removed, 1);
     response_json(f.api.get(&cover, Some(f.writer)).await, 503).await;
 
     let rebuilt = format!(

@@ -6,6 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+PAIRED_HISTORIES = (
+    "apps/filament/service/migrations",
+    "apps/projects/service/migrations",
+    "host/service/migrations",
+)
+
 
 @dataclass(frozen=True)
 class Unnumbered:
@@ -62,7 +68,7 @@ def check_repository(root: Path) -> list[Unnumbered | Duplicate | MissingPair]:
         raise NoHistoriesError
     problems: list[Unnumbered | Duplicate | MissingPair] = []
     for migrations in histories:
-        if migrations in (root / "apps/filament/service/migrations", root / "host/service/migrations"):
+        if migrations.relative_to(root).as_posix() in PAIRED_HISTORIES:
             problems.extend(check_pair(migrations))
         else:
             problems.extend(check_numbers(migrations))

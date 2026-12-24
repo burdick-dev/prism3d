@@ -10,13 +10,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::Profile;
+use crate::database::Pool;
 use input::{Create, Page, Update};
 
-pub(crate) fn routes(pool: PgPool) -> Router {
+pub(crate) fn routes(pool: Pool) -> Router {
     Router::new()
         .route("/api/projects/designs", get(list).post(create).put(update))
         .layer(DefaultBodyLimit::max(32 * 1024))
@@ -81,7 +81,7 @@ impl IntoResponse for ApiError {
 }
 
 async fn list(
-    State(pool): State<PgPool>,
+    State(pool): State<Pool>,
     DesignOwner(owner): DesignOwner,
     query: Result<Query<Page>, QueryRejection>,
 ) -> Result<Json<store::Queue>, ApiError> {
@@ -95,7 +95,7 @@ struct Receipt {
 }
 
 async fn create(
-    State(pool): State<PgPool>,
+    State(pool): State<Pool>,
     DesignOwner(owner): DesignOwner,
     body: Result<Json<Create>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Receipt>), ApiError> {
@@ -116,7 +116,7 @@ struct Revision {
 }
 
 async fn update(
-    State(pool): State<PgPool>,
+    State(pool): State<Pool>,
     DesignOwner(owner): DesignOwner,
     body: Result<Json<Update>, JsonRejection>,
 ) -> Result<Json<Revision>, ApiError> {

@@ -5,13 +5,13 @@ mod history;
 
 use std::collections::BTreeMap;
 
-use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Query};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction, types::Json};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::ApiError;
+use crate::database::{Transaction, query_tx};
 pub(super) use api::routes;
 pub(super) use history::Revision;
 
@@ -118,14 +118,14 @@ struct Effective {
 }
 
 impl Layers {
-    async fn load(tx: &mut PgTransaction<'_>, scope: Scope) -> Result<Self, ApiError> {
+    async fn load(tx: &mut Transaction<'_>, scope: Scope) -> Result<Self, ApiError> {
         let (project, location) = match scope {
             Scope::Workshop => (None, None),
             Scope::Location(id) => (None, Some(id)),
             Scope::Project(id) => (Some(id), None),
         };
         let empty_rules = Expr::val(serde_json::json!({}));
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .expr_as(Expr::col(("s", "revision_rules")), "workshop")
             .expr_as(
                 Func::coalesce([Expr::col(("l", "revision_rules")), empty_rules.clone()]),
@@ -169,14 +169,11 @@ impl Layers {
                     .is_null()
                     .or(Expr::col(("l", "id")).is_not_null()),
             )
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(ApiError::not_found)
+            .take();
+        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)
     }
 
-    pub(super) async fn project(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<Self, ApiError> {
+    pub(super) async fn project(tx: &mut Transaction<'_>, id: Uuid) -> Result<Self, ApiError> {
         Self::load(tx, Scope::Project(id)).await
     }
 
@@ -215,18 +212,16 @@ impl Layers {
 /// All policy updates take the singleton lock. Check again after staging,
 /// under the writer lock, without holding either across storage operations.
 pub(super) async fn unchanged(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     project: Uuid,
     revision: &str,
 ) -> Result<bool, ApiError> {
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column("singleton")
         .from(SETTINGS)
         .and_where(Expr::col("singleton"))
         .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(Layers::project(tx, project).await?.revision() == revision)
 }

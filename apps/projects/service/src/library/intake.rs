@@ -5,12 +5,8 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, JoinType, Order, PostgresQueryBuilder, Query, UnionType,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{CommonTableExpression, Expr, ExprTrait, JoinType, Order, Query, UnionType};
 use sha2::{Digest, Sha256};
-use sqlx::{AssertSqlSafe, PgConnection, PgTransaction};
 use uuid::Uuid;
 
 use super::grouped;
@@ -21,6 +17,7 @@ use super::{
     ApiError, Import, Lease, Library, Profile, Project, cleanup, settings, store, upload,
     with_codec, working,
 };
+use crate::database::{Read, Transaction, query_read};
 
 pub(super) const SCOPE: &str = "X-Prism3D-Import-Scope";
 type Body = Result<Multipart, MultipartRejection>;
@@ -96,8 +93,8 @@ pub(super) async fn receipt(
     if headers.contains_key(SCOPE) {
         check_scope(&headers, profile)?;
     }
-    let mut db = state.pool.acquire().await?;
-    let Some(record) = lookup(&mut db, profile.0, id).await? else {
+    let mut tx = store::snapshot(&state.pool).await?;
+    let Some(record) = lookup(&mut tx, profile.0, id).await? else {
         // Only a confirmed miss for this profile allows a pinned legacy
         // retry. A revoked membership or an unknown route is also a 404.
         return Ok(([(SCOPE, profile.0.to_string())], ApiError::not_found()).into_response());
@@ -109,7 +106,7 @@ pub(super) async fn receipt(
         })
         .into_response());
     }
-    store::receipt(&mut *db, profile.0, id)
+    store::receipt(&mut tx, profile.0, id)
         .await?
         .map(|project| Json(project).into_response())
         .ok_or_else(ApiError::not_found)
@@ -126,8 +123,8 @@ pub(super) struct Record {
 // Resolve the import namespace in one snapshot: a grouped creation has both
 // a presentation anchor and a receipt. Never mistake the former for a
 // separate single-file import, including during a concurrent commit.
-pub(super) async fn lookup(
-    db: &mut PgConnection,
+pub(super) async fn lookup<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Record>, ApiError> {
@@ -159,7 +156,7 @@ pub(super) async fn lookup(
         .and_where(Expr::col("import_id").eq(id))
         .union(UnionType::All, legacy)
         .take();
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .with_cte(
             CommonTableExpression::new()
                 .table_name("receipts")
@@ -179,10 +176,8 @@ pub(super) async fn lookup(
         )
         .order_by_expr(Expr::col(("receipts", "entries")).is_null(), Order::Asc)
         .limit(1)
-        .build_sqlx(PostgresQueryBuilder);
-    let row: Option<Record> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?;
+        .take();
+    let row: Option<Record> = query_read!(db.into(), query, query_as_with, fetch_optional)?;
     if row.as_ref().is_some_and(|r| !r.accessible) {
         return Err(ApiError::not_found());
     }
@@ -192,12 +187,12 @@ pub(super) async fn lookup(
 // Legacy receipts replay by ID, even after the Inbox source disappears.
 // Local receipts also bind the original bytes and the reviewed form fields.
 async fn replay(
-    db: &mut PgConnection,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     id: Uuid,
     intent: Option<&[u8]>,
 ) -> Result<Option<Project>, ApiError> {
-    let Some(record) = lookup(db, profile, id).await? else {
+    let Some(record) = lookup(&mut *tx, profile, id).await? else {
         return Ok(None);
     };
     if record.entries.is_some() || record.intent_sha256.as_deref() != intent {
@@ -206,7 +201,7 @@ async fn replay(
             "This import ID was used for another selection.",
         ));
     }
-    store::receipt(db, profile, id)
+    store::receipt(tx, profile, id)
         .await?
         .map(Some)
         .ok_or_else(ApiError::not_found)
@@ -243,8 +238,8 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
     let (upload, source) = upload::receive(multipart, mode).await?;
     let import_id = upload.import_id;
     if mode == Mode::Listing {
-        let mut db = state.pool.acquire().await?;
-        if let Some(project) = replay(&mut db, profile.0, import_id, None).await? {
+        let mut tx = store::snapshot(&state.pool).await?;
+        if let Some(project) = replay(&mut tx, profile.0, import_id, None).await? {
             return Ok((StatusCode::OK, Json(project)));
         }
     }
@@ -274,7 +269,7 @@ async fn import(state: Library, profile: Profile, body: Body, mode: Mode) -> Rep
 
 async fn reserve_destination(
     state: &Library,
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     selected: Option<Uuid>,
 ) -> Result<(Uuid, Backend), ApiError> {
     let location = match selected {
@@ -304,16 +299,21 @@ async fn publish(
     }
     let (location, backend) = reserve_destination(state, &mut tx, upload.location_id).await?;
     let limits = state.limits;
-    let staged = with_codec(lease.clone(), move || original.validate(limits))
-        .await
-        .map_err(Failure::File)?;
-    let leftovers = cleanup::expect(&state.pool, location, [&staged]).await?;
-    tokio::time::timeout(
-        staged.storage_deadline(&backend),
-        staged.store(&backend, &lease),
-    )
-    .await
-    .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
+    let (staged, leftovers) = tx
+        .during_io(async {
+            let staged = with_codec(lease.clone(), move || original.validate(limits))
+                .await
+                .map_err(Failure::File)?;
+            let leftovers = cleanup::expect(&state.pool, location, [&staged]).await?;
+            tokio::time::timeout(
+                staged.storage_deadline(&backend),
+                staged.store(&backend, &lease),
+            )
+            .await
+            .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
+            Ok::<_, Failure>((staged, leftovers))
+        })
+        .await?;
     // Serialize receipt creation only after I/O. The location reservation
     // prevents removal throughout; the current default is irrelevant here.
     settings::lock(&mut tx).await?;

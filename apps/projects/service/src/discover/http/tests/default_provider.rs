@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test]
 async fn defaults_are_profile_private_and_save_and_clear_never_contact_providers() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let routes = Router::new()
@@ -58,7 +58,7 @@ async fn defaults_are_profile_private_and_save_and_clear_never_contact_providers
 
 #[tokio::test]
 async fn invalid_or_unconfigured_assignments_leave_the_existing_preference_alone() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
     api.choose_duckduckgo().await;
     assert_eq!(
@@ -93,7 +93,7 @@ async fn invalid_or_unconfigured_assignments_leave_the_existing_preference_alone
 
 #[tokio::test]
 async fn a_hosted_default_needs_a_usable_stored_key_but_survives_its_removal() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::with_brave(&db.pool).await;
     assert_eq!(
         api.choose_default(PROFILE, Some("brave")).await,

@@ -191,10 +191,12 @@ async fn damaged_or_missing_dependency_rejects_the_entire_zip_even_if_parts_exis
 async fn legacy_packages_report_rebuilt_bytes_and_require_a_verified_manifest() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    sqlx::query("update project_file_revisions set original=null")
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("update project_file_revisions set original=null"),
+        execute
+    )
+    .unwrap();
     let id = snapshot(&case.api, case.id, case.writer).await;
     let path = download(case.id, id);
     let (manifest, mut zip) = unpack(case.api.get(&path, Some(case.writer)).await).await;
@@ -210,11 +212,12 @@ async fn legacy_packages_report_rebuilt_bytes_and_require_a_verified_manifest() 
             .unwrap();
         assert_eq!(part, expected);
     }
-    sqlx::query("update project_file_revisions set manifest_sha256=$1")
-        .bind(&[0_u8; 32][..])
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("update project_file_revisions set manifest_sha256=$1").bind(&[0_u8; 32][..]),
+        execute,
+    )
+    .unwrap();
     response_json(case.api.get(&path, Some(case.writer)).await, 503).await;
 }
 

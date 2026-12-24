@@ -418,12 +418,16 @@ async fn confirmation_is_bound_to_the_reviewed_bytes_generation_location_and_wri
     write_settled(&notes, b"later").await;
     case.reject(&fresh).await;
     let current = approval(&case.settled_scan().await, "new", path);
-    sqlx::query("update project_members set access='read' where project_id=$1 and profile_id=$2")
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "update project_members set access='read' where project_id=$1 and profile_id=$2"
+        )
         .bind(case.id)
-        .bind(case.writer)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+        .bind(case.writer),
+        execute
+    )
+    .unwrap();
     response_json(case.external(case.writer, APPLY, &current).await, 404).await;
     assert_eq!(case.files(case.writer).await, before);
     assert_eq!(fs::read(notes).await.unwrap(), b"later");
@@ -488,7 +492,7 @@ async fn review_requires_an_available_directory_and_the_published_manifest() {
     write_settled(&directory.join(path), &fixture()).await;
     let add = approval(&case.settled_scan().await, "new", path);
     let offline = Library {
-        api: Api::start_on(case.api.postgres.clone(), storage.config()).await,
+        api: Api::start_on(case.api.database.clone(), storage.config()).await,
         id: case.id,
         writer: case.writer,
         imported: case.imported.clone(),

@@ -1,19 +1,17 @@
+mod expressions;
 mod order;
 
-use sea_query::{
-    Cond, Condition, Expr, ExprTrait, Func, LockType, OnConflict, Order, PostgresQueryBuilder,
-    Query,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Cond, Condition, Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::input::{Change, Create, Details, Page, Target, Update};
 use super::{ApiError, CONFLICT, MISSING};
+use crate::database::expressions::uuid;
+use crate::database::{Pool, Transaction, query_tx};
 
 const QUEUES: &str = "project_design_queues";
 const DESIGNS: &str = "project_designs";
@@ -29,12 +27,55 @@ pub(super) struct Queue {
     next: Option<Uuid>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize)]
 struct Item {
     id: Uuid,
     status: String,
     details: Json<Details>,
     target: Option<Value>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ItemRow {
+    id: Uuid,
+    status: String,
+    details: Json<Details>,
+    available: bool,
+    project_id: Option<Uuid>,
+    model_id: Option<Uuid>,
+    revision_id: Option<Uuid>,
+    snapshot_id: Option<Uuid>,
+}
+
+impl From<ItemRow> for Item {
+    fn from(row: ItemRow) -> Self {
+        let target = row.target();
+        Item {
+            id: row.id,
+            status: row.status,
+            details: row.details,
+            target,
+        }
+    }
+}
+
+impl ItemRow {
+    fn target(&self) -> Option<Value> {
+        if !self.available {
+            return Some(serde_json::json!({"unavailable": true}));
+        }
+        let ids = [
+            ("project_id", Some(self.project_id?)),
+            ("model_id", self.model_id),
+            ("revision_id", self.revision_id),
+            ("snapshot_id", self.snapshot_id),
+        ];
+        Some(Value::Object(
+            ids.into_iter()
+                .filter_map(|(name, id)| Some((name.into(), Value::String(id?.to_string()))))
+                .collect(),
+        ))
+    }
 }
 
 const PAGE_SIZE: usize = 100;
@@ -49,31 +90,26 @@ fn encode_details(details: Details) -> Result<Value, sqlx::Error> {
     serde_json::to_value(details).map_err(|error| sqlx::Error::Encode(Box::new(error)))
 }
 
-pub(super) async fn list(pool: &PgPool, owner: Uuid, page: Page) -> Result<Queue, ApiError> {
+pub(super) async fn list(pool: &Pool, owner: Uuid, page: Page) -> Result<Queue, ApiError> {
     let mut tx = pool.begin().await?;
     // Writers take the queue row first. Read its version and items together,
     // without manufacturing a queue just because someone opened Workspace.
-    let (sql, args) = Query::select()
+    let queue = Query::select()
         .column("revision")
         .from(QUEUES)
         .and_where(Expr::col("profile_id").eq(owner))
         .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    let revision = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    let revision = query_tx!(&mut tx, queue, query_scalar_with, fetch_optional)?;
     let position = match (page.after, page.revision) {
         (None, None) => 0_i64,
         (Some(id), Some(expected)) if revision == Some(expected) => {
-            let (sql, args) = Query::select()
+            let cursor = Query::select()
                 .column("position")
                 .from(DESIGNS)
                 .cond_where(design(owner, id))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(CONFLICT)?
+                .take();
+            query_tx!(&mut tx, cursor, query_scalar_with, fetch_optional)?.ok_or(CONFLICT)?
         }
         _ => return Err(CONFLICT),
     };
@@ -85,65 +121,57 @@ pub(super) async fn list(pool: &PgPool, owner: Uuid, page: Page) -> Result<Queue
             next: None,
         });
     };
-    let target = Expr::case(
-        Expr::col("available").not(),
-        serde_json::json!({"unavailable": true}),
-    )
-    .case(
-        Expr::col("project_id").is_not_null(),
-        Expr::cust(
-            "jsonb_strip_nulls(jsonb_build_object(
-                'project_id', project_id, 'model_id', model_id,
-                'revision_id', revision_id, 'snapshot_id', snapshot_id))",
-        ),
-    );
-    let (sql, args) = Query::select()
-        .columns(["id", "status", "details"])
-        .expr_as(target, "target")
+    let page = Query::select()
+        .columns([
+            "id",
+            "status",
+            "details",
+            "available",
+            "project_id",
+            "model_id",
+            "revision_id",
+            "snapshot_id",
+        ])
         .from(LIST)
         .and_where(Expr::col("profile_id").eq(owner))
         .and_where(Expr::col("position").gt(position))
         .order_by("position", Order::Asc)
         // One row past the page shows whether another page follows.
         .limit(PAGE_SIZE as u64 + 1)
-        .build_sqlx(PostgresQueryBuilder);
-    let mut items: Vec<Item> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *tx)
-        .await?;
+        .take();
+    let mut rows: Vec<ItemRow> = query_tx!(&mut tx, page, query_as_with, fetch_all)?;
     tx.commit().await?;
-    let next = (items.len() > PAGE_SIZE).then(|| items[PAGE_SIZE - 1].id);
-    items.truncate(PAGE_SIZE);
+    let next = (rows.len() > PAGE_SIZE).then(|| rows[PAGE_SIZE - 1].id);
+    rows.truncate(PAGE_SIZE);
     Ok(Queue {
         scope: owner,
         revision,
-        items,
+        items: rows.into_iter().map(Item::from).collect(),
         next,
     })
 }
 
 pub(super) async fn create(
-    pool: &PgPool,
+    pool: &Pool,
     owner: Uuid,
     request: Create,
 ) -> Result<(Uuid, bool), ApiError> {
     let bytes = serde_json::to_vec(&request).or(Err(ApiError::invalid("Invalid design.")))?;
     let fingerprint = Sha256::digest(bytes);
     let mut tx = pool.begin().await?;
-    let (sql, args) = Query::insert()
+    let queue = Query::insert()
         .into_table(QUEUES)
         .columns(["profile_id"])
         .values([Expr::val(owner)])
         .expect("the profile fills the only insert column")
         .on_conflict(
             OnConflict::column("profile_id")
-                .value("revision", Func::cust("gen_random_uuid"))
+                .value("revision", uuid(tx.engine()))
                 .to_owned(),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
-    let (sql, args) = Query::select()
+        .take();
+    query_tx!(&mut tx, queue, query_with, execute)?;
+    let existing = Query::select()
         .column((DESIGNS, "id"))
         .expr(Expr::col((RECEIPTS, "fingerprint")).eq(fingerprint.as_slice()))
         .from(RECEIPTS)
@@ -155,10 +183,9 @@ pub(super) async fn create(
         )
         .and_where(Expr::col((RECEIPTS, "profile_id")).eq(owner))
         .and_where(Expr::col((RECEIPTS, "request_id")).eq(request.request_id))
-        .build_sqlx(PostgresQueryBuilder);
-    let receipt: Option<(Option<Uuid>, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    let receipt: Option<(Option<Uuid>, bool)> =
+        query_tx!(&mut tx, existing, query_as_with, fetch_optional)?;
     if let Some(result) = receipt {
         // A replay, including one after an edit, must not advance the list revision.
         tx.rollback().await?;
@@ -167,20 +194,29 @@ pub(super) async fn create(
             _ => Err(CONFLICT),
         };
     }
-    let (sql, args) = Query::insert()
+    let id = insert_design(&mut tx, owner, request, fingerprint.as_slice()).await?;
+    tx.commit().await?;
+    Ok((id, true))
+}
+
+async fn insert_design(
+    tx: &mut Transaction<'_>,
+    owner: Uuid,
+    request: Create,
+    fingerprint: &[u8],
+) -> Result<Uuid, ApiError> {
+    let receipt = Query::insert()
         .into_table(RECEIPTS)
         .columns(["profile_id", "request_id", "fingerprint"])
         .values([
             Expr::val(owner),
             Expr::val(request.request_id),
-            Expr::val(fingerprint.as_slice()),
+            Expr::val(fingerprint),
         ])
         .expect("the profile, request and fingerprint fill all insert columns")
         .returning_col("id")
-        .build_sqlx(PostgresQueryBuilder);
-    let id = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *tx)
-        .await?;
+        .take();
+    let id: Uuid = query_tx!(tx, receipt, query_scalar_with, fetch_one)?;
     let next_design = Query::select()
         .exprs([
             Expr::val(owner),
@@ -191,35 +227,29 @@ pub(super) async fn create(
         .from(DESIGNS)
         .and_where(Expr::col("profile_id").eq(owner))
         .take();
-    let (sql, args) = Query::insert()
+    let insert = Query::insert()
         .into_table(DESIGNS)
         .columns(["profile_id", "id", "position", "details"])
         .select_from(next_design)
         .expect("the next design fills all insert columns")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    query_tx!(tx, insert, query_with, execute)?;
     if request.target.is_some() {
-        link(&mut tx, owner, id, request.target).await?;
+        link(tx, owner, id, request.target).await?;
     }
-    tx.commit().await?;
-    Ok((id, true))
+    Ok(id)
 }
 
-pub(super) async fn update(pool: &PgPool, owner: Uuid, request: Update) -> Result<Uuid, ApiError> {
+pub(super) async fn update(pool: &Pool, owner: Uuid, request: Update) -> Result<Uuid, ApiError> {
     let mut tx = pool.begin().await?;
-    let (sql, args) = Query::update()
+    let queue = Query::update()
         .table(QUEUES)
-        .value("revision", Func::cust("gen_random_uuid"))
+        .value("revision", uuid(tx.engine()))
         .and_where(Expr::col("profile_id").eq(owner))
         .and_where(Expr::col("revision").eq(request.revision))
         .returning_col("revision")
-        .build_sqlx(PostgresQueryBuilder);
-    let revision = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(CONFLICT)?;
+        .take();
+    let revision = query_tx!(&mut tx, queue, query_scalar_with, fetch_optional)?.ok_or(CONFLICT)?;
     match request.change {
         Change::Edit { id, details } => edit(&mut tx, owner, id, details).await?,
         Change::Link { id, target } => link(&mut tx, owner, id, target).await?,
@@ -229,15 +259,12 @@ pub(super) async fn update(pool: &PgPool, owner: Uuid, request: Update) -> Resul
         Change::Complete { id } => transition(&mut tx, owner, id, "active", "completed").await?,
         Change::Reopen { id } => transition(&mut tx, owner, id, "completed", "active").await?,
         Change::Remove { id } => {
-            let (sql, args) = Query::delete()
+            let delete = Query::delete()
                 .from_table(DESIGNS)
                 .cond_where(design(owner, id))
                 .returning_col("id")
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(MISSING)?;
+                .take();
+            query_tx!(&mut tx, delete, query_with, fetch_optional)?.ok_or(MISSING)?;
         }
     }
     tx.commit().await?;
@@ -245,34 +272,29 @@ pub(super) async fn update(pool: &PgPool, owner: Uuid, request: Update) -> Resul
 }
 
 async fn edit(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     owner: Uuid,
     id: Uuid,
     changes: Map<String, Value>,
 ) -> Result<(), ApiError> {
-    let (sql, args) = Query::select()
+    let read = Query::select()
         .column("details")
         .from(DESIGNS)
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    let Json(current) = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(MISSING)?;
+        .take();
+    let Json(current) = query_tx!(tx, read, query_scalar_with, fetch_optional)?.ok_or(MISSING)?;
     let details = Details::edited(current, changes)?;
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table(DESIGNS)
         .value("details", encode_details(details)?)
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, update, query_with, execute)?;
     Ok(())
 }
 
 async fn link(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     owner: Uuid,
     id: Uuid,
     target: Option<Target>,
@@ -281,24 +303,22 @@ async fn link(
     if let Some(link) = target {
         link.validate()?;
     }
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table(DESIGNS)
         .value("project_id", target.map(|t| t.project_id))
         .value("model_id", target.and_then(|t| t.model_id))
         .value("revision_id", target.and_then(|t| t.revision_id))
         .value("snapshot_id", target.and_then(|t| t.snapshot_id))
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, update, query_with, execute)?;
     require_available(tx, owner, id).await
 }
 
 // Serialize the action with membership removal. Reading the view alone could
 // see the previous membership while a revocation is waiting to commit.
 async fn require_available(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     owner: Uuid,
     id: Uuid,
 ) -> Result<(), ApiError> {
@@ -309,7 +329,7 @@ async fn require_available(
         .and_where(Expr::col("project_id").equals((LIST, "project_id")))
         .lock(LockType::Share)
         .take();
-    let (sql, args) = Query::select()
+    let available = Query::select()
         .expr(Expr::val(1))
         .from(LIST)
         .cond_where(design(owner, id))
@@ -319,43 +339,35 @@ async fn require_available(
                 .is_null()
                 .or(Expr::exists(membership)),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(MISSING)?;
+        .take();
+    query_tx!(tx, available, query_with, fetch_optional)?.ok_or(MISSING)?;
     Ok(())
 }
 
 async fn transition(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     owner: Uuid,
     id: Uuid,
     from: &str,
     to: &str,
 ) -> Result<(), ApiError> {
-    let (sql, args) = Query::select()
+    let read = Query::select()
         .column("status")
         .from(DESIGNS)
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    let status: String = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(MISSING)?;
+        .take();
+    let status: String = query_tx!(tx, read, query_scalar_with, fetch_optional)?.ok_or(MISSING)?;
     if status != from {
         return Err(CONFLICT);
     }
     if to == "active" {
         require_available(tx, owner, id).await?;
     }
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table(DESIGNS)
         .value("status", to)
         .cond_where(design(owner, id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, update, query_with, execute)?;
     Ok(())
 }

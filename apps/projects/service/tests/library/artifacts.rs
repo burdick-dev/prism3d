@@ -129,7 +129,7 @@ async fn concurrent_retries_share_one_private_receipt_not_one_identity_per_diges
         let path = format!("/api/projects/artifacts/{}{suffix}", uuid(&saved["id"]));
         assert_hidden_from_admin(&api, other, &path).await;
     }
-    let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let restarted = Api::start_on(api.database.clone(), storage.config()).await;
     check_original(&restarted, owner, &saved, TOOLPATH).await;
     for changed in [
         selection(upload, location, NAME, b"G1 X4 E1\n"),
@@ -253,14 +253,14 @@ async fn a_sliced_package_keeps_plate_identity_parts_and_the_exact_zip() {
         ])
     );
     check_original(&api, owner, &saved, &data).await;
-    let count: i32 = sqlx::query_scalar(
-        "select jsonb_array_length(manifest->'parts') from project_artifacts where id=$1",
+    let manifest: sqlx::types::Json<Value> = owner_sql!(
+        api.pool(),
+        sqlx::query_scalar("select manifest from project_artifacts where id=$1")
+            .bind(uuid(&saved["id"])),
+        fetch_one
     )
-    .bind(uuid(&saved["id"]))
-    .fetch_one(api.pool())
-    .await
     .unwrap();
-    assert_eq!(count as usize, PARTS.len() + 2);
+    assert_eq!(manifest["parts"].as_array().unwrap().len(), PARTS.len() + 2);
     let project = local::upload(Uuid::new_v4(), location, FILE_NAME, &data);
     let imported = response_json(local::send(&api, owner, project).await, 201).await;
     assert_eq!(imported["original"], saved["original"]);
@@ -413,7 +413,7 @@ async fn an_artifact_alone_protects_the_deployment_and_receipt_during_an_outage(
     let form = || selection(upload, location, NAME, TOOLPATH);
     let saved = response_json(send(&api, owner, form()).await, 201).await;
     let other = Rustfs::start().await;
-    let offline = Api::start_on(api.postgres.clone(), other.config()).await;
+    let offline = Api::start_on(api.database.clone(), other.config()).await;
     let locations = settings::read(&offline, owner).await;
     assert_eq!(locations["locations"][0]["id"], location.to_string());
     assert_eq!(locations["locations"][0]["available"], false);
@@ -429,7 +429,7 @@ async fn an_artifact_alone_protects_the_deployment_and_receipt_during_an_outage(
     let second = Uuid::new_v4();
     let retry = || selection(second, location, NAME, TOOLPATH);
     response_json(send(&offline, owner, retry()).await, 503).await;
-    let recovered = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let recovered = Api::start_on(api.database.clone(), storage.config()).await;
     response_json(send(&recovered, owner, retry()).await, 201).await;
     check_original(&recovered, owner, &saved, TOOLPATH).await;
 }
@@ -452,7 +452,7 @@ async fn a_nondefault_filesystem_cannot_be_removed_while_holding_an_artifact() {
     let location = uuid(&added["locations"][1]["id"]);
     let form = selection(Uuid::new_v4(), location, NAME, TOOLPATH);
     let saved = response_json(send(&api, owner, form).await, 201).await;
-    let restarted = Api::start_on(api.postgres.clone(), config()).await;
+    let restarted = Api::start_on(api.database.clone(), config()).await;
     let current = settings::read(&restarted, owner).await;
     assert_eq!(current["locations"][0]["in_use"], false);
     assert_eq!(current["locations"][1]["in_use"], true);

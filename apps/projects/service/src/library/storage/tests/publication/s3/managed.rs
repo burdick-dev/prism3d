@@ -94,7 +94,7 @@ pub(super) async fn bucket(router: Router) -> Backend {
     let storage = ManagedStorage::from_registry(Uuid::new_v4(), registry, location);
     // Workspace-only dispatch never accesses the Projects database.
     let unused = sqlx::PgPool::connect_lazy("postgres://unused:unused@127.0.0.1/unused").unwrap();
-    Backend::Managed(BoundLocation::new(storage, location, unused))
+    Backend::Managed(BoundLocation::new(storage, location, unused.into()))
 }
 
 async fn enroll(router: Router, marker: Marker) -> (Arc<LocalRegistry>, LocationId) {

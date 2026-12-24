@@ -1,10 +1,11 @@
 use tokio::sync::Notify;
 
 use super::*;
+use crate::test_database::sql;
 
 #[tokio::test]
 async fn settings_keys_and_checks_are_private_to_a_profile() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::with_brave(&db.pool).await;
     assert_eq!(
         api.edit(json!({
@@ -38,11 +39,14 @@ async fn settings_keys_and_checks_are_private_to_a_profile() {
         .unwrap();
     assert_eq!(foreign.status(), StatusCode::CONFLICT);
     assert_eq!(api.settings(PROFILE).await, saved);
-    let bytes: Vec<u8> =
-        sqlx::query_scalar("select credential from discover_credentials where provider='brave'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let bytes: Vec<u8> = sql!(
+        &db.pool,
+        query_scalar,
+        "select credential from discover_credentials where provider='brave'",
+        [],
+        fetch_one
+    )
+    .unwrap();
     assert!(
         !bytes
             .windows(SEARCH_KEY.len())
@@ -52,7 +56,7 @@ async fn settings_keys_and_checks_are_private_to_a_profile() {
 
 #[tokio::test]
 async fn concurrent_provider_and_community_edits_preserve_each_other() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
     let original = api.settings(PROFILE).await["communities"].take();
     let expected_count = original.as_array().unwrap().len() + 2;
@@ -104,7 +108,7 @@ async fn concurrent_provider_and_community_edits_preserve_each_other() {
 
 #[tokio::test]
 async fn selected_provider_uses_only_its_own_key_and_community_scope() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::with_brave(&db.pool).await;
     assert_eq!(api.save("tavily", TAVILY_KEY).await, StatusCode::NO_CONTENT);
     let add =
@@ -145,7 +149,7 @@ async fn selected_provider_uses_only_its_own_key_and_community_scope() {
 
 #[tokio::test]
 async fn stale_removal_does_not_clear_a_same_provider_replacement() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::with_brave(&db.pool).await;
     let confirmed = api.brave().await;
     assert_eq!(
@@ -200,7 +204,7 @@ async fn slow_reply(
 }
 
 // Two service instances share the same database and vault. Only one waits on the provider.
-async fn racing_clients(pool: &PgPool) -> (ApiClient, ApiClient, Arc<ProviderGate>) {
+async fn racing_clients(pool: &Pool) -> (ApiClient, ApiClient, Arc<ProviderGate>) {
     let vault = fixture_vault();
     let gate = Arc::new(ProviderGate::default());
     let routes = Router::new()
@@ -213,7 +217,7 @@ async fn racing_clients(pool: &PgPool) -> (ApiClient, ApiClient, Arc<ProviderGat
 
 #[tokio::test]
 async fn an_older_search_cannot_replace_a_newer_check_or_connection() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (editor, slow, gate) = racing_clients(&db.pool).await;
     assert_eq!(
         editor.save("brave", SEARCH_KEY).await,
@@ -240,7 +244,7 @@ async fn an_older_search_cannot_replace_a_newer_check_or_connection() {
 
 #[tokio::test]
 async fn a_saved_check_cannot_certify_a_replacement_connection() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (editor, slow, gate) = racing_clients(&db.pool).await;
     assert_eq!(
         editor.save("brave", SEARCH_KEY).await,
@@ -275,7 +279,7 @@ async fn a_saved_check_cannot_certify_a_replacement_connection() {
 
 #[tokio::test]
 async fn a_pending_save_survives_an_edit_to_a_different_provider() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (editor, slow, gate) = racing_clients(&db.pool).await;
     let (save, ()) = tokio::join!(slow.save("brave", SEARCH_KEY), async {
         gate.wait_for_request().await;
@@ -293,7 +297,7 @@ async fn a_pending_save_survives_an_edit_to_a_different_provider() {
 
 #[tokio::test]
 async fn removing_a_provider_cancels_a_pending_first_save() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (editor, slow, gate) = racing_clients(&db.pool).await;
     let empty = editor.brave().await;
     assert_eq!(empty["has_api_key"], false);

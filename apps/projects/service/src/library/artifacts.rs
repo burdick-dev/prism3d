@@ -16,10 +16,11 @@ use axum::response::Response;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::original::StagedOriginal;
+use super::original::{Original, StagedFile, StagedOriginal};
 use super::{
     ApiError, Library, Profile, cleanup, download, files, intake, settings, upload, with_codec,
 };
+use crate::database::{Engine, Transaction};
 use records::Artifact;
 
 struct Selection {
@@ -93,29 +94,76 @@ pub(super) async fn upload(
     })
     .await?;
 
-    let leftovers = cleanup::expect(&state.pool, receipt.location_id, [&file]).await?;
+    publish(&state, receipt, &file, &plates, &lease).await
+}
+
+async fn publish(
+    state: &Library,
+    receipt: records::Receipt,
+    file: &StagedFile,
+    plates: &[inspect::Plate],
+    lease: &super::Lease,
+) -> Result<(StatusCode, Json<Artifact>), ApiError> {
+    let _receipt = state
+        .pool
+        .artifact_upload(receipt.profile_id, receipt.upload_id)
+        .await;
+    let leftovers = cleanup::expect(&state.pool, receipt.location_id, [file]).await?;
     let mut tx = state.pool.begin().await?;
     settings::reserve(&mut tx, receipt.location_id).await?;
-    // Claim the receipt before writing any objects. A racing retry waits for
-    // commit or rollback; neither metadata nor a download is visible early.
-    let Some(saved) = receipt.claim(&mut tx, &file, &plates).await? else {
-        let existing = receipt
-            .replay(&mut *tx, &file.original)
-            .await?
-            .ok_or_else(|| ApiError::internal("recover artifact receipt"))?;
-        return Ok((StatusCode::OK, Json(existing)));
+
+    let deferred_claim = tx.engine() == Engine::Sqlite && state.managed_storage.is_some();
+    let claimed = if deferred_claim {
+        // Managed Storage journals its writes independently. Keep the location
+        // pinned, but recheck the receipt and insert only after that I/O ends.
+        if let Some(saved) = receipt.replay(&mut tx, &file.original).await? {
+            return Ok((StatusCode::OK, Json(saved)));
+        }
+        None
+    } else {
+        // The receipt's unique key makes a racing retry wait for commit or
+        // rollback. Neither metadata nor a download is visible early.
+        let Some(saved) = receipt.claim(&mut tx, file, plates).await? else {
+            return replay_claim(&mut tx, &receipt, &file.original).await;
+        };
+        Some(saved)
     };
-    let backend = settings::backend(&mut tx, &state, receipt.location_id).await?;
-    timeout(
-        file.storage_deadline(&backend),
-        file.store(&backend, &lease),
-    )
-    .await
-    .map_err(|_elapsed| ApiError::storage("time out storing artifact"))??;
+    let backend = settings::backend(&mut tx, state, receipt.location_id).await?;
+    let write = async {
+        timeout(file.storage_deadline(&backend), file.store(&backend, lease))
+            .await
+            .map_err(|_elapsed| ApiError::storage("time out storing artifact"))?
+    };
+    let saved = match claimed {
+        Some(saved) => {
+            write.await?;
+            saved
+        }
+        None => {
+            tx.during_io(write).await?;
+            settings::reserve(&mut tx, receipt.location_id).await?;
+            let Some(saved) = receipt.claim(&mut tx, file, plates).await? else {
+                return replay_claim(&mut tx, &receipt, &file.original).await;
+            };
+            saved
+        }
+    };
     cleanup::stored(&mut tx, leftovers).await?;
     backend.confirm_binding().await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
+}
+
+async fn replay_claim(
+    tx: &mut Transaction<'_>,
+    receipt: &records::Receipt,
+    original: &Original,
+) -> Result<(StatusCode, Json<Artifact>), ApiError> {
+    let existing = receipt
+        .replay(tx, original)
+        .await?
+        .ok_or_else(|| ApiError::internal("recover artifact receipt"))?;
+    Ok((StatusCode::OK, Json(existing)))
 }
 
 type ArtifactPath = Result<Path<Uuid>, PathRejection>;

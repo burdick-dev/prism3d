@@ -155,19 +155,22 @@ class OwnerPlan(unittest.TestCase):
                 ],
             )
 
-    def test_filament_runs_the_same_targets_on_both_engines_before_export(self) -> None:
-        self.assert_paired_run("filament", "FILAMENT_TEST_ENGINE")
+    def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
+        for owner, setting in (
+            ("filament", "FILAMENT_TEST_ENGINE"),
+            ("host", "HOST_TEST_ENGINE"),
+            ("projects", "PROJECTS_TEST_ENGINE"),
+        ):
+            with self.subTest(owner=owner):
+                self.check_engines(owner, setting)
 
-    def test_host_runs_the_same_targets_on_both_engines_before_export(self) -> None:
-        self.assert_paired_run("host", "HOST_TEST_ENGINE")
-
-    def assert_paired_run(self, owner: str, setting: str) -> None:
+    def check_engines(self, owner: str, setting: str) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
             patch("tools.ci.rust_owners.output", side_effect=["", "/toolchain/lib"]),
             patch("tools.ci.rust_owners.run") as command,
-            patch("tools.ci.rust_owners.build_tests", return_value=["owner-binary"]) as build,
+            patch("tools.ci.rust_owners.build_tests", return_value=[f"{owner}-binary"]) as build,
             patch("tools.ci.rust_owners.export_maps") as maps,
         ):
             root = Path(tmp)

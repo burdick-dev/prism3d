@@ -14,10 +14,10 @@ use prism3d_contracts::projects::protected_input_v1::{
     ProductionInputGrant, ProductionRecoveryGrant, ProjectsAccess, ProjectsHistory, Sha256Digest,
     Source,
 };
-use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::{Library, lifecycle, records};
+use crate::database::Transaction;
 use crate::library::{ApiError, settings};
 
 /// Projects' adapter for resolving and holding an inspected loose G-code upload.
@@ -137,7 +137,7 @@ impl LooseInput {
         &self,
         submitter: ProfileId,
         artifact: ArtifactId,
-    ) -> Result<PgTransaction<'_>, InputError> {
+    ) -> Result<Transaction<'_>, InputError> {
         let mut tx = self.library.pool.begin().await.map_err(database_failure)?;
         if !records::lock_owned(&mut tx, submitter.into(), artifact.into())
             .await
@@ -150,14 +150,14 @@ impl LooseInput {
 
     async fn verify(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         submitter: ProfileId,
         artifact: ArtifactId,
     ) -> Result<Original, InputError> {
         lifecycle::require_usable(tx, artifact.into())
             .await
             .map_err(usable_error)?;
-        let record = records::get(&mut **tx, submitter.into(), artifact.into())
+        let record = records::get(&mut *tx, submitter.into(), artifact.into())
             .await
             .map_err(usable_error)?;
         let size = record

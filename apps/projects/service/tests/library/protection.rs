@@ -55,7 +55,7 @@ async fn release_is_per_claim_and_uncertain_starts_need_reconciliation() {
         State::Released
     );
     assert_eq!(b.acquire(pool).await.unwrap(), State::Released);
-    let restarted = Api::start_on(case.api.postgres.clone(), storage.config()).await;
+    let restarted = Api::start_on(case.api.database.clone(), storage.config()).await;
     assert_eq!(a.acquire(restarted.pool()).await.unwrap(), State::Uncertain);
     assert_eq!(status(case.files(case.writer).await), "protected");
     assert_eq!(
@@ -95,12 +95,14 @@ async fn a_late_print_record_wins_over_release_even_after_revocation_without_exp
         Err(Error::Unavailable)
     ));
     pending.apply(pool, Change::Start).await.unwrap();
-    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-        .bind(case.id)
-        .bind(case.writer)
-        .execute(pool)
-        .await
-        .unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+            .bind(case.id)
+            .bind(case.writer),
+        execute
+    )
+    .unwrap();
     assert!(matches!(
         pending.acquire(pool).await,
         Err(Error::Unavailable)
@@ -153,11 +155,12 @@ async fn a_hold_follows_the_revision_across_a_move_but_never_claims_a_legacy_reb
     reference.apply(pool, Change::Cancel).await.unwrap();
 
     // Legacy manifests can still be rebuilt, but have no exact original.
-    sqlx::query("update project_file_revisions set original=null where id=$1")
-        .bind(revision)
-        .execute(pool)
-        .await
-        .unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("update project_file_revisions set original=null where id=$1").bind(revision),
+        execute
+    )
+    .unwrap();
     let another = Reference {
         id: Uuid::new_v4(),
         ..reference

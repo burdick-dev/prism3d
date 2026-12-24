@@ -172,7 +172,7 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
         201,
     )
     .await;
-    let changed = Api::start_on(api.postgres.clone(), storage.missing_bucket_config()).await;
+    let changed = Api::start_on(api.database.clone(), storage.missing_bucket_config()).await;
     let after = read(&changed, profile).await;
     assert_eq!(after["locations"][0]["available"], false);
     assert_eq!(after["locations"][0]["id"], saved["location_id"]);
@@ -214,6 +214,33 @@ async fn a_folder_that_already_holds_other_files_is_not_taken_over_as_a_storage_
     let after = read(&api, profile).await;
     assert_eq!(after["locations"], initial["locations"]);
     assert_eq!(after["roots"], json!(["NAS"]));
+}
+
+#[tokio::test]
+async fn a_case_only_duplicate_does_not_change_the_saved_locations() {
+    let root = tempdir().await;
+    let root = tokio::fs::canonicalize(root.path()).await.unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    tokio::fs::create_dir(&first).await.unwrap();
+    tokio::fs::create_dir(&second).await.unwrap();
+    let roots = json!({"First": first, "Second": second}).to_string();
+    let config =
+        Config::from_lookup(|key| (key == "PROJECT_STORAGE_ROOTS").then(|| roots.clone())).unwrap();
+    let api = Api::start(config).await;
+    let profile = Uuid::new_v4();
+    let initial = read(&api, profile).await;
+    let first = json!({
+        "action": "add_filesystem", "root": "First", "name": "Archive",
+        "revision": initial["revision"],
+    });
+    let saved = save(&api, Some(profile), first, 200).await;
+    let duplicate = json!({
+        "action": "add_filesystem", "root": "Second", "name": "aRCHIVE",
+        "revision": saved["revision"],
+    });
+    save(&api, Some(profile), duplicate, 422).await;
+    assert_eq!(read(&api, profile).await, saved);
 }
 
 #[tokio::test]
@@ -281,7 +308,7 @@ async fn filesystem_roots_are_allowlisted_stay_private_and_removed_ids_never_ret
     let changed = mounts.join("replacement");
     tokio::fs::create_dir(&changed).await.unwrap();
     let config = storage.config_with_roots(&storage.server.endpoint, json!({"NAS":changed}));
-    let restarted = Api::start_on(api.postgres.clone(), config).await;
+    let restarted = Api::start_on(api.database.clone(), config).await;
     assert_eq!(
         read(&restarted, profile).await["locations"][1]["available"],
         false
@@ -304,7 +331,7 @@ async fn deployment_registration_skips_a_case_insensitive_name_collision() {
     add["name"] = json!("workshop library");
     let before = save(&api, Some(profile), add, 200).await;
 
-    let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let restarted = Api::start_on(api.database.clone(), storage.config()).await;
     let after = read(&restarted, profile).await;
     let locations = after["locations"].as_array().unwrap();
     assert_eq!(locations.len(), 2);
@@ -321,20 +348,29 @@ async fn correcting_an_unused_deployment_assigns_a_new_identity() {
     let wrong = Api::start(storage.missing_bucket_config()).await;
     let before = read(&wrong, profile).await;
     let stale = &before["locations"][0]["id"];
-    sqlx::query("update project_storage_locations set revision_rules=jsonb_build_object('version',gen_random_uuid()) where kind='deployment'")
-        .execute(wrong.pool()).await.unwrap();
-    let fixed = Api::start_on(wrong.postgres.clone(), storage.config()).await;
+    owner_sql!(
+        wrong.pool(),
+        sqlx::query(
+            "update project_storage_locations set revision_rules=$1 where kind='deployment'"
+        )
+        .bind(sqlx::types::Json(json!({"version": Uuid::new_v4()}))),
+        execute
+    )
+    .unwrap();
+    let fixed = Api::start_on(wrong.database.clone(), storage.config()).await;
     let after = read(&fixed, profile).await;
     assert_ne!(*stale, after["locations"][0]["id"]);
     assert_eq!(after["locations"][0]["is_default"], true);
     assert_eq!(after["locations"][0]["available"], true);
-    let cleared: bool = sqlx::query_scalar(
-        "select revision_rules='{}' from project_storage_locations where kind='deployment'",
+    let cleared: sqlx::types::Json<Value> = owner_sql!(
+        fixed.pool(),
+        sqlx::query_scalar(
+            "select revision_rules from project_storage_locations where kind='deployment'",
+        ),
+        fetch_one
     )
-    .fetch_one(fixed.pool())
-    .await
     .unwrap();
-    assert!(cleared);
+    assert_eq!(cleared.0, json!({}));
     let old = form(Uuid::new_v4(), "Model", SOURCE, fixture())
         .text("location_id", stale.as_str().unwrap().to_owned());
     response_json(fixed.import(profile, old).await, 409).await;
@@ -352,14 +388,14 @@ async fn restoring_the_deployment_destination_recovers_an_existing_project_after
     )
     .await;
     let initial = read(&seed, profile).await;
-    let postgres = seed.postgres.clone();
+    let database = seed.database.clone();
     drop(seed);
-    let wrong = Api::start_on(postgres.clone(), storage.missing_bucket_config()).await;
+    let wrong = Api::start_on(database.clone(), storage.missing_bucket_config()).await;
     let download = download_path(&project);
     response_json(wrong.get(&download, Some(profile)).await, 503).await;
     drop(wrong);
 
-    let restored = Api::start_on(postgres, storage.config()).await;
+    let restored = Api::start_on(database, storage.config()).await;
     assert_eq!(read(&restored, profile).await, initial);
     assert_roundtrip(restored.get(&download, Some(profile)).await).await;
 }
@@ -386,14 +422,43 @@ async fn restarting_keeps_an_external_destination_and_its_original_import_receip
     let upload = || form(receipt, "Existing", SOURCE, bytes.clone());
     let saved = response_json(seed.import(profile, upload()).await, 201).await;
     assert_eq!(saved["location_id"], location["id"]);
-    let postgres = seed.postgres.clone();
+    let database = seed.database.clone();
     drop(seed);
-    let restarted = Api::start_on(postgres, config_with_key(&key, None).await).await;
+    let restarted = Api::start_on(database, config_with_key(&key, None).await).await;
     assert_eq!(
         response_json(restarted.import(profile, upload()).await, 200).await,
         saved
     );
     originals::assert_bytes(&restarted, profile, &saved, &bytes).await;
+}
+
+async fn external_destination_record(pool: &Pool) -> String {
+    let (name, endpoint, bucket, region, encrypted, rules): (
+        String,
+        String,
+        String,
+        String,
+        Vec<u8>,
+        sqlx::types::Json<Value>,
+    ) = owner_sql!(
+        pool,
+        sqlx::query_as(
+            "select name, endpoint, bucket, region, credentials, revision_rules
+             from project_storage_locations where kind='external'",
+        ),
+        fetch_one
+    )
+    .unwrap();
+    json!([
+        name,
+        endpoint,
+        bucket,
+        region,
+        String::from_utf8_lossy(&encrypted),
+        hex::encode(&encrypted),
+        rules.0
+    ])
+    .to_string()
 }
 
 #[tokio::test]
@@ -430,19 +495,14 @@ async fn registers_external_without_replacing_bundled_and_encrypts_credentials()
         json!({"endpoint":storage.server.endpoint,"bucket":storage.bucket,"region":"us-east-1"})
     );
     assert_eq!(studio["available"], true);
-    let persisted: String = sqlx::query_scalar(
-        "select to_jsonb(s)::text from project_storage_locations s where kind='external'",
-    )
-    .fetch_one(api.pool())
-    .await
-    .unwrap();
+    let persisted = external_destination_record(api.pool()).await;
     for credential in [&storage.server.access, &storage.server.secret] {
         assert!(!saved.to_string().contains(credential)); // allow-text-assert: storage credentials are secrets
         assert!(!persisted.contains(credential));
         assert!(!persisted.contains(&hex::encode(credential)));
     }
     let config = config_with_key(&key, Some(&keys)).await;
-    let other_instance = Api::start_on(api.postgres.clone(), config).await;
+    let other_instance = Api::start_on(api.database.clone(), config).await;
     assert_eq!(read(&other_instance, Uuid::new_v4()).await, saved);
     response_json(
         other_instance
@@ -516,7 +576,7 @@ async fn recovers_credentials_for_the_same_location_without_retargeting() {
     different["bucket"] = json!(storage.missing_bucket());
     save(&api, Some(other_profile), different, 422).await;
 
-    let restarted = Api::start_on(api.postgres.clone(), editable_config().await).await;
+    let restarted = Api::start_on(api.database.clone(), editable_config().await).await;
     let unavailable = read(&restarted, other_profile).await;
     assert_eq!(unavailable["locations"][0]["kind"], "external");
     assert_eq!(
@@ -719,10 +779,12 @@ async fn encrypted_credentials_do_not_open_under_a_different_destination() {
         200,
     )
     .await;
-    sqlx::query("update project_storage_locations set region = 'us-west-2'")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_storage_locations set region = 'us-west-2'"),
+        execute
+    )
+    .unwrap();
     let mismatched = read(&api, profile).await;
     assert_eq!(
         mismatched["locations"][0]["external"]["region"],

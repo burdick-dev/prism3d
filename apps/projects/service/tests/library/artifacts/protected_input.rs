@@ -120,10 +120,12 @@ impl Fixture {
     }
 
     async fn holds(&self) -> i64 {
-        sqlx::query_scalar("select count(*) from project_production_references")
-            .fetch_one(self.api.pool())
-            .await
-            .unwrap()
+        owner_sql!(
+            self.api.pool(),
+            sqlx::query_scalar("select count(*) from project_production_references"),
+            fetch_one
+        )
+        .unwrap()
     }
 
     async fn prep(&self) -> Preparation {
@@ -321,7 +323,7 @@ async fn production_recovers_the_exact_committed_request_hold_after_session_revo
     ));
     drop(production);
 
-    let restarted = Api::start_on(f.api.postgres.clone(), f.storage.config()).await;
+    let restarted = Api::start_on(f.api.database.clone(), f.storage.config()).await;
     let (_, recovery, _, access) = bind_projects_input();
     let port = f.bind(&restarted, access);
     let production = Store::connect(&db.url).await.unwrap();
@@ -363,14 +365,16 @@ async fn recovery_reads_exact_existing_obligations_without_the_original_session(
     assert_eq!(f.status(request).await, Ok(None));
     assert_eq!(f.status(execution.into()).await, Ok(None));
     assert_eq!(f.prepare(p).await, Ok(PENDING));
-    sqlx::query("update project_production_references set state='uncertain' where input_id=$1")
-        .bind(Uuid::from(execution.execution))
-        .execute(f.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        f.api.pool(),
+        sqlx::query("update project_production_references set state='uncertain' where input_id=$1")
+            .bind(Uuid::from(execution.execution)),
+        execute
+    )
+    .unwrap();
     f.host.available.store(false, Ordering::Relaxed);
 
-    let restarted = Api::start_on(f.api.postgres.clone(), f.storage.config()).await;
+    let restarted = Api::start_on(f.api.database.clone(), f.storage.config()).await;
     let (_, grant, _, access) = bind_projects_input();
     let port = f.bind(&restarted, access);
     assert_eq!(
@@ -394,15 +398,17 @@ async fn recovery_distinguishes_legacy_missing_conflicting_and_unavailable_recor
     let p = f.prep().await;
     let request = p.request_hold();
     let execution = p.execution_hold().unwrap();
-    sqlx::query(
-        "insert into project_production_references (id,profile_id,artifact_id)
+    owner_sql!(
+        f.api.pool(),
+        sqlx::query(
+            "insert into project_production_references (id,profile_id,artifact_id)
          values ($1,$2,$3)",
+        )
+        .bind(Uuid::from(p.request))
+        .bind(Uuid::from(f.profile))
+        .bind(Uuid::from(p.input.original.id)),
+        execute
     )
-    .bind(Uuid::from(p.request))
-    .bind(Uuid::from(f.profile))
-    .bind(Uuid::from(p.input.original.id))
-    .execute(f.api.pool())
-    .await
     .unwrap();
     assert_eq!(f.status(request).await, Ok(None));
     assert_eq!(f.prepare(p).await, Ok(PENDING));
@@ -451,10 +457,12 @@ async fn recovery_distinguishes_legacy_missing_conflicting_and_unavailable_recor
         Err(InputError::HistoryChanged)
     );
     assert_eq!(f.holds().await, 3);
-    sqlx::query("alter table project_production_references rename to temporarily_unavailable")
-        .execute(f.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        f.api.pool(),
+        sqlx::query("alter table project_production_references rename to temporarily_unavailable"),
+        execute
+    )
+    .unwrap();
     assert_eq!(f.status(request).await, Err(InputError::Unavailable));
 }
 
@@ -474,7 +482,7 @@ async fn protects_the_exact_original_and_retries_across_projects_restart() {
     let (first, retry) = tokio::join!(f.prepare(p), f.prepare(p));
     assert_eq!(first, Ok(PENDING));
     assert_eq!(retry, Ok(PENDING));
-    let restarted = Api::start_on(f.api.postgres.clone(), f.storage.config()).await;
+    let restarted = Api::start_on(f.api.database.clone(), f.storage.config()).await;
     let (grant, _, _, access) = bind_projects_input();
     let port = f.bind(&restarted, access);
     let caller = f.issuer.issue(f.profile);
@@ -622,20 +630,33 @@ async fn new_holds_require_eligible_verified_storage_at_preparation_time() {
 async fn failure_of_the_second_hold_rolls_back_the_first_and_retries_keep_bytes() {
     let f = Fixture::start().await;
     let p = f.prep().await;
-    sqlx::query("alter table project_production_references add constraint reject_execution check (input_request is null)")
-        .execute(f.api.pool()).await.unwrap();
+    let (reject, restore) = if f.api.pool().postgres().is_some() {
+        (
+            "alter table project_production_references add constraint reject_execution check (input_request is null)",
+            "alter table project_production_references drop constraint reject_execution",
+        )
+    } else {
+        (
+            "create trigger reject_execution before insert on project_production_references
+             when new.input_request is not null
+             begin select raise(abort, 'fixture rejects execution insert'); end",
+            "drop trigger reject_execution",
+        )
+    };
+    owner_sql!(f.api.pool(), sqlx::query(reject), execute).unwrap();
     assert_eq!(f.prepare(p).await, Err(InputError::Unavailable));
     assert_eq!(f.holds().await, 0);
-    sqlx::query("alter table project_production_references drop constraint reject_execution")
-        .execute(f.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(f.api.pool(), sqlx::query(restore), execute).unwrap();
     assert_eq!(f.prepare(p).await, Ok(PENDING));
-    sqlx::query("update project_artifacts set unused_since=now()-interval '31 days' where id=$1")
-        .bind(Uuid::from(p.input.original.id))
-        .execute(f.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        f.api.pool(),
+        sqlx::query(
+            "update project_artifacts set unused_since='2000-01-01T00:00:00.000000Z' where id=$1",
+        )
+        .bind(Uuid::from(p.input.original.id)),
+        execute
+    )
+    .unwrap();
     f.api.cleanup.pass().await;
     let id = p.input.original.id.into();
     assert_eq!(
@@ -673,16 +694,28 @@ async fn requests_can_add_independent_executions_but_closure_cannot_rearm_them()
         ..p
     };
     assert_eq!(f.prepare(second).await, Ok(PENDING));
-    sqlx::query("update project_production_references set state='released' where input_id=$1 and input_request is null")
-        .bind(Uuid::from(p.request)).execute(f.api.pool()).await.unwrap();
+    owner_sql!(f.api.pool(),
+        sqlx::query("update project_production_references set state='released' where input_id=$1 and input_request is null")
+            .bind(Uuid::from(p.request)), execute).unwrap();
     for (state, execution) in [
         ("live", ExecutionState::Live),
         ("uncertain", ExecutionState::Uncertain),
         ("released", ExecutionState::Released),
         ("printed", ExecutionState::Printed),
     ] {
-        sqlx::query("update project_production_references set state=$2::project_hold_state where input_id=$1 and input_request is not null")
-            .bind(p.execution.map(Uuid::from)).bind(state).execute(f.api.pool()).await.unwrap();
+        let update = if f.api.pool().postgres().is_some() {
+            "update project_production_references set state=$2::project_hold_state where input_id=$1 and input_request is not null"
+        } else {
+            "update project_production_references set state=$2 where input_id=$1 and input_request is not null"
+        };
+        owner_sql!(
+            f.api.pool(),
+            sqlx::query(update)
+                .bind(p.execution.map(Uuid::from))
+                .bind(state),
+            execute
+        )
+        .unwrap();
         assert_eq!(
             f.prepare(p).await,
             Ok(Prepared {

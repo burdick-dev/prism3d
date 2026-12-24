@@ -59,6 +59,16 @@ persistent storage local to the one process that owns it. This does not
 convert existing data or run Host sign-in without PostgreSQL. See the
 [Filament database settings](../../apps/filament/service/migrations/README.md).
 
+The Projects service defaults to `projects.sqlite3` in `PROJECT_STORAGE_DATA_DIR`
+when no `DATABASE_URL` is supplied to that process. This is the Projects owner
+database, not the separate managed Storage `catalog.sqlite3` in the same private
+volume. Keep both on local persistent storage and run only one Projects process
+against the files. Set `DATABASE_URL` on Projects to opt into a dedicated
+PostgreSQL database; an invalid setting fails startup. Existing Workshop
+Compose and Helm settings still explicitly select PostgreSQL for Projects.
+This is a fresh database choice, not a data conversion or a PostgreSQL-free
+Workshop configuration.
+
 For a lasting deployment, provision private Postgres 17 databases with
 migration-capable owners and use the appropriate overlay:
 

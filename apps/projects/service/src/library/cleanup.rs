@@ -3,14 +3,10 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use sea_query::extension::postgres::PgFunc;
 use sea_query::{
-    Expr, ExprTrait, Func, LockBehavior, LockType, Order, PostgresQueryBuilder, Query,
-    SelectStatement,
+    Expr, ExprTrait, InsertStatement, LockBehavior, LockType, Order, Query, SelectStatement,
 };
-use sea_query_sqlx::SqlxBinder;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use uuid::Uuid;
@@ -20,6 +16,7 @@ use super::original::{Original, StagedFile};
 use super::storage::Backend;
 use super::worker::Watched;
 use super::{ApiError, Library, accounting, settings, store};
+use crate::database::{Pool, Transaction, expressions, query_pool, query_tx};
 use crate::three_mf::{BlobKey, Manifest};
 
 const PERIOD: Duration = Duration::from_secs(60 * 60);
@@ -30,6 +27,7 @@ const CLEANUP: &str = "project_storage_cleanup";
 const LOCATIONS: &str = "project_storage_locations";
 const ARTIFACTS: &str = "project_artifacts";
 const RETENTION: &str = "project_artifact_retention";
+const GRACE_HOURS: i32 = 24;
 
 type Blobs = BTreeSet<BlobKey>;
 
@@ -41,37 +39,46 @@ fn blobs(original: &Original, manifest: Option<&Manifest>) -> Blobs {
         .collect()
 }
 
-async fn record(
-    db: impl PgExecutor<'_>,
+fn journal(
     location: Uuid,
     blobs: &Blobs,
-    hours: i32,
-) -> Result<Uuid, sqlx::Error> {
+    due_at: Expr,
+) -> Result<(Uuid, InsertStatement), sqlx::Error> {
+    let id = Uuid::new_v4();
     let blobs = serde_json::to_value(blobs).map_err(|error| sqlx::Error::Encode(error.into()))?;
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table(CLEANUP)
         .columns(["id", "location_id", "blobs", "due_at"])
-        .values_panic([
-            Func::cust("gen_random_uuid").into(),
-            Expr::val(location),
-            Expr::val(blobs),
-            due_after(hours),
-        ])
-        .returning_col("id")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .values_panic([Expr::val(id), Expr::val(location), Expr::val(blobs), due_at])
+        .take();
+    Ok((id, query))
 }
 
-fn due_after(hours: i32) -> Expr {
-    Expr::from(Func::cust("now")).add(Expr::cust_with_expr("make_interval(hours => $1)", hours))
+async fn record_pending(pool: &Pool, location: Uuid, blobs: &Blobs) -> Result<Uuid, ApiError> {
+    let (id, query) = journal(
+        location,
+        blobs,
+        expressions::after_hours(pool.engine(), GRACE_HOURS),
+    )?;
+    query_pool!(pool, query, query_with, execute)?;
+    Ok(id)
+}
+
+async fn record_in(
+    tx: &mut Transaction<'_>,
+    location: Uuid,
+    blobs: &Blobs,
+    due_at: Expr,
+) -> Result<(), ApiError> {
+    let (_, query) = journal(location, blobs, due_at)?;
+    query_tx!(tx, query, query_with, execute)?;
+    Ok(())
 }
 
 /// Record what an upload is about to write, outside its transaction. If the
 /// upload never commits, its leftovers are checked after 24 hours.
 pub(super) async fn expect(
-    pool: &PgPool,
+    pool: &Pool,
     location: Uuid,
     files: impl IntoIterator<Item = &StagedFile>,
 ) -> Result<Uuid, ApiError> {
@@ -82,40 +89,38 @@ pub(super) async fn expect(
             blobs(&file.original, manifest)
         })
         .collect();
-    Ok(record(pool, location, &blobs, 24).await?)
+    record_pending(pool, location, &blobs).await
 }
 
 /// Commit together with the records that use the bytes.
-pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
-    let (sql, args) = Query::delete()
+pub(super) async fn stored(tx: &mut Transaction<'_>, id: Uuid) -> Result<(), ApiError> {
+    let query = Query::delete()
         .from_table(CLEANUP)
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(())
 }
 
 /// Record the old copies only in the transaction that switches placement.
 /// Normal reachability checks still protect every shared or held object.
 pub(super) async fn moved(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     source: Uuid,
     contents: &Blobs,
 ) -> Result<(), ApiError> {
-    record(&mut **tx, source, contents, 24).await?;
-    Ok(())
+    let due_at = tx.after_hours(GRACE_HOURS);
+    record_in(tx, source, contents, due_at).await
 }
 
 /// A failed transfer can leave a verified publication at the target. The
 /// writer's location reservation protects it while the move is in progress.
 pub(super) async fn expect_copy(
-    pool: &PgPool,
+    pool: &Pool,
     target: Uuid,
     digest: BlobKey,
 ) -> Result<(), ApiError> {
-    record(pool, target, &BTreeSet::from([digest]), 24).await?;
+    record_pending(pool, target, &BTreeSet::from([digest])).await?;
     Ok(())
 }
 
@@ -158,14 +163,14 @@ impl Cleanup {
         if let Err(error) = forget(pool).await {
             tracing::warn!(%error, "Projects cleanup could not drop old entries");
         }
-        for id in ids(pool, due_locations()).await {
+        for id in ids(pool, due_locations(expressions::now(pool.engine()))).await {
             let result = self.locations.run(id, self.remove(id)).await;
             report(id, "remove unused files", result);
         }
         self.finish_pass(pool).await;
     }
 
-    async fn finish_pass(&self, pool: &PgPool) {
+    async fn finish_pass(&self, pool: &Pool) {
         if let Some(storage) = &self.library.managed_storage {
             if let Err(error) = storage.replay_releases(pool).await {
                 tracing::warn!(%error, "Projects cleanup could not replay Storage releases");
@@ -200,7 +205,9 @@ impl Cleanup {
         } else {
             None
         };
-        let mut tx = self.library.pool.begin().await?;
+        let Some(mut tx) = self.library.pool.try_begin().await? else {
+            return Ok(());
+        };
         let Some(locations) = settings::try_exclusive(&mut tx, location).await? else {
             return Ok(());
         };
@@ -213,7 +220,7 @@ impl Cleanup {
             let deferred = &unused - &removed;
             backend.delete(removed).await?;
             if !deferred.is_empty() {
-                record(&mut *tx, location, &deferred, 24).await?;
+                moved(&mut tx, location, &deferred).await?;
             }
         } else {
             // Storage releases the exact object at this location. Another
@@ -222,13 +229,11 @@ impl Cleanup {
                 .await
                 .map_err(ApiError::storage_cause("journal Library release"))?;
         }
-        let (sql, args) = Query::delete()
+        let delete = Query::delete()
             .from_table(CLEANUP)
-            .and_where(Expr::col("id").eq(PgFunc::any(entries)))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *tx)
-            .await?;
+            .and_where(Expr::col("id").is_in(entries))
+            .take();
+        query_tx!(&mut tx, delete, query_with, execute)?;
         tx.commit().await?;
         Ok(())
     }
@@ -260,7 +265,7 @@ fn expired_artifacts() -> SelectStatement {
         .take()
 }
 
-fn due_locations() -> SelectStatement {
+fn due_locations(now: Expr) -> SelectStatement {
     Query::select()
         .distinct()
         .column((CLEANUP, "location_id"))
@@ -269,33 +274,27 @@ fn due_locations() -> SelectStatement {
             LOCATIONS,
             Expr::col((LOCATIONS, "id")).equals((CLEANUP, "location_id")),
         )
-        .and_where(Expr::col((CLEANUP, "due_at")).lte(Func::cust("now")))
+        .and_where(Expr::col((CLEANUP, "due_at")).lte(now))
         .take()
 }
 
 /// Removing a location leaves its files alone.
-async fn forget(pool: &PgPool) -> Result<(), sqlx::Error> {
+async fn forget(pool: &Pool) -> Result<(), sqlx::Error> {
     let location = Query::select()
         .expr(1_i32)
         .from(LOCATIONS)
         .and_where(Expr::col("id").equals((CLEANUP, "location_id")))
         .take();
-    let (sql, args) = Query::delete()
+    let query = Query::delete()
         .from_table(CLEANUP)
         .and_where(Expr::not_exists(location))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, query, query_with, execute)?;
     Ok(())
 }
 
-async fn ids(pool: &PgPool, query: SelectStatement) -> Vec<Uuid> {
-    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    match sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
-    {
+async fn ids(pool: &Pool, query: SelectStatement) -> Vec<Uuid> {
+    match query_pool!(pool, query, query_scalar_with, fetch_all) {
         Ok(ids) => ids,
         Err(error) => {
             tracing::warn!(%error, "Projects cleanup could not read its work");
@@ -320,18 +319,18 @@ struct Expired {
 
 /// Give up the upload's claim on its bytes for good. Its row remains, so a
 /// delayed retry is still refused.
-async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
-    let mut tx = pool.begin().await?;
-    let (sql, args) = Query::select()
+async fn release(pool: &Pool, id: Uuid) -> Result<(), ApiError> {
+    let Some(mut tx) = pool.try_begin().await? else {
+        return Ok(());
+    };
+    let query = Query::select()
         .columns(["location_id", "original", "manifest", "manifest_sha256"])
         .from(ARTIFACTS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("location_id").is_not_null())
         .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
-        .build_sqlx(PostgresQueryBuilder);
-    let expired: Option<Expired> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    let expired: Option<Expired> = query_tx!(&mut tx, query, query_as_with, fetch_optional)?;
     let Some(expired) = expired else {
         return Ok(());
     };
@@ -345,37 +344,34 @@ async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
         .and_where(Expr::col("artifact_id").eq(id))
         .and_where(Expr::col("state").eq("removed"))
         .take();
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table(ARTIFACTS)
         .value("location_id", None::<Uuid>)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::exists(removed))
-        .build_sqlx(PostgresQueryBuilder);
-    let released = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    let released = query_tx!(&mut tx, query, query_with, execute)?;
     if released.rows_affected() == 0 {
         return Ok(());
     }
     let blobs = blobs(&expired.original, manifest);
-    record(&mut *tx, expired.location_id, &blobs, 0).await?;
+    let due_at = tx.now();
+    record_in(&mut tx, expired.location_id, &blobs, due_at).await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn due(tx: &mut PgTransaction<'_>, location: Uuid) -> Result<(Vec<Uuid>, Blobs), ApiError> {
-    let (sql, args) = Query::select()
+async fn due(tx: &mut Transaction<'_>, location: Uuid) -> Result<(Vec<Uuid>, Blobs), ApiError> {
+    let query = Query::select()
         .columns(["id", "blobs"])
         .from(CLEANUP)
         .and_where(Expr::col("location_id").eq(location))
-        .and_where(Expr::col("due_at").lte(Func::cust("now")))
+        .and_where(Expr::col("due_at").lte(tx.now()))
         .order_by("due_at", Order::Asc)
         .order_by("id", Order::Asc)
         .limit(100)
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(Uuid, Json<Blobs>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await?;
+        .take();
+    let rows: Vec<(Uuid, Json<Blobs>)> = query_tx!(tx, query, query_as_with, fetch_all)?;
     let (entries, blobs): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
     Ok((
         entries,

@@ -137,7 +137,7 @@ impl LibraryMove {
     // Model a subsequent save: no new import receipt, and potentially different parts.
     async fn retain(&self, bytes_from: &Value) -> Uuid {
         let revision = Uuid::new_v4();
-        sqlx::query(
+        owner_sql!(self.api.pool(), sqlx::query(
             "insert into project_file_revisions
                 (id, file_id, saved_by, origin, source_url, manifest, manifest_sha256, revision_number)
              select $1, original.file_id, original.saved_by, original.origin,
@@ -147,9 +147,7 @@ impl LibraryMove {
         )
         .bind(revision)
         .bind(Uuid::parse_str(self.project["revision_id"].as_str().unwrap()).unwrap())
-        .bind(Uuid::parse_str(bytes_from["revision_id"].as_str().unwrap()).unwrap())
-        .execute(self.api.pool())
-        .await
+        .bind(Uuid::parse_str(bytes_from["revision_id"].as_str().unwrap()).unwrap()), execute)
         .unwrap();
         revision
     }
@@ -298,13 +296,15 @@ async fn only_writers_can_move_from_the_confirmed_source_or_replay_a_move() {
     let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project;
     let reader = Uuid::new_v4();
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+        )
+        .bind(Uuid::parse_str(case.id()).unwrap())
+        .bind(reader),
+        execute
     )
-    .bind(Uuid::parse_str(case.id()).unwrap())
-    .bind(reader)
-    .execute(case.api.pool())
-    .await
     .unwrap();
     assert_eq!(case.detail(reader).await["can_move"], false);
     for profile in [reader, Uuid::new_v4()] {
@@ -459,13 +459,15 @@ async fn a_new_revision_during_copy_blocks_the_switch_and_retry_moves_all_histor
     assert_new_binding(source.clone(), &restored);
     assert_eq!(case.download(&other).await.status(), 200);
     assert_roundtrip(case.download(&case.project).await).await;
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "select id from project_file_revisions where file_id =
+    let ids: Vec<Uuid> = owner_sql!(
+        case.api.pool(),
+        sqlx::query_scalar(
+            "select id from project_file_revisions where file_id =
          (select file_id from project_file_revisions where id = $1)",
+        )
+        .bind(Uuid::parse_str(case.project["revision_id"].as_str().unwrap()).unwrap()),
+        fetch_all
     )
-    .bind(Uuid::parse_str(case.project["revision_id"].as_str().unwrap()).unwrap())
-    .fetch_all(case.api.pool())
-    .await
     .unwrap();
     assert_eq!(ids.len(), 2);
     assert!(ids.contains(&revision));
@@ -524,12 +526,14 @@ async fn a_retained_revision_with_a_bad_manifest_digest_prevents_a_move() {
     let storage = Rustfs::start().await;
     let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let revision = case.retain(&case.project).await;
-    sqlx::query("update project_file_revisions set manifest_sha256 = $1 where id = $2")
-        .bind(&[0u8; 32][..])
-        .bind(revision)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("update project_file_revisions set manifest_sha256 = $1 where id = $2")
+            .bind(&[0u8; 32][..])
+            .bind(revision),
+        execute
+    )
+    .unwrap();
     case.move_to(case.writer, &case.project, &case.archive, 503)
         .await;
     assert_eq!(case.detail(case.writer).await, case.project);
@@ -549,11 +553,13 @@ async fn losing_write_access_during_copy_prevents_the_switch() {
             tokio::time::timeout(Duration::from_secs(10), reading.notified())
                 .await
                 .unwrap();
-            sqlx::query("update project_members set access = 'read' where profile_id = $1")
-                .bind(case.writer)
-                .execute(case.api.pool())
-                .await
-                .unwrap();
+            owner_sql!(
+                case.api.pool(),
+                sqlx::query("update project_members set access = 'read' where profile_id = $1")
+                    .bind(case.writer),
+                execute
+            )
+            .unwrap();
             resume.notify_one();
         }
     );

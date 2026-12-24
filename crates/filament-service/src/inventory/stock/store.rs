@@ -8,15 +8,6 @@ use sqlx::{AssertSqlSafe, PgExecutor};
 use super::{Change, LoadedSlot, Row, StockReadError, StockSpool, Uuid, unavailable};
 use crate::details::stored;
 
-pub(super) async fn repeatable_snapshot(tx: &mut Change<'_>) -> sqlx::Result<()> {
-    // SeaQuery has no SET TRANSACTION statement. The place and stock reads must see one snapshot.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("set transaction isolation level repeatable read, read only")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
 fn in_stock() -> Expr {
     Expr::col(("s", "archived_at"))
         .is_null()

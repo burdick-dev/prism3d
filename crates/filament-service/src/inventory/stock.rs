@@ -83,7 +83,7 @@ impl Owner {
             return Ok(result);
         };
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        store::repeatable_snapshot(&mut tx)
+        crate::database::read_snapshot(&mut tx)
             .await
             .map_err(unavailable)?;
         let rel = active_place(&mut *tx, target.machine, &target.position)

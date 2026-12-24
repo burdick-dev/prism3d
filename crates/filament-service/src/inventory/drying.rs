@@ -11,6 +11,9 @@ use prism3d_contracts::{
     observations::measurements_v1::Finite,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Owner;
@@ -44,21 +47,60 @@ impl Owner {
         subject: DryingSubject,
         id: Uuid,
     ) -> Result<Option<DryingResult>, DryingReadError> {
-        let (spool, place) = match subject {
-            DryingSubject::Spool(spool) => (Some(Uuid::from(spool)), None),
-            DryingSubject::Place(place) => (None, Some(Uuid::from(place))),
+        let subject_match = match subject {
+            DryingSubject::Spool(spool) => Expr::exists(
+                participants()
+                    .and_where(Expr::col("spool_id").eq(Uuid::from(spool)))
+                    .take(),
+            ),
+            DryingSubject::Place(place) => Expr::col(("e", "place_id")).eq(Uuid::from(place)),
         };
-        let row: Option<Entry> = sqlx::query_as(
-            "select e.id, e.result_revision, e.place_id, e.started_at, e.duration_seconds,
-               e.temperature_celsius, e.ams_spot_id, e.ams_source, e.ams_run, e.ams_revision,
-               e.ams_ended_at, e.ams_uncertain_after, e.automatic_session_id, e.automatic_end,
-               d.revision as session_revision, d.target_temperature_celsius, d.target_seconds,
-               d.peak_temperature_celsius, d.peak_watts, d.energy_kwh,
-               not exists(select from drying_entry_spools s where s.drying_entry_id = e.id) as unassigned
-             from drying_entries e left join dryer_sessions d on d.id = e.automatic_session_id
-             where e.id = $1 and (e.place_id = $3 or exists (
-                select from drying_entry_spools s where s.drying_entry_id = e.id and s.spool_id = $2))",
-        ).bind(id).bind(spool).bind(place).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let (sql, args) = Query::select()
+            .columns(
+                [
+                    "id",
+                    "result_revision",
+                    "place_id",
+                    "started_at",
+                    "duration_seconds",
+                    "temperature_celsius",
+                    "ams_spot_id",
+                    "ams_source",
+                    "ams_run",
+                    "ams_revision",
+                    "ams_ended_at",
+                    "ams_uncertain_after",
+                    "automatic_session_id",
+                    "automatic_end",
+                ]
+                .map(|column| ("e", column)),
+            )
+            .columns(
+                [
+                    "target_temperature_celsius",
+                    "target_seconds",
+                    "peak_temperature_celsius",
+                    "peak_watts",
+                    "energy_kwh",
+                ]
+                .map(|column| ("d", column)),
+            )
+            .expr_as(Expr::col(("d", "revision")), "session_revision")
+            .expr_as(Expr::not_exists(participants()), "unassigned")
+            .from_as("drying_entries", "e")
+            .join_as(
+                JoinType::LeftJoin,
+                "dryer_sessions",
+                "d",
+                Expr::col(("d", "id")).equals(("e", "automatic_session_id")),
+            )
+            .and_where(Expr::col(("e", "id")).eq(id))
+            .and_where(subject_match)
+            .build_sqlx(PostgresQueryBuilder);
+        let row: Option<Entry> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map(Entry::result).transpose()
     }
 
@@ -67,14 +109,40 @@ impl Owner {
         place: Uuid,
         id: Uuid,
     ) -> Result<Option<DryingResult>, DryingReadError> {
-        let row: Option<SessionReview> = sqlx::query_as(
-            "select id, revision, place_id, started_at, ended_at, last_reading,
-                    target_temperature_celsius, target_seconds, peak_temperature_celsius, peak_watts,
-                    energy_kwh, reason
-             from dryer_sessions where id = $1 and place_id = $2 and reason is not null",
-        ).bind(id).bind(place).fetch_optional(&self.pool).await.map_err(unavailable)?;
+        let (sql, args) = Query::select()
+            .columns([
+                "id",
+                "revision",
+                "place_id",
+                "started_at",
+                "ended_at",
+                "last_reading",
+                "target_temperature_celsius",
+                "target_seconds",
+                "peak_temperature_celsius",
+                "peak_watts",
+                "energy_kwh",
+                "reason",
+            ])
+            .from("dryer_sessions")
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("place_id").eq(place))
+            .and_where(Expr::col("reason").is_not_null())
+            .build_sqlx(PostgresQueryBuilder);
+        let row: Option<SessionReview> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map(SessionReview::result).transpose()
     }
+}
+
+fn participants() -> SelectStatement {
+    Query::select()
+        .expr(Expr::cust("1"))
+        .from("drying_entry_spools")
+        .and_where(Expr::col("drying_entry_id").equals(("e", "id")))
+        .take()
 }
 
 #[derive(sqlx::FromRow)]

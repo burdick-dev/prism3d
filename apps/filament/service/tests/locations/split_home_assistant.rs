@@ -169,26 +169,32 @@ impl Split {
     }
 
     async fn wait_for_session(&self, expected: &str, watts: Option<f64>) -> Value {
-        tokio::time::timeout(Duration::from_secs(12), async {
-            loop {
-                let (status, body) = self.send(Method::GET, DRYING, None).await;
-                assert_eq!(status, 200, "{body}");
-                let sessions = body["sessions"].as_array().unwrap();
-                if let Some(session) = sessions
-                    .iter()
-                    .find(|s| s["status"] == expected && s["watts"].as_f64() == watts)
-                {
-                    assert_eq!(sessions.len(), 1, "{body}");
-                    return session.clone();
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            panic!("automatic drying did not show a {expected} session with {watts:?} W")
-        })
+        tokio::time::timeout(Duration::from_secs(12), self.session_after(expected, watts))
+            .await
+            .unwrap_or_else(|_| {
+                panic!("automatic drying did not show a {expected} session with {watts:?} W")
+            })
     }
+
+    async fn session_after(&self, expected: &str, watts: Option<f64>) -> Value {
+        loop {
+            let (status, body) = self.send(Method::GET, DRYING, None).await;
+            assert_eq!(status, 200, "{body}");
+            if let Some(session) = matching_session(&body, expected, watts) {
+                return session;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn matching_session(body: &Value, expected: &str, watts: Option<f64>) -> Option<Value> {
+    let sessions = body["sessions"].as_array().unwrap();
+    let session = sessions
+        .iter()
+        .find(|s| s["status"] == expected && s["watts"].as_f64() == watts)?;
+    assert_eq!(sessions.len(), 1, "{body}");
+    Some(session.clone())
 }
 
 async fn host_admin(db: &Postgres) -> (prism3d_host::Host, Client) {

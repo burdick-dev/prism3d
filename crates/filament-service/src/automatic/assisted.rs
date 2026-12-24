@@ -1,15 +1,22 @@
 //! A person starts the clock and chooses the participants. A confirmed
 //! meter interval can finish that same clock. The target never does.
 
+mod completion;
+
 use filament::spool_code::SpoolCode;
+use sea_query::{
+    Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::detector::{Finished, Run};
-use super::{Span, Time, history, store, worker};
+use super::{Time, store, worker};
 use crate::place_climate::MeterScope;
 use crate::{Failure, drying};
+use completion::complete;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,10 +47,20 @@ fn changed() -> Failure {
 }
 
 pub(super) async fn active(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar("select id from dryer_sessions where place_id = $1 and active")
-        .bind(place)
+    let (sql, args) = active_session(place)
+        .column("id")
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(db)
         .await
+}
+
+fn active_session(place: Uuid) -> SelectStatement {
+    Query::select()
+        .from("dryer_sessions")
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("active"))
+        .take()
 }
 
 pub(super) async fn start(
@@ -62,20 +79,41 @@ pub(super) async fn start(
         return Err(changed());
     }
     let spools = drying::in_use(&mut tx, &codes).await?;
-    let (id, start): (Uuid, Time) = sqlx::query_as(
-        "insert into dryer_sessions (id, place_id, started_at, active,
-             target_temperature_celsius, target_seconds, detected_start)
-         values (coalesce($1, gen_random_uuid()), $2, coalesce($3, clock_timestamp()), true, $4, $5, $3)
-         returning id, started_at",
-    )
-    .bind(plan.detected_id)
-    .bind(place)
-    .bind(observed.map(Run::started))
-    .bind(plan.target_temperature_celsius)
-    .bind(duration)
-    .fetch_one(&mut *tx)
-    .await?;
-    select_visits(&mut tx, place, id, start, &spools).await?;
+    let detected_start = observed.map(Run::started);
+    let (sql, args) = Query::insert()
+        .into_table("dryer_sessions")
+        .columns([
+            "id",
+            "place_id",
+            "started_at",
+            "active",
+            "target_temperature_celsius",
+            "target_seconds",
+            "detected_start",
+        ])
+        .values_panic([
+            Func::coalesce([
+                Expr::val(plan.detected_id),
+                Func::cust("gen_random_uuid").into(),
+            ])
+            .into(),
+            place.into(),
+            Func::coalesce([
+                Expr::val(detected_start),
+                Func::cust("clock_timestamp").into(),
+            ])
+            .into(),
+            true.into(),
+            plan.target_temperature_celsius.into(),
+            duration.into(),
+            detected_start.into(),
+        ])
+        .returning(Query::returning().columns(["id", "started_at"]))
+        .build_sqlx(PostgresQueryBuilder);
+    let (id, start): (Uuid, Time) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *tx)
+        .await?;
+    select_visits(&mut tx, place, id, start, spools).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -88,21 +126,44 @@ async fn select_visits(
     place: Uuid,
     id: Uuid,
     start: Time,
-    spools: &[Uuid],
+    spools: Vec<Uuid>,
 ) -> Result<(), Failure> {
-    let result = sqlx::query(
-        "insert into assisted_visits (session_id, spool_id, arrived_at, left_at)
-         select $1, s.id, greatest(v.arrived_at, $3), v.left_at
-         from unnest($4::uuid[]) s(id)
-         left join dryer_visits v on v.spool_id = s.id and v.place_id = $2
-           and (v.left_at is null or v.left_at > $3)",
-    )
-    .bind(id)
-    .bind(place)
-    .bind(start)
-    .bind(spools)
-    .execute(db)
-    .await;
+    let selected = Query::select()
+        .expr_as(
+            Func::cust("unnest").arg(Expr::val(spools).cast_as("uuid[]")),
+            "spool_id",
+        )
+        .take();
+    let participation = Query::select()
+        .expr(Expr::val(id))
+        .column(("s", "spool_id"))
+        .expr(Func::greatest([
+            Expr::col(("v", "arrived_at")),
+            Expr::val(start),
+        ]))
+        .column(("v", "left_at"))
+        .from_subquery(selected, "s")
+        .join_as(
+            JoinType::LeftJoin,
+            "dryer_visits",
+            "v",
+            Expr::col(("v", "spool_id"))
+                .equals(("s", "spool_id"))
+                .and(Expr::col(("v", "place_id")).eq(place))
+                .and(
+                    Expr::col(("v", "left_at"))
+                        .is_null()
+                        .or(Expr::col(("v", "left_at")).gt(start)),
+                ),
+        )
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table("assisted_visits")
+        .columns(["session_id", "spool_id", "arrived_at", "left_at"])
+        .select_from(participation)
+        .expect("the participation selections match the assisted visit columns")
+        .build_sqlx(PostgresQueryBuilder);
+    let result = sqlx::query_with(AssertSqlSafe(sql), args).execute(db).await;
     if let Err(error) = result {
         if error
             .as_database_error()
@@ -136,15 +197,16 @@ pub(super) async fn finish(
     // Drain pending edges first. If standby already finished the run, the
     // worker owns its boundary; don't overwrite it with the button time.
     let mut detector = worker::advance(&mut tx, place, meter).await?;
-    let times: Option<(Time, Time)> = sqlx::query_as(
-        "select started_at, clock_timestamp() from dryer_sessions
-         where place_id = $1 and id = $2 and revision = $3 and active for update",
-    )
-    .bind(place)
-    .bind(id)
-    .bind(finish.revision)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let (sql, args) = active_session(place)
+        .column("started_at")
+        .expr(Func::cust("clock_timestamp"))
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("revision").eq(finish.revision))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let times: Option<(Time, Time)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some((start, now)) = times else {
         tx.commit().await?;
         return Err(changed());
@@ -172,13 +234,13 @@ pub(super) async fn reconcile(
     place: Uuid,
     finished: &Finished,
 ) -> sqlx::Result<bool> {
-    let session: Option<(Uuid, Time, bool)> = sqlx::query_as(
-        "select id, started_at, power_interrupted from dryer_sessions
-         where place_id = $1 and active for update",
-    )
-    .bind(place)
-    .fetch_optional(&mut *db)
-    .await?;
+    let (sql, args) = active_session(place)
+        .columns(["id", "started_at", "power_interrupted"])
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let session: Option<(Uuid, Time, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *db)
+        .await?;
     let Some((id, start, interrupted)) = session else {
         return Ok(false);
     };
@@ -199,51 +261,19 @@ async fn measurements(
     energy: Option<f64>,
     interrupted: bool,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "update dryer_sessions set detected_start = $2, last_reading = $3, meter_revision = $4,
-            peak_watts = $5, energy_kwh = $6, power_interrupted = $7
-         where id = $1 and not power_interrupted",
-    )
-    .bind(id)
-    .bind(run.started())
-    .bind(run.last_reading())
-    .bind(run.meter)
-    .bind(run.peak_watts)
-    .bind(energy)
-    .bind(interrupted)
-    .execute(db)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("dryer_sessions")
+        .value("detected_start", run.started())
+        .value("last_reading", run.last_reading())
+        .value("meter_revision", run.meter)
+        .value("peak_watts", run.peak_watts)
+        .value("energy_kwh", energy)
+        .value("power_interrupted", interrupted)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("power_interrupted").not())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
     Ok(())
-}
-
-async fn complete(
-    db: &mut PgConnection,
-    place: Uuid,
-    id: Uuid,
-    end: Time,
-    detected: bool,
-) -> sqlx::Result<()> {
-    let spans: Vec<Span> = sqlx::query_as(
-        "with visits as (delete from assisted_visits where session_id = $1 returning *)
-         select spool_id, arrived_at as started_at, least(left_at, $2) as ended_at
-         from visits where arrived_at < least(left_at, $2)",
-    )
-    .bind(id)
-    .bind(end)
-    .fetch_all(&mut *db)
-    .await?;
-    sqlx::query(
-        "with samples as (delete from assisted_temperatures where session_id = $1 returning *)
-         update dryer_sessions set active = false, revision = gen_random_uuid(), ended_at = $2,
-            detected_end = case when $3 then $2::timestamptz end,
-            peak_temperature_celsius = (select max(celsius) from samples where observed_at <= $2),
-            reason = case when $4 then 'unassigned' end where id = $1",
-    )
-    .bind(id)
-    .bind(end)
-    .bind(detected)
-    .bind(spans.is_empty())
-    .execute(&mut *db)
-    .await?;
-    history::replace(db, id, place, &spans).await
 }

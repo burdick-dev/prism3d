@@ -2,6 +2,8 @@
 //! recording one and correcting one by JSON Merge Patch. Only a person's runs can be corrected
 //! here. Each calls the same change the app's routes do.
 
+mod store;
+
 use std::collections::HashMap;
 
 use axum::Json;
@@ -66,42 +68,6 @@ struct Filter {
     since: Option<DateTime<Utc>>,
 }
 
-/// The runs `filter` lets through, newest first, `limit` of them from `offset`.
-async fn rows(
-    executor: impl sqlx::PgExecutor<'_>,
-    filter: &Filter,
-    (offset, limit): (i64, i64),
-) -> Result<Vec<Row>, sqlx::Error> {
-    sqlx::query_as(
-        "select e.id, case when e.ams_spot_id is not null then 'ams' \
-             when d.target_seconds is not null then 'assisted' \
-             when e.automatic_session_id is not null then 'automatic' else 'person' end as source, \
-         e.started_at, \
-         e.duration_seconds::int8 as duration_seconds, e.temperature_celsius, \
-         d.target_seconds, d.target_temperature_celsius, d.peak_temperature_celsius, \
-         p.code as place_code, p.name as place_name, e.notes, \
-         e.updated_at, array(select s.code from drying_entry_spools des \
-           join spools s on s.id = des.spool_id where des.drying_entry_id = e.id \
-           order by s.number) as spools, count(*) over () as total \
-         from drying_entries e left join filament_places p on p.id = e.place_id \
-         left join dryer_sessions d on d.id = e.automatic_session_id \
-         where ($1::uuid is null or e.id = $1) \
-         and ($2::text is null or exists (select 1 from drying_entry_spools des \
-           join spools s on s.id = des.spool_id where des.drying_entry_id = e.id and s.code = $2)) \
-         and ($3::text is null or p.code = $3) \
-         and ($4::timestamptz is null or e.started_at >= $4) \
-         order by e.started_at desc, e.id offset $5 limit $6",
-    )
-    .bind(filter.id)
-    .bind(&filter.spool)
-    .bind(&filter.place)
-    .bind(filter.since)
-    .bind(offset)
-    .bind(limit)
-    .fetch_all(executor)
-    .await
-}
-
 /// A run as the contract's `DryingRun` gives it.
 fn answer(row: &Row, units: Units) -> Value {
     let place = match (&row.place_code, &row.place_name) {
@@ -136,10 +102,17 @@ async fn one_row(executor: impl sqlx::PgExecutor<'_>, id: Uuid) -> Result<Row, P
         id: Some(id),
         ..Filter::default()
     };
-    rows(executor, &filter, (0, 1))
-        .await?
-        .pop()
-        .ok_or_else(|| Problem::not_found("No drying run has that id."))
+    store::rows(
+        executor,
+        &filter,
+        super::page::Page {
+            offset: 0,
+            limit: 1,
+        },
+    )
+    .await?
+    .pop()
+    .ok_or_else(|| Problem::not_found("No drying run has that id."))
 }
 
 /// The run `id` as the contract's `DryingRun`, in `units`, with its `ETag`.
@@ -187,9 +160,7 @@ pub async fn list(
 ) -> Result<Json<Value>, Problem> {
     caller.needs(READ)?;
     let (filter, page, units) = filter_of(&Params(params))?;
-    let offset = i64::try_from(page.offset).unwrap_or(i64::MAX);
-    let limit = i64::try_from(page.limit).unwrap_or(i64::MAX);
-    let shown = rows(&state.pool, &filter, (offset, limit)).await?;
+    let shown = store::rows(&state.pool, &filter, page).await?;
     let total = shown.first().map_or(0, |row| row.total);
     let items: Vec<Value> = shown.iter().map(|row| answer(row, units)).collect();
     let next = page.next(items.len(), usize::try_from(total).unwrap_or(0));
@@ -244,10 +215,7 @@ pub async fn correct(
     let mut change = state.pool.begin().await?;
     // Held until the correction is stored, so the version checked is the one corrected. The run
     // is read on the same connection, so a correction never waits for a second one.
-    sqlx::query("select 1 from drying_entries where id = $1 for update")
-        .bind(id)
-        .execute(&mut *change)
-        .await?;
+    store::lock(&mut change, id).await?;
     let row = one_row(&mut *change, id).await?;
     if !matches(&headers, &super::etag(&answer(&row, Units::default()))) {
         return Err(Problem::changed());

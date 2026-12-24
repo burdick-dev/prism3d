@@ -3,7 +3,12 @@
 
 use std::time::Duration;
 
-use sqlx::{PgConnection, PgPool, types::Json};
+use sea_query::{
+    BinOper, CommonTableExpression, Expr, ExprTrait, Func, JoinType, LockType, Order,
+    PostgresQueryBuilder, Query,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use super::detector::{Detector, Finished, Sample};
@@ -25,13 +30,29 @@ pub(crate) async fn watch(pool: PgPool, sources: Sources) {
 }
 
 async fn scan(pool: &PgPool, sources: &Sources) -> sqlx::Result<()> {
-    let places: Vec<Uuid> = sqlx::query_scalar(
-        "select place_id from dryer_settings d where tracking
-         or exists (select from dryer_samples s where s.place_id = d.place_id)
-         or exists (select from dryer_visits v where v.place_id = d.place_id and left_at is not null)",
-    )
-    .fetch_all(pool)
-    .await?;
+    let pending = Query::select()
+        .expr(Expr::cust("1"))
+        .from("dryer_samples")
+        .and_where(Expr::col("place_id").equals(("d", "place_id")))
+        .take();
+    let departed = Query::select()
+        .expr(Expr::cust("1"))
+        .from("dryer_visits")
+        .and_where(Expr::col("place_id").equals(("d", "place_id")))
+        .and_where(Expr::col("left_at").is_not_null())
+        .take();
+    let (sql, args) = Query::select()
+        .column(("d", "place_id"))
+        .from_as("dryer_settings", "d")
+        .and_where(
+            Expr::col(("d", "tracking"))
+                .or(Expr::exists(pending))
+                .or(Expr::exists(departed)),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let places: Vec<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     for place in places {
         let source = match sources.meter_source().await {
             Ok(source) => source,
@@ -61,22 +82,12 @@ pub(super) async fn advance(
     place: Uuid,
     meter: MeterScope,
 ) -> sqlx::Result<Detector> {
-    let settings: Option<Settings> =
-        sqlx::query_as("select * from dryer_settings where place_id = $1 for update")
-            .bind(place)
-            .fetch_optional(&mut *db)
-            .await?;
+    let settings = store::settings(db, place, Some(LockType::Update)).await?;
     let Some(settings) = settings else {
         return Ok(Detector::default());
     };
     let mut detector = settings.detector.0;
-    let samples: Vec<Sample> = sqlx::query_as(
-        "with pending as (delete from dryer_samples where place_id = $1 returning *)
-         select * from pending order by at, seq",
-    )
-    .bind(place)
-    .fetch_all(&mut *db)
-    .await?;
+    let samples = drain_samples(db, place).await?;
     for sample in &samples {
         if let Some(run) = detector.observe(&settings.config, sample) {
             record(db, place, run).await?;
@@ -87,12 +98,38 @@ pub(super) async fn advance(
         record(db, place, run).await?;
     }
     save(db, place, &detector).await?;
-    sqlx::query("delete from dryer_visits where place_id = $1 and left_at <= $2")
-        .bind(place)
-        .bind(detector.retain_visits_since().unwrap_or(now))
+    let (sql, args) = Query::delete()
+        .from_table("dryer_visits")
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("left_at").lte(detector.retain_visits_since().unwrap_or(now)))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(db)
         .await?;
     Ok(detector)
+}
+
+async fn drain_samples(db: &mut PgConnection, place: Uuid) -> sqlx::Result<Vec<Sample>> {
+    const READINGS: [&str; 5] = ["at", "meter", "watts", "energy_meter", "kwh"];
+    let deleted = Query::delete()
+        .from_table("dryer_samples")
+        .and_where(Expr::col("place_id").eq(place))
+        .returning(Query::returning().columns(READINGS.into_iter().chain(["seq"])))
+        .take();
+    let pending = CommonTableExpression::new()
+        .table_name("pending")
+        .query(deleted)
+        .to_owned();
+    let (sql, args) = Query::select()
+        .with_cte(pending)
+        .columns(READINGS)
+        .from("pending")
+        .order_by("at", Order::Asc)
+        .order_by("seq", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await
 }
 
 pub(super) async fn save(
@@ -100,15 +137,17 @@ pub(super) async fn save(
     place: Uuid,
     detector: &Detector,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "update dryer_settings set detector = $2, tracking = $3
-         where place_id = $1 and detector is distinct from $2",
-    )
-    .bind(place)
-    .bind(Json(detector))
-    .bind(detector.retain_visits_since().is_some())
-    .execute(db)
-    .await?;
+    let state = store::encode_json(detector)?;
+    let (sql, args) = Query::update()
+        .table("dryer_settings")
+        .value("detector", state.clone())
+        .value("tracking", detector.retain_visits_since().is_some())
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("detector").binary(BinOper::Custom("IS DISTINCT FROM"), state))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -117,16 +156,32 @@ pub(super) async fn visits(
     place: Uuid,
     start: Time,
 ) -> sqlx::Result<Vec<Visit>> {
-    sqlx::query_as(
-        "select s.code, greatest(v.arrived_at, $2) as started_at, v.left_at as ended_at
-         from dryer_visits v join spools s on s.id = v.spool_id
-         where v.place_id = $1 and (v.left_at is null or v.left_at > $2)
-         order by started_at, s.code",
-    )
-    .bind(place)
-    .bind(start)
-    .fetch_all(db)
-    .await
+    let (sql, args) = Query::select()
+        .column(("s", "code"))
+        .expr_as(
+            Func::greatest([Expr::col(("v", "arrived_at")), Expr::val(start)]),
+            "started_at",
+        )
+        .expr_as(Expr::col(("v", "left_at")), "ended_at")
+        .from_as("dryer_visits", "v")
+        .join_as(
+            JoinType::InnerJoin,
+            "spools",
+            "s",
+            Expr::col(("s", "id")).equals(("v", "spool_id")),
+        )
+        .and_where(Expr::col(("v", "place_id")).eq(place))
+        .and_where(
+            Expr::col(("v", "left_at"))
+                .is_null()
+                .or(Expr::col(("v", "left_at")).gt(start)),
+        )
+        .order_by("started_at", Order::Asc)
+        .order_by(("s", "code"), Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await
 }
 
 async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx::Result<()> {
@@ -137,16 +192,7 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
     let mut suggestions = Vec::new();
     let mut spans: Vec<Span> = Vec::new();
     let reason = if let Some(end) = finished.ended_at {
-        spans = sqlx::query_as(
-            "select spool_id, greatest(arrived_at, $2) as started_at, least(left_at, $3) as ended_at
-             from dryer_visits where place_id = $1 and arrived_at < $3
-             and (left_at is null or left_at > $2) and (left_at is null or left_at > arrived_at)",
-        )
-        .bind(place)
-        .bind(start)
-        .bind(end)
-        .fetch_all(&mut *db)
-        .await?;
+        spans = completed_visits(db, place, start, end).await?;
         spans.is_empty().then_some("unassigned")
     } else {
         suggestions = visits(db, place, start).await?;
@@ -155,24 +201,83 @@ async fn record(db: &mut PgConnection, place: Uuid, finished: Finished) -> sqlx:
         suggestions.retain(|visit| visit.started_at <= finished.run.last_reading());
         Some("interrupted")
     };
-    sqlx::query(
-        "insert into dryer_sessions (id, place_id, detected_start, detected_end, started_at,
-            ended_at, peak_watts, energy_kwh, reason, suggestions, last_reading, meter_revision)
-         values ($1, $2, $3, $4, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(finished.run.id)
-    .bind(place)
-    .bind(start)
-    .bind(finished.ended_at)
-    .bind(finished.run.peak_watts)
-    .bind(finished.energy_kwh)
-    .bind(reason)
-    .bind(Json(suggestions))
-    .bind(finished.run.last_reading())
-    .bind(finished.run.meter)
-    .execute(&mut *db)
-    .await?;
+    save_finished(db, place, &finished, reason, suggestions).await?;
     history::replace(db, finished.run.id, place, &spans).await
+}
+
+async fn completed_visits(
+    db: &mut PgConnection,
+    place: Uuid,
+    start: Time,
+    end: Time,
+) -> sqlx::Result<Vec<Span>> {
+    let (sql, args) = Query::select()
+        .column("spool_id")
+        .expr_as(
+            Func::greatest([Expr::col("arrived_at"), Expr::val(start)]),
+            "started_at",
+        )
+        .expr_as(
+            Func::least([Expr::col("left_at"), Expr::val(end)]),
+            "ended_at",
+        )
+        .from("dryer_visits")
+        .and_where(Expr::col("place_id").eq(place))
+        .and_where(Expr::col("arrived_at").lt(end))
+        .and_where(
+            Expr::col("left_at").is_null().or(Expr::col("left_at")
+                .gt(start)
+                .and(Expr::col("left_at").gt(Expr::col("arrived_at")))),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(db)
+        .await
+}
+
+async fn save_finished(
+    db: &mut PgConnection,
+    place: Uuid,
+    finished: &Finished,
+    reason: Option<&str>,
+    suggestions: Vec<Visit>,
+) -> sqlx::Result<()> {
+    let start = finished.run.started();
+    let (sql, args) = Query::insert()
+        .into_table("dryer_sessions")
+        .columns([
+            "id",
+            "place_id",
+            "detected_start",
+            "detected_end",
+            "started_at",
+            "ended_at",
+            "peak_watts",
+            "energy_kwh",
+            "reason",
+            "suggestions",
+            "last_reading",
+            "meter_revision",
+        ])
+        .values_panic([
+            finished.run.id.into(),
+            place.into(),
+            start.into(),
+            finished.ended_at.into(),
+            start.into(),
+            finished.ended_at.into(),
+            finished.run.peak_watts.into(),
+            finished.energy_kwh.into(),
+            reason.into(),
+            store::encode_json(suggestions)?.into(),
+            finished.run.last_reading().into(),
+            finished.run.meter.into(),
+        ])
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

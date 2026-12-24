@@ -6,7 +6,10 @@ use prism3d_contracts::{
     machines::materials_v1::{AmsDryingInterval, FeedId},
 };
 use rust_decimal::Decimal;
+use sea_query::{Expr, ExprTrait, Func, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::{
@@ -28,10 +31,14 @@ pub(crate) async fn apply(
     source: FeedId,
     fact: &AmsDryingInterval,
 ) -> Result<(), CatchUpError> {
-    let old: Option<Existing> = sqlx::query_as(
-        "select id, ams_source, ams_revision, ams_evidence from drying_entries where ams_spot_id = $1",
-    )
-    .bind(Uuid::from(fact.id)).fetch_optional(&mut **tx).await?;
+    let (sql, args) = Query::select()
+        .columns(["id", "ams_source", "ams_revision", "ams_evidence"])
+        .from("drying_entries")
+        .and_where(Expr::col("ams_spot_id").eq(Uuid::from(fact.id)))
+        .build_sqlx(PostgresQueryBuilder);
+    let old: Option<Existing> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **tx)
+        .await?;
     let input = EntryEvidence::new(source, fact)?;
     if let Some(old) = &old
         && !input.revises(old)?
@@ -49,14 +56,22 @@ pub(crate) async fn apply(
     let id = old.as_ref().map_or_else(Uuid::new_v4, |row| row.id);
     input.save(tx, id, place).await?;
     if let (None, Some(spool)) = (old, evidence.spool()) {
-        sqlx::query(
-            "insert into drying_entry_spools (drying_entry_id, spool_id)
-             select $1, id from spools where id = $2",
-        )
-        .bind(id)
-        .bind(spool)
-        .execute(&mut **tx)
-        .await?;
+        let (sql, args) = Query::insert()
+            .into_table("drying_entry_spools")
+            .columns(["drying_entry_id", "spool_id"])
+            .select_from(
+                Query::select()
+                    .expr(Expr::val(id))
+                    .column("id")
+                    .from("spools")
+                    .and_where(Expr::col("id").eq(spool))
+                    .take(),
+            )
+            .expect("the entry and spool selections match the link columns")
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }
@@ -141,28 +156,73 @@ impl<'a> EntryEvidence<'a> {
         id: Uuid,
         place: Option<Uuid>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-        "insert into drying_entries (id, place_id, place_kind, started_at, temperature_celsius,
-             duration_seconds, ams_spot_id, ams_unit_name, ams_source, ams_run, ams_revision,
-             ams_ended_at, ams_uncertain_after, ams_evidence)
-         values ($1, $2, 'ams', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-         on conflict (id) do update set place_id = coalesce(drying_entries.place_id, excluded.place_id),
-             temperature_celsius = excluded.temperature_celsius, duration_seconds = excluded.duration_seconds,
-             ams_unit_name = excluded.ams_unit_name, ams_source = excluded.ams_source,
-             ams_run = excluded.ams_run, ams_revision = excluded.ams_revision,
-             ams_ended_at = excluded.ams_ended_at, ams_uncertain_after = excluded.ams_uncertain_after,
-             ams_evidence = excluded.ams_evidence,
-             updated_at = clock_timestamp()",
-    )
-        .bind(id).bind(place).bind(self.fact.present_from).bind(self.set_point).bind(self.duration)
-        .bind(Uuid::from(self.fact.id)).bind(&self.fact.unit_name).bind(self.source).bind(Uuid::from(self.fact.run))
-        .bind(self.revision).bind(self.ended).bind(self.interrupted).bind(self.payload)
-        .execute(&mut **tx).await?;
+        const REVISED: [&str; 9] = [
+            "temperature_celsius",
+            "duration_seconds",
+            "ams_unit_name",
+            "ams_source",
+            "ams_run",
+            "ams_revision",
+            "ams_ended_at",
+            "ams_uncertain_after",
+            "ams_evidence",
+        ];
+        let (sql, args) = Query::insert()
+            .into_table("drying_entries")
+            .columns([
+                "id",
+                "place_id",
+                "place_kind",
+                "started_at",
+                "temperature_celsius",
+                "duration_seconds",
+                "ams_spot_id",
+                "ams_unit_name",
+                "ams_source",
+                "ams_run",
+                "ams_revision",
+                "ams_ended_at",
+                "ams_uncertain_after",
+                "ams_evidence",
+            ])
+            .values_panic([
+                id.into(),
+                place.into(),
+                "ams".into(),
+                self.fact.present_from.into(),
+                self.set_point.into(),
+                self.duration.into(),
+                Uuid::from(self.fact.id).into(),
+                self.fact.unit_name.as_str().into(),
+                self.source.into(),
+                Uuid::from(self.fact.run).into(),
+                self.revision.into(),
+                self.ended.into(),
+                self.interrupted.into(),
+                self.payload.into(),
+            ])
+            .on_conflict(
+                OnConflict::column("id")
+                    .update_columns(REVISED)
+                    .value(
+                        "place_id",
+                        Func::coalesce([
+                            Expr::col(("drying_entries", "place_id")),
+                            Expr::col(("excluded", "place_id")),
+                        ]),
+                    )
+                    .value("updated_at", Func::cust("clock_timestamp"))
+                    .to_owned(),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&mut **tx)
+            .await?;
         Ok(())
     }
 }
 
 fn seconds(started: DateTime<Utc>, ended: DateTime<Utc>) -> i64 {
     let micros = (ended - started).num_microseconds().unwrap_or(i64::MAX);
-    (micros.saturating_add(999_999) / 1_000_000).max(1)
+    std::cmp::max(micros.saturating_add(999_999) / 1_000_000, 1)
 }

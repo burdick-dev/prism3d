@@ -164,13 +164,15 @@ pub async fn service_on_shared(first: &Service) -> String {
     address
 }
 
-/// Starts the service again on `first`'s database, reading the catalog in `catalog`, as a
-/// restart with a newer or older image does, and waits until it has started. Only the spool
-/// details tests use it.
+/// Attempts a restart on `first`'s database with the given catalog.
 #[allow(dead_code)]
-pub async fn start_again(first: &Service, catalog: std::path::PathBuf) {
-    let settings = settings(&first.url, catalog);
-    let _started = filament_service::start(&settings).await.expect("start");
+pub async fn start_again(
+    first: &Service,
+    catalog: std::path::PathBuf,
+) -> Result<(), filament_service::StartError> {
+    filament_service::start(&settings(&first.url, catalog))
+        .await
+        .map(drop)
 }
 
 impl Service {

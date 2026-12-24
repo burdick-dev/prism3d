@@ -10,7 +10,7 @@ export function colorCard(color: Color, id: string) {
   const source = color.sources["hex"];
   const fill = swatchFill(color.hex, color.hexes);
   return html`<section class="filament-panel color-card filament-color-detail-panel filament-color-detail-compact" aria-labelledby=${id}>
-    ${panelHead(id, "Color", SCOPE, "TD is transmission distance, for HueForge")}
+    ${panelHead(id, "Color", SCOPE, "Transmission distance (TD) describes how far light passes through the filament.")}
     <ul class="color-swatches filament-color-detail-swatches">
       <li class="filament-color-detail-swatch">
         <span class="color-block filament-color-detail-block" style=${fill ? `background: ${fill}` : nothing}></span>

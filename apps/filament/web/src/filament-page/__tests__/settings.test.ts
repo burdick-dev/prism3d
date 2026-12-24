@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { charcoalPage, cotton, polyterra } from "../../catalog/__tests__/fixtures";
+import { charcoalPage, cotton, polyterra, result } from "../../catalog/__tests__/fixtures";
 import { colorMeta, colorStores, colorValues, productNote, rgbOf, traitsOf } from "../../color-page/color-values";
 import { dryingOf, rangeOf, summary } from "../../data/format";
 import { groups as shelfGroups } from "../../my-spools/__tests__/fixtures";
@@ -31,15 +31,25 @@ test("a size names the catalog of its empty spool and of its dimensions", () => 
   );
 });
 test("splits into mechanical results by direction, thermal results, and the rest", () => {
-  const { mechanical, thermal, other } = groups(polyterra.filament.datasheet);
-  expect(mechanical.map((row) => [propertyName(row.property), reading(row.xy), reading(row.z)])).toEqual([
+  const { mechanical, thermal, other } = groups([
+    result("tensile_strength", "XY", 52, "MPa", { made: "printed" }),
+    result("tensile_strength", "Z", 30, "MPa", { made: "printed" }),
+    result("impact_strength_notched", "XY", 4.2, "kJ/m2", { made: "printed" }),
+    result("vicat_softening", null, 61, "°C"),
+    result("water_absorption", null, 0.4, "%"),
+  ]);
+  expect(
+    mechanical.map(({ property, results }) => [propertyName(property), reading(results.xy[0]), reading(results.z[0])]),
+  ).toEqual([
     ["Tensile strength", "52 MPa", "30 MPa"],
     ["Charpy impact, notched", "4.2 kJ/m²", "—"],
   ]);
-  expect(thermal.map((row) => [propertyName(row.property), reading(row.value)])).toEqual([
-    ["Vicat softening", "61 °C"],
+  expect(thermal.map(({ property, results }) => [propertyName(property), results.other.map(reading)])).toEqual([
+    ["Vicat softening", ["61 °C"]],
   ]);
-  expect(other.map((row) => [propertyName(row.property), reading(row.value)])).toEqual([["Water absorption", "0.4 %"]]);
+  expect(other.map(({ property, results }) => [propertyName(property), results.other.map(reading)])).toEqual([
+    ["Water absorption", ["0.4 %"]],
+  ]);
 });
 test("a range, a bound or an approximate value reads as the sheet gives it, with moulded or annealed pieces named", () => {
   const [tensile] = polyterra.filament.datasheet;
@@ -70,7 +80,7 @@ test("its codes each name their catalog", () => {
   expect(colorValues(color)).toEqual([
     { label: "RGB", value: "27, 27, 27", source: "From the catalog hex" },
     { label: "Lab", value: "10.2, −0.4, 0.3", source: "OpenPrintTag" },
-    { label: "TD", value: "1.5", source: "Open Filament DB" },
+    { label: "Transmission distance (TD)", value: "1.5", source: "Open Filament DB" },
     { label: "RAL", value: "9004 Signal black", source: "OpenPrintTag" },
     { label: "Pantone", value: "—", source: "No catalog has it" },
     { label: "Traits", value: "Matte", source: "Open Filament DB" },
@@ -81,7 +91,11 @@ test("its traits read as words, not catalog codes", () => {
 });
 test("a color with no traits says none are recorded, by the catalog that lists it", () => {
   expect(colorValues(cotton).at(-1)).toEqual({ label: "Traits", value: "None recorded", source: "Open Filament DB" });
-  expect(colorValues(cotton)[2]).toEqual({ label: "TD", value: "—", source: "No catalog has it" });
+  expect(colorValues(cotton)[2]).toEqual({
+    label: "Transmission distance (TD)",
+    value: "—",
+    source: "No catalog has it",
+  });
 });
 test("RGB comes only from a six-digit hex", () => {
   expect(rgbOf("#5EBDDB")).toBe("94, 189, 219");

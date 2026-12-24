@@ -95,10 +95,9 @@ describe("values held back from a sheet", () => {
 
   test("an undirected result keeps its row and value when a directed value is held back from it", () => {
     const modulusResult = result("tensile_modulus", null, 2000, "MPa", { source: "maker" });
-    const { mechanical, other } = groups([modulusResult], heldBack([modulus]).notes);
-    expect(mechanical).toEqual([]);
-    expect(other.map((row) => [row.property, row.value?.value, row.notes.z?.map((note) => note.number)])).toEqual([
-      ["tensile_modulus", 2000, [1]],
-    ]);
+    const { mechanical } = groups([modulusResult], heldBack([modulus]).notes);
+    expect(mechanical.map((row) => [row.property, row.results.other, row.notes.z?.map((note) => note.number)])).toEqual(
+      [["tensile_modulus", [modulusResult], [1]]],
+    );
   });
 });

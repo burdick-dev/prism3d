@@ -24,7 +24,10 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
     let setup = anonymous::serve(&db).await;
     let mut browser = passkey_support::Browser::new(&setup);
     let mut key = passkey_support::Authenticator::new(&browser.origin);
-    let code = prism3d::setup_code(&db.host_pool).await.unwrap().unwrap();
+    let code = prism3d::setup_code(&db.host_store())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         browser.join(&mut key, &code, "Admin").await,
         StatusCode::NO_CONTENT
@@ -55,6 +58,73 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
         .await
         .expect("read startup logs");
     assert!(!logs.contains(TOKEN), "protocol trace exposed the token");
+}
+
+#[tokio::test]
+async fn the_binary_binds_and_switches_an_outlet_with_a_sqlite_host() {
+    let (host, machines) = tokio::join!(
+        test_support::HostDatabase::start_sqlite(),
+        test_support::machines_database(),
+    );
+    let printer = printer(&machines.pool).await;
+    let ha = start_home_assistant().await;
+    let mut server = command("", &machines.url)
+        .env_remove("DATABASE_URL")
+        .env("PRISM3D_HOST_SQLITE_PATH", host.sqlite_path().unwrap())
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    let address = ready_address(&mut output, &mut String::new()).await;
+    let base = format!("http://{address}");
+    let cookie = join_binary_as_admin(&base, &host.pool).await;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("cookie", cookie.parse().unwrap());
+    let http = Client::builder()
+        .no_proxy()
+        .default_headers(headers)
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    save_connection(&http, &format!("{base}{SETTINGS}"), &ha.url, TOKEN).await;
+
+    let bound = http
+        .put(format!("{base}{POWER}/{printer}"))
+        .json(&json!({
+            "source": ha.url, "device_id": "meter",
+            "entities": {"plug_state": "switch.printer_plug"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bound.status(), StatusCode::OK);
+    let binding: Value = bound.json().await.unwrap();
+    let switched = http
+        .post(format!("{base}/api/home-assistant/power/{printer}/switch"))
+        .json(&json!({"state": "on", "revision": binding["revision"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(switched.status(), StatusCode::NO_CONTENT);
+    power_control::assert_mock_switch(&ha, "turn_on");
+    stop(&mut server).await;
+}
+
+async fn join_binary_as_admin(base: &str, host: &prism3d_host::HostPool) -> String {
+    let mut browser = passkey_support::Browser {
+        app_url: base.to_owned(),
+        origin: "http://localhost".into(),
+        cookies: Vec::new(),
+    };
+    let mut key = passkey_support::Authenticator::new(&browser.origin);
+    let code = prism3d::setup_code(host).await.unwrap().unwrap();
+    assert_eq!(
+        browser.join(&mut key, &code, "Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    // A separate ceremony reads the saved credential and records its use.
+    browser.cookies.clear();
+    assert_eq!(browser.sign_in(&mut key).await, StatusCode::NO_CONTENT);
+    browser.session().unwrap()
 }
 
 #[tokio::test]

@@ -41,6 +41,7 @@ flags:
       - crates/ai/
       - crates/home-assistant/
       - crates/identity/
+      - crates/host-db/
       - host/service/
     carryforward: true
   printers-service:

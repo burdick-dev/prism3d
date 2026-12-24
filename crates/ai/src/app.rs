@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, StatusCode, request::Parts};
+use prism3d_host_db::{Pool, Transaction};
 use prism3d_identity::{Host, ingress::VerifiedUser};
-use sqlx::{PgConnection, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult, internal};
@@ -13,7 +13,7 @@ use crate::{Reach, SettingsKey};
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub pool: PgPool,
+    pub pool: Pool,
     pub identity: Identity,
     pub settings_key: Option<Arc<SettingsKey>>,
     pub ai_reach: Reach,
@@ -87,7 +87,7 @@ impl SignedIn {
 
     /// Local writes lock the grant in the write transaction. Core grants
     /// cannot be locked here, so check them again after external waits.
-    pub async fn begin(&self, pool: &PgPool, action: Action) -> ApiResult<PgTransaction<'static>> {
+    pub async fn begin(&self, pool: &Pool, action: Action) -> ApiResult<Transaction<'static>> {
         match self {
             Self::Local { host, headers, .. } => permissions::begin(host, headers, action).await,
             Self::Ingress(_) => {
@@ -112,7 +112,7 @@ impl SignedIn {
 
     /// After the choice advisory lock, hold the local profile and credential
     /// before locking providers. Ingress authority is checked at commit.
-    pub async fn hold_local_choices(&self, change: &mut PgConnection) -> ApiResult<()> {
+    pub async fn hold_local_choices(&self, change: &mut Transaction<'_>) -> ApiResult<()> {
         let action = Action::Personal(self.profile());
         if let Self::Local { host, headers, .. } = self
             && !permissions::recheck(host, headers, change, action)
@@ -126,7 +126,7 @@ impl SignedIn {
 
     /// Database writes can wait on row locks. A failed final Core check
     /// drops the transaction, including edits to dependent choices.
-    pub async fn commit(&self, change: PgTransaction<'_>, action: Action) -> ApiResult<()> {
+    pub async fn commit(&self, change: Transaction<'_>, action: Action) -> ApiResult<()> {
         self.recheck_ingress(action).await?;
         change.commit().await.map_err(internal("commit AI change"))
     }
@@ -143,7 +143,7 @@ mod tests {
             .host("127.0.0.1")
             .port(1);
         let state = AppState {
-            pool: PgPool::connect_lazy_with(nowhere),
+            pool: Pool::Postgres(sqlx::PgPool::connect_lazy_with(nowhere)),
             identity: Identity::Ingress,
             settings_key: None,
             ai_reach: Reach::default(),
@@ -154,6 +154,13 @@ mod tests {
             SignedIn::from_request_parts(&mut parts, &state).await,
             Err(ApiError::Status(StatusCode::UNAUTHORIZED))
         ));
-        assert_eq!(state.pool.size(), 0);
+        assert_eq!(
+            state
+                .pool
+                .postgres()
+                .expect("test selected Postgres")
+                .size(),
+            0
+        );
     }
 }

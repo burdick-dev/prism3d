@@ -6,10 +6,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use prism3d_host_db::{Transaction, query_tx};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
@@ -24,6 +23,7 @@ use super::passkeys::registering;
 use super::passkeys::saved;
 use super::relying_party::available;
 use crate::app::AppState;
+use crate::database::lock;
 
 #[derive(Deserialize)]
 pub(super) struct AddOptionsBody {
@@ -86,16 +86,14 @@ async fn add_with_code(
     label: &str,
 ) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
     let mut change = state.pool.begin().await?;
-    let (sql, args) = Query::select()
+    let mut select = Query::select()
         .column("access_version")
         .from("profiles")
         .and_where(Expr::col("id").eq(profile))
         .and_where(Expr::col("suspended").not())
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let version: Option<i64> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *change)
-        .await?;
+        .take();
+    lock(&mut select, change.engine(), LockType::Update);
+    let version: Option<i64> = query_tx!(&mut change, select, query_scalar_with, fetch_optional)?;
     let Some(mut version) = version else {
         return Ok(None);
     };
@@ -112,23 +110,19 @@ async fn add_with_code(
     Ok(Some((id, version)))
 }
 
-async fn revoke_lost_credentials(db: &mut PgConnection, profile: Uuid) -> sqlx::Result<i64> {
-    let (sql, args) = Query::update()
+async fn revoke_lost_credentials(db: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<i64> {
+    let update = Query::update()
         .table("profiles")
         .value("access_version", Expr::col("access_version").add(1))
         .and_where(Expr::col("id").eq(profile))
         .returning_col("access_version")
-        .build_sqlx(PostgresQueryBuilder);
-    let version = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *db)
-        .await?;
+        .take();
+    let version = query_tx!(db, update, query_scalar_with, fetch_one)?;
     super::profiles::revoke_codes(db, profile).await?;
-    let (sql, args) = Query::delete()
+    let delete = Query::delete()
         .from_table("passkeys")
         .and_where(Expr::col("profile_id").eq(profile))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    query_tx!(db, delete, query_with, execute)?;
     Ok(version)
 }

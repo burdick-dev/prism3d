@@ -3,17 +3,15 @@
 //! workshop, for every profile. A provider is only the connection: each profile chooses, for each
 //! feature, a model from those its providers list.
 
+use chrono::{DateTime, TimeDelta, Utc};
+use prism3d_host_db::{Pool, Transaction, query_pool, query_tx};
 use sea_query::{
-    Condition, Expr, ExprTrait, IntoColumnRef, LockType, OnConflict, Order, PostgresQueryBuilder,
-    Query, SelectStatement,
+    Condition, Expr, ExprTrait, Func, IntoColumnRef, LockType, OnConflict, Order, Query,
+    SelectStatement,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::types::chrono::DateTime;
-use sqlx::types::chrono::Utc;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::key_check::still_current;
+use super::key_check::still_current_host;
 use super::provider::Kind;
 use super::vault::Bound;
 use super::vault::SettingsKey;
@@ -114,29 +112,25 @@ fn visible_providers(profile: Uuid) -> SelectStatement {
 }
 
 /// The providers `profile` may use, its own and the workshop's, in the order they were added.
-pub async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Saved>, sqlx::Error> {
-    let (sql, args) = visible_providers(profile)
+pub async fn list(pool: &Pool, profile: Uuid) -> Result<Vec<Saved>, sqlx::Error> {
+    let statement = visible_providers(profile)
         .order_by("created_at", Order::Asc)
         .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+        .take();
+    query_pool!(pool, statement, query_as_with, fetch_all)
 }
 
 /// The provider `id`, if it is connected and `profile` may use it.
-pub async fn one(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
-    let (sql, args) = visible_providers(profile)
+pub async fn one(pool: &Pool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
+    let statement = visible_providers(profile)
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    query_pool!(pool, statement, query_as_with, fetch_optional)
 }
 
 /// Connects a new provider as `id`, the id its key was sealed for.
 pub async fn add(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     id: Uuid,
     writing: &Writing<'_>,
 ) -> Result<Outcome, sqlx::Error> {
@@ -146,7 +140,7 @@ pub async fn add(
     if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
-    let (sql, args) = Query::insert()
+    let statement = Query::insert()
         .into_table(PROVIDERS)
         .columns([
             "id",
@@ -155,6 +149,8 @@ pub async fn add(
             "address",
             "confirmed_host",
             "sealed_key",
+            "created_at",
+            "updated_at",
         ])
         .values_panic([
             id.into(),
@@ -163,13 +159,13 @@ pub async fn add(
             writing.address.into(),
             writing.confirmed_host.into(),
             writing.sealed_key.map(<[u8]>::to_vec).into(),
+            change.now(),
+            change.now(),
         ])
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .returning(Query::returning().columns(SAVED_COLUMNS))
-        .build_sqlx(PostgresQueryBuilder);
-    let added: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(change)
-        .await?;
+        .take();
+    let added: Option<Saved> = query_tx!(change, statement, query_as_with, fetch_optional)?;
     Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
 }
 
@@ -185,7 +181,7 @@ fn written(saved: Result<Saved, sqlx::Error>) -> Result<Outcome, sqlx::Error> {
 /// Changes a provider `profile` may use. Without a new key, the one it has stays while its address
 /// does. The row is locked first, so a key another change puts in meanwhile is never undone.
 pub async fn change(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     profile: Uuid,
     id: Uuid,
     revision: DateTime<Utc>,
@@ -194,13 +190,12 @@ pub async fn change(
     if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
-    let (sql, args) = visible_providers(profile)
+    // SQLite reserves the writer before this read; PostgreSQL locks the provider row.
+    let statement = visible_providers(profile)
         .and_where(Expr::col("id").eq(id))
         .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let current: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *change)
-        .await?;
+        .take();
+    let current: Option<Saved> = query_tx!(&mut *change, statement, query_as_with, fetch_optional)?;
     let current = match current {
         None => return Ok(Outcome::Missing),
         Some(current) if current.updated_at != revision || moved(&current, writing) => {
@@ -211,7 +206,7 @@ pub async fn change(
     let address_moves = current.address.as_deref() != writing.address;
     let sealed = kept_key(current, writing);
     // A native provider takes no address, so an edit keeps its key; the table refuses one without.
-    let outcome = update(change, id, writing, sealed).await?;
+    let outcome = update(change, id, revision, writing, sealed).await?;
     if address_moves && matches!(outcome, Outcome::Saved(_)) {
         // Another address is another server: the models chosen on this one go.
         super::choices::store::forget(change, id).await?;
@@ -234,35 +229,42 @@ fn kept_key(current: Saved, writing: &Writing<'_>) -> Option<Vec<u8>> {
 }
 
 async fn update(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     id: Uuid,
+    revision: DateTime<Utc>,
     writing: &Writing<'_>,
     sealed: Option<Vec<u8>>,
 ) -> Result<Outcome, sqlx::Error> {
-    let (sql, args) = Query::update()
+    let updated_at = next_revision(change, revision)
+        .ok_or_else(|| sqlx::Error::Protocol("AI provider revision is out of range".into()))?;
+    let statement = Query::update()
         .table(PROVIDERS)
         .value("address", writing.address)
         .value("confirmed_host", writing.confirmed_host)
         .value("sealed_key", sealed)
-        .value("updated_at", Expr::current_timestamp())
+        .value("updated_at", updated_at)
         .and_where(Expr::col("id").eq(id))
         .returning(Query::returning().columns(SAVED_COLUMNS))
-        .build_sqlx(PostgresQueryBuilder);
-    let updated = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(change)
-        .await;
-    written(updated)
+        .take();
+    written(query_tx!(change, statement, query_as_with, fetch_one))
+}
+
+/// A successful edit must invalidate the submitted revision, even if database time has not
+/// advanced (or the transaction began before a competing write). Both stores keep microseconds.
+pub(super) fn next_revision(change: &Transaction<'_>, previous: DateTime<Utc>) -> Option<Expr> {
+    let minimum = previous.checked_add_signed(TimeDelta::microseconds(1))?;
+    Some(Func::greatest([change.now(), Expr::val(minimum)]).into())
 }
 
 /// Why a save that would keep `sealed` is refused, if it is.
 /// A save that seals a key first holds the settings key's check value, before any provider row,
 /// in the order the start-up check takes them, so the two never wait on each other.
 pub(super) async fn refusal(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     writing: &Writing<'_>,
 ) -> Result<Option<Outcome>, sqlx::Error> {
     match writing.sealed_by {
-        Some(key) if !still_current(change, key).await? => Ok(Some(Outcome::KeyMismatch)),
+        Some(key) if !still_current_host(change, key).await? => Ok(Some(Outcome::KeyMismatch)),
         _ => Ok(None),
     }
 }
@@ -275,63 +277,18 @@ fn key_needed(writing: &Writing<'_>, sealed: Option<&[u8]>) -> Option<Outcome> {
 /// Removes the provider `id` if `profile` may use it; answers what it was, or none when it was not
 /// connected.
 pub async fn remove(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Saved>, sqlx::Error> {
-    let (sql, args) = Query::delete()
+    let statement = Query::delete()
         .from_table(PROVIDERS)
         .and_where(Expr::col("id").eq(id))
         .cond_where(usable_by(profile))
         .returning(Query::returning().columns(SAVED_COLUMNS))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(change)
-        .await
+        .take();
+    query_tx!(change, statement, query_as_with, fetch_optional)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn saved(address: &str, key: Option<&[u8]>) -> Saved {
-        Saved {
-            id: Uuid::nil(),
-            owner: Some(Uuid::nil()),
-            kind: Kind::OpenaiCompatible,
-            address: Some(address.to_string()),
-            confirmed_host: None,
-            sealed_key: key.map(<[u8]>::to_vec),
-            updated_at: Utc::now(),
-        }
-    }
-
-    fn writing(address: &str) -> Writing<'_> {
-        Writing {
-            owner: None,
-            kind: Kind::OpenaiCompatible,
-            address: Some(address),
-            confirmed_host: None,
-            sealed_key: None,
-            sealed_by: None,
-            keeps_key: false,
-        }
-    }
-
-    #[test]
-    fn only_a_confirmed_local_service_with_no_key_is_the_workshops() {
-        let compatible = Kind::OpenaiCompatible;
-        assert!(for_workshop(compatible, Some("ollama:11434"), false));
-        assert!(!for_workshop(compatible, Some("ollama:11434"), true));
-        assert!(!for_workshop(compatible, None, false));
-        assert!(!for_workshop(Kind::Anthropic, Some("ollama:11434"), false));
-    }
-
-    #[test]
-    fn a_new_address_drops_the_key() {
-        let current = saved("https://a.example/v1", Some(b"sealed"));
-        let kept = kept_key(current.clone(), &writing("https://a.example/v1"));
-        assert_eq!(kept.as_deref(), Some(b"sealed".as_slice()));
-        assert_eq!(kept_key(current, &writing("https://b.example/v1")), None);
-    }
-}
+mod tests;

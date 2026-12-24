@@ -1,19 +1,21 @@
 //! Passkeys as the database keeps them (ADR 0004).
 
-use sea_query::{Asterisk, Expr, ExprTrait, Func, LockType, PostgresQueryBuilder, Query};
+use prism3d_host_db::{Pool, Read, Transaction, query_pool, query_read, query_tx};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 use webauthn_rs::prelude::AuthenticationResult;
 use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::Passkey;
 
 use super::cookie::Way;
+use crate::database::lock;
 
 /// True while passkey `id` is still on `profile`.
-pub async fn passkey_of(pool: &PgPool, id: Uuid, profile: Uuid) -> Result<bool, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub async fn passkey_of(pool: &Pool, id: Uuid, profile: Uuid) -> Result<bool, sqlx::Error> {
+    let select = Query::select()
         .expr(Expr::exists(
             Query::select()
                 .expr(Expr::val(1))
@@ -21,50 +23,37 @@ pub async fn passkey_of(pool: &PgPool, id: Uuid, profile: Uuid) -> Result<bool, 
                 .and_where(owned_key(id, profile))
                 .take(),
         ))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
+        .take();
+    query_pool!(pool, select, query_scalar_with, fetch_one)
 }
 
 /// The credential ids of every passkey on `profile`, so a device that holds one is not asked to
 /// make another, which would replace it there.
-pub async fn credential_ids(
-    pool: &PgPool,
-    profile: Uuid,
-) -> Result<Vec<CredentialID>, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub async fn credential_ids(pool: &Pool, profile: Uuid) -> Result<Vec<CredentialID>, sqlx::Error> {
+    let select = Query::select()
         .column("credential_id")
         .from("passkeys")
         .and_where(Expr::col("profile_id").eq(profile))
-        .build_sqlx(PostgresQueryBuilder);
-    let ids: Vec<Vec<u8>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+        .take();
+    let ids: Vec<Vec<u8>> = query_pool!(pool, select, query_scalar_with, fetch_all)?;
     Ok(ids.into_iter().collect())
 }
 
-/// Hold the exact credential after locking its profile. A configured
-/// provider cannot go while the service runs, but the link can.
-pub async fn hold_way(
-    change: &mut PgConnection,
-    way: Way,
-    profile: Uuid,
-) -> Result<bool, sqlx::Error> {
+/// Recheck the exact credential on the same executor as its profile.
+/// PostgreSQL keeps both locks until the caller's transaction ends.
+pub(super) async fn check_way(db: Read<'_, '_>, way: Way, profile: Uuid) -> sqlx::Result<bool> {
     let (table, column, id) = match way {
         Way::Passkey(id) => ("passkeys", "id", id),
         Way::Linked { link, .. } => ("profile_sign_ins", "link_id", link),
     };
-    let (sql, args) = Query::select()
+    let mut select = Query::select()
         .column(column)
         .from(table)
         .and_where(Expr::col(column).eq(id))
         .and_where(Expr::col("profile_id").eq(profile))
-        .lock(LockType::Share)
-        .build_sqlx(PostgresQueryBuilder);
-    let held: Option<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(change)
-        .await?;
+        .take();
+    lock(&mut select, db.engine(), LockType::Share);
+    let held: Option<Uuid> = query_read!(db, select, query_scalar_with, fetch_optional)?;
     Ok(held.is_some())
 }
 
@@ -75,18 +64,14 @@ pub struct Stored {
     pub passkey: Passkey,
 }
 
-pub async fn by_credential(
-    pool: &PgPool,
-    credential: &[u8],
-) -> Result<Option<Stored>, sqlx::Error> {
-    let (sql, args) = Query::select()
+pub async fn by_credential(pool: &Pool, credential: &[u8]) -> Result<Option<Stored>, sqlx::Error> {
+    let select = Query::select()
         .columns(["id", "profile_id", "credential"])
         .from("passkeys")
         .and_where(Expr::col("credential_id").eq(credential))
-        .build_sqlx(PostgresQueryBuilder);
-    let row: Option<(Uuid, Uuid, Json<Passkey>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?;
+        .take();
+    let row: Option<(Uuid, Uuid, Json<Passkey>)> =
+        query_pool!(pool, select, query_as_with, fetch_optional)?;
     Ok(row.map(|(id, profile, passkey)| Stored {
         id,
         profile,
@@ -97,7 +82,7 @@ pub async fn by_credential(
 /// Records a sign-in with passkey `id`: when it happened, and the counter the passkey reported.
 /// The saved passkey is held and read again first, so two sign-ins at once keep the higher counter.
 pub async fn used(
-    pool: &PgPool,
+    pool: &Pool,
     id: Uuid,
     profile: Uuid,
     result: &AuthenticationResult,
@@ -110,41 +95,49 @@ pub async fn used(
     passkey.update_credential(result);
     let credential =
         serde_json::to_value(&passkey).map_err(|error| sqlx::Error::Encode(error.into()))?;
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("passkeys")
         .value("credential", credential)
-        .value("last_used_at", Expr::current_timestamp())
+        .value("last_used_at", change.now())
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *change)
-        .await?;
+        .take();
+    query_tx!(&mut change, update, query_with, execute)?;
     change.commit().await?;
     Ok(Some(version))
 }
 
 async fn hold_for_use(
-    db: &mut PgConnection,
+    tx: &mut Transaction<'_>,
     id: Uuid,
     profile: Uuid,
 ) -> sqlx::Result<Option<(Json<Passkey>, i64)>> {
-    // SeaQuery supports one locking clause. Preserve the shared profile and exclusive passkey
-    // locks in one read, rather than locking the profile more strongly or taking a second snapshot.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query_as(
-        "select k.credential, p.access_version from profiles p
-         join passkeys k on k.profile_id=p.id
-         where k.id=$1 and p.id=$2 and not p.suspended for share of p for update of k",
-    )
-    .bind(id)
-    .bind(profile)
-    .fetch_optional(db)
-    .await
+    let select = Query::select()
+        .columns([("k", "credential"), ("p", "access_version")])
+        .from_as("profiles", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "passkeys",
+            "k",
+            Expr::col(("k", "profile_id")).eq(Expr::col(("p", "id"))),
+        )
+        .and_where(Expr::col(("k", "id")).eq(id))
+        .and_where(Expr::col(("p", "id")).eq(profile))
+        .and_where(Expr::col(("p", "suspended")).not())
+        .take();
+    if let Transaction::Postgres(db) = tx {
+        // SeaQuery supports one locking clause. Keep both locks in the same read.
+        let (mut sql, args) = select.build_sqlx(PostgresQueryBuilder);
+        sql.push_str(" FOR SHARE OF p FOR UPDATE OF k");
+        return sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **db)
+            .await;
+    }
+    query_tx!(tx, select, query_as_with, fetch_optional)
 }
 
 /// Adds `passkey` to `profile` with its label, and returns its id.
 pub async fn add(
-    change: &mut PgConnection,
+    change: &mut Transaction<'_>,
     profile: Uuid,
     passkey: &Passkey,
     label: &str,
@@ -152,7 +145,7 @@ pub async fn add(
     let id = Uuid::new_v4();
     let credential =
         serde_json::to_value(passkey).map_err(|error| sqlx::Error::Encode(error.into()))?;
-    let (sql, args) = Query::insert()
+    let insert = Query::insert()
         .into_table("passkeys")
         .columns(["id", "profile_id", "credential_id", "credential", "label"])
         .values_panic([
@@ -162,57 +155,46 @@ pub async fn add(
             Expr::val(credential),
             Expr::val(label),
         ])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(change)
-        .await?;
+        .take();
+    query_tx!(change, insert, query_with, execute)?;
     Ok(id)
 }
 
 pub(super) async fn rename(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     id: Uuid,
     profile: Uuid,
     label: &str,
 ) -> sqlx::Result<bool> {
-    let (sql, args) = Query::update()
+    let update = Query::update()
         .table("passkeys")
         .value("label", label)
         .and_where(owned_key(id, profile))
-        .build_sqlx(PostgresQueryBuilder);
-    let renamed = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    let renamed = query_tx!(db, update, query_with, execute)?;
     Ok(renamed.rows_affected() != 0)
 }
 
 pub(super) async fn removal_status(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     id: Uuid,
     profile: Uuid,
 ) -> sqlx::Result<(bool, i64)> {
-    let (sql, args) = Query::select()
-        .expr(Expr::cust_with_expr(
-            "coalesce(bool_or($1), false)",
-            Expr::col("id").eq(id),
-        ))
+    let select = Query::select()
+        .expr(Func::count(Expr::case(Expr::col("id").eq(id), 1)).gt(0))
         .expr(Func::count(Expr::col(Asterisk)))
         .from("passkeys")
         .and_where(Expr::col("profile_id").eq(profile))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(db)
-        .await
+        .take();
+    query_tx!(db, select, query_as_with, fetch_one)
 }
 
-pub(super) async fn remove(db: &mut PgConnection, id: Uuid, profile: Uuid) -> sqlx::Result<()> {
-    let (sql, args) = Query::delete()
+pub(super) async fn remove(db: &mut Transaction<'_>, id: Uuid, profile: Uuid) -> sqlx::Result<()> {
+    let delete = Query::delete()
         .from_table("passkeys")
         .and_where(owned_key(id, profile))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(db)
-        .await?;
+        .take();
+    query_tx!(db, delete, query_with, execute)?;
     Ok(())
 }
 

@@ -13,9 +13,9 @@ use prism3d_home_assistant_protocol::devices::{Device, Kind, Reading};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::{PowerCheck, PowerHoldError};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::permissions::Action;
 
 pub use store::power_source_bindings;
 
@@ -23,6 +23,10 @@ const NO_SOURCE: ApiError = ApiError::Conflict("Connect Home Assistant before ch
 const SOURCE_CHANGED: ApiError = ApiError::CodedConflict {
     code: "home_assistant_source_changed",
     reason: "The Home Assistant connection changed. Choose a device again.",
+};
+const BINDING_CHANGED: ApiError = ApiError::CodedConflict {
+    code: "home_assistant_power_binding_changed",
+    reason: "This power binding or Home Assistant connection changed. Refresh before trying again.",
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -142,19 +146,13 @@ async fn bind(
         device_name: device.name,
         entities: assignment.entities,
     };
-    // Lock order: Host authorization -> Host source -> Machines. Host probes
-    // committed bindings under its exclusive source lock, so this hold must
-    // survive the local commit, including when a printer has metering only.
-    let authority = app
-        .recheck(&headers, Action::Administer)
+    // Host authorization and source evidence share a fence, taken before
+    // Machines. Host examines committed bindings under its source lock.
+    let hold = source
+        .connection
+        .hold(&headers, PowerCheck::SourceVersion)
         .await
-        .map_err(internal("verify power binding access"))?
-        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
-    let source_hold = app
-        .source_configuration
-        .hold(source.version)
-        .await
-        .map_err(source_error)?;
+        .map_err(|error| hold_error(error, "verify power binding access"))?;
     let tx = store::stage(&app.pool, source.version.source, &binding, edit.revision)
         .await
         .map_err(binding_error)?;
@@ -162,13 +160,25 @@ async fn bind(
     // the Host fence before Machines finishes committing the binding.
     tokio::spawn(async move {
         let result = tx.commit().await;
-        drop((source_hold, authority));
+        drop(hold);
         result
     })
     .await
     .map_err(internal("finish printer power binding"))?
     .map_err(internal("commit printer power binding"))?;
     Ok(Json(binding))
+}
+
+fn hold_error(error: PowerHoldError, access: &'static str) -> ApiError {
+    match error {
+        PowerHoldError::Forbidden => ApiError::Status(StatusCode::FORBIDDEN),
+        PowerHoldError::Authority(error) => internal(access)(error),
+        PowerHoldError::Source(error) => source_error(error),
+        PowerHoldError::CredentialsChanged => BINDING_CHANGED,
+        PowerHoldError::Credentials(error) => {
+            internal("verify current Home Assistant credentials")(error)
+        }
+    }
 }
 
 fn source_error(error: SourceError) -> ApiError {

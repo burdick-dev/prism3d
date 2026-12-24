@@ -1,6 +1,7 @@
 //! The standalone sign-in host, exercised without Prism3D or an external provider.
 
 use std::cell::{Cell, RefCell};
+use std::net::SocketAddr;
 use std::process::Command;
 
 use axum::{
@@ -27,7 +28,7 @@ async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecti
             let settings_key = settings_key.map(str::to_owned);
             filament_service::run(move |name| match name {
                 "FILAMENT_MODE" => Some("standalone".into()),
-                "DATABASE_URL" => Some("not a database url".into()),
+                "DATABASE_URL" => Some("postgres://[".into()),
                 "PRISM3D_FILAMENT_DATABASE_URL" => Some("another invalid URL".into()),
                 "PRISM3D_PUBLIC_URL" => Some("http://localhost:18080".into()),
                 "PRISM3D_SESSION_KEY" => key.clone(),
@@ -161,9 +162,10 @@ fn command(database: &str, mode: &str, action: &str) -> std::process::Output {
 #[tokio::test]
 async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
     let db = test_support::postgres().await;
+    let host = db.pool.clone().into();
     let run = |action| command(&db.url, "standalone", action);
     assert!(!run("list").status.success());
-    prism3d_host::migrate(&db.pool).await.unwrap();
+    prism3d_host::migrate_postgres(&db.pool).await.unwrap();
     assert!(!run("unknown").status.success());
     assert!(!run("recover-admin").status.success());
     sqlx::query("insert into profiles(id,name) values(gen_random_uuid(),'Ada')")
@@ -178,7 +180,7 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
     assert!(recovered.status.success());
     let code = String::from_utf8(recovered.stdout).unwrap();
     assert!(
-        profiles::good_code(&db.pool, code.trim())
+        profiles::good_code(&host, code.trim())
             .await
             .unwrap()
             .is_some()
@@ -202,17 +204,17 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
     );
 }
 
-async fn provider() -> prism3d_identity::Provider {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let routes = Router::new()
+pub(super) fn provider_routes() -> Router {
+    Router::new()
         .route(
             "/token",
             post(|| async { Json(json!({"access_token":"fixture"})) }),
         )
-        .route("/me", get(|| async { Json(json!({"sub":"local-ada"})) }));
-    tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
-    let file = format!(
+        .route("/me", get(|| async { Json(json!({"sub":"local-ada"})) }))
+}
+
+pub(super) fn provider_file(address: SocketAddr) -> String {
+    format!(
         r#"[providers.local]
            name = "Local"
            protocol = "oauth2"
@@ -221,7 +223,13 @@ async fn provider() -> prism3d_identity::Provider {
            authorize_url = "http://{address}/authorize"
            token_url = "http://{address}/token"
            user_url = "http://{address}/me""#
-    );
+    )
+}
+
+async fn provider() -> prism3d_identity::Provider {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = provider_file(listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, provider_routes()).await.unwrap() });
     let secrets = Secrets {
         env: &|_| Some("fixture".into()),
         ..Secrets::deployment()
@@ -240,7 +248,7 @@ fn cookie(response: &Response) -> &str {
         .unwrap()
 }
 
-async fn join(client: &Client, base: &str, code: &str) -> String {
+pub(super) async fn join(client: &Client, base: &str, code: &str) -> String {
     let choices: Value = client
         .get(format!("{base}/api/sign-in"))
         .send()
@@ -423,7 +431,10 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
         "/login?next=%2Fsettings%3Fcategory%3Dfilament"
     );
 
-    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let code = profiles::setup_code(&db.pool.clone().into())
+        .await
+        .unwrap()
+        .unwrap();
     let session = join(&client, &base, &code).await;
     let allowed = client
         .get(&url)
@@ -456,7 +467,10 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
     let server = host(&db, &inventory, key, vec![provider().await]).await;
     let base = &server.base;
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
-    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let code = profiles::setup_code(&db.pool.clone().into())
+        .await
+        .unwrap()
+        .unwrap();
     let live = join(&client, base, &code).await;
     let (name, value) = live.split_once('=').unwrap();
     let mut expired = cookie::open_session(&key, value).unwrap();
@@ -493,6 +507,7 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
 #[tokio::test]
 async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
     let db = test_support::postgres().await;
+    let host_pool = db.pool.clone().into();
     let inventory = OwnerDatabase::fresh().await;
     let providers = vec![provider().await];
     let key = session_key();
@@ -506,7 +521,7 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         .await
         .unwrap();
     assert_eq!(count, 1);
-    let code = profiles::setup_code(&db.pool).await.unwrap().unwrap();
+    let code = profiles::setup_code(&host_pool).await.unwrap().unwrap();
     let session = join(&client, base, &code).await;
     let policy = client
         .post(format!("{base}/api/sign-in-policy"))
@@ -538,9 +553,9 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         404
     );
     // A restored issuer keeps the existing account, not its revoked session.
-    assert!(sign_in::prepare(&db.pool, &[]).await.unwrap().is_none());
+    assert!(sign_in::prepare(&host_pool, &[]).await.unwrap().is_none());
     assert!(
-        sign_in::prepare(&db.pool, &providers)
+        sign_in::prepare(&host_pool, &providers)
             .await
             .unwrap()
             .is_none()

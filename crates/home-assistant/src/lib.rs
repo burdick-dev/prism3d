@@ -19,14 +19,15 @@ use axum::routing::get;
 use axum::{Json, Router};
 use prism3d_contracts::host::source_bindings_v1::SourceBindingsGrant;
 use prism3d_home_assistant_protocol::{client, devices};
+use prism3d_host_db::Pool;
 use prism3d_identity::ingress::{Ingress, VerifiedUser};
 use prism3d_identity::sign_in::permissions::{self, Access, Action};
 use prism3d_identity::{Host, error};
-use sqlx::PgPool;
 
 use error::{ApiError, ApiResult, internal};
 pub use monitor::HomeAssistantMonitor;
-pub use observations::{SensorReading, current_readings};
+#[cfg(test)]
+use observations::current_readings;
 pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
 pub use store::{SavedConnection, load as load_manual_connection};
 
@@ -46,7 +47,7 @@ impl std::ops::Deref for Manual {
 
 #[derive(Clone)]
 struct Sensors {
-    pool: PgPool,
+    pool: Pool,
     places: place_sensors::Places,
     managed: Option<store::SavedConnection>,
     printers: bool,
@@ -107,7 +108,7 @@ async fn local(State(host): State<Host>, mut request: Request, next: Next) -> Ap
 /// # Errors
 /// Returns a database error if the Host's provisioned Supervisor source cannot be read.
 pub async fn supervisor_routes_with_filament(
-    pool: PgPool,
+    pool: Pool,
     ingress: Ingress,
     sensors: Arc<dyn place_sensors::PlaceSensors>,
     grant: SourceBindingsGrant,
@@ -124,7 +125,7 @@ pub async fn supervisor_routes_with_filament(
 }
 
 async fn supervisor_routes_with_places(
-    pool: PgPool,
+    pool: Pool,
     ingress: Ingress,
     places: place_sensors::Places,
 ) -> sqlx::Result<Router> {

@@ -17,7 +17,7 @@ The release does not hand a new consumer another audience's `Caller`. Durable ID
 
 ## Home Assistant: forward source and reverse binding checks
 
-- **Forward check.** The [Host baseline](../../host/service/migrations/0001_host.sql)
+- **Forward check.** The [Host baseline](../../host/service/migrations/README.md)
   owns the source. The [`configuration_v1`](../../crates/contracts/src/host/configuration_v1.rs)
   read exposes only source identity/revision or healthy `None`. A binding
   save takes a Host fence through the consumer's local commit after discovery;

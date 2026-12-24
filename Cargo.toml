@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/printers/service", "apps/production/service", "apps/projects/service", "host/service", "storage/service", "shared/http", "shared/home-assistant", "crates/prism3d", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "apps/filament/service", "crates/contracts", "crates/test-support", "crates/observations-bench"]
+members = ["apps/printers/service", "apps/production/service", "apps/projects/service", "host/service", "storage/service", "shared/http", "shared/home-assistant", "crates/prism3d", "crates/host-db", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "apps/filament/service", "crates/contracts", "crates/test-support", "crates/observations-bench"]
 
 [workspace.package]
 edition = "2024"

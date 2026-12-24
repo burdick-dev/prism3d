@@ -3,8 +3,8 @@
 use std::{sync::Arc, time::Duration};
 
 use prism3d_contracts::host::source_bindings_v1::{SourceBindings, SourceBindingsGrant};
+use prism3d_host_db::Pool;
 use serde::Serialize;
-use sqlx::PgPool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::{Mutex, MutexGuard, watch};
 use tokio::task::JoinHandle;
@@ -64,7 +64,7 @@ impl HomeAssistantMonitor {
     ///
     /// # Errors
     /// Returns a database error if the Host cannot load its saved settings.
-    pub async fn start_without_filament(pool: &PgPool) -> sqlx::Result<Self> {
+    pub async fn start_without_filament(pool: &Pool) -> sqlx::Result<Self> {
         Self::start_with_places(pool, Places::Absent).await
     }
 
@@ -73,7 +73,7 @@ impl HomeAssistantMonitor {
     /// # Errors
     /// Returns a database error if the Host cannot load its saved settings.
     pub async fn start_with_filament(
-        pool: &PgPool,
+        pool: &Pool,
         sensors: Arc<dyn PlaceSensors>,
         grant: SourceBindingsGrant,
     ) -> sqlx::Result<Self> {
@@ -87,7 +87,7 @@ impl HomeAssistantMonitor {
         .await
     }
 
-    async fn start_with_places(pool: &PgPool, places: Places) -> sqlx::Result<Self> {
+    async fn start_with_places(pool: &Pool, places: Places) -> sqlx::Result<Self> {
         let mut current = Current::new(pool, places.clone());
         if let Some(saved) = store::load(pool).await? {
             current.replace(saved.revision, saved.credentials, false);
@@ -99,7 +99,7 @@ impl HomeAssistantMonitor {
         })
     }
 
-    pub(crate) fn managed(pool: &PgPool, saved: store::SavedConnection, places: Places) -> Self {
+    pub(crate) fn managed(pool: &Pool, saved: store::SavedConnection, places: Places) -> Self {
         let mut current = Current::new(pool, places.clone());
         current.replace(saved.revision, saved.credentials, false);
         Self {
@@ -130,7 +130,7 @@ impl HomeAssistantMonitor {
 }
 
 pub(super) struct Current {
-    pool: PgPool,
+    pool: Pool,
     places: Places,
     active: Option<Active>,
     configuration: u64,
@@ -152,7 +152,7 @@ impl Drop for Active {
 }
 
 impl Current {
-    fn new(pool: &PgPool, places: Places) -> Self {
+    fn new(pool: &Pool, places: Places) -> Self {
         Self {
             pool: pool.clone(),
             places,

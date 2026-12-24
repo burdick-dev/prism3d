@@ -1,6 +1,8 @@
 //! Read local Host deployment settings before startup. This is not
 //! the configuration interface between apps.
 
+mod database;
+
 use std::env;
 use std::net::{AddrParseError, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -8,20 +10,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d_ai::SettingsKey;
+use prism3d_host_db::Pool;
 use prism3d_identity::cookie::{SessionKey, decode_key};
 use prism3d_identity::{
     Host, Product, Provider, Secrets, public_origin, read_providers_file, sign_in,
 };
-use sqlx::PgPool;
+
+pub use database::HostDatabaseConfig;
 
 /// Why a deployment could not configure or prepare its local Host.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
-    #[error("DATABASE_URL is required")]
+    #[error("DATABASE_URL must be a non-empty Host PostgreSQL URL when set")]
     DatabaseUrl,
-    // Keep the existing diagnostic without retaining the non-Unicode URL or its credentials.
-    #[error("DATABASE_URL is required")]
-    DatabaseUrlEncoding,
+    #[error("PRISM3D_HOST_SQLITE_PATH must name a Host SQLite file")]
+    DatabasePath,
     #[error("PRISM3D_SESSION_KEY must be base64 for at least 32 bytes")]
     SessionKey,
     #[error("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")]
@@ -41,9 +44,9 @@ pub enum StartupError {
     HttpClient(#[from] reqwest::Error),
 }
 
-/// Deployment inputs for the existing bundle listener and shared database.
+/// Deployment inputs for the existing bundle listener and the Host database.
 pub struct BundleConfig {
-    pub database_url: String,
+    pub database: HostDatabaseConfig,
     pub bind: SocketAddr,
     pub settings_key: Option<SettingsKey>,
     pub identity: BundleIdentity,
@@ -59,10 +62,7 @@ impl BundleConfig {
     }
 
     fn read(lookup: impl Fn(&str) -> Result<String, env::VarError>) -> Result<Self, StartupError> {
-        let database_url = lookup("DATABASE_URL").map_err(|error| match error {
-            env::VarError::NotPresent => StartupError::DatabaseUrl,
-            env::VarError::NotUnicode(_) => StartupError::DatabaseUrlEncoding,
-        })?;
+        let database = HostDatabaseConfig::read(&lookup)?;
         let session_key = session_key(lookup("PRISM3D_SESSION_KEY").ok().as_deref())?;
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .ok()
@@ -80,7 +80,7 @@ impl BundleConfig {
         let settings_key = SettingsKey::configured(lookup("PRISM3D_SETTINGS_KEY_FILE"))
             .map_err(StartupError::SettingsKeyFile)?;
         Ok(Self {
-            database_url,
+            database,
             bind,
             settings_key,
             identity: BundleIdentity {
@@ -105,7 +105,7 @@ impl BundleIdentity {
     ///
     /// # Errors
     /// Returns the database error if sign-in cannot be prepared.
-    pub async fn prepare(&self, pool: &PgPool) -> Result<Option<String>, StartupError> {
+    pub async fn prepare(&self, pool: &Pool) -> Result<Option<String>, StartupError> {
         self.sign_in.prepare(pool).await
     }
 
@@ -115,7 +115,7 @@ impl BundleIdentity {
     /// Returns a startup diagnostic if the HTTP client cannot be built.
     pub fn into_host(
         self,
-        pool: PgPool,
+        pool: Pool,
         web_root: &Path,
         document: &str,
     ) -> Result<Host, StartupError> {
@@ -202,7 +202,7 @@ pub struct PreparedLocal {
 /// store could not be prepared.
 pub async fn prepare_local(
     config: LocalConfig,
-    pool: PgPool,
+    pool: Pool,
     product: Product,
     public_url: String,
     web_index: Option<Arc<str>>,
@@ -230,13 +230,13 @@ struct LocalSignIn {
 }
 
 impl LocalSignIn {
-    async fn prepare(&self, pool: &PgPool) -> Result<Option<String>, StartupError> {
+    async fn prepare(&self, pool: &Pool) -> Result<Option<String>, StartupError> {
         Ok(sign_in::prepare(pool, &self.providers).await?)
     }
 
     fn into_host(
         self,
-        pool: PgPool,
+        pool: Pool,
         product: Product,
         public_url: String,
         web_index: Option<Arc<str>>,

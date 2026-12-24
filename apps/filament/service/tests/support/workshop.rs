@@ -26,7 +26,7 @@ use prism3d_contracts::{
         usage_v1::bind_filament_usage,
     },
 };
-use prism3d_host::PostgresSourceConfiguration;
+use prism3d_host::HostSourceConfiguration;
 use prism3d_identity::ForwardedIdentity;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
@@ -61,8 +61,8 @@ impl Workshop {
         );
         let (configuration, configuration_access) = bind_source_configuration();
         let sources = Sources::from_release(
-            Arc::new(PostgresSourceConfiguration::new(
-                host.clone(),
+            Arc::new(HostSourceConfiguration::new(
+                host.clone().into(),
                 configuration_access,
             )),
             configuration,

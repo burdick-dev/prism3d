@@ -1,6 +1,5 @@
 //! Only the private proxy or the standalone sign-in gate sets these headers (ADR 0015).
 //! Client credentials and Spoolman addresses never enter this route group.
-use std::future::{Future, ready};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -10,12 +9,11 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use prism3d_contracts::host::identity_v1::Caller;
-use prism3d_host::LocalIdentity;
+use prism3d_host::{HostPool, HostTransaction, LocalIdentity};
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::ingress::VerifiedUser;
 use prism3d_identity::sign_in::permissions::Action;
-use sqlx::{PgPool, PgTransaction};
 
 use crate::database::{Pool, Transaction};
 use crate::{AppState, Failure, Mode};
@@ -101,7 +99,7 @@ enum Proof {
 
 /// The local Host pool used only for the sign-in write fence.
 #[derive(Clone)]
-pub(crate) struct LocalAuthority(pub(crate) PgPool);
+pub(crate) struct LocalAuthority(pub(crate) HostPool);
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = StatusCode;
@@ -155,23 +153,15 @@ impl Admin {
     }
 
     pub async fn begin(&self) -> Result<AdminTransaction, Failure> {
-        self.begin_after(ready(Ok(()))).await.map(|(tx, ())| tx)
+        self.fence().await?.begin().await
     }
 
-    /// Acquire a second bounded owner fence after Host authorization but before
-    /// checking out a Filament connection. No provider I/O belongs here.
-    pub(crate) async fn begin_after<T>(
-        &self,
-        before: impl Future<Output = Result<T, Failure>>,
-    ) -> Result<(AdminTransaction, T), Failure> {
-        self.begin_write(false, before).await
+    /// Acquire Host authority before checking a source and opening a Filament transaction.
+    pub(crate) async fn fence(&self) -> Result<AdminFence<'_>, Failure> {
+        self.acquire(false).await
     }
 
-    async fn begin_write<T>(
-        &self,
-        require_sign_in: bool,
-        before: impl Future<Output = Result<T, Failure>>,
-    ) -> Result<(AdminTransaction, T), Failure> {
+    async fn acquire(&self, require_sign_in: bool) -> Result<AdminFence<'_>, Failure> {
         let host_guard = match &self.proof {
             Proof::Bundled(identity, caller) => Some(
                 identity
@@ -186,16 +176,10 @@ impl Admin {
             ),
             Proof::PrivateFixture | Proof::Ingress(_) => None,
         };
-        let second_guard = before.await?;
-        let tx = self.pool.begin().await?;
-        self.confirm_ingress().await?;
-        Ok((
-            AdminTransaction {
-                tx,
-                _host_guard: host_guard,
-            },
-            second_guard,
-        ))
+        Ok(AdminFence {
+            admin: self,
+            host_guard,
+        })
     }
 
     /// An insert or delete can also block after acquiring the connection.
@@ -207,15 +191,35 @@ impl Admin {
 
     /// Client management additionally needs required sign-in through commit.
     pub async fn begin_clients(&self) -> Result<AdminTransaction, Failure> {
-        self.begin_write(true, ready(Ok(())))
-            .await
-            .map(|(tx, ())| tx)
+        self.acquire(true).await?.begin().await
+    }
+}
+
+pub(crate) struct AdminFence<'a> {
+    admin: &'a Admin,
+    host_guard: Option<HostTransaction<'static>>,
+}
+
+impl AdminFence<'_> {
+    /// A local Host transaction already fences SQLite writes. Validate a source
+    /// within it rather than reserving another writer on the same database.
+    pub(crate) fn host_transaction(&mut self) -> Option<&mut HostTransaction<'static>> {
+        self.host_guard.as_mut()
+    }
+
+    pub(crate) async fn begin(self) -> Result<AdminTransaction, Failure> {
+        let tx = self.admin.pool.begin().await?;
+        self.admin.confirm_ingress().await?;
+        Ok(AdminTransaction {
+            tx,
+            _host_guard: self.host_guard,
+        })
     }
 }
 
 pub struct AdminTransaction {
     tx: Transaction<'static>,
-    _host_guard: Option<PgTransaction<'static>>,
+    _host_guard: Option<HostTransaction<'static>>,
 }
 
 impl Deref for AdminTransaction {

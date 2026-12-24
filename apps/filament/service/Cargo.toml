@@ -51,7 +51,7 @@ resvg = { version = "0.51", default-features = false }
 rqrr = "0.11"
 tempfile = "3"
 test-support = { path = "../../../crates/test-support" }
-tokio = { version = "1.54.1", features = ["test-util"] }
+tokio = { version = "1.54.1", features = ["process", "test-util"] }
 tokio-tungstenite = "0.30"
 yaml-rust2 = "0.13"
 

@@ -235,7 +235,10 @@ impl Browser {
 }
 
 pub async fn setup_code(db: &Database) -> String {
-    prism3d::setup_code(&db.host_pool).await.unwrap().unwrap()
+    prism3d::setup_code(&db.host_store())
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 /// Who the workshop says `session` is, or None when it lets no one in on it.

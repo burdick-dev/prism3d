@@ -1,6 +1,9 @@
 //! Attribution describes a save. It does not authorize operations on the project.
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgTransaction, types::Json};
+use serde_json::Value;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, credential_free_http_url, presentation::Embedded};
@@ -62,25 +65,44 @@ pub(super) async fn record(
             "license": info.license
         })
     });
-    const INSERT_ATTRIBUTION: &str =
-        "insert into project_revision_credits (revision_id,attribution)
-         select r.id,jsonb_strip_nulls(jsonb_build_object(
-            'method',$2::text,'acquired_at',coalesce(a.created_at,r.saved_at),
-            'user',coalesce($3::jsonb,jsonb_build_object(
-                'creator',r.creator,'source_url',r.source_url,'license',r.license)),
-            'embedded',coalesce($4::jsonb,'{}'::jsonb)))
-            || case when a.id is null then '{}'::jsonb else jsonb_build_object(
-                'slice',jsonb_build_object('kind',a.kind,'plates',a.plates)) end
-         from project_file_revisions r left join project_artifacts a on a.id=r.source_artifact_id
-         where r.id=$1";
-    // PostgreSQL builds attribution from the saved rows and strips JSON nulls before attaching slice metadata.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query(INSERT_ATTRIBUTION)
-        .bind(revision)
-        .bind(method)
-        .bind(user.map(Json))
-        .bind(extracted)
+    let user = user
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let source = Query::select()
+        .column(("r", "id"))
+        .expr(attribution(method, user, extracted))
+        .from_as("project_file_revisions", "r")
+        .join_as(
+            JoinType::LeftJoin,
+            "project_artifacts",
+            "a",
+            Expr::col(("a", "id")).equals(("r", "source_artifact_id")),
+        )
+        .and_where(Expr::col(("r", "id")).eq(revision))
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table("project_revision_credits")
+        .columns(["revision_id", "attribution"])
+        .select_from(source)
+        .expect("the credited revision and payload fill both columns")
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+fn attribution(method: &str, user: Option<Value>, embedded: Option<Value>) -> Expr {
+    // Strip nulls from attribution before attaching the slice's metadata.
+    Expr::cust_with_exprs(
+        "jsonb_strip_nulls(jsonb_build_object(
+            'method',$1::text,'acquired_at',coalesce(a.created_at,r.saved_at),
+            'user',coalesce($2::jsonb,jsonb_build_object(
+                'creator',r.creator,'source_url',r.source_url,'license',r.license)),
+            'embedded',coalesce($3::jsonb,'{}'::jsonb)))
+         || case when a.id is null then '{}'::jsonb else jsonb_build_object(
+            'slice',jsonb_build_object('kind',a.kind,'plates',a.plates)) end",
+        [Expr::val(method), Expr::val(user), Expr::val(embedded)],
+    )
 }

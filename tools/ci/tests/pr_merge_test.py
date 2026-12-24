@@ -1,5 +1,6 @@
 """Exercise suite selection and coverage on a depth-two GitHub-style PR merge checkout."""
 
+import json
 import os
 import unittest
 from contextlib import chdir, redirect_stderr
@@ -11,9 +12,11 @@ from unittest.mock import patch
 from tools.ci.changes import main as select_suites
 from tools.ci.coverage.codecov import check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
-from tools.ci.coverage.tests.codecov_test import LATER, PATH, SINCE, commit_report
+from tools.ci.coverage.tests.codecov_test import LATER, SINCE, commit_report
 from tools.ci.pr_merge import MergeCheckoutError
 from tools.process import ROOT, output, run
+
+PATH = "apps/settings/web/src/view.ts"
 
 
 class PullRequestMerge(unittest.TestCase):
@@ -60,25 +63,88 @@ class PullRequestMerge(unittest.TestCase):
         self.git("commit", "--no-gpg-sign", "-qm", message)
         return self.git("rev-parse", "HEAD")
 
-    def clone_merge(self, depth: int) -> Path:
-        checkout = self.root / f"depth-{depth}"
-        output(["git", "clone", "--quiet", f"--depth={depth}", "--branch=merge", self.source.as_uri(), checkout])
+    def clone_merge(self, depth: int, branch: str = "merge") -> Path:
+        checkout = self.root / f"{branch}-{depth}"
+        output(["git", "clone", "--quiet", f"--depth={depth}", f"--branch={branch}", self.source.as_uri(), checkout])
         return checkout
+
+    def read_outputs(self) -> dict[str, str]:
+        outputs = Path(self.env["GITHUB_OUTPUT"]).read_text(encoding="utf-8").splitlines()
+        return dict(line.split("=", 1) for line in outputs)
 
     def test_suite_selection_ignores_base_only_changes_in_a_shallow_merge(self) -> None:
         missing = run(["git", "cat-file", "-e", self.env["BASE"]], cwd=self.checkout, capture=True, check=False)
         self.assertNotEqual(missing.returncode, 0)
-        with chdir(self.checkout), patch.dict(os.environ, self.env):
+        with (
+            chdir(self.checkout),
+            patch.dict(os.environ, self.env),
+            patch("tools.ci.changes.base_has_owner_coverage", return_value=True) as baseline,
+        ):
             self.assertEqual(select_suites([]), 0)
-        outputs = Path(self.env["GITHUB_OUTPUT"]).read_text(encoding="utf-8").splitlines()
+        baseline.assert_called_once_with("owner/repo", self.base)
         self.assertEqual(
-            dict(line.split("=", 1) for line in outputs),
+            self.read_outputs(),
             {
-                "rust": "false",
-                "web": "true",
-                "browser-apps": '["filament","printers","production","projects","settings"]',
+                "service-owners": "[]",
+                "web-owners": '["settings"]',
+                "browser-apps": '["settings"]',
+                "composed-backends": "[]",
+                "coverage-owners": '["settings-web"]',
             },
         )
+
+    def test_missing_owner_baseline_collects_full_coverage_without_widening_browser_selection(self) -> None:
+        with (
+            chdir(self.checkout),
+            patch.dict(os.environ, self.env),
+            patch("tools.ci.changes.base_has_owner_coverage", return_value=False),
+        ):
+            self.assertEqual(select_suites([]), 0)
+        plan = {key: json.loads(value) for key, value in self.read_outputs().items()}
+        self.assertEqual(
+            plan["service-owners"], ["filament", "host", "printers", "production", "projects", "shared", "storage"]
+        )
+        self.assertEqual(
+            plan["web-owners"], ["filament", "host", "printers", "production", "projects", "settings", "shared"]
+        )
+        self.assertEqual(plan["browser-apps"], ["settings"])
+        self.assertEqual(plan["composed-backends"], [])
+
+    def test_contract_and_shared_diffs_produce_different_real_tested_merge_plans(self) -> None:
+        for name, path, services, browsers in (
+            (
+                "contract",
+                "crates/contracts/src/machines/usage_v1.rs",
+                ["filament", "printers", "shared"],
+                ["filament", "printers"],
+            ),
+            (
+                "shared",
+                "shared/http/src/lib.rs",
+                ["filament", "host", "printers", "production", "projects", "shared", "storage"],
+                ["filament", "printers", "production", "projects", "settings"],
+            ),
+        ):
+            with self.subTest(path=path):
+                self.git("switch", "-qc", name, self.base)
+                changed = self.source / path
+                changed.parent.mkdir(parents=True)
+                changed.write_text("pub const CANDIDATE: u32 = 1;\n")
+                head = self.commit(f"Candidate {name}")
+                self.git("switch", "-qc", f"merge-{name}", self.base)
+                self.git("merge", "--no-ff", "--no-gpg-sign", "-qm", "Tested merge", name)
+                env = {**self.env, "GITHUB_SHA": self.git("rev-parse", "HEAD"), "HEAD_SHA": head}
+                checkout = self.clone_merge(depth=2, branch=f"merge-{name}")
+                with (
+                    chdir(checkout),
+                    patch.dict(os.environ, env),
+                    patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
+                ):
+                    self.assertEqual(select_suites([]), 0)
+                actual = self.read_outputs()
+                self.assertEqual(json.loads(actual["service-owners"]), services)
+                self.assertEqual(json.loads(actual["browser-apps"]), browsers)
+                self.assertEqual(json.loads(actual["composed-backends"]), ["postgres"])
 
     def test_whole_file_floor_enforces_the_actual_merge_baseline_on_only_the_pr_files(self) -> None:
         head = self.env["HEAD_SHA"]

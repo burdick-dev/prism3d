@@ -3,9 +3,10 @@
 #   patch:   at least 95% of the lines a pull request adds or changes must be covered.
 # The same job checks individual changed files in tools/ci/coverage/file_floors.py using
 # Codecov's unrounded hit counts. These statuses alone are aggregate checks.
-# Rust and web are separate flags. A pull request that skips a job, such as a docs-only change,
-# carries that flag forward from the base commit instead of reporting it as zero.
-# CI requests a verdict only after Codecov has processed every selected Rust and web report.
+# Each source belongs to one owner flag. Codecov carries unselected flags forward from main.
+# CI runs all owners until the tested base has all owner flags, and requests a verdict only
+# after Codecov has processed this attempt's uploads. Do not carry the old rust/web flags
+# alongside the owner flags: overlapping coverage can mask an owner's misses.
 # Playwright produces no coverage and is checked separately by Repository.
 codecov:
   # Repository waits for Codecov. Don't make Codecov wait for Repository.
@@ -28,21 +29,70 @@ coverage:
         threshold: 0%
 
 flags:
-  rust:
+  filament-service:
     paths:
-      - crates/
-      - host/service/
-      - storage/service/
-      # Codecov flag globs need an explicit match for files directly under src/.
-      - "shared/*/src/*.rs"
-      - "shared/*/src/**/*.rs"
-      - "apps/*/service/src/**"
+      - crates/filament/
+      - crates/filament-service/
     carryforward: true
-  web:
+  host-service:
     paths:
-      # A wildcard pattern matches the full path, unlike the literal prefixes.
-      - "apps/*/web/src/**"
+      # The legacy socket and release composition still live in the prism3d crate.
+      - crates/prism3d/
+      - crates/ai/
+      - crates/home-assistant/
+      - crates/identity/
+      - host/service/
+    carryforward: true
+  printers-service:
+    paths:
+      - apps/printers/service/src/
+    carryforward: true
+  production-service:
+    paths:
+      - apps/production/service/src/
+    carryforward: true
+  projects-service:
+    paths:
+      - apps/projects/service/src/
+    carryforward: true
+  shared-service:
+    paths:
+      - crates/contracts/
+      - crates/observations-bench/
+      - crates/test-support/
+      - shared/home-assistant/src/
+      - shared/http/src/
+    carryforward: true
+  storage-service:
+    paths:
+      - storage/service/
+    carryforward: true
+  filament-web:
+    paths:
+      - apps/filament/web/src/
+    carryforward: true
+  host-web:
+    paths:
       - host/web/src/
+    carryforward: true
+  printers-web:
+    paths:
+      - apps/printers/web/src/
+    carryforward: true
+  production-web:
+    paths:
+      - apps/production/web/src/
+    carryforward: true
+  projects-web:
+    paths:
+      - apps/projects/web/src/
+    carryforward: true
+  settings-web:
+    paths:
+      - apps/settings/web/src/
+    carryforward: true
+  shared-web:
+    paths:
       - shared/web/src/
     carryforward: true
 

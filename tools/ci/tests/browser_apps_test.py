@@ -1,7 +1,13 @@
 import unittest
+from collections.abc import Mapping, Sequence
 
-from tools.ci.browser_apps import browser_apps, published_uses
+from tools.ci.browser_apps import published_uses
+from tools.ci.changes import select
 from tools.process import ROOT
+
+
+def browser_apps(paths: Sequence[str], consumers: Mapping[str, set[str]]) -> list[str]:
+    return sorted(select(paths, consumers).browser)
 
 
 class BrowserApps(unittest.TestCase):
@@ -20,7 +26,6 @@ class BrowserApps(unittest.TestCase):
             ("production", "e2e/bare-host.production.config.ts"),
             ("projects", "apps/projects/service/src/discover/provider.rs"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
-            ("projects", "host/web/projects/entry.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
             ("projects", "e2e/projects-downloads.owner.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
@@ -85,5 +90,5 @@ class BrowserApps(unittest.TestCase):
             ["filament", "projects"],
         )
 
-    def test_unrelated_release_or_documentation_changes_do_not_run_app_lanes(self) -> None:
-        self.assertEqual(browser_apps(["docs/README.md", "e2e/run-ingress.sh", "tools/packaging/recovery.py"], {}), [])
+    def test_documentation_does_not_run_app_lanes(self) -> None:
+        self.assertEqual(browser_apps(["docs/README.md"], {}), [])

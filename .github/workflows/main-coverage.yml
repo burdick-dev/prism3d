@@ -10,7 +10,7 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     env:
-      # Match the instrumented dependency cache used by rust-shard in repo.yml.
+      # Match the instrumented dependency cache used by PR service tests.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     permissions:
       contents: read
@@ -40,10 +40,12 @@ jobs:
         run: bun run test:release --coverage --coverage-reporter=lcov --coverage-dir=coverage/release
       - name: Collect Lit element coverage
         run: bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage/elements
-      - name: Count untested screens at zero
-        run: python3 -m tools.ci.coverage.web_lcov coverage/release/lcov.info coverage/elements/lcov.info
+      - name: Prepare every owner report
+        run: >-
+          python3 -m tools.ci.coverage.reports pack --owners all --out "$RUNNER_TEMP/owner-coverage"
+          --rust lcov.info --web coverage/release/lcov.info --web coverage/elements/lcov.info
       - name: Publish coverage
         uses: ./.github/actions/publish-coverage
         with:
-          rust-report: lcov.info
-          web-report: coverage/release/lcov.info
+          owners: all
+          reports-dir: ${{ runner.temp }}/owner-coverage

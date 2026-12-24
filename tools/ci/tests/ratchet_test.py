@@ -1,11 +1,14 @@
+import io
 import json
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.ratchet import limit, measure_clippy, measure_source, tracked_sources
-from tools.process import run
+from tools.ci.ratchet import limit, main, measure_clippy, measure_source, tracked_sources
+from tools.ci.rust_owners import OWNER_PACKAGES
+from tools.process import ROOT, run
 
 
 def diagnostic(rule: str, path: str, line: int, column: int = 5, primary: bool = True) -> str:
@@ -181,3 +184,53 @@ class Clippy(unittest.TestCase):
             "    Finished `dev` profile",
         ]
         self.assertEqual(measure_clippy(messages), {})
+
+
+class ScopedClippy(unittest.TestCase):
+    def check(self, diagnostics: list[str], *, orphan: bool = False) -> tuple[int, str]:
+        rule = "clippy::unwrap_used"
+        budget = f"{rule} relocated/storage/src/lib.rs 2\n{rule} relocated/prism3d/src/lib.rs 5\n"
+        if orphan:
+            budget += f"{rule} removed-crate/src/lib.rs 1\n"
+        packages = [
+            {"id": name, "name": name, "targets": [], "manifest_path": str(ROOT / "relocated" / name / "Cargo.toml")}
+            for names in OWNER_PACKAGES.values()
+            for name in names
+        ]
+        next(pkg for pkg in packages if pkg["name"] == "prism3d-storage")["manifest_path"] = str(
+            ROOT / "relocated/storage/Cargo.toml"
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch("tools.ci.ratchet.workspace_packages", return_value=packages),
+            patch("tools.ci.ratchet.run_clippy", return_value=diagnostics) as clippy,
+            redirect_stderr(io.StringIO()) as stderr,
+        ):
+            path = Path(directory) / "budget"
+            path.write_text(budget)
+            code = main(["clippy", "--owner", "storage", "--budget", str(path)])
+            clippy.assert_called_once_with(["-p", "prism3d-storage", "--features", "prism3d-storage/registry"])
+            self.assertEqual(path.read_text(), budget)
+            return code, stderr.getvalue()
+
+    def test_a_budget_for_an_unselected_package_is_not_treated_as_stale(self) -> None:
+        messages = [diagnostic("clippy::unwrap_used", "relocated/storage/src/lib.rs", i) for i in [1, 2]]
+        self.assertEqual(self.check(messages), (0, ""))
+
+    def test_selected_entries_must_not_grow_shrink_or_disappear(self) -> None:
+        for count in [3, 1, 0]:
+            with self.subTest(count=count):
+                messages = [diagnostic("clippy::unwrap_used", "relocated/storage/src/lib.rs", i) for i in range(count)]
+                code, _ = self.check(messages)
+                self.assertEqual(code, 1)
+
+    def test_a_path_with_no_current_package_cannot_hide_a_stale_budget_entry(self) -> None:
+        messages = [diagnostic("clippy::unwrap_used", "relocated/storage/src/lib.rs", i) for i in [1, 2]]
+        code, _ = self.check(messages, orphan=True)
+        self.assertEqual(code, 1)
+
+    def test_scope_cannot_be_used_to_update_or_to_check_source_rules(self) -> None:
+        for args in [["clippy", "--update"], ["source"]]:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                main([*args, "--owner", "storage"])
+            self.assertEqual(raised.exception.code, 2)

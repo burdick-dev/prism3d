@@ -2,6 +2,7 @@
 
 `source` reads the checkout: file length, assertions that search text, and `as unknown as`.
 `clippy` runs Clippy on production code with lints the guide names but the build does not yet deny.
+`clippy --owner` checks a single Rust owner's budget without updating it.
 """
 
 import argparse
@@ -15,8 +16,9 @@ from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check
-from tools.process import ROOT
+from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check, compare, parse
+from tools.ci.rust_owners import OWNER_PACKAGES, plan, scope, workspace_packages
+from tools.process import ROOT, ToolError, output
 
 BUDGET = Path(__file__).with_name("ratchet.txt")
 
@@ -162,12 +164,25 @@ def tracked_sources() -> Iterable[tuple[str, str]]:
         yield path, (ROOT / path).read_text()
 
 
-def run_clippy() -> Iterable[str]:
-    """Run Clippy on the workspace's libraries and binaries with the ratcheted lints as warnings."""
+def run_clippy(packages: Sequence[str] = ("--workspace",)) -> Iterable[str]:
+    """Run Clippy on selected libraries and binaries with the ratcheted lints as warnings."""
     flags = [flag for rule in sorted(CLIPPY_RULES) for flag in ("-W", rule)]
-    command = ["cargo", "clippy", "--workspace", "--locked", "--message-format=json", "--", *flags]
-    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
-    return result.stdout.splitlines()
+    command = ["cargo", "clippy", "--locked", *packages, "--message-format=json", "--", *flags]
+    return output(command, cwd=ROOT).splitlines()
+
+
+def scoped_budget(owners: Sequence[str], budget: dict[Key, int], packages: Sequence[dict[str, Any]]) -> dict[Key, int]:
+    """Keep the selected crates' entries, without hiding entries outside any current crate."""
+    plan(packages)
+    roots = {package["name"]: Path(package["manifest_path"]).resolve().relative_to(ROOT).parent for package in packages}
+    selected = {package for owner in owners for package in OWNER_PACKAGES[owner]}
+
+    def included(path: str) -> bool:
+        # Find the nearest manifest root if one workspace package lives inside another.
+        containing = [name for name, root in roots.items() if Path(path).is_relative_to(root)]
+        return not containing or max(containing, key=lambda name: len(roots[name].parts)) in selected
+
+    return {key: allowed for key, allowed in budget.items() if key[0] in CLIPPY_RULES and included(key[1])}
 
 
 def measured(group: str) -> tuple[frozenset[str], dict[Key, int]]:
@@ -193,13 +208,21 @@ def main(argv: Sequence[str]) -> int:
     """Check one group of rules against the budget."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("group", choices=["source", "clippy"])
+    parser.add_argument("--owner", choices=OWNER_PACKAGES, nargs="+", help="check the selected owners' Clippy budgets")
     parser.add_argument("--update", action="store_true", help="lower and remove budget entries that are out of date")
     parser.add_argument("--budget", type=Path, default=BUDGET)
     args = parser.parse_args(argv)
+    if args.owner and (args.group != "clippy" or args.update):
+        parser.error("--owner requires clippy without --update")
     try:
-        rules, counts = measured(args.group)
-        findings = check(args.budget, rules, counts, limit, args.update)
-    except (BudgetFormatError, OSError, subprocess.CalledProcessError) as error:
+        if args.owner:
+            budget = scoped_budget(args.owner, parse(args.budget.read_text()), workspace_packages())
+            counts = measure_clippy(run_clippy([flag for owner in args.owner for flag in scope(owner)]))
+            findings = compare(counts, budget, limit)
+        else:
+            rules, counts = measured(args.group)
+            findings = check(args.budget, rules, counts, limit, args.update)
+    except (BudgetFormatError, ToolError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
     for finding in findings:

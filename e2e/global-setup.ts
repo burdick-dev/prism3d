@@ -2,7 +2,7 @@ import { expect, type FullConfig } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
 import { connection } from "./place-sensors";
 import { required } from "./required";
-import { setUpWorkshop, setupCode } from "./sign-in";
+import { requireWorkshopSignIn, setUpWorkshop, setupCode } from "./sign-in";
 
 /**
  * Sets the sandbox workshop up once, before any test signs in: the first person enters the setup
@@ -70,9 +70,7 @@ export default async function globalSetup(config: FullConfig) {
     expect(new URL(guest.url()).searchParams.get("next")).toBe("/settings?category=projects");
     await guest.close();
 
-    await page.goto("/settings");
-    await page.getByRole("switch", { name: "Require sign-in" }).click();
-    await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+    await requireWorkshopSignIn(page);
   } finally {
     await browser.close();
   }

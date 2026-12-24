@@ -5,12 +5,26 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from tools.ci.browser_apps import APP_PATHS
+from tools.ci.changes import APPS, COMPOSED_BACKENDS, SERVICES, WEB, Selection
 
-RUST_ONLY = frozenset({"rust-lint", "rust-shard", "rust-build"})
-WEB_ONLY = frozenset({"web-build"})
+JOBS = frozenset(
+    {
+        "changes",
+        "scripts",
+        "lint",
+        "rust-lint",
+        "service",
+        "rust-report",
+        "web-build",
+        "web-release",
+        "app-browser",
+        "e2e",
+        "coverage",
+    }
+)
 
 
 class InvalidChangesError(Exception):
@@ -26,59 +40,91 @@ class Unexpected:
     expected: str
 
 
-def intended_skips(rust: bool, web: bool, app_browser: bool) -> frozenset[str]:
+def intended_skips(plan: Selection) -> frozenset[str]:
     """Name the jobs that should be skipped for this selection. Every other job must succeed."""
-    # #573: Hosted E2E is temporarily local-only, even when Rust or web checks are selected.
-    skipped = {"e2e"}
-    if not app_browser:
-        skipped.add("app-browser")
-    if not rust:
-        skipped |= RUST_ONLY
-    if not web:
-        skipped |= WEB_ONLY
-    if not rust and not web:
-        skipped.add("coverage")
-    return frozenset(skipped)
+    return frozenset(
+        job
+        for job, selected in {
+            "rust-lint": plan.service,
+            "service": plan.service,
+            "rust-report": plan.service,
+            "web-build": plan.web,
+            "web-release": plan.web,
+            "app-browser": plan.browser,
+            "e2e": plan.composed,
+            "coverage": plan.coverage,
+        }.items()
+        if not selected
+    )
 
 
-def selection(jobs: Mapping[str, Any]) -> tuple[bool, bool, bool]:
-    """A missing or malformed selection is not an intentional skip."""
-    flags = jobs.get("changes", {}).get("outputs") or {}
-    values = [flags.get(key) for key in ("rust", "web")]
-    if any(value not in ("true", "false") for value in values):
-        raise InvalidChangesError
+def owners(flags: Mapping[str, str], key: str, known: frozenset[str]) -> frozenset[str]:
+    """Parse an exact set of known cells; an absent list is not an empty list."""
     try:
-        apps = json.loads(flags["browser-apps"])
+        values = json.loads(flags[key])
     except (KeyError, TypeError, json.JSONDecodeError) as error:
         raise InvalidChangesError from error
-    if not isinstance(apps, list) or any(not isinstance(app, str) or app not in APP_PATHS for app in apps):
+    if not isinstance(values, list) or any(not isinstance(value, str) or value not in known for value in values):
         raise InvalidChangesError
-    if len(set(apps)) != len(apps):
+    if len(set(values)) != len(values):
         raise InvalidChangesError
-    return values[0] == "true", values[1] == "true", bool(apps)
+    return frozenset(values)
 
 
-def unexpected(jobs: Mapping[str, Any]) -> list[Unexpected]:
+def selection(jobs: Mapping[str, Any]) -> Selection:
+    """A missing or malformed selection is not an intentional skip."""
+    flags = jobs.get("changes", {}).get("outputs") or {}
+    backends = owners(flags, "composed-backends", frozenset(COMPOSED_BACKENDS))
+    if backends and backends != frozenset(COMPOSED_BACKENDS):
+        raise InvalidChangesError
+    plan = Selection(
+        owners(flags, "service-owners", SERVICES),
+        owners(flags, "web-owners", WEB),
+        owners(flags, "browser-apps", APPS),
+        tuple(sorted(backends)),
+    )
+    if owners(flags, "coverage-owners", frozenset(plan.coverage)) != frozenset(plan.coverage):
+        raise InvalidChangesError
+    return plan
+
+
+def unexpected(jobs: Mapping[str, Any], plan: Selection) -> list[Unexpected]:
     """List every job whose result is not the one required. An empty list passes the gate."""
-    skipped = intended_skips(*selection(jobs))
+    skipped = intended_skips(plan)
     found = []
-    if "app-browser" not in jobs:
-        found.append(Unexpected("app-browser", "missing", "skipped" if "app-browser" in skipped else "success"))
-    for name, job in jobs.items():
+    for name in sorted(JOBS | jobs.keys()):
         expected = "skipped" if name in skipped else "success"
-        if job["result"] != expected:
-            found.append(Unexpected(name, job["result"], expected))
+        result = jobs.get(name, {}).get("result", "missing")
+        if result != expected:
+            found.append(Unexpected(name, result, expected))
     return found
+
+
+def receipts(plan: Selection, directory: Path, sha: str) -> list[Unexpected]:
+    """Verify each selected browser/backend cell finished on the tested SHA."""
+    expected = {*(f"browser-{app}" for app in plan.browser), *(f"composed-{backend}" for backend in plan.composed)}
+    actual = {path.name: path for path in directory.iterdir()} if directory.is_dir() else {}
+    problems = [Unexpected(name, "missing", "receipt") for name in sorted(expected - actual.keys())]
+    problems.extend(Unexpected(name, "unexpected", "no receipt") for name in sorted(actual.keys() - expected))
+    for name in sorted(expected & actual.keys()):
+        path = actual[name]
+        if not path.is_file() or path.read_text().strip() != sha:
+            problems.append(Unexpected(name, "invalid", "receipt for tested merge"))
+    return problems
 
 
 def main(argv: Sequence[str]) -> int:
     """Read the `needs` context as JSON from the JOBS environment variable."""
     del argv
     try:
-        problems = unexpected(json.loads(os.environ["JOBS"]))
+        jobs = json.loads(os.environ["JOBS"])
+        plan = selection(jobs)
+        problems = unexpected(jobs, plan)
     except InvalidChangesError:
         print("Missing or invalid changes result", file=sys.stderr)
         return 1
+    if not problems:
+        problems = receipts(plan, Path(os.environ["RECEIPTS"]), os.environ["GITHUB_SHA"])
     for problem in problems:
         print(f"{problem.job}: {problem.result} (expected {problem.expected})", file=sys.stderr)
     return 1 if problems else 0

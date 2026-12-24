@@ -136,16 +136,25 @@ jobs:
     needs: changes
     if: needs.changes.outputs.service-owners != '[]'
     runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: ${{ needs.changes.outputs.coverage-toolchain }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
-          toolchain: stable
-          components: rustfmt
+          toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
+          components: rustfmt, clippy
       - name: Format
         run: cargo fmt --all --check
+      - name: Run Clippy and production lint ratchets for the selected service owners
+        env:
+          SERVICE_OWNERS: ${{ needs.changes.outputs.service-owners }}
+        run: |
+          mapfile -t owners < <(jq -r '.[]' <<< "$SERVICE_OWNERS")
+          python3 -m tools.ci.rust_owners lint "${owners[@]}"
+          python3 -m tools.ci.ratchet clippy --owner "${owners[@]}"
 
   service:
     name: Service (${{ matrix.owner }})
@@ -168,8 +177,6 @@ jobs:
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
           with-ffmpeg: ${{ matrix.owner == 'printers' }}
-      - name: Install Clippy for the selected toolchain
-        run: rustup component add clippy
       - name: Restore coverage dependencies built by main
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -177,10 +184,6 @@ jobs:
           workspaces: . -> target/llvm-cov-target
           cache-bin: false
           save-if: false
-      - name: Lint the owner and its test targets
-        run: python3 -m tools.ci.rust_owners lint "$OWNER"
-      - name: Keep the owner's production lints within their budget
-        run: python3 -m tools.ci.ratchet clippy --owner "$OWNER"
       - name: Build and test the owner with coverage
         run: python3 -m tools.ci.rust_owners test "$OWNER" "$RUNNER_TEMP/rust-inputs"
       - name: Keep LLVM profiles and coverage maps

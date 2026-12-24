@@ -164,10 +164,11 @@ def test_owner(owner: str, root: Path) -> None:
     export_maps(cov, binaries, directory)
 
 
-def lint_owner(owner: str) -> None:
-    """Check Clippy's default and workspace lints on all targets of the selected packages."""
+def lint_owners(owners: Sequence[str]) -> None:
+    """Check all selected packages together without rebuilding their common dependencies."""
     plan(workspace_packages())
-    run(["cargo", "clippy", "--locked", *scope(owner), "--all-targets", "--", "-D", "warnings"])
+    flags = [flag for owner in owners for flag in scope(owner)]
+    run(["cargo", "clippy", "--locked", *flags, "--all-targets", "--", "-D", "warnings"])
 
 
 def export_maps(cov: Path, binaries: Sequence[str], directory: Path) -> None:
@@ -230,7 +231,7 @@ def main(argv: Sequence[str]) -> int:
     test.add_argument("owner", choices=OWNER_PACKAGES)
     test.add_argument("directory", type=Path)
     lint = actions.add_parser("lint")
-    lint.add_argument("owner", choices=OWNER_PACKAGES)
+    lint.add_argument("owners", choices=OWNER_PACKAGES, nargs="+")
     merge = actions.add_parser("report")
     merge.add_argument("directory", type=Path)
     merge.add_argument("owners", choices=OWNER_PACKAGES, nargs="+")
@@ -239,7 +240,7 @@ def main(argv: Sequence[str]) -> int:
         if args.action == "report":
             report(args.directory, args.owners)
         elif args.action == "lint":
-            lint_owner(args.owner)
+            lint_owners(args.owners)
         else:
             test_owner(args.owner, args.directory)
     except (ToolError, OSError, subprocess.CalledProcessError) as error:

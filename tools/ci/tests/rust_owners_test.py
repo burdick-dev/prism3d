@@ -17,7 +17,7 @@ from tools.ci.rust_owners import (
     build_tests,
     coverage_inputs,
     export_maps,
-    lint_owner,
+    lint_owners,
     plan,
     report,
     test_owner,
@@ -117,13 +117,13 @@ class OwnerPlan(unittest.TestCase):
         ):
             root = Path(tmp)
             test_owner("storage", root)
-            lint_owner("storage")
+            lint_owners(["storage", "production"])
             args = ["--locked", "-p", "prism3d-storage", "--features", "prism3d-storage/registry"]
             self.assertEqual(
                 [call.args[0] for call in command.call_args_list],
                 [
                     ["cargo", "test", *args, "--tests"],
-                    ["cargo", "clippy", *args, "--all-targets", "--", "-D", "warnings"],
+                    ["cargo", "clippy", *args, "-p", "production-service", "--all-targets", "--", "-D", "warnings"],
                 ],
             )
             self.assertCountEqual(

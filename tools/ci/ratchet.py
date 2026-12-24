@@ -171,11 +171,11 @@ def run_clippy(packages: Sequence[str] = ("--workspace",)) -> Iterable[str]:
     return output(command, cwd=ROOT).splitlines()
 
 
-def scoped_budget(owner: str, budget: dict[Key, int], packages: Sequence[dict[str, Any]]) -> dict[Key, int]:
+def scoped_budget(owners: Sequence[str], budget: dict[Key, int], packages: Sequence[dict[str, Any]]) -> dict[Key, int]:
     """Keep the selected crates' entries, without hiding entries outside any current crate."""
     plan(packages)
     roots = {package["name"]: Path(package["manifest_path"]).resolve().relative_to(ROOT).parent for package in packages}
-    selected = set(OWNER_PACKAGES[owner])
+    selected = {package for owner in owners for package in OWNER_PACKAGES[owner]}
 
     def included(path: str) -> bool:
         # Find the nearest manifest root if one workspace package lives inside another.
@@ -208,7 +208,7 @@ def main(argv: Sequence[str]) -> int:
     """Check one group of rules against the budget."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("group", choices=["source", "clippy"])
-    parser.add_argument("--owner", choices=OWNER_PACKAGES, help="check Clippy's budget for this owner's packages")
+    parser.add_argument("--owner", choices=OWNER_PACKAGES, nargs="+", help="check the selected owners' Clippy budgets")
     parser.add_argument("--update", action="store_true", help="lower and remove budget entries that are out of date")
     parser.add_argument("--budget", type=Path, default=BUDGET)
     args = parser.parse_args(argv)
@@ -217,7 +217,7 @@ def main(argv: Sequence[str]) -> int:
     try:
         if args.owner:
             budget = scoped_budget(args.owner, parse(args.budget.read_text()), workspace_packages())
-            counts = measure_clippy(run_clippy(scope(args.owner)))
+            counts = measure_clippy(run_clippy([flag for owner in args.owner for flag in scope(owner)]))
             findings = compare(counts, budget, limit)
         else:
             rules, counts = measured(args.group)

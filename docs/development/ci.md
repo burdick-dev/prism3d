@@ -112,7 +112,7 @@ The checks are:
 - `changes`: selects service, web, browser and composed checks from the tested merge and checks for duplicate migration numbers
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
-- `rust-lint`, `service` and `rust-report`: workspace formatting, then every selected service's Clippy and [ratchet](#ratchet) checks, test targets and LLVM coverage inputs; the report combines the selected inputs
+- `rust-lint`, `service` and `rust-report`: workspace formatting and selected service packages' Clippy and [ratchet](#ratchet) checks run alongside the owner test jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real current PostgreSQL-backed package. The [wider release suites](#temporary-local-only-e2e) remain local
@@ -378,8 +378,8 @@ To compare CI timings, record the image build, combined sandbox and browser setu
 
 [`rust_owners.py`](../../tools/ci/rust_owners.py) assigns Cargo packages to owner lanes and verifies the
 actual Cargo test executable inventory before running it. New tests in a package stay with that owner;
-an unassigned package fails planning instead of disappearing. Service lanes run Clippy against the same
-packages and check the existing production budget for those package roots.
+an unassigned package fails planning instead of disappearing. The lint job checks the same selected
+packages and their production budgets. It runs in parallel so a service's tests do not wait for lint.
 
 | Owner | Packages |
 | --- | --- |

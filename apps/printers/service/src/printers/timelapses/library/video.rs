@@ -2,6 +2,9 @@
 //! file name, path or a user-supplied clip name in a response header.
 mod store;
 
+#[cfg(test)]
+mod tests;
+
 use std::ops::Range;
 
 use axum::body::Body;
@@ -11,11 +14,11 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures::stream;
 use serde::Deserialize;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::clip_id;
 use crate::app::AppState;
+use crate::database::Pool;
 use crate::error::{ApiError, ApiResult, internal};
 
 const BUFFER_LIMIT: i32 = 1024 * 1024;
@@ -97,7 +100,7 @@ pub(super) async fn read(
 
 /// Release the connection between chunks. Once headers have been sent, a
 /// deletion or replacement must fail the body rather than end it successfully.
-fn stream_video(pool: PgPool, video: store::Video, bytes: Range<i32>) -> Body {
+fn stream_video(pool: Pool, video: store::Video, bytes: Range<i32>) -> Body {
     Body::from_stream(stream::try_unfold(
         (pool, video, bytes),
         |(pool, video, mut bytes)| async move {
@@ -115,7 +118,7 @@ fn stream_video(pool: PgPool, video: store::Video, bytes: Range<i32>) -> Body {
     ))
 }
 
-/// Convert an inclusive HTTP range to a half-open slice of a Postgres bytea.
+/// Convert an inclusive HTTP range to a half-open slice of the stored bytes.
 fn requested_bytes(headers: &HeaderMap, size: i32) -> Option<Range<i32>> {
     let mut ranges = headers.get_all(header::RANGE).iter();
     let (unit, spec) = ranges.next()?.to_str().ok()?.split_once('=')?;
@@ -131,7 +134,7 @@ fn requested_bytes(headers: &HeaderMap, size: i32) -> Option<Range<i32>> {
     (!bytes.is_empty()).then_some(bytes)
 }
 
-// A valid decimal may exceed i32, but a bytea cannot. Large starts are
+// A valid decimal may exceed the supported video size. Large starts are
 // unsatisfiable, while large ends and suffixes clamp to the file size.
 fn decimal(value: &str) -> Option<i32> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {

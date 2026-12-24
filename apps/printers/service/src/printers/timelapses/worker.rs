@@ -1,4 +1,4 @@
-//! One encoder for the single printer service (ADR 0010). Postgres owns
+//! One encoder for the single printer service (ADR 0010). Machines owns
 //! the queue: processing/running rows resume after a process restart. No
 //! database transaction or printer-session lock spans an encode.
 mod publish;
@@ -9,21 +9,21 @@ mod tests;
 
 use std::time::Duration;
 
-use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use super::super::Sessions;
 use super::encode::{self, Edit, Movie, Source};
 use super::native;
+use crate::database::Pool;
 use store::Capture;
 
 /// Run once alongside the HTTP service, after migrations and session startup.
-pub async fn run_timelapses(pool: PgPool, sessions: Sessions) {
+pub async fn run_timelapses(pool: Pool, sessions: Sessions) {
     tokio::join!(work(&pool, &sessions, true), work(&pool, &sessions, false));
 }
 
-async fn work(pool: &PgPool, sessions: &Sessions, scan: bool) {
+async fn work(pool: &Pool, sessions: &Sessions, scan: bool) {
     while !pool.is_closed() {
         let result = if scan {
             native::scan(pool, sessions).await
@@ -42,7 +42,7 @@ async fn work(pool: &PgPool, sessions: &Sessions, scan: bool) {
     }
 }
 
-async fn next(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<bool> {
+async fn next(pool: &Pool, sessions: &Sessions) -> sqlx::Result<bool> {
     // A closed or replaced job cannot accumulate more frames, even if
     // the last session was interrupted during printer removal.
     store::queue_closed_captures(pool).await?;
@@ -56,7 +56,7 @@ async fn next(pool: &PgPool, sessions: &Sessions) -> sqlx::Result<bool> {
     Ok(true)
 }
 
-async fn original(pool: &PgPool, sessions: &Sessions, id: Uuid) -> sqlx::Result<()> {
+async fn original(pool: &Pool, sessions: &Sessions, id: Uuid) -> sqlx::Result<()> {
     let clip = store::capture(pool, id).await?;
     let (progress, _) = watch::channel(0);
     let result = if clip.kind == "bambu" {
@@ -80,7 +80,7 @@ async fn original(pool: &PgPool, sessions: &Sessions, id: Uuid) -> sqlx::Result<
 }
 
 async fn import(
-    pool: &PgPool,
+    pool: &Pool,
     sessions: &Sessions,
     id: Uuid,
     clip: &Capture,
@@ -94,7 +94,7 @@ async fn import(
     encode::encode(Source::Native(bytes), None, progress).await
 }
 
-async fn feed(pool: &PgPool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Result<i32> {
+async fn feed(pool: &Pool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Result<i32> {
     use futures::TryStreamExt;
     let mut frames = store::frames(pool, id);
     let mut sent = 0;
@@ -107,7 +107,7 @@ async fn feed(pool: &PgPool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Resul
     Ok(sent)
 }
 
-async fn edit(pool: &PgPool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
+async fn edit(pool: &Pool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
     let Some(row) = store::begin_render(pool, id).await? else {
         return Ok(());
     };

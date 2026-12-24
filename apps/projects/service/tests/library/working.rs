@@ -119,6 +119,96 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
     assert_eq!(object(&storage, directory, &path).await, b"external edit");
 }
 
+// Seed a pending save from before Projects kept the original archive. The
+// previous publication and its path receipt still refer to the earlier save.
+async fn pending_legacy_package(case: &Library) -> Uuid {
+    let revision = Uuid::new_v4();
+    let mut tx = case.api.pool().begin().await.unwrap();
+    sqlx::query(
+        "with saved as (
+            insert into project_file_revisions
+                (id, file_id, saved_by, origin, source_url, manifest, manifest_sha256, revision_number)
+            select $1, file_id, saved_by, origin, source_url, manifest, $3, revision_number + 1
+            from project_file_revisions where id=$2 returning id
+         )
+         insert into project_revision_credits (revision_id, attribution)
+         select saved.id, c.attribution from saved
+         join project_revision_credits c on c.revision_id=$2",
+    )
+    .bind(revision)
+    .bind(uuid(&case.imported["revision_id"]))
+    .bind(&[0_u8; 32][..])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("update projects set working_generation=working_generation+1 where id=$1")
+        .bind(case.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    revision
+}
+
+#[tokio::test]
+async fn legacy_package_publication_keeps_the_last_manifest_until_verified_parts_can_be_rebuilt() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let info = status(&case.api, case.id, case.writer).await;
+    let directory = ready_directory(&info, &case.imported["location_id"]);
+    let before = manifest(&storage, directory).await;
+    let previous = &before["files"][0];
+    let old_path = previous["path"].as_str().unwrap();
+    let revision = pending_legacy_package(&case).await;
+
+    case.api.prepare_directory(case.id, case.writer, 503).await;
+    let pending = status(&case.api, case.id, case.writer).await;
+    assert_eq!(pending["ready"], false);
+    assert_eq!(pending["published"], true);
+    assert_eq!(pending["files"], json!([]));
+    assert_eq!(manifest(&storage, directory).await, before);
+    assert_eq!(attachment(&case.api, case.id, case.writer).await, before);
+
+    sqlx::query(
+        "update project_file_revisions set manifest_sha256=prior.manifest_sha256
+         from project_file_revisions prior where project_file_revisions.id=$1 and prior.id=$2",
+    )
+    .bind(revision)
+    .bind(uuid(&case.imported["revision_id"]))
+    .execute(case.api.pool())
+    .await
+    .unwrap();
+
+    let retry = case.api.prepare_directory(case.id, case.writer, 200).await;
+    assert_eq!(
+        ready_directory(&retry, &case.imported["location_id"]),
+        directory
+    );
+    let published = manifest(&storage, directory).await;
+    assert_eq!(published["generation"], pending["generation"]);
+    assert_eq!(attachment(&case.api, case.id, case.writer).await, published);
+    let entry = file(&published, &previous["id"]);
+    assert_eq!(entry["revision_id"], json!(revision));
+    assert_eq!(entry["rebuilt"], true);
+    let path = entry["path"].as_str().unwrap();
+    assert_ne!(path, old_path);
+    assert_eq!(object(&storage, directory, old_path).await, fixture());
+    let bytes = object(&storage, directory, path).await;
+    assert_eq!(entry["size"], bytes.len());
+    assert_eq!(entry["sha256"], hex::encode(Sha256::digest(&bytes)));
+    let mut package = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(package.len(), PARTS.len());
+    for &(name, expected) in PARTS {
+        let mut part = String::new();
+        package
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut part)
+            .unwrap();
+        assert_eq!(part, expected);
+    }
+}
+
 // Each 80-character model adds 267 bytes to the pretty schema-v1 document.
 // Seed valid names in bulk rather than publishing thousands of generations.
 async fn seed_models(case: &Library, count: i32) {

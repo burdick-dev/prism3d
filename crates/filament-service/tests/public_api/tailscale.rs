@@ -7,6 +7,7 @@ use crate::support;
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use axum::Form;
 use axum::Json;
@@ -375,6 +376,33 @@ async fn an_added_device_follows_its_addresses_and_is_kept_when_it_leaves() {
         ]
     );
     assert_eq!(service.get(TAILSCALE).await, json!({ "connection": null }));
+}
+
+#[tokio::test]
+async fn the_periodic_refresh_moves_a_followed_address_without_opening_settings() {
+    let (service, fake) = tailnet(vec![device("n1", "voron", &["100.101.2.3"])]).await;
+    assert_eq!(save(&service, json!({ "secret": TOKEN })).await.0, 200);
+    let (status, _) = service
+        .post(&format!("{ADDRESSES}/tailnet"), json!({ "device": "n1" }))
+        .await;
+    assert_eq!(status, 201);
+    let previous = ["voron 100.101.2.3 n1 here"];
+    assert_eq!(entries(&service).await, previous);
+
+    fake.lock().expect("fake").devices = vec![device("n1", "voron", &["100.101.2.4"])];
+    support::advance(Duration::from_secs(5 * 60)).await;
+    let updated = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let current = entries(&service).await;
+            if current != previous {
+                break current;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the periodic lookup replaces the followed address");
+    assert_eq!(updated, ["voron 100.101.2.4 n1 here"]);
 }
 
 #[tokio::test]

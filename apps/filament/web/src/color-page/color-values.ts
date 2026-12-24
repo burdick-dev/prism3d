@@ -26,8 +26,11 @@ export function colorValues(color: Color): Value[] {
       ? { label, value: NONE, source: "No catalog has it" }
       : { label, value, source: sourceLine(color.sources, field) };
   const rgb = rgbOf(color.hex);
+  const hexNotPublished = color.hex === null && color.hexes.length === 0;
   return [
-    rgb ? { label: "RGB", value: rgb, source: "From the catalog hex" } : known("RGB", null, "hex"),
+    rgb
+      ? { label: "RGB", value: rgb, source: "From the catalog hex" }
+      : { label: "RGB", value: NONE, source: hexNotPublished ? "No published color code" : "No catalog has it" },
     known("Lab", color.lab ? color.lab.map(signed).join(", ") : null, "lab"),
     known(
       "Transmission distance (TD)",

@@ -27,6 +27,18 @@ test("the catalog shows its count and a card per filament", async () => {
   expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
 });
 
+test("the catalog card draws the display shade and a placeholder for a color without one", async () => {
+  await mount("filament-catalog", {
+    [OVERVIEW]: { body: overview },
+    [SEARCH]: { body: page([card("pla", "Silk PLA", { color_count: 2, swatches: ["#FF8C00", null] })]) },
+  });
+  const item = await screen.findByRole("listitem");
+  const swatches = [...item.querySelectorAll<HTMLElement>(".filament-catalog-swatches .swatch")];
+  expect(swatches).toHaveLength(2);
+  expect(swatches[0]?.style.background).toBe("#FF8C00");
+  expect(swatches[1]?.classList.contains("unknown")).toBe(true);
+});
+
 test("searching and filtering keep their choices in the address and ask the service", async () => {
   const expected = "?q=silk&material=PETG&brand=polymaker&color=red&trait=contains_carbon_fiber";
   const { user } = await open(

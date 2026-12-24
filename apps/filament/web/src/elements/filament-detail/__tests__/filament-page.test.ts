@@ -75,6 +75,34 @@ test("the Colors grid shows translated names in place and keeps links to the sam
   );
 });
 
+test("the Colors grid draws an approximation without changing the localized color or its link", async () => {
+  const { filament } = threeDFila;
+  const body = {
+    ...threeDFila,
+    filament: {
+      ...filament,
+      colors: filament.colors.map((color) => ({ ...color, hex: null, hexes: [] })),
+    },
+    approximate_swatches: { "fixture-amarelo": "#E5CC22" },
+  };
+  await mount(
+    "filament-filament-detail",
+    { [`GET /api/filament/catalog/filaments/${filament.id}`]: { body }, [SHELF]: { body: shelf } },
+    { attributes: { "record-id": filament.id } },
+  );
+  const grid = within(await screen.findByRole("region", { name: "Colors" }));
+  const yellow = grid.getByRole("link", { name: "Yellow" });
+  expect(yellow.getAttribute("href")).toBe(`${catalog}/colors/fixture-amarelo`);
+  expect(yellow.closest("li")?.querySelector<HTMLElement>(".swatch")?.style.background).toBe("#E5CC22");
+  expect(
+    grid
+      .getByRole("link", { name: "Jabuticaba" })
+      .closest("li")
+      ?.querySelector(".swatch")
+      ?.classList.contains("unknown"),
+  ).toBe(true);
+});
+
 test("shows each color with what you own of it, the settings with their catalogs, and where to buy it", async () => {
   await show();
   const colors = within(await screen.findByRole("region", { name: "Colors" }));

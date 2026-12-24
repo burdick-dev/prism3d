@@ -24,7 +24,19 @@ pub(super) fn all(db: &Connection) -> Result<(), Unreadable> {
     aliases(db)?;
     errata(db)?;
     measurements(db)?;
+    swatches(db)?;
     types(db)
+}
+
+fn swatches(db: &Connection) -> Result<(), Unreadable> {
+    // Display-only codes are used in CSS, so only a plain RGB hex is accepted.
+    none(
+        db,
+        "select color_id from color_swatches where typeof(hex) <> 'text' or length(hex) <> 7 \
+         or substr(hex, 1, 1) <> '#' or substr(hex, 2) glob '*[^0-9a-fA-F]*'",
+        "color_swatches.hex",
+        "is not an RGB hex code",
+    )
 }
 
 /// Every table and index, as `(type, name, sql)`.

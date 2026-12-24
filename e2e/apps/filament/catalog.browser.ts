@@ -4,6 +4,7 @@ import {
   card,
   charcoalPage,
   overview,
+  polyterra,
   page as results,
   threeDFila,
 } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";
@@ -16,6 +17,43 @@ const filament = "/filament/catalog/polymaker-polyterra-pla";
 const color = "/filament/catalog/colors/polyterra-black";
 const chosen = card("polymaker-polyterra-pla", "PolyTerra PLA");
 const other = card("invented-petg", "Practice PETG", { material: "PETG" });
+
+for (const width of [1280, 390]) {
+  test(`a display-only catalog swatch stays visible and disclosed at ${width}px`, async ({ context, page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const copper = { ...charcoalPage.color, name: "Copper", hex: null, hexes: [], lab: null };
+    const missing = { ...copper, id: "unknown-swatch", name: "No-code Green" };
+    const body = { ...polyterra, filament: { ...polyterra.filament, colors: [copper, missing] } };
+    await fixture(context, {
+      "GET /api/filament/catalog": json(overview),
+      "GET /api/filament/catalog/filaments": json(
+        results([{ ...chosen, color_count: 2, swatches: ["#B87333", null] }]),
+      ),
+      [`GET /api/filament/catalog/filaments/${body.filament.id}`]: json({
+        ...body,
+        approximate_swatches: { [copper.id]: "#B87333" },
+      }),
+      [`GET /api${color}`]: json({ ...charcoalPage, color: copper, approximate_swatch: "#B87333" }),
+      "GET /api/filament/spools": json(emptyStock),
+    });
+    const copperFill = "rgb(184, 115, 51)";
+    await page.goto("/filament/catalog");
+    const cardSwatches = page.locator(".filament-catalog-swatches .swatch");
+    await expect(cardSwatches.first()).toHaveCSS("background-color", copperFill);
+    await expect(cardSwatches.last()).toHaveCSS("border-top-style", "dashed");
+    await page.getByRole("link", { name: "PolyTerra PLA", exact: true }).click();
+
+    const grid = page.getByRole("region", { name: "Colors" });
+    await expect(grid.getByRole("link", { name: "Copper", exact: true })).toBeVisible();
+    const row = grid.locator("li").filter({ has: page.getByRole("link", { name: "Copper", exact: true }) });
+    await expect(row.locator(".swatch")).toHaveCSS("background-color", copperFill);
+    await row.getByRole("link", { name: "Copper" }).click();
+
+    const status = page.getByRole("region", { name: "Color", exact: true }).locator('[data-swatch="approximate"]');
+    await expect(status.locator(".filament-color-detail-name")).toBeVisible();
+    await expect(status.locator(".color-block")).toHaveCSS("background-color", copperFill);
+  });
+}
 
 test.describe("catalog color names on a phone in English", () => {
   test.use({ locale: "en-GB", viewport: { width: 390, height: 844 } });

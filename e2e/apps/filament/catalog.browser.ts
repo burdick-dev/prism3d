@@ -29,7 +29,10 @@ for (const width of [1280, 390]) {
       "GET /api/filament/catalog/filaments": json(
         results([{ ...chosen, color_count: 2, swatches: ["#B87333", null] }]),
       ),
-      [`GET /api${filament}`]: json({ ...body, approximate_swatches: { [copper.id]: "#B87333" } }),
+      [`GET /api/filament/catalog/filaments/${body.filament.id}`]: json({
+        ...body,
+        approximate_swatches: { [copper.id]: "#B87333" },
+      }),
       [`GET /api${color}`]: json({ ...charcoalPage, color: copper, approximate_swatch: "#B87333" }),
       "GET /api/filament/spools": json(emptyStock),
     });

@@ -80,7 +80,7 @@ jobs:
       - name: Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)
         run: bun run api:lint
       - name: Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients
-        run: bun test crates/filament-service/api
+        run: bun test apps/filament/service/api
       - name: Reject breaking changes to the versioned public APIs
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

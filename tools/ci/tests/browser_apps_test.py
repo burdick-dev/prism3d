@@ -17,7 +17,7 @@ class BrowserApps(unittest.TestCase):
     def test_only_the_owner_runs_for_app_implementation_or_test_changes(self) -> None:
         for owner, path in (
             ("filament", "apps/filament/web/src/spool-resource.ts"),
-            ("filament", "crates/filament-service/src/access.rs"),
+            ("filament", "apps/filament/service/src/access.rs"),
             ("filament", "e2e/bare-host.filament.browser.ts"),
             ("filament", "e2e/bare-host.filament.config.ts"),
             ("printers", "apps/printers/service/src/startup_tests.rs"),

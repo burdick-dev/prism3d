@@ -1,0 +1,326 @@
+//! One spool, by the code on its label (#123 step 5.2), with what it sits on and its history
+//! (step 5.3). Archived spools are still found, so a label on a used-up spool still opens it.
+
+use std::collections::HashMap;
+
+use chrono::DateTime;
+use chrono::NaiveDate;
+use chrono::Utc;
+use filament::details::Details;
+use filament::details::MeasurementDetails;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::Failure;
+use crate::details::Stored;
+use crate::drying;
+use crate::drying::Run;
+use crate::my_spools::ColorName;
+use crate::my_spools::FilamentName;
+use crate::my_spools::Place;
+use crate::my_spools::running_low;
+use crate::recent_prints;
+use crate::recent_prints::Print;
+
+mod http;
+mod store;
+pub use http::one;
+
+#[derive(Debug, sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    code: String,
+    details: sqlx::types::Json<Stored>,
+    custom: bool,
+    remaining_grams: f64,
+    starting_grams: f64,
+    bought_as: String,
+    own_spool_grams: Option<f64>,
+    bought_on: Option<NaiveDate>,
+    seller: Option<String>,
+    order_number: Option<String>,
+    price: Option<String>,
+    currency: Option<String>,
+    lot: Option<String>,
+    notes: Option<String>,
+    added_at: DateTime<Utc>,
+    archived_at: Option<DateTime<Utc>>,
+    archive_reason: Option<String>,
+    removed_at: Option<DateTime<Utc>>,
+    on_order: bool,
+    place_code: Option<String>,
+    place_name: Option<String>,
+    place_kind: Option<String>,
+    place_path: Option<String>,
+    spot_column: Option<i32>,
+    spot_row: Option<i32>,
+    position: Option<i32>,
+    home_code: Option<String>,
+    home_path: Option<String>,
+    home_column: Option<i32>,
+    home_row: Option<i32>,
+    reusable_id: Option<Uuid>,
+    reusable_name: Option<String>,
+    reusable_grams: Option<f64>,
+}
+
+/// Where a spool goes back to: the last shelf, rack or box it sat in.
+#[derive(Debug, Serialize)]
+pub struct Home {
+    code: String,
+    path: String,
+    /// The spot in it, when the home has one.
+    column: Option<i32>,
+    row: Option<i32>,
+}
+
+/// What the filament sits on now. A refill that has not gone on a spool has none.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Holder {
+    /// The spool it was bought on.
+    Own { empty_grams: f64 },
+    /// A reusable spool type.
+    Reusable {
+        id: Uuid,
+        name: String,
+        empty_grams: f64,
+    },
+}
+
+/// One change in the spool's history.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Event {
+    pub kind: String,
+    pub detail: serde_json::Value,
+    pub at: DateTime<Utc>,
+}
+
+/// An NFC or Bambu RFID tag on the spool. A released one stays listed, free for another spool.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Tag {
+    pub id: Uuid,
+    /// `nfc` or `bambu_rfid`.
+    pub kind: String,
+    pub value: String,
+    pub added_at: DateTime<Utc>,
+    pub released_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize)]
+struct Filament {
+    #[serde(flatten)]
+    name: FilamentName,
+    /// g/cm³, for the length left.
+    density: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Spool {
+    id: Uuid,
+    code: String,
+    /// A custom spool: linked to no catalog color, its values its own. A spool whose filament
+    /// is to be chosen is not one.
+    custom: bool,
+    /// `None` while it has no copy of a catalog color; so is `filament`.
+    color: Option<ColorName>,
+    /// For a spool whose filament is still to be chosen, the name the seller gave it.
+    to_choose: Option<String>,
+    filament: Option<Filament>,
+    /// Its filament's data sheet results, from its copy, with the values edited on it.
+    datasheet: Vec<MeasurementDetails>,
+    place: Option<Place>,
+    /// The shelf it goes back to when it comes out of an AMS, an external holder or a dryer.
+    home: Option<Home>,
+    remaining_grams: f64,
+    starting_grams: f64,
+    running_low: bool,
+    bought_as: Option<String>,
+    holder: Option<Holder>,
+    bought_on: Option<NaiveDate>,
+    seller: Option<String>,
+    order_number: Option<String>,
+    /// Exact, as text, so a price is never rounded on the way.
+    price: Option<String>,
+    currency: Option<String>,
+    lot: Option<String>,
+    notes: Option<String>,
+    added_at: DateTime<Utc>,
+    archived_at: Option<DateTime<Utc>>,
+    archive_reason: Option<String>,
+    /// When it was removed from every list; `None` while it is not.
+    removed_at: Option<DateTime<Utc>>,
+    /// Bought but not yet received: it has no place, and is moved, weighed, used and dried only
+    /// once it is received.
+    on_order: bool,
+    /// Oldest first. The QR label is not one: every spool has it.
+    tags: Vec<Tag>,
+    /// The drying runs it was in, newest first.
+    drying: Vec<Run>,
+    /// The prints it fed, newest first.
+    prints: Vec<Print>,
+    /// Oldest first.
+    history: Vec<Event>,
+}
+
+/// The spool with `code`, or `None` when no spool has it.
+pub async fn load(state: &AppState, code: &str) -> Result<Option<Spool>, Failure> {
+    Ok(load_many(state, &[code]).await?.pop())
+}
+
+/// The existing spools with these codes, once each in the order they were added, from one snapshot.
+pub async fn load_many(state: &AppState, codes: &[&str]) -> Result<Vec<Spool>, Failure> {
+    let mut tx = state.pool.read().await?;
+    let rows = store::rows(&mut tx, codes).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+    let mut history = by_spool(store::history(&mut tx, &ids).await?);
+    let mut tags = by_spool(store::tags(&mut tx, &ids).await?);
+    let mut drying = drying::runs(&mut tx, &ids, state.mode).await?;
+    let mut prints = recent_prints::recent(&mut tx, &ids, state.mode).await?;
+    tx.commit().await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let id = row.id;
+            let details = row.details.0.shown();
+            let to_choose = row.details.0.to_choose();
+            let lists = Lists {
+                tags: tags.remove(&id).unwrap_or_default(),
+                drying: drying.remove(&id).unwrap_or_default(),
+                prints: prints.remove(&id).unwrap_or_default(),
+                history: history.remove(&id).unwrap_or_default(),
+            };
+            spool(row, details, to_choose, lists)
+        })
+        .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct Related<T> {
+    spool_id: Uuid,
+    #[sqlx(flatten)]
+    row: T,
+}
+
+fn by_spool<T>(rows: Vec<Related<T>>) -> HashMap<Uuid, Vec<T>> {
+    let mut grouped: HashMap<_, Vec<_>> = HashMap::new();
+    for Related { spool_id, row } in rows {
+        grouped.entry(spool_id).or_default().push(row);
+    }
+    grouped
+}
+
+fn holder(row: &Row) -> Option<Holder> {
+    held(
+        row.own_spool_grams,
+        row.reusable_id,
+        &row.reusable_name,
+        row.reusable_grams,
+    )
+}
+
+/// The spool it was bought on wins over a reusable one; a reusable one needs all its parts.
+fn held(
+    own_grams: Option<f64>,
+    reusable_id: Option<Uuid>,
+    reusable_name: &Option<String>,
+    reusable_grams: Option<f64>,
+) -> Option<Holder> {
+    match (own_grams, reusable_id, reusable_name, reusable_grams) {
+        (Some(empty_grams), _, _, _) => Some(Holder::Own { empty_grams }),
+        (None, Some(id), Some(name), Some(empty_grams)) => Some(Holder::Reusable {
+            id,
+            name: name.clone(),
+            empty_grams,
+        }),
+        _ => None,
+    }
+}
+
+/// What the spool's other tables hold for it.
+struct Lists {
+    tags: Vec<Tag>,
+    drying: Vec<Run>,
+    prints: Vec<Print>,
+    history: Vec<Event>,
+}
+
+fn spool(row: Row, details: Option<Details>, to_choose: Option<String>, lists: Lists) -> Spool {
+    let entry = details.as_ref().map(Details::entry);
+    let datasheet = details
+        .map(|details| details.filament.datasheet)
+        .unwrap_or_default();
+    let color = entry.as_ref().map(|entry| ColorName::from(&entry.color));
+    let filament = entry.as_ref().map(|entry| Filament {
+        name: FilamentName::from(&entry.filament),
+        density: entry.filament.density,
+    });
+    let holder = holder(&row);
+    let place = match (
+        row.place_code,
+        row.place_name,
+        row.place_kind,
+        row.place_path,
+    ) {
+        (Some(code), Some(name), Some(kind), Some(path)) => Some(Place {
+            code,
+            name,
+            kind,
+            path,
+            column: row.spot_column,
+            row: row.spot_row,
+            position: row.position,
+        }),
+        _ => None,
+    };
+    let home = match (row.home_code, row.home_path) {
+        (Some(code), Some(path)) => Some(Home {
+            code,
+            path,
+            column: row.home_column,
+            row: row.home_row,
+        }),
+        _ => None,
+    };
+    Spool {
+        id: row.id,
+        code: row.code,
+        custom: row.custom,
+        color,
+        to_choose,
+        filament,
+        datasheet,
+        place,
+        home,
+        remaining_grams: row.remaining_grams,
+        starting_grams: row.starting_grams,
+        // An archived spool drops out of running low.
+        running_low: row.archived_at.is_none()
+            && running_low(row.remaining_grams, row.starting_grams),
+        bought_as: Some(row.bought_as),
+        holder,
+        bought_on: row.bought_on,
+        seller: row.seller,
+        order_number: row.order_number,
+        price: row.price,
+        currency: row.currency,
+        lot: row.lot,
+        notes: row.notes,
+        added_at: row.added_at,
+        archived_at: row.archived_at,
+        archive_reason: row.archive_reason,
+        removed_at: row.removed_at,
+        on_order: row.on_order,
+        tags: lists.tags,
+        drying: lists.drying,
+        prints: lists.prints,
+        history: lists.history,
+    }
+}
+
+#[cfg(test)]
+mod tests;

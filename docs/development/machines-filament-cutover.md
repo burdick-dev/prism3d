@@ -42,7 +42,7 @@ the owner resumes from its committed checkpoint.
 ## Schema and release handoff
 
 The fresh [Machines](../../apps/printers/service/migrations/0001_machines.sql)
-and [Filament](../../crates/filament-service/migrations/0001_filament.sql)
+and [Filament](../../apps/filament/service/migrations/postgres/0001_filament.sql)
 baselines do not include the former shared bootstrap, Filament's bundle-only
 steps or any shared-database repair. Each installed owner has its own default
 SQLx history. Keep old backups with their matching binaries; these baselines

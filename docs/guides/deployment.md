@@ -52,6 +52,13 @@ Don't publish database ports or connect other containers to those networks.
 | Standalone | Host | `host-postgres` / `host_data` | `prism3d` | `DATABASE_URL` |
 | Standalone | Filament | `postgres` / `postgres_data` | `filament` | `PRISM3D_FILAMENT_DATABASE_URL` |
 
+The current Compose and Helm packages still provide explicit PostgreSQL settings.
+An installed Filament owner run without its PostgreSQL URL uses a local SQLite
+file instead. `PRISM3D_FILAMENT_SQLITE_PATH` selects that file; put it on
+persistent storage local to the one process that owns it. This does not
+convert existing data or run Host sign-in without PostgreSQL. See the
+[Filament database settings](../../apps/filament/service/migrations/README.md).
+
 For a lasting deployment, provision private Postgres 17 databases with
 migration-capable owners and use the appropriate overlay:
 

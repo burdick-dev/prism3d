@@ -324,3 +324,62 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
         .await
         .expect("the wrong owner retains a valid Host database");
 }
+
+#[tokio::test]
+async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
+    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let sqlite = folder.path().join("inventory.sqlite3");
+    let mut command = workshop_command(&host.url, &machines.url, "", &socket);
+    command
+        .env_remove("PRISM3D_FILAMENT_DATABASE_URL")
+        .env("PRISM3D_FILAMENT_SQLITE_PATH", &sqlite);
+    let client = Client::builder()
+        .no_proxy()
+        .unix_socket(socket)
+        .build()
+        .unwrap();
+    let health = "http://localhost/api/filament/health";
+    let mut child = command.spawn().unwrap();
+    wait_ready(&client, &mut child, health).await;
+
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&sqlite))
+        .await
+        .expect("the shipped process opened the actual owner SQLite file");
+    let (version, peers): (String, i64) = sqlx::query_as(
+        "select sqlite_version(), (select count(*) from sqlite_schema
+         where name in ('profiles', 'printers', 'jobs'))",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!version.is_empty());
+    assert_eq!(peers, 0);
+    sqlx::query(
+        "insert into places (id, kind, name, column_count, row_count, code)
+         values ($1, 'shelf', 'SQLite shelf', 1, 1, 'SHF')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    stop(&mut child).await;
+
+    let mut restarted = command.spawn().unwrap();
+    wait_ready(&client, &mut restarted, health).await;
+    let places: serde_json::Value = client
+        .get("http://localhost/api/filament/places")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(places["places"][0]["name"], "SQLite shelf");
+    stop(&mut restarted).await;
+}

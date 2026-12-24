@@ -99,7 +99,7 @@ server-produced data and restart or replay evidence that a fixture cannot establ
 
 ### Running Rust integration tests
 
-Cargo runs test binaries in sequence, but tests inside one binary can run together. In `crates/filament-service/tests/`, add a test module to the relevant group's `main.rs` rather than creating another top-level executable. The groups are `application`, `imports`, `inventory`, `locations`, `printers`, `public_api` and `spoolman`. For example:
+Cargo runs test binaries in sequence, but tests inside one binary can run together. In `apps/filament/service/tests/`, add a test module to the relevant group's `main.rs` rather than creating another top-level executable. The groups are `application`, `imports`, `inventory`, `locations`, `printers`, `public_api` and `spoolman`. For example:
 
 ```sh
 cargo test -p filament-service --test printers

@@ -124,7 +124,7 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 
 `Repository` is the final GitHub Actions check for this workflow. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeRabbit, Semgrep and Repowise checks are independent. CodeQL does not scan pull requests: [its workflow](../../.github/workflows/codeql.yml) scans each push to `main` and runs weekly, and its alerts appear under the repository's code scanning. Do not weaken any checks to land a change.
 
-Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. Each service has its own numbering, but [Filament's shared and standalone migrations](../../crates/filament-service/migrations/README.md) reserve numbers together. If two files collide, renumber only the new, unshipped migration. This check does not replace the database tests.
+Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. [Filament](../../apps/filament/service/migrations/README.md) keeps matching versions across two independent engine histories. If two files in one history collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
 In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes skip the owner checks, not the
 repository-wide tooling and policy checks. An implementation change selects its app's service or web checks
@@ -384,7 +384,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Owner | Packages |
 | --- | --- |
 | Printers | `printer-service` and the existing `prism3d` integration harness and binary |
-| Filament | `filament-service`, `filament` |
+| Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
 | Projects | `project-service` |
 | Production | `production-service` |
 | Host | `prism3d-host`, identity, AI and Home Assistant |
@@ -393,7 +393,13 @@ packages and their production budgets. It runs in parallel so a service's tests 
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+instrumented dependency cache. It adds the SQLite Filament owner pass to the workspace's PostgreSQL
+pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+
+For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
+and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
+still provisions disposable PostgreSQL databases when a test uses the Host sign-in or Machines
+contracts. Verifying the read-only catalog does not exercise the Filament owner database.
 
 PRs keep inputs and completion receipts for GitHub's 30-day rerun window. `changes` resolves stable
 once for all selected owners and the merger. **Re-run failed jobs** reuses that version and successful

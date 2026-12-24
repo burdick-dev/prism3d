@@ -15,7 +15,7 @@ axum = "0.8"
 base64 = "0.23"
 bytes = "1"
 chrono = "0.4"
-filament-service = { path = "../filament-service" }
+filament-service = { path = "../../apps/filament/service" }
 getrandom = "0.4"
 httpdate = "1"
 printer-service = { path = "../../apps/printers/service" }

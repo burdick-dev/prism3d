@@ -32,7 +32,7 @@ flags:
   filament-service:
     paths:
       - crates/filament/
-      - crates/filament-service/
+      - apps/filament/service/
     carryforward: true
   host-service:
     paths:

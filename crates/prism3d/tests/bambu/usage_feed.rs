@@ -150,6 +150,7 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     filament_service::migrate(&filament.pool).await?;
     let stock = spool(&filament.pool).await;
     assert_no_machines_tables(&filament.pool).await?;
+    let owner = filament_service::Database::from(filament.pool.clone());
 
     let (printer, app, mut push) = start_printing(&db).await?;
 
@@ -164,7 +165,7 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     )
     .await;
     let connected = consumer(&app, &db.pool);
-    connected.catch_up(&filament.pool).await?;
+    connected.catch_up(&owner).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 760.0);
     drop(connected);
 
@@ -183,9 +184,9 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     );
 
     let restarted = consumer(&app, &db.pool);
-    restarted.catch_up(&filament.pool).await?;
+    restarted.catch_up(&owner).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 740.0);
-    restarted.catch_up(&filament.pool).await?;
+    restarted.catch_up(&owner).await?;
     assert_eq!(
         remaining(&filament.pool, stock).await,
         740.0,
@@ -214,7 +215,7 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
         .occupancy_observed_at
         .expect("committed opening observation");
     assert_eq!(repeat_usage.occupancy_observed_at, Some(occupied_at));
-    restarted.catch_up(&filament.pool).await?;
+    restarted.catch_up(&owner).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 730.0);
     assert!(
         printer.sent().await.is_empty(),

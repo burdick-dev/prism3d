@@ -31,7 +31,10 @@ jobs:
         with:
           bun-version: 1.4.4
       - name: Collect Rust coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        run: |
+          FILAMENT_TEST_ENGINE=postgres cargo llvm-cov --workspace --no-report --locked
+          FILAMENT_TEST_ENGINE=sqlite cargo llvm-cov -p filament-service --no-report --locked
+          cargo llvm-cov report --lcov --output-path lcov.info
       - name: Install the Lit workspace, whose shared runtime the web app imports
         run: bun install --frozen-lockfile
       - name: Collect web coverage

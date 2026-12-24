@@ -13,7 +13,7 @@ from tools.ci.coverage.web_lcov import Record, parse_lcov
 from tools.process import ToolError, output
 from tools.repowise import Reply
 
-RUST = Owner("filament-service", ("crates/filament-service/",))
+RUST = Owner("filament-service", ("apps/filament/service/",))
 WEB = Owner("filament-web", ("apps/filament/web/src/",))
 SHARED_WEB = Owner("shared-web", ("shared/web/src/",))
 
@@ -41,7 +41,7 @@ class Reports(unittest.TestCase):
             "REPORTS_DIR": str(self.reports),
             "COVERAGE_OWNERS": '["filament-service","filament-web"]',
         }
-        self.rust.write_text(lcov("crates/filament-service/src/entry.rs"))
+        self.rust.write_text(lcov("apps/filament/service/src/entry.rs"))
 
     def test_selected_reports_are_not_inferred_from_the_files_that_exist(self) -> None:
         with self.assertRaises(ToolError):
@@ -130,7 +130,7 @@ class Reports(unittest.TestCase):
             return Reply(202, "{}")
 
         self.assertTrue(send_to_repowise(reports, self.env, lambda: "fixture-token", post))
-        self.assertEqual(observed["rust"], [Record("crates/filament-service/src/entry.rs", ((1, 1),))])
+        self.assertEqual(observed["rust"], [Record("apps/filament/service/src/entry.rs", ((1, 1),))])
         self.assertEqual(
             observed["web"],
             [Record("apps/filament/web/src/view.ts", ((1, 1),)), Record("shared/web/src/runtime.ts", ((1, 0),))],

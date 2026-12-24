@@ -56,7 +56,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | Production queue | `apps/production/service` | `production-service` |
 | `crates/identity` | `host/service` | part of `prism3d-host` |
 | `crates/ai` | `host/service` | part of `prism3d-host` |
-| `crates/filament-service` | `apps/filament/service` | `filament-service` |
+| `apps/filament/service` | `apps/filament/service` | `filament-service` |
 | `crates/filament` | `shared/filament` | `filament` |
 | `apps/projects/service` | `apps/projects/service` | `project-service` |
 | `apps/projects/service`: reusable location management and filesystem and S3 operations in `library/settings` and `library/storage` | `storage/service` | Storage library |

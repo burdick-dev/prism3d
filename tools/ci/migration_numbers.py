@@ -22,6 +22,14 @@ class Duplicate:
     paths: tuple[Path, ...]
 
 
+@dataclass(frozen=True)
+class MissingPair:
+    """A Filament migration version is missing in one engine's history."""
+
+    version: int
+    directory: Path
+
+
 class NoHistoriesError(Exception):
     """No migration directory was found, so nothing was checked."""
 
@@ -40,7 +48,7 @@ def check_numbers(migrations: Path) -> list[Unnumbered | Duplicate]:
     return problems
 
 
-def check_repository(root: Path) -> list[Unnumbered | Duplicate]:
+def check_repository(root: Path) -> list[Unnumbered | Duplicate | MissingPair]:
     """Check every service's history under the repository root. Each service numbers its own."""
     histories = sorted(
         [
@@ -52,13 +60,36 @@ def check_repository(root: Path) -> list[Unnumbered | Duplicate]:
     )
     if not histories:
         raise NoHistoriesError
-    return [problem for migrations in histories for problem in check_numbers(migrations)]
+    problems: list[Unnumbered | Duplicate | MissingPair] = []
+    for migrations in histories:
+        if migrations == root / "apps/filament/service/migrations":
+            problems.extend(check_pair(migrations))
+        else:
+            problems.extend(check_numbers(migrations))
+    return problems
 
 
-def describe(problem: Unnumbered | Duplicate) -> str:
+def check_pair(root: Path) -> list[Unnumbered | Duplicate | MissingPair]:
+    """Keep independent SQLx histories while requiring matching versions."""
+    postgres, sqlite = root / "postgres", root / "sqlite"
+    problems: list[Unnumbered | Duplicate | MissingPair] = [
+        *check_numbers(postgres),
+        *check_numbers(sqlite),
+        *(Unnumbered(path) for path in sorted(root.glob("*.sql"))),
+    ]
+    if not problems:
+        pg, local = ({int(p.name.partition("_")[0]) for p in engine.rglob("*.sql")} for engine in (postgres, sqlite))
+        for engine, missing in ((sqlite, pg - local), (postgres, local - pg)):
+            problems.extend(MissingPair(version, engine) for version in sorted(missing))
+    return problems
+
+
+def describe(problem: Unnumbered | Duplicate | MissingPair) -> str:
     """Say what is wrong in one line."""
     if isinstance(problem, Unnumbered):
-        return f"Expected a numbered migration (NNNN_description.sql): {problem.path}"
+        return f"Expected a numbered migration in its engine history (NNNN_description.sql): {problem.path}"
+    if isinstance(problem, MissingPair):
+        return f"Missing migration number {problem.version} in {problem.directory}"
     return f"Duplicate migration number {problem.version}: " + ", ".join(map(str, problem.paths))
 
 

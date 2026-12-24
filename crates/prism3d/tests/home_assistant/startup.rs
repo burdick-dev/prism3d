@@ -240,6 +240,7 @@ fn command(host_database: &str, machines_database: &str) -> Command {
     command
         .env("DATABASE_URL", host_database)
         .env("PRISM3D_MACHINES_DATABASE_URL", machines_database)
+        .env("PRISM3D_FILAMENT_DATABASE_URL", "")
         .env("PRISM3D_BIND", "127.0.0.1:0")
         .env("PRISM3D_PUBLIC_URL", "http://localhost")
         .env("PRISM3D_SESSION_KEY", STANDARD.encode(key))

@@ -101,12 +101,24 @@ fn reservation_reads_the_exact_machine_and_returns_its_saved_binding() {
 }
 
 #[test]
-fn unavailable_model_keys_do_not_select_the_generic_preflight() {
-    for invalid in ["", " ", "snapmaker-u1 "] {
+fn saved_model_keys_reject_empty_and_surrounding_whitespace() {
+    for invalid in ["", "\n", " snapmaker-u1", "snapmaker-u1\u{a0}"] {
+        assert_eq!(
+            invalid.parse::<MachineModel>(),
+            Err(ReadinessError::Unavailable)
+        );
         assert_eq!(
             MachineModel::try_from(invalid),
             Err(ReadinessError::Unavailable)
         );
+    }
+}
+
+#[test]
+fn saved_model_keys_preserve_nonempty_values_without_surrounding_whitespace() {
+    for key in ["snapmaker-u1", "Custom Model"] {
+        assert_eq!(key.parse::<MachineModel>().unwrap().as_ref(), key);
+        assert_eq!(MachineModel::try_from(key).unwrap().as_ref(), key);
     }
 }
 

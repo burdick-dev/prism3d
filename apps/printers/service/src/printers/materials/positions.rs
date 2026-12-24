@@ -317,7 +317,6 @@ pub(super) async fn current(pool: &PgPool) -> sqlx::Result<Vec<CurrentMachine>> 
         .await?;
     let rows = slot_rows(&mut tx, None).await?;
     let mut grouped = rows
-        .as_slice()
         .chunk_by(|a, b| a.printer_id == b.printer_id)
         .peekable();
     let result = machines

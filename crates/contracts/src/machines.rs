@@ -1,6 +1,7 @@
 //! Contracts provided by the owner of machine connections and observed jobs.
 
 use std::num::NonZeroU32;
+use std::str::FromStr;
 
 use crate::ids::uuid_id;
 
@@ -36,11 +37,19 @@ pub struct AmsSerial(String);
 #[error("empty holder key or AMS serial")]
 pub struct EmptyPositionIdentifier;
 
+impl FromStr for HolderKey {
+    type Err = EmptyPositionIdentifier;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        identifier(value).map(Self)
+    }
+}
+
 impl TryFrom<&str> for HolderKey {
     type Error = EmptyPositionIdentifier;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        identifier(value).map(Self)
+        value.parse()
     }
 }
 
@@ -50,11 +59,19 @@ impl AsRef<str> for HolderKey {
     }
 }
 
+impl FromStr for AmsSerial {
+    type Err = EmptyPositionIdentifier;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        identifier(value).map(Self)
+    }
+}
+
 impl TryFrom<&str> for AmsSerial {
     type Error = EmptyPositionIdentifier;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        identifier(value).map(Self)
+        value.parse()
     }
 }
 

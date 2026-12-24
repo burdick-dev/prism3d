@@ -276,9 +276,28 @@ fn v1_print_summary_is_display_evidence_not_usage() {
 }
 
 #[test]
-fn display_units_and_position_identifiers_reject_unusable_evidence() {
-    assert_eq!(HolderKey::try_from(" \n"), Err(EmptyPositionIdentifier));
-    assert_eq!(AmsSerial::try_from(""), Err(EmptyPositionIdentifier));
+fn position_identifiers_reject_empty_and_whitespace_only_values() {
+    for invalid in ["", " \n", "\u{a0}"] {
+        assert_eq!(invalid.parse::<HolderKey>(), Err(EmptyPositionIdentifier));
+        assert_eq!(HolderKey::try_from(invalid), Err(EmptyPositionIdentifier));
+        assert_eq!(invalid.parse::<AmsSerial>(), Err(EmptyPositionIdentifier));
+        assert_eq!(AmsSerial::try_from(invalid), Err(EmptyPositionIdentifier));
+    }
+}
+
+#[test]
+fn position_identifiers_preserve_surrounding_whitespace_on_nonblank_values() {
+    let key = " port 1 ";
+    assert_eq!(key.parse::<HolderKey>().unwrap().as_ref(), key);
+    assert_eq!(HolderKey::try_from(key).unwrap().as_ref(), key);
+
+    let serial = " AMS-001\n";
+    assert_eq!(serial.parse::<AmsSerial>().unwrap().as_ref(), serial);
+    assert_eq!(AmsSerial::try_from(serial).unwrap().as_ref(), serial);
+}
+
+#[test]
+fn display_units_reject_unusable_evidence() {
     assert_eq!(f64::from(RemainingPercent::try_from(100.0).unwrap()), 100.0);
     assert_eq!(f64::from(JobProgress::try_from(1.0).unwrap()), 1.0);
     assert_eq!(RemainingPercent::try_from(f64::NAN), Err(InvalidProportion));

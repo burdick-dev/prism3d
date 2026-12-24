@@ -3,19 +3,18 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
+use crate::database::Pool;
+use crate::permissions::Authority;
+use crate::{BambuTrust, Cameras, Catalog, Changes, Sessions, printers};
 use axum::{
     Router, middleware,
     routing::{MethodRouter, get},
 };
-use sqlx::PgPool;
-
-use crate::permissions::Authority;
-use crate::{BambuTrust, Cameras, Catalog, Changes, Sessions, printers};
 
 /// In the bundle this is the already migrated workshop schema. The database
 /// port intentionally makes no migration or database selection here.
 pub struct Ports {
-    pub pool: PgPool,
+    pub pool: Pool,
     pub http: reqwest::Client,
     pub identity: Arc<dyn Authority>,
     pub source_configuration: crate::SourceConfiguration,
@@ -51,7 +50,7 @@ pub struct Runtime(pub(crate) AppState);
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub(crate) pool: PgPool,
+    pub(crate) pool: Pool,
     pub(crate) http: reqwest::Client,
     pub(crate) identity: Arc<dyn Authority>,
     pub(crate) source_configuration: crate::SourceConfiguration,

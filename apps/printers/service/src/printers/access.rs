@@ -7,6 +7,7 @@ use axum::response::Response;
 use uuid::Uuid;
 
 use crate::app::AppState;
+use crate::database::{Pool, Read, Transaction};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::{Access, Action, GrantHold, JobControl, SessionCaller};
 
@@ -74,17 +75,31 @@ pub(super) async fn revoked(state: AppState, headers: HeaderMap, access: Access)
 pub(super) async fn hold_operation(
     caller: &SessionCaller,
     printer: Uuid,
-    db: &mut sqlx::PgConnection,
-) -> Result<Option<(Access, GrantHold)>, sqlx::Error> {
-    let job_state = super::store::observable_job_state(db, printer).await?;
-    let job = match job_state.as_deref() {
-        Some("standby" | "complete" | "cancelled" | "error") => JobControl::Idle,
-        _ => JobControl::Observed,
-    };
-    caller
+    pool: &Pool,
+) -> Result<Option<(Transaction<'static>, Access, GrantHold)>, sqlx::Error> {
+    // Take Host's grant before reserving the Machines writer, as admin edits
+    // do. The initial observation is not authorization to act on a later job.
+    let job = observed_job(pool.into(), printer).await?;
+    let Some((actor, grant)) = caller
         .hold(Action::Operate {
             machine: printer.into(),
             job,
         })
-        .await
+        .await?
+    else {
+        return Ok(None);
+    };
+    let mut tx = pool.begin().await?;
+    if !actor.is_admin() && observed_job((&mut tx).into(), printer).await? != job {
+        return Ok(None);
+    }
+    Ok(Some((tx, actor, grant)))
+}
+
+async fn observed_job(db: Read<'_, '_>, printer: Uuid) -> sqlx::Result<JobControl> {
+    let state = super::store::observable_job_state(db, printer).await?;
+    Ok(match state.as_deref() {
+        Some("standby" | "complete" | "cancelled" | "error") => JobControl::Idle,
+        _ => JobControl::Observed,
+    })
 }

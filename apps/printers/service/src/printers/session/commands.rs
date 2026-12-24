@@ -4,6 +4,7 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use super::{Handle, Session, Sessions, Tasks, transfer};
+use crate::database::{Pool, Transaction};
 use crate::permissions::{Action, SessionCaller};
 use crate::printers::protocol::{Control, ControlError, JobScope, Live};
 use crate::printers::store;
@@ -39,26 +40,32 @@ impl ControlCommand {
     /// request disappears. A queued request holds no database connection.
     async fn authorize(
         &self,
-        pool: &sqlx::PgPool,
+        pool: &Pool,
         id: Uuid,
     ) -> Result<
         (
-            sqlx::PgTransaction<'static>,
+            Transaction<'static>,
             crate::permissions::GrantHold,
             JobScope,
         ),
         SendError,
     > {
-        let mut tx = pool.begin().await.map_err(unavailable)?;
         // A delayed transport command must not interrupt a new, unowned print.
-        let (actor, grant) = match self.control {
+        let (tx, actor, grant) = match self.control {
             Control::Pause | Control::Resume | Control::Stop => {
-                self.caller.hold(Action::Administer).await
+                let (actor, grant) = self
+                    .caller
+                    .hold(Action::Administer)
+                    .await
+                    .map_err(unavailable)?
+                    .ok_or(SendError::Forbidden)?;
+                (pool.begin().await.map_err(unavailable)?, actor, grant)
             }
-            _ => crate::printers::access::hold_operation(&self.caller, id, &mut tx).await,
-        }
-        .map_err(unavailable)?
-        .ok_or(SendError::Forbidden)?;
+            _ => crate::printers::access::hold_operation(&self.caller, id, pool)
+                .await
+                .map_err(unavailable)?
+                .ok_or(SendError::Forbidden)?,
+        };
         if self.reply.is_closed() {
             return Err(SendError::Forbidden);
         }
@@ -156,7 +163,7 @@ impl Session {
     async fn send_control(&mut self, command: &ControlCommand) -> Result<(), SendError> {
         let target = self.printer.target();
         let Live::Bambu(live) = &mut self.live else {
-            let (_, _grant, scope) = command.authorize(&self.pool, self.id).await?;
+            let (_tx, _grant, scope) = command.authorize(&self.pool, self.id).await?;
             // Invalidate outstanding U1 reviews before a conflicting control
             // reaches the wire, even if the printer never replies to it.
             if self.printer.model.is_snapmaker_u1()
@@ -180,7 +187,7 @@ impl Session {
         live.refresh_before_control(target).await?;
         let _gate = self.configuration.lock().await;
         let (mut tx, _grant, scope) = command.authorize(&self.pool, self.id).await?;
-        let manual = store::manual_for(&mut *tx, &self.printer)
+        let manual = store::manual_for((&mut tx).into(), &self.printer)
             .await
             .map_err(unavailable)?
             .ok_or(ControlError::Unreachable)?;
@@ -262,7 +269,7 @@ mod tests {
     #[tokio::test]
     async fn a_queued_control_rechecks_the_original_session_at_dispatch() -> Result<(), sqlx::Error>
     {
-        let db = test_support::postgres().await;
+        let db = crate::test_database::Database::new().await;
         let identity = std::sync::Arc::new(crate::startup_tests::IdentityFixture::default());
         let caller = identity.caller();
         let sessions = Sessions::default();

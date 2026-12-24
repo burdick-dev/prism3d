@@ -5,13 +5,16 @@ use axum::{
     extract::State,
     http::{HeaderMap, Uri, header},
 };
+use sea_query::{Expr, ExprTrait, Query};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::*;
 use crate::{
     Cameras, Equipment, Sessions,
+    database::query_pool,
     startup_tests::{listener, test_runtime},
+    test_database::Database,
 };
 
 const SERIAL: &str = "SN25001K000042";
@@ -104,9 +107,8 @@ async fn saved_id(response: Response, status: StatusCode) -> Uuid {
     serde_json::from_slice::<Saved>(&bytes).unwrap().id
 }
 
-async fn runtime() -> (test_support::Postgres, crate::Runtime) {
-    let db = test_support::postgres().await;
-    crate::migrate(&db.pool).await.unwrap();
+async fn runtime() -> (Database, crate::Runtime) {
+    let db = Database::new().await;
     let equipment = Equipment {
         sessions: Sessions::default(),
         cameras: Cameras::new(Duration::from_secs(1)),
@@ -140,12 +142,13 @@ async fn an_authenticated_prusalink_share_returns_the_same_workshop_printer_on_r
     assert_eq!(rows[0].name, "Fixture XL");
     assert_eq!(rows[0].location.as_deref(), Some("Bay 4"));
     assert_eq!(rows[0].model.as_deref(), Some("prusa-xl"));
+    let statement = Query::select()
+        .columns(["prusa_hardware", "access_user"])
+        .from("printers")
+        .and_where(Expr::col("id").eq(id))
+        .take();
     let saved: (Vec<u8>, String) =
-        sqlx::query_as("select prusa_hardware, access_user from printers where id = $1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+        query_pool!(&db.pool, statement, query_as_with, fetch_one).unwrap();
     assert_eq!(saved.0, hardware);
     assert_eq!(saved.1, "maker");
     runtime.sessions().stop(id);
@@ -170,12 +173,13 @@ async fn standalone_prusalink_saves_a_camera_with_the_new_workshop_connection() 
         .await
         .unwrap();
     let id = saved_id(response, StatusCode::CREATED).await;
+    let statement = Query::select()
+        .columns(["prusa_hardware", "camera_url"])
+        .from("printers")
+        .and_where(Expr::col("id").eq(id))
+        .take();
     let saved: (Option<Vec<u8>>, Option<String>) =
-        sqlx::query_as("select prusa_hardware, camera_url from printers where id = $1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+        query_pool!(&db.pool, statement, query_as_with, fetch_one).unwrap();
     assert_eq!(saved, (None, Some(camera_url.to_owned())));
     runtime.sessions().stop(id);
     server.abort();

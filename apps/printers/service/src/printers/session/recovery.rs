@@ -131,7 +131,7 @@ impl Session {
 }
 
 async fn binding(
-    pool: &sqlx::PgPool,
+    pool: &crate::database::Pool,
     printer: &store::Connection,
 ) -> Result<store::Connection, Error> {
     store::connection(pool, printer.id)

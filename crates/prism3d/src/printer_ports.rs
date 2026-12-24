@@ -6,6 +6,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use axum::http::HeaderMap;
 use printer_service::{
     PowerCheck, PowerConnection, PowerDecision, PowerHoldError, PowerProvider, PowerSource,
+    database::Pool,
     permissions::{Access, Authority, Decision, GrantHold},
 };
 use prism3d_contracts::host::{
@@ -17,7 +18,6 @@ use prism3d_home_assistant::{
 };
 use prism3d_host::{HostPool, LocalIdentity, source_configuration::HostSourceConfiguration};
 use prism3d_identity::sign_in::permissions::Access as HostAccess;
-use sqlx::PgPool;
 
 struct PrinterIdentity(Arc<LocalIdentity>);
 
@@ -92,7 +92,7 @@ fn access(value: HostAccess) -> Access {
 }
 
 pub fn printer_ports(
-    pool: PgPool,
+    pool: impl Into<Pool>,
     host: HostPool,
     http: reqwest::Client,
     identity: Arc<LocalIdentity>,
@@ -111,7 +111,7 @@ pub fn printer_ports(
             source,
             grant,
         }),
-        pool,
+        pool: pool.into(),
         http,
         identity: printer_authority(identity),
     }

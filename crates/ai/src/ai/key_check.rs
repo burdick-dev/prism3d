@@ -12,9 +12,6 @@ use super::store::{PROVIDERS, known_kind};
 use super::vault::Bound;
 use super::vault::SettingsKey;
 
-mod postgres;
-pub use postgres::{checked_with, keeps_keys, still_current};
-
 const KEY_CHECK: &str = "ai_settings_key_check";
 
 /// Keep each cleanup statement under the SQLite bind limit, even on large installations.

@@ -37,12 +37,7 @@ pub(super) async fn cleared(
         .current_session(&headers)
         .await
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
-    let mut tx = state
-        .pool
-        .begin()
-        .await
-        .map_err(internal("begin plate clearance"))?;
-    let (_, _grant) = super::access::hold_operation(&caller, id, &mut tx)
+    let (mut tx, _, _grant) = super::access::hold_operation(&caller, id, &state.pool)
         .await
         .map_err(internal("verify printer access"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;

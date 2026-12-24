@@ -6,6 +6,8 @@ use prism3d_http as error;
 
 mod app;
 mod camera_preferences;
+#[doc(hidden)] // The bundled Prusa stores are also Machines stores.
+pub mod database;
 mod display_preference;
 mod filament_catalog;
 mod home_assistant;
@@ -18,6 +20,8 @@ mod printers;
 mod profile_preferences;
 #[cfg(test)]
 mod startup_tests;
+#[cfg(test)]
+mod test_database;
 
 pub use app::{Equipment, Ports, Runtime};
 pub use camera_preferences::valid_camera_frame_rate;
@@ -51,5 +55,5 @@ pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateEr
     let mut connection = pool.acquire().await?;
     // Do not return a failed migrator's PostgreSQL advisory lock to the pool.
     connection.close_on_drop();
-    sqlx::migrate!().run(&mut *connection).await
+    database::POSTGRES.run(&mut *connection).await
 }

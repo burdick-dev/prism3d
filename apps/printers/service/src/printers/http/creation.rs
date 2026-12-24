@@ -8,9 +8,9 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
-use sqlx::{Postgres, Transaction};
 
 use super::{AppState, NewPrinter, Protocol, Target, inputs, models, store};
+use crate::database::Transaction;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::{protocol::ProbeError, prusalink};
 
@@ -91,7 +91,7 @@ impl<'a> NewPrinter<'a> {
     pub async fn save_shared(
         &self,
         runtime: &crate::Runtime,
-        tx: Transaction<'_, Postgres>,
+        tx: Transaction<'_>,
         hardware: [u8; 32],
     ) -> ApiResult {
         self.save_prusalink(&runtime.0, tx, Some(hardware), None)
@@ -101,7 +101,7 @@ impl<'a> NewPrinter<'a> {
     pub(crate) async fn save_prusalink(
         &self,
         state: &AppState,
-        mut tx: Transaction<'_, Postgres>,
+        mut tx: Transaction<'_>,
         hardware: Option<[u8; 32]>,
         camera: Option<inputs::CameraEdit>,
     ) -> ApiResult {
@@ -111,7 +111,7 @@ impl<'a> NewPrinter<'a> {
             return Ok(Json(json!({ "id": id })).into_response());
         }
         let connection = self
-            .insert(&mut *tx, None, hardware)
+            .insert((&mut tx).into(), None, hardware)
             .await
             .map_err(internal("insert PrusaLink printer"))?;
         if let Some(change) = camera {

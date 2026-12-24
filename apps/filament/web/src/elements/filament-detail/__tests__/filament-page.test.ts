@@ -86,7 +86,13 @@ test("shows each color with what you own of it, the settings with their catalogs
 });
 
 test("the data sheet follows Colors, with results and links to the data and safety sheets", async () => {
-  await show();
+  await show({
+    ...polyterra.filament,
+    datasheet: [
+      result("tensile_strength", "XY", 52, "MPa", { made: "printed" }),
+      result("tensile_strength", "Z", 30, "MPa", { made: "printed" }),
+    ],
+  });
   const datasheet = within(await screen.findByRole("region", { name: "Datasheet" }));
   expect(
     screen
@@ -280,7 +286,10 @@ test("a value held back along Z is marked beside an undirected result the catalo
   const datasheet = within(await screen.findByRole("region", { name: "Datasheet" }));
   const note = datasheet.getByRole("listitem");
   expect(within(datasheet.getByRole("cell")).getByRole("link", { name: "1" }).getAttribute("href")).toBe(`#${note.id}`);
-  expect(datasheet.queryByRole("columnheader", { name: "X-Y" })).toBeNull();
+  expect(datasheet.getAllByRole("columnheader").map((header) => header.textContent?.trim())).toEqual([
+    "Mechanical",
+    "Other",
+  ]);
 });
 
 test("a held-back mark shows its source tooltip on focus or pointer hover", async () => {

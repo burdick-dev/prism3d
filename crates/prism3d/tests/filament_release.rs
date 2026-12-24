@@ -384,6 +384,52 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
 }
 
 #[tokio::test]
+async fn the_workshop_refuses_a_damaged_inventory_catalog_then_serves_with_the_corrected_catalog() {
+    let folder = tempfile::tempdir_in(".").unwrap();
+    let local = folder.path().canonicalize().unwrap();
+    let catalog = local.join("catalog");
+    std::fs::create_dir(&catalog).unwrap();
+    test_support::pack_catalog(&catalog, b"not a database");
+    let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let mut command = workshop_command("", None, &socket);
+    command
+        .env_remove("DATABASE_URL")
+        .env_remove("FILAMENT_PROFILE")
+        .env("PRISM3D_HOST_SQLITE_PATH", local.join("host.sqlite3"))
+        .env(
+            "PRISM3D_MACHINES_SQLITE_PATH",
+            local.join("machines.sqlite3"),
+        )
+        .env(
+            "PRISM3D_FILAMENT_SQLITE_PATH",
+            local.join("filament.sqlite3"),
+        )
+        .env("FILAMENT_CATALOG", catalog);
+    let refused = tokio::time::timeout(Duration::from_secs(20), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+
+    let client = Client::builder()
+        .no_proxy()
+        .unix_socket(socket)
+        .build()
+        .unwrap();
+    let mut started = command
+        .env("FILAMENT_CATALOG", test_support::catalog())
+        .spawn()
+        .unwrap();
+    wait_ready(
+        &client,
+        &mut started,
+        "http://localhost/api/filament/health",
+    )
+    .await;
+    stop(&mut started).await;
+}
+
+#[tokio::test]
 async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
     let (host, machines) = tokio::join!(test_support::postgres(), MachinesDatabase::empty());
     let folder = tempfile::tempdir_in(".").unwrap();

@@ -208,6 +208,29 @@ async fn an_invalid_filament_profile_cannot_migrate_the_default_owners() {
 }
 
 #[tokio::test]
+async fn migrate_refuses_one_file_for_host_and_filament_before_creating_any_owner_database() {
+    let folder = tempfile::tempdir().unwrap();
+    let shared = folder.path().join("shared.sqlite3");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
+    command
+        .current_dir(folder.path())
+        .env_clear()
+        .arg("migrate")
+        .env("PRISM3D_HOST_SQLITE_PATH", &shared)
+        .env("PRISM3D_FILAMENT_SQLITE_PATH", &shared)
+        .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let refused = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(folder.path().read_dir().unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sign_in() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("host.sqlite3");

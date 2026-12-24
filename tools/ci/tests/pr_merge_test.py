@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.changes import Selection
+from tools.ci.changes import SERVICES, Selection
 from tools.ci.changes import main as select_suites
 from tools.ci.coverage.codecov import check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
@@ -157,6 +157,22 @@ class PullRequestMerge(unittest.TestCase):
             self.assertEqual(select_suites([]), 0)
         baseline.assert_not_called()
         self.assertEqual(self.read_outputs(), Selection().outputs())
+
+    def test_rust_cache_action_with_docs_and_tooling_tests_only_needs_rust_producers(self) -> None:
+        self.git("switch", "-qc", "rust-cache", self.base)
+        self.write_source(".github/actions/setup-rust-coverage/action.yml", "name: Set up Rust coverage\n")
+        self.write_source("tools/ci/tests/workflow_test.py", "# Validate the action\n")
+        self.write_source("docs/development/ci.md", "# Coverage setup\n")
+        checkout, env = self.merge_checkout("rust-cache", self.commit("Isolate the Rust cache"))
+        with (
+            chdir(checkout),
+            patch.dict(os.environ, env),
+            patch("tools.ci.changes.base_has_owner_coverage", return_value=True) as baseline,
+        ):
+            self.assertEqual(select_suites([]), 0)
+        baseline.assert_called_once_with("owner/repo", self.base)
+        expected = Selection(service=SERVICES, checks=frozenset({"python", "workflows"}))
+        self.assertEqual(self.read_outputs(), expected.outputs())
 
     def test_rename_keeps_both_owners_even_when_the_last_commit_changes_only_docs(self) -> None:
         self.git("switch", "-q", "main")

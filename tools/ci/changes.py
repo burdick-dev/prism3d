@@ -35,20 +35,19 @@ COMPOSED_BACKENDS = ("postgres",)
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 TOOL_JOBS = frozenset({"scripts", "lint", "package"})
 
-# Rehearse the complete evidence pipeline when its own implementation changes.
+# Only the PR workflow and the code deciding or validating its plan span all jobs.
 WORKFLOW_CANARY = (
     ".github/workflows/repo.yml",
-    ".github/workflows/main-coverage.yml",
-    ".github/actions/setup-rust-coverage/*",
-    ".github/actions/publish-coverage/*",
-    "codecov.yml",
     "tools/ci/changes.py",
     "tools/ci/check_inputs.py",
     "tools/ci/gate.py",
     "tools/ci/pr_merge.py",
     "tools/ci/browser_apps.py",
-    "tools/ci/rust_owners.py",
-    "tools/ci/web_owners.py",
+)
+SHARED_COVERAGE = (
+    ".github/workflows/main-coverage.yml",
+    ".github/actions/publish-coverage/*",
+    "codecov.yml",
     "tools/ci/coverage/*",
 )
 
@@ -175,6 +174,17 @@ def workspace_change(path: str) -> Selection | None:
         return service_change(path, "storage")
     if matches(path, WORKFLOW_CANARY):
         return FULL
+    if path.startswith(("tools/ci/coverage/tests/", "tools/e2e/tests/")):
+        return Selection()
+    if matches(path, (".github/actions/setup-rust-coverage/*", "tools/ci/rust_owners.py")):
+        return Selection(service=SERVICES)
+    if matches(path, ("tools/ci/web_owners.py", "tools/ci/coverage/web_lcov.py", "tools/ci/lit_*")):
+        return Selection(web=WEB)
+    if matches(path, SHARED_COVERAGE):
+        return Selection(service=SERVICES, web=WEB)
+    if path.startswith("tools/e2e/"):
+        # Only the composed job uses the sandbox. app-browser invokes Playwright directly.
+        return Selection(composed=COMPOSED_BACKENDS)
     if path.startswith("crates/prism3d/"):
         return service_change(path, "host")
     if path.startswith(("host/service/", "crates/ai/", "crates/home-assistant/", "crates/identity/")):
@@ -203,7 +213,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
     if path.startswith("crates/observations-bench/"):
         return Selection(service=frozenset({"shared"}))
-    if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*", "tools/ci/lit_*")):
+    if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
     if matches(path, ("biome.json", "tools/ci/biome/*")):
         return Selection()
@@ -224,7 +234,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection() if checks_for(path) & PACKAGE_CHECKS else None
     if path.startswith("deploy/compose/"):
         return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
-    if path.startswith(("e2e/", "tools/e2e/")):
+    if path.startswith("e2e/"):
         return Selection(browser=APPS, composed=COMPOSED_BACKENDS)
     if path.startswith(
         (

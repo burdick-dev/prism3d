@@ -133,6 +133,48 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.web, WEB)
                 self.assertEqual(result.browser, APPS)
 
+    def test_coverage_tools_only_select_the_producers_they_exercise(self) -> None:
+        for path, service, web in (
+            (".github/actions/setup-rust-coverage/action.yml", SERVICES, set()),
+            ("tools/ci/rust_owners.py", SERVICES, set()),
+            ("tools/ci/web_owners.py", set(), WEB),
+            ("tools/ci/lit_build.py", set(), WEB),
+            ("tools/ci/coverage/web_lcov.py", set(), WEB),
+            ("tools/ci/coverage/reports.py", SERVICES, WEB),
+            ("tools/ci/coverage/owner_lcov.py", SERVICES, WEB),
+            ("codecov.yml", SERVICES, WEB),
+            (".github/workflows/main-coverage.yml", SERVICES, WEB),
+            (".github/actions/publish-coverage/action.yml", SERVICES, WEB),
+        ):
+            with self.subTest(path=path):
+                checks = {"python", "workflows"} if path.startswith(".github/") else {"python"}
+                self.assertEqual(
+                    self.plan(path),
+                    Selection(service=frozenset(service), web=frozenset(web), checks=frozenset(checks)),
+                )
+
+    def test_tooling_tests_do_not_inherit_the_jobs_of_the_code_they_test(self) -> None:
+        for path in (
+            "tools/ci/coverage/tests/reports_test.py",
+            "tools/ci/tests/rust_owners_test.py",
+            "tools/e2e/tests/sandbox_test.py",
+            "tools/packaging/tests/filament_test.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path), Selection(checks=frozenset({"python"})))
+        self.assertEqual(
+            self.plan("tools/e2e/sandbox.py"),
+            Selection(composed=POSTGRES, checks=frozenset({"python"})),
+        )
+
+    def test_runner_changes_do_not_hide_independent_application_checks(self) -> None:
+        plan = self.plan("tools/ci/rust_owners.py", "apps/printers/web/src/index.ts")
+        self.assertEqual(plan.rust_lanes, SERVICES | {"prism3d"})
+        self.assertEqual(plan.web, {"printers"})
+        self.assertEqual(plan.browser, {"printers"})
+        self.assertEqual(plan.composed, POSTGRES)
+        self.assertEqual(plan.checks, {"python", "source"})
+
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (
             ("tools/ci/attribution.py", {"python"}),

@@ -145,7 +145,15 @@ Independent policy workflows are not part of this selector. Selection uses both 
 | Versioned in-process port or published browser manifest | The contract tests and the owner/readers from [`browser_apps.py`](../../tools/ci/browser_apps.py), or the web/browser owners derived from publication `uses`. Also run the applicable combined checks. |
 | Storage, Host or shared build input | Keep direct runtime consumers (e.g. Storage links into Filament and Projects). Shared language inputs such as `Cargo.lock`, `shared/web`, or `bun.lock` fan out within that language plus composition. |
 | API docs/adapter, migration, shell, tooling or package inputs | Select the applicable steps from [`check_inputs.py`](../../tools/ci/check_inputs.py). For example, `deploy/compose/filament.settings.yaml` selects the Filament package check; prose in its guide does not. |
-| Repository workflow, selector, runner or coverage pipeline | Rehearse the full evidence pipeline when its implementation changes. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+| Rust runner or Rust coverage setup | All Rust owners, including the combined Rust harness, and coverage. No browser, package or web jobs. |
+| Web owner runner, Lit build checks or web LCOV tooling | Web owners, the shared release build and coverage. No Rust, browser or package jobs. |
+| Shared coverage tooling, publishing action, Main coverage workflow or `codecov.yml` | Both languages' coverage producers and coverage, without browsers or packages. |
+| `tools/e2e/sandbox.py` | The composed browser job, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
+| Repository workflow, selector or gate | Exercise all jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+
+Selections combine across the whole PR. The applicable tooling checks still run in each case.
+If the exact tested base lacks complete coverage, a partial coverage plan still expands to both
+languages' producers, not browser or package jobs.
 
 The Rust peer lane supplements its provider without claiming an independent owner run. The Filament
 `printers` executable uses the real `MaterialsPort`, `PlacementPort` and Machines database; the bundle's

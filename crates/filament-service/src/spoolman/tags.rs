@@ -101,7 +101,9 @@ async fn taken(state: &AppState, uid: &str, text: &str) -> Result<Response, Fail
     let normalized = Func::upper(
         Func::cust("regexp_replace")
             .arg(Expr::col(("t", "value")))
-            .args(["[^A-Za-z0-9]", "", "g"].map(Expr::val)),
+            .arg("[^A-Za-z0-9]")
+            .arg("")
+            .arg("g"),
     );
     let (sql, args) = Query::select()
         .column(("s", "number"))

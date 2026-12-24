@@ -153,7 +153,9 @@ fn has_tag(tag: &str) -> Expr {
     let normalized = Func::upper(
         Func::cust("regexp_replace")
             .arg(Expr::col(("t", "value")))
-            .args(["[^0-9A-Za-z]", "", "g"].map(Expr::val)),
+            .arg("[^0-9A-Za-z]")
+            .arg("")
+            .arg("g"),
     );
     Expr::exists(
         Query::select()

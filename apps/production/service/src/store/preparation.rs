@@ -6,12 +6,12 @@ use prism3d_contracts::projects::protected_input_v1::{
     InputSelection, Original, Plate, Preparation, ProductionInputGrant, ProductionRecoveryGrant,
     ProjectsHistory, RequestId, RequestState, Sha256Digest, Source,
 };
-use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query, SqliteQueryBuilder};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use super::Store;
+use super::{Pool, Store};
 
 const PREPARATIONS: &str = "request_input_preparations";
 const INTENT_COLUMNS: [&str; 8] = [
@@ -121,7 +121,7 @@ impl Store {
             original_digest,
             original_size,
         } = IntentRow::encode(preparation)?;
-        let (sql, args) = Query::insert()
+        let insert = Query::insert()
             .into_table(PREPARATIONS)
             .columns(INTENT_COLUMNS)
             .values([
@@ -136,11 +136,26 @@ impl Store {
             ])
             .expect("each preparation intent column has one value")
             .on_conflict(OnConflict::column("request_id").do_nothing().to_owned())
-            .build_sqlx(PostgresQueryBuilder);
-        let result = sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&self.0)
-            .await?;
-        if result.rows_affected() == 1 {
+            .take();
+        // The single committed insert is the fence, not the earlier lookup.
+        // Never hold an owner transaction across the Projects call.
+        let inserted = match &self.0 {
+            Pool::Postgres(pool) => {
+                let (sql, args) = insert.build_sqlx(PostgresQueryBuilder);
+                sqlx::query_with(AssertSqlSafe(sql), args)
+                    .execute(pool)
+                    .await?
+                    .rows_affected()
+            }
+            Pool::Sqlite(pool) => {
+                let (sql, args) = insert.build_sqlx(SqliteQueryBuilder);
+                sqlx::query_with(AssertSqlSafe(sql), args)
+                    .execute(pool)
+                    .await?
+                    .rows_affected()
+            }
+        };
+        if inserted == 1 {
             Ok(())
         } else {
             Err(PreparationError::AlreadyJournaled)
@@ -151,14 +166,25 @@ impl Store {
         &self,
         request: RequestId,
     ) -> Result<Option<Preparation>, PreparationError> {
-        let (sql, args) = Query::select()
+        let select = Query::select()
             .columns(INTENT_COLUMNS)
             .from(PREPARATIONS)
             .and_where(Expr::col("request_id").eq(Uuid::from(request)))
-            .build_sqlx(PostgresQueryBuilder);
-        let row = sqlx::query_as_with::<_, IntentRow, _>(AssertSqlSafe(sql), args)
-            .fetch_optional(&self.0)
-            .await?;
+            .take();
+        let row = match &self.0 {
+            Pool::Postgres(pool) => {
+                let (sql, args) = select.build_sqlx(PostgresQueryBuilder);
+                sqlx::query_as_with::<_, IntentRow, _>(AssertSqlSafe(sql), args)
+                    .fetch_optional(pool)
+                    .await?
+            }
+            Pool::Sqlite(pool) => {
+                let (sql, args) = select.build_sqlx(SqliteQueryBuilder);
+                sqlx::query_as_with::<_, IntentRow, _>(AssertSqlSafe(sql), args)
+                    .fetch_optional(pool)
+                    .await?
+            }
+        };
         Ok(row.map(IntentRow::decode).transpose()?)
     }
 }

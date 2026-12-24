@@ -1,13 +1,20 @@
 //! Package selection for the inactive, read-only queue.
 
+use std::{env::VarError, path::PathBuf};
+
 use axum::Router;
 use prism3d_host::Host;
 use production_service::Store;
 use uuid::Uuid;
 
 pub(super) struct Config {
-    url: String,
+    database: Database,
     host_history: Uuid,
+}
+
+enum Database {
+    Postgres(String),
+    Sqlite(PathBuf),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -16,8 +23,10 @@ pub(super) enum StartError {
     Profile,
     #[error("the Production queue requires the Projects bundle")]
     ProjectsMissing,
-    #[error("PRISM3D_PRODUCTION_DATABASE_URL is required with the workflow")]
-    DatabaseMissing,
+    #[error("PRISM3D_PRODUCTION_DATABASE_URL must be a PostgreSQL connection URL")]
+    DatabaseUrl,
+    #[error("PRISM3D_PRODUCTION_SQLITE_PATH must name a Production SQLite file")]
+    DatabasePath,
     #[error("PRISM3D_HOST_GRANT_HISTORY must be a non-nil UUID with the workflow")]
     HistoryMissing,
     #[error(transparent)]
@@ -26,28 +35,43 @@ pub(super) enum StartError {
 
 impl Config {
     pub(super) fn from_lookup(
-        get: impl Fn(&str) -> Option<String>,
+        get: impl Fn(&str) -> Result<String, VarError>,
     ) -> Result<Option<Self>, StartError> {
         match get("WORKFLOW_PROFILE").as_deref() {
-            None | Some("without_workflow") => return Ok(None),
-            Some("with_workflow") => {}
-            Some(_) => return Err(StartError::Profile),
+            Err(VarError::NotPresent) | Ok("without_workflow") => return Ok(None),
+            Ok("with_workflow") => {}
+            _ => return Err(StartError::Profile),
         }
-        if get("PROJECTS_PROFILE").as_deref() == Some("without_projects") {
+        if get("PROJECTS_PROFILE").as_deref() == Ok("without_projects") {
             return Err(StartError::ProjectsMissing);
         }
-        let url = get("PRISM3D_PRODUCTION_DATABASE_URL")
-            .filter(|url| !url.is_empty())
-            .ok_or(StartError::DatabaseMissing)?;
+        let database = match get("PRISM3D_PRODUCTION_DATABASE_URL") {
+            Ok(url) if !url.trim().is_empty() => Database::Postgres(url),
+            Err(VarError::NotPresent) => match get("PRISM3D_PRODUCTION_SQLITE_PATH") {
+                Ok(path) if !path.trim().is_empty() && path != ":memory:" => {
+                    Database::Sqlite(path.into())
+                }
+                Err(VarError::NotPresent) => Database::Sqlite("production.sqlite3".into()),
+                _ => return Err(StartError::DatabasePath),
+            },
+            _ => return Err(StartError::DatabaseUrl),
+        };
         let host_history = get("PRISM3D_HOST_GRANT_HISTORY")
+            .ok()
             .and_then(|value| Uuid::parse_str(&value).ok())
             .filter(|history| !history.is_nil())
             .ok_or(StartError::HistoryMissing)?;
-        Ok(Some(Self { url, host_history }))
+        Ok(Some(Self {
+            database,
+            host_history,
+        }))
     }
 
     pub(super) async fn prepare(self) -> Result<Installed, StartError> {
-        let store = Store::connect(&self.url).await?;
+        let store = match self.database {
+            Database::Postgres(url) => Store::connect(&url).await?,
+            Database::Sqlite(path) => Store::connect_sqlite(&path).await?,
+        };
         Ok(Installed {
             store,
             host_history: self.host_history,
@@ -70,41 +94,55 @@ impl Installed {
 mod tests {
     use super::*;
 
+    fn lookup(settings: &[(&str, &str)]) -> Result<Option<Config>, StartError> {
+        Config::from_lookup(|name| {
+            settings
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+                .ok_or(VarError::NotPresent)
+        })
+    }
+
     #[test]
-    fn registration_requires_the_full_workflow_and_its_database_and_history() {
-        for profile in [None, Some("without_workflow")] {
-            assert!(
-                Config::from_lookup(|name| (name == "WORKFLOW_PROFILE")
-                    .then_some(profile)
-                    .flatten()
-                    .map(str::to_owned))
+    fn registration_still_requires_workflow_projects_and_history() {
+        assert!(lookup(&[]).unwrap().is_none());
+        assert!(
+            lookup(&[("WORKFLOW_PROFILE", "without_workflow")])
                 .unwrap()
                 .is_none()
-            );
-        }
-        for (projects, url, history) in [
-            (
-                Some("without_projects"),
-                Some("unused"),
-                Some(Uuid::from_u128(1)),
-            ),
-            (None, None, Some(Uuid::from_u128(1))),
-            (None, Some("unused"), Some(Uuid::nil())),
-        ] {
-            assert!(
-                Config::from_lookup(|name| match name {
-                    "WORKFLOW_PROFILE" => Some("with_workflow".into()),
-                    "PROJECTS_PROFILE" => projects.map(str::to_owned),
-                    "PRISM3D_PRODUCTION_DATABASE_URL" => url.map(str::to_owned),
-                    "PRISM3D_HOST_GRANT_HISTORY" => history.map(|id| id.to_string()),
-                    _ => None,
-                })
-                .is_err()
-            );
-        }
-        assert!(
-            Config::from_lookup(|name| (name == "WORKFLOW_PROFILE").then(|| "unknown".into()))
-                .is_err()
         );
+        assert!(matches!(
+            lookup(&[("WORKFLOW_PROFILE", "unknown")]),
+            Err(StartError::Profile)
+        ));
+        let workflow = ("WORKFLOW_PROFILE", "with_workflow");
+        assert!(matches!(
+            lookup(&[workflow, ("PROJECTS_PROFILE", "without_projects")]),
+            Err(StartError::ProjectsMissing)
+        ));
+        assert!(matches!(
+            lookup(&[
+                workflow,
+                (
+                    "PRISM3D_HOST_GRANT_HISTORY",
+                    Uuid::nil().to_string().as_str()
+                )
+            ]),
+            Err(StartError::HistoryMissing)
+        ));
+    }
+
+    #[test]
+    fn a_present_invalid_database_setting_does_not_inherit_a_default() {
+        let workflow = ("WORKFLOW_PROFILE", "with_workflow");
+        assert!(matches!(
+            lookup(&[workflow, ("PRISM3D_PRODUCTION_DATABASE_URL", " ")]),
+            Err(StartError::DatabaseUrl)
+        ));
+        assert!(matches!(
+            lookup(&[workflow, ("PRISM3D_PRODUCTION_SQLITE_PATH", ":memory:")]),
+            Err(StartError::DatabasePath)
+        ));
     }
 }

@@ -302,8 +302,13 @@ async fn storage_administration_does_not_grant_private_artifact_download() {
 #[tokio::test]
 async fn production_recovers_the_exact_committed_request_hold_after_session_revocation() {
     let f = Fixture::start().await;
-    let db = test_support::postgres().await;
-    let production = Store::connect(&db.url).await.unwrap();
+    let db = match f.api.pool().engine() {
+        project_service::Engine::Postgres => {
+            ProductionDatabase::Postgres(test_support::postgres().await)
+        }
+        project_service::Engine::Sqlite => ProductionDatabase::Sqlite(tempfile::tempdir().unwrap()),
+    };
+    let production = db.open().await;
     let selection = f.input().await;
     let caller = f.issuer.issue(f.profile);
     let request = Uuid::new_v4().into();
@@ -326,7 +331,7 @@ async fn production_recovers_the_exact_committed_request_hold_after_session_revo
     let restarted = Api::start_on(f.api.database.clone(), f.storage.config()).await;
     let (_, recovery, _, access) = bind_projects_input();
     let port = f.bind(&restarted, access);
-    let production = Store::connect(&db.url).await.unwrap();
+    let production = db.open().await;
     assert_eq!(
         production
             .recover_request_input(&port, &recovery, request)
@@ -349,11 +354,39 @@ async fn production_recovers_the_exact_committed_request_hold_after_session_revo
         Err(PreparationError::Projects(InputError::HistoryChanged))
     ));
     assert_eq!(f.holds().await, 1);
-    let visible: i64 = sqlx::query_scalar("select count(*) from plate_requests")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(visible, 0);
+    assert_eq!(db.visible_requests().await, 0);
+}
+
+enum ProductionDatabase {
+    Postgres(test_support::Postgres),
+    Sqlite(tempfile::TempDir),
+}
+
+impl ProductionDatabase {
+    async fn open(&self) -> Store {
+        match self {
+            Self::Postgres(db) => Store::connect(&db.url).await.unwrap(),
+            Self::Sqlite(dir) => Store::connect_sqlite(&dir.path().join("production.sqlite3"))
+                .await
+                .unwrap(),
+        }
+    }
+
+    async fn visible_requests(&self) -> i64 {
+        let sql = "select count(*) from plate_requests";
+        match self {
+            Self::Postgres(db) => sqlx::query_scalar(sql).fetch_one(&db.pool).await.unwrap(),
+            Self::Sqlite(dir) => {
+                let pool = sqlx::SqlitePool::connect_with(
+                    sqlx::sqlite::SqliteConnectOptions::new()
+                        .filename(dir.path().join("production.sqlite3")),
+                )
+                .await
+                .unwrap();
+                sqlx::query_scalar(sql).fetch_one(&pool).await.unwrap()
+            }
+        }
+    }
 }
 
 #[tokio::test]

@@ -5330,9 +5330,11 @@ dependencies = [
  "sea-query-sqlx",
  "serde",
  "sqlx",
+ "tempfile",
  "test-support",
  "thiserror 2.0.21",
  "tokio",
+ "url",
  "uuid",
 ]
 

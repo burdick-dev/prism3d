@@ -1,5 +1,7 @@
 //! The real bundled queue, with no Filament, Projects or device listener.
 mod common;
+#[path = "production_queue/fixture.rs"]
+mod fixture;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,10 +11,12 @@ use prism3d_contracts::host::production_access_v1::{
 };
 use prism3d_host::{LocalIdentity, LocalProductionSubmitters};
 use production_service::Store;
-use reqwest::StatusCode;
+use reqwest::{Response, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use fixture::{Database, owner};
 
 const HISTORY: Uuid = Uuid::from_u128(4);
 
@@ -36,106 +40,89 @@ async fn submitter(host: &common::App, cookie: &str) -> RecordedSubmitter {
     port.capture_submitter(&grant, &caller).await.unwrap()
 }
 
-async fn seed_queue(pool: &PgPool, owner: RecordedSubmitter) -> (Uuid, Uuid, Uuid) {
-    sqlx::query_as(
-        "with group_row as (
-            insert into submissions (submitter, grant_revision, submission_key)
-            values ($1,$2,gen_random_uuid()) returning id
-         ), requests as (
-            insert into plate_requests (id,submission_id,artifact_id,copies,requirements)
-            select gen_random_uuid(),group_row.id,gen_random_uuid(),5,'{\"format\":\"gcode\"}'
-            from group_row cross join generate_series(1,51)
-            returning id,submission_id,position
-         ), first_request as (
-            select id,submission_id from requests order by position limit 1
-         ), completed as (
-            insert into reservations (id,request_id,printer_id,outcome,decided_at)
-            select gen_random_uuid(),id,gen_random_uuid(),'accepted',now() from first_request
-         ), active as (
-            insert into reservations (id,request_id,printer_id)
-            select gen_random_uuid(),id,gen_random_uuid() from first_request returning printer_id
-         ), failed as (
-            insert into reservations (id,request_id,printer_id,outcome,decided_at)
-            select gen_random_uuid(),id,gen_random_uuid(),'failed',now() from first_request
-         )
-         select submission_id,id,printer_id from first_request cross join active",
-    )
-    .bind(Uuid::from(owner.profile))
-    .bind(Uuid::from(owner.revision))
-    .fetch_one(pool)
-    .await
-    .unwrap()
+#[tokio::test]
+async fn postgres_queue_reads_current_host_grants() {
+    reads_current_host_grants(Database::Postgres(test_support::postgres().await)).await;
 }
 
 #[tokio::test]
-async fn real_bundle_reads_only_the_production_database_and_current_host_grants() {
-    let workshop = common::database().await;
-    let production = test_support::postgres().await;
-    let app = common::serve_with(
-        &workshop,
-        options(Store::connect(&production.url).await.unwrap()),
-    )
-    .await;
-    let provider = common::test_provider().id;
-    let author = common::session_cookie(&workshop.host_pool, provider).await;
-    let viewer = common::admin_cookie(&workshop.host_pool, provider).await;
-    let actor = submitter(&app, &author).await;
-    let (submission, request, machine) = seed_queue(&production.pool, actor).await;
-    let response = common::client()
-        .get(format!("{}/api/production/queue", app.url))
-        .header("Cookie", &viewer)
+async fn sqlite_queue_reads_current_host_grants() {
+    reads_current_host_grants(Database::sqlite().await).await;
+}
+
+async fn read_queue(url: &str, cookie: &str) -> Response {
+    common::client()
+        .get(url)
+        .header("Cookie", cookie)
         .send()
         .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["cache-control"], "private, no-store");
-    let page = response.json::<Vec<Value>>().await.unwrap();
-    assert_eq!(page.len(), 50);
-    assert_eq!(
-        page[0],
-        json!({
-            "position":1,"submission_id":submission,"id":request,
-            "plate_number":null,"priority":0,"assigned_printer":null,"access_hold":false,
-            "requested":5,"claimed":1,"claimed_printers":[machine],"completed":1,
-            "failed":1,"cancelled":0,"rejected":0,"remaining":4,"unclaimed":2,"needs_replacement":1
-        })
-    );
+        .unwrap()
+}
+
+async fn reads_current_host_grants(production: Database) {
+    let workshop = common::database().await;
+    let app = common::serve_with(&workshop, options(production.open().await)).await;
+    let provider = common::test_provider().id;
+    let author = common::session_cookie(&workshop.host_pool, provider).await;
+    let admin = common::admin_cookie(&workshop.host_pool, provider).await;
+    let actor = submitter(&app, &author).await;
+    let (submission, request) = production.seed(actor).await;
+    let queue = format!("{}/api/production/queue", app.url);
+    for viewer in [&admin, &author] {
+        assert_first_page(read_queue(&queue, viewer).await, submission, request).await;
+    }
 
     sqlx::query("update profiles set suspended=true where id=$1")
         .bind(Uuid::from(actor.profile))
         .execute(&workshop.host_pool)
         .await
         .unwrap();
-    let restarted = common::serve_with(
-        &workshop,
-        options(Store::connect(&production.url).await.unwrap()),
-    )
-    .await;
-    let tail = common::client()
-        .get(format!("{}/api/production/queue?after=50", restarted.url))
-        .header("Cookie", &viewer)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json::<Vec<Value>>()
-        .await
-        .unwrap();
+    let restarted = common::serve_with(&workshop, options(production.open().await)).await;
+    let cursor = format!("{}/api/production/queue?after=50", restarted.url);
+    assert_held_tail(read_queue(&cursor, &admin).await).await;
+}
+
+async fn assert_held_tail(response: Response) {
+    assert_eq!(response.status(), StatusCode::OK);
+    let tail = response.json::<Vec<Value>>().await.unwrap();
     assert_eq!(tail.len(), 1);
     assert_eq!(tail[0]["position"], 51);
     assert_eq!(tail[0]["access_hold"], true);
+    assert_eq!(tail[0]["claimed_printers"], json!([]));
+    assert_eq!(tail[0]["unclaimed"], 5);
+}
+
+async fn assert_first_page(response: Response, submission: Uuid, request: Uuid) {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let page = response.json::<Vec<Value>>().await.unwrap();
+    assert_eq!(page.len(), 50);
+    assert_eq!(page[49]["position"], 50);
+    assert_eq!(
+        page[0],
+        json!({
+            "position":1,"submission_id":submission,"id":request,
+            "plate_number":4294967295_i64,"priority":-2,"assigned_printer":Uuid::from_u128(21),
+            "access_hold":false,"requested":8,"claimed":2,
+            "claimed_printers":[Uuid::from_u128(21),Uuid::from_u128(22)],"completed":1,
+            "failed":2,"cancelled":1,"rejected":1,"remaining":7,"unclaimed":2,"needs_replacement":3
+        })
+    );
 }
 
 #[tokio::test]
-async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
+async fn postgres_queue_is_read_only_and_requires_a_verified_viewer() {
+    read_only_and_verified_viewer(Database::Postgres(test_support::postgres().await)).await;
+}
+
+#[tokio::test]
+async fn sqlite_queue_is_read_only_and_requires_a_verified_viewer() {
+    read_only_and_verified_viewer(Database::sqlite().await).await;
+}
+
+async fn read_only_and_verified_viewer(production: Database) {
     let workshop = common::database().await;
-    let production = test_support::postgres().await;
-    let app = common::serve_with(
-        &workshop,
-        options(Store::connect(&production.url).await.unwrap()),
-    )
-    .await;
+    let app = common::serve_with(&workshop, options(production.open().await)).await;
     let admin = common::admin_cookie(&workshop.host_pool, common::test_provider().id).await;
     let queue = format!("{}/api/production/queue", app.url);
     let client = common::client();
@@ -162,42 +149,34 @@ async fn no_anonymous_reads_writes_or_queue_registration_when_omitted() {
         .unwrap();
     assert_eq!(absent.status(), StatusCode::NOT_FOUND);
 
-    sqlx::query("alter table plate_requests rename to unavailable")
-        .execute(&production.pool)
-        .await
-        .unwrap();
-    let unavailable = client
-        .get(&queue)
-        .header("Cookie", &admin)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
-
-    sqlx::query("alter table unavailable rename to plate_requests")
-        .execute(&production.pool)
-        .await
-        .unwrap();
-    let recovered = client
-        .get(&queue)
-        .header("Cookie", &admin)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(recovered.status(), StatusCode::OK);
-    assert_eq!(recovered.json::<Value>().await.unwrap(), json!([]));
-
+    assert_owner_outage(&production, &queue, &admin).await;
     sqlx::query("alter table profiles rename to unavailable")
         .execute(&workshop.host_pool)
         .await
         .unwrap();
-    let unavailable = client
-        .get(&queue)
-        .header("Cookie", &admin)
-        .send()
-        .await
-        .unwrap();
+    let unavailable = read_queue(&queue, &admin).await;
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+async fn assert_owner_outage(production: &Database, queue: &str, admin: &str) {
+    owner!(production, pool, {
+        sqlx::query("alter table plate_requests rename to unavailable")
+            .execute(pool)
+            .await
+            .unwrap();
+    });
+    let unavailable = read_queue(queue, admin).await;
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    owner!(production, pool, {
+        sqlx::query("alter table unavailable rename to plate_requests")
+            .execute(pool)
+            .await
+            .unwrap();
+    });
+    let recovered = read_queue(queue, admin).await;
+    assert_eq!(recovered.status(), StatusCode::OK);
+    assert_eq!(recovered.json::<Value>().await.unwrap(), json!([]));
 }
 
 async fn await_blocked_read(production: &PgPool, blocker: i32) {
@@ -217,15 +196,14 @@ async fn await_blocked_read(production: &PgPool, blocker: i32) {
 #[tokio::test]
 async fn revocation_while_the_queue_read_waits_prevents_disclosure() {
     let workshop = common::database().await;
-    let production = test_support::postgres().await;
-    let app = common::serve_with(
-        &workshop,
-        options(Store::connect(&production.url).await.unwrap()),
-    )
-    .await;
+    let owner = Database::Postgres(test_support::postgres().await);
+    let app = common::serve_with(&workshop, options(owner.open().await)).await;
     let cookie = common::session_cookie(&workshop.host_pool, common::test_provider().id).await;
     let viewer = submitter(&app, &cookie).await;
-    seed_queue(&production.pool, viewer).await;
+    owner.seed(viewer).await;
+    let Database::Postgres(production) = owner else {
+        unreachable!("only PostgreSQL has an access exclusive table lock")
+    };
     let mut gate = production.pool.begin().await.unwrap();
     sqlx::query("lock plate_requests in access exclusive mode")
         .execute(&mut *gate)

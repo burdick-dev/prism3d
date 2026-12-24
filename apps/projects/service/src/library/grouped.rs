@@ -11,8 +11,10 @@ use axum::extract::multipart::MultipartRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::post};
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use tokio::time::{Instant, timeout, timeout_at};
 use uuid::Uuid;
 
@@ -252,19 +254,35 @@ async fn private_project(
     binding: Uuid,
     generation: i64,
 ) -> Result<Uuid, ApiError> {
-    let (location, current): (Uuid, bool) = sqlx::query_as(
-        "select p.location_id, p.location_revision=$3 and p.working_generation=$4
-                and not exists (select from project_members where project_id=$1 and profile_id<>$2)
-         from projects p join project_members m on m.project_id=p.id
-         where p.id=$1 and m.profile_id=$2 and m.access='write'",
-    )
-    .bind(project)
-    .bind(profile)
-    .bind(binding)
-    .bind(generation)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(ApiError::not_found)?;
+    let other_members = Query::select()
+        .expr(1_i32)
+        .from("project_members")
+        .and_where(Expr::col("project_id").eq(project))
+        .and_where(Expr::col("profile_id").ne(profile))
+        .take();
+    let (sql, args) = Query::select()
+        .column(("p", "location_id"))
+        .expr(
+            Expr::col(("p", "location_revision"))
+                .eq(binding)
+                .and(Expr::col(("p", "working_generation")).eq(generation))
+                .and(Expr::not_exists(other_members)),
+        )
+        .from_as("projects", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_members",
+            "m",
+            Expr::col(("m", "project_id")).equals(("p", "id")),
+        )
+        .and_where(Expr::col(("p", "id")).eq(project))
+        .and_where(Expr::col(("m", "profile_id")).eq(profile))
+        .and_where(Expr::col(("m", "access")).eq("write"))
+        .build_sqlx(PostgresQueryBuilder);
+    let (location, current): (Uuid, bool) = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
     if !current {
         return Err(conflict());
     }

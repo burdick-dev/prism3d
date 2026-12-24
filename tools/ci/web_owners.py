@@ -6,7 +6,7 @@ import tempfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from xml.etree import ElementTree
+from xml.parsers import expat
 
 from tools.process import ROOT, ToolError, exit_status, run
 
@@ -86,13 +86,36 @@ def bun_test_command(suite: Suite, files: Sequence[str], output: Path) -> tuple[
 def _verify_test_run(files: Sequence[str], report: Path) -> None:
     if not report.is_file():
         raise ToolError(f"Bun produced no test report for {len(files)} selected files")
+    parser = expat.ParserCreate()
+    depth = 0
+    executed = 0
+    ran: set[str] = set()
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        nonlocal depth, executed
+        if depth == 0:
+            if tag != "testsuites":
+                raise ToolError("Bun test report has no testsuites root")
+            executed = int(attributes["tests"]) - int(attributes["skipped"])
+        elif depth == 1 and tag == "testsuite":
+            ran.add(attributes["file"])
+        depth += 1
+
+    def end(_tag: str) -> None:
+        nonlocal depth
+        depth -= 1
+
+    def refuse_dtd(name: str, _system: str | None, _public: str | None, _internal: int) -> None:
+        raise ToolError(f"Bun test report must not declare a DTD: {name}")
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.StartDoctypeDeclHandler = refuse_dtd
     try:
-        result = ElementTree.parse(report).getroot()
-        selected = set(files)
-        ran = {test.get("file", "") for test in result.findall("testsuite")}
-        executed = int(result.attrib["tests"]) - int(result.attrib["skipped"])
-    except (ElementTree.ParseError, KeyError, ValueError) as error:
+        parser.Parse(report.read_bytes(), True)
+    except (expat.ExpatError, KeyError, ValueError) as error:
         raise ToolError("Bun produced an invalid test report") from error
+    selected = set(files)
     if ran != selected:
         raise ToolError(f"Bun test files differ from selection: {', '.join(sorted(selected ^ ran))}")
     if executed <= 0:

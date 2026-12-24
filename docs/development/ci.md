@@ -113,7 +113,7 @@ The checks are:
 - `scripts`: `sh -n` and ShellCheck on the shell scripts; Ruff, mypy and the tests for `tools/`; the source [ratchet](#ratchet); Tailscale Compose validation; and the [package checks](#package-checks) `workshop`, `filament`, `catalog_override`, `project_storage` and `project_search`. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint on the workflows, `biome ci --error-on-warnings` on the web app and the behavioral tests, and `tsc` on the behavioral tests
 - `rust-lint`, `service` and `rust-report`: workspace formatting, then every selected service's Clippy and [ratchet](#ratchet) checks, test targets and LLVM coverage inputs; the report combines the selected inputs
-- `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release harness still tests the Host entry and assembled elements, and the workspace keeps its TypeScript, Lit and dependency checks. Cross-app, Host, shared and other composed web changes also run the existing release and bare-host builds, the artifact checks and `python3 -m tools.ci.lit_build`
+- `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `e2e`: [one small composed Workshop suite](../../e2e/composed.md), after the selected owner checks, against the real current PostgreSQL-backed package. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
@@ -130,7 +130,10 @@ In [hosted CI](../../.github/workflows/repo.yml), documentation-only changes ski
 repository-wide tooling and policy checks. An implementation change selects its app's service or web checks
 and its isolated browser suite. Machines code under `apps/printers` selects Printers. Filament's current
 crates stay in the Filament lane; Settings has no service lane. Storage has an independent service lane.
-There is no Observations service lane.
+There is no Observations service lane. Directly linked Rust providers also select the package suites
+that exercise their existing integration. For example, the Printers lane retains the legacy Workshop
+tests that launch Filament, and Storage implementation changes run the Filament and Projects callers.
+Changes confined to a service's tests do not add those consumers.
 
 A published browser manifest, owner conformance case or stand-in also selects the browser and web checks
 of its declared consumers. A versioned in-process port selects the shared contract tests and the affected
@@ -421,6 +424,8 @@ The `coverage` job assembles one LCOV report per selected source owner (`printer
 each selected flag for this head, run and attempt, plus carryforward evidence for omitted flags,
 before calling Codecov's `send-notifications` command. `manual_trigger` keeps Codecov from judging an
 incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
+If a full rerun narrows after the base is seeded, a previously measured omitted flag can still count
+when it was merged on the same head in an earlier attempt of that same workflow run.
 
 On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codecov's verdict and measured coverage on the PR head SHA, not GitHub's temporary merge commit:
 

@@ -18,7 +18,7 @@ from typing import Any
 
 from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check, compare, parse
 from tools.ci.rust_owners import OWNER_PACKAGES, plan, scope, workspace_packages
-from tools.process import ROOT, ToolError
+from tools.process import ROOT, ToolError, output
 
 BUDGET = Path(__file__).with_name("ratchet.txt")
 
@@ -168,8 +168,7 @@ def run_clippy(packages: Sequence[str] = ("--workspace",)) -> Iterable[str]:
     """Run Clippy on selected libraries and binaries with the ratcheted lints as warnings."""
     flags = [flag for rule in sorted(CLIPPY_RULES) for flag in ("-W", rule)]
     command = ["cargo", "clippy", "--locked", *packages, "--message-format=json", "--", *flags]
-    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
-    return result.stdout.splitlines()
+    return output(command, cwd=ROOT).splitlines()
 
 
 def scoped_budget(owner: str, budget: dict[Key, int], packages: Sequence[dict[str, Any]]) -> dict[Key, int]:

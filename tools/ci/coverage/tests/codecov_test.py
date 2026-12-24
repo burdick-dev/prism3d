@@ -178,6 +178,22 @@ class Uploads(unittest.TestCase):
             with self.subTest(old=old), self.assertRaises(ToolError):
                 uploads_merged(Answers({url: upload_page(WEB, old)}), f"{COMMITS}/head/", ["host-web"], "123-2")
 
+    def test_full_to_partial_rerun_reuses_only_merged_omitted_flags_from_the_same_run(self) -> None:
+        url = f"{COMMITS}/head/uploads/?page_size=100"
+        previous = replace(RUST, name="123-1-host-service")
+        for uploads, passes in (
+            ((WEB, previous), True),
+            ((WEB, replace(previous, state="pending")), False),
+            ((WEB, replace(previous, name="124-1-host-service")), False),
+            ((replace(WEB, name="123-1-host-web"), previous), False),
+        ):
+            with self.subTest(uploads=uploads):
+                fetch = Answers({url: upload_page(*uploads)})
+                self.assertEqual(
+                    uploads_merged(fetch, f"{COMMITS}/head/", ["host-web"], "123-2", frozenset({"host-service"})),
+                    passes,
+                )
+
     def test_uploads_are_read_from_codecovs_answer(self) -> None:
         self.assertEqual(parse_uploads(upload_page(RUST)), [RUST])
 

@@ -25,11 +25,11 @@ class Changes(unittest.TestCase):
 
     def test_implementation_changes_select_only_the_owning_service_or_web_lane_and_browser(self) -> None:
         for app, service in (
-            ("filament", "crates/filament-service/src/inventory.rs"),
-            ("filament", "apps/filament/service/src/inventory.rs"),
-            ("printers", "apps/printers/service/src/printers/store.rs"),
-            ("projects", "apps/projects/service/src/library/store.rs"),
-            ("production", "apps/production/service/src/lib.rs"),
+            ("filament", "crates/filament-service/tests/inventory/main.rs"),
+            ("filament", "apps/filament/service/tests/inventory/main.rs"),
+            ("printers", "apps/printers/service/tests/preferences.rs"),
+            ("projects", "apps/projects/service/tests/library.rs"),
+            ("production", "apps/production/service/tests/store.rs"),
         ):
             with self.subTest(path=service):
                 owner = frozenset({app})
@@ -46,15 +46,38 @@ class Changes(unittest.TestCase):
         self.assertEqual(result, Selection(browser=frozenset({"projects"})))
         self.assertEqual(result.coverage, [])
 
+    def test_legacy_in_tree_service_dependencies_keep_their_consumer_integration_tests(self) -> None:
+        for path, owner, services in (
+            ("crates/filament-service/src/lib.rs", "filament", {"filament", "printers"}),
+            ("apps/filament/service/src/lib.rs", "filament", {"filament", "printers"}),
+            ("crates/filament/src/import/mod.rs", "filament", {"filament", "host", "printers"}),
+            ("apps/printers/service/src/lib.rs", "printers", {"filament", "printers"}),
+            (
+                "apps/production/service/migrations/0001_production.sql",
+                "production",
+                {"production", "printers", "projects"},
+            ),
+            ("apps/projects/service/src/lib.rs", "projects", {"printers", "projects"}),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    select([path], self.consumers), Selection(frozenset(services), browser=frozenset({owner}))
+                )
+
     def test_multi_app_changes_select_the_real_composed_check_but_not_every_owner(self) -> None:
         result = select(
             ["apps/printers/service/src/printers/store.rs", "apps/settings/web/src/page.ts"], self.consumers
         )
         self.assertEqual(
             result,
-            Selection(frozenset({"printers"}), frozenset({"settings"}), frozenset({"printers", "settings"}), POSTGRES),
+            Selection(
+                frozenset({"filament", "printers"}),
+                frozenset({"settings"}),
+                frozenset({"printers", "settings"}),
+                POSTGRES,
+            ),
         )
-        self.assertEqual(result.coverage, ["printers-service", "settings-web"])
+        self.assertEqual(result.coverage, ["filament-service", "printers-service", "settings-web"])
 
     def test_in_process_contract_selects_both_app_readers_and_its_own_contract_tests(self) -> None:
         result = select(["crates/contracts/src/machines/print_records_v1/record.rs"], self.consumers)
@@ -66,8 +89,12 @@ class Changes(unittest.TestCase):
 
     def test_storage_is_independent_and_its_public_contract_adds_consumers(self) -> None:
         self.assertEqual(
-            select(["storage/service/migrations/sqlite/0005_local_enrollments.sql"], self.consumers),
+            select(["storage/service/tests/registry.rs"], self.consumers),
             Selection(service=frozenset({"storage"})),
+        )
+        self.assertEqual(
+            select(["storage/service/migrations/sqlite/0005_local_enrollments.sql"], self.consumers),
+            Selection(service=frozenset({"filament", "printers", "projects", "storage"})),
         )
         result = select(["crates/contracts/src/storage/objects_v1/authority.rs"], self.consumers)
         apps = frozenset({"filament", "projects"})

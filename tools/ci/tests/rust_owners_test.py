@@ -97,7 +97,7 @@ class OwnerPlan(unittest.TestCase):
         ]:
             with (
                 self.subTest(missing=missing, unexpected=unexpected),
-                patch("tools.ci.rust_owners.subprocess.check_output", return_value=json_lines(artifacts)),
+                patch("tools.ci.rust_owners.output", return_value=json_lines(artifacts)),
                 self.assertRaises(TargetMismatchError) as raised,
             ):
                 build_tests(["cargo", "test"], expected, {})
@@ -144,7 +144,7 @@ class OwnerPlan(unittest.TestCase):
             {"reason": "build-finished", "success": True},
         ]
         expected = plan(self.packages)["filament"]
-        with patch("tools.ci.rust_owners.subprocess.check_output", return_value=json_lines(artifacts)):
+        with patch("tools.ci.rust_owners.output", return_value=json_lines(artifacts)):
             self.assertCountEqual(
                 build_tests(["cargo", "test"], expected, {}),
                 [

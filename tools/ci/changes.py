@@ -48,6 +48,17 @@ SHARED_INPUTS = (
 )
 SHARED_FILES = {"Dockerfile", ".dockerignore", "codecov.yml"}
 
+# Temporary in-tree Rust dependencies that do not yet go through a versioned
+# port. Only provider inputs, not changes confined to a provider's tests,
+# need these integration consumers. The prism3d bundle harness runs in Printers.
+LEGACY_SERVICE_READERS = {
+    "filament": frozenset({"printers"}),
+    "printers": frozenset({"filament"}),
+    "production": frozenset({"printers", "projects"}),
+    "projects": frozenset({"printers"}),
+    "storage": frozenset({"filament", "projects", "printers"}),
+}
+
 
 @dataclass(frozen=True)
 class Selection:
@@ -81,6 +92,17 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
+def service_owners(path: str, owner: str) -> frozenset[str]:
+    """Keep direct provider/consumer integration coverage while crates are still linked."""
+    if "/tests/" in path:
+        return frozenset({owner})
+    consumers = LEGACY_SERVICE_READERS.get(owner, frozenset())
+    if path.startswith("crates/filament/"):
+        # Host AI links the Filament import library, not the Filament service.
+        consumers |= {"host"}
+    return consumers | {owner}
+
+
 def app_change(path: str, owner: str) -> Selection:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
@@ -89,7 +111,7 @@ def app_change(path: str, owner: str) -> Selection:
     if path.startswith(f"apps/{owner}/web/") or owner == "settings":
         return Selection(web=app, browser=app)
     if path.startswith((f"apps/{owner}/service/", "crates/")):
-        return Selection(service=app, browser=app)
+        return Selection(service=service_owners(path, owner), browser=app)
     return Selection(service=app, web=app, browser=app)
 
 
@@ -108,7 +130,7 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     if owner is not None:
         return app_change(path, owner)
     if path.startswith("storage/service/"):
-        return Selection(service=frozenset({"storage"}))
+        return Selection(service=service_owners(path, "storage"))
     if path in SHARED_FILES or path.startswith(SHARED_INPUTS) or path.startswith("compose"):
         return FULL
     if path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"}:

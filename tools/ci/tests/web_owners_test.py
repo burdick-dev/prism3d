@@ -116,6 +116,15 @@ class WebOwnersTest(unittest.TestCase):
             self.run_suites(web_owners.OWNERS["settings"])
         self.assertFalse(self.report.exists())
 
+    def test_dtd_is_rejected_before_using_a_bun_report(self) -> None:
+        report = self.root / "junit.xml"
+        report.write_text(
+            f'<!DOCTYPE testsuites [<!ENTITY file "{SETTINGS_TEST}">]>'
+            '<testsuites tests="1" skipped="0"><testsuite file="&file;" /></testsuites>'
+        )
+        with self.assertRaises(ToolError):
+            web_owners._verify_test_run((SETTINGS_TEST,), report)
+
     def test_host_shared_and_release_have_distinct_inputs(self) -> None:
         host = "host/web/src/__tests__/host.test.ts"
         shared = "shared/web/__tests__/shared.test.ts"

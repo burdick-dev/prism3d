@@ -123,8 +123,7 @@ def verify(expected: Sequence[Target], actual: Sequence[Target]) -> None:
 
 def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[str, str]) -> list[str]:
     """Use Cargo's artifact list, not a scan of the cache or a build-layout convention."""
-    # Keep compilation progress and rendered diagnostics on stderr as Cargo prints them.
-    build = subprocess.check_output([*command, "--no-run", "--message-format=json-render-diagnostics"], env=env)
+    build = output([*command, "--no-run", "--message-format=json-render-diagnostics"], env=env)
     artifacts = [
         message
         for line in build.splitlines()

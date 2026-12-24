@@ -1,12 +1,15 @@
 import itertools
+import os
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 from tools.ci.changes import FULL, SERVICES, WEB
 from tools.ci.coverage.owners import read_owners
 from tools.ci.gate import JOBS
 from tools.ci.rust_owners import OWNER_PACKAGES
 from tools.ci.web_owners import OWNERS
+from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, Sandbox
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
@@ -26,6 +29,21 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertEqual(SERVICES, set(OWNER_PACKAGES))
         self.assertEqual(WEB, set(OWNERS))
         self.assertCountEqual(FULL.coverage, read_owners().keys())
+
+    def test_the_workflow_build_project_reaches_the_sandbox_without_rebuilding(self) -> None:
+        project = self.jobs["e2e"]["env"][COMPOSED_IMAGE_PROJECT]
+        project = project.replace("${{ github.run_id }}", "123").replace("${{ github.run_attempt }}", "2")
+        project = project.replace("${{ matrix.backend }}", "postgres")
+        with patch.dict(os.environ, {COMPOSED_IMAGE_PROJECT: project}), patch("tools.e2e.sandbox.run") as run:
+            sandbox = Sandbox("composed", None)
+            sandbox.build()
+            self.assertCountEqual(
+                [call.args[0] for call in run.call_args_list],
+                [
+                    ["docker", "tag", "--", f"{project}-{name}", f"{sandbox.project}-{name}"]
+                    for name in ("prism3d", "workshop-schema", "projects", "mocks")
+                ],
+            )
 
     def test_coverage_starts_without_waiting_for_the_browser_scenarios(self) -> None:
         self.assertEqual(

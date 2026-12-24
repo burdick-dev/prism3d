@@ -381,7 +381,7 @@ def commit_uploads(fetch: Fetch, commit: str) -> list[Upload] | None:
 def uploads_merged(
     fetch: Fetch, commit: str, flags: Sequence[str], attempt: str, carried: frozenset[str] = frozenset()
 ) -> bool:
-    """Require this attempt's uploads and completed carryforward evidence for omitted flags."""
+    """Require this attempt's uploads and coverage evidence for every omitted flag."""
     data = commit_uploads(fetch, commit)
     if data is None:
         return False
@@ -392,7 +392,20 @@ def uploads_merged(
         for upload in data
         if upload.upload_type == "carriedforward" and upload.state == "complete" and len(upload.flags) == 1
     }
-    return uploads_ready(data, flags, attempt) and carried <= carried_flags
+    # Re-running all jobs keeps the same tested merge, but can narrow selection
+    # after main seeds a baseline. A measured flag from an earlier attempt of
+    # this run is also valid on this head; uploads from other runs are not.
+    run_id, current_attempt = attempt.split("-")
+    prior_flags = {
+        match[2]
+        for upload in data
+        if upload.upload_type == "uploaded"
+        and upload.state == "merged"
+        and (match := re.fullmatch(rf"{re.escape(run_id)}-(\d+)-(.+)", upload.name))
+        and int(match[1]) < int(current_attempt)
+        and upload.flags == (match[2],)
+    }
+    return uploads_ready(data, flags, attempt) and carried <= carried_flags | prior_flags
 
 
 def baseline_ready(fetch: Fetch, commits: str, base_sha: str, flags: Sequence[str]) -> bool:

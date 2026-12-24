@@ -25,7 +25,7 @@ the Chromium system dependencies and print the build plan for the tested checkou
 bun install --cwd e2e --frozen-lockfile
 (cd e2e && bunx playwright install-deps chromium)
 
-export PRISM3D_E2E_COMPOSED_IMAGE_PROJECT="prism3d-e2e-images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+export PRISM3D_E2E_COMPOSED_IMAGE_PROJECT="prism3d-e2e-images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-postgres"
 docker compose --env-file /dev/null -p "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT" \
   -f compose.yaml -f e2e/compose.yaml build --print > "$RUNNER_TEMP/composed.json"
 ```

@@ -41,7 +41,7 @@ export type Card = {
   material: string;
   diameters: number[];
   color_count: number;
-  swatches: string[];
+  swatches: (string | null)[];
   nozzle: Temperatures;
   bed: Temperatures;
   drying: Drying;
@@ -143,6 +143,8 @@ export type FilamentPage = {
   owned: Record<string, number>;
   /** Names resolved for the requested locale, keyed by canonical color ID. */
   localized_names?: Readonly<Record<string, string>>;
+  /** Display-only HEX fallbacks keyed by canonical color ID. */
+  approximate_swatches?: Readonly<Record<string, string>>;
 };
 
 /** A color, its filament, and how many spools of it you own. */
@@ -153,6 +155,8 @@ export type ColorPage = {
   owned: number;
   /** The name resolved for the requested locale, if any. */
   localized_name?: string;
+  /** Display-only HEX fallback; never a substitute for the color's data. */
+  approximate_swatch?: string;
 };
 
 /** The catalog's search and filters, as they are kept in the page's address. */

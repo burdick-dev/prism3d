@@ -19,6 +19,7 @@ mod slot;
 mod source;
 mod store;
 pub(crate) mod suggest;
+mod swatches;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

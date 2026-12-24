@@ -2,6 +2,7 @@ import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { addSpoolHref } from "../../add-spool/address";
 import { CatalogLocale, displayColorName } from "../../catalog/locale";
+import { catalogDot, catalogSwatch } from "../../catalog/swatches";
 import { colorCard, productDetails } from "../../color-page/cards";
 import { colorMeta } from "../../color-page/color-values";
 import { type ColorPage, filamentHref, getColor } from "../../data/catalog";
@@ -15,7 +16,6 @@ import { attribution, stockChange } from "../../frame";
 import { capabilities } from "../../host";
 import { focusLabelCard, labelCard } from "../../label-card";
 import { link } from "../../link";
-import { swatch } from "../../swatch";
 import { banner, uniqueId } from "../../ui";
 import "./color-detail.css";
 
@@ -72,7 +72,7 @@ class FilamentColorDetail extends LitElement {
       ${this.heading(value)}
       <div class="color-columns filament-color-detail-columns">
         <div class="color-main filament-color-detail-main">
-          ${colorCard(color, `${this.section}-color`)}
+          ${colorCard(color, `${this.section}-color`, value.approximate_swatch)}
           ${productDetails(filament, color, `${this.section}-product`)}
         </div>
         <div class="color-side filament-color-detail-side">
@@ -95,12 +95,12 @@ class FilamentColorDetail extends LitElement {
     `;
   }
 
-  private heading({ filament, color, owned, localized_name }: ColorPage) {
+  private heading({ filament, color, owned, localized_name, approximate_swatch }: ColorPage) {
     const from = capabilities().printers ? fromOf(this.search) : "";
     const name = displayColorName(color.name, localized_name);
     const originalId = name !== color.name ? `${this.section}-original` : nothing;
     return html`<header class="filament-title color-title filament-color-detail-heading">
-      ${swatch({ hex: color.hex, hexes: color.hexes, size: 64 })}
+      ${catalogDot({ ...catalogSwatch(color, approximate_swatch), size: 64 })}
       <div class="filament-color-detail-heading-text">
         <p class="brand filament-color-detail-brand">${filament.brand.name} ${filament.name}</p>
         <h1 class="filament-color-detail-page-title" tabindex="-1" aria-describedby=${originalId}>${name}</h1>

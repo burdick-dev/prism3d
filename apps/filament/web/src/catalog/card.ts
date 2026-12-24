@@ -2,14 +2,14 @@ import { html, nothing } from "lit";
 import { type Card, filamentHref } from "../data/catalog";
 import { counted, degrees, drying, summary } from "../data/format";
 import { link } from "../link";
-import { swatch } from "../swatch";
+import { catalogDot } from "./swatches";
 
 export function filamentCard(filament: Card) {
   const hidden = filament.color_count - filament.swatches.length;
   return html`
     <li class="filament-card filament-catalog-card">
       <div class="swatches filament-catalog-swatches" aria-hidden="true">
-        ${filament.swatches.map((hex) => swatch({ hex }))}
+        ${filament.swatches.map((hex) => catalogDot({ hex }))}
         ${hidden > 0 ? html`<span class="more filament-catalog-meta">+${hidden}</span>` : nothing}
       </div>
       <div class="names">

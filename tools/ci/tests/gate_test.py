@@ -23,6 +23,11 @@ class Gate(unittest.TestCase):
     def test_the_plan_to_gate_path_allows_only_intended_skips(self) -> None:
         for paths, selected in (
             (["docs/development/ci.md"], set()),
+            ([".github/actions/setup-rust-coverage/action.yml"], SERVICE | {"scripts", "lint", "coverage"}),
+            (["tools/ci/web_owners.py"], WEB | {"scripts", "lint", "coverage"}),
+            (["tools/ci/coverage/reports.py"], SERVICE | WEB | {"scripts", "lint", "coverage"}),
+            (["tools/e2e/sandbox.py"], {"scripts", "e2e"}),
+            (["tools/e2e/tests/sandbox_test.py"], {"scripts"}),
             (["apps/settings/web/src/page.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
             (
                 ["apps/printers/service/src/printers/mod.rs"],

@@ -5,7 +5,7 @@ import fnmatch
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
     "shell": (".agents/prepare", ".agents/setup", "*.sh"),
-    "python": ("tools/*", "pyproject.toml", ".github/workflows/*", ".github/actions/*", "*.sh"),
+    "python": ("tools/*", "pyproject.toml", "codecov.yml", ".github/workflows/*", ".github/actions/*", "*.sh"),
     "source": ("*.rs", "*.ts", "*.tsx", "*.css", "tools/ci/ratchet*", "tools/ci/budget.py"),
     "migrations": ("*/migrations/*", "tools/ci/migration_numbers.py"),
     "queries": ("*/src/*.rs", "tools/ci/ast-grep/owner-queries/*", "bun.lock", "package.json"),

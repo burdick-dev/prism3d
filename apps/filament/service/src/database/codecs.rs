@@ -77,3 +77,6 @@ impl From<Stored<Option<Decimal>>> for Option<Decimal> {
         value.0
     }
 }
+
+#[cfg(test)]
+mod tests;

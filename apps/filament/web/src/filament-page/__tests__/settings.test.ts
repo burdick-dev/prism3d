@@ -70,7 +70,7 @@ test("its codes each name their catalog", () => {
   expect(colorValues(color)).toEqual([
     { label: "RGB", value: "27, 27, 27", source: "From the catalog hex" },
     { label: "Lab", value: "10.2, −0.4, 0.3", source: "OpenPrintTag" },
-    { label: "TD", value: "1.5", source: "Open Filament DB" },
+    { label: "Transmission distance (TD)", value: "1.5", source: "Open Filament DB" },
     { label: "RAL", value: "9004 Signal black", source: "OpenPrintTag" },
     { label: "Pantone", value: "—", source: "No catalog has it" },
     { label: "Traits", value: "Matte", source: "Open Filament DB" },
@@ -81,7 +81,11 @@ test("its traits read as words, not catalog codes", () => {
 });
 test("a color with no traits says none are recorded, by the catalog that lists it", () => {
   expect(colorValues(cotton).at(-1)).toEqual({ label: "Traits", value: "None recorded", source: "Open Filament DB" });
-  expect(colorValues(cotton)[2]).toEqual({ label: "TD", value: "—", source: "No catalog has it" });
+  expect(colorValues(cotton)[2]).toEqual({
+    label: "Transmission distance (TD)",
+    value: "—",
+    source: "No catalog has it",
+  });
 });
 test("RGB comes only from a six-digit hex", () => {
   expect(rgbOf("#5EBDDB")).toBe("94, 189, 219");

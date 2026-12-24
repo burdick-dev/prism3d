@@ -30,7 +30,7 @@ export function colorValues(color: Color): Value[] {
     rgb ? { label: "RGB", value: rgb, source: "From the catalog hex" } : known("RGB", null, "hex"),
     known("Lab", color.lab ? color.lab.map(signed).join(", ") : null, "lab"),
     known(
-      "TD",
+      "Transmission distance (TD)",
       color.transmission_distance !== null ? String(color.transmission_distance) : null,
       "transmission_distance",
     ),

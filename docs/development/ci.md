@@ -419,6 +419,12 @@ For normal development use `cargo test`. To reproduce a PR owner lane with `llvm
 
 On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass. A Repowise upload failure warns without failing CI.
 
+Main's **Collect coverage** job packs every owner report into an artifact retained for 30 days.
+**Publish coverage** downloads and revalidates those reports for the exact push SHA and workflow run.
+After an upload or evaluation request fails, rerun the failed coverage job, not all jobs. Main reuses
+its packed reports; PRs reuse their existing producer artifacts. A job rerun sends a fresh set of
+Codecov uploads for the new attempt. Missing or expired artifacts cannot be replaced by another run.
+
 The `coverage` job assembles one LCOV report per selected source owner (`printers-service`,
 `printers-web`, etc.). It checks the exact reports before any upload and waits for Codecov to process
 each selected flag for this head, run and attempt, plus carryforward evidence for omitted flags,
@@ -435,7 +441,13 @@ On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codeco
   tested merge's base has a complete set of owner uploads. A legacy, still-running or inaccessible
   baseline collects all service and web owner reports in that PR; it does not widen the browser or
   composed selection. Main coverage seeds all flags, and never overlaps them with legacy `rust`/`web`.
-- Documentation-only PRs skip coverage. Otherwise, each wait times out after three minutes and fails the job. Re-run `coverage` after a service outage to upload fresh reports from the retained artifacts.
+- Documentation-only PRs skip coverage. Upload processing and verdict polling normally have three
+  minutes each. Transient lookup failures are retried within those waits without uploading again.
+  The logs identify the stage that timed out, head SHA and run attempt. If the verdict is blocked
+  on the exact tested base's file report and its Main coverage run is active, allow up to 15 more
+  minutes and link that run in the log. GitHub run metadata only controls the wait: the same fresh
+  verdict and exact Codecov reports must still pass. If the base run failed, recover its publication
+  first, then retry PR coverage. A measured coverage failure needs a coverage fix, not a retry.
 
 Flag paths are disjoint and follow source ownership, not where a test ran. One owner can exercise a
 second owner's code: the Rust merge and Bun report assembly keep those measured hits for flags selected

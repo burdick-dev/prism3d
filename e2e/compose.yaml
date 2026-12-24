@@ -10,9 +10,9 @@ services:
       machines_database: !reset null
     depends_on:
       machines-postgres: !reset null
-    environment: &machines_sqlite
+    environment:
       PRISM3D_MACHINES_DATABASE_URL: !reset null
-      PRISM3D_MACHINES_SQLITE_PATH: /var/lib/prism3d/settings/machines.sqlite3
+      PRISM3D_MACHINES_SQLITE_PATH: &machines_sqlite_path /var/lib/prism3d/settings/machines.sqlite3
     volumes:
       # The disposable runtime volume already has a directory writable by the image's UID.
       - prism3d_settings:/var/lib/prism3d/settings
@@ -44,7 +44,9 @@ services:
       default:
         aliases: [home-assistant]
     environment:
-      <<: *machines_sqlite
+      # Compose 5.1 drops inherited !reset tags from YAML merge keys.
+      PRISM3D_MACHINES_DATABASE_URL: !reset null
+      PRISM3D_MACHINES_SQLITE_PATH: *machines_sqlite_path
       PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:

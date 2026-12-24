@@ -3,10 +3,14 @@
 //! workshop, for every profile. A provider is only the connection: each profile chooses, for each
 //! feature, a model from those its providers list.
 
-use sqlx::PgConnection;
-use sqlx::PgPool;
+use sea_query::{
+    Condition, Expr, ExprTrait, IntoColumnRef, LockType, OnConflict, Order, PostgresQueryBuilder,
+    Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::key_check::still_current;
@@ -77,38 +81,57 @@ pub enum Outcome {
     Changed,
 }
 
-macro_rules! columns {
-    () => {
-        "id, owner_id, kind, address, confirmed_host, sealed_key, updated_at"
-    };
+pub(super) const PROVIDERS: &str = "ai_providers";
+pub(super) const SAVED_COLUMNS: [&str; 7] = [
+    "id",
+    "owner_id",
+    "kind",
+    "address",
+    "confirmed_host",
+    "sealed_key",
+    "updated_at",
+];
+
+pub(super) fn known_kind(column: impl IntoColumnRef) -> Expr {
+    Expr::col(column).is_in(Kind::KNOWN)
+}
+
+/// A provider this version can use, owned by `profile` or shared with the workshop.
+pub(super) fn usable_by(profile: Uuid) -> Condition {
+    Condition::all().add(known_kind("kind")).add(
+        Expr::col("owner_id")
+            .eq(profile)
+            .or(Expr::col("owner_id").is_null()),
+    )
+}
+
+fn visible_providers(profile: Uuid) -> SelectStatement {
+    Query::select()
+        .columns(SAVED_COLUMNS)
+        .from(PROVIDERS)
+        .cond_where(usable_by(profile))
+        .take()
 }
 
 /// The providers `profile` may use, its own and the workshop's, in the order they were added.
 pub async fn list(pool: &PgPool, profile: Uuid) -> Result<Vec<Saved>, sqlx::Error> {
-    sqlx::query_as(concat!(
-        "select ",
-        columns!(),
-        " from ai_providers where kind = any($1) and (owner_id = $2 or owner_id is null) ",
-        "order by created_at, id"
-    ))
-    .bind(Kind::KNOWN)
-    .bind(profile)
-    .fetch_all(pool)
-    .await
+    let (sql, args) = visible_providers(profile)
+        .order_by("created_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 /// The provider `id`, if it is connected and `profile` may use it.
 pub async fn one(pool: &PgPool, profile: Uuid, id: Uuid) -> Result<Option<Saved>, sqlx::Error> {
-    sqlx::query_as(concat!(
-        "select ",
-        columns!(),
-        " from ai_providers where id = $1 and kind = any($2) and (owner_id = $3 or owner_id is null)"
-    ))
-    .bind(id)
-    .bind(Kind::KNOWN)
-    .bind(profile)
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = visible_providers(profile)
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Connects a new provider as `id`, the id its key was sealed for.
@@ -123,19 +146,30 @@ pub async fn add(
     if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
-    let added: Option<Saved> = sqlx::query_as(concat!(
-        "insert into ai_providers (id, owner_id, kind, address, confirmed_host, sealed_key) ",
-        "values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning ",
-        columns!()
-    ))
-    .bind(id)
-    .bind(writing.owner)
-    .bind(writing.kind)
-    .bind(writing.address)
-    .bind(writing.confirmed_host)
-    .bind(writing.sealed_key)
-    .fetch_optional(change)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table(PROVIDERS)
+        .columns([
+            "id",
+            "owner_id",
+            "kind",
+            "address",
+            "confirmed_host",
+            "sealed_key",
+        ])
+        .values_panic([
+            id.into(),
+            writing.owner.into(),
+            writing.kind.stored_name().into(),
+            writing.address.into(),
+            writing.confirmed_host.into(),
+            writing.sealed_key.map(<[u8]>::to_vec).into(),
+        ])
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .returning(Query::returning().columns(SAVED_COLUMNS))
+        .build_sqlx(PostgresQueryBuilder);
+    let added: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(change)
+        .await?;
     Ok(added.map_or(Outcome::Duplicate, Outcome::Saved))
 }
 
@@ -160,17 +194,13 @@ pub async fn change(
     if let Some(refused) = refusal(change, writing).await? {
         return Ok(refused);
     }
-    let current: Option<Saved> = sqlx::query_as(concat!(
-        "select ",
-        columns!(),
-        " from ai_providers where id = $1 and kind = any($2) ",
-        "and (owner_id = $3 or owner_id is null) for update"
-    ))
-    .bind(id)
-    .bind(Kind::KNOWN)
-    .bind(profile)
-    .fetch_optional(&mut *change)
-    .await?;
+    let (sql, args) = visible_providers(profile)
+        .and_where(Expr::col("id").eq(id))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let current: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *change)
+        .await?;
     let current = match current {
         None => return Ok(Outcome::Missing),
         Some(current) if current.updated_at != revision || moved(&current, writing) => {
@@ -209,17 +239,18 @@ async fn update(
     writing: &Writing<'_>,
     sealed: Option<Vec<u8>>,
 ) -> Result<Outcome, sqlx::Error> {
-    let updated = sqlx::query_as(concat!(
-        "update ai_providers set address = $2, confirmed_host = $3, sealed_key = $4, ",
-        "updated_at = now() where id = $1 returning ",
-        columns!()
-    ))
-    .bind(id)
-    .bind(writing.address)
-    .bind(writing.confirmed_host)
-    .bind(sealed)
-    .fetch_one(change)
-    .await;
+    let (sql, args) = Query::update()
+        .table(PROVIDERS)
+        .value("address", writing.address)
+        .value("confirmed_host", writing.confirmed_host)
+        .value("sealed_key", sealed)
+        .value("updated_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(id))
+        .returning(Query::returning().columns(SAVED_COLUMNS))
+        .build_sqlx(PostgresQueryBuilder);
+    let updated = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_one(change)
+        .await;
     written(updated)
 }
 
@@ -248,16 +279,15 @@ pub async fn remove(
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Saved>, sqlx::Error> {
-    sqlx::query_as(concat!(
-        "delete from ai_providers where id = $1 and kind = any($2) ",
-        "and (owner_id = $3 or owner_id is null) returning ",
-        columns!()
-    ))
-    .bind(id)
-    .bind(Kind::KNOWN)
-    .bind(profile)
-    .fetch_optional(change)
-    .await
+    let (sql, args) = Query::delete()
+        .from_table(PROVIDERS)
+        .and_where(Expr::col("id").eq(id))
+        .cond_where(usable_by(profile))
+        .returning(Query::returning().columns(SAVED_COLUMNS))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(change)
+        .await
 }
 
 #[cfg(test)]

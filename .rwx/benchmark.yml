@@ -58,6 +58,10 @@ tasks:
 
   - key: printers-web
     use: web-dependencies
+    # The owner suite and its LCOV collection exceed the default 8 GB runner.
+    runner:
+      cpus: 4
+      memory: 16gb
     filter:
       - *manifests
       - "**/node_modules"
@@ -77,10 +81,11 @@ tasks:
 
   - key: rust-tools
     use: rust
+    # rust-lang/install ships LLVM with the standalone distribution, without rustup.
     run: |
+      test -x "$(rustc --print target-libdir)/../bin/llvm-cov"
       sudo apt-get update
       sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev cmake ffmpeg
-      rustup component add llvm-tools-preview
       curl -fsSL https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz -o /tmp/cov.tar.gz
       echo 'd01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  /tmp/cov.tar.gz' | sha256sum -c -
       sudo tar -xzf /tmp/cov.tar.gz -C /usr/local/bin cargo-llvm-cov
@@ -93,7 +98,6 @@ tasks:
       cpus: 4
       memory: 16gb
     env:
-      RUSTUP_TOOLCHAIN: "1.101.0"
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
       CARGO_INCREMENTAL: "0"
     filter:

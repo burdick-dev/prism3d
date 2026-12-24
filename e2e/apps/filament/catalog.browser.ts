@@ -41,7 +41,7 @@ for (const width of [1280, 390]) {
     await page.getByRole("link", { name: "PolyTerra PLA", exact: true }).click();
 
     const grid = page.getByRole("region", { name: "Colors" });
-    const row = grid.getByRole("listitem").filter({ has: grid.getByRole("link", { name: "Copper" }) });
+    const row = grid.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Copper" }) });
     await expect(row.locator(".swatch")).toHaveCSS("background-color", copperFill);
     await row.getByRole("link", { name: "Copper" }).click();
 

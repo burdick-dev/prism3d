@@ -93,8 +93,8 @@ pub struct Card {
     pub material: String,
     pub diameters: Vec<f64>,
     pub color_count: usize,
-    /// The first few colors' hexes.
-    pub swatches: Vec<String>,
+    /// The first few colors' display swatches. A color with no known shade has a placeholder.
+    pub swatches: Vec<Option<String>>,
     pub nozzle: Option<Temperatures>,
     pub bed: Option<Temperatures>,
     pub drying: Option<Drying>,
@@ -192,11 +192,13 @@ impl Catalog {
         }
         let sql = format!(
             "select m.*, (select count(*) from colors c where c.filament_id = m.id) as color_count, \
-               (select json_group_array(hex) from (select hex from colors c \
-                where c.filament_id = m.id and hex is not null order by fold(name), id \
+               (select json_group_array(shade) from ( \
+                select coalesce(c.hex, json_extract(c.hexes, '$[0]'), ({approximate})) as shade \
+                from colors c where c.filament_id = m.id order by fold(c.name), c.id \
                 limit {SWATCHES})) as swatches \
              from ({matching}) m order by fold(m.brand_name), fold(m.name), m.id \
-             limit {limit} offset {offset}"
+             limit {limit} offset {offset}",
+            approximate = super::swatches::APPROXIMATE_SWATCH
         );
         let mut statement = db.prepare(&sql)?;
         page.filaments = statement

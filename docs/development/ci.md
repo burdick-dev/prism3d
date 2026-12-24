@@ -146,7 +146,15 @@ Independent policy workflows are not part of this selector. Selection uses both 
 | Versioned in-process port or published browser manifest | The contract tests and the owner/readers from [`browser_apps.py`](../../tools/ci/browser_apps.py), or the web/browser owners derived from publication `uses`. Also run the applicable combined checks. |
 | Storage, Host or shared build input | Keep direct runtime consumers (e.g. Storage links into Filament and Projects). Shared language inputs such as `Cargo.lock`, `shared/web`, or `bun.lock` fan out within that language plus composition. |
 | API docs/adapter, migration, shell, tooling or package inputs | Select the applicable steps from [`check_inputs.py`](../../tools/ci/check_inputs.py). For example, `deploy/compose/filament.settings.yaml` selects the Filament package check; prose in its guide does not. |
-| Repository workflow, selector, runner or coverage pipeline | Rehearse the full evidence pipeline when its implementation changes. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+| Rust runner or Rust coverage setup | All Rust owners, including the combined Rust harness, and coverage. No browser, package or web jobs. |
+| Web owner runner, Lit build checks or web LCOV tooling | Web owners, the shared release build and coverage. No Rust, browser or package jobs. |
+| Shared coverage tooling, publishing action, Main coverage workflow or `codecov.yml` | Both languages' coverage producers and coverage, without browsers or packages. |
+| `tools/e2e/sandbox.py` | The composed browser job, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
+| Repository workflow, selector or gate | Exercise all jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+
+Selections combine across the whole PR. The applicable tooling checks still run in each case.
+If the exact tested base lacks complete coverage, a partial coverage plan still expands to both
+languages' producers, not browser or package jobs.
 
 The Rust peer lane supplements its provider without claiming an independent owner run. The Filament
 `printers` executable uses the real `MaterialsPort`, `PlacementPort` and Machines database; the bundle's
@@ -161,6 +169,35 @@ backend must supply a completion receipt for the tested merge SHA. Missing evide
 even if GitHub reports an aggregate matrix result of success. Browser runs do not supply coverage.
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
+
+## Manual RWX comparison
+
+[`benchmark.yml`](../../.rwx/benchmark.yml) is an opt-in sample for
+[#767](https://github.com/burdick-dev/prism3d/issues/767), not a second PR gate. It has no push or
+pull request trigger. `rwx lint --warnings-as-errors .rwx/benchmark.yml` checks its configuration
+without starting a run.
+
+Only run a reviewed, trusted candidate with approval for the RWX organization and compute cost.
+Use a clean, pushed checkout: `rwx run` can upload local changes, including untracked files.
+Use the **tested merge SHA** from the Actions checkout and the **PR head SHA** from that same run.
+Do not substitute the current branch tip for the tested merge.
+
+```sh
+rwx run .rwx/benchmark.yml --init merge-sha="$MERGE_SHA" --init head-sha="$HEAD_SHA"
+```
+
+Selection runs fresh on a depth-two checkout of the public repository. Verify the `merge` artifact
+(merge, base, head) and `selection` against Actions before comparing timings. A stale or unfetchable
+merge is not a benchmark. The pilot only runs the selected **Printers** web and Rust jobs, not the
+entire plan. The web job uses the owner tests and publication build. The Docker-enabled Rust job
+runs the instrumented owner tests on both engines. It deliberately includes all Rust workspace
+sources for Cargo target discovery. Check the pinned compiler and Bun versions against Actions.
+
+Compare cold and warm runs, a review edit, an unrelated base update and a real dependency change.
+Record which tasks actually ran, dependency versus test-result hits, time to first task, wall time,
+runner size and billed compute. Check that docs-only changes select neither owner job. Keep the
+web LCOV and Rust coverage inputs as comparison artifacts only. They are not published or used
+to satisfy `Repository`.
 
 ## Local preflight
 

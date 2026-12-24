@@ -12,11 +12,12 @@ use prism3d_contracts::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::Owner;
 use crate::{Failure, deleting, history::Change, machines::CatchUpError, print_usage};
+
+mod receipts;
 
 impl UsageLedger for Owner {
     fn attribution<'a>(
@@ -55,7 +56,9 @@ impl UsageLedger for Owner {
                 Some(receipt) => receipt,
                 None => {
                     let receipt = apply(&mut tx, command.action).await?;
-                    store(&mut tx, principal, id, intent, receipt).await?;
+                    receipts::save(&mut tx, principal, id, intent, receipt)
+                        .await
+                        .map_err(database)?;
                     receipt
                 }
             };
@@ -152,13 +155,9 @@ async fn repeat(
     operation: Uuid,
     intent: &Value,
 ) -> Result<Option<LedgerReceipt>, LedgerError> {
-    let saved: Option<(Uuid, Value, Json<Receipt>)> = sqlx::query_as(
-        "select principal, intent, receipt from filament_ledger_receipts where operation = $1",
-    )
-    .bind(operation)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(history_unverifiable)?;
+    let saved = receipts::find(tx, operation)
+        .await
+        .map_err(history_unverifiable)?;
     saved
         .map(|(owner, request, receipt)| {
             if owner == principal && &request == intent {
@@ -168,19 +167,6 @@ async fn repeat(
             }
         })
         .transpose()
-}
-
-async fn store(
-    tx: &mut Change<'_>,
-    principal: Uuid,
-    operation: Uuid,
-    intent: Value,
-    receipt: LedgerReceipt,
-) -> Result<(), LedgerError> {
-    sqlx::query("insert into filament_ledger_receipts (operation, principal, intent, receipt) values ($1, $2, $3, $4)")
-        .bind(operation).bind(principal).bind(intent).bind(Json(Receipt::from(receipt)))
-        .execute(&mut **tx).await.map_err(database)?;
-    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]

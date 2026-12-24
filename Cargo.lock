@@ -2312,6 +2312,8 @@ dependencies = [
  "resvg 0.50.0",
  "rqrr",
  "rust_decimal",
+ "sea-query",
+ "sea-query-sqlx",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5042,6 +5044,8 @@ dependencies = [
  "prism3d-home-assistant",
  "prism3d-identity",
  "reqwest 0.12.28",
+ "sea-query",
+ "sea-query-sqlx",
  "sqlx",
  "tempfile",
  "test-support",
@@ -6512,6 +6516,8 @@ version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "546040c653a705e60ec65ecd3191a809603734bebbc225775916dea9ae409b31"
 dependencies = [
+ "rust_decimal",
+ "serde_json",
  "uuid",
 ]
 

@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::history::Change;
+mod store;
 
 /// A spool's copy and the values edited on it, as a query selects them with [`stored`].
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -126,9 +126,6 @@ impl Linked {
     }
 }
 
-/// Any number, the same for every filament service, so two starting at once refresh in turn.
-const REFRESH_LOCK: i64 = 0x5350_4f4f_4c43_4f50;
-
 /// Bounds the copies serialized in one statement without splitting the refresh transaction.
 const COPIES_PER_BATCH: usize = 256;
 
@@ -142,22 +139,12 @@ pub async fn refresh(pool: &PgPool, catalog: &Catalog) -> Result<usize, String> 
     let failed = |error: &dyn std::fmt::Display| format!("spool details refresh failed: {error}");
     let version = catalog.version();
     let mut transaction = pool.begin().await.map_err(|e| failed(&e))?;
-    sqlx::query("select pg_advisory_xact_lock($1)")
-        .bind(REFRESH_LOCK)
-        .execute(&mut *transaction)
+    store::lock_refresh(&mut transaction)
         .await
         .map_err(|e| failed(&e))?;
-    let linked: Vec<Linked> = sqlx::query_as(
-        "select id, catalog_id::text as catalog_id, details, \
-         starting_weight_grams::float8 as starting, bought_as from spools \
-         where catalog_id is not null \
-         and (details is null or details->>'catalog_version' is distinct from $1) \
-         order by number for update",
-    )
-    .bind(version)
-    .fetch_all(&mut *transaction)
-    .await
-    .map_err(|e| failed(&e))?;
+    let linked = store::outdated_copies(&mut transaction, version)
+        .await
+        .map_err(|e| failed(&e))?;
     let mut written = 0;
     for batch in linked.chunks(COPIES_PER_BATCH) {
         let updates = batch
@@ -168,35 +155,11 @@ pub async fn refresh(pool: &PgPool, catalog: &Catalog) -> Result<usize, String> 
         if updates.is_empty() {
             continue;
         }
-        store_copies(&mut transaction, version, &updates)
+        store::save_copies(&mut transaction, version, &updates)
             .await
             .map_err(|e| failed(&e))?;
         written += updates.len();
     }
     transaction.commit().await.map_err(|e| failed(&e))?;
     Ok(written)
-}
-
-/// Saves a batch of copies and records history only for copies whose fields changed.
-async fn store_copies(
-    change: &mut Change<'_>,
-    version: Option<&str>,
-    copies: &[CopyUpdate],
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "with refreshed as ( \
-             update spools s set details = c.details \
-             from jsonb_to_recordset($1) as c(id uuid, details jsonb, fields jsonb) \
-             where s.id = c.id returning s.id, s.number, c.fields \
-         ) \
-         insert into spool_events (id, spool_id, kind, detail) \
-         select gen_random_uuid(), id, 'details_updated', \
-                jsonb_build_object('fields', fields, 'catalog_version', $2::text) \
-         from refreshed where fields is not null order by number",
-    )
-    .bind(Json(copies))
-    .bind(version)
-    .execute(&mut **change)
-    .await?;
-    Ok(())
 }

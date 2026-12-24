@@ -9,9 +9,10 @@ use prism3d_contracts::host::configuration_v1::{
     SourceVersion,
 };
 use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::PgPool;
 use tokio::time::timeout;
-use uuid::Uuid;
+
+mod store;
 
 const SOURCE_WAIT: Duration = Duration::from_secs(5);
 
@@ -33,63 +34,13 @@ impl PostgresSourceConfiguration {
         Self { pool, access }
     }
 
-    async fn read(&self) -> sqlx::Result<Option<SourceVersion>> {
-        let current: Option<(Uuid, Uuid)> =
-            sqlx::query_as("select source_id, revision from home_assistant_connection")
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(current.map(|(source, revision)| SourceVersion {
-            source: source.into(),
-            revision: revision.into(),
-        }))
-    }
-
-    async fn acquire(
-        &self,
-        selection: Selection<'_>,
-    ) -> sqlx::Result<Option<Transaction<'static, Postgres>>> {
-        let mut tx = self
-            .pool
-            .begin_with("begin isolation level read committed")
-            .await?;
-        // Bound server-side waits as well: dropping the future queues rollback.
-        sqlx::query("set local statement_timeout = '5s'")
-            .execute(&mut *tx)
-            .await?;
-        // Existing settings updates/deletes already take a conflicting lock on
-        // this row. Postgres rechecks the predicate if a writer got there first.
-        let matched: Option<bool> = match selection {
-            Selection::Revision(expected) => {
-                sqlx::query_scalar(
-                    "select true from home_assistant_connection
-                 where source_id = $1 and revision = $2 for share",
-                )
-                .bind(Uuid::from(expected.source))
-                .bind(Uuid::from(expected.revision))
-                .fetch_optional(&mut *tx)
-                .await?
-            }
-            Selection::Place(source, url) => {
-                sqlx::query_scalar(
-                    "select true from home_assistant_connection
-                 where source_id = $1 and url = $2 for share",
-                )
-                .bind(Uuid::from(source))
-                .bind(url)
-                .fetch_optional(&mut *tx)
-                .await?
-            }
-        };
-        Ok(matched.map(|_| tx))
-    }
-
     async fn hold(
         &self,
         grant: &SourceGrant,
         selection: Selection<'_>,
     ) -> Result<SourceHold, SourceError> {
         self.access.authorize(grant)?;
-        bounded(self.acquire(selection))
+        bounded(store::acquire(&self.pool, selection))
             .await?
             .map(SourceHold::from_guard)
             .ok_or(SourceError::Changed)
@@ -103,7 +54,7 @@ impl SourceConfiguration for PostgresSourceConfiguration {
     ) -> Pin<Box<dyn Future<Output = Result<Option<SourceVersion>, SourceError>> + Send + 'a>> {
         Box::pin(async {
             self.access.authorize(grant)?;
-            bounded(self.read()).await
+            bounded(store::read(&self.pool)).await
         })
     }
 
@@ -145,9 +96,10 @@ async fn bounded<T>(operation: impl Future<Output = sqlx::Result<T>>) -> Result<
 mod tests {
     use prism3d_contracts::host::configuration_v1::bind_source_configuration;
     use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
+    use uuid::Uuid;
 
     use super::{
-        PgPool, PostgresSourceConfiguration, SourceConfiguration, SourceError, SourceVersion, Uuid,
+        PgPool, PostgresSourceConfiguration, SourceConfiguration, SourceError, SourceVersion,
     };
 
     const CURRENT: (Uuid, Uuid) = (Uuid::from_u128(1), Uuid::from_u128(2));

@@ -3,6 +3,7 @@
 
 use crate::support;
 
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -40,15 +41,19 @@ async fn weighing_takes_off_the_empty_spool_and_reaching_nothing_uses_it_up() {
 
     let (status, spool) = service.post(&path, json!({ "remaining_grams": 0 })).await;
     assert_eq!(status, 200, "{spool}");
-    assert!(spool["archived_at"].is_string());
+    let archived: DateTime<Utc> =
+        serde_json::from_value(spool["archived_at"].clone()).expect("archive time");
     assert_eq!(kinds(&spool), ["added", "weighed", "weighed", "used_up"]);
-    let released: bool = sqlx::query_scalar(
-        "select released_at is not null from spool_tags where value = '04:A1:B2:C3'",
-    )
-    .fetch_one(&service.pool)
-    .await
-    .expect("tag");
-    assert!(released, "using a spool up lets its tag go");
+    let released: Option<DateTime<Utc>> =
+        sqlx::query_scalar("select released_at from spool_tags where value = '04:A1:B2:C3'")
+            .fetch_one(&service.pool)
+            .await
+            .expect("tag");
+    assert_eq!(
+        released,
+        Some(archived),
+        "using a spool up releases its tag at the same instant"
+    );
 
     let (status, _) = service.post(&path, json!({ "remaining_grams": 10 })).await;
     assert_eq!(
@@ -280,6 +285,26 @@ async fn editing_records_what_changed_and_never_changes_how_it_was_bought() {
         )
         .await;
     assert_eq!(status, 422);
+}
+
+#[tokio::test]
+async fn a_new_reusable_spool_returns_its_saved_fractional_weight() {
+    let service = service().await;
+    let path = "/api/filament/reusable-spools";
+    let (status, added) = service
+        .post(
+            path,
+            json!({ "name": "Refill holder", "empty_weight_grams": 173.125 }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let id: Uuid = serde_json::from_value(added["id"].clone()).expect("reusable spool ID");
+    let expected = json!({ "id": id, "name": "Refill holder", "empty_grams": 173.125 });
+    assert_eq!(added, expected);
+    assert_eq!(
+        service.get(path).await,
+        json!({ "reusable_spools": [expected] })
+    );
 }
 
 #[tokio::test]

@@ -13,6 +13,8 @@ prism3d-contracts = { path = "../../crates/contracts" }
 prism3d-home-assistant = { path = "../../crates/home-assistant" }
 prism3d-identity = { path = "../../crates/identity" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+sea-query.workspace = true
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-uuid"] }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "migrate"] }
 thiserror = "2"
 tokio = { version = "1.54.1", features = ["time"] }

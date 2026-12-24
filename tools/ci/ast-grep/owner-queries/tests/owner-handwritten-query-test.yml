@@ -1,0 +1,58 @@
+id: owner-handwritten-query
+valid:
+  # SeaQuery's runtime SQL is safe at the SQLx boundary with the adapter's bound values.
+  - |
+    fn store() {
+        let (sql, args) = Query::select().column("id").from("spools").build_sqlx(builder);
+        sqlx::query_scalar_with(AssertSqlSafe(sql), args);
+    }
+  - |
+    fn install() {
+        sqlx::migrate!("migrations");
+        let example = "sqlx::query(\"delete from spools\")";
+    }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn fixture() {
+            sqlx::query("delete from spools");
+        }
+    }
+  - |
+    #[tokio::test]
+    async fn fixture() {
+        sqlx::raw_sql("create table sample (id bigint)");
+    }
+invalid:
+  - |
+    fn store() {
+        sqlx::query("select code from spools where id = $1").bind(id);
+    }
+  - |
+    fn store() {
+        let statement = load_query();
+        sqlx::query_as::<_, Row>(statement);
+    }
+  - |
+    fn store() {
+        raw_sql(r#"delete from "spools""#);
+    }
+  - |
+    fn store() {
+        sqlx::query_scalar!("select code from spools");
+    }
+  - |
+    fn store() {
+        sqlx::query_with("delete from spools", args);
+    }
+  - |
+    fn store() {
+        sqlx::query_scalar_with(
+            sqlx::AssertSqlSafe(concat!("select code", " from spools")),
+            args,
+        );
+    }
+  - |
+    fn store() {
+        sqlx::QueryBuilder::<sqlx::Postgres>::new("select code from spools");
+    }

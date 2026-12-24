@@ -23,6 +23,14 @@ valid:
     async fn fixture() {
         sqlx::raw_sql("create table sample (id bigint)");
     }
+  - |
+    fn store() {
+        with_pool!(store, select, |pool, sql, args| {
+            let sqlx = "fixture";
+            unrelated::query_as("not a SQLx call");
+            sqlx::query_as_with(sql, args).fetch_one(pool);
+        });
+    }
 invalid:
   - |
     fn store() {
@@ -32,6 +40,13 @@ invalid:
     fn store() {
         let statement = load_query();
         sqlx::query_as::<_, Row>(statement);
+    }
+  - |
+    fn store() {
+        with_pool!(store, select, |pool, sql, args| {
+            sqlx::query_as("select lineage, initial_location from storage_installation")
+                .fetch_one(pool);
+        });
     }
   - |
     fn store() {

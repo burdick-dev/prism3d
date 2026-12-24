@@ -30,6 +30,19 @@ rule:
           has:
             field: macro
             regex: '^(?:(?:::)?sqlx\s*::\s*)?query(?:_file)?(?:_as|_scalar)?(?:_unchecked)?$'
+        # Rust parses unexpanded macro bodies as tokens, not call expressions.
+        - kind: identifier
+          regex: '^(?:raw_sql|query(?:_as|_scalar)?)$'
+          inside:
+            kind: token_tree
+          follows:
+            kind: identifier
+            regex: '^sqlx$'
+            stopBy:
+              not:
+                regex: '^::$'
+          precedes:
+            kind: token_tree
         - kind: call_expression
           has:
             field: function

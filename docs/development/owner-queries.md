@@ -31,6 +31,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `machines::occupancy::store::latest_observations` | `FETCH FIRST … WITH TIES` must retain all observations sharing the latest timestamp so uncertain evidence cannot charge a spool. |
 | Filament `machines::occupancy::store::queue_reconciliation` | Extract the machine from usage evidence and cast it to UUID before matching pending records. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
+| Projects `library::managed::store::select_initial` | Generate the settings revision in PostgreSQL only if the owner still has no default. Binding and initial selection share the settings row lock. |
 
 The SQLite owner ports supply and test the corresponding dialect expressions
 and transaction behavior. In particular, PostgreSQL binds UTC timestamps with
@@ -40,7 +41,9 @@ read-only Filament catalog and the reviewed `.sql` migrations are not owner
 runtime queries.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
-calls to the direct SQLx query APIs. It does not interpret custom builder
-expressions, follow aliases or track the provenance of runtime strings.
+calls to the direct SQLx query APIs, including ordinary qualified calls inside
+macro arguments such as Storage's `with_pool!`. It does not expand macros,
+interpret custom builder expressions, follow aliases or track the provenance
+of runtime strings.
 Review those seams too. Keep handwritten exceptions on the exact call in the
 named store and list the reason here; do not exempt an entire store.

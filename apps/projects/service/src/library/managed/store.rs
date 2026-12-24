@@ -3,39 +3,32 @@ use std::collections::BTreeMap;
 use prism3d_contracts::storage::objects_v1::{
     Content, LocationId, ObjectId, ObjectRef, ReleaseRequest, VERSION, WriteRequest,
 };
-use sqlx::{PgExecutor, PgPool, PgTransaction};
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::{BindError, Error, ManagedStorage};
 use crate::three_mf::BlobKey;
+
+const MANAGED_STORAGE: &str = "project_managed_storage";
+const SETTINGS: &str = "project_storage_settings";
+const LOCATIONS: &str = "project_storage_locations";
 
 pub(super) async fn bind(pool: &PgPool, storage: Option<&ManagedStorage>) -> Result<(), BindError> {
     let lineage = storage.map(|storage| storage.lineage);
     let mut tx = pool.begin().await?;
     lock_settings(&mut tx).await?;
     if let Some(lineage) = lineage {
-        let legacy: bool = sqlx::query_scalar(
-            "select not exists (select from project_managed_storage)
-                and exists (select from project_storage_locations)",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if legacy {
-            return Err(BindError::LegacyLibrary);
-        }
-        sqlx::query(
-            "insert into project_managed_storage (lineage,contract_version)
-             values ($1,$2) on conflict (singleton) do nothing",
-        )
-        .bind(lineage)
-        .bind(i32::from(VERSION))
-        .execute(&mut *tx)
-        .await?;
+        bind_lineage(&mut tx, lineage).await?;
     }
-    let saved: Option<(Uuid, i32)> =
-        sqlx::query_as("select lineage,contract_version from project_managed_storage")
-            .fetch_optional(&mut *tx)
-            .await?;
+    let (sql, args) = Query::select()
+        .columns(["lineage", "contract_version"])
+        .from(MANAGED_STORAGE)
+        .build_sqlx(PostgresQueryBuilder);
+    let saved: Option<(Uuid, i32)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?;
     if saved != lineage.map(|id| (id, i32::from(VERSION))) {
         return Err(BindError::History);
     }
@@ -46,33 +39,89 @@ pub(super) async fn bind(pool: &PgPool, storage: Option<&ManagedStorage>) -> Res
     Ok(())
 }
 
+async fn bind_lineage(tx: &mut PgTransaction<'_>, lineage: Uuid) -> Result<(), BindError> {
+    let has_binding = Query::select()
+        .expr(Expr::val(1_i32))
+        .from(MANAGED_STORAGE)
+        .take();
+    let has_locations = Query::select()
+        .expr(Expr::val(1_i32))
+        .from(LOCATIONS)
+        .take();
+    let (sql, args) = Query::select()
+        .expr(
+            Expr::exists(has_binding)
+                .not()
+                .and(Expr::exists(has_locations)),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    let legacy: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await?;
+    if legacy {
+        return Err(BindError::LegacyLibrary);
+    }
+    let (sql, args) = Query::insert()
+        .into_table(MANAGED_STORAGE)
+        .columns(["lineage", "contract_version"])
+        .values([Expr::val(lineage), Expr::val(i32::from(VERSION))])
+        .expect("the lineage and contract version are both specified")
+        .on_conflict(OnConflict::column("singleton").do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+fn unconfigured_default() -> Expr {
+    Expr::col("singleton").and(Expr::col("default_id").is_null())
+}
+
 async fn select_initial(
     tx: &mut PgTransaction<'_>,
     initial: Uuid,
     name: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into project_storage_locations (id,name,kind)
-         select $1,$2,'managed'
-         where exists (select from project_storage_settings where singleton and default_id is null)
-         on conflict (id) do nothing",
-    )
-    .bind(initial)
-    .bind(name)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "update project_storage_settings set default_id=$1, revision=gen_random_uuid()
-         where singleton and default_id is null",
-    )
-    .bind(initial)
-    .execute(&mut **tx)
-    .await?;
+    let missing_default = Query::select()
+        .expr(Expr::val(1_i32))
+        .from(SETTINGS)
+        .and_where(unconfigured_default())
+        .take();
+    let proposed = Query::select()
+        .exprs([Expr::val(initial), Expr::val(name), Expr::val("managed")])
+        .and_where(Expr::exists(missing_default))
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table(LOCATIONS)
+        .columns(["id", "name", "kind"])
+        .select_from(proposed)
+        .expect("the proposed default supplies all three location fields")
+        .on_conflict(OnConflict::column("id").do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
+    let (sql, args) = Query::update()
+        .table(SETTINGS)
+        .value("default_id", initial)
+        .value("revision", Func::cust("gen_random_uuid"))
+        .and_where(unconfigured_default())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
 async fn lock_settings(tx: &mut PgTransaction<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query("select singleton from project_storage_settings where singleton for update")
+    let (sql, args) = Query::select()
+        .column("singleton")
+        .from(SETTINGS)
+        .and_where(Expr::col("singleton"))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())

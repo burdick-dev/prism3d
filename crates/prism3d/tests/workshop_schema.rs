@@ -196,6 +196,27 @@ async fn migrate_provisions_a_fresh_sqlite_host_without_preparing_sign_in() {
 }
 
 #[tokio::test]
+async fn migrate_a_bad_host_does_not_initialize_peer_databases() {
+    let (wrong_owner, machines, filament) = tokio::join!(
+        test_support::machines_database(),
+        test_support::postgres(),
+        test_support::postgres(),
+    );
+    // A malformed PostgreSQL connection and a healthy database with the wrong
+    // migration history must both stop the one-shot before it migrates peers.
+    for (phase, url) in [
+        ("unopenable Host", "postgres://["),
+        ("wrong owner for Host", wrong_owner.url.as_str()),
+    ] {
+        let refused = migrate(phase, url, Some(&machines), Some(&filament), None).await;
+        assert_eq!(refused.status.code(), Some(1), "{phase}");
+        assert_schema(&machines, [false; 4]).await;
+        assert_schema(&filament, [false; 4]).await;
+        assert_schema(&wrong_owner, [false, true, false, false]).await;
+    }
+}
+
+#[tokio::test]
 async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
     let (host, repaired_machines) =
         tokio::join!(test_support::postgres(), test_support::postgres());

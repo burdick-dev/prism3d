@@ -2,11 +2,15 @@ use prism3d_contracts::projects::protected_input_v1::{
     ExecutionState, Hold as ScopedHold, HoldId, HoldStatus, InputError, Preparation, Prepared,
     RequestState,
 };
-use sqlx::PgTransaction;
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::database_failure;
 use crate::retention::State;
+
+const REFERENCES: &str = "project_production_references";
 
 #[derive(PartialEq, sqlx::FromRow)]
 struct Binding {
@@ -64,17 +68,31 @@ impl Hold {
         id: Uuid,
         binding: Binding,
     ) -> Result<Self, InputError> {
-        let saved = sqlx::query_as::<_, Saved>(
-            "select artifact_id, profile_id, input_request, input_store, input_generation,
-                    input_digest, input_size, state
-             from project_production_references
-             where input_id=$1 and (input_request is not null)=$2 for update",
-        )
-        .bind(id)
-        .bind(binding.input_request.is_some())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_failure)?;
+        let namespace = if binding.input_request.is_some() {
+            Expr::col("input_request").is_not_null()
+        } else {
+            Expr::col("input_request").is_null()
+        };
+        let (sql, args) = Query::select()
+            .columns([
+                "artifact_id",
+                "profile_id",
+                "input_request",
+                "input_store",
+                "input_generation",
+                "input_digest",
+                "input_size",
+                "state",
+            ])
+            .from(REFERENCES)
+            .and_where(Expr::col("input_id").eq(id))
+            .and_where(namespace)
+            .lock(LockType::Update)
+            .build_sqlx(PostgresQueryBuilder);
+        let saved = sqlx::query_as_with::<_, Saved, _>(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(database_failure)?;
         let state = match saved {
             Some(saved) if binding == saved.binding => Some(saved.state),
             Some(saved) if saved.binding.profile_id != binding.profile_id => {
@@ -99,25 +117,38 @@ impl Hold {
         let binding = self.binding;
         // The artifact lock serializes exact retries. If another artifact
         // claimed this ID since the lookup, never adopt that other binding.
-        sqlx::query_scalar(
-            "insert into project_production_references
-             (id, artifact_id, profile_id, input_id, input_request, input_store,
-              input_generation, input_digest, input_size)
-             values (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8)
-             on conflict do nothing returning state",
-        )
-        .bind(binding.artifact_id)
-        .bind(binding.profile_id)
-        .bind(self.id)
-        .bind(binding.input_request)
-        .bind(binding.input_store)
-        .bind(binding.input_generation)
-        .bind(binding.input_digest)
-        .bind(binding.input_size)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(database_failure)?
-        .ok_or(InputError::Conflict)
+        let (sql, args) = Query::insert()
+            .into_table(REFERENCES)
+            .columns([
+                "id",
+                "artifact_id",
+                "profile_id",
+                "input_id",
+                "input_request",
+                "input_store",
+                "input_generation",
+                "input_digest",
+                "input_size",
+            ])
+            .values_panic([
+                Func::cust("gen_random_uuid").into(),
+                Expr::val(binding.artifact_id),
+                Expr::val(binding.profile_id),
+                Expr::val(self.id),
+                Expr::val(binding.input_request),
+                Expr::val(binding.input_store),
+                Expr::val(binding.input_generation),
+                Expr::val(binding.input_digest),
+                Expr::val(binding.input_size),
+            ])
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .returning_col("state")
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(database_failure)?
+            .ok_or(InputError::Conflict)
     }
 }
 

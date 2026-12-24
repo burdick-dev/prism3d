@@ -5,8 +5,10 @@ mod history;
 
 use std::collections::BTreeMap;
 
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgTransaction, types::Json};
+use sqlx::{AssertSqlSafe, PgTransaction, types::Json};
 use uuid::Uuid;
 
 use super::ApiError;
@@ -16,6 +18,10 @@ pub(super) use history::Revision;
 const KINDS: [&str; 8] = [
     "source", "exchange", "mesh", "print", "sliced", "document", "image", "other",
 ];
+
+const SETTINGS: &str = "project_storage_settings";
+const LOCATIONS: &str = "project_storage_locations";
+const PROJECTS: &str = "projects";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -118,19 +124,56 @@ impl Layers {
             Scope::Location(id) => (None, Some(id)),
             Scope::Project(id) => (Some(id), None),
         };
-        sqlx::query_as(
-            "select s.revision_rules as workshop, coalesce(l.revision_rules,'{}') as location,
-                    coalesce(p.revision_rules,'{}') as project, coalesce(p.location_revision,l.id) as binding
-             from project_storage_settings s
-             left join projects p on p.id=$1
-             left join project_storage_locations l on l.id=coalesce(p.location_id,$2)
-             where s.singleton and ($1 is null or p.id is not null) and ($2 is null or l.id is not null)",
-        )
-        .bind(project)
-        .bind(location)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(ApiError::not_found)
+        let empty_rules = Expr::val(serde_json::json!({}));
+        let (sql, args) = Query::select()
+            .expr_as(Expr::col(("s", "revision_rules")), "workshop")
+            .expr_as(
+                Func::coalesce([Expr::col(("l", "revision_rules")), empty_rules.clone()]),
+                "location",
+            )
+            .expr_as(
+                Func::coalesce([Expr::col(("p", "revision_rules")), empty_rules]),
+                "project",
+            )
+            .expr_as(
+                Func::coalesce([
+                    Expr::col(("p", "location_revision")),
+                    Expr::col(("l", "id")),
+                ]),
+                "binding",
+            )
+            .from_as(SETTINGS, "s")
+            .join_as(
+                JoinType::LeftJoin,
+                PROJECTS,
+                "p",
+                Expr::col(("p", "id")).eq(project),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                LOCATIONS,
+                "l",
+                Expr::col(("l", "id")).eq(Func::coalesce([
+                    Expr::col(("p", "location_id")),
+                    Expr::val(location),
+                ])),
+            )
+            .and_where(Expr::col(("s", "singleton")))
+            .and_where(
+                Expr::val(project)
+                    .is_null()
+                    .or(Expr::col(("p", "id")).is_not_null()),
+            )
+            .and_where(
+                Expr::val(location)
+                    .is_null()
+                    .or(Expr::col(("l", "id")).is_not_null()),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(ApiError::not_found)
     }
 
     pub(super) async fn project(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<Self, ApiError> {
@@ -176,7 +219,13 @@ pub(super) async fn unchanged(
     project: Uuid,
     revision: &str,
 ) -> Result<bool, ApiError> {
-    sqlx::query("select singleton from project_storage_settings where singleton for share")
+    let (sql, args) = Query::select()
+        .column("singleton")
+        .from(SETTINGS)
+        .and_where(Expr::col("singleton"))
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(Layers::project(tx, project).await?.revision() == revision)

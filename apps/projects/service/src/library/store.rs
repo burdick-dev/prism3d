@@ -4,30 +4,22 @@ mod listing;
 pub(super) use creation::{anchor, create_private, initial_file};
 pub(super) use listing::{get, list, receipt};
 
-use sea_query::extension::postgres::PgExpr;
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, LockType, OnConflict, PostgresQueryBuilder, Query,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{BinOper, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::Import;
 use super::original::Original;
 use super::presentation::{Details, Discovery, Embedded, filename_title};
+use crate::database::{
+    Engine, Pool, Read, Transaction, expressions, query_pool, query_read, query_tx,
+};
 use crate::three_mf::Manifest;
 
-pub(super) async fn snapshot(pool: &PgPool) -> Result<PgTransaction<'static>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    // PostgreSQL requires the isolation level and access mode before the first read.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("set transaction isolation level repeatable read, read only")
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
+pub(super) async fn snapshot(pool: &Pool) -> Result<Transaction<'static>, sqlx::Error> {
+    pool.read().await
 }
 
 // An absent value is SQL NULL, not a JSON null document.
@@ -40,16 +32,20 @@ pub(super) fn json_value<T: Serialize>(
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))
 }
 
-pub(super) fn revision_file_name(revision: &'static str, file: &'static str) -> Expr {
+pub(super) fn revision_file_name(
+    engine: Engine,
+    revision: &'static str,
+    file: &'static str,
+) -> Expr {
     Func::coalesce([
-        Expr::col((revision, "original")).cast_json_field("file_name"),
+        expressions::json_text(engine, Expr::col((revision, "original")), "file_name"),
         Expr::col((file, "file_name")),
     ])
     .into()
 }
 
 pub(super) fn is_not_distinct_from(left: Expr, right: impl Into<Expr>) -> Expr {
-    Expr::cust_with_exprs("($1 IS NOT DISTINCT FROM $2)", [left, right.into()])
+    left.binary(BinOper::Custom("IS NOT DISTINCT FROM"), right.into())
 }
 
 fn is_print(kind: &str) -> bool {
@@ -148,8 +144,8 @@ pub(super) fn verify_manifest(
 }
 
 /// Serialize publication with a move only after the storage I/O finishes.
-pub(super) async fn writer_location<'a>(
-    db: impl PgExecutor<'a>,
+pub(super) async fn writer_location<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     id: Uuid,
     lock: bool,
@@ -170,39 +166,37 @@ pub(super) async fn writer_location<'a>(
     if lock {
         query.lock(LockType::Update);
     }
-    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?
+    query_read!(db.into(), query, query_as_with, fetch_optional)?
         .ok_or_else(super::ApiError::not_found)
 }
 
 /// Short metadata writes use the same project and membership locks as
 /// revision publication and location switches. Do not hold across storage I/O.
 pub(super) async fn lock_writer(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     project: Uuid,
-) -> Result<PgTransaction<'static>, super::ApiError> {
+) -> Result<Transaction<'static>, super::ApiError> {
     let mut tx = pool.begin().await?;
-    writer_location(&mut *tx, profile, project, true).await?;
+    writer_location(&mut tx, profile, project, true).await?;
     Ok(tx)
 }
 
-pub(super) async fn revision<'a>(
-    db: impl PgExecutor<'a>,
+pub(super) async fn revision<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     id: Uuid,
     revision: Uuid,
 ) -> Result<Option<Revision>, sqlx::Error> {
-    let (sql, args) = Query::select()
+    let db = db.into();
+    let query = Query::select()
         .columns([
             ("p", "location_id"),
             ("r", "manifest"),
             ("r", "manifest_sha256"),
             ("r", "original"),
         ])
-        .expr_as(revision_file_name("r", "f"), "file_name")
+        .expr_as(revision_file_name(db.engine(), "r", "f"), "file_name")
         .from_as("projects", "p")
         .join_as(
             JoinType::InnerJoin,
@@ -225,10 +219,8 @@ pub(super) async fn revision<'a>(
         .and_where(Expr::col(("member", "profile_id")).eq(profile))
         .and_where(Expr::col(("p", "id")).eq(id))
         .and_where(Expr::col(("r", "id")).eq(revision))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .take();
+    query_read!(db, query, query_as_with, fetch_optional)
 }
 
 pub(super) struct FirstFile<'a> {
@@ -240,7 +232,7 @@ pub(super) struct FirstFile<'a> {
 
 /// Call only after all blobs have been stored, under the storage settings row lock.
 pub(super) async fn insert(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     input: FirstFile<'_>,
     location_id: Uuid,
@@ -252,14 +244,12 @@ pub(super) async fn insert(
         intent,
     } = input;
     let manifest = staged.parts.as_ref().map(|p| p.manifest());
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column("name")
         .from("project_storage_locations")
         .and_where(Expr::col("id").eq(location_id))
-        .build_sqlx(PostgresQueryBuilder);
-    let location_name = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await?;
+        .take();
+    let location_name = query_tx!(tx, query, query_scalar_with, fetch_one)?;
     let Import {
         mode,
         import_id,
@@ -318,7 +308,7 @@ pub(super) async fn insert(
 }
 
 async fn insert_revision(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     project: &Project,
     file: Uuid,
@@ -329,7 +319,7 @@ async fn insert_revision(
         .map(manifest_digest)
         .transpose()
         .map_err(super::ApiError::internal_cause("hash manifest"))?;
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table("project_file_revisions")
         .columns([
             "id",
@@ -355,26 +345,22 @@ async fn insert_revision(
             Expr::val(digest.map(|hash| hash.to_vec())),
             Expr::val(json_value(project.original.as_deref())?),
         ])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(())
 }
 
 pub(super) async fn cache_presentation(
-    pool: &PgPool,
+    pool: &Pool,
     revision: Uuid,
     embedded: &Embedded,
 ) -> Result<(), sqlx::Error> {
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table("project_revision_presentations")
         .columns(["revision_id", "embedded"])
         .values_panic([Expr::val(revision), Expr::val(json_value(Some(embedded))?)])
         .on_conflict(OnConflict::column("revision_id").do_nothing().to_owned())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, query, query_with, execute)?;
     Ok(())
 }

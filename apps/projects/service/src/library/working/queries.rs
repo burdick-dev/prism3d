@@ -1,14 +1,19 @@
 //! Persisted projections used to publish and reconcile a working directory.
 
-use sea_query::extension::postgres::PgExpr;
-use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
+use sea_query::{BinOper, Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{DIRECTORIES, REVISIONS, WORKING_PATHS, Working};
+use crate::database::{Engine, expressions};
+use crate::library::store;
 
-pub(super) fn working_record(id: Uuid) -> SelectStatement {
+pub(super) fn working_record(engine: Engine, id: Uuid) -> SelectStatement {
     let presented = |field| {
-        Expr::col(("r", field)).if_null(Expr::col(("details", "embedded")).cast_json_field(field))
+        Expr::col(("r", field)).if_null(expressions::json_text(
+            engine,
+            Expr::col(("details", "embedded")),
+            field,
+        ))
     };
     let ready = Expr::col(("w", "generation"))
         .equals(("p", "working_generation"))
@@ -27,9 +32,10 @@ pub(super) fn working_record(id: Uuid) -> SelectStatement {
         .expr_as(presented("creator"), "creator")
         .expr_as(presented("license"), "license")
         .expr_as(
-            Expr::cust_with_expr(
-                "$1 #>> '{user,license_url}'",
-                Expr::col(("credit", "attribution")),
+            expressions::json_text(
+                engine,
+                Expr::col(("credit", "attribution")).binary(BinOper::Custom("->"), "user"),
+                "license_url",
             ),
             "license_url",
         )
@@ -75,17 +81,11 @@ pub(super) fn working_record(id: Uuid) -> SelectStatement {
         .take()
 }
 
-pub(super) fn manifest_entries(project: Uuid) -> SelectStatement {
+pub(super) fn manifest_entries(engine: Engine, project: Uuid) -> SelectStatement {
     // Revision number is the save order within one file, not ancestry.
     // A branch saved from an older parent can be the newest working copy.
     let latest = Query::select()
-        .columns([
-            "id",
-            "revision_number",
-            "parent_revision_id",
-            "origin",
-            "original",
-        ])
+        .column("id")
         .from(REVISIONS)
         .and_where(Expr::col("file_id").equals(("f", "id")))
         .order_by("revision_number", Order::Desc)
@@ -104,26 +104,26 @@ pub(super) fn manifest_entries(project: Uuid) -> SelectStatement {
             ("l", "derivation"),
         ])
         .expr_as(Expr::col(("f", "working_path")).if_null(""), "path")
-        .expr_as(
-            original
-                .clone()
-                .cast_json_field("file_name")
-                .if_null(Expr::col(("f", "file_name"))),
-            "file_name",
-        )
+        .expr_as(store::revision_file_name(engine, "r", "f"), "file_name")
         .expr_as(Expr::col(("r", "id")), "revision_id")
         .expr_as(original.clone().is_null(), "rebuilt")
         .expr_as(
-            original
-                .clone()
-                .cast_json_field("size")
+            expressions::json_text(engine, original.clone(), "size")
                 .cast_as("bigint")
                 .if_null(0_i64),
             "size",
         )
-        .expr_as(original.cast_json_field("sha256").if_null(""), "sha256")
+        .expr_as(
+            expressions::json_text(engine, original, "sha256").if_null(""),
+            "sha256",
+        )
         .from_as("project_files", "f")
-        .join_lateral(JoinType::InnerJoin, latest, "r", Expr::val(true))
+        .join_as(
+            JoinType::InnerJoin,
+            REVISIONS,
+            "r",
+            Expr::col(("r", "id")).eq(latest),
+        )
         .join_as(
             JoinType::InnerJoin,
             "project_revision_credits",
@@ -151,12 +151,23 @@ pub(super) fn current_manifest(work: &Working) -> SelectStatement {
         .take()
 }
 
-pub(super) fn tracked_copies(work: &Working) -> SelectStatement {
-    let age = Expr::cust_with_expr(
-        "floor(extract(epoch from now() - $1))",
-        Expr::col(("r", "saved_at")),
-    )
-    .cast_as("bigint");
+pub(super) fn tracked_copies(engine: Engine, now: Expr, work: &Working) -> SelectStatement {
+    let saved = Expr::col(("r", "saved_at"));
+    let age = match engine {
+        Engine::Postgres => {
+            Expr::cust_with_expr("floor(extract(epoch from now() - $1))", saved).cast_as("bigint")
+        }
+        Engine::Sqlite => {
+            let age = expressions::epoch_micros(engine, now)
+                .sub(expressions::epoch_micros(engine, saved));
+            // Floor the signed difference, rather than truncating a future
+            // timestamp toward zero or rounding either instant to millis.
+            Expr::cust_with_exprs(
+                "((? - (((?) % 1000000 + 1000000) % 1000000)) / 1000000)",
+                [age.clone(), age],
+            )
+        }
+    };
     Query::select()
         .columns([
             ("w", "path"),

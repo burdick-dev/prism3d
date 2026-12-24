@@ -2,18 +2,16 @@
 use axum::Json;
 use axum::extract::{State, rejection::JsonRejection};
 use axum::http::{HeaderMap, StatusCode};
-use sea_query::extension::postgres::PgExpr;
-use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query, SelectStatement};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{
     ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, SavedEntry, StagedFile,
 };
 use super::{conflict, copy, intake, private_project, settings, store, working};
+use crate::database::{Engine, Transaction, expressions, query_tx};
 use crate::library::{artifacts::lifecycle, files, models, transfer};
 
 #[derive(Deserialize, Serialize)]
@@ -38,7 +36,7 @@ impl Selection {
             .take()
     }
 
-    async fn check(&self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), ApiError> {
+    async fn check(&self, tx: &mut Transaction<'_>, profile: Uuid) -> Result<(), ApiError> {
         let location = private_project(
             tx,
             profile,
@@ -58,44 +56,39 @@ impl Selection {
 
     async fn source(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         profile: Uuid,
     ) -> Result<store::Revision, ApiError> {
         self.check(tx, profile).await?;
-        let (sql, args) = self
+        let query = self
             .owned_source(profile)
             .columns(["location_id", "original", "manifest", "manifest_sha256"])
             .expr_as(
-                Expr::col("original").cast_json_field("file_name"),
+                expressions::json_text(tx.engine(), Expr::col("original"), "file_name"),
                 "file_name",
             )
-            .build_sqlx(PostgresQueryBuilder);
-        let source = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(ApiError::not_found)?;
+            .take();
+        let source =
+            query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
         lifecycle::require_usable(tx, self.artifact_id).await?;
         Ok(source)
     }
 
-    async fn lock_source(&self, tx: &mut PgTransaction<'_>, profile: Uuid) -> Result<(), ApiError> {
+    async fn lock_source(&self, tx: &mut Transaction<'_>, profile: Uuid) -> Result<(), ApiError> {
         // Retention can change while bytes are in flight; only fence it for
         // publication. An upload's original and manifest are immutable.
-        let (sql, args) = self
-            .owned_source(profile)
-            .column("id")
-            .lock(LockType::Share)
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(ApiError::not_found)?;
+        let mut query = self.owned_source(profile);
+        query.column("id");
+        if tx.engine() == Engine::Postgres {
+            query.lock(LockType::Share);
+        }
+        query_tx!(tx, query, query_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
         lifecycle::require_usable(tx, self.artifact_id).await
     }
 
     async fn copy(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         state: &Library,
         profile: Uuid,
         lease: &Lease,
@@ -118,7 +111,7 @@ impl Selection {
 
     async fn publish(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         profile: Uuid,
         staged: &StagedFile,
         intent: &[u8],
@@ -161,7 +154,7 @@ pub(super) async fn attach(
         .map_err(ApiError::internal_cause("encode artifact attachment"))?;
     let intent = Sha256::digest(bytes);
     let mut tx = state.pool.begin().await?;
-    store::writer_location(&mut *tx, profile.0, plan.project_id, false).await?;
+    store::writer_location(&mut tx, profile.0, plan.project_id, false).await?;
     if let Some(saved) = Receipt::replay(&mut tx, profile.0, plan.import_id, &intent).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
@@ -177,7 +170,7 @@ pub(super) async fn attach(
     }
     // A concurrent commit may have changed the generation. Check the receipt
     // again under the same locks as a grouped import, after all storage I/O.
-    store::writer_location(&mut *tx, profile.0, plan.project_id, true).await?;
+    store::writer_location(&mut tx, profile.0, plan.project_id, true).await?;
     settings::lock(&mut tx).await?;
     if let Some(saved) = Receipt::replay(&mut tx, profile.0, plan.import_id, &intent).await? {
         return Ok((StatusCode::OK, Json(saved)));

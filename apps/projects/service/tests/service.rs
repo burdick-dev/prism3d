@@ -1,28 +1,33 @@
-//! Startup against an empty, disposable Postgres without other Prism3D services.
+//! Startup against a disposable owner database without other Prism3D services.
 
 use std::net::SocketAddr;
 use std::process::Stdio;
 use std::time::Duration;
 
-use project_service::{Config, StartError, start, start_configured};
+use project_service::{Config, Database, Engine, Pool, StartError, start_database};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, timeout, timeout_at};
 
+#[macro_use]
+#[path = "support/database.rs"]
+mod database;
 #[path = "service/owner_database.rs"]
 mod owner_database;
 
+use database::{OwnerDatabase, selected_engine};
+
 #[tokio::test]
 async fn the_binary_rejects_bad_deployment_settings() {
-    let db = test_support::postgres().await;
+    let db = BinaryDatabase::fresh().await;
     let storage = storage_data();
     for (setting, value) in [
-        ("DATABASE_URL", None),
         ("PROJECT_BIND", Some("not an address")),
         ("DATABASE_URL", Some("not a database url")),
+        ("DATABASE_URL", Some("")),
         ("PROJECT_STORAGE_DATA_DIR", None),
     ] {
-        let mut command = service_command(&db.url, storage.path());
+        let mut command = service_command(&db, storage.path());
         if let Some(value) = value {
             command.env(setting, value);
         } else {
@@ -30,13 +35,11 @@ async fn the_binary_rejects_bad_deployment_settings() {
         }
         assert_startup_refused(command, &format!("{setting}={value:?}")).await;
     }
-    assert!(
-        !has_migration_history(&db.pool).await,
-        "bad settings must not migrate the database"
-    );
+    assert!(!db.has_migration_history(storage.path()).await);
+    assert!(!storage.path().join("projects.sqlite3").exists());
 
     // Each refusal changes just one setting from this working deployment.
-    let mut service = service_command(&db.url, storage.path())
+    let mut service = service_command(&db, storage.path())
         .spawn()
         .expect("start project-service");
     check_health(&mut service).await;
@@ -49,10 +52,10 @@ async fn private_staging_reopens_only_a_stale_socket_in_a_private_directory() {
     use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
     use tokio::fs;
-    let postgres = test_support::postgres().await;
+    let db = OwnerDatabase::fresh().await;
     let private = || async {
-        project_service::start_with_staging(
-            &postgres.url,
+        start_database(
+            &db.database,
             "127.0.0.1:0".parse().unwrap(),
             Config::default(),
         )
@@ -91,10 +94,10 @@ async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
     use std::os::unix::fs::PermissionsExt;
     use tokio::fs;
 
-    let db = test_support::postgres().await;
+    let db = BinaryDatabase::fresh().await;
     let dir = tempfile::Builder::new().prefix("").tempdir().unwrap();
     let storage = storage_data();
-    let mut command = service_command(&db.url, storage.path());
+    let mut command = service_command(&db, storage.path());
     command.env("PROJECT_STAGING_DIR", dir.path());
     fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
         .await
@@ -102,20 +105,13 @@ async fn the_binary_refuses_to_serve_when_staging_is_not_private() {
     // The bind test above checks the typed permission error; this one checks process refusal.
     assert_startup_refused(command, "non-private staging directory").await;
     assert!(
-        has_migration_history(&db.pool).await,
+        db.has_migration_history(storage.path()).await,
         "startup must get past the database before refusing the staging directory"
     );
     let error = fs::symlink_metadata(dir.path().join("staging.sock"))
         .await
         .expect_err("refused startup must not leave a staging socket");
     assert_eq!(error.kind(), ErrorKind::NotFound);
-}
-
-async fn has_migration_history(pool: &sqlx::PgPool) -> bool {
-    sqlx::query_scalar("select to_regclass('public._sqlx_migrations') is not null")
-        .fetch_one(pool)
-        .await
-        .expect("read the migration history")
 }
 
 fn storage_data() -> tempfile::TempDir {
@@ -126,17 +122,65 @@ fn storage_data() -> tempfile::TempDir {
         std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     std::fs::create_dir(storage.path().join("library")).unwrap();
+    std::fs::create_dir(storage.path().join("scratch")).unwrap();
     storage
 }
 
-fn service_command(database: &str, storage_data: &std::path::Path) -> Command {
+enum BinaryDatabase {
+    Postgres(test_support::Postgres),
+    Sqlite,
+}
+
+impl BinaryDatabase {
+    async fn fresh() -> Self {
+        match selected_engine() {
+            Engine::Postgres => Self::Postgres(test_support::postgres().await),
+            Engine::Sqlite => Self::Sqlite,
+        }
+    }
+
+    async fn has_migration_history(&self, storage: &std::path::Path) -> bool {
+        let Some(pool) = self.open_existing(storage).await else {
+            return false;
+        };
+        owner_database::table_exists(&pool, "_sqlx_migrations").await
+    }
+
+    async fn open_existing(&self, storage: &std::path::Path) -> Option<Pool> {
+        Some(match self {
+            Self::Postgres(db) => Pool::from(db.pool.clone()),
+            Self::Sqlite => {
+                let path = storage.join("projects.sqlite3");
+                if !path.exists() {
+                    return None;
+                }
+                open_sqlite(&path).await.into()
+            }
+        })
+    }
+}
+
+async fn open_sqlite(path: &std::path::Path) -> sqlx::SqlitePool {
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(options)
+        .await
+        .unwrap()
+}
+
+fn service_command(database: &BinaryDatabase, storage_data: &std::path::Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_project-service"));
     command.env_clear();
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         command.env("LLVM_PROFILE_FILE", profile);
     }
+    if let BinaryDatabase::Postgres(db) = database {
+        command.env("DATABASE_URL", &db.url);
+    }
     command
-        .env("DATABASE_URL", database)
+        // Inherit no deployment state, but give the child writable private
+        // scratch space for multipart uploads on sandboxed test hosts.
+        .env("TMPDIR", storage_data.join("scratch"))
         .env(
             "PROJECT_STORAGE_DATA_DIR",
             storage_data.canonicalize().unwrap(),
@@ -185,13 +229,13 @@ async fn check_private_listener(directory: &std::path::Path) {
 async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
     use std::os::unix::fs::PermissionsExt;
 
-    let postgres = test_support::postgres().await;
+    let db = BinaryDatabase::fresh().await;
     let directory = tempfile::Builder::new().prefix("").tempdir().unwrap();
     tokio::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))
         .await
         .unwrap();
     let storage = storage_data();
-    let mut service = service_command(&postgres.url, storage.path())
+    let mut service = service_command(&db, storage.path())
         .env("PROJECT_STAGING_DIR", directory.path())
         .spawn()
         .expect("start project-service");
@@ -202,11 +246,132 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_catalog() {
+    let db = BinaryDatabase::fresh().await;
+    let storage = storage_data();
+    let client = local_client();
+    let owner = uuid::Uuid::new_v4().to_string();
+    let mut service = service_command(&db, storage.path()).spawn().unwrap();
+    let address = check_health(&mut service).await;
+    let location = deployed_location(&client, address, &owner).await;
+    let artifact = upload_original(&client, address, &owner, &location).await;
+    stop(&mut service).await;
+
+    let pool = db.open_existing(storage.path()).await.unwrap();
+    let history = owner_database::migration_history(&pool).await;
+    assert_eq!(history.len(), 2);
+    assert!(owner_database::table_exists(&pool, "project_artifacts").await);
+    assert!(!owner_database::table_exists(&pool, "storage_writes").await);
+    let catalog: Pool = open_sqlite(&storage.path().join("catalog.sqlite3"))
+        .await
+        .into();
+    assert!(!owner_database::table_exists(&catalog, "project_artifacts").await);
+    let stored_location: uuid::Uuid = owner_sql!(
+        &catalog,
+        sqlx::query_scalar("select location_id from storage_writes",),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(stored_location.to_string(), location);
+    assert_eq!(
+        storage.path().join("projects.sqlite3").exists(),
+        pool.sqlite().is_some()
+    );
+    // These are inspection connections, not a second owner. Release SQLite
+    // readers before the restarted process opens and migrates its files.
+    catalog.sqlite().unwrap().close().await;
+    if let Some(local) = pool.sqlite() {
+        local.close().await;
+    }
+
+    let mut service = service_command(&db, storage.path()).spawn().unwrap();
+    let address = check_health(&mut service).await;
+    assert_original(&client, address, &owner, &artifact).await;
+    stop(&mut service).await;
+    let pool = db.open_existing(storage.path()).await.unwrap();
+    assert_eq!(owner_database::migration_history(&pool).await, history);
+}
+
+#[cfg(unix)]
+async fn deployed_location(client: &reqwest::Client, address: SocketAddr, owner: &str) -> String {
+    let response = client
+        .get(format!(
+            "http://{address}/api/projects/storage/destinations"
+        ))
+        .header("X-Prism3D-Profile", owner)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let response: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(response["locations"][0]["is_default"], true);
+    response["locations"][0]["id"].as_str().unwrap().to_owned()
+}
+
+#[cfg(unix)]
+const ORIGINAL: &[u8] = b"; generated by PrusaSlicer 2.9.1\r\nG28\r\nG1 X3.5 Y10 E0.05 F800\r\n";
+
+#[cfg(unix)]
+async fn upload_original(
+    client: &reqwest::Client,
+    address: SocketAddr,
+    owner: &str,
+    location: &str,
+) -> String {
+    use reqwest::multipart::{Form, Part};
+    let upload = Form::new()
+        .text("upload_id", uuid::Uuid::new_v4().to_string())
+        .text("location_id", location.to_owned())
+        .part("file", Part::bytes(ORIGINAL).file_name("probe.gcode"));
+    let response = client
+        .post(format!("http://{address}/api/projects/artifacts"))
+        .header("X-Prism3D-Profile", owner)
+        .header("X-Prism3D-Import-Scope", owner)
+        .header("X-Prism3D-Upload", "1")
+        .multipart(upload)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let receipt: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(status, 201, "{receipt}");
+    assert_eq!(receipt["location_id"], location);
+    receipt["id"].as_str().unwrap().to_owned()
+}
+
+#[cfg(unix)]
+async fn assert_original(
+    client: &reqwest::Client,
+    address: SocketAddr,
+    owner: &str,
+    artifact: &str,
+) {
+    let url = format!("http://{address}/api/projects/artifacts/{artifact}/original");
+    let response = client
+        .get(&url)
+        .header("X-Prism3D-Profile", owner)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.bytes().await.unwrap(), ORIGINAL);
+    let response = client
+        .get(&url)
+        .header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
-    let postgres = test_support::postgres().await;
+    let db = BinaryDatabase::fresh().await;
     let directory = tempfile::tempdir().unwrap();
     let storage = storage_data();
-    let mut service = service_command(&postgres.url, storage.path())
+    let mut service = service_command(&db, storage.path())
         .current_dir(directory.path())
         .env("PROJECT_STAGING_DIR", "")
         .spawn()
@@ -218,25 +383,19 @@ async fn the_binary_serves_without_staging_when_the_directory_is_empty() {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
-async fn a_missing_owner_url_is_reported_even_while_the_catalog_is_in_use() {
+async fn a_contended_storage_directory_is_not_reused_by_another_projects_process() {
     let storage = storage_data();
     let path = storage.path().canonicalize().unwrap();
     let held = prism3d_storage::directory(&path).unwrap();
     held.try_lock().unwrap();
-    let refused = service_command("", storage.path())
-        .env_remove("DATABASE_URL")
-        .output()
-        .await
-        .unwrap();
-    assert_eq!(refused.status.code(), Some(1));
-    let output = String::from_utf8(refused.stdout).unwrap();
-    let message = output
-        .lines()
-        .last()
-        .and_then(|line| line.rsplit_once(": "))
-        .map(|(_, message)| message);
-    assert_eq!(message, Some("DATABASE_URL is required"));
+    let db = BinaryDatabase::fresh().await;
+    assert_startup_refused(
+        service_command(&db, storage.path()),
+        "contended Storage directory",
+    )
+    .await;
     assert!(!path.join("catalog.sqlite3").exists());
+    assert!(!db.has_migration_history(storage.path()).await);
 }
 
 async fn ready_address(service: &mut Child) -> SocketAddr {
@@ -261,19 +420,24 @@ async fn ready_address(service: &mut Child) -> SocketAddr {
     }
 }
 
-async fn check_health(service: &mut Child) {
-    let address = ready_address(service).await;
-    let response = reqwest::Client::builder()
+fn local_client() -> reqwest::Client {
+    reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .expect("client")
+}
+
+async fn check_health(service: &mut Child) -> SocketAddr {
+    let address = ready_address(service).await;
+    let response = local_client()
         .get(format!("http://{address}/health"))
         .send()
         .await
         .expect("health request");
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.expect("health body"), "ok");
+    address
 }
 
 #[cfg(unix)]
@@ -297,9 +461,11 @@ async fn stop(service: &mut Child) {
 
 #[tokio::test]
 async fn projects_health_requires_exactly_one_trusted_profile() {
-    let postgres = test_support::postgres().await;
+    let db = OwnerDatabase::fresh().await;
     let bind = "127.0.0.1:0".parse().expect("bind");
-    let (listener, router) = start(&postgres.url, bind).await.expect("start");
+    let (listener, router, _) = start_database(&db.database, bind, Config::default())
+        .await
+        .expect("start");
     let addr = listener.local_addr().expect("address");
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
     let client = reqwest::Client::new();
@@ -342,31 +508,41 @@ async fn projects_health_requires_exactly_one_trusted_profile() {
 #[tokio::test]
 async fn startup_reports_connection_and_bind_failures() {
     let bind = "127.0.0.1:0".parse().expect("bind");
-    let error = start("not a database url", bind)
+    let error = project_service::start("not a database url", bind)
         .await
         .expect_err("invalid database URL");
     assert!(matches!(error, StartError::Connect(_)), "{error}");
 
-    let postgres = test_support::postgres().await;
+    let db = OwnerDatabase::fresh().await;
     let taken = tokio::net::TcpListener::bind(bind).await.expect("bind");
-    let error = start(&postgres.url, taken.local_addr().expect("address"))
-        .await
-        .expect_err("port taken");
+    let error = start_database(
+        &db.database,
+        taken.local_addr().expect("address"),
+        Config::default(),
+    )
+    .await
+    .err()
+    .expect("port taken");
     assert!(matches!(error, StartError::Bind(_)), "{error}");
+    if let Database::Postgres(url) = &db.database {
+        // Existing embedders opt in through this entry point.
+        let (listener, _) = project_service::start(url, bind).await.unwrap();
+        assert!(listener.local_addr().unwrap().ip().is_loopback());
+    }
 }
 
 #[tokio::test]
 async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_paths() {
-    let postgres = test_support::postgres().await;
+    let db = OwnerDatabase::fresh().await;
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/web");
     let config =
         Config::from_lookup(|key| (key == "PROJECT_WEB_ROOT").then(|| root.into())).unwrap();
-    let (listener, router) =
-        start_configured(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
+    let (listener, router, _) =
+        start_database(&db.database, "127.0.0.1:0".parse().unwrap(), config)
             .await
             .unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
     let client = reqwest::Client::new();
     let get = |path| client.get(format!("http://{address}{path}")).send();
     let index = include_str!("fixtures/web/index.html");
@@ -412,14 +588,19 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
     ] {
         assert_eq!(get(path).await.unwrap().status(), 404, "{path}");
     }
+    server.abort();
 }
 
 #[tokio::test]
 async fn library_requires_a_bundled_profile_and_stays_readable_without_storage() {
-    let postgres = test_support::postgres().await;
-    let (listener, router) = start(&postgres.url, "127.0.0.1:0".parse().unwrap())
-        .await
-        .unwrap();
+    let db = OwnerDatabase::fresh().await;
+    let (listener, router, _) = start_database(
+        &db.database,
+        "127.0.0.1:0".parse().unwrap(),
+        Config::default(),
+    )
+    .await
+    .unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
     let client = reqwest::Client::new();

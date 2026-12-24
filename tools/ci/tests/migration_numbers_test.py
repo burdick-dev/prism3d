@@ -22,12 +22,19 @@ class MigrationNumbers(unittest.TestCase):
             check_repository(self.root)
 
     def test_independent_services_can_reuse_numbers(self) -> None:
-        for service in ("crates/prism3d", "apps/projects/service"):
-            self.add(service, "0001_initial.sql")
-        for engine in ("postgres", "sqlite"):
-            self.add("apps/filament/service", f"{engine}/0001_initial.sql")
+        self.add("crates/prism3d", "0001_initial.sql")
+        for service in ("apps/filament/service", "apps/projects/service"):
+            for engine in ("postgres", "sqlite"):
+                self.add(service, f"{engine}/0001_initial.sql")
         self.add("apps/projects/service", "README.md")
         self.assertEqual(check_repository(self.root), [])
+
+    def test_projects_requires_a_pair_even_when_only_one_engine_is_present(self) -> None:
+        postgres = self.add("apps/projects/service", "postgres/0002_objects.sql")
+        self.assertEqual(
+            check_repository(self.root),
+            [MissingPair(2, postgres.parent.parent / "sqlite")],
+        )
 
     def test_sql_without_a_number_is_not_silently_ignored(self) -> None:
         unnumbered = self.add("apps/projects/service", "missing_number.sql")

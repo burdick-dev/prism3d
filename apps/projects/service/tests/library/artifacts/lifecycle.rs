@@ -33,31 +33,39 @@ pub(super) async fn retention(api: &Api, profile: Uuid, id: Uuid) -> Value {
 
 /// Move every recorded time back instead of waiting for the fixed periods.
 pub(super) async fn age(api: &Api, id: Uuid, hours: i32) {
-    for query in [
-        "update project_artifacts set unused_since=unused_since-make_interval(hours=>$2),
+    let queries = if api.pool().postgres().is_some() {
+        [
+            "update project_artifacts set unused_since=unused_since-make_interval(hours=>$2),
             discarded_at=discarded_at-make_interval(hours=>$2) where id=$1",
-        "update project_production_references
+            "update project_production_references
             set changed_at=changed_at-make_interval(hours=>$2) where artifact_id=$1",
-    ] {
-        sqlx::query(query)
-            .bind(id)
-            .bind(hours)
-            .execute(api.pool())
-            .await
-            .unwrap();
+        ]
+    } else {
+        [
+            "update project_artifacts
+             set unused_since=strftime('%Y-%m-%dT%H:%M:%f000Z',unused_since,printf('-%d hours',$2)),
+                 discarded_at=strftime('%Y-%m-%dT%H:%M:%f000Z',discarded_at,printf('-%d hours',$2))
+             where id=$1",
+            "update project_production_references
+             set changed_at=strftime('%Y-%m-%dT%H:%M:%f000Z',changed_at,printf('-%d hours',$2))
+             where artifact_id=$1",
+        ]
+    };
+    for query in queries {
+        owner_sql!(api.pool(), sqlx::query(query).bind(id).bind(hours), execute).unwrap();
     }
 }
 
 /// Whole hours left. Reading rounds down, so allow the test's own run time.
 async fn hours_left(api: &Api, id: Uuid) -> i32 {
-    sqlx::query_scalar(
+    let query = if api.pool().postgres().is_some() {
         "select ceil(extract(epoch from removes_at-now())/3600)::integer
-         from project_artifact_retention where artifact_id=$1",
-    )
-    .bind(id)
-    .fetch_one(api.pool())
-    .await
-    .unwrap()
+         from project_artifact_retention where artifact_id=$1"
+    } else {
+        "select cast((julianday(removes_at)-julianday('now'))*24 + 0.999999 as integer)
+         from project_artifact_retention where artifact_id=$1"
+    };
+    owner_sql!(api.pool(), sqlx::query_scalar(query).bind(id), fetch_one).unwrap()
 }
 
 pub(super) async fn listed(api: &Api, profile: Uuid) -> Vec<Value> {
@@ -250,24 +258,44 @@ async fn a_print_that_needs_the_file_overrides_expiry_and_discard() {
 async fn a_discard_waits_for_a_hold_being_taken_and_then_refuses() {
     let case = Case::start().await;
     let (api, owner, id) = (&case.api, case.owner, case.id);
-    let mut tx = api.pool().begin().await.unwrap();
+    let insert = "insert into project_production_references(id,profile_id,artifact_id)
+                  values ($1,$2,$3)";
+    let Some(pool) = api.pool().postgres() else {
+        let mut tx = api
+            .pool()
+            .sqlite()
+            .unwrap()
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        sqlx::query(insert)
+            .bind(Uuid::new_v4())
+            .bind(owner)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        discard(api, owner, id, true, 500).await;
+        tx.commit().await.unwrap();
+        discard(api, owner, id, true, 409).await;
+        assert_eq!(retention(api, owner, id).await["reasons"], json!(["print"]));
+        return;
+    };
+    let mut tx = pool.begin().await.unwrap();
     sqlx::query("select id from project_artifacts where id=$1 for share")
         .bind(id)
         .execute(&mut *tx)
         .await
         .unwrap();
     let (_, ()) = tokio::join!(discard(api, owner, id, true, 409), async {
-        wait_for_lock(api).await;
-        sqlx::query(
-            "insert into project_production_references(id,profile_id,artifact_id)
-             values ($1,$2,$3)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(owner)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        wait_for_lock(pool).await;
+        sqlx::query(insert)
+            .bind(Uuid::new_v4())
+            .bind(owner)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
     });
     assert_eq!(retention(api, owner, id).await["reasons"], json!(["print"]));
@@ -277,28 +305,60 @@ async fn a_discard_waits_for_a_hold_being_taken_and_then_refuses() {
 async fn a_hold_waits_for_a_discard_and_then_refuses() {
     let case = Case::start().await;
     let api = &case.api;
-    let mut tx = api.pool().begin().await.unwrap();
-    sqlx::query("update project_artifacts set discarded_at=now() where id=$1")
+    let hold = case.hold();
+    let update = "update project_artifacts set discarded_at=unused_since where id=$1";
+    let Some(pool) = api.pool().postgres() else {
+        let mut tx = api
+            .pool()
+            .sqlite()
+            .unwrap()
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        sqlx::query(update)
+            .bind(case.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let error = hold
+            .acquire(api.pool())
+            .await
+            .expect_err("a hold cannot bypass an unfinished discard");
+        let Error::Database(error) = error else {
+            panic!("expected SQLite lock refusal, got {error}")
+        };
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("5")
+        );
+        tx.commit().await.unwrap();
+        assert!(matches!(
+            hold.acquire(api.pool()).await,
+            Err(Error::Unavailable)
+        ));
+        return;
+    };
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(update)
         .bind(case.id)
         .execute(&mut *tx)
         .await
         .unwrap();
-    let hold = case.hold();
     let (result, ()) = tokio::join!(hold.acquire(api.pool()), async {
-        wait_for_lock(api).await;
+        wait_for_lock(pool).await;
         tx.commit().await.unwrap();
     });
     assert!(matches!(result, Err(Error::Unavailable)));
 }
 
-pub(super) async fn wait_for_lock(api: &Api) {
+pub(super) async fn wait_for_lock(pool: &sqlx::PgPool) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let waiting: bool = sqlx::query_scalar(
                 "select exists (select from pg_stat_activity where datname=current_database()
                    and wait_event_type='Lock' and cardinality(pg_blocking_pids(pid)) > 0)",
             )
-            .fetch_one(api.pool())
+            .fetch_one(pool)
             .await
             .unwrap();
             if waiting {

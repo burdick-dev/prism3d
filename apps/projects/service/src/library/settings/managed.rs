@@ -12,11 +12,11 @@ use prism3d_storage::registry::{
     Admin, AdminError, BucketAddress, BucketCredentials, Location, LocationKind, Locations,
     RegistryError,
 };
-use sqlx::PgTransaction;
 use uuid::Uuid;
 
 use super::edit::Update;
 use super::{ApiError, Library, Settings, conflict, store};
+use crate::database::Transaction;
 use crate::library::StorageSettingsAdmin;
 
 // The private release proxy checks the session before forwarding the request.
@@ -56,7 +56,7 @@ pub(super) async fn put(
     let (issuer, audience) = bind_caller_audience();
     let caller = issuer.issue(admission);
     let identity = ProxyIdentity(audience);
-    let mut tx = state.pool.begin().await?;
+    let mut tx = store::begin_edit(&state.pool, matches!(update, Update::Remove { .. })).await?;
     let mut snapshot = store::lock(&mut tx).await?;
     let enrolled = reconcile(state, locations, &mut tx, &mut snapshot).await?;
     if snapshot.revision != update.revision() {
@@ -96,7 +96,7 @@ pub(super) async fn sync(state: &Library, locations: &Locations) -> Result<(), A
 async fn reconcile(
     state: &Library,
     locations: &Locations,
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     settings: &mut store::Snapshot,
 ) -> Result<Vec<Location>, ApiError> {
     let enrolled = locations.enrolled().await.map_err(registry_error)?;
@@ -155,7 +155,7 @@ struct SettingsEdit<'a> {
 impl SettingsEdit<'_> {
     async fn apply(
         self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         snapshot: &mut store::Snapshot,
         update: Update,
     ) -> Result<(), ApiError> {
@@ -235,7 +235,7 @@ impl SettingsEdit<'_> {
             .find(|location| Uuid::from(location.id) == id)
     }
 
-    async fn remove(self, tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
+    async fn remove(self, tx: &mut Transaction<'_>, id: Uuid) -> Result<(), ApiError> {
         // Check Projects links and order against active writers before asking
         // Storage to forget an empty destination. A marker is never erased.
         if is_initial(self.state, id) {

@@ -3,18 +3,22 @@ use super::*;
 use project_service::retention::{Change, State};
 
 async fn waiting(api: &Api) -> i64 {
-    sqlx::query_scalar("select count(*) from project_storage_cleanup")
-        .fetch_one(api.pool())
-        .await
-        .unwrap()
+    owner_sql!(
+        api.pool(),
+        sqlx::query_scalar("select count(*) from project_storage_cleanup"),
+        fetch_one
+    )
+    .unwrap()
 }
 
 /// Bring every recorded check forward instead of waiting a day for it.
 async fn make_due(api: &Api) {
-    sqlx::query("update project_storage_cleanup set due_at=now()")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_storage_cleanup set due_at='2000-01-01T00:00:00.000000Z'",),
+        execute
+    )
+    .unwrap();
 }
 
 fn plate() -> Vec<u8> {
@@ -96,12 +100,13 @@ async fn a_failed_upload_is_kept_for_a_day_and_then_only_its_leftovers_go() {
     response_json(send(api, case.owner, form).await, 503).await;
     let left = object_keys(storage).await;
     assert!(left.len() > 2);
-    let hours: i32 = sqlx::query_scalar(
-        "select ceil(extract(epoch from due_at-now())/3600)::integer from project_storage_cleanup",
-    )
-    .fetch_one(api.pool())
-    .await
-    .unwrap();
+    let due = if api.pool().postgres().is_some() {
+        "select ceil(extract(epoch from due_at-now())/3600)::integer from project_storage_cleanup"
+    } else {
+        "select cast((julianday(due_at)-julianday('now'))*24 + 0.999999 as integer)
+         from project_storage_cleanup"
+    };
+    let hours: i32 = owner_sql!(api.pool(), sqlx::query_scalar(due), fetch_one).unwrap();
     assert_eq!(hours, 24);
     api.cleanup.pass().await;
     assert_eq!(object_keys(storage).await, left);
@@ -118,57 +123,81 @@ async fn cleanup_waits_for_a_writer_anywhere_the_bucket_might_be_shared() {
     let case = Case::start().await;
     let (api, pool) = (&case.api, case.api.pool());
     // The deployment's bucket can also be registered under another address.
-    let alias: Uuid = sqlx::query_scalar(
-        "insert into project_storage_locations
-             (name,kind,endpoint,bucket,region,credentials,bound_destination)
-         values ('Alias','external','https://s3.example','projects','us-east-1','\\x00',
-                 decode(repeat('ab',32),'hex')) returning id",
+    let alias = Uuid::new_v4();
+    owner_sql!(
+        pool,
+        sqlx::query(
+            "insert into project_storage_locations
+             (id,name,kind,endpoint,bucket,region,credentials,bound_destination)
+         values ($1,'Alias','external','https://s3.example','projects','us-east-1',$2,$3)",
+        )
+        .bind(alias)
+        .bind(&[0u8][..])
+        .bind(&[0xabu8; 32][..]),
+        execute
     )
-    .fetch_one(pool)
-    .await
     .unwrap();
     age(api, case.id, 720).await;
-    let mut writer = pool.begin().await.unwrap();
-    sqlx::query("select id from project_storage_locations where id=$1 for key share")
+    let postgres = pool.postgres().is_some();
+    let start = if postgres { "BEGIN" } else { "BEGIN IMMEDIATE" };
+    owner_sql!(pool, |native| {
+        let mut writer = native.begin_with(start).await.unwrap();
+        if postgres {
+            sqlx::query("select id from project_storage_locations where id=$1 for key share")
+                .bind(alias)
+                .execute(&mut *writer)
+                .await
+                .unwrap();
+        }
+        api.cleanup.pass().await;
+        assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
+        // The writer saves the same bytes through the other address.
+        sqlx::query(
+            "insert into project_artifacts(profile_id,upload_id,location_id,kind,original,plates)
+             select profile_id,$3,$2,kind,original,plates from project_artifacts where id=$1",
+        )
+        .bind(case.id)
         .bind(alias)
+        .bind(Uuid::new_v4())
         .execute(&mut *writer)
         .await
         .unwrap();
-    api.cleanup.pass().await;
-    assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
-    // The writer saves the same bytes through the other address.
-    sqlx::query(
-        "insert into project_artifacts(profile_id,upload_id,location_id,kind,original,plates)
-         select profile_id,gen_random_uuid(),$2,kind,original,plates
-         from project_artifacts where id=$1",
-    )
-    .bind(case.id)
-    .bind(alias)
-    .execute(&mut *writer)
-    .await
-    .unwrap();
-    writer.commit().await.unwrap();
+        writer.commit().await.unwrap();
+    });
+    if !postgres {
+        // A native SQLite writer deferred the entire first pass, not just
+        // deletion. Check that its newly committed reference keeps the bytes.
+        assert_eq!(waiting(api).await, 0);
+        api.cleanup.pass().await;
+        assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
+    }
     // A third address could be registered with the same bytes meanwhile.
-    let mut registering = pool.begin().await.unwrap();
-    sqlx::query(
-        "insert into project_storage_locations(name,kind,root,root_id)
-         values ('New','filesystem','New',gen_random_uuid())",
-    )
-    .execute(&mut *registering)
-    .await
-    .unwrap();
-    api.cleanup.pass().await;
-    assert_eq!(waiting(api).await, 1);
-    registering.rollback().await.unwrap();
+    owner_sql!(pool, |native| {
+        let mut registering = native.begin().await.unwrap();
+        sqlx::query(
+            "insert into project_storage_locations(id,name,kind,root,root_id)
+             values ($1,'New','filesystem','New',$2)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4())
+        .execute(&mut *registering)
+        .await
+        .unwrap();
+        api.cleanup.pass().await;
+        assert_eq!(waiting(api).await, 1);
+        registering.rollback().await.unwrap();
+    });
     api.cleanup.pass().await;
     assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
     // The alias could be a different bucket, so this copy is checked again.
     assert_eq!(waiting(api).await, 1);
-    sqlx::query("update project_artifacts set location_id=null where location_id=$1")
-        .bind(alias)
-        .execute(pool)
-        .await
-        .unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("update project_artifacts set location_id=null where location_id=$1")
+            .bind(alias),
+        execute
+    )
+    .unwrap();
     make_due(api).await;
     api.cleanup.pass().await;
     assert!(object_keys(&case.storage).await.is_empty());
@@ -180,26 +209,36 @@ async fn a_busy_upload_or_a_database_failure_only_delays_cleanup() {
     let case = Case::start().await;
     let (api, pool) = (&case.api, case.api.pool());
     age(api, case.id, 720).await;
-    let mut busy = pool.begin().await.unwrap();
-    sqlx::query("select id from project_artifacts where id=$1 for update")
-        .bind(case.id)
-        .execute(&mut *busy)
-        .await
-        .unwrap();
-    api.cleanup.pass().await;
-    busy.rollback().await.unwrap();
+    let postgres = pool.postgres().is_some();
+    let start = if postgres { "BEGIN" } else { "BEGIN IMMEDIATE" };
+    owner_sql!(pool, |native| {
+        let mut busy = native.begin_with(start).await.unwrap();
+        if postgres {
+            sqlx::query("select id from project_artifacts where id=$1 for update")
+                .bind(case.id)
+                .execute(&mut *busy)
+                .await
+                .unwrap();
+        }
+        api.cleanup.pass().await;
+        busy.rollback().await.unwrap();
+    });
     assert_eq!(object_keys(&case.storage).await, [blob_key(TOOLPATH)]);
     assert_eq!(waiting(api).await, 0);
 
-    for (from, to) in [("cleanup", "away"), ("away", "cleanup")] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "alter table project_storage_{from} rename to project_storage_{to}"
-        )))
-        .execute(pool)
-        .await
-        .unwrap();
+    for (ddl, restored) in [
+        (
+            "alter table project_storage_cleanup rename to project_storage_away",
+            false,
+        ),
+        (
+            "alter table project_storage_away rename to project_storage_cleanup",
+            true,
+        ),
+    ] {
+        owner_sql!(pool, sqlx::query(ddl), execute).unwrap();
         api.cleanup.pass().await;
-        assert_eq!(object_keys(&case.storage).await.is_empty(), to == "cleanup");
+        assert_eq!(object_keys(&case.storage).await.is_empty(), restored);
     }
     case.assert_removed().await;
 }
@@ -209,12 +248,13 @@ async fn an_unreadable_record_keeps_everything_at_its_location() {
     let case = Case::start().await;
     let api = &case.api;
     let theirs = stage(api, Uuid::new_v4(), case.location, FILE_NAME, &plate()).await;
-    sqlx::query(
-        "update project_artifacts set manifest_sha256=decode(repeat('00',32),'hex') where id=$1",
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_artifacts set manifest_sha256=$2 where id=$1")
+            .bind(uuid(&theirs["id"]))
+            .bind(&[0u8; 32][..]),
+        execute
     )
-    .bind(uuid(&theirs["id"]))
-    .execute(api.pool())
-    .await
     .unwrap();
     let all = object_keys(&case.storage).await;
     for id in [case.id, uuid(&theirs["id"])] {
@@ -232,7 +272,9 @@ async fn nobody_can_register_a_bucket_or_stop_the_service_in_the_middle_of_a_del
     let (relay, task, deleting, resume) =
         settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::DELETE)
             .await;
-    let config = storage.config_at(&relay);
+    let root = tempfile::tempdir().unwrap();
+    let config =
+        storage.config_with_roots(&relay, json!({"New":root.path().canonicalize().unwrap()}));
     let case = Case::start_on(storage, config).await;
     let (api, pool) = (&case.api, case.api.pool());
     age(api, case.id, 720).await;
@@ -243,17 +285,45 @@ async fn nobody_can_register_a_bucket_or_stop_the_service_in_the_middle_of_a_del
         .await
         .unwrap();
     drop(stop);
-    let register = sqlx::query(
-        "insert into project_storage_locations(name,kind,root,root_id)
-         values ('New','filesystem','New',gen_random_uuid())",
-    )
-    .execute(pool);
-    let (registered, ()) = tokio::join!(register, async {
-        super::lifecycle::wait_for_lock(api).await;
-        assert!(!worker.is_finished());
-        resume.notify_one();
-    });
-    registered.unwrap();
+    if let Some(pool) = pool.postgres() {
+        let register = sqlx::query(
+            "insert into project_storage_locations(id,name,kind,root,root_id)
+             values ($1,'New','filesystem','New',$2)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4())
+        .execute(pool);
+        let (registered, ()) = tokio::join!(register, async {
+            super::lifecycle::wait_for_lock(pool).await;
+            assert!(!worker.is_finished());
+            resume.notify_one();
+        });
+        registered.unwrap();
+    } else {
+        // Observe validation at the filesystem before releasing the gated
+        // delete. The validated destination must not be published early.
+        let current = settings::read(api, case.owner).await;
+        let add = json!({
+            "action":"add_filesystem","name":"New","root":"New","revision":current["revision"],
+        });
+        let marker = root.path().join(".prism3d-projects");
+        let (saved, ()) = tokio::join!(settings::save(api, Some(case.owner), add, 200), async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !tokio::fs::try_exists(&marker).await.unwrap() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("location validation should reach the new root");
+            assert_eq!(
+                settings::read(api, case.owner).await["revision"],
+                current["revision"]
+            );
+            assert!(!worker.is_finished());
+            resume.notify_one();
+        });
+        assert_ne!(saved["revision"], current["revision"]);
+    }
     tokio::time::timeout(Duration::from_secs(10), worker)
         .await
         .unwrap()
@@ -324,11 +394,15 @@ async fn an_offline_folder_keeps_its_work_until_it_returns() {
     assert_eq!((files(), waiting(api).await), (0, 0));
 
     // Removing a location abandons its checks, never its files.
-    sqlx::query(
-        "insert into project_storage_cleanup values (gen_random_uuid(),gen_random_uuid(),'[]',now())",
+    owner_sql!(
+        api.pool(),
+        sqlx::query(
+            "insert into project_storage_cleanup values ($1,$2,'[]','2000-01-01T00:00:00.000000Z')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4()),
+        execute
     )
-    .execute(api.pool())
-    .await
     .unwrap();
     api.cleanup.pass().await;
     assert_eq!(waiting(api).await, 0);

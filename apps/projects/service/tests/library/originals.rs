@@ -67,10 +67,12 @@ async fn archives_with_identical_parts_keep_their_own_private_originals() {
     wrong_project["id"] = second["id"].clone();
     response_json(download(&api, profile, &wrong_project).await, 404).await;
     // The mutable display name never determines the original download name.
-    sqlx::query("update project_files set file_name='renamed.3mf'")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("update project_files set file_name='renamed.3mf'"),
+        execute
+    )
+    .unwrap();
     let detail = format!("/{}", first["id"].as_str().unwrap());
     let renamed = response_json(api.get(&detail, Some(profile)).await, 200).await;
     assert_eq!(renamed["file_name"], "renamed.3mf");

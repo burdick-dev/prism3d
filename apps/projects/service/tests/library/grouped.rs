@@ -128,7 +128,19 @@ async fn a_group_waiting_on_the_project_leaves_settings_available_to_the_policy_
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let group = additions(&case.imported);
-    let mut policy = case.api.pool().begin().await.unwrap();
+    let Some(pool) = case.api.pool().postgres() else {
+        // SQLite serializes writers for the whole owner, not individual rows.
+        let pool = case.api.pool().sqlite().unwrap();
+        let policy = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let before = case.files(case.writer).await;
+        response_json(send(&case.api, case.writer, loose(&group)).await, 500).await;
+        assert_eq!(case.files(case.writer).await, before);
+        policy.commit().await.unwrap();
+        response_json(send(&case.api, case.writer, loose(&group)).await, 201).await;
+        assert_eq!(case.files(case.writer).await["generation"], 2);
+        return;
+    };
+    let mut policy = pool.begin().await.unwrap();
     sqlx::query("select id from projects where id=$1 for update")
         .bind(case.id)
         .execute(&mut *policy)
@@ -470,11 +482,13 @@ async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection
         409,
     )
     .await;
-    sqlx::query("delete from project_members where project_id=$1")
-        .bind(uuid(&saved["project_id"]))
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_members where project_id=$1")
+            .bind(uuid(&saved["project_id"])),
+        execute
+    )
+    .unwrap();
     response_json(api.get(&path, Some(writer)).await, 404).await;
     response_json(send(&api, writer, loose(&plan)).await, 404).await;
 }
@@ -498,20 +512,17 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let project = project_id(&item);
     let plan = additions(&item);
     let reader = Uuid::new_v4();
-    let (rejected, ()) = tokio::join!(send(&api, writer, updates(&plan)), async {
-        tokio::time::timeout(Duration::from_secs(10), putting.notified())
-            .await
-            .unwrap();
-        sqlx::query(
+    let (rejected, ()) =
+        tokio::join!(send(&api, writer, updates(&plan)), async {
+            tokio::time::timeout(Duration::from_secs(10), putting.notified())
+                .await
+                .unwrap();
+            owner_sql!(api.pool(), sqlx::query(
             "insert into project_members(project_id,profile_id,access) values ($1,$2,'read')",
-        )
-        .bind(project)
-        .bind(reader)
-        .execute(api.pool())
-        .await
-        .unwrap();
-        resume.notify_one();
-    });
+        ).bind(project).bind(reader), execute)
+            .unwrap();
+            resume.notify_one();
+        });
     response_json(rejected, 409).await;
     response_json(send(&api, reader, updates(&plan)).await, 404).await;
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));

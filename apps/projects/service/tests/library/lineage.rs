@@ -304,13 +304,15 @@ async fn invalid_and_cross_project_references_leave_both_projects_unchanged() {
 
 pub(super) async fn add_reader(case: &Library) -> Uuid {
     let reader = Uuid::new_v4();
-    sqlx::query(
-        "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query(
+            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
+        )
+        .bind(case.id)
+        .bind(reader),
+        execute
     )
-    .bind(case.id)
-    .bind(reader)
-    .execute(case.api.pool())
-    .await
     .unwrap();
     reader
 }

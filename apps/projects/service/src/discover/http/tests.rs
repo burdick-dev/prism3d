@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use super::*;
+use crate::test_database::database;
 use provider::searxng::fixture_config;
 
 const PROFILE: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
@@ -121,13 +122,13 @@ struct ApiClient {
 }
 
 impl ApiClient {
-    async fn with_brave(pool: &PgPool) -> Self {
+    async fn with_brave(pool: &Pool) -> Self {
         let api = Self::start(pool, Some(fixture_vault())).await;
         assert_eq!(api.save("brave", SEARCH_KEY).await, StatusCode::NO_CONTENT);
         api
     }
 
-    async fn start(pool: &PgPool, vault: Option<Arc<Vault>>) -> Self {
+    async fn start(pool: &Pool, vault: Option<Arc<Vault>>) -> Self {
         Self::with_providers(
             pool,
             vault,
@@ -140,8 +141,7 @@ impl ApiClient {
         .await
     }
 
-    async fn with_providers(pool: &PgPool, vault: Option<Arc<Vault>>, routes: Router) -> Self {
-        crate::database::migrate(pool).await.unwrap();
+    async fn with_providers(pool: &Pool, vault: Option<Arc<Vault>>, routes: Router) -> Self {
         let providers = fixture(routes).await;
         let url = fixture(router(Discover {
             pool: pool.clone(),
@@ -281,7 +281,7 @@ fn assert_connected(choice: &Value) {
 
 #[tokio::test]
 async fn all_five_public_communities_and_a_personal_site_can_be_searched_together() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let providers = Router::new().route(
         "/searxng",
         post(|axum::Form(form): axum::Form<HashMap<String, String>>| async move {
@@ -320,7 +320,7 @@ async fn all_five_public_communities_and_a_personal_site_can_be_searched_togethe
 
 #[tokio::test]
 async fn snapmaker_space_is_searchable_without_a_community_login_or_search_key() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, None).await;
     api.choose_duckduckgo().await;
     let settings = api.settings(PROFILE).await;
@@ -342,7 +342,7 @@ async fn snapmaker_space_is_searchable_without_a_community_login_or_search_key()
 
 #[tokio::test]
 async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, None).await;
     api.choose_duckduckgo().await;
     assert_eq!(api.test("searxng").await, StatusCode::OK);
@@ -370,7 +370,7 @@ async fn bundled_search_pages_and_tests_without_a_vault_or_hosted_key() {
 
 #[tokio::test]
 async fn tests_a_draft_key_without_changing_the_saved_provider() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
     for (key, status) in [
         (SEARCH_KEY, StatusCode::NO_CONTENT),

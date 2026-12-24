@@ -13,19 +13,6 @@ services:
       timeout: 3s
       retries: 30
 
-  projects-db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: fixture
-      POSTGRES_DB: projects
-      POSTGRES_HOST_AUTH_METHOD: trust
-    networks: [projects-database]
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fixture", "-d", "projects"]
-      interval: 1s
-      timeout: 3s
-      retries: 30
-
   identity-host:
     build:
       context: ..
@@ -52,21 +39,16 @@ services:
       context: ..
       target: projects
     environment:
-      DATABASE_URL: postgres://fixture@projects-db/projects
       PROJECT_WEB_ROOT: /usr/share/projects/standalone-web
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
-    networks: [default, projects-database]
     volumes:
       - projects_storage:/var/lib/project-storage
       - ./fixtures/inbox:/mnt/inbox:ro
     tmpfs:
       - /mnt/archive:uid=10001,mode=0700
-    depends_on:
-      projects-db:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 1s
@@ -86,8 +68,6 @@ services:
 
 networks:
   identity-database:
-    internal: true
-  projects-database:
     internal: true
 volumes:
   projects_storage:

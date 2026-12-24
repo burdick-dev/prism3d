@@ -7,17 +7,14 @@ use axum::extract::multipart::Field;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use sea_query::extension::postgres::PgFunc;
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, SelectStatement,
-    UnionType, WithClause,
+    CommonTableExpression, Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType, WithClause,
 };
-use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, Library, Profile, Saved, store, upload};
+use crate::database::{Engine, Transaction, query_tx};
 
 fn project_revisions(project: Uuid) -> SelectStatement {
     Query::select()
@@ -74,17 +71,15 @@ impl Derivation {
 
     pub(super) async fn check_sources(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         project: Uuid,
         output_file: Option<Uuid>,
     ) -> Result<(), ApiError> {
-        let (sql, args) = project_revisions(project)
+        let query = project_revisions(project)
             .column(("r", "file_id"))
-            .and_where(Expr::col(("r", "id")).eq(PgFunc::any(self.revision_ids.clone())))
-            .build_sqlx(PostgresQueryBuilder);
-        let files: Vec<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut **tx)
-            .await?;
+            .and_where(Expr::col(("r", "id")).is_in(self.revision_ids.iter().copied()))
+            .take();
+        let files: Vec<Uuid> = query_tx!(tx, query, query_scalar_with, fetch_all)?;
         if files.len() != self.revision_ids.len() {
             return Err(ApiError::not_found());
         }
@@ -98,13 +93,13 @@ impl Derivation {
 
     pub(super) async fn insert(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         project: Uuid,
         profile: Uuid,
         output: &Saved,
         on_save: bool,
     ) -> Result<(), ApiError> {
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table("project_derivations")
             .columns([
                 "project_id",
@@ -124,33 +119,45 @@ impl Derivation {
                 Expr::val(profile),
                 Expr::val(on_save),
             ])
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
         self.insert_ordered_inputs(tx, project, output.revision_id)
             .await
     }
 
     async fn insert_ordered_inputs(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         project: Uuid,
         revision: Uuid,
     ) -> Result<(), ApiError> {
-        const INSERT_ORDERED_INPUTS: &str = "insert into project_revision_inputs
-                (project_id, revision_id, input_file_id, input_revision_id, position)
-             select $1, $2, r.file_id, r.id, ord
-             from unnest($3::uuid[]) with ordinality as inputs(id, ord)
-             join project_file_revisions r on r.id = inputs.id";
-        // WITH ORDINALITY retains the original positions while joining and inserting in one statement.
-        // ast-grep-ignore: owner-handwritten-query
-        let result = sqlx::query(INSERT_ORDERED_INPUTS)
-            .bind(project)
-            .bind(revision)
-            .bind(&self.revision_ids)
-            .execute(&mut **tx)
-            .await?;
+        // Validation bounds the list to 32 distinct revisions. Resolve each file
+        // and keep the supplied order in one INSERT … SELECT on both engines.
+        let mut positions = sea_query::CaseStatement::new();
+        for (position, id) in (1_i32..).zip(&self.revision_ids) {
+            positions = positions.case(Expr::col("id").eq(*id), position);
+        }
+        let source = Query::select()
+            .expr(project)
+            .expr(revision)
+            .columns(["file_id", "id"])
+            .expr(positions.cast_as("integer"))
+            .from("project_file_revisions")
+            .and_where(Expr::col("id").is_in(self.revision_ids.iter().copied()))
+            .take();
+        let query = Query::insert()
+            .into_table("project_revision_inputs")
+            .columns([
+                "project_id",
+                "revision_id",
+                "input_file_id",
+                "input_revision_id",
+                "position",
+            ])
+            .select_from(source)
+            .expect("input revisions supply all five fields")
+            .take();
+        let result = query_tx!(tx, query, query_with, execute)?;
         if result.rows_affected() != self.revision_ids.len() as u64 {
             return Err(ApiError::not_found());
         }
@@ -172,14 +179,14 @@ fn description(value: Option<String>, maximum: usize) -> Result<Option<String>, 
 /// as copy publication. A dependent cannot be an input, and a copy already
 /// froze the credit of every revision it depended on.
 async fn check_annotation(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     output: Uuid,
     sources: &[Uuid],
 ) -> Result<(), ApiError> {
     let cycle = Query::select()
         .expr(1_i32)
         .from("affected")
-        .and_where(Expr::col("id").eq(PgFunc::any(sources.to_vec())))
+        .and_where(Expr::col("id").is_in(sources.iter().copied()))
         .take();
     let copied = Query::select()
         .expr(1_i32)
@@ -189,14 +196,12 @@ async fn check_annotation(
             Expr::col(("project_file_revisions", "source_revision_id")).equals(("affected", "id")),
         )
         .take();
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .expr(Expr::exists(cycle))
         .expr(Expr::exists(copied))
-        .with_cte(affected_revisions(output))
-        .build_sqlx(PostgresQueryBuilder);
-    let (cycle, copied): (bool, bool) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await?;
+        .with_cte(affected_revisions(tx.engine(), output))
+        .take();
+    let (cycle, copied): (bool, bool) = query_tx!(tx, query, query_as_with, fetch_one)?;
     if cycle {
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -212,7 +217,7 @@ async fn check_annotation(
     Ok(())
 }
 
-fn affected_revisions(output: Uuid) -> WithClause {
+fn affected_revisions(engine: Engine, output: Uuid) -> WithClause {
     let dependents = Query::select()
         .column(("project_revision_edges", "child"))
         .from("affected")
@@ -221,6 +226,10 @@ fn affected_revisions(output: Uuid) -> WithClause {
             Expr::col(("project_revision_edges", "source")).equals(("affected", "id")),
         )
         .take();
+    let output = match engine {
+        Engine::Postgres => Expr::val(output).cast_as("uuid"),
+        Engine::Sqlite => Expr::val(output),
+    };
     let affected = Query::select()
         .expr(output)
         .union(UnionType::Distinct, dependents)
@@ -250,24 +259,20 @@ pub(in crate::library) async fn record_inputs(
     let Json(request) =
         body.map_err(|_rejection| ApiError::invalid("Provide valid revision inputs."))?;
     let inputs = request.validate()?;
-    let (sql, args) = project_revisions(project)
+    let query = project_revisions(project)
         .column(("r", "file_id"))
         .expr_as(Expr::col(("r", "id")), "revision_id")
         .and_where(Expr::col(("r", "id")).eq(revision))
-        .build_sqlx(PostgresQueryBuilder);
-    let output: Saved = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?
+        .take();
+    let output: Saved = query_tx!(&mut tx, query, query_as_with, fetch_optional)?
         .ok_or_else(ApiError::not_found)?;
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column("derivation")
         .from("project_revision_lineage")
         .and_where(Expr::col("revision_id").eq(revision))
-        .build_sqlx(PostgresQueryBuilder);
+        .take();
     let existing: Option<sqlx::types::Json<Derivation>> =
-        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut *tx)
-            .await?;
+        query_tx!(&mut tx, query, query_scalar_with, fetch_optional)?;
     if let Some(previous) = existing {
         if previous.0 != inputs {
             return Err(ApiError(

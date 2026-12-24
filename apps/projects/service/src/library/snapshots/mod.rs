@@ -9,16 +9,12 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use sea_query::extension::postgres::PgExpr;
-use sea_query::{
-    Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Asterisk, Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, Library, Profile, models::Model, store};
+use crate::database::{Engine, Pool, Transaction, expressions, query_tx};
 
 type ProjectPath = Result<Path<Uuid>, PathRejection>;
 type SnapshotPath = Result<Path<(Uuid, Uuid)>, PathRejection>;
@@ -110,24 +106,21 @@ async fn list(
     listing(&state.pool, profile.0, project).await.map(Json)
 }
 
-async fn listing(pool: &PgPool, profile: Uuid, project: Uuid) -> Result<Listing, ApiError> {
-    let (sql, args) = Query::select()
+async fn listing(pool: &Pool, profile: Uuid, project: Uuid) -> Result<Listing, ApiError> {
+    let mut tx = store::snapshot(pool).await?;
+    let query = Query::select()
         .expr(1_i32)
         .from("project_members")
         .and_where(Expr::col("project_id").eq(project))
         .and_where(Expr::col("profile_id").eq(profile))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let (sql, args) = visible_summaries(profile, project)
+        .take();
+    query_tx!(&mut tx, query, query_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
+    let query = visible_summaries(profile, project)
         .order_by(("s", "created_at"), Order::Desc)
         .order_by(("s", "id"), Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let snapshots = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+        .take();
+    let snapshots = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
+    tx.commit().await?;
     Ok(Listing { snapshots })
 }
 
@@ -158,12 +151,14 @@ async fn show(
 }
 
 async fn detail(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     project: Uuid,
     snapshot: Uuid,
 ) -> Result<Detail, ApiError> {
-    let (sql, args) = visible_summaries(profile, project)
+    let mut tx = store::snapshot(pool).await?;
+    let engine = tx.engine();
+    let query = visible_summaries(profile, project)
         .columns([
             ("p", "title"),
             ("p", "source_url"),
@@ -177,31 +172,26 @@ async fn detail(
             Expr::col(("p", "id")).equals(("s", "id")),
         )
         .and_where(Expr::col(("s", "id")).eq(snapshot))
-        .build_sqlx(PostgresQueryBuilder);
-    let mut item: Detail = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?
+        .take();
+    let mut item: Detail = query_tx!(&mut tx, query, query_as_with, fetch_optional)?
         .ok_or_else(ApiError::not_found)?;
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .expr_as(Expr::col("model_id"), "id")
         .column("name")
         .from("project_snapshot_models")
         .and_where(Expr::col("snapshot_id").eq(snapshot))
-        .order_by_expr(Func::lower(Expr::col("name")).into(), Order::Asc)
+        .order_by_expr(expressions::folded(engine, Expr::col("name")), Order::Asc)
         .order_by("model_id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    item.models = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
-    let (sql, args) = snapshot_entries(snapshot).build_sqlx(PostgresQueryBuilder);
-    let entries: Vec<Entry> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+        .take();
+    item.models = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
+    let query = snapshot_entries(engine, snapshot);
+    let entries: Vec<Entry> = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
+    tx.commit().await?;
     (item.files, item.dependencies) = entries.into_iter().partition(|entry| entry.selected);
     Ok(item)
 }
 
-fn snapshot_entries(snapshot: Uuid) -> SelectStatement {
+fn snapshot_entries(engine: Engine, snapshot: Uuid) -> SelectStatement {
     let original = Expr::col(("r", "original"));
     Query::select()
         .columns([
@@ -216,18 +206,12 @@ fn snapshot_entries(snapshot: Uuid) -> SelectStatement {
             ("l", "derivation"),
         ])
         .expr_as(Expr::col(("e", "file_id")), "id")
+        .expr_as(store::revision_file_name(engine, "r", "f"), "file_name")
         .expr_as(
-            original
-                .clone()
-                .cast_json_field("file_name")
-                .if_null(Expr::col(("f", "file_name"))),
-            "file_name",
-        )
-        .expr_as(
-            original.clone().cast_json_field("size").cast_as("bigint"),
+            expressions::json_text(engine, original.clone(), "size").cast_as("bigint"),
             "size",
         )
-        .expr_as(original.cast_json_field("sha256"), "sha256")
+        .expr_as(expressions::json_text(engine, original, "sha256"), "sha256")
         .from_as("project_snapshot_entries", "e")
         .join_as(
             JoinType::InnerJoin,
@@ -255,7 +239,7 @@ fn snapshot_entries(snapshot: Uuid) -> SelectStatement {
         )
         .and_where(Expr::col(("e", "snapshot_id")).eq(snapshot))
         .order_by_expr(
-            Func::lower(Expr::col(("f", "file_name"))).into(),
+            expressions::folded(engine, Expr::col(("f", "file_name"))),
             Order::Asc,
         )
         .order_by(("f", "id"), Order::Asc)
@@ -283,39 +267,34 @@ async fn release(
 }
 
 async fn mark_release(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     project: Uuid,
     snapshot: Uuid,
     profile: Uuid,
 ) -> Result<Summary, ApiError> {
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table(SNAPSHOTS)
         .value("released_by", profile)
         .and_where(Expr::col("project_id").eq(project))
         .and_where(Expr::col("id").eq(snapshot))
         .and_where(Expr::col("released_by").is_null())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     summary(tx, project, snapshot).await
 }
 
 async fn summary(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     project: Uuid,
     snapshot: Uuid,
 ) -> Result<Summary, ApiError> {
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column(Asterisk)
         .from(SUMMARIES)
         .and_where(Expr::col("project_id").eq(project))
         .and_where(Expr::col("id").eq(snapshot))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(ApiError::not_found)
+        .take();
+    query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)
 }
 
 fn label(value: &str, limit: usize, message: &'static str) -> Result<String, ApiError> {

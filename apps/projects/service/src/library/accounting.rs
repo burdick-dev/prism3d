@@ -7,18 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::Json;
 use axum::extract::{Path, State, rejection::PathRejection};
 use futures_util::{TryStreamExt, stream::BoxStream};
-use sea_query::extension::postgres::PgExpr;
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, UnionType,
-    WithClause,
+    CommonTableExpression, Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType, WithClause,
 };
-use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction, types::Json as DbJson};
+use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 
-use super::{ApiError, Library, original::Original, store, store::snapshot};
+use super::{ApiError, Library, original::Original, store};
 use crate::Profile;
+use crate::database::{Pool, Transaction, query_tx};
 use crate::three_mf::{BlobKey, Manifest};
 pub use removal::{Blocker, Preview, Removal, preview};
 
@@ -138,48 +136,55 @@ impl Inventory {
     }
 }
 
-/// Trusted Projects operation only. Includes every private artifact and every
-/// project at this location. Never expose this calculation to a project member.
-pub async fn location(pool: &PgPool, id: Uuid) -> Result<Totals, Error> {
-    let mut tx = snapshot(pool).await?;
-    let (sql, args) = Query::select()
+/// Counts referenced payloads at a location, including all private artifacts
+/// and projects. Never expose this trusted calculation to a project member.
+///
+/// # Errors
+/// Returns an error if the location is missing, stored payload metadata is
+/// inconsistent, or the database read fails.
+pub async fn location(pool: &Pool, id: Uuid) -> Result<Totals, Error> {
+    let mut tx = pool.read().await?;
+    let query = Query::select()
         .column("id")
         .from("project_storage_locations")
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Error::NotFound)?;
-    let inventory = inventory_at(&mut tx, &[id], &[], None).await?;
+        .take();
+    query_tx!(&mut tx, query, query_with, fetch_optional)?.ok_or(Error::NotFound)?;
+    let inventory = inventory_at(&mut tx, &[id], None, None).await?;
     tx.commit().await?;
     inventory.totals(|_| true)
 }
 
+// These IDs are non-null; an absent selection should always produce false.
+fn matches_id(column: Expr, id: Option<Uuid>) -> Expr {
+    id.map_or_else(|| Expr::val(false), |id| column.eq(id))
+}
+
 async fn inventory_at(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     locations: &[Uuid],
-    revisions: &[Uuid],
+    revisions: Option<SelectStatement>,
     artifact: Option<Uuid>,
 ) -> Result<Inventory, Error> {
     let artifacts = Query::select()
         .columns(["original", "manifest", "manifest_sha256"])
         .expr(Expr::val(false))
-        .expr(store::is_not_distinct_from(Expr::col("id"), artifact))
+        .expr(matches_id(Expr::col("id"), artifact))
         .from("project_artifacts")
-        .and_where(Expr::col("location_id").eq_any(locations.iter().copied()))
+        .and_where(Expr::col("location_id").is_in(locations.iter().copied()))
         .take();
-    let (sql, args) = Query::select()
+    let selected = revisions.map_or_else(
+        || Expr::val(false),
+        |revisions| Expr::col(("r", "id")).in_subquery(revisions),
+    );
+    let query = Query::select()
         .columns([
             ("r", "original"),
             ("r", "manifest"),
             ("r", "manifest_sha256"),
         ])
         .expr_as(Expr::val(false), "in_branch")
-        .expr_as(
-            Expr::col(("r", "id")).eq_any(revisions.iter().copied()),
-            "selected",
-        )
+        .expr_as(selected, "selected")
         .from_as("projects", "p")
         .join_as(
             JoinType::InnerJoin,
@@ -193,21 +198,21 @@ async fn inventory_at(
             "r",
             Expr::col(("r", "file_id")).equals(("f", "id")),
         )
-        .and_where(Expr::col(("p", "location_id")).eq_any(locations.iter().copied()))
+        .and_where(Expr::col(("p", "location_id")).is_in(locations.iter().copied()))
         .union(UnionType::All, artifacts)
-        .build_sqlx(PostgresQueryBuilder);
-    let rows = sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx);
+        .take();
+    let rows = query_tx!(tx, query, query_as_with, fetch);
     Inventory::read(rows).await
 }
 
 /// The blobs that no revision or upload at these locations uses. The caller must
 /// have shut out writers there. One unreadable record keeps everything.
 pub(super) async fn unreferenced(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     locations: &[Uuid],
     mut blobs: BTreeSet<BlobKey>,
 ) -> Result<BTreeSet<BlobKey>, ApiError> {
-    let used = inventory_at(tx, locations, &[], None).await?;
+    let used = inventory_at(tx, locations, None, None).await?;
     blobs.retain(|key| !used.0.contains_key(key));
     Ok(blobs)
 }
@@ -228,7 +233,7 @@ pub(super) async fn usage(
     path: Result<Path<Selection>, PathRejection>,
 ) -> Result<Json<Report>, ApiError> {
     let Path(selection) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = snapshot(&state.pool).await?;
+    let mut tx = state.pool.read().await?;
     let (location_id, generation) = usage_selection(&mut tx, profile.0, &selection).await?;
     let inventory = branch_inventory(&mut tx, &selection).await?;
     tx.commit().await?;
@@ -248,7 +253,7 @@ pub(super) async fn usage(
 }
 
 async fn usage_selection(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     selection: &Selection,
 ) -> Result<(Uuid, i64), Error> {
@@ -279,18 +284,14 @@ async fn usage_selection(
             .take();
         query.and_where(Expr::exists(selected));
     }
-    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(Error::NotFound)
+    query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or(Error::NotFound)
 }
 
 async fn branch_inventory(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     selection: &Selection,
 ) -> Result<Inventory, Error> {
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .columns([
             ("r", "original"),
             ("r", "manifest"),
@@ -298,7 +299,7 @@ async fn branch_inventory(
         ])
         .expr_as(Expr::col(("branch", "id")).is_not_null(), "in_branch")
         .expr_as(
-            store::is_not_distinct_from(Expr::col(("r", "id")), selection.revision),
+            matches_id(Expr::col(("r", "id")), selection.revision),
             "selected",
         )
         .from_as("project_files", "f")
@@ -311,8 +312,8 @@ async fn branch_inventory(
         .left_join("branch", Expr::col(("branch", "id")).equals(("r", "id")))
         .and_where(Expr::col(("f", "project_id")).eq(selection.id))
         .with_cte(edit_parents(selection.revision))
-        .build_sqlx(PostgresQueryBuilder);
-    let rows = sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx);
+        .take();
+    let rows = query_tx!(tx, query, query_as_with, fetch);
     Inventory::read(rows).await
 }
 

@@ -10,15 +10,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use futures_util::{StreamExt, stream};
-use sea_query::{Expr, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::storage::{Backend, BoundLocation, Bucket, Destination, Storage};
 use super::{ApiError, Library};
 use crate::Profile;
+use crate::database::Transaction;
 use store::Location;
 
 pub(super) use edit::put;
@@ -200,11 +198,11 @@ pub(super) async fn reader(state: &Library, id: Uuid) -> Result<Backend, ApiErro
 }
 
 pub(super) async fn backend(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     state: &Library,
     id: Uuid,
 ) -> Result<Backend, ApiError> {
-    store::location(&mut **tx, id).await?.backend(state).await
+    store::location(tx, id).await?.backend(state).await
 }
 
 pub(super) async fn confirm_managed(state: &Library, id: Uuid) -> Result<(), ApiError> {
@@ -222,14 +220,7 @@ pub(super) async fn confirm_managed(state: &Library, id: Uuid) -> Result<(), Api
 
 pub(super) async fn configured(state: &Library) -> Result<bool, ApiError> {
     // Browsing and search should not wait for a remote bucket probe.
-    let locations = Query::select().expr(1_i32).from(store::LOCATIONS).take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(locations))
-        .build_sqlx(PostgresQueryBuilder);
-    let any = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&state.pool)
-        .await?;
-    Ok(any)
+    Ok(store::configured(&state.pool).await?)
 }
 
 /// A picker is not a storage probe. Check only whether a location is

@@ -155,20 +155,25 @@ class OwnerPlan(unittest.TestCase):
                 ],
             )
 
-    def test_filament_runs_the_same_targets_on_both_engines_before_export(self) -> None:
+    def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
+        for owner, setting in (("filament", "FILAMENT_TEST_ENGINE"), ("projects", "PROJECTS_TEST_ENGINE")):
+            with self.subTest(owner=owner):
+                self.check_engines(owner, setting)
+
+    def check_engines(self, owner: str, setting: str) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
             patch("tools.ci.rust_owners.output", side_effect=["", "/toolchain/lib"]),
             patch("tools.ci.rust_owners.run") as command,
-            patch("tools.ci.rust_owners.build_tests", return_value=["filament-binary"]) as build,
+            patch("tools.ci.rust_owners.build_tests", return_value=[f"{owner}-binary"]) as build,
             patch("tools.ci.rust_owners.export_maps") as maps,
         ):
             root = Path(tmp)
-            test_owner("filament", root)
+            test_owner(owner, root)
             calls = command.call_args_list
             self.assertEqual([call.args[0] for call in calls], [build.call_args.args[0]] * 2)
-            self.assertEqual([call.kwargs["env"]["FILAMENT_TEST_ENGINE"] for call in calls], ["postgres", "sqlite"])
+            self.assertEqual([call.kwargs["env"][setting] for call in calls], ["postgres", "sqlite"])
             self.assertEqual(maps.call_count, 1)
 
 

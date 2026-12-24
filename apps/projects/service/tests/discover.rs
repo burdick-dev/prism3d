@@ -1,6 +1,11 @@
 //! Exercise deployment switches through the real Projects server.
 
-use project_service::{Config, start_configured};
+#[macro_use]
+#[path = "support/database.rs"]
+mod database;
+
+use database::OwnerDatabase;
+use project_service::{Config, Database, Engine, start_database};
 use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
 
@@ -9,23 +14,25 @@ const ADA: &str = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
 struct Discover {
     client: Client,
     url: String,
+    server: tokio::task::JoinHandle<Result<(), std::io::Error>>,
 }
 
 impl Discover {
-    async fn start(url: &str, enabled: &str) -> Self {
+    async fn start(database: &Database, enabled: &str) -> Self {
         let config = Config::from_lookup(|name| (name == enabled).then(|| "true".into())).unwrap();
-        Self::configured(url, config).await
+        Self::configured(database, config).await
     }
 
-    async fn configured(url: &str, config: Config) -> Self {
-        let (listener, router) = start_configured(url, "127.0.0.1:0".parse().unwrap(), config)
-            .await
-            .unwrap();
+    async fn configured(database: &Database, config: Config) -> Self {
+        let (listener, router, _) =
+            start_database(database, "127.0.0.1:0".parse().unwrap(), config)
+                .await
+                .unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await });
         Self {
             client: Client::new(),
             url: format!("http://{address}/api/projects/discover"),
+            server: tokio::spawn(async move { axum::serve(listener, router).await }),
         }
     }
 
@@ -53,10 +60,16 @@ impl Discover {
     }
 }
 
+impl Drop for Discover {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
 #[tokio::test]
 async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profile() {
-    let db = test_support::postgres().await;
-    let server = Discover::start(&db.url, "").await;
+    let db = OwnerDatabase::fresh().await;
+    let server = Discover::start(&db.database, "").await;
     let base = server.url.trim_end_matches("/discover");
     let get = server
         .client
@@ -96,7 +109,7 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
 #[tokio::test]
 async fn community_consent_uses_the_registered_origin_without_needing_search_keys() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let db = test_support::postgres().await;
+    let db = OwnerDatabase::fresh().await;
     let mut key = [0; 32];
     getrandom::fill(&mut key).unwrap();
     let config = Config::from_lookup(|name| match name {
@@ -107,7 +120,7 @@ async fn community_consent_uses_the_registered_origin_without_needing_search_key
         _ => None,
     })
     .unwrap();
-    let server = Discover::configured(&db.url, config).await;
+    let server = Discover::configured(&db.database, config).await;
     assert_eq!(server.read(ADA).await["credentials_available"], false);
     let base = server.url.trim_end_matches("/discover");
     let connect = server
@@ -147,8 +160,8 @@ async fn community_consent_uses_the_registered_origin_without_needing_search_key
 
 #[tokio::test]
 async fn a_bundled_instance_offers_keyless_search_without_exposing_disabled_services() {
-    let postgres = test_support::postgres().await;
-    let api = Discover::start(&postgres.url, "PROJECT_SEARXNG_ENABLED").await;
+    let db = OwnerDatabase::fresh().await;
+    let api = Discover::start(&db.database, "PROJECT_SEARXNG_ENABLED").await;
     let settings = api.read(ADA).await;
     assert_eq!(settings["credentials_available"], false);
     let providers = settings["providers"].as_array().unwrap();
@@ -167,8 +180,8 @@ async fn a_bundled_instance_offers_keyless_search_without_exposing_disabled_serv
 
 #[tokio::test]
 async fn searxng_settings_require_a_trusted_profile_and_an_installed_instance() {
-    let postgres = test_support::postgres().await;
-    let api = Discover::start(&postgres.url, "").await;
+    let db = OwnerDatabase::fresh().await;
+    let api = Discover::start(&db.database, "").await;
     for method in [reqwest::Method::GET, reqwest::Method::PUT] {
         let request = api.client.request(method, format!("{}/searxng", api.url));
         let request = request.json(&json!({"engines":[]}));
@@ -188,8 +201,8 @@ async fn searxng_settings_require_a_trusted_profile_and_an_installed_instance() 
 
 #[tokio::test]
 async fn missing_installation_and_invalid_scopes_never_start_a_search() {
-    let postgres = test_support::postgres().await;
-    let api = Discover::start(&postgres.url, "PROJECT_SERPER_ENABLED").await;
+    let db = OwnerDatabase::fresh().await;
+    let api = Discover::start(&db.database, "PROJECT_SERPER_ENABLED").await;
     let anonymous = api
         .client
         .get(format!("{}/settings", api.url))
@@ -228,34 +241,52 @@ async fn missing_installation_and_invalid_scopes_never_start_a_search() {
 
 #[tokio::test]
 async fn engine_preferences_do_not_select_a_default_and_disabling_searxng_keeps_the_choice() {
-    let postgres = test_support::postgres().await;
-    let enabled = Discover::start(&postgres.url, "PROJECT_SEARXNG_ENABLED").await;
-    sqlx::query("insert into discover_searxng (profile_id, engines, revision) values ($1, $2, $3)")
-        .bind(ADA.parse::<uuid::Uuid>().unwrap())
-        .bind(["duckduckgo"].as_slice())
-        .bind(uuid::Uuid::new_v4())
-        .execute(&postgres.pool)
-        .await
-        .unwrap();
+    let db = OwnerDatabase::migrated().await;
+    let enabled = Discover::start(&db.database, "PROJECT_SEARXNG_ENABLED").await;
+    let profile = ADA.parse::<uuid::Uuid>().unwrap();
+    let revision = uuid::Uuid::new_v4();
+    let seed = "insert into discover_searxng (profile_id, engines, revision) values ($1, $2, $3)";
+    match db.pool.engine() {
+        Engine::Postgres => {
+            sqlx::query(seed)
+                .bind(profile)
+                .bind(["duckduckgo"].as_slice())
+                .bind(revision)
+                .execute(db.pool.postgres().unwrap())
+                .await
+                .unwrap();
+        }
+        Engine::Sqlite => {
+            sqlx::query(seed)
+                .bind(profile)
+                .bind(sqlx::types::Json(["duckduckgo"]))
+                .bind(revision)
+                .execute(db.pool.sqlite().unwrap())
+                .await
+                .unwrap();
+        }
+    }
 
     let before = enabled.read(ADA).await;
     assert_eq!(before.get("default_provider"), Some(&Value::Null));
     assert_eq!(before["providers"][0]["key_refused"], false);
     let save = json!({"action":"set_default_provider","default_provider":"searxng"});
     assert_eq!(enabled.update(save.clone()).await, StatusCode::NO_CONTENT);
-    let invalid = sqlx::query(
-        "update discover_settings set default_provider = 'mojeek' where profile_id = $1",
+    let invalid = owner_sql!(
+        &db.pool,
+        sqlx::query(
+            "update discover_settings set default_provider = 'mojeek' where profile_id = $1"
+        )
+        .bind(profile),
+        execute
     )
-    .bind(ADA.parse::<uuid::Uuid>().unwrap())
-    .execute(&postgres.pool)
-    .await
     .unwrap_err();
     assert_eq!(
-        invalid.as_database_error().unwrap().code().as_deref(),
-        Some("23514")
+        invalid.as_database_error().unwrap().kind(),
+        sqlx::error::ErrorKind::CheckViolation
     );
 
-    let disabled = Discover::start(&postgres.url, "").await;
+    let disabled = Discover::start(&db.database, "").await;
     let settings = disabled.read(ADA).await;
     assert_eq!(settings["default_provider"], "searxng");
     assert!(

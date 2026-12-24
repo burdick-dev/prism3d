@@ -53,16 +53,12 @@ the transaction gap or drop a predicate to fit the portable API.
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
 | Host Home Assistant `store::SavedConnection::hold_credentials` | `SET LOCAL statement_timeout` bounds server-side lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |
-| Projects `database::migrate` | Read PostgreSQL's catalog to reject a shared or mismatched owner database before SQLx runs migrations. |
-| Projects `library::store::snapshot` | Set the read-only repeatable-read isolation level before any reads. |
-| Projects `library::managed::store::select_initial` | Generate the settings revision in PostgreSQL only if the owner still has no default. Binding and initial selection share the settings row lock. |
-| Projects `library::managed::store::{queue_release, record_replay}` | Data-modifying CTEs journal only unlinked rows and atomically distinguish confirmed releases from failed ones that will retry. |
-| Projects `library::settings::store::{project_destinations, try_exclusive}` | Keep the typed parallel-array upsert that changes only differing rows, and the non-waiting table lock that fences new aliases during cleanup. |
-| Projects `library::accounting::removal::project_selection` | The recursive, correlated selection stops before the first fork that survives the removal. |
+| Projects `database::migrations` | Read each engine's schema catalog to reject a peer database before SQLx runs any migrations; verify SQLite entered WAL mode. |
+| Projects `database::transaction::Pool::read` | Set PostgreSQL's read-only repeatable-read isolation level before reading a snapshot. |
+| Projects `library::settings::store::{projection::project_batch, try_exclusive}` | Keep the PostgreSQL parallel-array upsert that changes only differing rows, and the non-waiting table lock that fences new aliases during cleanup. SQLite uses the same changed-only rule and checks all relevant location pins under its writer reservation. |
 | Projects `library::credit::record` | Construct attribution from saved rows, stripping JSON nulls and retaining artifact slice metadata. |
 | Projects `library::files::records::{history_rows, history}` | Preserve ordered JSON history, membership visibility, UTC fields, and the recursive closure of every retained root. |
-| Projects `library::files::lineage::Derivation::insert_ordered_inputs` | Expand ordered input IDs and insert only matching revisions, with their original ordinality, in one statement. |
-| Projects `library::snapshots::restore::copy_snapshot_records` | Materialized ID mappings and data-modifying CTEs reproduce the graph within a single foreign-key check boundary. |
+| Projects `library::snapshots::restore::{copy_snapshot_records, sqlite::maps_sql}` | Materialize the restore ID mappings once, then copy the whole graph atomically. PostgreSQL uses writable CTEs; SQLite uses transaction-local temporary mappings and foreign-key-ordered copies. |
 | Projects `library::working::lock_publisher` | The advisory lock serializes publishers without holding the project row locked across storage I/O. |
 | Machines `home_assistant::power::store::{limit_wait, lock_outlet}` | Keep the transaction-local timeout and the exact PostgreSQL advisory key used to fence a possibly absent row. |
 | Machines `printers::positions::{upsert, detach_missing}` | Zip typed arrays (including null elements and composite slot keys) in one statement; independent array matches have different semantics. |
@@ -97,6 +93,26 @@ PostgreSQL still uses `LISTEN` and its existing notifications.
 The SQLite owner suites check ordering and round-trip instants, including
 records sharing one millisecond. Opening the separate read-only catalog and
 applying the reviewed `.sql` migrations are not owner runtime queries.
+
+### Projects on SQLite
+
+Projects selects a typed SQLx pool once and renders its shared SeaQuery
+statements for that pool or the caller's transaction. SQLite stores UUIDs as
+16-byte blobs, JSON as text, and UTC timestamps with six fractional digits.
+`projects_fold` compares model, location, and snapshot names without case.
+History and copy credit keep structured JSON equality, ordered source
+provenance, and canonical UUID spelling. Discover advances its SQLite attempt
+counter before calling a provider; My Designs stages moves through disjoint
+positions so immediate uniqueness checks cannot reject a valid reorder.
+
+SQLite reserves its writer before checking mutation preconditions. During slow
+byte I/O, location pins preserve the same removal and cleanup fences without
+blocking unrelated metadata changes. Durable cleanup intents and working path
+progress are still committed before or separately from publication. The writer
+transaction is reacquired for the final membership, generation, and binding
+checks. A local per-project guard serializes working-directory publishers;
+PostgreSQL keeps its advisory lock. Managed Storage remains a separate owner
+with its own transactions, identity, and database.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
 calls to the direct SQLx query APIs, including ordinary qualified calls inside

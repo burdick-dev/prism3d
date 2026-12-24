@@ -2,17 +2,16 @@ use axum::Json;
 use axum::extract::{Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
 use sea_query::{
-    CommonTableExpression, Expr, ExprTrait, InsertStatement, JoinType, Order, PostgresQueryBuilder,
-    Query, Returning, UnionType, WithClause,
+    CommonTableExpression, Expr, ExprTrait, InsertStatement, JoinType, Order, Query, Returning,
+    UnionType, WithClause,
 };
-use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{
     ApiError, Library, Profile, ProjectPath, SNAPSHOTS, Summary, conflict, label, store, summary,
 };
+use crate::database::{Engine, Transaction, expressions, query_tx};
 
 const FILES: &str = "project_files";
 const REVISIONS: &str = "project_file_revisions";
@@ -55,18 +54,13 @@ impl Capture {
     // been followed by another save or release before the client reconnects.
     async fn replay(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         project: Uuid,
         profile: Uuid,
     ) -> Result<Option<Uuid>, ApiError> {
-        let same_description = Expr::cust_with_exprs(
-            "($1 IS NOT DISTINCT FROM $2)",
-            [
-                Expr::col("description"),
-                Expr::val(self.description.as_deref()),
-            ],
-        );
-        let (sql, args) = Query::select()
+        let same_description =
+            store::is_not_distinct_from(Expr::col("description"), self.description.as_deref());
+        let query = Query::select()
             .column("id")
             .expr(
                 Expr::col("generation")
@@ -79,10 +73,8 @@ impl Capture {
             .and_where(Expr::col("project_id").eq(project))
             .and_where(Expr::col("created_by").eq(profile))
             .and_where(Expr::col("request_id").eq(self.request_id))
-            .build_sqlx(PostgresQueryBuilder);
-        let receipt: Option<(Uuid, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?;
+            .take();
+        let receipt: Option<(Uuid, bool)> = query_tx!(tx, query, query_as_with, fetch_optional)?;
         match receipt {
             Some((_, false)) => Err(conflict("This request already created another snapshot.")),
             _ => Ok(receipt.map(|(id, _)| id)),
@@ -91,19 +83,21 @@ impl Capture {
 
     async fn insert(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         project: Uuid,
         profile: Uuid,
     ) -> Result<Uuid, ApiError> {
-        let shown = store::get(&mut **tx, profile, project)
+        let shown = store::get(&mut *tx, profile, project)
             .await?
             .ok_or_else(ApiError::not_found)?
             .with_presentation();
+        let engine = tx.engine();
         let source = Query::select()
             .exprs([
                 Expr::col("id"),
                 Expr::val(profile),
                 Expr::val(self.request_id),
+                expressions::clock(engine),
                 Expr::col("working_generation"),
                 Expr::val(self.name.as_str()),
                 Expr::val(self.description.as_deref()),
@@ -118,12 +112,13 @@ impl Capture {
             .and_where(Expr::col("id").eq(project))
             .and_where(Expr::col("working_generation").eq(self.generation))
             .take();
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table(SNAPSHOTS)
             .columns([
                 "project_id",
                 "created_by",
                 "request_id",
+                "created_at",
                 "generation",
                 "name",
                 "description",
@@ -137,19 +132,22 @@ impl Capture {
             .select_from(source)
             .expect("the matching project supplies all snapshot fields")
             .returning(Returning::new().column("id"))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(capture_error)?
+            .take();
+        query_tx!(tx, query, query_scalar_with, fetch_optional)
+            .map_err(|error| capture_error(engine, error))?
             .ok_or_else(|| {
                 conflict("The project changed. Refresh and review the saved files first.")
             })
     }
 }
 
-fn capture_error(error: sqlx::Error) -> ApiError {
-    if error.as_database_error().and_then(|e| e.constraint()) == Some("project_snapshot_name") {
+fn capture_error(engine: Engine, error: sqlx::Error) -> ApiError {
+    if error.as_database_error().is_some_and(|e| {
+        e.constraint() == Some("project_snapshot_name")
+            || (engine == Engine::Sqlite
+                && e.is_unique_violation()
+                && e.message() == "UNIQUE constraint failed: project_snapshots.project_id, project_snapshots.name")
+    }) {
         conflict("A snapshot with that name already exists in this project.")
     } else {
         error.into()
@@ -177,26 +175,21 @@ pub(super) async fn create(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
-async fn select_files(tx: &mut PgTransaction<'_>, project: Uuid, id: Uuid) -> Result<(), ApiError> {
+async fn select_files(tx: &mut Transaction<'_>, project: Uuid, id: Uuid) -> Result<(), ApiError> {
     let models = Query::select()
         .expr(id)
         .columns(["project_id", "id", "name"])
         .from("project_models")
         .and_where(Expr::col("project_id").eq(project))
         .take();
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table("project_snapshot_models")
         .columns(["snapshot_id", "project_id", "model_id", "name"])
         .select_from(models)
         .expect("the source supplies all snapshot model fields")
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
-    let (sql, args) = capture_entries(project, id).build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
+    query_tx!(tx, capture_entries(project, id), query_with, execute)?;
     Ok(())
 }
 
@@ -262,9 +255,8 @@ fn snapshot_revisions(project: Uuid) -> WithClause {
         .limit(1)
         .take();
     let selected = Query::select()
-        .column(("latest", "id"))
+        .expr_as(latest, "id")
         .from_as(FILES, "f")
-        .join_lateral(JoinType::InnerJoin, latest, "latest", Expr::val(true))
         .and_where(Expr::col(("f", "project_id")).eq(project))
         .take();
 

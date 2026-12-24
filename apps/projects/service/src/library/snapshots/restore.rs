@@ -3,14 +3,15 @@
 use axum::Json;
 use axum::extract::{Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
-use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, Returning};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, JoinType, Query, Returning};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, Library, Profile, SnapshotPath, conflict, label, store, summary};
+use crate::database::{Transaction, expressions, query_tx};
 use crate::library::working;
+
+mod sqlite;
 
 const RESTORES: &str = "project_snapshot_restores";
 const MEMBERS: &str = "project_members";
@@ -31,12 +32,12 @@ pub(super) struct Restored {
 impl Restore {
     async fn replay(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         source: Uuid,
         snapshot: Uuid,
         profile: Uuid,
     ) -> Result<Option<Restored>, ApiError> {
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .column(("r", "project_id"))
             .expr(
                 Expr::col(("r", "snapshot_id"))
@@ -57,10 +58,9 @@ impl Restore {
             .and_where(Expr::col(("r", "source_project_id")).eq(source))
             .and_where(Expr::col(("r", "restored_by")).eq(profile))
             .and_where(Expr::col(("r", "request_id")).eq(self.request_id))
-            .build_sqlx(PostgresQueryBuilder);
-        let receipt: Option<(Uuid, bool, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?;
+            .take();
+        let receipt: Option<(Uuid, bool, bool)> =
+            query_tx!(tx, query, query_as_with, fetch_optional)?;
         match receipt {
             None => Ok(None),
             Some((_, _, false)) => Err(ApiError::not_found()),
@@ -71,39 +71,35 @@ impl Restore {
 
     async fn fork(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         source: Uuid,
         snapshot: Uuid,
         profile: Uuid,
     ) -> Result<Uuid, ApiError> {
         let location = Query::select()
-            .expr(Func::cust("gen_random_uuid"))
+            .expr(expressions::uuid(tx.engine()))
             .expr(self.title.as_str())
             .column("location_id")
             .from("projects")
             .and_where(Expr::col("id").eq(source))
             .and_where(Expr::col("location_revision").eq(self.location_revision))
             .take();
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table("projects")
             .columns(["id", "title", "location_id"])
             .select_from(location)
             .expect("the matching source supplies the fork ID, title and location")
             .returning(Returning::new().column("id"))
-            .build_sqlx(PostgresQueryBuilder);
-        let id: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
+            .take();
+        let id: Uuid = query_tx!(tx, query, query_scalar_with, fetch_optional)?
             .ok_or_else(|| conflict("The storage location changed. Refresh before restoring."))?;
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table(MEMBERS)
             .columns(["project_id", "profile_id", "access"])
             .values_panic([Expr::val(id), Expr::val(profile), Expr::val("write")])
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
-        let (sql, args) = Query::insert()
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
+        let query = Query::insert()
             .into_table(RESTORES)
             .columns([
                 "source_project_id",
@@ -123,21 +119,22 @@ impl Restore {
                 Expr::val(self.title.as_str()),
                 Expr::val(id),
             ])
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
         copy_snapshot_records(tx, snapshot, id, profile).await?;
         Ok(id)
     }
 }
 
 async fn copy_snapshot_records(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     snapshot: Uuid,
     project: Uuid,
     profile: Uuid,
 ) -> Result<(), ApiError> {
+    let Transaction::Postgres(conn) = tx else {
+        return sqlite::copy(tx, snapshot, project, profile).await;
+    };
     // PostgreSQL's writable CTEs share one set of materialized ID mappings
     // and let the whole copied graph satisfy its foreign keys in one statement.
     // ast-grep-ignore: owner-handwritten-query
@@ -145,7 +142,7 @@ async fn copy_snapshot_records(
         .bind(snapshot)
         .bind(project)
         .bind(profile)
-        .execute(&mut **tx)
+        .execute(&mut **conn)
         .await?;
     if imports.rows_affected() != 1 {
         return Err(ApiError::internal("restore Library import"));

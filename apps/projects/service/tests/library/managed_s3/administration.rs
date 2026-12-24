@@ -172,25 +172,25 @@ async fn an_interrupted_removal_does_not_block_reusing_the_name_after_reload() {
 impl FreshLibrary {
     async fn interrupt_projects_commit(&self) {
         // Force a rollback at the Projects publish step, after Storage commits.
-        sqlx::raw_sql(
+        let fixture = if self.api.pool().postgres().is_some() {
             "create function interrupt_settings_edit() returns trigger language plpgsql as $$
              begin raise exception 'test cut before Projects commit'; end; $$;
              create trigger cut_settings before update of revision on project_storage_settings
-             for each row execute function interrupt_settings_edit()",
-        )
-        .execute(self.api.pool())
-        .await
-        .unwrap();
+             for each row execute function interrupt_settings_edit()"
+        } else {
+            "create trigger cut_settings before update of revision on project_storage_settings
+             begin select raise(abort, 'test cut before Projects commit'); end"
+        };
+        crate::owner_sql!(self.api.pool(), sqlx::raw_sql(fixture), execute).unwrap();
     }
 
     async fn restore_projects_commit(&self) {
-        sqlx::raw_sql(
-            "drop trigger cut_settings on project_storage_settings;
-             drop function interrupt_settings_edit()",
-        )
-        .execute(self.api.pool())
-        .await
-        .unwrap();
+        let fixture = if self.api.pool().postgres().is_some() {
+            "drop trigger cut_settings on project_storage_settings; drop function interrupt_settings_edit()"
+        } else {
+            "drop trigger cut_settings"
+        };
+        crate::owner_sql!(self.api.pool(), sqlx::raw_sql(fixture), execute).unwrap();
     }
 
     async fn registry_revision(&self, id: Uuid) -> Uuid {
@@ -248,18 +248,41 @@ async fn an_interrupted_removal_keeps_a_locked_projection_until_the_writer_leave
     f.restore_projects_commit().await;
     let local_revision = f.registry_revision(f.local).await;
 
-    let mut writer = f.api.pool().begin().await.unwrap();
-    sqlx::query("select id from project_storage_locations where id=$1 for key share")
-        .bind(remote)
-        .fetch_one(&mut *writer)
-        .await
-        .unwrap();
-    let locked = f.settings().await;
-    assert_eq!(location(&locked, remote)["available"], false);
-    let busy = rename(f.local, &locked, "Remote Library");
-    f.save(busy, 409).await;
-    assert_eq!(f.registry_revision(f.local).await, local_revision);
-    writer.rollback().await.unwrap();
+    if let Some(pool) = f.api.pool().postgres() {
+        let mut writer = pool.begin().await.unwrap();
+        sqlx::query("select id from project_storage_locations where id=$1 for key share")
+            .bind(remote)
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+        let locked = f.settings().await;
+        assert_eq!(location(&locked, remote)["available"], false);
+        f.save(rename(f.local, &locked, "Remote Library"), 409)
+            .await;
+        assert_eq!(f.registry_revision(f.local).await, local_revision);
+        writer.rollback().await.unwrap();
+    } else {
+        // SQLite cannot reconcile a projection while another writer owns the database.
+        let writer = f
+            .api
+            .pool()
+            .sqlite()
+            .unwrap()
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        f.save(rename(f.local, &initial, "Remote Library"), 500)
+            .await;
+        let projected: Uuid =
+            sqlx::query_scalar("select id from project_storage_locations where id=$1")
+                .bind(remote)
+                .fetch_one(f.api.pool().sqlite().unwrap())
+                .await
+                .unwrap();
+        assert_eq!(projected, remote);
+        assert_eq!(f.registry_revision(f.local).await, local_revision);
+        writer.rollback().await.unwrap();
+    }
 
     let repaired = f.settings().await;
     assert_eq!(repaired["locations"], json!([location(&repaired, f.local)]));
@@ -276,17 +299,19 @@ async fn a_catalog_outage_during_removal_preserves_the_projects_location_and_rev
     f.storage_db.pool.close().await;
 
     f.save(edit("remove", remote, &initial), 503).await;
-    let projected: Uuid =
-        sqlx::query_scalar("select id from project_storage_locations where id=$1")
-            .bind(remote)
-            .fetch_one(f.api.pool())
-            .await
-            .unwrap();
+    let projected: Uuid = crate::owner_sql!(
+        f.api.pool(),
+        sqlx::query_scalar("select id from project_storage_locations where id=$1").bind(remote),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(projected, remote);
-    let revision: Uuid = sqlx::query_scalar("select revision from project_storage_settings")
-        .fetch_one(f.api.pool())
-        .await
-        .unwrap();
+    let revision: Uuid = crate::owner_sql!(
+        f.api.pool(),
+        sqlx::query_scalar("select revision from project_storage_settings"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(revision, revisions::uuid(&initial["revision"]));
 
     let response = f

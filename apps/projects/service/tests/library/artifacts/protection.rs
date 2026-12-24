@@ -68,7 +68,7 @@ async fn parallel_plates_keep_the_package_until_each_execution_is_reconciled() {
     assert_eq!(finished.unwrap(), State::Released);
     assert_eq!(disconnected.unwrap(), State::Uncertain);
 
-    let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let restarted = Api::start_on(api.database.clone(), storage.config()).await;
     let pool = restarted.pool();
     assert_eq!(seven.acquire(pool).await.unwrap(), State::Uncertain);
     assert!(matches!(
@@ -156,9 +156,9 @@ async fn a_restart_preserves_an_uncertain_whole_package_hold_without_assigning_a
         State::Uncertain
     );
 
-    let postgres = api.postgres.clone();
+    let database = api.database.clone();
     drop(api);
-    let restarted = Api::start_on(postgres, storage.config()).await;
+    let restarted = Api::start_on(database, storage.config()).await;
     let pool = restarted.pool();
     assert_eq!(original.acquire(pool).await.unwrap(), State::Uncertain);
     let numbered = Reference {
@@ -235,7 +235,7 @@ async fn an_artifact_pin_is_private_and_cannot_release_a_production_hold() {
             .unwrap(),
         State::Printed
     );
-    let restarted = Api::start_on(api.postgres.clone(), storage.config()).await;
+    let restarted = Api::start_on(api.database.clone(), storage.config()).await;
     assert_eq!(status(&restarted, owner, id).await, held);
     check_original(&restarted, owner, &saved, TOOLPATH).await;
 }

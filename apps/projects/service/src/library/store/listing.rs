@@ -1,14 +1,11 @@
 //! Shared read projection for the Library and import receipts.
-use sea_query::{
-    Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query, SelectStatement,
-};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::Project;
+use crate::database::{Engine, Pool, Read, expressions, query_pool, query_read};
 
-fn library_selection(profile: Uuid) -> SelectStatement {
+fn library_selection(engine: Engine, profile: Uuid) -> SelectStatement {
     let restored = Query::select()
         .expr(Expr::val(1))
         .from("project_snapshot_restores")
@@ -19,12 +16,20 @@ fn library_selection(profile: Uuid) -> SelectStatement {
         .from("project_files")
         .and_where(Expr::col("project_id").equals(("library", "id")))
         .take();
-    // Keep PostgreSQL's #>> semantics for a missing or JSON-null license claim.
-    let license_url = Func::cust("jsonb_extract_path_text").args([
-        Expr::col(("credit", "attribution")),
-        Expr::val("user"),
-        Expr::val("license_url"),
-    ]);
+    let license_url = match engine {
+        Engine::Postgres => Func::cust("jsonb_extract_path_text")
+            .args([
+                Expr::col(("credit", "attribution")),
+                Expr::val("user"),
+                Expr::val("license_url"),
+            ])
+            .into(),
+        Engine::Sqlite => expressions::json_text(
+            engine,
+            expressions::json_text(engine, Expr::col(("credit", "attribution")), "user"),
+            "license_url",
+        ),
+    };
     let listed_file = Expr::case(
         Expr::col(("revision", "origin")).is_in(["own_design", "attributed_import", "revision"]),
         Expr::col(("revision", "file_id")),
@@ -82,48 +87,43 @@ fn library_selection(profile: Uuid) -> SelectStatement {
 }
 
 pub(in crate::library) async fn list(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
 ) -> Result<Vec<Project>, sqlx::Error> {
-    let (sql, args) = library_selection(profile)
+    let query = library_selection(pool.engine(), profile)
         .order_by(("library", "created_at"), Order::Desc)
         .order_by(("library", "id"), Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
-        .map(|projects| {
-            projects
-                .into_iter()
-                .map(Project::with_presentation)
-                .collect()
-        })
+        .take();
+    query_pool!(pool, query, query_as_with, fetch_all).map(|projects: Vec<Project>| {
+        projects
+            .into_iter()
+            .map(Project::with_presentation)
+            .collect()
+    })
 }
 
-pub(in crate::library) async fn get<'a>(
-    db: impl PgExecutor<'a>,
+pub(in crate::library) async fn get<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Project>, sqlx::Error> {
-    let (sql, args) = library_selection(profile)
+    let db = db.into();
+    let query = library_selection(db.engine(), profile)
         .and_where(Expr::col(("library", "id")).eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .take();
+    query_read!(db, query, query_as_with, fetch_optional)
 }
 
-pub(in crate::library) async fn receipt<'a>(
-    db: impl PgExecutor<'a>,
+pub(in crate::library) async fn receipt<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     import_id: Uuid,
 ) -> Result<Option<Project>, sqlx::Error> {
-    let (sql, args) = library_selection(profile)
+    let db = db.into();
+    let query = library_selection(db.engine(), profile)
         .and_where(Expr::col(("library", "importing_profile_id")).eq(profile))
         .and_where(Expr::col(("library", "import_id")).eq(import_id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .take();
+    query_read!(db, query, query_as_with, fetch_optional)
         .map(|project| project.map(Project::with_presentation))
 }

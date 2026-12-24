@@ -8,10 +8,9 @@ use axum::response::{IntoResponse, Redirect};
 use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{Profile, vault::Vault};
+use crate::{Profile, database::Pool, vault::Vault};
 use myminifactory::Failure;
 
 mod myminifactory;
@@ -67,11 +66,11 @@ impl IntoResponse for ApiError {
 
 #[derive(Clone)]
 struct Accounts {
-    pool: PgPool,
+    pool: Pool,
     registration: Option<Arc<Registration>>,
 }
 
-pub(crate) fn routes(pool: PgPool, registration: Option<Registration>) -> Router {
+pub(crate) fn routes(pool: Pool, registration: Option<Registration>) -> Router {
     let base = "/api/projects/community-accounts/myminifactory";
     Router::new()
         .route(base, get(status))

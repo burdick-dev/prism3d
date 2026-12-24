@@ -10,10 +10,8 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
-use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -22,6 +20,7 @@ use super::{
     queries,
 };
 use crate::Profile;
+use crate::database::{Transaction, query_tx};
 use crate::library::{
     STORAGE_TIMEOUT, files, files::Saved, original::StagedFile, policies, settings, slots,
     storage::Observed, store, with_codec,
@@ -108,7 +107,7 @@ pub(in crate::library) async fn apply(
 }
 
 struct Review {
-    tx: PgTransaction<'static>,
+    tx: Transaction<'static>,
     work: Working,
     scan: Scan,
     staged: Prepared,
@@ -128,7 +127,7 @@ async fn inspect(
     request: Option<&Apply>,
 ) -> Result<Review, ApiError> {
     let mut tx = state.pool.begin().await?;
-    store::writer_location(&mut *tx, profile, project, false).await?;
+    store::writer_location(&mut tx, profile, project, false).await?;
     let work = Working::load(&mut tx, project).await?;
     if !work.ready {
         return Err(ApiError(
@@ -155,11 +154,9 @@ async fn inspect(
         lease: lease.clone(),
         incoming: None,
     };
-    let (sql, args) = queries::current_manifest(&work).build_sqlx(PostgresQueryBuilder);
-    let document: Vec<u8> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(stale)?;
+    let query = queries::current_manifest(&work);
+    let document: Vec<u8> =
+        query_tx!(&mut tx, query, query_scalar_with, fetch_optional)?.ok_or_else(stale)?;
     let scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
         let quiet = scan.validate(request)?;
@@ -170,7 +167,7 @@ async fn inspect(
     } else {
         Prepared::Unchanged
     };
-    store::writer_location(&mut *tx, profile, project, false).await?;
+    store::writer_location(&mut tx, profile, project, false).await?;
     work.check_current(&mut tx).await?;
     Ok(Review {
         tx,
@@ -182,7 +179,7 @@ async fn inspect(
 }
 
 async fn inventory(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     publication: &Publication<'_>,
     document: &[u8],
 ) -> Result<Scan, ApiError> {
@@ -195,10 +192,8 @@ async fn inventory(
         .into_iter()
         .map(|file| (file.path, file.revision_id))
         .collect();
-    let (sql, args) = queries::tracked_copies(work).build_sqlx(PostgresQueryBuilder);
-    let mut tracked: Vec<Tracked> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await?;
+    let query = queries::tracked_copies(tx.engine(), tx.now(), work);
+    let mut tracked: Vec<Tracked> = query_tx!(tx, query, query_as_with, fetch_all)?;
     for file in &mut tracked {
         if let Some(revision) = current.remove(&file.path) {
             if revision != file.revision_id {
@@ -211,9 +206,12 @@ async fn inventory(
         return Err(stale());
     }
     work.check_current(tx).await?;
-    let observed = publication
-        .backend
-        .scan_working(&work.directory(), document)
+    let observed = tx
+        .during_io(
+            publication
+                .backend
+                .scan_working(&work.directory(), document),
+        )
         .await?;
     let rules = policies::Layers::project(tx, work.id).await?;
     Ok(Scan::plan(work, tracked, observed, &baseline.models, rules))
@@ -222,7 +220,7 @@ async fn inventory(
 impl Change {
     async fn prepare(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         publication: &mut Publication<'_>,
         document: &[u8],
         quiet: u64,
@@ -236,28 +234,32 @@ impl Change {
             return Ok(Prepared::Restore(publication.backend.clone(), file));
         }
         let name = files::file_name(self.path.rsplit('/').next().ok_or_else(stale)?)?;
-        let input = publication
-            .backend
-            .snapshot_working(
+        let input = tx
+            .during_io(publication.backend.snapshot_working(
                 &publication.work.directory(),
                 &self.path,
                 hash,
                 document,
                 quiet,
-            )
+            ))
             .await?;
         if self.kind == Kind::Renamed {
             return Ok(Prepared::Unchanged);
         }
         let limits = publication.limits;
-        let file = with_codec(publication.lease.clone(), move || {
-            StagedFile::stage(input, name, limits)
-        })
-        .await?;
-        if file.original.sha256.to_string() != hash || file.original.size != self.size {
-            return Err(stale());
-        }
-        file.store(publication.backend, &publication.lease).await?;
+        let file = tx
+            .during_io(async {
+                let file = with_codec(publication.lease.clone(), move || {
+                    StagedFile::stage(input, name, limits)
+                })
+                .await?;
+                if file.original.sha256.to_string() != hash || file.original.size != self.size {
+                    return Err(stale());
+                }
+                file.store(publication.backend, &publication.lease).await?;
+                Ok::<_, ApiError>(file)
+            })
+            .await?;
         Ok(Prepared::Import(Box::new(file)))
     }
 }
@@ -272,7 +274,7 @@ impl Review {
         let project = self.work.id;
         // Recheck permission and the exact revision baseline under the same
         // lock as uploads and moves, after all potentially slow storage I/O.
-        store::writer_location(&mut *self.tx, profile, project, true).await?;
+        store::writer_location(&mut self.tx, profile, project, true).await?;
         self.work.check_current(&mut self.tx).await?;
         if let Some(revision) = &request.automatic
             && !policies::unchanged(&mut self.tx, project, revision).await?
@@ -325,7 +327,7 @@ impl Review {
 }
 
 async fn adopt(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     work: &Working,
     change: &Change,
     saved: &Saved,
@@ -334,7 +336,7 @@ async fn adopt(
         i64::try_from(change.size).map_err(ApiError::internal_cause("record adopted file size"))?;
     // A known path may advance only from the exact revision reviewed.
     // Unpublished reservations have no base; an explicit add may adopt one.
-    let (sql, args) = Query::insert()
+    let query = Query::insert()
         .into_table(WORKING_PATHS)
         .columns([
             "project_id",
@@ -364,16 +366,14 @@ async fn adopt(
                 )
                 .to_owned(),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    let result = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    let result = query_tx!(tx, query, query_with, execute)?;
     if result.rows_affected() != 1 {
         return Err(stale());
     }
     if let Some(previous) = &change.previous_path {
         // A confirmed move vacates the old working copy, not its reservation.
-        let (sql, args) = Query::update()
+        let query = Query::update()
             .table(WORKING_PATHS)
             .value("copied_to", Expr::null())
             .value("size", Expr::null())
@@ -382,19 +382,15 @@ async fn adopt(
             .and_where(Expr::col("location_id").eq(work.location_id))
             .and_where(Expr::col("path").eq(previous.as_str()))
             .and_where(Expr::col("revision_id").eq(saved.revision_id))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
     }
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table("project_files")
         .value("working_path", change.path.as_str())
         .and_where(Expr::col("project_id").eq(work.id))
         .and_where(Expr::col("id").eq(saved.file_id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(())
 }

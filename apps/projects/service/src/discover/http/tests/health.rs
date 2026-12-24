@@ -1,10 +1,13 @@
+use chrono::{DateTime, Utc};
 use tokio::sync::RwLock;
 
 use super::*;
+use crate::database::Pool::{Postgres, Sqlite};
+use crate::test_database::sql;
 
 #[tokio::test]
 async fn save_verifies_before_creating_or_replacing_a_connection() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let api = ApiClient::start(&db.pool, Some(fixture_vault())).await;
     let empty = api.settings(PROFILE).await;
     for (key, expected) in [
@@ -43,18 +46,18 @@ async fn save_verifies_before_creating_or_replacing_a_connection() {
 
 #[tokio::test]
 async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let vault = fixture_vault();
     let api = ApiClient::start(&db.pool, Some(vault.clone())).await;
     let profile = PROFILE.parse().unwrap();
     let credential = vault.seal(profile, "brave", SEARCH_KEY).unwrap();
-    sqlx::query(
+    sql!(
+        &db.pool,
+        query,
         "insert into discover_credentials (profile_id, provider, credential) values ($1, 'brave', $2)",
+        [profile, credential],
+        execute
     )
-    .bind(profile)
-    .bind(credential)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let before = api.brave().await;
     assert_eq!(before["has_api_key"], true);
@@ -64,13 +67,15 @@ async fn previously_saved_credentials_stay_unchecked_until_the_first_test() {
     assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
     let after = api.brave().await;
     assert_connected(&after);
-    let seconds: i64 = sqlx::query_scalar(
-        "select floor(extract(epoch from checked_at))::bigint from discover_credentials",
+    let checked_at: DateTime<Utc> = sql!(
+        &db.pool,
+        query_scalar,
+        "select checked_at from discover_credentials",
+        [],
+        fetch_one
     )
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
-    assert_eq!(after["checked_at"], seconds);
+    assert_eq!(after["checked_at"], checked_at.timestamp());
     assert_eq!(after["connection_revision"], before["connection_revision"]);
 }
 
@@ -91,7 +96,7 @@ async fn brave_response(
     (status, Json(json!({"web":{"results":[]}})))
 }
 
-async fn connected_brave(pool: &PgPool) -> (ApiClient, Arc<RwLock<StatusCode>>) {
+async fn connected_brave(pool: &Pool) -> (ApiClient, Arc<RwLock<StatusCode>>) {
     let status = Arc::new(RwLock::new(StatusCode::OK));
     let routes = Router::new()
         .route("/brave", get(brave_response))
@@ -104,7 +109,7 @@ async fn connected_brave(pool: &PgPool) -> (ApiClient, Arc<RwLock<StatusCode>>) 
 
 #[tokio::test]
 async fn a_transient_error_does_not_block_default_assignment_but_a_refused_key_does() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
@@ -139,7 +144,7 @@ async fn a_transient_error_does_not_block_default_assignment_but_a_refused_key_d
 
 #[tokio::test]
 async fn missing_or_rotated_vault_masks_saved_health_without_changing_it() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (original, status) = connected_brave(&db.pool).await;
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     assert_eq!(original.test("brave").await, StatusCode::BAD_GATEWAY);
@@ -180,7 +185,7 @@ async fn missing_or_rotated_vault_masks_saved_health_without_changing_it() {
 
 #[tokio::test]
 async fn draft_checks_and_rate_limits_leave_saved_health_untouched() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     let connected = api.brave().await;
     assert_connected(&connected);
@@ -210,7 +215,7 @@ async fn draft_checks_and_rate_limits_leave_saved_health_untouched() {
 
 #[tokio::test]
 async fn saved_checks_and_searches_report_distinct_errors_only_for_the_selected_provider() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     assert_eq!(api.save("tavily", TAVILY_KEY).await, StatusCode::NO_CONTENT);
     let saved = api.settings(PROFILE).await;
@@ -267,7 +272,7 @@ async fn saved_checks_and_searches_report_distinct_errors_only_for_the_selected_
 
 #[tokio::test]
 async fn hosted_search_distinguishes_provider_setup_from_a_temporary_failure() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     let unavailable = api.search("clip").await;
@@ -298,7 +303,7 @@ async fn hosted_search_distinguishes_provider_setup_from_a_temporary_failure() {
 
 #[tokio::test]
 async fn invalid_and_operator_only_searches_do_not_change_a_saved_error() {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
@@ -327,18 +332,31 @@ async fn invalid_and_operator_only_searches_do_not_change_a_saved_error() {
 #[tokio::test]
 async fn a_failed_health_write_does_not_hide_a_successful_test_or_search() -> Result<(), sqlx::Error>
 {
-    let db = test_support::postgres().await;
+    let db = database().await;
     let (api, status) = connected_brave(&db.pool).await;
     *status.write().await = StatusCode::SERVICE_UNAVAILABLE;
     assert_eq!(api.test("brave").await, StatusCode::BAD_GATEWAY);
     let unavailable = api.brave().await;
 
     // Reject new health writes in this database without invalidating existing rows.
-    sqlx::query(
-        "alter table discover_credentials add check (last_check_attempt is null) not valid",
-    )
-    .execute(&db.pool)
-    .await?;
+    match &db.pool {
+        Postgres(pool) => {
+            sqlx::query(
+                "alter table discover_credentials add check (last_check_attempt is null) not valid",
+            )
+            .execute(pool)
+            .await?;
+        }
+        Sqlite(pool) => {
+            sqlx::query(
+                "create trigger reject_new_health before update of last_check_attempt
+                 on discover_credentials when new.last_check_attempt is not null
+                 begin select raise(abort, 'fixture rejects new health writes'); end",
+            )
+            .execute(&pool.pool)
+            .await?;
+        }
+    }
     *status.write().await = StatusCode::OK;
     assert_eq!(api.test("brave").await, StatusCode::NO_CONTENT);
     assert_eq!(api.search("clip").await.status(), StatusCode::OK);

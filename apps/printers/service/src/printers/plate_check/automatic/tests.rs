@@ -2,6 +2,78 @@ use super::*;
 use crate::printers::{bambu, camera, jobs::Jobs, store as printers};
 use std::time::Duration;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_review_probe_requires_opt_in_and_expires_with_its_calibration() {
+    let db = test_support::machines_database().await;
+    let pool = &db.pool;
+    let id: Uuid = sqlx::query_scalar(
+        "insert into printers(id,name,address,protocol,model,plate_check_area)
+         values(gen_random_uuid(),'Bench','printer.invalid','moonraker','snapmaker-u1',
+                '[[0,0],[1,0],[1,1],[0,1]]') returning id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let mut reference = Vec::new();
+    image::DynamicImage::new_rgb8(8, 8)
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new(&mut reference))
+        .unwrap();
+    sqlx::query("insert into plate_references(printer_id,name,image) values($1,'Empty',$2)")
+        .bind(id)
+        .bind(reference)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let initial = store::read(pool.begin().await.unwrap(), id).await.unwrap();
+    let mut review = pool.begin().await.unwrap();
+    assert!(Probe::configured(&mut review, id).await.unwrap().is_none());
+    assert!(
+        !Probe::current(&mut review, id, initial.revision)
+            .await
+            .unwrap()
+    );
+    review.commit().await.unwrap();
+
+    let enabled = store::save(
+        pool.begin().await.unwrap(),
+        id,
+        initial.revision,
+        store::Update::Automatic(true),
+    )
+    .await
+    .unwrap();
+    let mut review = pool.begin().await.unwrap();
+    let probe = Probe::configured(&mut review, id).await.unwrap().unwrap();
+    assert_eq!(probe.revision(), enabled.revision);
+    assert_eq!(probe.calibration.trigger.as_deref(), Some("review"));
+    assert!(
+        !Probe::current(&mut review, id, initial.revision)
+            .await
+            .unwrap()
+    );
+    assert!(
+        Probe::current(&mut review, id, probe.revision())
+            .await
+            .unwrap()
+    );
+    review.commit().await.unwrap();
+
+    sqlx::query("update printers set camera_rotation=90 where id=$1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut review = pool.begin().await.unwrap();
+    assert!(
+        !Probe::current(&mut review, id, probe.revision())
+            .await
+            .unwrap()
+    );
+    assert!(Probe::configured(&mut review, id).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
     let db = test_support::postgres().await;

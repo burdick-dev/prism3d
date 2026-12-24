@@ -1,6 +1,6 @@
 # The Spoolman-compatible API's contract
 
-`spoolman.yaml` is the OpenAPI document for `/spoolman/api/v1`, the Spoolman-compatible API ([ADR 0014](../../../../docs/adr/0014-spoolman-compatible-api.md)). Moonraker, OctoPrint-Spoolman, Home Assistant, Mainsail and Fluidd use it as if Prism3D were a Spoolman server. It is written by hand and is the contract: the service is built to match it, never the other way round. `info.version` stays `1.0.0-draft` until Milestone 1.
+`spoolman.yaml` is the OpenAPI document for `/spoolman/api/v1`, the Spoolman-compatible API ([ADR 0014](../../../../../docs/adr/0014-spoolman-compatible-api.md)). Moonraker, OctoPrint-Spoolman, Home Assistant, Mainsail and Fluidd use it as if Prism3D were a Spoolman server. It is written by hand and is the contract: the service is built to match it, never the other way round. `info.version` stays `1.0.0-draft` until Milestone 1.
 
 It follows Spoolman's REST API as of the release `info.x-spoolman-release` names, 0.27.1. That release's own document is pinned in `upstream/`, with Spoolman's MIT license. It came from Spoolman's published API docs, which its release workflow builds; nothing in Prism3D runs or depends on Spoolman.
 

@@ -1,6 +1,6 @@
 # The public filament API's contract
 
-`v1.yaml` is the OpenAPI document for `/api/filament/v1`, the public filament API ([ADR 0021](../../../docs/adr/0021-public-filament-api.md)). It is written by hand and is the contract: the service is built to match it, never the other way round.
+`v1.yaml` is the OpenAPI document for `/api/filament/v1`, the public filament API ([ADR 0021](../../../../docs/adr/0021-public-filament-api.md)). It is written by hand and is the contract: the service is built to match it, never the other way round.
 
 The Spoolman-compatible API's document, a separate contract, is in [`spoolman/`](spoolman/README.md).
 

@@ -6,6 +6,7 @@ import unittest
 from collections.abc import Sequence
 from contextlib import chdir
 from dataclasses import asdict, replace
+from html import unescape
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
@@ -35,6 +36,8 @@ SECOND = Finding(
     message="Validate the input.",
     confidence="HIGH",
     cwes=("CWE-22",),
+    vulnerability_classes=("Path Traversal", "Improper Input Validation"),
+    owasp=("A01:2021 - Broken Access Control",),
 )
 
 
@@ -47,7 +50,13 @@ def semgrep_match(finding: Finding, severity: str, **extra_fields: object) -> di
         "extra": {
             "fingerprint": finding.fingerprint,
             "severity": severity,
-            "metadata": {"category": "security", "confidence": finding.confidence, "cwe": list(finding.cwes)},
+            "metadata": {
+                "category": "security",
+                "confidence": finding.confidence,
+                "cwe": list(finding.cwes),
+                "vulnerability_class": list(finding.vulnerability_classes),
+                "owasp": list(finding.owasp),
+            },
             "is_ignored": False,
             "message": finding.message,
             "lines": "invented source snippet",
@@ -75,6 +84,25 @@ class IssueFindings(unittest.TestCase):
         }
         self.assertEqual(issue_findings(report), [FIRST, SECOND])
 
+    def test_classifications_accept_scalar_metadata_and_skip_empty_or_duplicate_values(self) -> None:
+        match = semgrep_match(
+            FIRST,
+            "HIGH",
+            metadata={
+                "category": "security",
+                "vulnerability_class": "Mishandled Sensitive Information",
+                "owasp": [None, " ", "A02:2021 - Cryptographic Failures", " A02:2021 - Cryptographic Failures "],
+            },
+        )
+        (finding,) = issue_findings({"results": [match]})
+        self.assertEqual(
+            [unescape(line) for line in finding.classification_details()],
+            [
+                "- **Vulnerability class:** Mishandled Sensitive Information",
+                "- **OWASP:** A02:2021 - Cryptographic Failures",
+            ],
+        )
+
     def test_an_unusable_identity_or_source_location_refuses_the_report(self) -> None:
         match = semgrep_match(FIRST, "HIGH")
         bad_matches = [
@@ -101,7 +129,13 @@ class IssueFindings(unittest.TestCase):
             self.assertEqual(source_at_commit(sha, "not-tracked.rs"), "")
 
     def test_report_message_and_code_cannot_escape_their_markdown_blocks(self) -> None:
-        finding = replace(FIRST, message="@mention <tag> [name](https://example.invalid)", end_line=30)
+        finding = replace(
+            FIRST,
+            message="@mention <tag> [name](https://example.invalid)",
+            vulnerability_classes=("<tag>",),
+            end_line=30,
+        )
+        self.assertIn("- **Vulnerability class:** &#60;tag&#62;", finding.classification_details())
         source = "\n".join([""] * 4 + ["```", "<script>", "x" * 181, *map(str, range(30))])
         body = finding.issue("owner/repo", SHA, "1234", source)["body"]
         assert isinstance(body, str)
@@ -167,7 +201,10 @@ class SemgrepIssues(unittest.TestCase):
     def test_main_scan_keeps_blocking_status_and_emits_only_issue_metadata(self) -> None:
         self.assertEqual(self.scan_result(1, [semgrep_match(FIRST, "ERROR")]), 1)
         self.assertEqual(self.outputs.read_text(encoding="utf-8").splitlines(), ["report=true"])
-        self.assertEqual(json.loads(self.report.read_text(encoding="utf-8")), [asdict(FIRST) | {"cwes": ["CWE-319"]}])
+        self.assertEqual(
+            json.loads(self.report.read_text(encoding="utf-8")),
+            [asdict(FIRST) | {"cwes": ["CWE-319"], "vulnerability_classes": [], "owasp": []}],
+        )
 
     def test_no_report_is_published_for_empty_or_failed_scans(self) -> None:
         for status, matches in ((0, []), (2, [semgrep_match(FIRST, "ERROR")])):
@@ -214,14 +251,14 @@ class SemgrepIssues(unittest.TestCase):
         self.assertEqual(
             json.loads(label_call.kwargs["stdin"]),
             {
-                "name": "semgrep-critical",
+                "name": "critical",
                 "color": "b60205",
-                "description": "Critical-severity Semgrep Code finding",
+                "description": "Critical-severity issue",
             },
         )
         self.assertEqual(issue_call.args[0][2], "repos/owner/repo/issues")
         issue = json.loads(issue_call.kwargs["stdin"])
-        self.assertEqual(issue["labels"], ["semgrep", "semgrep-critical"])
+        self.assertEqual(issue["labels"], ["semgrep", "critical"])
         self.assertEqual(issue["type"], "Bug")
         self.assertEqual(
             re.findall(r"\]\((https://[^)]+)\)", issue["body"]),
@@ -234,13 +271,15 @@ class SemgrepIssues(unittest.TestCase):
         self.assertEqual(explanation, "Validate the input&#46;")
         self.assertEqual(code.splitlines(), ["    fn first() {}", "    fn last() {}"])
         self.assertEqual(
-            dict(line.split(":** ", 1) for line in details.splitlines()),
+            dict(unescape(line).split(":** ", 1) for line in details.splitlines()),
             {
                 "- **Severity": "Critical",
-                "- **Location": "src&#47;other&#46;ts, lines 12-13",
+                "- **Location": "src/other.ts, lines 12-13",
                 "- **Scanned commit": f"`{SHA}`",
                 "- **Confidence": "High",
-                "- **Weakness": "CWE-22",
+                "- **Vulnerability class": "Path Traversal, Improper Input Validation",
+                "- **CWE": "CWE-22",
+                "- **OWASP": "A01:2021 - Broken Access Control",
             },
         )
 
@@ -253,9 +292,9 @@ class SemgrepIssues(unittest.TestCase):
         ):
             run.return_value.stdout = '{"type":{"name":"Bug"}}'
             self.assertEqual(self.command("publish", GITHUB_EVENT_NAME="workflow_dispatch"), 0)
-        label, severity, issue = (json.loads(call.kwargs["stdin"]) for call in run.call_args_list)
-        self.assertEqual((label["name"], severity["name"]), ("semgrep", "semgrep-high"))
-        self.assertEqual(issue["labels"], ["semgrep", "semgrep-high"])
+        *labels, issue = (json.loads(call.kwargs["stdin"]) for call in run.call_args_list)
+        self.assertCountEqual([label["name"] for label in labels], ["semgrep", "high"])
+        self.assertEqual(issue["labels"], ["semgrep", "high"])
         self.assertEqual(len(issue["body"].split("\n\n")), 5)
         with (
             patch("tools.ci.semgrep_issues.output", return_value=json.dumps([[issue]])),

@@ -20,12 +20,14 @@ ISSUE_MARKER = re.compile(rf"^<!-- semgrep-finding: ({FINGERPRINT}) -->$", re.MU
 SEVERITIES = {"ERROR": "high", "HIGH": "high", "CRITICAL": "critical"}
 LABELS = {
     "semgrep": ("5319e7", "Security finding filed by Semgrep"),
-    "semgrep-high": ("d73a4a", "High-severity Semgrep Code finding"),
-    "semgrep-critical": ("b60205", "Critical-severity Semgrep Code finding"),
+    "high": ("d73a4a", "High-severity issue"),
+    "critical": ("b60205", "Critical-severity issue"),
 }
 ISSUE_TITLE_LIMIT = 256  # GitHub rejects longer titles.
 ISSUE_TYPE = "Bug"
 MESSAGE_LIMIT = 1_500
+CLASSIFICATION_LIMIT = 160
+CLASSIFICATION_ITEMS = 8
 EXCERPT_LINES = 12
 EXCERPT_COLUMNS = 180
 # Escaped report text must not produce mentions, links, or Markdown structure.
@@ -43,6 +45,8 @@ class Finding:
     message: str = ""
     confidence: str = ""
     cwes: tuple[str, ...] = ()
+    vulnerability_classes: tuple[str, ...] = ()
+    owasp: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, value: object) -> "Finding":
@@ -63,7 +67,21 @@ class Finding:
             message=plain_text(fields.get("message"), MESSAGE_LIMIT),
             confidence=confidence_level(fields.get("confidence")),
             cwes=cwe_ids(fields.get("cwes")),
+            vulnerability_classes=classification_values(fields.get("vulnerability_classes")),
+            owasp=classification_values(fields.get("owasp")),
         )
+
+    def labels(self) -> list[str]:
+        return ["semgrep", self.severity]
+
+    def classification_details(self) -> list[str]:
+        values = {
+            "Confidence": self.confidence.title(),
+            "Vulnerability class": ", ".join(self.vulnerability_classes),
+            "CWE": ", ".join(self.cwes),
+            "OWASP": ", ".join(self.owasp),
+        }
+        return [f"- **{label}:** {value.translate(MARKDOWN_TEXT)}" for label, value in values.items() if value]
 
     def issue(self, repo: str, sha: str, run_id: str, source: str = "") -> dict[str, object]:
         location = f"lines {self.line}-{self.end_line}" if self.end_line else f"line {self.line}"
@@ -72,11 +90,8 @@ class Finding:
             f"- **Severity:** {self.severity.title()}",
             f"- **Location:** {self.path.translate(MARKDOWN_TEXT)}, {location}",
             f"- **Scanned commit:** `{sha}`",
+            *self.classification_details(),
         ]
-        if self.confidence:
-            details.append(f"- **Confidence:** {self.confidence.title()}")
-        if self.cwes:
-            details.append(f"- **Weakness:** {', '.join(self.cwes)}")
         body = ["\n".join(details)]
         if self.message:
             body.append(f"### Why Semgrep flagged it\n\n{self.message.translate(MARKDOWN_TEXT)}")
@@ -94,7 +109,7 @@ class Finding:
             "title": title[:ISSUE_TITLE_LIMIT],
             "body": "\n\n".join(body),
             "type": ISSUE_TYPE,
-            "labels": ["semgrep", f"semgrep-{self.severity}"],
+            "labels": self.labels(),
         }
 
 
@@ -132,6 +147,12 @@ def cwe_ids(value: object) -> tuple[str, ...]:
     entries = value if isinstance(value, list) else [value]
     ids = (match.group(0) for item in entries if isinstance(item, str) if (match := re.match(r"CWE-\d+\b", item)))
     return tuple(dict.fromkeys(ids))
+
+
+def classification_values(value: object) -> tuple[str, ...]:
+    entries = value if isinstance(value, list) else [value]
+    texts = (text for item in entries if (text := plain_text(item, CLASSIFICATION_LIMIT)))
+    return tuple(dict.fromkeys(texts))[:CLASSIFICATION_ITEMS]
 
 
 def source_excerpt(source: str, first: int, last: int) -> str:
@@ -196,6 +217,8 @@ def issue_findings(report: object) -> list[Finding]:
                 "message": extra.get("message"),
                 "confidence": metadata.get("confidence"),
                 "cwes": metadata.get("cwe"),
+                "vulnerability_classes": metadata.get("vulnerability_class"),
+                "owasp": metadata.get("owasp"),
             }
         )
         findings.setdefault(finding.fingerprint, finding)
@@ -245,7 +268,7 @@ def existing_fingerprints(endpoint: str) -> set[str]:
 
 def ensure_labels(endpoint: str, findings: list[Finding]) -> None:
     names = {label.get("name") for label in github_pages(endpoint, "-f", "per_page=100")}
-    required = {"semgrep", *(f"semgrep-{finding.severity}" for finding in findings)}
+    required = {label for finding in findings for label in finding.labels()}
     for name in sorted(required - names):
         color, description = LABELS[name]
         request_create(endpoint, {"name": name, "color": color, "description": description})

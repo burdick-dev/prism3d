@@ -37,3 +37,39 @@ async fn a_stale_policy_revision_cannot_replace_the_saved_threshold() {
     assert_eq!(retained.threshold, Threshold::Completion);
     assert_eq!(retained.revision, saved.revision);
 }
+
+#[tokio::test]
+async fn an_unknown_stored_policy_does_not_select_a_recording_threshold() {
+    use crate::database::Pool;
+
+    let db = Database::new().await;
+    // Simulate policy data from an unsupported writer without weakening either
+    // baseline's accepted values.
+    match &db.pool {
+        Pool::Postgres(pool) => {
+            sqlx::query("alter type print_threshold add value 'future_policy'")
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("update print_recording_policy set threshold = 'future_policy'")
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        Pool::Sqlite(pool) => {
+            let mut connection = pool.acquire().await.unwrap();
+            connection.close_on_drop();
+            sqlx::raw_sql(
+                "pragma ignore_check_constraints = on;
+                 update print_recording_policy set threshold = 'future_policy';",
+            )
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+        }
+    }
+    assert!(matches!(
+        store::read(&db.pool).await,
+        Err(sqlx::Error::Protocol(_))
+    ));
+}

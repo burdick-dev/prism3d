@@ -178,7 +178,7 @@ async fn upsert_readings(
 ) -> sqlx::Result<()> {
     match tx {
         Transaction::Postgres(tx) => upsert_postgres_readings(tx, source, address, readings).await,
-        Transaction::Sqlite(tx) => upsert_sqlite_readings(tx, source, address, readings).await,
+        Transaction::Sqlite(tx, _) => upsert_sqlite_readings(tx, source, address, readings).await,
     }
 }
 

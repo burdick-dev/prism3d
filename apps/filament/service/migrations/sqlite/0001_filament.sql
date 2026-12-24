@@ -343,11 +343,8 @@ create table filament_inventory_history (
         unhex(hex(randomblob(6)) || '4' || substr(hex(randomblob(2)), 2)
             || substr('89AB', 1 + abs(random() % 4), 1) || substr(hex(randomblob(8)), 2))
     ) check (length(generation) = 16),
-    revision text not null default '0',
-    receipts_fenced integer not null default 0 check (receipts_fenced in (0, 1)),
-    constraint filament_inventory_history_revision_check check (
-        revision = cast(cast(revision as integer) as text) and cast(revision as integer) >= 0
-    )
+    revision integer not null default 0 check (revision >= 0),
+    receipts_fenced integer not null default 0 check (receipts_fenced in (0, 1))
 ) strict;
 insert into filament_inventory_history default values;
 
@@ -764,14 +761,14 @@ end;
 -- invisible to other connections until commit and roll back with the writes.
 create trigger places_inserted after insert on places
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('places:' || new.code) on conflict do nothing;
 end;
 
 create trigger places_deleted after delete on places
 begin
     insert into retired_place_codes values (old.code) on conflict do nothing;
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('places:' || old.code) on conflict do nothing;
 end;
 
@@ -784,14 +781,14 @@ when (old.id, old.kind, old.name, old.created_at, old.position, old.printer_id,
       new.column_count, new.row_count, new.dehumidifier, new.holder, new.label, new.unit_id,
       new.unit_serial, new.unit_model, new.position_count, new.code)
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('places:' || old.code) on conflict do nothing;
     insert or ignore into filament_notices values ('places:' || new.code) on conflict do nothing;
 end;
 
 create trigger spools_inserted after insert on spools
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('spools:' || new.code) on conflict do nothing;
 
     insert into filament_placement_visits (spool_id, place_id, position, entered_at)
@@ -804,7 +801,7 @@ end;
 create trigger spools_deleted after delete on spools
 begin
     insert into retired_spool_codes values (old.code) on conflict do nothing;
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('spools:' || old.code) on conflict do nothing;
 
     update filament_placement_visits set left_at = strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
@@ -826,7 +823,7 @@ when (old.id, old.place_id, old.seller, old.price, old.currency, old.remaining_w
       new.home_column, new.home_row, new.position, new.placed_at, json(new.details),
       json(new.details_edited), new.order_number, new.code, new.removed_at, json(new.to_choose), new.on_order)
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices values ('spools:' || old.code) on conflict do nothing;
     insert or ignore into filament_notices values ('spools:' || new.code) on conflict do nothing;
     insert or ignore into filament_notices
@@ -840,14 +837,14 @@ end;
 
 create trigger spool_tags_inserted after insert on spool_tags
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices select 'spools:' || code from spools where id = new.spool_id
         on conflict do nothing;
 end;
 
 create trigger spool_tags_deleted after delete on spool_tags
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices select 'spools:' || code from spools where id = old.spool_id
         on conflict do nothing;
 end;
@@ -856,7 +853,7 @@ create trigger spool_tags_updated after update on spool_tags
 when (old.id, old.spool_id, old.kind, old.value, old.created_at, old.released_at)
   is not (new.id, new.spool_id, new.kind, new.value, new.created_at, new.released_at)
 begin
-    update filament_inventory_history set revision = cast(revision as integer) + 1;
+    update filament_inventory_history set revision = revision + 1;
     insert or ignore into filament_notices select 'spools:' || code from spools where id in (old.spool_id, new.spool_id)
         on conflict do nothing;
 end;

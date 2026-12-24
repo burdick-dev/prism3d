@@ -52,7 +52,12 @@ impl OwnerDatabase {
                 Storage::Sqlite(tempfile::tempdir().expect("disposable SQLite directory"))
             }
         };
-        let pool = storage.connect().await;
+        let pool = match &storage {
+            // `test_support::postgres` already verified the new database.
+            // Do not keep another idle pool on the same disposable server.
+            Storage::Postgres(postgres) => postgres.pool.clone().into(),
+            Storage::Sqlite(_) => storage.connect().await,
+        };
         let fixture = Self { pool, storage };
         fixture.assert_engine(selected).await;
         fixture

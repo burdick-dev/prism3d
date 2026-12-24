@@ -19,7 +19,7 @@ pub(crate) async fn refresh_followed(tx: &mut Transaction<'_>) -> sqlx::Result<(
             add_postgres_followed(tx).await?;
             remove_postgres_old(tx).await
         }
-        Transaction::Sqlite(_) => {
+        Transaction::Sqlite(..) => {
             add_sqlite_followed(tx).await?;
             remove_sqlite_old(tx).await
         }
@@ -99,12 +99,7 @@ async fn add_sqlite_followed(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
     for (id, name, Json(addresses)) in &devices {
         for address in addresses {
             let network = Cidr::host(*address);
-            let blocked = network
-                .exists_in(List::SpoolmanAddresses)
-                .or(network.exists_in(List::TrustedProxies));
-            let statement = Query::select().expr(blocked).take();
-            let blocked: bool = query_tx!(tx, statement, query_scalar_with, fetch_one)?;
-            if !blocked {
+            if !sqlite_blocked(tx, &network).await? {
                 additions.push((id, name, network));
             }
         }
@@ -121,6 +116,14 @@ async fn add_sqlite_followed(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
         query_tx!(tx, statement, query_with, execute)?;
     }
     Ok(())
+}
+
+async fn sqlite_blocked(tx: &mut Transaction<'_>, network: &Cidr) -> sqlx::Result<bool> {
+    let blocked = network
+        .exists_in(List::SpoolmanAddresses)
+        .or(network.exists_in(List::TrustedProxies));
+    let statement = Query::select().expr(blocked).take();
+    query_tx!(tx, statement, query_scalar_with, fetch_one)
 }
 
 /// Compare only with the address array of the current, present device.

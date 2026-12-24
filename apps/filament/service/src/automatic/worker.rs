@@ -27,31 +27,7 @@ pub(crate) async fn watch(pool: Pool, sources: Sources) {
 }
 
 async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
-    let pending = Query::select()
-        .expr(Expr::cust("1"))
-        .from("dryer_samples")
-        .and_where(Expr::col("place_id").equals(("d", "place_id")))
-        .take();
-    let departed = Query::select()
-        .expr(Expr::cust("1"))
-        .from("dryer_visits")
-        .and_where(Expr::col("place_id").equals(("d", "place_id")))
-        .and_where(Expr::col("left_at").is_not_null())
-        .take();
-    let places: Vec<Uuid> = query_pool!(
-        pool,
-        Query::select()
-            .column(("d", "place_id"))
-            .from_as("dryer_settings", "d")
-            .and_where(
-                Expr::col(("d", "tracking"))
-                    .or(Expr::exists(pending))
-                    .or(Expr::exists(departed)),
-            ),
-        query_scalar_with,
-        fetch_all
-    )?;
-    for place in places {
+    for place in pending_places(pool).await? {
         let source = match sources.meter_source().await {
             Ok(source) => source,
             Err(error) => {
@@ -66,6 +42,33 @@ async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
         }
     }
     Ok(())
+}
+
+async fn pending_places(pool: &Pool) -> sqlx::Result<Vec<Uuid>> {
+    let pending = Query::select()
+        .expr(Expr::cust("1"))
+        .from("dryer_samples")
+        .and_where(Expr::col("place_id").equals(("d", "place_id")))
+        .take();
+    let departed = Query::select()
+        .expr(Expr::cust("1"))
+        .from("dryer_visits")
+        .and_where(Expr::col("place_id").equals(("d", "place_id")))
+        .and_where(Expr::col("left_at").is_not_null())
+        .take();
+    query_pool!(
+        pool,
+        Query::select()
+            .column(("d", "place_id"))
+            .from_as("dryer_settings", "d")
+            .and_where(
+                Expr::col(("d", "tracking"))
+                    .or(Expr::exists(pending))
+                    .or(Expr::exists(departed)),
+            ),
+        query_scalar_with,
+        fetch_all
+    )
 }
 
 #[derive(sqlx::FromRow)]

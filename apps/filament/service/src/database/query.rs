@@ -79,7 +79,7 @@ macro_rules! finish {
 pub(crate) use finish;
 
 macro_rules! dispatch {
-    ($source:expr, $kind:ident, $statement:expr, $query:ident, $method:ident, |$native:ident| $executor:expr) => {{
+    ($source:expr, $statement:expr, $query:ident, $method:ident, $pg:pat, $sqlite:pat, $executor:expr) => {{
         use sea_query_sqlx::SqlxBinder as _;
         let (sql, args) = match $source.engine() {
             $crate::database::Engine::Postgres => {
@@ -91,11 +91,11 @@ macro_rules! dispatch {
         };
         let sql = sqlx::AssertSqlSafe(sql);
         match $source {
-            $crate::database::$kind::Postgres($native) => {
+            $pg => {
                 let query = sqlx::$query(sql, args);
                 $crate::database::query::finish!(query, Postgres, $query, $method, $executor)
             }
-            $crate::database::$kind::Sqlite($native) => {
+            $sqlite => {
                 let query = sqlx::$query(sql, $crate::database::sqlite_args(args));
                 $crate::database::query::finish!(query, Sqlite, $query, $method, $executor)
             }
@@ -106,16 +106,30 @@ pub(crate) use dispatch;
 
 macro_rules! query_pool {
     ($pool:expr, $statement:expr, $query:ident, $method:ident) => {
-        $crate::database::query::dispatch!($pool, Pool, $statement, $query, $method, |pool| pool)
+        $crate::database::query::dispatch!(
+            $pool,
+            $statement,
+            $query,
+            $method,
+            $crate::database::Pool::Postgres(pool),
+            $crate::database::Pool::Sqlite(pool),
+            pool
+        )
     };
 }
 pub(crate) use query_pool;
 
 macro_rules! query_tx {
     ($tx:expr, $statement:expr, $query:ident, $method:ident) => {
-        $crate::database::query::dispatch!($tx, Transaction, $statement, $query, $method, |tx| {
+        $crate::database::query::dispatch!(
+            $tx,
+            $statement,
+            $query,
+            $method,
+            $crate::database::Transaction::Postgres(tx),
+            $crate::database::Transaction::Sqlite(tx, _),
             &mut **tx
-        })
+        )
     };
 }
 pub(crate) use query_tx;

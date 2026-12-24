@@ -151,41 +151,7 @@ pub(super) async fn runs(
     );
     query_tx!(
         db,
-        entries_with_session()
-            .columns([
-                ("e", "id"),
-                ("e", "started_at"),
-                ("e", "temperature_celsius"),
-                ("e", "notes"),
-                ("e", "updated_at"),
-                ("e", "automatic_session_id"),
-                ("d", "target_temperature_celsius"),
-                ("d", "target_seconds"),
-                ("d", "peak_temperature_celsius"),
-            ])
-            .expr_as(Expr::col(("p", "code")), "place_code")
-            .expr_as(Expr::col(("p", "name")), "place_name")
-            .expr_as(
-                Expr::col(("e", "duration_seconds"))
-                    .cast_as("double precision")
-                    .div(3600),
-                "hours",
-            )
-            .expr_as(
-                Func::coalesce([Expr::col(("d", "corrected")), false.into()]),
-                "corrected",
-            )
-            .expr_as(
-                Expr::col(("d", "detected_end")).is_not_null(),
-                "detected_finish",
-            )
-            .expr_as(Expr::col(("d", "peak_watts")), "session_peak_watts")
-            .expr_as(Expr::col(("d", "energy_kwh")), "session_energy_kwh")
-            .expr_as(Expr::col(("e", "ams_spot_id")).is_not_null(), "from_ams")
-            .expr_as(unit, "unit")
-            .expr_as(requested_spools, "requested_spools")
-            .expr_as(ordered_spools(engine, Expr::col(("s", "code"))), "codes")
-            .expr_as(ordered_spools(engine, stored_spool(engine)), "details")
+        run_projection(engine, unit, requested_spools)
             .join_as(
                 JoinType::InnerJoin,
                 "drying_entry_spools",
@@ -211,6 +177,45 @@ pub(super) async fn runs(
         query_as_with,
         fetch_all
     )
+}
+
+fn run_projection(engine: Engine, unit: Expr, requested_spools: Expr) -> SelectStatement {
+    entries_with_session()
+        .columns([
+            ("e", "id"),
+            ("e", "started_at"),
+            ("e", "temperature_celsius"),
+            ("e", "notes"),
+            ("e", "updated_at"),
+            ("e", "automatic_session_id"),
+            ("d", "target_temperature_celsius"),
+            ("d", "target_seconds"),
+            ("d", "peak_temperature_celsius"),
+        ])
+        .expr_as(Expr::col(("p", "code")), "place_code")
+        .expr_as(Expr::col(("p", "name")), "place_name")
+        .expr_as(
+            Expr::col(("e", "duration_seconds"))
+                .cast_as("double precision")
+                .div(3600),
+            "hours",
+        )
+        .expr_as(
+            Func::coalesce([Expr::col(("d", "corrected")), false.into()]),
+            "corrected",
+        )
+        .expr_as(
+            Expr::col(("d", "detected_end")).is_not_null(),
+            "detected_finish",
+        )
+        .expr_as(Expr::col(("d", "peak_watts")), "session_peak_watts")
+        .expr_as(Expr::col(("d", "energy_kwh")), "session_energy_kwh")
+        .expr_as(Expr::col(("e", "ams_spot_id")).is_not_null(), "from_ams")
+        .expr_as(unit, "unit")
+        .expr_as(requested_spools, "requested_spools")
+        .expr_as(ordered_spools(engine, Expr::col(("s", "code"))), "codes")
+        .expr_as(ordered_spools(engine, stored_spool(engine)), "details")
+        .take()
 }
 
 fn ordered_spools(engine: Engine, expr: Expr) -> Expr {

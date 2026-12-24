@@ -209,10 +209,16 @@ async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable
 #[tokio::test]
 async fn the_direct_listener_cannot_assert_the_trusted_proxy_address() {
     let bundle = Bundle::start().await;
+    let seed = match bundle.inventory.pool.engine() {
+        filament_service::Engine::Postgres =>
+            "insert into spoolman_addresses (id, network, name) values ($1, '192.0.2.4/32', 'fixture')",
+        filament_service::Engine::Sqlite =>
+            "insert into spoolman_addresses (id, network, name, network_family, network_first, network_last)
+             values ($1, '192.0.2.4/32', 'fixture', 4, x'C0000204', x'C0000204')",
+    };
     crate::owner_sql!(
         &bundle.inventory.pool,
-        sqlx::query("insert into spoolman_addresses (id, network, name) values ($1, '192.0.2.4/32', 'fixture')")
-            .bind(Uuid::new_v4()),
+        sqlx::query(seed).bind(Uuid::new_v4()),
         execute
     )
     .unwrap();

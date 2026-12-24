@@ -349,7 +349,7 @@ pub(super) async fn notify_places(tx: &mut Tx<'_>) -> sqlx::Result<()> {
                 .take();
             query_tx!(tx, statement, query_with, execute)?;
         }
-        Transaction::Sqlite(tx) => {
+        Transaction::Sqlite(tx, _) => {
             // Like PostgreSQL NOTIFY, the invalidation is visible only on commit.
             // ast-grep-ignore: owner-handwritten-query
             sqlx::query("insert or ignore into filament_notices(notice) values ('places:')")

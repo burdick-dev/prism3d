@@ -80,7 +80,7 @@ pub(super) async fn insert_device_addresses(
 ) -> sqlx::Result<Vec<Address>> {
     match tx {
         Transaction::Postgres(tx) => insert_postgres_device(tx, name, device, addresses).await,
-        Transaction::Sqlite(_) => insert_sqlite_device(tx, name, device, addresses).await,
+        Transaction::Sqlite(..) => insert_sqlite_device(tx, name, device, addresses).await,
     }
 }
 

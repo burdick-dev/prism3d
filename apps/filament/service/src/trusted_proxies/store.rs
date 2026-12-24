@@ -89,7 +89,7 @@ pub(crate) async fn note_forwarded(pool: &Pool, ids: Vec<Uuid>) -> sqlx::Result<
 pub(super) async fn trust_serve(tx: &mut Transaction<'_>) -> sqlx::Result<Vec<Proxy>> {
     match tx {
         Transaction::Postgres(tx) => trust_postgres_serve(tx).await,
-        Transaction::Sqlite(_) => trust_sqlite_serve(tx).await,
+        Transaction::Sqlite(..) => trust_sqlite_serve(tx).await,
     }
 }
 

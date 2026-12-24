@@ -23,12 +23,13 @@ pub async fn record(
         &mut *change,
         Query::insert()
             .into_table("spool_events")
-            .columns(["id", "spool_id", "kind", "detail"])
+            .columns(["id", "spool_id", "kind", "detail", "created_at"])
             .values([
                 Expr::val(Uuid::new_v4()),
                 Expr::val(spool),
                 Expr::val(kind),
                 Expr::val(detail),
+                change.history_time(),
             ])
             .expect("each spool event column has one value"),
         query_with,

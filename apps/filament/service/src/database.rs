@@ -2,6 +2,7 @@
 
 use std::{path::Path, time::Duration};
 
+use chrono::{DateTime, Utc};
 use sqlx::{
     PgPool, Postgres, Sqlite, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
@@ -113,7 +114,7 @@ impl Pool {
             Self::Sqlite(pool) => pool
                 .begin_with("BEGIN IMMEDIATE")
                 .await
-                .map(Transaction::Sqlite),
+                .map(Transaction::local),
         }
     }
 
@@ -128,14 +129,14 @@ impl Pool {
                     .await?;
                 Ok(Transaction::Postgres(tx))
             }
-            Self::Sqlite(pool) => pool.begin().await.map(Transaction::Sqlite),
+            Self::Sqlite(pool) => pool.begin().await.map(Transaction::local),
         }
     }
 }
 
 pub enum Transaction<'a> {
     Postgres(sqlx::Transaction<'a, Postgres>),
-    Sqlite(sqlx::Transaction<'a, Sqlite>),
+    Sqlite(sqlx::Transaction<'a, Sqlite>, DateTime<Utc>),
 }
 
 /// Some read expressions also run on the caller's existing snapshot or write transaction.
@@ -165,25 +166,38 @@ impl Read<'_, '_> {
     }
 }
 
-impl Transaction<'_> {
+impl<'a> Transaction<'a> {
+    fn local(tx: sqlx::Transaction<'a, Sqlite>) -> Self {
+        Self::Sqlite(tx, Utc::now())
+    }
+
     pub const fn engine(&self) -> Engine {
         match self {
             Self::Postgres(_) => Engine::Postgres,
-            Self::Sqlite(_) => Engine::Sqlite,
+            Self::Sqlite(..) => Engine::Sqlite,
+        }
+    }
+
+    /// History records from one change share a timestamp, including a receipt
+    /// and the move that placed the spool. Spoolman uses that boundary.
+    pub(crate) fn history_time(&self) -> sea_query::Expr {
+        match self {
+            Self::Postgres(_) => sea_query::Expr::current_timestamp(),
+            Self::Sqlite(_, began_at) => sea_query::Expr::val(*began_at),
         }
     }
 
     pub async fn commit(self) -> sqlx::Result<()> {
         match self {
             Self::Postgres(tx) => tx.commit().await,
-            Self::Sqlite(tx) => tx.commit().await,
+            Self::Sqlite(tx, _) => tx.commit().await,
         }
     }
 
     pub async fn rollback(self) -> sqlx::Result<()> {
         match self {
             Self::Postgres(tx) => tx.rollback().await,
-            Self::Sqlite(tx) => tx.rollback().await,
+            Self::Sqlite(tx, _) => tx.rollback().await,
         }
     }
 }

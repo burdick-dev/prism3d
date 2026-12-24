@@ -145,7 +145,7 @@ pub(super) async fn save_tailnet(tx: &mut Transaction<'_>, tailnet: &Tailnet) ->
     lock_network_lists(tx).await?;
     match tx {
         Transaction::Postgres(tx) => upsert_postgres_devices(tx, tailnet).await?,
-        Transaction::Sqlite(_) => upsert_sqlite_devices(tx, tailnet).await?,
+        Transaction::Sqlite(..) => upsert_sqlite_devices(tx, tailnet).await?,
     }
     mark_gone(tx, tailnet).await?;
     refresh_followed(tx).await?;
@@ -165,7 +165,7 @@ pub(super) async fn save_tailnet(tx: &mut Transaction<'_>, tailnet: &Tailnet) ->
 /// Use the same PostgreSQL advisory lock as the cross-list trigger, so the refresh's overlap
 /// checks cannot race an entry or a proxy being added.
 async fn lock_network_lists(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
-    if matches!(tx, Transaction::Sqlite(_)) {
+    if matches!(tx, Transaction::Sqlite(..)) {
         // BEGIN IMMEDIATE already excludes competing writers.
         return Ok(());
     }

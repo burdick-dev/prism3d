@@ -219,9 +219,7 @@ async fn earlier(
                 Expr::from(Func::lower(trimmed(Expr::col("seller"))))
                     .eq(Func::lower(trimmed(Expr::val(seller)))),
             )
-            .and_where(
-                Expr::from(trimmed(Expr::col("order_number"))).eq(trimmed(Expr::val(number)))
-            ),
+            .and_where(trimmed(Expr::col("order_number")).eq(trimmed(Expr::val(number)))),
         query_as_with,
         fetch_one
     )?;

@@ -3,6 +3,7 @@ import { html, LitElement, nothing } from "lit";
 import { notInCatalog } from "../../add-spool/not-in-catalog";
 import { filamentCard } from "../../catalog/card";
 import { filterLists, filterRows } from "../../catalog/filters";
+import { CatalogLocale } from "../../catalog/locale";
 import { syncSelects } from "../../catalog/presentation";
 import { CatalogResults } from "../../catalog/results";
 import { type Filters, filtersFrom, getOverview, type Overview, searchOf } from "../../data/catalog";
@@ -22,6 +23,7 @@ class FilamentCatalog extends LitElement {
   private readonly overview = new ResourceController<Overview>(this);
   private readonly results = new CatalogResults(this);
   private readonly viewport = new NarrowViewport(this);
+  private readonly locale = new CatalogLocale(this);
 
   constructor() {
     super();
@@ -38,7 +40,7 @@ class FilamentCatalog extends LitElement {
     if (changed.has("search")) {
       rememberSearch(CATALOG, this.search);
     }
-    this.results.use(runtime, searchOf(filtersFrom(this.search)));
+    this.results.use(runtime, searchOf(filtersFrom(this.search)), this.locale.value);
   }
 
   protected override updated() {

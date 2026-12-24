@@ -207,3 +207,27 @@ export const polyterra: FilamentPage = {
 };
 
 export const charcoalPage: ColorPage = { attribution, filament: polyterra.filament, color: charcoal, owned: 1 };
+
+const amarelo: Color = { ...cotton, id: "fixture-amarelo", name: "Amarelo", hex: "#FFC946" };
+const jabuticaba: Color = { ...cotton, id: "fixture-jabuticaba", name: "Jabuticaba", hex: "#472970" };
+
+export const threeDFila: FilamentPage = {
+  attribution,
+  filament: {
+    ...polyterra.filament,
+    id: "fixture-3d-fila-pla",
+    brand: { id: "fixture-3d-fila", name: "3D Fila" },
+    name: "PLA",
+    colors: [amarelo, jabuticaba],
+  },
+  owned: {},
+  localized_names: { [amarelo.id]: "Yellow" },
+};
+
+export const amareloPage: ColorPage = {
+  attribution,
+  filament: threeDFila.filament,
+  color: amarelo,
+  owned: 0,
+  localized_name: "Yellow",
+};

@@ -731,6 +731,23 @@ The API answers four calls:
 
 Every answer carries the credit, which the app shows wherever it shows catalog data.
 
+For [localized color names (#740)](https://github.com/burdick-dev/prism3d/issues/740), the catalog browser sends
+an optional `locale` query parameter on these three browse routes. It uses the browser's preferred language
+until [#109](https://github.com/burdick-dev/prism3d/issues/109) defines an app locale. Locale is part of the
+read's cache key, not part of the page address. The intended service contract, currently exercised by web
+fixtures, adds two optional presentation fields: `localized_names` on a filament detail answer (a sparse map
+from canonical color ID to localized name) and `localized_name` on a color detail answer. Neither replaces
+`name`. An omitted or unsupported locale, or a color with no reviewed name for that locale, uses the original.
+
+The reader should look up an exact BCP 47 locale first, then less specific tags of that locale (e.g. `en-GB`
+then `en`), never a different language. Catalog browse search should match each search word as before or
+against the same resolved localized color name. Keep unlocalized reads, the public API, labels and previews,
+spool records, matching and imports on the canonical data. The producer
+([catalog #231](https://github.com/burdick-dev/prism3d-filament-catalog/issues/231)) owns the reviewed rows, keyed
+by canonical color ID and locale in `color_names`, and their provenance. The service reader, exact schema,
+artifact type and digest pin must move together once the producer artifact is available. Until then the
+current artifact and service continue to answer without translations.
+
 The filament service draws labels, Classic 40 × 30 mm ([ADR 0017](../adr/0017-filament-labels.md)). `GET /api/filament/labels/colors/{id}.{png|svg|pdf}` draws a color's catalog label, whose QR code opens its page. `GET /api/filament/labels/spools/{code}.{png|svg|pdf}` draws a spool's library label, with its code, whose QR code opens `/filament/s/{code}`. The query takes:
 - `rgb`: `hex`, `rgb` or `none`.
 - `slot1` to `slot4`: `nozzle`, `bed`, `dry`, `td`, `fan`, `chamber`, `max_flow`, `density` or `empty`. A library label can also show `home`, the name of the spool's home (`home_place_id`), or a dash without one. Labels print only values that don't change as the spool is used or moved. A library label defaults to Nozzle, Bed, Dry and Chamber; a catalog label to Nozzle, Bed, Dry and TD.

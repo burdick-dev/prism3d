@@ -1,4 +1,6 @@
-use sea_query::{BinOper, Expr, ExprTrait, JoinType, LockType, Order, PostgresQueryBuilder, Query};
+use sea_query::{
+    BinOper, Expr, ExprTrait, Func, JoinType, LockType, Order, PostgresQueryBuilder, Query,
+};
 use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -8,9 +10,13 @@ use crate::{history::Change, printer_places::current_holder};
 
 /// A position may be empty, so locking just the occupant would not serialize assignments.
 pub(crate) async fn lock(change: &mut Change<'_>, place: Uuid) -> sqlx::Result<()> {
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(place)
+    let key = Func::cust("hashtextextended")
+        .arg(Func::cast_as(Expr::val(place), "text"))
+        .arg(0_i64);
+    let (sql, args) = Query::select()
+        .expr(Func::cust("pg_advisory_xact_lock").arg(key))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **change)
         .await?;
     Ok(())

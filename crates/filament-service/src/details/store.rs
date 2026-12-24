@@ -14,9 +14,10 @@ use crate::history::Change;
 const REFRESH_LOCK: i64 = 0x5350_4f4f_4c43_4f50;
 
 pub(super) async fn lock_refresh(change: &mut Change<'_>) -> sqlx::Result<()> {
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("select pg_advisory_xact_lock($1)")
-        .bind(REFRESH_LOCK)
+    let (sql, args) = Query::select()
+        .expr(Func::cust("pg_advisory_xact_lock").arg(REFRESH_LOCK))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **change)
         .await?;
     Ok(())

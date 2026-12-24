@@ -37,8 +37,11 @@ const ATTRIBUTION: [&str; 11] = [
 
 /// Serialize receiver updates, deletion/replacement and human attribution.
 pub(crate) async fn lock(tx: &mut Change<'_>) -> sqlx::Result<()> {
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("select pg_advisory_xact_lock(hashtext('filament: print usage'))")
+    let key = Func::cust("hashtext").arg("filament: print usage");
+    let (sql, args) = Query::select()
+        .expr(Func::cust("pg_advisory_xact_lock").arg(key))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())

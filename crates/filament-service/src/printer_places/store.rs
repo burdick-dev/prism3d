@@ -227,8 +227,14 @@ pub(super) async fn write_slots(tx: &mut Tx<'_>, slots: &[DisplaySlot<'_>]) -> s
 }
 
 pub(super) async fn notify_places(tx: &mut Tx<'_>) -> sqlx::Result<()> {
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("select notify_filament_change('places', null)")
+    let (sql, args) = Query::select()
+        .expr(
+            Func::cust("notify_filament_change")
+                .arg("places")
+                .arg(Expr::null()),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())

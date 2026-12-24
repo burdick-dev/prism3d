@@ -12,7 +12,7 @@ flate2 = "1"
 rcgen = "0.14"
 sha2 = "0.11"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "migrate"] }
-testcontainers = "0.27.0"
+testcontainers = "0.29.2"
 tokio = { version = "1.54.1", features = ["sync", "time"] }
 
 [dev-dependencies]

@@ -10,6 +10,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # rust-cache fingerprints all installed compilers, not only the active one.
+    - name: Isolate the coverage Rust toolchain
+      shell: bash
+      run: printf 'RUSTUP_HOME=%s/rust-coverage-toolchains\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
     - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
         toolchain: ${{ inputs.toolchain }}

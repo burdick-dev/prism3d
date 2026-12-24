@@ -438,7 +438,9 @@ Only the LLVM mappings and execution profiles travel to `rust-report`, which com
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
 instrumented dependency cache. It adds SQLite passes for Machines, Filament, Host, Projects and
 Production to one workspace PostgreSQL pass before exporting a single report. Both workflows use
-`CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+`CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Both install the selected compiler in an isolated
+`RUSTUP_HOME`: `rust-cache` fingerprints every installed compiler, so a runner's unrelated default
+compiler must not change the key. Only `main` writes the dependency cache; PRs restore it.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and

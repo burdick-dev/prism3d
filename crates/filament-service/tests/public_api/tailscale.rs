@@ -391,18 +391,23 @@ async fn the_periodic_refresh_moves_a_followed_address_without_opening_settings(
 
     fake.lock().expect("fake").devices = vec![device("n1", "voron", &["100.101.2.4"])];
     support::advance(Duration::from_secs(5 * 60)).await;
-    let updated = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let current = entries(&service).await;
-            if current != previous {
-                break current;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
+    let updated = tokio::time::timeout(
+        Duration::from_secs(5),
+        wait_for_address_change(&service, &previous),
+    )
     .await
     .expect("the periodic lookup replaces the followed address");
     assert_eq!(updated, ["voron 100.101.2.4 n1 here"]);
+}
+
+async fn wait_for_address_change(service: &Service, previous: &[&str]) -> Vec<String> {
+    loop {
+        let current = entries(service).await;
+        if current.as_slice() != previous {
+            return current;
+        }
+        tokio::task::yield_now().await;
+    }
 }
 
 #[tokio::test]

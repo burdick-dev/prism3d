@@ -28,20 +28,15 @@ def lint_paths(owners: Sequence[str], checks: Sequence[str]) -> tuple[str, ...]:
 
 
 def main(argv: Sequence[str]) -> int:
-    """Read the selected owners and extra checks from the workflow."""
-    del argv
+    """Lint explicit local owners or read the selection from the workflow."""
 
     def lint() -> None:
-        run(
-            [
-                "bunx",
-                "--no-install",
-                "biome",
-                "ci",
-                "--error-on-warnings",
-                *lint_paths(json.loads(os.environ["WEB_OWNERS"]), json.loads(os.environ["CHECKS"])),
-            ]
+        paths = (
+            lint_paths(argv, [])
+            if argv
+            else lint_paths(json.loads(os.environ["WEB_OWNERS"]), json.loads(os.environ["CHECKS"]))
         )
+        run(["bunx", "--no-install", "biome", "ci", "--error-on-warnings", *paths])
 
     return exit_status(lint)
 

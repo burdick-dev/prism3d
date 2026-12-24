@@ -19,6 +19,7 @@ from tools.ci.rust_owners import (
     coverage_inputs,
     export_maps,
     lint_owners,
+    main,
     plan,
     report,
     test_owner,
@@ -178,6 +179,19 @@ class OwnerPlan(unittest.TestCase):
                     "filament-service/filament-service-program",
                 ],
             )
+
+    def test_local_run_uses_both_engines_without_coverage_tools(self) -> None:
+        with (
+            patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
+            patch("tools.ci.rust_owners.output") as output,
+            patch("tools.ci.rust_owners.run") as command,
+        ):
+            self.assertEqual(main(["run", "printers"]), 0)
+            output.assert_not_called()
+            calls = command.call_args_list
+            self.assertEqual([call.kwargs["env"]["MACHINES_TEST_ENGINE"] for call in calls], ["postgres", "sqlite"])
+            for call in calls:
+                self.assertEqual(call.args[0], ["cargo", "test", "--locked", "-p", "printer-service", "--tests"])
 
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
         for owner, setting in (

@@ -4,7 +4,10 @@
 
 The workspace includes `crates/prism3d`, `apps/filament/service`, `crates/filament`, `apps/projects/service`, `crates/ai` for [AI providers and invoice reading](#ai-provider), `crates/identity` for the shared sign-in implementation, and `host/service` for the bundle's host wiring. Integration tests share disposable Postgres and a test filament catalog through `crates/test-support`. The filament and project services keep their own migrations and history tables ([ADR 0015](../adr/0015-filament-service-process.md)). `host/web` assembles the releases; each app owns its Lit screens and elements ([ADR 0008](../adr/0008-frontend-composition.md)). A printer-protocol crate waits for its own issue. See the [coding guides](typescript.md), [test rules](testing.md), [CI checks](ci.md) and [repository layout](code-structure.md#repository-layout).
 
-From the repository root, `bun install` once, then `bun run check` lints and checks formatting for the web app and behavioral tests, and `bun run fix` applies the safe fixes. `python3 -m tools.ci.ratchet source` checks file sizes and the other [ratcheted rules](ci.md#ratchet).
+For [local checks](ci.md#local-shortcuts), run `just` to list commands. Try `just setup` and then
+`just web printers` or `just check printers`. The shortcuts are optional: `bun install --frozen-lockfile`
+and `bun run check` still check the whole web workspace, and `bun run fix` applies the safe fixes.
+`python3 -m tools.ci.ratchet source` checks file sizes and the other [ratcheted rules](ci.md#ratchet).
 
 ## Workshop permissions
 

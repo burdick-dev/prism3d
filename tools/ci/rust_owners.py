@@ -177,8 +177,18 @@ def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[st
     return [message["executable"] for message in artifacts]
 
 
-def test_owner(owner: str, root: Path) -> None:
-    """Build and run the owner's tests, then save its compact maps and profiles."""
+def run_tests(owner: str, command: list[str], env: dict[str, str]) -> None:
+    """Use the same database passes for local and instrumented test runs."""
+    if setting := OWNER_ENGINE_SETTINGS.get(owner):
+        for engine in DATABASE_ENGINES:
+            print(f"Testing the {owner} owner on {engine}", flush=True)
+            run(command, env={**env, setting: engine})
+    else:
+        run(command, env=env)
+
+
+def test_owner(owner: str, root: Path | None) -> None:
+    """Run one lane, collecting coverage only when given an artifact directory."""
     targets = plan(workspace_packages())[owner]
     if not targets:
         raise PlanError(f"no Cargo test targets for {owner}")
@@ -187,6 +197,9 @@ def test_owner(owner: str, root: Path) -> None:
     flags, engine_owner = test_scope(owner)
     command = ["cargo", "test", "--locked", *flags]
     print(shlex.join(command), flush=True)
+    if root is None:
+        run_tests(engine_owner, command, dict(os.environ))
+        return
 
     # Match main's cache layout, but never pick up profiles from a previous run.
     directory = root.resolve() / owner
@@ -199,12 +212,7 @@ def test_owner(owner: str, root: Path) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    if setting := OWNER_ENGINE_SETTINGS.get(engine_owner):
-        for engine in DATABASE_ENGINES:
-            print(f"Testing the {owner} owner on {engine}", flush=True)
-            run(command, env={**env, setting: engine})
-    else:
-        run(command, env=env)
+    run_tests(engine_owner, command, env)
     libdir = output(["rustc", "--print", "target-libdir"]).strip()
     cov = Path(libdir).parent / "bin/llvm-cov"
     export_maps(cov, binaries, directory)
@@ -275,7 +283,10 @@ def main(argv: Sequence[str]) -> int:
     """Run an owner test or lint lane, or combine coverage from specified owners."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    test = actions.add_parser("test")
+    local = actions.add_parser("run", help="Run tests without collecting coverage")
+    local.add_argument("owner", choices=sorted(RUST_LANES))
+    local.set_defaults(directory=None)
+    test = actions.add_parser("test", help="Run tests and save CI coverage inputs")
     test.add_argument("owner", choices=sorted(RUST_LANES))
     test.add_argument("directory", type=Path)
     lint = actions.add_parser("lint")

@@ -5,6 +5,16 @@ from tools.ci.web_lint import main
 
 
 class WebLint(unittest.TestCase):
+    def test_local_owner_does_not_inherit_a_workflow_selection(self) -> None:
+        with (
+            patch.dict("os.environ", WEB_OWNERS='["host"]', CHECKS='["biome-config"]'),
+            patch("tools.ci.web_lint.run") as run,
+        ):
+            self.assertEqual(main(["printers"]), 0)
+            run.assert_called_once_with(
+                ["bunx", "--no-install", "biome", "ci", "--error-on-warnings", "apps/printers/web"]
+            )
+
     def test_a_private_printers_change_lints_only_its_web_root(self) -> None:
         self.assert_command('["printers"]', '["source"]', ["apps/printers/web"])
 

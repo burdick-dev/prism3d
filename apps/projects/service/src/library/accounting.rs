@@ -7,11 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::Json;
 use axum::extract::{Path, State, rejection::PathRejection};
 use futures_util::{TryStreamExt, stream::BoxStream};
+use sea_query::extension::postgres::PgExpr;
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query, UnionType};
+use sea_query_sqlx::SqlxBinder;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, PgTransaction, types::Json as DbJson};
+use sqlx::{AssertSqlSafe, PgPool, PgTransaction, types::Json as DbJson};
 use uuid::Uuid;
 
-use super::{ApiError, Library, original::Original, store};
+use super::{ApiError, Library, original::Original, store, store::snapshot};
 use crate::Profile;
 use crate::three_mf::{BlobKey, Manifest};
 pub use removal::{Blocker, Preview, Removal, preview};
@@ -132,20 +135,16 @@ impl Inventory {
     }
 }
 
-async fn snapshot(pool: &PgPool) -> Result<PgTransaction<'static>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("set transaction isolation level repeatable read, read only")
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
-}
-
 /// Trusted Projects operation only. Includes every private artifact and every
 /// project at this location. Never expose this calculation to a project member.
 pub async fn location(pool: &PgPool, id: Uuid) -> Result<Totals, Error> {
     let mut tx = snapshot(pool).await?;
-    sqlx::query("select id from project_storage_locations where id=$1")
-        .bind(id)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("project_storage_locations")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?;
@@ -160,19 +159,41 @@ async fn inventory_at(
     revisions: &[Uuid],
     artifact: Option<Uuid>,
 ) -> Result<Inventory, Error> {
-    let rows = sqlx::query_as(
-        "select r.original, r.manifest, r.manifest_sha256, false as in_branch,
-                r.id in (select unnest($2::uuid[])) as selected
-         from projects p join project_files f on f.project_id=p.id
-         join project_file_revisions r on r.file_id=f.id where p.location_id=any($1)
-         union all
-         select original, manifest, manifest_sha256, false, id is not distinct from $3
-         from project_artifacts where location_id=any($1)",
-    )
-    .bind(locations)
-    .bind(revisions)
-    .bind(artifact)
-    .fetch(&mut **tx);
+    let artifacts = Query::select()
+        .columns(["original", "manifest", "manifest_sha256"])
+        .expr(Expr::val(false))
+        .expr(store::is_not_distinct_from(Expr::col("id"), artifact))
+        .from("project_artifacts")
+        .and_where(Expr::col("location_id").eq_any(locations.iter().copied()))
+        .take();
+    let (sql, args) = Query::select()
+        .columns([
+            ("r", "original"),
+            ("r", "manifest"),
+            ("r", "manifest_sha256"),
+        ])
+        .expr_as(Expr::val(false), "in_branch")
+        .expr_as(
+            Expr::col(("r", "id")).eq_any(revisions.iter().copied()),
+            "selected",
+        )
+        .from_as("projects", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_files",
+            "f",
+            Expr::col(("f", "project_id")).equals(("p", "id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "file_id")).equals(("f", "id")),
+        )
+        .and_where(Expr::col(("p", "location_id")).eq_any(locations.iter().copied()))
+        .union(UnionType::All, artifacts)
+        .build_sqlx(PostgresQueryBuilder);
+    let rows = sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx);
     Inventory::read(rows).await
 }
 
@@ -205,37 +226,8 @@ pub(super) async fn usage(
 ) -> Result<Json<Report>, ApiError> {
     let Path(selection) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = snapshot(&state.pool).await?;
-    let (location_id, generation) = sqlx::query_as(
-        "select p.location_id, p.working_generation from projects p
-         join project_members m on m.project_id=p.id
-         where p.id=$1 and m.profile_id=$2 and ($3::uuid is null or exists (
-             select from project_file_revisions r join project_files f on f.id=r.file_id
-             where r.id=$3 and f.project_id=p.id))",
-    )
-    .bind(selection.id)
-    .bind(profile.0)
-    .bind(selection.revision)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::NotFound)?;
-    // Only edit parents belong to this line of work. Input and snapshot links
-    // protect existing saves but don't add copies of their bytes.
-    let rows = sqlx::query_as(
-        "with recursive branch(id) as (
-             select $2::uuid where $2 is not null
-             union
-             select r.parent_revision_id from branch b join project_file_revisions r on r.id=b.id
-             where r.parent_revision_id is not null
-         )
-         select r.original, r.manifest, r.manifest_sha256,
-                b.id is not null as in_branch, r.id is not distinct from $2 as selected
-         from project_files f join project_file_revisions r on r.file_id=f.id
-         left join branch b on b.id=r.id where f.project_id=$1",
-    )
-    .bind(selection.id)
-    .bind(selection.revision)
-    .fetch(&mut *tx);
-    let inventory = Inventory::read(rows).await?;
+    let (location_id, generation) = usage_selection(&mut tx, profile.0, &selection).await?;
+    let inventory = branch_inventory(&mut tx, &selection).await?;
     tx.commit().await?;
     Ok(Json(Report {
         location_id,
@@ -250,4 +242,68 @@ pub(super) async fn usage(
             .map(|_| inventory.totals(|b| b.selected))
             .transpose()?,
     }))
+}
+
+async fn usage_selection(
+    tx: &mut PgTransaction<'_>,
+    profile: Uuid,
+    selection: &Selection,
+) -> Result<(Uuid, i64), Error> {
+    let mut query = Query::select();
+    query
+        .columns([("p", "location_id"), ("p", "working_generation")])
+        .from_as("projects", "p")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_members",
+            "m",
+            Expr::col(("m", "project_id")).equals(("p", "id")),
+        )
+        .and_where(Expr::col(("p", "id")).eq(selection.id))
+        .and_where(Expr::col(("m", "profile_id")).eq(profile));
+    if let Some(revision) = selection.revision {
+        let selected = Query::select()
+            .expr(Expr::val(1))
+            .from_as("project_file_revisions", "r")
+            .join_as(
+                JoinType::InnerJoin,
+                "project_files",
+                "f",
+                Expr::col(("f", "id")).equals(("r", "file_id")),
+            )
+            .and_where(Expr::col(("r", "id")).eq(revision))
+            .and_where(Expr::col(("f", "project_id")).equals(("p", "id")))
+            .take();
+        query.and_where(Expr::exists(selected));
+    }
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+async fn branch_inventory(
+    tx: &mut PgTransaction<'_>,
+    selection: &Selection,
+) -> Result<Inventory, Error> {
+    // Only edit parents belong to this line of work. Input and snapshot links
+    // protect existing saves but don't add copies of their bytes.
+    const BRANCH_INVENTORY: &str = "with recursive branch(id) as (
+             select $2::uuid where $2 is not null
+             union
+             select r.parent_revision_id from branch b join project_file_revisions r on r.id=b.id
+             where r.parent_revision_id is not null
+         )
+         select r.original, r.manifest, r.manifest_sha256,
+                b.id is not null as in_branch, r.id is not distinct from $2 as selected
+         from project_files f join project_file_revisions r on r.file_id=f.id
+         left join branch b on b.id=r.id where f.project_id=$1";
+    // The typed recursive seed is empty when no revision was selected.
+    // ast-grep-ignore: owner-handwritten-query
+    let rows = sqlx::query_as(BRANCH_INVENTORY)
+        .bind(selection.id)
+        .bind(selection.revision)
+        .fetch(&mut **tx);
+    Inventory::read(rows).await
 }

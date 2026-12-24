@@ -62,7 +62,7 @@ pub(super) async fn record(
             "license": info.license
         })
     });
-    sqlx::query(
+    const INSERT_ATTRIBUTION: &str =
         "insert into project_revision_credits (revision_id,attribution)
          select r.id,jsonb_strip_nulls(jsonb_build_object(
             'method',$2::text,'acquired_at',coalesce(a.created_at,r.saved_at),
@@ -72,13 +72,15 @@ pub(super) async fn record(
             || case when a.id is null then '{}'::jsonb else jsonb_build_object(
                 'slice',jsonb_build_object('kind',a.kind,'plates',a.plates)) end
          from project_file_revisions r left join project_artifacts a on a.id=r.source_artifact_id
-         where r.id=$1",
-    )
-    .bind(revision)
-    .bind(method)
-    .bind(user.map(Json))
-    .bind(extracted)
-    .execute(&mut **tx)
-    .await?;
+         where r.id=$1";
+    // PostgreSQL builds attribution from the saved rows and strips JSON nulls before attaching slice metadata.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query(INSERT_ATTRIBUTION)
+        .bind(revision)
+        .bind(method)
+        .bind(user.map(Json))
+        .bind(extracted)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }

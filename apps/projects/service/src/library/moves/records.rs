@@ -1,5 +1,7 @@
 use futures_util::TryStreamExt;
 use futures_util::stream::BoxStream;
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::Json;
 use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
@@ -36,15 +38,29 @@ pub(super) fn revisions<'a>(
     project: Uuid,
     lock: bool,
 ) -> BoxStream<'a, Result<Revision, sqlx::Error>> {
-    let lock = if lock { "for update of r" } else { "" };
-    sqlx::query_as(AssertSqlSafe(format!(
-        "select r.id, r.file_id, r.manifest_sha256, r.manifest, r.original
-         from project_files f
-         join project_file_revisions r on r.file_id = f.id
-         where f.project_id = $1 order by r.id {lock}"
-    )))
-    .bind(project)
-    .fetch(&mut **tx)
+    let mut query = Query::select();
+    query
+        .columns([
+            ("r", "id"),
+            ("r", "file_id"),
+            ("r", "manifest_sha256"),
+            ("r", "manifest"),
+            ("r", "original"),
+        ])
+        .from_as("project_files", "f")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "r",
+            Expr::col(("r", "file_id")).equals(("f", "id")),
+        )
+        .and_where(Expr::col(("f", "project_id")).eq(project))
+        .order_by(("r", "id"), Order::Asc);
+    if lock {
+        query.lock_with_tables(LockType::Update, ["r"]);
+    }
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx)
 }
 
 pub(super) async fn switch(
@@ -56,19 +72,26 @@ pub(super) async fn switch(
     // The project and writer are already locked. Lock each FK parent before
     // reading its children in a fresh statement, so even inserts that were
     // in flight when the lock was taken are visible to the comparison.
-    sqlx::query("select id from project_files where project_id = $1 order by id for update")
-        .bind(project)
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("project_files")
+        .and_where(Expr::col("project_id").eq(project))
+        .order_by("id", Order::Asc)
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     verify_history(tx, project, copied).await?;
-    sqlx::query(
-        "update projects set location_id = $2, location_revision = gen_random_uuid()
-         where id = $1",
-    )
-    .bind(project)
-    .bind(destination)
-    .execute(&mut **tx)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("projects")
+        .value("location_id", destination)
+        .value("location_revision", Func::cust("gen_random_uuid"))
+        .and_where(Expr::col("id").eq(project))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

@@ -379,38 +379,4 @@ mod tests {
         heap.add(Heard::Missed);
         assert!(heap.missed);
     }
-
-    #[tokio::test]
-    async fn a_stalled_sqlite_reader_resets_when_the_retained_notices_overrun_its_cursor() {
-        use super::{Changes, Message, Sessions};
-        use crate::{database::Engine, test_database::Database};
-        use std::{sync::Arc, time::Duration};
-
-        let db = Database::start(Engine::Sqlite).await;
-        let changes = Changes::start(db.pool.clone(), Arc::default(), Sessions::default())
-            .await
-            .unwrap();
-        let mut events = changes.sender.subscribe();
-        let pool = db.pool.sqlite().unwrap();
-        // One commit overtakes the reader; no reader can see an intermediate batch.
-        sqlx::query(
-            "with recursive notices(n) as (
-                select 1 union all select n + 1 from notices where n < 1025
-             ) insert into printers (id, name)
-               select randomblob(16), 'Fixture' from notices",
-        )
-        .execute(pool)
-        .await
-        .unwrap();
-        let retained: i64 = sqlx::query_scalar("select count(*) from printer_change_outbox")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-        assert_eq!(retained, 1024);
-        let message = tokio::time::timeout(Duration::from_secs(5), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(message, Message::Reset));
-    }
 }

@@ -7,6 +7,16 @@ from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, SUITES
 # Keep the caches outside both the checkout and the Docker build contexts.
 CACHE_ROOT = "/opt/prism3d-e2e"
 BUILDER = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+PLUGINS = {
+    "docker-compose": (
+        "https://github.com/docker/compose/releases/download/v5.5.0/docker-compose-linux-x86_64",
+        "c57ab918abd5b05ca7e7d0f275875dd1330a695074f309dc9eab1b49efafcd4b",
+    ),
+    "docker-buildx": (
+        "https://github.com/docker/buildx/releases/download/v0.37.2/buildx-v0.37.2.linux-amd64",
+        "982ca20490b45ed1ec8d99795974d3d874a358f75938c9c237305010e6b7e548",
+    ),
+}
 BUILDX = (
     "set -eo pipefail",
     f"builder=$(docker buildx create --driver docker-container --driver-opt image={BUILDER})",
@@ -58,11 +68,29 @@ STAGES = {
 }
 
 
+def assembly_cli() -> dict[str, object]:
+    """RWX's bundled Compose lacks build --print. Pin both sides of the Bake handoff."""
+    directory = f"{CACHE_ROOT}/cli/cli-plugins"
+    commands = ["set -eu", f'sudo install -d -o "$(id -u)" {directory}', f"cd {directory}"]
+    for binary, (url, digest) in PLUGINS.items():
+        commands.extend(
+            [f"curl -fsSL {url} -o {binary}", f"echo '{digest}  {binary}' | sha256sum -c -", f"chmod +x {binary}"]
+        )
+    return {
+        "key": "image-cli",
+        "use": "selection",
+        "filter": [],
+        "outputs": {"filesystem": {"filter": {"workspace": [], "system": [directory]}}},
+        "run": "\n".join(commands),
+    }
+
+
 def image_tasks() -> list[dict[str, object]]:
     """Share the manifest build; build the two binaries, web and mocks independently."""
     # BuildKit will validate FROM again during assembly. Refresh the producers too
     # when a floating builder tag advances, instead of taking that miss on every PR.
     tasks: list[dict[str, object]] = [
+        assembly_cli(),
         {
             "key": "image-bases",
             "use": "selection",
@@ -76,7 +104,7 @@ def image_tasks() -> list[dict[str, object]]:
                 'docker buildx imagetools inspect --raw rust:1-bookworm | sha256sum > "$RWX_VALUES/rust"\n'
                 'docker buildx imagetools inspect --raw oven/bun:1 | sha256sum > "$RWX_VALUES/bun"'
             ),
-        }
+        },
     ]
     for stage, inputs in STAGES.items():
         uses_deps = stage in {"printer-rust", "project-rust"}
@@ -118,7 +146,7 @@ def composed_task(suite: str) -> dict[str, object]:
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
     return {
         "key": suite,
-        "use": ["e2e-dependencies", *(f"image-{stage}" for stage in stages)],
+        "use": ["e2e-dependencies", "image-cli", *(f"image-{stage}" for stage in stages)],
         "docker": True,
         "cache": False,
         "outputs": {"filesystem": False},
@@ -126,6 +154,10 @@ def composed_task(suite: str) -> dict[str, object]:
         "timeout": "60m",
         "run": "\n".join(
             [
+                # Keep Buildx's writable config out of the cached plugin directory.
+                'export DOCKER_CONFIG="$HOME/.docker-assembly-$RWX_TASK_ID"',
+                'mkdir "$DOCKER_CONFIG"',
+                f'ln -s {CACHE_ROOT}/cli/cli-plugins "$DOCKER_CONFIG/cli-plugins"',
                 *BUILDX,
                 f'export {COMPOSED_IMAGE_PROJECT}="prism3d-e2e-images-$RWX_TASK_ID"',
                 f"{compose} build --print | docker buildx bake --file - --load {caches} default",

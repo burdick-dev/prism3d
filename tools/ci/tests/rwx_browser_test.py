@@ -49,11 +49,14 @@ class BrowserTasksTest(unittest.TestCase):
                 ["e2e", "", "bunx", "playwright", "install", "--with-deps", "chromium"],
             ],
         )
-        self.assertEqual({task["key"] for task in builds}, {"image-bases", *(f"image-{name}" for name in STAGES)})
+        self.assertEqual(
+            {task["key"] for task in builds}, {"image-cli", "image-bases", *(f"image-{name}" for name in STAGES)}
+        )
         inputs = workshop["use"]
         assert isinstance(inputs, list)
         self.assertCountEqual(
-            inputs, ["e2e-dependencies", "image-printer-rust", "image-project-rust", "image-web", "image-mocks"]
+            inputs,
+            ["e2e-dependencies", "image-cli", "image-printer-rust", "image-project-rust", "image-web", "image-mocks"],
         )
         self.assertNotIn("filter", workshop)
         self.assertNotIn("env", workshop)

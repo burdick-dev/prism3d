@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from tools.ci.changes import Selection
 from tools.ci.rwx_browser import browser_tasks
-from tools.e2e.rwx_images import STAGES, composed_task, image_tasks
+from tools.e2e.rwx_images import STAGES, assembly_cli, composed_task, image_tasks
 from tools.e2e.sandbox import SUITES
 from tools.process import run
 
@@ -44,7 +44,7 @@ class ImageBuilds(unittest.TestCase):
         log.write_text("")
         result = run(
             ["bash", "-c", STAND_INS + str(task["run"])],
-            env={**os.environ, "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
+            env={**os.environ, "HOME": str(self.root), "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
             cwd=self.root,
             capture=True,
             check=False,
@@ -69,6 +69,15 @@ class ImageBuilds(unittest.TestCase):
         self.assertEqual(STAGES["mocks"], ["e2e/server"])
         for inputs in STAGES.values():
             self.assertTrue(set(inputs).isdisjoint({"e2e", "e2e/compose.yaml", "compose.yaml", "tools", ".git"}))
+
+    def test_unverified_cli_plugin_is_never_made_executable(self) -> None:
+        task = assembly_cli()
+        script = STAND_INS + 'curl() { echo incorrect-download > "$4"; }\n' + str(task["run"])
+        result = run(["bash", "-c", script], cwd=self.root, check=False, capture=True)
+        self.assertNotEqual(result.returncode, 0)
+        plugin = self.root / "cli/cli-plugins/docker-compose"
+        self.assertTrue(plugin.is_file())
+        self.assertFalse(os.access(plugin, os.X_OK))
 
     def test_builder_keys_hash_the_raw_manifest_and_fail_on_a_registry_error(self) -> None:
         bases = next(task for task in image_tasks() if task["key"] == "image-bases")

@@ -478,8 +478,10 @@ the two release binaries in parallel. `image-web` and `image-mocks` start indepe
 tasks depend on the resolved Rust or Bun base image digest, not the PR SHA, browser fixtures or
 unit test results. Keep their input filters aligned with Dockerfile `COPY` instructions.
 
-Only the exported BuildKit cache directories pass between tasks. `composed-postgres` always runs
-Compose `build --print` and Bake on the full checkout. BuildKit checks the current inputs and can
+`image-cli` supplies checksum-verified Compose and Buildx plugins for the final assembly because the
+runner's stock Compose lacks `build --print`. Only those tools and the exported BuildKit cache
+directories pass from the build jobs. `composed-postgres` always runs Compose `build --print`
+and Bake on the full checkout. BuildKit checks the current inputs and can
 rebuild on a miss, including when the Dockerfile starts using a file absent from a filter. The
 resulting tags belong to that task. The sandbox uses the same prebuilt-image handoff as Actions,
 starts fresh databases and runs Playwright again. No Docker daemon, workshop volumes, credentials

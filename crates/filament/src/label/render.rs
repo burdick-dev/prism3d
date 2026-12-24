@@ -103,10 +103,14 @@ fn file(svg: &str, format: Format) -> Result<Vec<u8>, Undrawn> {
 /// One pixel per printer dot, so the QR code's squares stay whole.
 fn png(outlines: &str) -> Result<Vec<u8>, Undrawn> {
     // resvg uses its own usvg version. Only the geometry crosses this boundary, not a Tree
-    // or a second set of font options.
-    let tree = resvg::usvg::Tree::from_str(outlines, &resvg::usvg::Options::default())
-        .map_err(words)
-        .map_err(Undrawn::Outlines)?;
+    // or a second set of fonts: the text is already outlines, and the default resolvers know none.
+    let tree = resvg::usvg::Tree::from_str(
+        outlines,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .map_err(words)
+    .map_err(Undrawn::Outlines)?;
     let mut pixmap = Pixmap::new(DOTS.0, DOTS.1).ok_or(Undrawn::NoSize)?;
     let size = tree.size();
     let dots = IntSize::from_wh(DOTS.0, DOTS.1)

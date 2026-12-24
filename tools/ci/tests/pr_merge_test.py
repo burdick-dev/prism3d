@@ -16,6 +16,7 @@ from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
 from tools.ci.coverage.tests.codecov_test import LATER, SINCE, commit_report
 from tools.ci.pr_merge import MergeCheckoutError
 from tools.process import ROOT, output, run
+from tools.workflows import load
 
 PATH = "apps/settings/web/src/view.ts"
 
@@ -144,6 +145,41 @@ class PullRequestMerge(unittest.TestCase):
             "GITHUB_SHA": self.git("rev-parse", "HEAD"),
             "HEAD_SHA": head,
         }
+
+    def test_manual_rwx_pilot_checks_the_requested_merge_and_exports_only_selected_lanes(self) -> None:
+        workflow = load(".rwx/benchmark.yml")
+        self.assertEqual(workflow["on"], {"cli": {}})
+        tasks = {task["key"]: task for task in workflow["tasks"]}
+        self.assertIs(tasks["selection"]["cache"], False)
+        self.git("switch", "-qc", "pilot", self.base)
+        self.write_source(".rwx/benchmark.yml", "# Edit only the manual workflow\n")
+        _, env = self.merge_checkout("pilot", self.commit("Update pilot"))
+        checkout = self.root / "rwx"
+        checkout.mkdir()
+        artifacts = self.root / "artifacts"
+        values = self.root / "values"
+        artifacts.mkdir()
+        values.mkdir()
+        # Exercise the real checkout and selector against a local remote, with no network access.
+        settings = {
+            **os.environ,
+            **env,
+            "PYTHONPATH": str(ROOT),
+            "RWX_ARTIFACTS": str(artifacts),
+            "RWX_VALUES": str(values),
+            "GIT_ALLOW_PROTOCOL": "file",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{self.source.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://github.com/burdick-dev/prism3d.git",
+        }
+        script = ["bash", "-e", "-c", tasks["selection"]["run"]]
+        run(script, cwd=checkout, env=settings, capture=True)
+        self.assertEqual((artifacts / "merge").read_text().split(), [env["GITHUB_SHA"], self.base, env["HEAD_SHA"]])
+        self.assertEqual((values / "web").read_text().strip(), "web-owners=[]")
+        self.assertEqual((values / "rust").read_text().strip(), "rust-lanes=[]")
+        self.assertIn('checks=["python"]', (artifacts / "selection").read_text().splitlines())
+        wrong_head = run(script, cwd=checkout, env={**settings, "HEAD_SHA": self.base}, capture=True, check=False)
+        self.assertNotEqual(wrong_head.returncode, 0)
 
     def test_docs_only_writes_empty_check_lists_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)

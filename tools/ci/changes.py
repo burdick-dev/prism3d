@@ -173,6 +173,8 @@ def workspace_change(path: str) -> Selection | None:
     """Check non-app inputs; None requests the visible full-plan fallback."""
     if path.startswith("storage/service/"):
         return service_change(path, "storage")
+    if path == ".rwx/benchmark.yml":
+        return Selection(checks=frozenset({"python"}))
     if matches(path, WORKFLOW_CANARY):
         return FULL
     if path.startswith("crates/prism3d/"):

@@ -1,0 +1,113 @@
+# Manual comparison only. No GitHub trigger, secrets, publishing, or required checks.
+on:
+  cli: {}
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: prerequisites
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends git python3 unzip
+      curl -fsSL https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64 -o /tmp/yq
+      echo '6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  /tmp/yq' | sha256sum -c -
+      sudo install /tmp/yq /usr/local/bin/yq
+
+  # Fetch the exact tested tree, not the PR branch tip or an implicit CLI patch.
+  - key: selection
+    use: prerequisites
+    cache: false
+    env:
+      GITHUB_SHA: ${{ init.merge-sha }}
+      HEAD_SHA: ${{ init.head-sha }}
+      GITHUB_REPOSITORY: burdick-dev/prism3d
+    run: |
+      git init -q
+      git fetch --depth=2 --no-tags -- https://github.com/burdick-dev/prism3d.git "$GITHUB_SHA"
+      git checkout --detach FETCH_HEAD
+      GITHUB_OUTPUT="$RWX_ARTIFACTS/selection" python3 -B -m tools.ci.changes
+      git show -s --format='%H %P' HEAD > "$RWX_ARTIFACTS/merge"
+      grep '^web-owners=' "$RWX_ARTIFACTS/selection" > "$RWX_VALUES/web"
+      grep '^rust-lanes=' "$RWX_ARTIFACTS/selection" > "$RWX_VALUES/rust"
+
+  - key: node
+    if: ${{ contains(tasks.selection.values.web, '"printers"') }}
+    call: nodejs/install 1.2.1
+    with:
+      node-version: "24.22.1"
+
+  - key: bun
+    use: [prerequisites, node]
+    run: |
+      curl -fsSL https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64.zip -o /tmp/bun.zip
+      echo 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c  /tmp/bun.zip' | sha256sum -c -
+      unzip -q /tmp/bun.zip -d /tmp
+      sudo install /tmp/bun-linux-x64/bun /usr/local/bin/bun
+
+  - key: web-dependencies
+    use: [selection, bun]
+    filter: &manifests
+      - package.json
+      - bun.lock
+      - apps/*/web/package.json
+      - host/web/package.json
+      - shared/web/package.json
+    run: bun install --frozen-lockfile
+
+  - key: printers-web
+    use: web-dependencies
+    filter:
+      - *manifests
+      - "**/node_modules"
+      - shared/web
+      - apps/printers/web
+      - tools/__init__.py
+      - tools/process.py
+      - tools/ci/__init__.py
+      - tools/ci/web_owners.py
+    run: python3 -B -m tools.ci.web_owners run printers "$RWX_ARTIFACTS/printers-web"
+
+  - key: rust
+    if: ${{ contains(tasks.selection.values.rust, '"printers"') }}
+    call: rust-lang/install 1.2.0
+    with:
+      rust-version: "1.101.0"
+
+  - key: rust-tools
+    use: rust
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev cmake ffmpeg
+      rustup component add llvm-tools-preview
+      curl -fsSL https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz -o /tmp/cov.tar.gz
+      echo 'd01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  /tmp/cov.tar.gz' | sha256sum -c -
+      sudo tar -xzf /tmp/cov.tar.gz -C /usr/local/bin cargo-llvm-cov
+
+  # Cargo metadata verifies test targets across the entire Rust workspace.
+  - key: printers-rust
+    use: [selection, rust-tools]
+    docker: true
+    runner:
+      cpus: 4
+      memory: 16gb
+    env:
+      RUSTUP_TOOLCHAIN: "1.101.0"
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_INCREMENTAL: "0"
+    filter:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - apps/*/service
+      - crates
+      - host/service
+      - storage/service
+      - shared/http
+      - shared/home-assistant
+      - tools/__init__.py
+      - tools/process.py
+      - tools/ci/__init__.py
+      - tools/ci/rust_owners.py
+    run: python3 -B -m tools.ci.rust_owners test printers "$RWX_ARTIFACTS/rust-inputs"

@@ -30,10 +30,13 @@ test("a color on its filament's page opens it, with its swatches and codes and t
     `/filament/spools/new?filament=${filament}&color=${id}`,
   );
   const details = within(screen.getByRole("region", { name: "Color" }));
+  expect(
+    details.getByText("Transmission distance (TD) describes how far light passes through the filament."),
+  ).not.toBeNull();
   expect(details.getAllByRole("term").map((term) => term.textContent)).toEqual([
     "RGB",
     "Lab",
-    "TD",
+    "Transmission distance (TD)",
     "RAL",
     "Pantone",
     "Traits",

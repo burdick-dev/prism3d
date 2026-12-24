@@ -3,8 +3,14 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{
+    Expr, ExprTrait, Func, LockBehavior, LockType, Order, PostgresQueryBuilder, Query,
+    SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::Json;
-use sqlx::{PgExecutor, PgPool, PgTransaction};
+use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use uuid::Uuid;
@@ -19,6 +25,11 @@ use crate::three_mf::{BlobKey, Manifest};
 const PERIOD: Duration = Duration::from_secs(60 * 60);
 /// A stalled share must not hold up the other locations.
 const SWEEP_TIMEOUT: Duration = Duration::from_secs(60);
+
+const CLEANUP: &str = "project_storage_cleanup";
+const LOCATIONS: &str = "project_storage_locations";
+const ARTIFACTS: &str = "project_artifacts";
+const RETENTION: &str = "project_artifact_retention";
 
 type Blobs = BTreeSet<BlobKey>;
 
@@ -36,15 +47,25 @@ async fn record(
     blobs: &Blobs,
     hours: i32,
 ) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar(
-        "insert into project_storage_cleanup(id,location_id,blobs,due_at)
-         values (gen_random_uuid(),$1,$2,now()+make_interval(hours=>$3)) returning id",
-    )
-    .bind(location)
-    .bind(Json(blobs))
-    .bind(hours)
-    .fetch_one(db)
-    .await
+    let blobs = serde_json::to_value(blobs).map_err(|error| sqlx::Error::Encode(error.into()))?;
+    let (sql, args) = Query::insert()
+        .into_table(CLEANUP)
+        .columns(["id", "location_id", "blobs", "due_at"])
+        .values_panic([
+            Func::cust("gen_random_uuid").into(),
+            Expr::val(location),
+            Expr::val(blobs),
+            due_after(hours),
+        ])
+        .returning_col("id")
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(db)
+        .await
+}
+
+fn due_after(hours: i32) -> Expr {
+    Expr::from(Func::cust("now")).add(Expr::cust_with_expr("make_interval(hours => $1)", hours))
 }
 
 /// Record what an upload is about to write, outside its transaction. If the
@@ -66,8 +87,11 @@ pub(super) async fn expect(
 
 /// Commit together with the records that use the bytes.
 pub(super) async fn stored(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
-    sqlx::query("delete from project_storage_cleanup where id=$1")
-        .bind(id)
+    let (sql, args) = Query::delete()
+        .from_table(CLEANUP)
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -128,13 +152,13 @@ impl Cleanup {
     /// One failure never stops the rest. Whatever is left waits for the next pass.
     pub async fn pass(&self) {
         let pool = &self.library.pool;
-        for id in ids(pool, EXPIRED).await {
+        for id in ids(pool, expired_artifacts()).await {
             report(id, "release expired upload", release(pool, id).await);
         }
         if let Err(error) = forget(pool).await {
             tracing::warn!(%error, "Projects cleanup could not drop old entries");
         }
-        for id in ids(pool, DUE).await {
+        for id in ids(pool, due_locations()).await {
             let result = self.locations.run(id, self.remove(id)).await;
             report(id, "remove unused files", result);
         }
@@ -148,7 +172,12 @@ impl Cleanup {
             }
             return;
         }
-        for id in ids(pool, FOLDERS).await {
+        let folders = Query::select()
+            .column("id")
+            .from(LOCATIONS)
+            .and_where(Expr::col("kind").eq("filesystem"))
+            .take();
+        for id in ids(pool, folders).await {
             let result = self.locations.run(id, self.sweep(id)).await;
             report(id, "remove partial files", result);
         }
@@ -193,8 +222,11 @@ impl Cleanup {
                 .await
                 .map_err(ApiError::storage_cause("journal Library release"))?;
         }
-        sqlx::query("delete from project_storage_cleanup where id=any($1)")
-            .bind(entries)
+        let (sql, args) = Query::delete()
+            .from_table(CLEANUP)
+            .and_where(Expr::col("id").eq(PgFunc::any(entries)))
+            .build_sqlx(PostgresQueryBuilder);
+        sqlx::query_with(AssertSqlSafe(sql), args)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -215,26 +247,55 @@ impl Cleanup {
     }
 }
 
-const EXPIRED: &str = "select a.id from project_artifacts a
-    join project_artifact_retention r on r.artifact_id=a.id
-    where a.location_id is not null and r.state='removed'";
-const DUE: &str = "select distinct c.location_id from project_storage_cleanup c
-    join project_storage_locations l on l.id=c.location_id where c.due_at <= now()";
-const FOLDERS: &str = "select id from project_storage_locations where kind='filesystem'";
+fn expired_artifacts() -> SelectStatement {
+    Query::select()
+        .column((ARTIFACTS, "id"))
+        .from(ARTIFACTS)
+        .inner_join(
+            RETENTION,
+            Expr::col((RETENTION, "artifact_id")).equals((ARTIFACTS, "id")),
+        )
+        .and_where(Expr::col((ARTIFACTS, "location_id")).is_not_null())
+        .and_where(Expr::col((RETENTION, "state")).eq("removed"))
+        .take()
+}
+
+fn due_locations() -> SelectStatement {
+    Query::select()
+        .distinct()
+        .column((CLEANUP, "location_id"))
+        .from(CLEANUP)
+        .inner_join(
+            LOCATIONS,
+            Expr::col((LOCATIONS, "id")).equals((CLEANUP, "location_id")),
+        )
+        .and_where(Expr::col((CLEANUP, "due_at")).lte(Func::cust("now")))
+        .take()
+}
 
 /// Removing a location leaves its files alone.
 async fn forget(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "delete from project_storage_cleanup where not exists (
-             select from project_storage_locations where id=location_id)",
-    )
-    .execute(pool)
-    .await?;
+    let location = Query::select()
+        .expr(1_i32)
+        .from(LOCATIONS)
+        .and_where(Expr::col("id").equals((CLEANUP, "location_id")))
+        .take();
+    let (sql, args) = Query::delete()
+        .from_table(CLEANUP)
+        .and_where(Expr::not_exists(location))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
-async fn ids(pool: &PgPool, query: &'static str) -> Vec<Uuid> {
-    match sqlx::query_scalar(query).fetch_all(pool).await {
+async fn ids(pool: &PgPool, query: SelectStatement) -> Vec<Uuid> {
+    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
+    match sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
+    {
         Ok(ids) => ids,
         Err(error) => {
             tracing::warn!(%error, "Projects cleanup could not read its work");
@@ -261,13 +322,16 @@ struct Expired {
 /// delayed retry is still refused.
 async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
-    let expired: Option<Expired> = sqlx::query_as(
-        "select location_id, original, manifest, manifest_sha256 from project_artifacts
-         where id=$1 and location_id is not null for update skip locked",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["location_id", "original", "manifest", "manifest_sha256"])
+        .from(ARTIFACTS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("location_id").is_not_null())
+        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+        .build_sqlx(PostgresQueryBuilder);
+    let expired: Option<Expired> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some(expired) = expired else {
         return Ok(());
     };
@@ -275,13 +339,21 @@ async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
     store::verify_manifest(manifest, expired.manifest_sha256.as_deref())?;
     // A hold or recovery may have committed just before the lock. Only this
     // later statement is sure to see it.
-    let released = sqlx::query(
-        "update project_artifacts set location_id=null where id=$1 and exists (
-             select from project_artifact_retention where artifact_id=$1 and state='removed')",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    let removed = Query::select()
+        .expr(1_i32)
+        .from(RETENTION)
+        .and_where(Expr::col("artifact_id").eq(id))
+        .and_where(Expr::col("state").eq("removed"))
+        .take();
+    let (sql, args) = Query::update()
+        .table(ARTIFACTS)
+        .value("location_id", None::<Uuid>)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::exists(removed))
+        .build_sqlx(PostgresQueryBuilder);
+    let released = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     if released.rows_affected() == 0 {
         return Ok(());
     }
@@ -292,13 +364,18 @@ async fn release(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
 }
 
 async fn due(tx: &mut PgTransaction<'_>, location: Uuid) -> Result<(Vec<Uuid>, Blobs), ApiError> {
-    let rows: Vec<(Uuid, Json<Blobs>)> = sqlx::query_as(
-        "select id, blobs from project_storage_cleanup
-         where location_id=$1 and due_at <= now() order by due_at, id limit 100",
-    )
-    .bind(location)
-    .fetch_all(&mut **tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["id", "blobs"])
+        .from(CLEANUP)
+        .and_where(Expr::col("location_id").eq(location))
+        .and_where(Expr::col("due_at").lte(Func::cust("now")))
+        .order_by("due_at", Order::Asc)
+        .order_by("id", Order::Asc)
+        .limit(100)
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(Uuid, Json<Blobs>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await?;
     let (entries, blobs): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
     Ok((
         entries,

@@ -2,11 +2,13 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::PgTransaction;
+use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
-use super::store::Registry;
+use super::store::{LOCATIONS, Registry};
 use super::vault::CredentialPair;
 use super::{ApiError, Backend, Bucket, Destination, Library, Profile, Settings, conflict, store};
 
@@ -290,46 +292,70 @@ impl Change {
     ) -> Result<(), ApiError> {
         match self {
             Self::S3(name, destination, credentials) => {
-                let id = sqlx::query_scalar(
-                    "insert into project_storage_locations
-                     (name,kind,endpoint,bucket,region,credentials,bound_destination)
-                     values ($1,'external',$2,$3,$4,$5,$6) returning id",
-                )
-                .bind(name)
-                .bind(&destination.endpoint)
-                .bind(&destination.bucket)
-                .bind(&destination.region)
-                .bind(credentials)
-                .bind(destination.id("external").as_slice())
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(unique)?;
+                let digest = destination.id("external");
+                let (sql, args) = Query::insert()
+                    .into_table(LOCATIONS)
+                    .columns([
+                        "name",
+                        "kind",
+                        "endpoint",
+                        "bucket",
+                        "region",
+                        "credentials",
+                        "bound_destination",
+                    ])
+                    .values_panic([
+                        Expr::val(name),
+                        Expr::val("external"),
+                        Expr::val(destination.endpoint),
+                        Expr::val(destination.bucket),
+                        Expr::val(destination.region),
+                        Expr::val(credentials),
+                        Expr::val(digest.as_slice()),
+                    ])
+                    .returning_col("id")
+                    .build_sqlx(PostgresQueryBuilder);
+                let id = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(unique)?;
                 current.default_id.get_or_insert(id);
             }
             Self::Filesystem(name, root, identity) => {
-                let id = sqlx::query_scalar(
-                    "insert into project_storage_locations(name,kind,root,root_id)
-                     values ($1,'filesystem',$2,$3) returning id",
-                )
-                .bind(name)
-                .bind(root)
-                .bind(identity)
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(unique)?;
+                let (sql, args) = Query::insert()
+                    .into_table(LOCATIONS)
+                    .columns(["name", "kind", "root", "root_id"])
+                    .values_panic([
+                        Expr::val(name),
+                        Expr::val("filesystem"),
+                        Expr::val(root),
+                        Expr::val(identity),
+                    ])
+                    .returning_col("id")
+                    .build_sqlx(PostgresQueryBuilder);
+                let id = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(unique)?;
                 current.default_id.get_or_insert(id);
             }
             Self::Credentials(id, credentials) => {
-                sqlx::query("update project_storage_locations set credentials=$2 where id=$1")
-                    .bind(id)
-                    .bind(credentials)
+                let (sql, args) = Query::update()
+                    .table(LOCATIONS)
+                    .value("credentials", credentials)
+                    .and_where(Expr::col("id").eq(id))
+                    .build_sqlx(PostgresQueryBuilder);
+                sqlx::query_with(AssertSqlSafe(sql), args)
                     .execute(&mut **tx)
                     .await?;
             }
             Self::Name(id, name) => {
-                sqlx::query("update project_storage_locations set name=$2 where id=$1")
-                    .bind(id)
-                    .bind(name)
+                let (sql, args) = Query::update()
+                    .table(LOCATIONS)
+                    .value("name", name)
+                    .and_where(Expr::col("id").eq(id))
+                    .build_sqlx(PostgresQueryBuilder);
+                sqlx::query_with(AssertSqlSafe(sql), args)
                     .execute(&mut **tx)
                     .await
                     .map_err(unique)?;

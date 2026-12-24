@@ -10,9 +10,16 @@
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
+    "build": "bun run --filter @prism3d/host build:release",
     "build:bare": "bun run check:elements && bun run --filter @prism3d/filament build && bun run --filter @prism3d/host build",
-    "check:elements": "depcruise --config shared/web/dependency-cruiser.mjs apps host/web/src shared/web/src && tsc -p shared/web && lit-analyzer --strict --maxWarnings 0 apps/*/web/src",
-    "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps host/web shared/web",
+    "build:elements": "bun run --filter './apps/*/web' build",
+    "dev": "bun run --filter @prism3d/host dev",
+    "dev:filament": "bun run --filter @prism3d/host dev:filament",
+    "dev:projects": "bun run --filter @prism3d/host dev:projects",
+    "check:elements": "depcruise --config shared/web/dependency-cruiser.mjs apps host/web shared/web/src && tsc -p shared/web && lit-analyzer --strict --maxWarnings 0 apps/*/web/src",
+    "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps host/web/src host/web/release-document.test.ts shared/web",
+    "test:release": "bun test --preload ./host/web/workshop/__tests__/setup.ts host/web/workshop",
+    "test:release-artifacts": "bun test host/web/__tests__",
     "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {

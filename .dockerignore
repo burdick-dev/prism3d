@@ -2,9 +2,6 @@ target
 **/node_modules
 apps/*/web/dist
 host/web/dist
-web/dist
-web/dist-filament
-web/dist-projects
-web/dist-projects-standalone
+host/web/dist-release
 .git
 .delta

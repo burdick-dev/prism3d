@@ -18,8 +18,8 @@ class Lines(unittest.TestCase):
     def test_each_kind_of_source_has_its_own_limit(self) -> None:
         self.assertEqual(limit("lines", "apps/printers/service/src/printers/store.rs"), 400)
         self.assertEqual(limit("lines", "shared/home-assistant/src/client.rs"), 400)
-        self.assertEqual(limit("lines", "web/src/workshop/card.tsx"), 250)
-        self.assertEqual(limit("lines", "web/src/tokens.css"), 300)
+        self.assertEqual(limit("lines", "host/web/src/workshop-release.ts"), 250)
+        self.assertEqual(limit("lines", "shared/web/foundation-tokens.css"), 300)
 
     def test_tests_are_exempt_from_the_length_limit(self) -> None:
         long = "line\n" * 900
@@ -28,7 +28,7 @@ class Lines(unittest.TestCase):
                 [
                     ("crates/filament-service/src/public_api/tests.rs", long),
                     ("crates/filament-service/tests/inventory/main.rs", long),
-                    ("web/src/workshop/__tests__/card.test.tsx", long),
+                    ("host/web/workshop/__tests__/card.test.ts", long),
                 ]
             ),
             {},
@@ -120,9 +120,9 @@ class TextAssertions(unittest.TestCase):
             'await expect(heading).toHaveText("My Spools");\n'
         )
         self.assertEqual(
-            measure_source([("web/src/workshop/__tests__/camera.test.tsx", source), ("e2e/workshop.spec.ts", source)]),
+            measure_source([("host/web/workshop/__tests__/camera.test.ts", source), ("e2e/workshop.spec.ts", source)]),
             {
-                ("text-assert", "web/src/workshop/__tests__/camera.test.tsx"): 4,
+                ("text-assert", "host/web/workshop/__tests__/camera.test.ts"): 4,
                 ("text-assert", "e2e/workshop.spec.ts"): 4,
             },
         )
@@ -136,16 +136,18 @@ class TextAssertions(unittest.TestCase):
 
     def test_a_line_marked_with_its_reason_is_exempt(self) -> None:
         source = 'expect(log).not.toContain("hunter2"); // allow-text-assert: the access code must not be logged\n'
-        self.assertEqual(measure_source([("web/src/sign-in/__tests__/login.test.tsx", source)]), {})
+        self.assertEqual(measure_source([("host/web/src/sign-in/__tests__/login.test.ts", source)]), {})
 
 
 class DoubleAssertions(unittest.TestCase):
     def test_production_web_code_is_counted_and_a_test_stand_in_is_not(self) -> None:
         source = "const a = x as unknown as Spool;\nconst b = y as unknown as Printer;\n"
-        self.assertEqual(
-            measure_source([("web/src/sign-in/passkey.ts", source), ("web/src/__tests__/fake-api.ts", source)]),
-            {("as-unknown-as", "web/src/sign-in/passkey.ts"): 2, ("lines", "web/src/sign-in/passkey.ts"): 2},
-        )
+        for path in ("apps/printers/web/src/camera.ts", "host/web/src/sign-in/passkey.ts", "shared/web/src/runtime.ts"):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    measure_source([(path, source), ("host/web/workshop/__tests__/fake-api.ts", source)]),
+                    {("as-unknown-as", path): 2, ("lines", path): 2},
+                )
 
 
 class Clippy(unittest.TestCase):

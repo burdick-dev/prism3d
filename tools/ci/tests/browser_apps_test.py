@@ -20,6 +20,7 @@ class BrowserApps(unittest.TestCase):
             ("production", "e2e/bare-host.production.config.ts"),
             ("projects", "apps/projects/service/src/discover/provider.rs"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
+            ("projects", "host/web/projects/entry.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
             ("projects", "e2e/projects-downloads.owner.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
@@ -54,6 +55,8 @@ class BrowserApps(unittest.TestCase):
     def test_host_shared_and_unclassified_ports_select_all_app_lanes(self) -> None:
         for path in (
             "host/web/src/main.ts",
+            "host/web/release.config.ts",
+            "host/web/workshop/entry.ts",
             "shared/web/src/runtime/index.ts",
             "crates/contracts/src/host/identity_v1.rs",
             "crates/contracts/src/future-port.rs",

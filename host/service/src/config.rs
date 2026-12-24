@@ -273,18 +273,20 @@ fn http_client() -> Result<reqwest::Client, StartupError> {
 pub fn web_root() -> PathBuf {
     resolve_web_root(
         env::var("PRISM3D_WEB_ROOT").ok().as_deref(),
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
     )
 }
 
-fn resolve_web_root(configured: Option<&str>, compiled: &Path) -> PathBuf {
+fn resolve_web_root(configured: Option<&str>, source_root: &Path) -> PathBuf {
     if let Some(root) = configured.map(str::trim).filter(|root| !root.is_empty()) {
         return PathBuf::from(root);
     }
+    let local = Path::new("host/web/dist-release/workshop");
+    let compiled = source_root.join(local);
     if compiled.join("index.html").is_file() {
-        return compiled.to_path_buf();
+        return compiled;
     }
-    PathBuf::from("web/dist")
+    local.to_path_buf()
 }
 
 #[cfg(test)]

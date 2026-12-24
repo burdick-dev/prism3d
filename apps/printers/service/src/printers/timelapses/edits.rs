@@ -57,7 +57,7 @@ async fn render(
         .filter(|d| ready && d.is_finite() && *d > 0.0)
         .ok_or(ApiError::Conflict("not_ready"))?;
     edit.fit_to(duration)?;
-    if !store::queue(&mut tx, clip, &edit)
+    if !store::queue(&mut tx, clip, edit)
         .await
         .map_err(internal("queue timelapse render"))?
     {

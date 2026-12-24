@@ -1,8 +1,10 @@
 //! Bambu Developer Mode evidence is written when the live reader accepts it, not on a poll.
 
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 
-use super::Connection;
+use super::{Connection, PRINTERS, connection::matches_binding};
 use crate::printers::protocol::BambuObservation;
 
 /// Accepts an observation only from this connection. A conclusive result cancels manual
@@ -12,37 +14,52 @@ pub(in crate::printers) async fn record_mode(
     printer: &Connection,
     observed: BambuObservation,
 ) -> sqlx::Result<bool> {
-    let done = sqlx::query(
-        "update printers
-         set developer_mode = $6,
-             bambu_manual = bambu_manual AND $6 = 'unverified' AND NOT $7,
-             bambu_observation_version = bambu_observation_version +
-                 CASE WHEN $6 <> developer_mode OR ($7 AND bambu_manual) THEN 1 ELSE 0 END
-         where id = $1 and connection_revision = $2
-           and address = $3 and access_token is not distinct from $4 and serial is not distinct from $5",
-    )
-    .bind(printer.id)
-    .bind(printer.revision)
-    .bind(&printer.address)
-    .bind(&printer.token)
-    .bind(&printer.serial)
-    .bind(observed.mode.as_str())
-    .bind(observed.conclusive_seen)
-    .execute(pool)
-    .await?;
+    let mode = observed.mode.as_str();
+    let manual = Expr::col("bambu_manual");
+    let conclusive = Expr::val(observed.conclusive_seen);
+    let new_evidence = Expr::col("developer_mode")
+        .ne(mode)
+        .or(conclusive.clone().and(manual.clone()));
+    let (sql, args) = Query::update()
+        .table(PRINTERS)
+        .value("developer_mode", mode)
+        .value(
+            "bambu_manual",
+            manual.and(mode == "unverified").and(conclusive.not()),
+        )
+        .value(
+            "bambu_observation_version",
+            Expr::col("bambu_observation_version").add(Expr::case(new_evidence, 1).finally(0)),
+        )
+        .cond_where(matches_binding(printer))
+        .build_sqlx(PostgresQueryBuilder);
+    let done = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(done.rows_affected() > 0)
 }
 
 /// A saved diagnosis does not count as a fresh report when the service starts. A revoked
 /// consent stays revoked.
 pub(in crate::printers) async fn reset_modes(pool: &PgPool) -> sqlx::Result<()> {
-    sqlx::query(
-        "update printers set developer_mode = 'unverified', preparation_job = null, preparation_result = null,
-             bambu_observation_version = bambu_observation_version + 1
-         where developer_mode <> 'unverified' or preparation_job is not null",
-    )
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::update()
+        .table(PRINTERS)
+        .value("developer_mode", "unverified")
+        .value("preparation_job", Expr::null())
+        .value("preparation_result", Expr::null())
+        .value(
+            "bambu_observation_version",
+            Expr::col("bambu_observation_version").add(1),
+        )
+        .and_where(
+            Expr::col("developer_mode")
+                .ne("unverified")
+                .or(Expr::col("preparation_job").is_not_null()),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

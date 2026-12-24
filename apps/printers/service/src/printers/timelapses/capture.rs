@@ -1,6 +1,8 @@
 //! Only one snapshot may be in flight per printer. Skip missed layers rather
 //! than taking a burst of identical photos after a slow poll or a reconnect.
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -61,19 +63,7 @@ async fn capture(
     job: Uuid,
     layer: i32,
 ) -> sqlx::Result<()> {
-    let eligible: Option<(Uuid, bool)> = sqlx::query_as(
-        "select t.still_revision, t.still_revision=p.still_revision and coalesce(t.layers,0)<10000
-            and t.frame_bytes<536870912 from timelapses t
-         join jobs j on j.id=t.job_id join printers p on p.id=j.printer_id
-         where t.id=$1 and t.state='capturing' and t.kind='layers'
-           and j.ended_at is null and j.observed_binding=$2 and p.connection_revision=$2
-           and not exists(select from timelapse_frames where clip_id=t.id and layer>=$3)",
-    )
-    .bind(job)
-    .bind(binding)
-    .bind(layer)
-    .fetch_optional(pool)
-    .await?;
+    let eligible = eligible_layer(pool, job, binding, layer).await?;
     let Some((revision, allowed)) = eligible else {
         return Ok(());
     };
@@ -86,6 +76,64 @@ async fn capture(
     if jpeg.len() > 8 * 1024 * 1024 {
         return incomplete(pool, job).await;
     }
+    if !save_frame(pool, job, layer, &jpeg).await? {
+        incomplete(pool, job).await?;
+    }
+    Ok(())
+}
+
+async fn eligible_layer(
+    pool: &PgPool,
+    job: Uuid,
+    binding: Uuid,
+    layer: i32,
+) -> sqlx::Result<Option<(Uuid, bool)>> {
+    let allowed = Expr::col(("t", "still_revision"))
+        .equals(("p", "still_revision"))
+        .and(Func::coalesce([Expr::col(("t", "layers")), Expr::val(0)]).lt(10_000))
+        .and(Expr::col(("t", "frame_bytes")).lt(536_870_912_i64));
+    let (sql, args) = Query::select()
+        .column(("t", "still_revision"))
+        .expr(allowed)
+        .from_as("timelapses", "t")
+        .join_as(
+            JoinType::InnerJoin,
+            "jobs",
+            "j",
+            Expr::col(("j", "id")).equals(("t", "job_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "printers",
+            "p",
+            Expr::col(("p", "id")).equals(("j", "printer_id")),
+        )
+        .and_where(Expr::col(("t", "id")).eq(job))
+        .and_where(Expr::col(("t", "state")).eq("capturing"))
+        .and_where(Expr::col(("t", "kind")).eq("layers"))
+        .and_where(Expr::col(("j", "ended_at")).is_null())
+        .and_where(Expr::col(("j", "observed_binding")).eq(binding))
+        .and_where(Expr::col(("p", "connection_revision")).eq(binding))
+        .and_where(Expr::exists(newer_frame(layer)).not())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
+}
+
+fn newer_frame(layer: i32) -> SelectStatement {
+    Query::select()
+        .expr(1)
+        .from("timelapse_frames")
+        .and_where(Expr::col("clip_id").equals(("t", "id")))
+        .and_where(Expr::col("layer").gte(layer))
+        .take()
+}
+
+async fn save_frame(pool: &PgPool, job: Uuid, layer: i32, jpeg: &[u8]) -> sqlx::Result<bool> {
+    // The PostgreSQL data-modifying CTE inserts the frame only from the row that
+    // actually accepted its byte and layer counts. It binds the large JPEG once.
+    // ast-grep-ignore: owner-handwritten-query
     let saved = sqlx::query(
         "with accepted as (
            update timelapses t set frame_bytes=frame_bytes+octet_length($3::bytea),
@@ -100,18 +148,20 @@ async fn capture(
     )
     .bind(job)
     .bind(layer)
-    .bind(jpeg.as_ref())
+    .bind(jpeg)
     .execute(pool)
     .await?;
-    if saved.rows_affected() == 0 {
-        incomplete(pool, job).await?;
-    }
-    Ok(())
+    Ok(saved.rows_affected() != 0)
 }
 
 async fn incomplete(pool: &PgPool, job: Uuid) -> sqlx::Result<()> {
-    sqlx::query("update timelapses set incomplete=true where id=$1 and not incomplete")
-        .bind(job)
+    let (sql, args) = Query::update()
+        .table("timelapses")
+        .value("incomplete", true)
+        .and_where(Expr::col("id").eq(job))
+        .and_where(Expr::col("incomplete").not())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(pool)
         .await?;
     Ok(())

@@ -64,6 +64,14 @@ the transaction gap or drop a predicate to fit the portable API.
 | Projects `library::files::lineage::Derivation::insert_ordered_inputs` | Expand ordered input IDs and insert only matching revisions, with their original ordinality, in one statement. |
 | Projects `library::snapshots::restore::copy_snapshot_records` | Materialized ID mappings and data-modifying CTEs reproduce the graph within a single foreign-key check boundary. |
 | Projects `library::working::lock_publisher` | The advisory lock serializes publishers without holding the project row locked across storage I/O. |
+| Machines `home_assistant::power::store::{limit_wait, lock_outlet}` | Keep the transaction-local timeout and the exact PostgreSQL advisory key used to fence a possibly absent row. |
+| Machines `printers::positions::{upsert, detach_missing}` | Zip typed arrays (including null elements and composite slot keys) in one statement; independent array matches have different semantics. |
+| Machines `printers::materials::{feed::append, occupancy::stamp, placement::lock_placement}` | Allocate contiguous feed positions atomically, zip complete composite keys, and retain the non-waiting table lock that orders placement and removal. |
+| Machines `printers::history::keep_samples` | Zip the sampled values with their nullable targets while checking the locked connection in the same insert. |
+| Machines `printers::timelapses::{capture::save_frame, library::store::save}` | Only a frame accepted by the job update may be inserted; keep bulk mode changes paired with their locked printer IDs. |
+| Machines `printers::usage::store::{append_revisions, set_replay_snapshot}` | Allocate ordered usage positions with the tail update in one writable CTE; read replay bounds and changes on one read-only snapshot. |
+| Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
+| Production `store::contains_foreign_relations` | Check PostgreSQL's catalogs and schema ownership before SQLx migrations. |
 
 The SQLite owner ports supply and test the corresponding dialect expressions
 and transaction behavior. In particular, PostgreSQL binds UTC timestamps with

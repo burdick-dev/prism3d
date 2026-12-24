@@ -11,10 +11,15 @@ use prism3d_contracts::machines::print_records_v1::{
     PrintRevision, ProjectsPrintGrant, ReadError, RecordedPrint, RecordingThreshold, ReplayWindow,
     VERSION,
 };
+use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::postgres::read_snapshot;
+
+use super::job_records::print_threshold;
 use super::replay;
 
 #[cfg(test)]
@@ -27,14 +32,21 @@ pub(super) async fn qualify_opening(
     job: Uuid,
     flow: bool,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "update jobs set recorded_at=now() where id=$1
-         and (recording_threshold='acceptance' or (recording_threshold='first_flow' and $2))",
-    )
-    .bind(job)
-    .bind(flow)
-    .execute(db)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("jobs")
+        .value("recorded_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(job))
+        .and_where(
+            Expr::col("recording_threshold")
+                .eq(print_threshold("acceptance"))
+                .or(Expr::col("recording_threshold")
+                    .eq(print_threshold("first_flow"))
+                    .and(Expr::val(flow))),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -60,17 +72,17 @@ impl RecordedPrints {
     }
 
     async fn read(&self, after: Option<Cursor>) -> Result<ChangePage, ReadError> {
-        let mut tx = self
-            .pool
-            .begin_with("begin isolation level repeatable read read only")
-            .await
-            .map_err(unavailable)?;
-        let (source, generation, tail): (Uuid, Uuid, i64) = sqlx::query_as(
-            "select source, generation, tail from machines_print_stream where singleton",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let mut tx = read_snapshot(&self.pool).await.map_err(unavailable)?;
+        let (sql, args) = Query::select()
+            .columns(["source", "generation", "tail"])
+            .from("machines_print_stream")
+            .and_where(Expr::col("singleton"))
+            .build_sqlx(PostgresQueryBuilder);
+        let (source, generation, tail): (Uuid, Uuid, i64) =
+            sqlx::query_as_with(AssertSqlSafe(sql), args)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
         let history = History {
             source: source.into(),
             generation: generation.into(),
@@ -85,19 +97,27 @@ impl RecordedPrints {
             floor: 0,
             tail: tail.try_into().map_err(replay::invalid("print tail"))?,
         };
-        let start = window.resume_after(after)?;
-        let rows = sqlx::query_as::<_, QualifiedJob>(
-            "select print_position, id, observed_printer_id, observed_binding,
-                    recording_threshold, recorded_at
-             from jobs where print_position > $1 and print_position <= $2
-             order by print_position limit $3",
-        )
-        .bind(i64::try_from(start).map_err(replay::invalid("print position"))?)
-        .bind(tail)
-        .bind(replay::sql_page_limit())
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let start = i64::try_from(window.resume_after(after)?)
+            .map_err(replay::invalid("print position"))?;
+        let (sql, args) = Query::select()
+            .columns([
+                "print_position",
+                "id",
+                "observed_printer_id",
+                "observed_binding",
+                "recording_threshold",
+                "recorded_at",
+            ])
+            .from("jobs")
+            .and_where(Expr::col("print_position").gt(start))
+            .and_where(Expr::col("print_position").lte(tail))
+            .order_by("print_position", Order::Asc)
+            .limit(replay::sql_page_limit())
+            .build_sqlx(PostgresQueryBuilder);
+        let rows = sqlx::query_as_with::<_, QualifiedJob, _>(AssertSqlSafe(sql), args)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         ChangePage::from_committed(
             window,

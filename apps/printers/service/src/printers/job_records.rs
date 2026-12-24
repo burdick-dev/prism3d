@@ -1,14 +1,20 @@
 //! What the jobs a printer runs store (#7): the `jobs` rows and their `job_events`. The session's
 //! jobs decide what each poll means; this is how it is written and read back.
 
+mod read;
 mod summary;
 
-use sqlx::{PgPool, PgTransaction};
+use sea_query::{
+    CaseStatement, Expr, ExprTrait, Func, LockType, Order, PostgresQueryBuilder, Query,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::errors;
 use super::status::PrinterStatus;
 use super::usage::{Sample, Subject, Usage};
+pub(super) use read::{already_ended, last_ended, noted, open_job};
 pub(super) use summary::material_job_summary;
 
 /// An error as one job records it once: Prism3D's message, and the printer's code or words.
@@ -51,40 +57,8 @@ impl Open {
     }
 }
 
-/// The printer's job that an earlier session left open, with whether it was last paused.
-pub(super) async fn open_job(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
-    sqlx::query_as(
-        "select j.id, j.printer_job_id, j.name,
-                case when j.observed_binding <> p.connection_revision then j.observed_binding end as retired_binding,
-                exists(select from timelapses where id=j.id and kind='layers' and state='capturing') as capture_layers,
-                recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow,
-                coalesce((select kind = 'paused' from job_events
-                          where job_id = j.id and kind in ('paused', 'resumed')
-                          order by occurred_at desc, created_at desc limit 1), false) as paused
-         from jobs j join printers p on p.id = j.printer_id
-         where j.printer_id = $1 and j.ended_at is null",
-    )
-    .bind(printer)
-    .fetch_optional(pool)
-    .await
-}
-
-/// A late report from a known, ended job must not reopen it or replace a
-/// newer running job. Never deduplicate by filename alone or across bindings.
-pub(super) async fn already_ended(
-    pool: &PgPool,
-    printer: Uuid,
-    native: &str,
-) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "select exists(select from jobs j join printers p on p.id=j.printer_id
-         where j.printer_id=$1 and j.printer_job_id=$2 and j.ended_at is not null
-           and j.observed_binding=p.connection_revision)",
-    )
-    .bind(printer)
-    .bind(native)
-    .fetch_one(pool)
-    .await
+pub(super) fn print_threshold(threshold: &str) -> Expr {
+    Func::cast_as(Expr::val(threshold), "print_threshold").into()
 }
 
 /// Opens a job with its started event, keeping the printer's name as it is now.
@@ -98,20 +72,7 @@ pub(super) async fn insert_job(
     let mut tx = pool.begin().await?;
     // A running or paused job is evidence of printer acceptance, including
     // a print started elsewhere. Opening and qualification are one commit.
-    let awaiting_flow = sqlx::query_scalar(
-        "insert into jobs (id, printer_id, name, printer_job_id, printer_name,
-                           observed_printer_id, observed_binding, recording_threshold)
-         select $1, p.id, $3, $4, p.name, p.id, p.connection_revision, threshold
-         from printers p cross join print_recording_policy policy where p.id=$2 and singleton
-         for share of policy
-         returning recording_threshold='first_flow'",
-    )
-    .bind(id)
-    .bind(printer)
-    .bind(&update.job_name)
-    .bind(&update.job_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let awaiting_flow = insert_open(&mut tx, id, printer, update).await?;
     insert_event(&mut tx, id, "started").await?;
     let capture_layers = super::timelapses::open(&mut tx, id).await?;
     let preparation = super::store::begin_job(&mut tx, printer).await?;
@@ -144,16 +105,80 @@ pub(super) async fn insert_job(
     })
 }
 
+async fn insert_open(
+    tx: &mut PgTransaction<'_>,
+    id: Uuid,
+    printer: Uuid,
+    update: &PrinterStatus,
+) -> sqlx::Result<bool> {
+    let opening = Query::select()
+        .exprs([
+            Expr::val(id),
+            Expr::col(("p", "id")),
+            Expr::val(update.job_name.as_deref()),
+            Expr::val(update.job_id.as_deref()),
+        ])
+        .columns([
+            ("p", "name"),
+            ("p", "id"),
+            ("p", "connection_revision"),
+            ("policy", "threshold"),
+        ])
+        .from_as("printers", "p")
+        .from_as("print_recording_policy", "policy")
+        .and_where(Expr::col(("p", "id")).eq(printer))
+        .and_where(Expr::col(("policy", "singleton")))
+        .lock_with_tables(LockType::Share, ["policy"])
+        .take();
+    let (sql, args) = Query::insert()
+        .into_table("jobs")
+        .columns([
+            "id",
+            "printer_id",
+            "name",
+            "printer_job_id",
+            "printer_name",
+            "observed_printer_id",
+            "observed_binding",
+            "recording_threshold",
+        ])
+        .select_from(opening)
+        .expect("the opening query selects each job column")
+        .returning(
+            Query::returning()
+                .expr(Expr::col("recording_threshold").eq(print_threshold("first_flow"))),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut **tx)
+        .await
+}
+
+pub(super) async fn identify(pool: &PgPool, job: Uuid, native: &str) -> sqlx::Result<()> {
+    let (sql, args) = Query::update()
+        .table("jobs")
+        .value("printer_job_id", native)
+        .and_where(Expr::col("id").eq(job))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Preserve the first observation even if the device resets its counter
 /// during a pause, disconnect or cancellation.
 pub(super) async fn first_flow(pool: &PgPool, job: Uuid) -> sqlx::Result<()> {
-    sqlx::query(
-        "update jobs set recorded_at=now()
-         where id=$1 and recording_threshold='first_flow' and recorded_at is null",
-    )
-    .bind(job)
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::update()
+        .table("jobs")
+        .value("recorded_at", Expr::current_timestamp())
+        .and_where(Expr::col("id").eq(job))
+        .and_where(Expr::col("recording_threshold").eq(print_threshold("first_flow")))
+        .and_where(Expr::col("recorded_at").is_null())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -173,11 +198,15 @@ pub(super) async fn close(
     update: Option<&PrinterStatus>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let open: bool =
-        sqlx::query_scalar("select ended_at is null from jobs where id = $1 for update")
-            .bind(subject.job)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (sql, args) = Query::select()
+        .expr(Expr::col("ended_at").is_null())
+        .from("jobs")
+        .and_where(Expr::col("id").eq(subject.job))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let open: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *tx)
+        .await?;
     if open {
         finish(&mut tx, subject, end, continuous, usage, update).await?;
     }
@@ -196,34 +225,52 @@ async fn finish(
     if let Some(kind) = end {
         insert_event(tx, job, kind).await?;
         if continuous {
-            sqlx::query("update timelapses set confirmed_end=true where id=$1 and kind='bambu'")
-                .bind(job)
+            let (sql, args) = Query::update()
+                .table("timelapses")
+                .value("confirmed_end", true)
+                .and_where(Expr::col("id").eq(job))
+                .and_where(Expr::col("kind").eq("bambu"))
+                .build_sqlx(PostgresQueryBuilder);
+            sqlx::query_with(AssertSqlSafe(sql), args)
                 .execute(&mut **tx)
                 .await?;
         }
     }
     let finished = end == Some("finished");
     usage.finish(tx, subject, update, finished).await?;
-    sqlx::query(
-        "update jobs set ended_at=now(), recorded_at=case
-           when recording_threshold='completion' and $2 then now() else recorded_at end
-         where id=$1",
-    )
-    .bind(job)
-    .bind(finished)
-    .execute(&mut **tx)
-    .await?;
+    let recorded_at = CaseStatement::new()
+        .case(
+            Expr::col("recording_threshold")
+                .eq(print_threshold("completion"))
+                .and(Expr::val(finished)),
+            Expr::current_timestamp(),
+        )
+        .finally(Expr::col("recorded_at"));
+    let (sql, args) = Query::update()
+        .table("jobs")
+        .value("ended_at", Expr::current_timestamp())
+        .value("recorded_at", recorded_at)
+        .and_where(Expr::col("id").eq(job))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
 /// Retire an open job and its usage on machine removal, in the same owner transaction.
 pub(super) async fn close_removed(tx: &mut PgTransaction<'_>, machine: Uuid) -> sqlx::Result<()> {
-    let jobs = sqlx::query_scalar(
-        "select id from jobs where printer_id = $1 and ended_at is null order by id for update",
-    )
-    .bind(machine)
-    .fetch_all(&mut **tx)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("id")
+        .from("jobs")
+        .and_where(Expr::col("printer_id").eq(machine))
+        .and_where(Expr::col("ended_at").is_null())
+        .order_by("id", Order::Asc)
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let jobs = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut **tx)
+        .await?;
     for job in jobs {
         finish(
             tx,
@@ -238,33 +285,38 @@ pub(super) async fn close_removed(tx: &mut PgTransaction<'_>, machine: Uuid) -> 
     Ok(())
 }
 
-/// The errors a job has recorded.
-pub(super) async fn noted(pool: &PgPool, job: Uuid) -> Result<Vec<Noted>, sqlx::Error> {
-    sqlx::query_as(
-        "select message, code, said from job_events where job_id = $1 and kind = 'error'",
-    )
-    .bind(job)
-    .fetch_all(pool)
-    .await
-}
-
 pub(super) async fn insert_error(
     pool: &PgPool,
     job: Uuid,
     error: &errors::Shown,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into job_events (id, job_id, kind, occurred_at, message, level, code, said)
-         values ($1, $2, 'error', now(), $3, $4, $5, $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(job)
-    .bind(error.message)
-    .bind(error.level.as_str())
-    .bind(&error.code)
-    .bind(&error.said)
-    .execute(pool)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("job_events")
+        .columns([
+            "id",
+            "job_id",
+            "kind",
+            "occurred_at",
+            "message",
+            "level",
+            "code",
+            "said",
+        ])
+        .values([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(job),
+            Expr::val("error"),
+            Expr::current_timestamp(),
+            Expr::val(error.message),
+            Expr::val(error.level.as_str()),
+            Expr::val(error.code.as_deref()),
+            Expr::val(error.said.as_deref()),
+        ])
+        .expect("each job error column has one value")
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -273,33 +325,19 @@ async fn insert_event(
     job: Uuid,
     kind: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "insert into job_events (id, job_id, kind, occurred_at) values ($1, $2, $3, now())",
-    )
-    .bind(Uuid::new_v4())
-    .bind(job)
-    .bind(kind)
-    .execute(&mut **tx)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("job_events")
+        .columns(["id", "job_id", "kind", "occurred_at"])
+        .values([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(job),
+            Expr::val(kind),
+            Expr::current_timestamp(),
+        ])
+        .expect("each job event column has one value")
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
-}
-
-/// The printer's latest ended job, so a restarted session can still record what a job the printer
-/// reports as ended used.
-pub(super) async fn last_ended(pool: &PgPool, printer: Uuid) -> Result<Option<Open>, sqlx::Error> {
-    sqlx::query_as(
-        "select j.id, j.printer_job_id, j.name, false as paused, false as capture_layers,
-                null::uuid as retired_binding,
-                recording_threshold is not distinct from 'first_flow' and recorded_at is null as awaiting_flow
-         from jobs j join printers p on p.id = j.printer_id
-         where j.id = (select id from jobs
-                       where printer_id = $1 and ended_at is not null
-                       order by ended_at desc limit 1)
-           and j.observed_binding = p.connection_revision
-           and exists (select from job_events e where e.job_id = j.id
-                       and e.kind in ('finished', 'stopped', 'failed'))",
-    )
-    .bind(printer)
-    .fetch_optional(pool)
-    .await
 }

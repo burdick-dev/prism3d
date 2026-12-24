@@ -6,9 +6,24 @@ use prism3d_contracts::projects::protected_input_v1::{
     InputSelection, Original, Plate, Preparation, ProductionInputGrant, ProductionRecoveryGrant,
     ProjectsHistory, RequestId, RequestState, Sha256Digest, Source,
 };
+use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Store;
+
+const PREPARATIONS: &str = "request_input_preparations";
+const INTENT_COLUMNS: [&str; 8] = [
+    "request_id",
+    "submitter",
+    "artifact_id",
+    "projects_store",
+    "projects_generation",
+    "original_id",
+    "original_digest",
+    "original_size",
+];
 
 /// Failure to journal a request preparation or verify its committed owner status.
 #[derive(Debug, thiserror::Error)]
@@ -106,22 +121,25 @@ impl Store {
             original_digest,
             original_size,
         } = IntentRow::encode(preparation)?;
-        let result = sqlx::query(
-            "insert into request_input_preparations
-                (request_id,submitter,artifact_id,projects_store,projects_generation,
-                 original_id,original_digest,original_size)
-             values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (request_id) do nothing",
-        )
-        .bind(request_id)
-        .bind(submitter)
-        .bind(artifact_id)
-        .bind(projects_store)
-        .bind(projects_generation)
-        .bind(original_id)
-        .bind(original_digest.as_slice())
-        .bind(original_size)
-        .execute(&self.0)
-        .await?;
+        let (sql, args) = Query::insert()
+            .into_table(PREPARATIONS)
+            .columns(INTENT_COLUMNS)
+            .values([
+                Expr::val(request_id),
+                Expr::val(submitter),
+                Expr::val(artifact_id),
+                Expr::val(projects_store),
+                Expr::val(projects_generation),
+                Expr::val(original_id),
+                Expr::val(original_digest.as_slice()),
+                Expr::val(original_size),
+            ])
+            .expect("each preparation intent column has one value")
+            .on_conflict(OnConflict::column("request_id").do_nothing().to_owned())
+            .build_sqlx(PostgresQueryBuilder);
+        let result = sqlx::query_with(AssertSqlSafe(sql), args)
+            .execute(&self.0)
+            .await?;
         if result.rows_affected() == 1 {
             Ok(())
         } else {
@@ -133,14 +151,14 @@ impl Store {
         &self,
         request: RequestId,
     ) -> Result<Option<Preparation>, PreparationError> {
-        let row = sqlx::query_as::<_, IntentRow>(
-            "select request_id,submitter,artifact_id,projects_store,projects_generation,
-                    original_id,original_digest,original_size
-             from request_input_preparations where request_id=$1",
-        )
-        .bind(Uuid::from(request))
-        .fetch_optional(&self.0)
-        .await?;
+        let (sql, args) = Query::select()
+            .columns(INTENT_COLUMNS)
+            .from(PREPARATIONS)
+            .and_where(Expr::col("request_id").eq(Uuid::from(request)))
+            .build_sqlx(PostgresQueryBuilder);
+        let row = sqlx::query_as_with::<_, IntentRow, _>(AssertSqlSafe(sql), args)
+            .fetch_optional(&self.0)
+            .await?;
         Ok(row.map(IntentRow::decode).transpose()?)
     }
 }

@@ -17,6 +17,7 @@ use super::errors;
 use super::job_records::Noted;
 use super::job_records::Open;
 use super::job_records::event;
+use super::job_records::identify;
 use super::job_records::insert_error;
 use super::job_records::insert_job;
 use super::job_records::last_ended;
@@ -317,11 +318,7 @@ impl Jobs {
         let (None, Some(id)) = (&open.printer_job_id, &update.job_id) else {
             return Ok(());
         };
-        sqlx::query("update jobs set printer_job_id = $2 where id = $1")
-            .bind(open.id)
-            .bind(id)
-            .execute(pool)
-            .await?;
+        identify(pool, open.id, id).await?;
         open.printer_job_id = Some(id.clone());
         Ok(())
     }

@@ -13,6 +13,7 @@ pub mod jpeg;
 pub mod material_readings;
 pub mod numbers;
 pub mod permissions;
+mod postgres;
 mod printers;
 mod profile_preferences;
 #[cfg(test)]

@@ -3,9 +3,14 @@ mod preparation;
 use std::time::Duration;
 
 use prism3d_contracts::host::production_access_v1::RecordedSubmitter;
+use sea_query::{
+    Asterisk, Expr, ExprTrait, Func, FunctionCall, JoinType, Order, PostgresQueryBuilder, Query,
+    SelectStatement, extension::postgres::PgFunc,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 pub use preparation::{PreparationError, RequestInputRecovery};
@@ -39,22 +44,10 @@ impl Store {
             .connect(url)
             .await
             .map_err(StartError::Connect)?;
-        let foreign_tables = sqlx::query_scalar(
-            "select exists (
-                select from pg_catalog.pg_class c
-                join pg_catalog.pg_namespace n on c.relnamespace=n.oid
-                where n.nspname not in ('pg_catalog','information_schema')
-                  and n.nspname not like 'pg!_%' escape '!'
-                  and c.relkind in ('r','p','f','m','v')
-                  and not (n.nspname='public' and c.relname in
-                    ('_sqlx_migrations','submissions','plate_requests','reservations',
-                     'request_input_preparations'))
-            )",
-        )
-        .fetch_one(&pool)
-        .await
-        .map_err(StartError::Inspect)?;
-        if foreign_tables {
+        if contains_foreign_relations(&pool)
+            .await
+            .map_err(StartError::Inspect)?
+        {
             return Err(StartError::NotDedicated);
         }
         sqlx::migrate!()
@@ -64,35 +57,65 @@ impl Store {
         Ok(Self(pool))
     }
 
+    /// PostgreSQL's lateral aggregate counts reservations and returns sorted active
+    /// printer UUIDs (or an empty UUID array) in the same statement as the page.
     pub(super) async fn page(
         &self,
         after: i64,
     ) -> Result<impl Iterator<Item = (RecordedSubmitter, Entry)> + use<>, sqlx::Error> {
-        let rows: Vec<PageRow> = sqlx::query_as(
-            "select r.position,r.submission_id,r.id,r.plate_number,r.priority,r.assigned_printer,
-                    s.submitter,s.grant_revision,r.copies as requested,
-                    j.claimed,j.claimed_printers,j.completed,j.failed,j.cancelled,j.rejected,
-                    r.copies-j.completed as remaining,
-                    r.copies-j.originals as unclaimed,
-                    j.originals-j.completed-j.claimed as needs_replacement
-             from plate_requests r
-             join submissions s on s.id=r.submission_id
-             cross join lateral (
-                 select count(*) filter(where replaces is null) as originals,
-                        count(*) filter(where outcome is null) as claimed,
-                        coalesce(array_agg(printer_id order by printer_id)
-                            filter(where outcome is null), '{}') as claimed_printers,
-                        count(*) filter(where outcome='failed') as failed,
-                        count(*) filter(where outcome='cancelled') as cancelled,
-                        count(*) filter(where outcome='rejected') as rejected,
-                        count(*) filter(where outcome='accepted') as completed
-                 from reservations where request_id=r.id
-             ) j
-             where r.position > $1 order by r.position limit 50",
-        )
-        .bind(after)
-        .fetch_all(&self.0)
-        .await?;
+        let copies = Expr::col(("r", "copies"));
+        let (sql, args) = Query::select()
+            .columns([
+                ("r", "position"),
+                ("r", "submission_id"),
+                ("r", "id"),
+                ("r", "plate_number"),
+                ("r", "priority"),
+                ("r", "assigned_printer"),
+                ("s", "submitter"),
+                ("s", "grant_revision"),
+            ])
+            .expr_as(copies.clone(), "requested")
+            .columns([
+                ("j", "claimed"),
+                ("j", "claimed_printers"),
+                ("j", "completed"),
+                ("j", "failed"),
+                ("j", "cancelled"),
+                ("j", "rejected"),
+            ])
+            .expr_as(
+                copies.clone().sub(Expr::col(("j", "completed"))),
+                "remaining",
+            )
+            .expr_as(copies.sub(Expr::col(("j", "originals"))), "unclaimed")
+            .expr_as(
+                Expr::col(("j", "originals"))
+                    .sub(Expr::col(("j", "completed")))
+                    .sub(Expr::col(("j", "claimed"))),
+                "needs_replacement",
+            )
+            .from_as("plate_requests", "r")
+            .join_as(
+                JoinType::InnerJoin,
+                "submissions",
+                "s",
+                Expr::col(("s", "id")).equals(("r", "submission_id")),
+            )
+            // SeaQuery emits an ON clause for a lateral join; ON TRUE is a cross join.
+            .join_lateral(
+                JoinType::InnerJoin,
+                reservation_counts(),
+                "j",
+                Expr::Constant(true.into()),
+            )
+            .and_where(Expr::col(("r", "position")).gt(after))
+            .order_by(("r", "position"), Order::Asc)
+            .limit(50)
+            .build_sqlx(PostgresQueryBuilder);
+        let rows: Vec<PageRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_all(&self.0)
+            .await?;
         Ok(rows.into_iter().map(|row| {
             (
                 RecordedSubmitter {
@@ -103,6 +126,65 @@ impl Store {
             )
         }))
     }
+}
+
+fn reservation_counts() -> SelectStatement {
+    let active = Expr::col("outcome").is_null();
+    Query::select()
+        .expr_as(
+            Func::count(Expr::col(Asterisk)).filter(Expr::col("replaces").is_null()),
+            "originals",
+        )
+        .expr_as(
+            Func::count(Expr::col(Asterisk)).filter(active.clone()),
+            "claimed",
+        )
+        .expr_as(claimed_printer_array(active), "claimed_printers")
+        .expr_as(count_outcome("failed"), "failed")
+        .expr_as(count_outcome("cancelled"), "cancelled")
+        .expr_as(count_outcome("rejected"), "rejected")
+        .expr_as(count_outcome("accepted"), "completed")
+        .from("reservations")
+        .and_where(Expr::col("request_id").equals(("r", "id")))
+        .take()
+}
+
+fn count_outcome(outcome: &'static str) -> FunctionCall {
+    Func::count(Expr::col(Asterisk))
+        .filter(Expr::col("outcome").eq(Expr::val(outcome).as_enum("plate_outcome")))
+}
+
+fn claimed_printer_array(active: Expr) -> FunctionCall {
+    // SeaQuery has no ORDER BY argument for ARRAY_AGG. Keep the static marker
+    // while the bundled revocation fixture identifies this read in pg_stat_activity.
+    let ordered = Expr::cust_with_expr(
+        "$1 ORDER BY $1 /* from plate_requests r */",
+        Expr::col("printer_id"),
+    );
+    Func::coalesce([
+        PgFunc::array_agg(ordered).filter(active).into(),
+        Expr::val("{}").as_enum("uuid[]"),
+    ])
+}
+
+/// PostgreSQL's catalog exposes relation kinds and schemas that the owner guard
+/// needs to inspect before SQLx touches the migration history.
+async fn contains_foreign_relations(pool: &PgPool) -> sqlx::Result<bool> {
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query_scalar(
+        "select exists (
+            select from pg_catalog.pg_class c
+            join pg_catalog.pg_namespace n on c.relnamespace=n.oid
+            where n.nspname not in ('pg_catalog','information_schema')
+              and n.nspname not like 'pg!_%' escape '!'
+              and c.relkind in ('r','p','f','m','v')
+              and not (n.nspname='public' and c.relname in
+                ('_sqlx_migrations','submissions','plate_requests','reservations',
+                 'request_input_preparations'))
+        )",
+    )
+    .fetch_one(pool)
+    .await
 }
 
 #[derive(sqlx::FromRow)]

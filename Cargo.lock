@@ -4899,6 +4899,8 @@ dependencies = [
  "rustix",
  "rustls",
  "sdp-types 0.3.2",
+ "sea-query",
+ "sea-query-sqlx",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4952,6 +4954,8 @@ dependencies = [
  "rumqttd",
  "rust_decimal",
  "rustls",
+ "sea-query",
+ "sea-query-sqlx",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5153,6 +5157,8 @@ name = "production-service"
 version = "0.1.0"
 dependencies = [
  "prism3d-contracts",
+ "sea-query",
+ "sea-query-sqlx",
  "serde",
  "sqlx",
  "test-support",

@@ -10,12 +10,14 @@ use prism3d_contracts::machines::readiness_v1::{
     PlacementOperation, PlacementReader, PlacementReport, PlacementReview, PlacementSnapshot,
     PlacementState, PlacementTarget,
 };
-use sqlx::{PgConnection, PgPool};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::permissions::{Access, Authority, GrantHold};
 
-use super::feed::Presence;
+use super::feed::{Presence, STREAM};
 use super::positions::{FALLBACK, MachineRow, SlotRow, slot_rows};
 
 pub struct PlacementPort {
@@ -91,9 +93,7 @@ impl PlacementReader for PlacementPort {
     ) -> PlacementOperation<'a, PlacementReview> {
         Box::pin(async move {
             self.authorize(grant, caller, target).await?;
-            let mut tx = self
-                .pool
-                .begin_with("begin isolation level repeatable read read only")
+            let mut tx = super::read_snapshot(&self.pool)
                 .await
                 .map_err(unavailable)?;
             let checked_at = Instant::now();
@@ -115,18 +115,22 @@ impl PlacementReader for PlacementPort {
             self.authorize(grant, caller, check.destination).await?;
             let authority = self.hold_authority(caller, check.destination).await?;
             let mut tx = self.pool.begin().await.map_err(unavailable)?;
-            // Unlike a row lock, this also orders creation of a first attached
-            // report, serial transfer from another machine and printer removal.
-            // Do not queue a save behind a writer already touching these tables.
-            sqlx::query("lock table printers, printer_positions in share mode nowait")
-                .execute(&mut *tx)
-                .await
-                .map_err(unavailable)?;
+            lock_placement(&mut tx).await.map_err(unavailable)?;
             let snapshot = snapshot(&mut tx, check.destination).await?;
             self.access
                 .fence(check, snapshot.as_ref(), Instant::now(), (tx, authority))
         })
     }
+}
+
+async fn lock_placement(db: &mut PgConnection) -> sqlx::Result<()> {
+    // Unlike a row lock, this also orders creation of a first attached report,
+    // serial transfer and printer removal. Refuse to queue behind a writer.
+    // ast-grep-ignore: owner-handwritten-query
+    sqlx::query("lock table printers, printer_positions in share mode nowait")
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 fn unavailable(error: sqlx::Error) -> PlacementError {
@@ -147,14 +151,16 @@ async fn snapshot(
     target: &PlacementTarget,
 ) -> Result<Option<PlacementSnapshot>, PlacementError> {
     let id = Uuid::from(target.machine);
-    let Some(machine): Option<MachinePlacement> = sqlx::query_as(
-        "select id, name, model, connection_revision, placement_revision, status, job_state
-         from printers where id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await
-    .map_err(unavailable)?
+    let (sql, args) = Query::select()
+        .columns(MachineRow::COLUMNS)
+        .columns(["connection_revision", "placement_revision"])
+        .from("printers")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    let Some(machine): Option<MachinePlacement> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(unavailable)?
     else {
         return Ok(None);
     };
@@ -163,11 +169,15 @@ async fn snapshot(
     let Some(state) = address.state(&slots)? else {
         return Ok(None);
     };
-    let generation: Uuid =
-        sqlx::query_scalar("select generation from machine_material_stream where singleton")
-            .fetch_one(db)
-            .await
-            .map_err(unavailable)?;
+    let (sql, args) = Query::select()
+        .column("generation")
+        .from(STREAM)
+        .and_where(Expr::col("singleton"))
+        .build_sqlx(PostgresQueryBuilder);
+    let generation: Uuid = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(db)
+        .await
+        .map_err(unavailable)?;
     Ok(Some(PlacementSnapshot {
         target: target.clone(),
         configuration: machine.connection_revision.into(),

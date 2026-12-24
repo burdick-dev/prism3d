@@ -8,6 +8,8 @@ description = "Production demand and reservations for the Prism3D bundle."
 
 [dependencies]
 prism3d-contracts = { path = "../../../crates/contracts" }
+sea-query.workspace = true
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-uuid"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid"] }
 thiserror = "2"

@@ -1,7 +1,9 @@
 //! An identity provider the deployment configured, and the URLs one may use.
 
 use base64::Engine;
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 /// A provider from the deployment's providers file, checked when it was read.
@@ -167,17 +169,25 @@ pub async fn consume_login_state(pool: &PgPool, state: &str) -> Result<bool, sql
     let hash = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(sha2::Sha256::digest(state.as_bytes()));
     let mut tx = pool.begin().await?;
-    sqlx::query("delete from login_attempts where expires_at < now()")
+    let (sql, args) = Query::delete()
+        .from_table("login_attempts")
+        .and_where(Expr::col("expires_at").lt(Expr::current_timestamp()))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *tx)
         .await?;
-    let inserted = sqlx::query(
-        "insert into login_attempts (state_hash, expires_at)
-         values ($1, now() + interval '5 minutes')
-         on conflict do nothing",
-    )
-    .bind(hash)
-    .execute(&mut *tx)
-    .await?;
+    let (sql, args) = Query::insert()
+        .into_table("login_attempts")
+        .columns(["state_hash", "expires_at"])
+        .values_panic([
+            Expr::val(hash),
+            Expr::cust("CURRENT_TIMESTAMP + interval '5 minutes'"),
+        ])
+        .on_conflict(OnConflict::new().do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    let inserted = sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(inserted.rows_affected() == 1)
 }

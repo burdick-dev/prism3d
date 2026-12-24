@@ -1,3 +1,5 @@
+#[path = "host_identity/bootstrap.rs"]
+mod bootstrap;
 mod support;
 
 use std::time::Duration;

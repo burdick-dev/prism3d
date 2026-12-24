@@ -3,13 +3,20 @@
 //! restored file would then leave the new ones unreadable. The check is made at start, and again by
 //! every save that seals a key, so a process still holding another key seals nothing.
 
-use sqlx::PgConnection;
-use sqlx::PgPool;
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{
+    Expr, ExprTrait, LockType, OnConflict, PostgresQueryBuilder, Query, SelectStatement,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::provider::Kind;
+use super::store::{PROVIDERS, known_kind};
 use super::vault::Bound;
 use super::vault::SettingsKey;
+
+const KEY_CHECK: &str = "ai_settings_key_check";
 
 /// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
 /// refused, and logged, unless `replace` says to adopt it: the operator has lost the old key for
@@ -60,20 +67,43 @@ async fn claim(change: &mut PgConnection, key: &SettingsKey) -> Result<bool, sql
     let sealed = key
         .seal_check()
         .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
-    sqlx::query(
-        "insert into ai_settings_key_check (sealed) values ($1) on conflict (only_row) do nothing",
-    )
-    .bind(sealed)
-    .execute(&mut *change)
-    .await?;
-    let stored: Vec<u8> = sqlx::query_scalar("select sealed from ai_settings_key_check for update")
-        .fetch_one(&mut *change)
+    ensure_check(change, sealed).await?;
+    let (sql, args) = check_value()
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let stored: Vec<u8> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(change)
         .await?;
     Ok(key.opens_check(&stored))
 }
 
+async fn ensure_check(change: &mut PgConnection, sealed: Vec<u8>) -> Result<(), sqlx::Error> {
+    let (sql, args) = Query::insert()
+        .into_table(KEY_CHECK)
+        .columns(["sealed"])
+        .values_panic([sealed.into()])
+        .on_conflict(OnConflict::column("only_row").do_nothing().to_owned())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(change)
+        .await
+        .map(drop)
+}
+
+fn check_value() -> SelectStatement {
+    Query::select().column("sealed").from(KEY_CHECK).take()
+}
+
 async fn keys_saved(change: &mut PgConnection) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("select exists (select 1 from ai_providers where sealed_key is not null)")
+    let saved = Query::select()
+        .expr(1)
+        .from(PROVIDERS)
+        .and_where(Expr::col("sealed_key").is_not_null())
+        .take();
+    let (sql, args) = Query::select()
+        .expr(Expr::exists(saved))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_one(change)
         .await
 }
@@ -93,8 +123,11 @@ async fn approve_ai_change(
             lost.len()
         );
     }
-    sqlx::query("delete from ai_providers where id = any($1)")
-        .bind(&lost)
+    let (sql, args) = Query::delete()
+        .from_table(PROVIDERS)
+        .and_where(Expr::col("id").eq(PgFunc::any(lost)))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(change)
         .await?;
     Ok(true)
@@ -104,8 +137,11 @@ async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx:
     let sealed = key
         .seal_check()
         .ok_or_else(|| sqlx::Error::Protocol("sealing the settings key check failed".into()))?;
-    sqlx::query("update ai_settings_key_check set sealed = $1")
-        .bind(sealed)
+    let (sql, args) = Query::update()
+        .table(KEY_CHECK)
+        .value("sealed", sealed)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(change)
         .await?;
     Ok(())
@@ -113,13 +149,17 @@ async fn adopt(change: &mut PgConnection, key: &SettingsKey) -> Result<(), sqlx:
 
 /// The saved providers whose key `key` does not open.
 async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uuid>, sqlx::Error> {
-    let saved: Vec<(Uuid, Option<Uuid>, Kind, Vec<u8>)> = sqlx::query_as(
-        "select id, owner_id, kind, sealed_key from ai_providers \
-         where sealed_key is not null and kind = any($1) for update",
-    )
-    .bind(Kind::KNOWN)
-    .fetch_all(&mut *change)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns(["id", "owner_id", "kind", "sealed_key"])
+        .from(PROVIDERS)
+        .and_where(Expr::col("sealed_key").is_not_null())
+        .and_where(known_kind("kind"))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let saved: Vec<(Uuid, Option<Uuid>, Kind, Vec<u8>)> =
+        sqlx::query_as_with(AssertSqlSafe(sql), args)
+            .fetch_all(change)
+            .await?;
     Ok(saved
         .into_iter()
         .filter(|&(id, owner, kind, ref sealed)| {
@@ -131,7 +171,8 @@ async fn unopened(change: &mut PgConnection, key: &SettingsKey) -> Result<Vec<Uu
 
 /// Whether `key` may seal a key now: it is the one the database names, or none is named yet.
 pub async fn keeps_keys(pool: &PgPool, key: &SettingsKey) -> Result<bool, sqlx::Error> {
-    let stored: Option<Vec<u8>> = sqlx::query_scalar("select sealed from ai_settings_key_check")
+    let (sql, args) = check_value().build_sqlx(PostgresQueryBuilder);
+    let stored: Option<Vec<u8>> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await?;
     Ok(stored.is_none_or(|stored| key.opens_check(&stored)))
@@ -144,15 +185,13 @@ pub async fn still_current(
     key: &SettingsKey,
 ) -> Result<bool, sqlx::Error> {
     if let Some(sealed) = key.seal_check() {
-        sqlx::query(
-            "insert into ai_settings_key_check (sealed) values ($1) on conflict (only_row) do nothing",
-        )
-        .bind(sealed)
-        .execute(&mut *change)
-        .await?;
+        ensure_check(change, sealed).await?;
     }
-    let stored: Vec<u8> = sqlx::query_scalar("select sealed from ai_settings_key_check for share")
-        .fetch_one(&mut *change)
+    let (sql, args) = check_value()
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    let stored: Vec<u8> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(change)
         .await?;
     Ok(key.opens_check(&stored))
 }

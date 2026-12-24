@@ -13,8 +13,11 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query as SqlQuery};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 
 use uuid::Uuid;
 
@@ -207,15 +210,20 @@ pub async fn checked_session(
             let Some(provider) = configured(&state.providers, provider) else {
                 return Ok(None);
             };
-            sqlx::query_scalar(
-                "select exists(select from profile_sign_ins
-                 where profile_id=$1 and link_id=$2 and issuer=$3)",
-            )
-            .bind(session.profile_id)
-            .bind(link)
-            .bind(provider.issuer())
-            .fetch_one(&state.pool)
-            .await?
+            let (sql, args) = SqlQuery::select()
+                .expr(Expr::exists(
+                    SqlQuery::select()
+                        .expr(Expr::val(1))
+                        .from("profile_sign_ins")
+                        .and_where(Expr::col("profile_id").eq(session.profile_id))
+                        .and_where(Expr::col("link_id").eq(link))
+                        .and_where(Expr::col("issuer").eq(provider.issuer()))
+                        .take(),
+                ))
+                .build_sqlx(PostgresQueryBuilder);
+            sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+                .fetch_one(&state.pool)
+                .await?
         }
         Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id).await?,
     };

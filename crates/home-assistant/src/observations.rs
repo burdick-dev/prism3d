@@ -7,8 +7,10 @@ pub(crate) mod tests;
 
 use std::{collections::HashSet, time::Duration};
 
-use sqlx::PgPool;
+use sea_query::{Expr, ExprTrait, JoinType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use sqlx::types::chrono::{DateTime, Utc};
+use sqlx::{AssertSqlSafe, PgPool};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, timeout_at};
 use uuid::Uuid;
@@ -35,24 +37,54 @@ pub struct SensorReading {
     pub revision: Uuid,
 }
 
-/// Read only the shared projection, never the host credential. Expire readings
-/// after three missed refreshes even if the publisher crashed without clearing.
+/// Read the legacy shared Filament projection, never the Host credential.
+/// Expire readings after three missed refreshes even if the publisher crashed.
+///
+/// # Errors
+/// Returns a database error if the shared projection cannot be read.
 pub async fn current_readings(pool: &PgPool, place_id: Uuid) -> sqlx::Result<Vec<SensorReading>> {
-    sqlx::query_as(
-        "select o.role, o.value, o.unit, o.observed_at, o.revision
-         from place_sensor_observations o
-         join place_climate_bindings b using (place_id, revision, source_id)
-         join home_assistant_source s on s.source_id = b.source_id and s.url = b.source
-         where o.place_id = $1 and o.value is not null and o.unit is not null
-           and o.observed_at > clock_timestamp() - interval '90 seconds'
-           and o.entity_id = case o.role
-               when 'humidity' then b.humidity when 'temperature' then b.temperature
-               when 'power' then b.power when 'energy' then b.energy end
-         order by o.role",
-    )
-    .bind(place_id)
-    .fetch_all(pool)
-    .await
+    let role = Expr::col(("o", "role"));
+    let bound_entity = Expr::case(role.clone().eq("humidity"), Expr::col(("b", "humidity")))
+        .case(
+            role.clone().eq("temperature"),
+            Expr::col(("b", "temperature")),
+        )
+        .case(role.clone().eq("power"), Expr::col(("b", "power")))
+        .case(role.eq("energy"), Expr::col(("b", "energy")));
+    let (sql, args) = Query::select()
+        .columns(["role", "value", "unit", "observed_at", "revision"].map(|col| ("o", col)))
+        .from_as("place_sensor_observations", "o")
+        .join_as(
+            JoinType::InnerJoin,
+            "place_climate_bindings",
+            "b",
+            Expr::col(("o", "place_id"))
+                .equals(("b", "place_id"))
+                .and(Expr::col(("o", "revision")).equals(("b", "revision")))
+                .and(Expr::col(("o", "source_id")).equals(("b", "source_id"))),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            "home_assistant_source",
+            "s",
+            Expr::col(("s", "source_id"))
+                .equals(("b", "source_id"))
+                .and(Expr::col(("s", "url")).equals(("b", "source"))),
+        )
+        .and_where(Expr::col(("o", "place_id")).eq(place_id))
+        .and_where(Expr::col(("o", "value")).is_not_null())
+        .and_where(Expr::col(("o", "unit")).is_not_null())
+        // Use PostgreSQL's wall clock, not the start of the transaction.
+        .and_where(
+            Expr::col(("o", "observed_at"))
+                .gt(Expr::cust("clock_timestamp() - interval '90 seconds'")),
+        )
+        .and_where(Expr::col(("o", "entity_id")).eq(bound_entity))
+        .order_by(("o", "role"), Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await
 }
 
 #[derive(Debug, thiserror::Error)]

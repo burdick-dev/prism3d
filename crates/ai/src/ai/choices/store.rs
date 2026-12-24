@@ -6,13 +6,18 @@
 //! it keeps or chooses before reading the choices, so a move or removal running meanwhile finishes
 //! first and the read sees the choices it took, and one that starts later waits for the change.
 
-use sqlx::PgConnection;
-use sqlx::PgPool;
-use sqlx::Postgres;
-use sqlx::Transaction;
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{
+    Condition, Expr, ExprTrait, JoinType, LockType, OnConflict, PostgresQueryBuilder, Query,
+};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Kind;
+use crate::ai::store::{PROVIDERS, known_kind, usable_by};
+
+const CHOICES: &str = "ai_model_choices";
 
 /// A feature a person chooses models for.
 #[derive(Debug, Clone, Copy)]
@@ -63,12 +68,22 @@ pub async fn begin(
     feature: Feature,
 ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
     let mut change = pool.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2, 0))")
-        .bind(profile)
-        .bind(feature.name())
+    // Keep the same PostgreSQL lock key so old and new processes serialize the same changes.
+    let lock = Expr::cust_with_exprs(
+        "pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2, 0))",
+        [profile.into(), feature.name().into()],
+    );
+    let (sql, args) = Query::select().expr(lock).build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(&mut *change)
         .await?;
     Ok(change)
+}
+
+fn for_feature(profile: Uuid, feature: Feature) -> Condition {
+    Condition::all()
+        .add(Expr::col((CHOICES, "profile_id")).eq(profile))
+        .add(Expr::col((CHOICES, "feature")).eq(feature.name()))
 }
 
 /// The preferred and backup models `profile` chose for `feature`. A backup whose preferred model
@@ -78,17 +93,27 @@ pub async fn read(
     profile: Uuid,
     feature: Feature,
 ) -> Result<(Option<Held>, Option<Held>), sqlx::Error> {
-    let held: Vec<Held> = sqlx::query_as(
-        "select c.role, c.provider_id as provider, p.kind, p.address, \
-         p.owner_id is null as shared, c.model \
-         from ai_model_choices c join ai_providers p on p.id = c.provider_id \
-         where c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
-    )
-    .bind(profile)
-    .bind(feature.name())
-    .bind(Kind::KNOWN)
-    .fetch_all(connection)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns([
+            (CHOICES, "role"),
+            (CHOICES, "model"),
+            (PROVIDERS, "kind"),
+            (PROVIDERS, "address"),
+        ])
+        .expr_as(Expr::col((CHOICES, "provider_id")), "provider")
+        .expr_as(Expr::col((PROVIDERS, "owner_id")).is_null(), "shared")
+        .from(CHOICES)
+        .join(
+            JoinType::InnerJoin,
+            PROVIDERS,
+            Expr::col((PROVIDERS, "id")).equals((CHOICES, "provider_id")),
+        )
+        .cond_where(for_feature(profile, feature))
+        .and_where(known_kind((PROVIDERS, "kind")))
+        .build_sqlx(PostgresQueryBuilder);
+    let held: Vec<Held> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(connection)
+        .await?;
     let take = |wanted: &str| held.iter().find(|held| held.role == wanted).cloned();
     Ok(promoted(take("preferred"), take("backup")))
 }
@@ -100,16 +125,21 @@ pub async fn hold(
     profile: Uuid,
     feature: Feature,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "select 1 from ai_providers where id in \
-         (select provider_id from ai_model_choices where profile_id = $1 and feature = $2) \
-         for share",
-    )
-    .bind(profile)
-    .bind(feature.name())
-    .execute(change)
-    .await
-    .map(drop)
+    let chosen = Query::select()
+        .column("provider_id")
+        .from(CHOICES)
+        .cond_where(for_feature(profile, feature))
+        .take();
+    let (sql, args) = Query::select()
+        .expr(1)
+        .from(PROVIDERS)
+        .and_where(Expr::col("id").in_subquery(chosen))
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(change)
+        .await
+        .map(drop)
 }
 
 /// Which of `ids` are connections `profile` may use, each held until the transaction ends.
@@ -118,15 +148,16 @@ pub async fn usable(
     profile: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select id from ai_providers where id = any($1) and kind = any($2) \
-         and (owner_id = $3 or owner_id is null) for share",
-    )
-    .bind(ids)
-    .bind(Kind::KNOWN)
-    .bind(profile)
-    .fetch_all(connection)
-    .await
+    let (sql, args) = Query::select()
+        .column("id")
+        .from(PROVIDERS)
+        .and_where(Expr::col("id").eq(PgFunc::any(ids.to_vec())))
+        .cond_where(usable_by(profile))
+        .lock(LockType::Share)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(connection)
+        .await
 }
 
 /// A backup without a preferred model becomes the preferred one.
@@ -146,58 +177,64 @@ pub async fn save(
     preferred: Option<Chosen>,
     backup: Option<Chosen>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "delete from ai_model_choices c using ai_providers p \
-         where p.id = c.provider_id and c.profile_id = $1 and c.feature = $2 and p.kind = any($3)",
-    )
-    .bind(profile)
-    .bind(feature.name())
-    .bind(Kind::KNOWN)
-    .execute(&mut *change)
-    .await?;
-    let chosen = [("preferred", preferred), ("backup", backup)];
-    let (roles, providers, models) = columns(chosen);
-    sqlx::query(
-        "insert into ai_model_choices (profile_id, feature, role, provider_id, model) \
-         select $1, $2, role, provider_id, model \
-         from unnest($3::text[], $4::uuid[], $5::text[]) as chosen (role, provider_id, model) \
-         on conflict (profile_id, feature, role) do update \
-         set provider_id = excluded.provider_id, model = excluded.model, updated_at = now()",
-    )
-    .bind(profile)
-    .bind(feature.name())
-    .bind(roles)
-    .bind(providers)
-    .bind(models)
-    .execute(change)
-    .await
-    .map(drop)
-}
+    let known_providers = Query::select()
+        .column("id")
+        .from(PROVIDERS)
+        .and_where(known_kind("kind"))
+        .take();
+    let (sql, args) = Query::delete()
+        .from_table(CHOICES)
+        .cond_where(for_feature(profile, feature))
+        .and_where(Expr::col("provider_id").in_subquery(known_providers))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut *change)
+        .await?;
 
-/// Removes every choice on the connection `provider`, for everyone who made one.
-pub async fn forget(change: &mut PgConnection, provider: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("delete from ai_model_choices where provider_id = $1")
-        .bind(provider)
+    let rows = [("preferred", preferred), ("backup", backup)]
+        .into_iter()
+        .filter_map(|(role, chosen)| {
+            let chosen = chosen?;
+            Some([
+                profile.into(),
+                feature.name().into(),
+                role.into(),
+                chosen.provider.into(),
+                chosen.model.into(),
+            ])
+        })
+        .collect::<Vec<[Expr; 5]>>();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let (sql, args) = Query::insert()
+        .into_table(CHOICES)
+        .columns(["profile_id", "feature", "role", "provider_id", "model"])
+        .values_from_panic(rows)
+        .on_conflict(
+            OnConflict::columns(["profile_id", "feature", "role"])
+                .update_columns(["provider_id", "model"])
+                .value("updated_at", Expr::current_timestamp())
+                .to_owned(),
+        )
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(change)
         .await
         .map(drop)
 }
 
-/// The choices made, as one column each for `unnest`.
-fn columns(
-    chosen: [(&'static str, Option<Chosen>); 2],
-) -> (Vec<&'static str>, Vec<Uuid>, Vec<String>) {
-    chosen
-        .into_iter()
-        .filter_map(|(role, chosen)| Some((role, chosen?)))
-        .map(|(role, chosen)| (role, chosen.provider, chosen.model))
-        .fold(
-            Default::default(),
-            |(mut roles, mut providers, mut models), (role, provider, model)| {
-                roles.push(role);
-                providers.push(provider);
-                models.push(model);
-                (roles, providers, models)
-            },
-        )
+/// Removes every choice on the connection `provider`, for everyone who made one.
+pub async fn forget(change: &mut PgConnection, provider: Uuid) -> Result<(), sqlx::Error> {
+    let (sql, args) = Query::delete()
+        .from_table(CHOICES)
+        .and_where(Expr::col("provider_id").eq(provider))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(change)
+        .await
+        .map(drop)
 }
+
+#[cfg(test)]
+mod tests;

@@ -156,6 +156,27 @@ async fn a_crashed_publisher_leaves_no_current_reading_after_the_freshness_windo
 }
 
 #[tokio::test]
+async fn a_shared_projection_read_requires_the_binding_address_to_match_host() {
+    let database = shared_database().await;
+    let pool = &database.pool;
+    configure(pool, ADDRESS).await;
+    bind_meter(pool, ADDRESS).await;
+    let (source, bindings) = Source::reset(pool, &Places::Shared, REVISION)
+        .await
+        .unwrap()
+        .unwrap();
+    let readings = sample(registry(), states("42")).await;
+    source.publish(&bindings, &readings).await.unwrap();
+    assert_watts(pool, 42.0, BINDING).await;
+
+    sqlx::query("update place_climate_bindings set source='http://previous.invalid'")
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(current_readings(pool, PLACE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn another_address_does_not_supply_bindings_for_the_active_source_id() {
     let database = shared_database().await;
     let pool = &database.pool;

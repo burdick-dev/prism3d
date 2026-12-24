@@ -5,6 +5,9 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
+use sqlx::AssertSqlSafe;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use crate::app::see_other;
@@ -54,11 +57,23 @@ pub async fn prepare(
     pool: &sqlx::PgPool,
     providers: &[Provider],
 ) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query("update profile_sign_ins set link_id=gen_random_uuid() where not (issuer=any($1))")
-        .bind(people::issuers(providers))
+    let (sql, args) = Query::update()
+        .table("profile_sign_ins")
+        .value("link_id", Expr::cust("gen_random_uuid()"))
+        .and_where(configured_issuer(&people::issuers(providers)).not())
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
         .execute(pool)
         .await?;
     setup_code(pool).await
+}
+
+fn configured_issuer(issuers: &[String]) -> Expr {
+    // A bound PostgreSQL text array works even when no issuers are configured.
+    Expr::cust_with_exprs(
+        "($1 = ANY($2))",
+        [Expr::col("issuer"), Expr::val(issuers.to_vec())],
+    )
 }
 
 /// Only the local sign-in host mounts these routes. People and Settings also

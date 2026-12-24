@@ -6,7 +6,10 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
@@ -83,12 +86,16 @@ async fn add_with_code(
     label: &str,
 ) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
     let mut change = state.pool.begin().await?;
-    let version: Option<i64> = sqlx::query_scalar(
-        "select access_version from profiles where id = $1 and not suspended for update",
-    )
-    .bind(profile)
-    .fetch_optional(&mut *change)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("access_version")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(profile))
+        .and_where(Expr::col("suspended").not())
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let version: Option<i64> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut *change)
+        .await?;
     let Some(mut version) = version else {
         return Ok(None);
     };
@@ -98,22 +105,30 @@ async fn add_with_code(
     if kind == device_codes::Kind::Recovery {
         // Revoke the old sessions, lost keys and outstanding codes atomically
         // with enrollment. A failed registration rolls everything back.
-        version = sqlx::query_scalar(
-            "update profiles set access_version=access_version+1 where id=$1 returning access_version",
-        )
-        .bind(profile)
-        .fetch_one(&mut *change)
-        .await?;
-        sqlx::query("delete from join_codes where for_profile=$1 or created_by=$1")
-            .bind(profile)
-            .execute(&mut *change)
-            .await?;
-        sqlx::query("delete from passkeys where profile_id=$1")
-            .bind(profile)
-            .execute(&mut *change)
-            .await?;
+        version = revoke_lost_credentials(&mut change, profile).await?;
     }
     let id = passkey_store::add(&mut change, profile, passkey, label).await?;
     change.commit().await?;
     Ok(Some((id, version)))
+}
+
+async fn revoke_lost_credentials(db: &mut PgConnection, profile: Uuid) -> sqlx::Result<i64> {
+    let (sql, args) = Query::update()
+        .table("profiles")
+        .value("access_version", Expr::col("access_version").add(1))
+        .and_where(Expr::col("id").eq(profile))
+        .returning_col("access_version")
+        .build_sqlx(PostgresQueryBuilder);
+    let version = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_one(&mut *db)
+        .await?;
+    super::profiles::revoke_codes(db, profile).await?;
+    let (sql, args) = Query::delete()
+        .from_table("passkeys")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(db)
+        .await?;
+    Ok(version)
 }

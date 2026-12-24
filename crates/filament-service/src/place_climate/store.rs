@@ -1,6 +1,6 @@
 use prism3d_contracts::host::configuration_v1::SourceId;
 use sea_query::{
-    Expr, ExprTrait, JoinType, LockType, OnConflict, Order, PostgresQueryBuilder, Query,
+    Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Order, PostgresQueryBuilder, Query,
     extension::postgres::PgBinOper,
 };
 use sea_query_sqlx::SqlxBinder;

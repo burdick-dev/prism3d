@@ -7,11 +7,16 @@ use axum::extract::State;
 use axum::http::Method;
 use axum::response::Response;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::Failure;
 use crate::finishing::answer;
+use crate::history::Change;
 use crate::history::current;
 use crate::history::record;
 
@@ -39,13 +44,24 @@ pub async fn mark(state: &AppState, code: &str, removed: bool) -> Result<(), Fai
     if let Some(refusal) = refusal {
         return Err(Failure::Conflict(refusal.to_string()));
     }
-    sqlx::query("update spools set removed_at = case when $2 then now() end where id = $1")
-        .bind(spool.id)
-        .bind(removed)
-        .execute(&mut *change)
-        .await?;
+    set_removed(&mut change, spool.id, removed).await?;
     let kind = if removed { "removed" } else { "unremoved" };
     record(&mut change, spool.id, kind, json!({})).await?;
     change.commit().await?;
+    Ok(())
+}
+
+async fn set_removed(change: &mut Change<'_>, spool: Uuid, removed: bool) -> sqlx::Result<()> {
+    let (sql, args) = Query::update()
+        .table("spools")
+        .value(
+            "removed_at",
+            Expr::case(Expr::val(removed), Func::cust("now")),
+        )
+        .and_where(Expr::col("id").eq(spool))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **change)
+        .await?;
     Ok(())
 }

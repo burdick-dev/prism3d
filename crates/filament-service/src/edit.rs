@@ -12,9 +12,12 @@ use filament::spool_change::CheckedEdit;
 use filament::spool_change::SpoolEdit;
 use filament::spool_code::SpoolCode;
 use rust_decimal::Decimal;
+use sea_query::{Expr, ExprTrait, LockType, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -42,14 +45,32 @@ struct Details {
 }
 
 async fn details(change: &mut Change<'_>, code: &str) -> Result<Details, Failure> {
-    let found: Option<Details> = sqlx::query_as(
-        "select id, starting_weight_grams as starting, own_spool_weight_grams as own_spool, \
-         bought_as <> 'refill' and reusable_spool_type_id is null as on_own_spool, \
-         bought_on, seller, order_number, price, currency, lot, notes from spools where code = $1 for update",
-    )
-    .bind(code)
-    .fetch_optional(&mut **change)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns([
+            "id",
+            "bought_on",
+            "seller",
+            "order_number",
+            "price",
+            "currency",
+            "lot",
+            "notes",
+        ])
+        .expr_as(Expr::col("starting_weight_grams"), "starting")
+        .expr_as(Expr::col("own_spool_weight_grams"), "own_spool")
+        .expr_as(
+            Expr::col("bought_as")
+                .ne("refill")
+                .and(Expr::col("reusable_spool_type_id").is_null()),
+            "on_own_spool",
+        )
+        .from("spools")
+        .and_where(Expr::col("code").eq(code))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let found = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **change)
+        .await?;
     found.ok_or_else(no_spool)
 }
 
@@ -150,27 +171,36 @@ pub async fn apply(change: &mut Change<'_>, code: &str, form: SpoolEdit) -> Resu
     if changed.is_empty() {
         return Ok(());
     }
+    save(change, before.id, &edit, own_spool).await?;
+    record(change, before.id, "edited", Value::Object(changed)).await?;
+    Ok(())
+}
+
+async fn save(
+    change: &mut Change<'_>,
+    id: Uuid,
+    edit: &CheckedEdit,
+    own_spool: Option<Decimal>,
+) -> sqlx::Result<()> {
     let (price, currency) = match &edit.price {
         Some(price) => (Some(price.amount), Some(price.currency.as_str())),
         None => (None, None),
     };
-    sqlx::query(
-        "update spools set starting_weight_grams = $2, own_spool_weight_grams = $3, \
-         bought_on = $4, seller = $5, price = $6, currency = $7, lot = $8, notes = $9, \
-         order_number = $10 where id = $1",
-    )
-    .bind(before.id)
-    .bind(edit.starting_weight_grams)
-    .bind(own_spool)
-    .bind(edit.bought_on)
-    .bind(edit.seller.as_deref())
-    .bind(price)
-    .bind(currency)
-    .bind(edit.lot.as_deref())
-    .bind(edit.notes.as_deref())
-    .bind(edit.order_number.as_deref())
-    .execute(&mut **change)
-    .await?;
-    record(change, before.id, "edited", Value::Object(changed)).await?;
+    let (sql, args) = Query::update()
+        .table("spools")
+        .value("starting_weight_grams", edit.starting_weight_grams)
+        .value("own_spool_weight_grams", own_spool)
+        .value("bought_on", edit.bought_on)
+        .value("seller", edit.seller.as_deref())
+        .value("price", price)
+        .value("currency", currency)
+        .value("lot", edit.lot.as_deref())
+        .value("notes", edit.notes.as_deref())
+        .value("order_number", edit.order_number.as_deref())
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **change)
+        .await?;
     Ok(())
 }

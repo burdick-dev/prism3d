@@ -47,6 +47,7 @@ use crate::tags;
 use crate::used_up;
 
 mod add;
+pub(crate) mod store;
 use add::add;
 pub use add::add_spools;
 
@@ -223,11 +224,7 @@ async fn check_place(
             None => Ok(None),
         };
     };
-    let found: Option<(Uuid, String, Option<i32>)> =
-        sqlx::query_as("select id, kind, position_count from places where code = $1 for share")
-            .bind(crate::places::normal(place))
-            .fetch_optional(&mut **transaction)
-            .await?;
+    let found = store::shared_place(transaction, crate::places::normal(place)).await?;
     let (id, kind, positions) =
         found.ok_or_else(|| Failure::Refused("No place has that code.".to_string()))?;
     check_position(positions, spools.position).map_err(Failure::Refused)?;
@@ -250,41 +247,9 @@ async fn insert(
     edits: &Edits,
 ) -> Result<Added, Failure> {
     let id = Uuid::new_v4();
-    let (price, currency) = match &spools.price {
-        Some(price) => (Some(price.amount), Some(price.currency.as_str())),
-        None => (None, None),
-    };
-    let code: String = sqlx::query_scalar(
-        "insert into spools (id, catalog_id, place_id, home_place_id, starting_weight_grams, \
-         remaining_weight_grams, bought_as, own_spool_weight_grams, price, currency, seller, \
-         bought_on, lot, position, details, details_edited, order_number, notes, to_choose, \
-         on_order) values ($1, $2, (select id from places where code = $3), \
-         (select id from places where code = $3 and kind = any($16)), \
-         $4, $12, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $17, $18, $19, $20) returning code",
-    )
-    .bind(id)
-    .bind(link)
-    .bind(spools.place.as_deref().map(crate::places::normal))
-    .bind(spools.starting_weight_grams)
-    .bind(spools.bought_as.as_str())
-    .bind(spools.own_spool_weight_grams)
-    .bind(price)
-    .bind(currency)
-    .bind(spools.seller.as_deref())
-    .bind(spools.bought_on)
-    .bind(spools.lot.as_deref())
-    .bind(spools.remaining_weight_grams)
-    .bind(spools.position)
-    .bind(copy.map(sqlx::types::Json))
-    .bind(sqlx::types::Json(edits))
-    .bind(&HOME_KINDS[..])
-    .bind(spools.order_number.as_deref())
-    .bind(spools.notes.as_deref())
-    .bind(to_choose(spools).map(sqlx::types::Json))
-    .bind(spools.on_order)
-    .fetch_one(&mut **transaction)
-    .await
-    .map_err(too_large)?;
+    let code = store::insert(transaction, id, spools, link, copy, edits)
+        .await
+        .map_err(too_large)?;
     let detail = added(
         spools.starting_weight_grams,
         spools.remaining_weight_grams,

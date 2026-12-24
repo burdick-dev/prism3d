@@ -9,8 +9,11 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -67,17 +70,27 @@ pub async fn remove(
 pub async fn take_off(state: &AppState, code: &str, id: Uuid) -> Result<(), Failure> {
     let mut change = state.pool.begin().await?;
     let spool = history::current(&mut change, code).await?;
-    let removed: Option<(String, String)> = sqlx::query_as(
-        "delete from spool_tags where id = $1 and spool_id = $2 returning kind, value",
-    )
-    .bind(id)
-    .bind(spool.id)
-    .fetch_optional(&mut *change)
-    .await?;
+    let removed = delete_tag(&mut change, spool.id, id).await?;
     let (kind, value) =
         removed.ok_or_else(|| Failure::NotFound("This spool has no such tag.".to_string()))?;
     let detail = json!({ "kind": kind, "value": value });
     history::record(&mut change, spool.id, "tag_removed", detail).await?;
     change.commit().await?;
     Ok(())
+}
+
+async fn delete_tag(
+    change: &mut history::Change<'_>,
+    spool: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<(String, String)>> {
+    let (sql, args) = Query::delete()
+        .from_table("spool_tags")
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("spool_id").eq(spool))
+        .returning(Query::returning().columns(["kind", "value"]))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(&mut **change)
+        .await
 }

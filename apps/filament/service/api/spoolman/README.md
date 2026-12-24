@@ -17,7 +17,7 @@ It follows Spoolman's REST API as of the release `info.x-spoolman-release` names
 - `clients/` holds a contract for each client, written from its source at a pinned commit: the calls it makes, the bodies it sends, and the fields it reads. A field it `needs`, and fails without, must always be sent; one it only `reads` may be left out. `clients.ts` holds each contract against the document; a concrete path such as `/setting/currency` reaches the template that names it. The `spoolman` integration suite sends these calls to the real service backed by disposable Postgres and checks the spool in the native API afterwards. It validates JSON request bodies against the operation before sending them (except intentionally malformed inputs), and validates real HTTP response statuses, content types, and bodies against the document.
 - `python3 -m tools.ci.openapi_compatibility --base origin/main` compares both Prism3D Filament v1 contracts with the base revision using `oasdiff` 1.46.0. This protects existing Prism3D client contracts as well as the separate check against pinned upstream Spoolman. CI uses the tested merge's first parent as the base. Review still checks changes to units and behavior described in prose.
 
-Run `bun run api:lint`, `bun test crates/filament-service/api`, and `cargo test --locked -p filament-service --test spoolman`.
+Run `bun run api:lint`, `bun test apps/filament/service/api`, and `cargo test --locked -p filament-service --test spoolman`.
 
 ## What it covers
 

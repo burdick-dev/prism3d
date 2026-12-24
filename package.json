@@ -20,7 +20,7 @@
     "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps host/web/src host/web/release-document.test.ts shared/web",
     "test:release": "bun test --preload ./host/web/workshop/__tests__/setup.ts host/web/workshop",
     "test:release-artifacts": "bun test host/web/__tests__",
-    "api:lint": "spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spectral.mjs crates/filament-service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset crates/filament-service/api/spoolman/spectral.mjs crates/filament-service/api/spoolman/spoolman.yaml"
+    "api:lint": "spectral lint --fail-severity=warn --ruleset apps/filament/service/api/spectral.mjs apps/filament/service/api/v1.yaml && spectral lint --fail-severity=warn --ruleset apps/filament/service/api/spoolman/spectral.mjs apps/filament/service/api/spoolman/spoolman.yaml"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.4",

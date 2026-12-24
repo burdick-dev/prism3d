@@ -6,6 +6,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ class Compatibility(unittest.TestCase):
                 self.subTest(results=results),
                 redirect_stdout(StringIO()),
                 patch.object(process, "output", side_effect=["oasdiff version 1.46.0\n", f"{SHA}\n"]) as output,
+                patch.object(process, "run", return_value=CompletedProcess([], 0)),
                 patch.object(gate, "compatible", side_effect=results) as check,
             ):
                 self.assertEqual(gate.main(BASE), int(not all(results)))
@@ -33,10 +35,14 @@ class Compatibility(unittest.TestCase):
                 self.assertEqual(
                     [call.args for call in check.call_args_list],
                     [
-                        (f"{SHA}:crates/filament-service/api/{path}", f"crates/filament-service/api/{path}")
+                        (f"{SHA}:apps/filament/service/api/{path}", f"apps/filament/service/api/{path}")
                         for path in ("v1.yaml", "spoolman/spoolman.yaml")
                     ],
                 )
+
+    def test_a_pre_move_base_still_compares_the_published_contract(self) -> None:
+        with patch.object(process, "run", return_value=CompletedProcess([], 1)):
+            self.assertEqual(gate.baseline(SHA, "v1.yaml"), f"{SHA}:crates/filament-service/api/v1.yaml")
 
     def test_missing_or_unpinned_tool_and_unavailable_base_fail_before_comparison(self) -> None:
         for outputs in (

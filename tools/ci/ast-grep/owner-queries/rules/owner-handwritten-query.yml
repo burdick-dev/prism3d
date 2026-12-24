@@ -8,7 +8,7 @@ files:
   - apps/production/service/src/**/*.rs
   - apps/projects/service/src/**/*.rs
   - crates/ai/src/**/*.rs
-  - crates/filament-service/src/**/*.rs
+  - apps/filament/service/src/**/*.rs
   - crates/home-assistant/src/**/*.rs
   - crates/identity/src/**/*.rs
   - crates/prism3d/src/**/*.rs

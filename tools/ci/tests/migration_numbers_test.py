@@ -22,9 +22,9 @@ class MigrationNumbers(unittest.TestCase):
             check_repository(self.root)
 
     def test_independent_services_can_reuse_numbers(self) -> None:
-        for service in ("crates/prism3d", "crates/filament-service", "apps/projects/service"):
+        for service in ("crates/prism3d", "apps/filament/service", "apps/projects/service"):
             self.add(service, "0001_initial.sql")
-        self.add("crates/filament-service", "standalone/0000_baseline.sql")
+        self.add("apps/filament/service", "standalone/0000_baseline.sql")
         self.add("apps/projects/service", "README.md")
         self.assertEqual(check_repository(self.root), [])
 
@@ -35,8 +35,8 @@ class MigrationNumbers(unittest.TestCase):
     def test_every_conflicting_path_is_reported_and_renumbering_clears_it(self) -> None:
         shipped = self.add("crates/prism3d", "0043_accounts.sql")
         new = self.add("crates/prism3d", "43_controls.sql")
-        standalone = self.add("crates/filament-service", "standalone/0033_local_identity.sql")
-        shared = self.add("crates/filament-service", "0033_inventory.sql")
+        standalone = self.add("apps/filament/service", "standalone/0033_local_identity.sql")
+        shared = self.add("apps/filament/service", "0033_inventory.sql")
         self.assertEqual(
             check_repository(self.root),
             [Duplicate(33, (shared, standalone)), Duplicate(43, (shipped, new))],

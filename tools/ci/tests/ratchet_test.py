@@ -29,8 +29,8 @@ class Lines(unittest.TestCase):
         self.assertEqual(
             measure_source(
                 [
-                    ("crates/filament-service/src/public_api/tests.rs", long),
-                    ("crates/filament-service/tests/inventory/main.rs", long),
+                    ("apps/filament/service/src/public_api/tests.rs", long),
+                    ("apps/filament/service/tests/inventory/main.rs", long),
                     ("host/web/workshop/__tests__/card.test.ts", long),
                 ]
             ),

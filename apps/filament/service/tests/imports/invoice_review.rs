@@ -12,7 +12,10 @@ use support::service;
 
 const REVIEW: &str = "/api/filament/invoices/review";
 
-const EMAIL: &[u8] = include_bytes!("../../../filament/tests/fixtures/invoices/bambu-us-order.eml");
+const EMAIL: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../crates/filament/tests/fixtures/invoices/bambu-us-order.eml"
+));
 
 async fn send(service: &Service, file: &[u8], kind: &str) -> (u16, Value) {
     let response = support::workshop_client("member")

@@ -18,14 +18,14 @@ class Changes(unittest.TestCase):
         self.assertEqual(select([], self.consumers), Selection(SERVICES, WEB, APPS, POSTGRES))
         self.assertEqual(
             select(
-                ["README.md", "docs/development/ci.md", "crates/filament-service/migrations/README.md"], self.consumers
+                ["README.md", "docs/development/ci.md", "apps/filament/service/migrations/README.md"], self.consumers
             ),
             Selection(),
         )
 
     def test_implementation_changes_select_only_the_owning_service_or_web_lane_and_browser(self) -> None:
         for app, service in (
-            ("filament", "crates/filament-service/tests/inventory/main.rs"),
+            ("filament", "apps/filament/service/tests/inventory/main.rs"),
             ("filament", "apps/filament/service/tests/inventory/main.rs"),
             ("printers", "apps/printers/service/tests/preferences.rs"),
             ("projects", "apps/projects/service/tests/library.rs"),
@@ -48,7 +48,7 @@ class Changes(unittest.TestCase):
 
     def test_legacy_in_tree_service_dependencies_keep_their_consumer_integration_tests(self) -> None:
         for path, owner, services in (
-            ("crates/filament-service/src/lib.rs", "filament", {"filament", "printers"}),
+            ("apps/filament/service/src/lib.rs", "filament", {"filament", "printers"}),
             ("apps/filament/service/src/lib.rs", "filament", {"filament", "printers"}),
             ("crates/filament/src/import/mod.rs", "filament", {"filament", "host", "printers"}),
             ("apps/printers/service/src/lib.rs", "printers", {"filament", "printers"}),

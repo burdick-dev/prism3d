@@ -7,6 +7,7 @@ from pathlib import Path
 APP_PATHS = {
     "filament": (
         "apps/filament/",
+        # Tested-merge selection also classifies deletions from the old root.
         "crates/filament-service/",
         "crates/filament/",
     ),

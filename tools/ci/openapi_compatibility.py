@@ -9,10 +9,9 @@ from typing import TypedDict
 from tools import process
 
 OASDIFF_VERSION = "1.46.0"
-CONTRACTS = (
-    "crates/filament-service/api/v1.yaml",
-    "crates/filament-service/api/spoolman/spoolman.yaml",
-)
+CONTRACTS = ("v1.yaml", "spoolman/spoolman.yaml")
+API = "apps/filament/service/api"
+PRE_MOVE_API = "crates/filament-service/api"
 # Unlike oasdiff's defaults, v1 protects deprecated paths and fields, optional
 # response fields and headers, and the documented errors and defaults.
 RULES = "tools/ci/openapi_compatibility_levels.txt"
@@ -75,6 +74,14 @@ def compatible(base: str, revision: str) -> bool:
     return True
 
 
+def baseline(commit: str, contract: str) -> str:
+    """Use the old root only for a base that predates the service move."""
+    current = f"{commit}:{API}/{contract}"
+    if process.run(["git", "cat-file", "-e", current], check=False).returncode == 0:
+        return current
+    return f"{commit}:{PRE_MOVE_API}/{contract}"
+
+
 def compare(base: str) -> int:
     """Compare both working-tree contracts to the same locally available Git commit."""
     version = process.output(["oasdiff", "--version"]).strip()
@@ -84,8 +91,9 @@ def compare(base: str) -> int:
     commit = process.output(["git", "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"]).strip()
     failed = False
     for contract in CONTRACTS:
-        print(f"Checking {contract} against {commit}", flush=True)
-        failed |= not compatible(f"{commit}:{contract}", contract)
+        revision = f"{API}/{contract}"
+        print(f"Checking {revision} against {commit}", flush=True)
+        failed |= not compatible(baseline(commit, contract), revision)
     return int(failed)
 
 

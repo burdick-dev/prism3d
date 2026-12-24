@@ -39,7 +39,7 @@ Register the **same Filament module** with the host in both releases. It receive
 - It applies its own pending migrations before serving requests and refuses to start if one fails.
 - No foreign key points into or out of its tables from another app. A printer, a job or a project is held as that app's id. Machine job identity, measured usage and positions arrive through the Machines contract ([#535](https://github.com/burdick-dev/prism3d/issues/535)), as [ADR 0010](0010-running-services.md#what-535-537-and-569-implement) specifies. Filament alone resolves historical occupancy to spools, applies corrections and writes the inventory ledger. It tolerates an id whose record Machines no longer has; ambiguous occupancy remains unassigned for review.
 
-The fresh PostgreSQL [Filament baseline](../../crates/filament-service/migrations/README.md)
+The fresh PostgreSQL [Filament baseline](../../apps/filament/service/migrations/README.md)
 is shared by bundled, standalone and Supervisor ingress releases. None of
 their admission modes owns identity tables in the inventory database. [#537](https://github.com/burdick-dev/prism3d/issues/537)
 and [#539](https://github.com/burdick-dev/prism3d/issues/539) retire the shared

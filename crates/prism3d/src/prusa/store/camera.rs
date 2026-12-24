@@ -64,9 +64,7 @@ impl Accounts<'_> {
             .and_where(Expr::col("id").eq(printer))
             .and_where(Expr::col("cloud_snapshots"))
             .take();
-        if matches!(read, Read::Transaction(_)) {
-            lock(&mut statement, read.engine(), LockType::Share);
-        }
+        lock(&mut statement, read.engine(), LockType::Share);
         let (id, organization_id, hardware) =
             query_read!(read, statement, query_as_with, fetch_optional)
                 .map_err(internal("check Prusa photo binding"))?

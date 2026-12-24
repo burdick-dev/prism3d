@@ -3,41 +3,39 @@ import { build } from "vite";
 import { releaseDocument } from "../../host/web/release-document";
 import { browserScratch } from "../browser-scratch";
 import { networkFixture } from "./network-fixture";
-import { type AppOwner, isAppOwner, type PublicationKind, publishOwner, publishStandIn } from "./publications";
+import { type AppOwner, contractOwners, publishOwner, publishStandIn } from "./publications";
 import { browserOrigin, ownerApiOrigin } from "./settings";
 
 const ownerOrigin = ownerApiOrigin();
 const scratch = browserScratch("prism3d-contracts-");
 const files = new Map<string, string>();
-const builds = new Map<string, ReturnType<typeof publishOwner>>();
 const fixtures = new Map<string, ReturnType<typeof networkFixture>>();
+
+type LoadPublication = () => ReturnType<typeof publishOwner>;
 
 function indexAssets(base: string, directory: string) {
   for (const file of new Bun.Glob("**/*").scanSync(directory)) files.set(`${base}${file}`, join(directory, file));
 }
 
-function publication(id: AppOwner | "settings", kind: PublicationKind) {
-  const key = `${kind}-${id}`;
-  const built = builds.get(key);
-  if (built) return built;
-  const directory = join(scratch, key);
-  const build = kind === "owner" || id === "settings" ? publishOwner(id, directory) : publishStandIn(id, directory);
-  const next = build.then((result) => {
-    indexAssets(result.base, result.artifacts);
-    return result;
-  });
-  builds.set(key, next);
-  return next;
+function lazyPublication(build: LoadPublication): LoadPublication {
+  let published: ReturnType<LoadPublication> | undefined;
+  return () =>
+    (published ??= build().then((result) => {
+      indexAssets(result.base, result.artifacts);
+      return result;
+    }));
 }
 
-async function documentResponse(
-  owner: AppOwner,
-  kind: PublicationKind,
-  prefix: string,
-  settings: boolean,
-  upstream: boolean,
-) {
-  const apps = await Promise.all([publication(owner, kind), ...(settings ? [publication("settings", "owner")] : [])]);
+// Requests select a loader; only the configured owners supply build paths.
+const publications = contractOwners.map((owner) => ({
+  owner,
+  loadOwner: lazyPublication(() => publishOwner(owner, join(scratch, `owner-${owner}`))),
+  loadStandIn: lazyPublication(() => publishStandIn(owner, join(scratch, `stand-in-${owner}`))),
+}));
+const loadSettings = lazyPublication(() => publishOwner("settings", join(scratch, "owner-settings")));
+
+async function documentResponse(load: LoadPublication, prefix: string, settings: boolean, upstream: boolean) {
+  const apps = await Promise.all([load(), ...(settings ? [loadSettings()] : [])]);
   const { importMap, manifest } = releaseDocument(apps, { lit: "/assets/lit.js", runtime: "/assets/runtime.js" });
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Publication conformance</title>
@@ -87,18 +85,21 @@ async function fetchFixture(request: Request) {
   if (url.pathname === "/health") return new Response("ready");
   const asset = files.get(url.pathname);
   if (asset) return new Response(Bun.file(asset));
-  const [, owner, kind, testId, ...api] = url.pathname.split("/");
-  if (!isAppOwner(owner) || (kind !== "owner" && kind !== "stand-in") || !testId) {
+  const [, requestedOwner, kind, testId, ...api] = url.pathname.split("/");
+  const publication = publications.find(({ owner }) => owner === requestedOwner);
+  if (!publication || (kind !== "owner" && kind !== "stand-in") || !testId) {
     return new Response(null, { status: 404 });
   }
+  const { owner, loadOwner, loadStandIn } = publication;
+  const load = kind === "owner" ? loadOwner : loadStandIn;
   const prefix = `/${owner}/${kind}/${testId}`;
   if (api[0] === "contributions") {
     const settingsPrefix = `${prefix}/contributions`;
-    if (api.length === 2 && api[1] === "settings") return documentResponse(owner, kind, settingsPrefix, true, false);
+    if (api.length === 2 && api[1] === "settings") return documentResponse(load, settingsPrefix, true, false);
     return serveNetworkFixture(request, settingsPrefix, `/${api.slice(1).join("/")}`.replace(/\/$/, ""));
   }
   const upstream = kind === "owner" && owner !== "projects" && ownerOrigin !== undefined;
-  if (api.length === 0) return documentResponse(owner, kind, prefix, false, upstream);
+  if (api.length === 0) return documentResponse(load, prefix, false, upstream);
   const path = `/${api.join("/")}`.replace(/\/$/, "");
   if (upstream) {
     if (isOwnerRead(owner, path)) return forwardRead(request, path);

@@ -138,41 +138,31 @@ async fn a_hold_cannot_switch_or_drop_the_inspected_plate_on_retry_or_release() 
 }
 
 #[tokio::test]
-async fn upgrading_does_not_assign_a_plate_to_an_uncertain_whole_package_hold() {
-    let db = test_support::postgres().await;
-    let pool = &db.pool;
-    let mut migrations = sqlx::migrate!("./migrations");
-    migrations.dangerous_set_table_name("_project_migrations");
-    migrations.run_to(26, pool).await.unwrap();
+async fn a_restart_preserves_an_uncertain_whole_package_hold_without_assigning_a_plate() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
     let owner = Uuid::new_v4();
-    let id = Uuid::new_v4();
-    let artifact = sqlx::query_scalar(
-        "with location as (
-             insert into project_storage_locations(name,kind) values ('Workshop','deployment') returning id
-         ), package as (
-             insert into project_artifacts(profile_id,upload_id,location_id,kind,original,plates,manifest,manifest_sha256)
-             select $1,gen_random_uuid(),id,'sliced_3mf',
-                    jsonb_build_object('file_name','parts.3mf','size',100,'sha256',repeat('a',64)),
-                    '[{\"number\":2},{\"number\":7}]','{}',decode(repeat('b',64),'hex')
-             from location returning id
-         )
-         insert into project_production_references(id,profile_id,artifact_id,state)
-         select $2,$1,id,'uncertain' from package returning artifact_id",
-    )
-    .bind(owner)
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    migrations.run(pool).await.unwrap();
+    let (saved, _) = staged_package(&api, owner).await;
+    let artifact = uuid(&saved["id"]);
     let original = Reference {
-        id,
+        id: Uuid::new_v4(),
         profile: owner,
         target: Target::Artifact(artifact),
     };
+    assert_eq!(original.acquire(api.pool()).await.unwrap(), State::Pending);
+    original.apply(api.pool(), Change::Start).await.unwrap();
+    assert_eq!(
+        original.apply(api.pool(), Change::Uncertain).await.unwrap(),
+        State::Uncertain
+    );
+
+    let postgres = api.postgres.clone();
+    drop(api);
+    let restarted = Api::start_on(postgres, storage.config()).await;
+    let pool = restarted.pool();
     assert_eq!(original.acquire(pool).await.unwrap(), State::Uncertain);
     let numbered = Reference {
-        id,
+        id: original.id,
         ..plate(owner, artifact, 2)
     };
     assert!(matches!(numbered.acquire(pool).await, Err(Error::Conflict)));

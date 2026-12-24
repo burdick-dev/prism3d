@@ -14,7 +14,7 @@ use prism3d_host::LocalIdentity;
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::ingress::VerifiedUser;
-use prism3d_identity::sign_in::permissions::{self, Action};
+use prism3d_identity::sign_in::permissions::Action;
 use sqlx::{PgConnection, PgPool, PgTransaction};
 
 use crate::{AppState, Failure, Mode};
@@ -94,9 +94,13 @@ pub struct Admin {
 enum Proof {
     Bundled(Arc<LocalIdentity>, Arc<Caller>),
     PrivateFixture,
-    Local(Session),
+    Local(LocalAuthority, Session),
     Ingress(VerifiedUser),
 }
+
+/// The local Host pool used only for the sign-in write fence.
+#[derive(Clone)]
+pub(crate) struct LocalAuthority(pub(crate) PgPool);
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = StatusCode;
@@ -121,6 +125,11 @@ impl FromRequestParts<AppState> for Admin {
                     .ok_or(StatusCode::FORBIDDEN)?,
             ),
             Mode::Standalone => Proof::Local(
+                parts
+                    .extensions
+                    .get::<LocalAuthority>()
+                    .cloned()
+                    .ok_or(StatusCode::FORBIDDEN)?,
                 parts
                     .extensions
                     .remove::<Session>()
@@ -169,25 +178,16 @@ impl Admin {
                     .await?
                     .ok_or(Failure::Forbidden)?,
             ),
-            _ => None,
+            Proof::Local(host, session) => Some(
+                prism3d_host::hold_local_filament_administration(&host.0, session, require_sign_in)
+                    .await?
+                    .ok_or(Failure::Forbidden)?,
+            ),
+            Proof::PrivateFixture | Proof::Ingress(_) => None,
         };
         let second_guard = before.await?;
-        let mut tx = self.pool.begin().await?;
+        let tx = self.pool.begin().await?;
         self.confirm_ingress().await?;
-        if let Proof::Local(session) = &self.proof
-            && !permissions::hold(&mut tx, session, Action::Administer).await?
-        {
-            return Err(Failure::Forbidden);
-        }
-        if require_sign_in && matches!(self.proof, Proof::Local(_)) {
-            let required: bool =
-                sqlx::query_scalar("select required from sign_in_policy for share")
-                    .fetch_one(&mut *tx)
-                    .await?;
-            if !required {
-                return Err(Failure::Forbidden);
-            }
-        }
         Ok((
             AdminTransaction {
                 tx,

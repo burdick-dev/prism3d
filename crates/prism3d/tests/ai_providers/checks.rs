@@ -5,7 +5,6 @@ use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 
 use crate::KEY;
 use crate::Workshop;
@@ -16,8 +15,8 @@ use crate::other_settings_key;
 use crate::settings_key;
 
 /// A workshop with the fake provider, and Ada signed in to it.
-async fn signed_in(pool: &PgPool) -> (Workshop, String) {
-    let workshop = Workshop::new(pool, settings_key()).await;
+async fn signed_in(db: &common::Database) -> (Workshop, String) {
+    let workshop = Workshop::new(db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     (workshop, ada)
 }
@@ -43,7 +42,7 @@ async fn connected(workshop: &Workshop, cookie: &str, form: Value) -> Value {
 #[tokio::test]
 async fn each_provider_lists_its_models_in_its_own_shape() {
     let db = common::database().await;
-    let (workshop, ada) = signed_in(&db.pool).await;
+    let (workshop, ada) = signed_in(&db).await;
     let listed = connected(&workshop, &ada, anthropic(Some(KEY))).await;
     assert_eq!(
         listed["models"][0],
@@ -69,7 +68,7 @@ async fn each_provider_lists_its_models_in_its_own_shape() {
 #[tokio::test]
 async fn a_provider_that_refuses_the_key_is_not_saved() {
     let db = common::database().await;
-    let (workshop, ada) = signed_in(&db.pool).await;
+    let (workshop, ada) = signed_in(&db).await;
     let (status, refused) = workshop.add(&ada, anthropic(Some("sk-someone-else"))).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(refused["code"], "key_refused");
@@ -90,7 +89,7 @@ async fn a_provider_that_refuses_the_key_is_not_saved() {
 #[tokio::test]
 async fn an_edit_to_an_address_that_does_not_answer_keeps_the_provider_as_it_was() {
     let db = common::database().await;
-    let (workshop, ada) = signed_in(&db.pool).await;
+    let (workshop, ada) = signed_in(&db).await;
     let (_, local) = workshop.add(&ada, workshop.local("v1", None)).await;
     let closed = compatible("http://127.0.0.1:9/v1", Some("127.0.0.1:9"), None);
     let (status, refused) = workshop.change(&ada, &local["id"], closed).await;
@@ -102,10 +101,10 @@ async fn an_edit_to_an_address_that_does_not_answer_keeps_the_provider_as_it_was
 #[tokio::test]
 async fn a_key_this_server_cannot_open_is_neither_checked_nor_listed() {
     let db = common::database().await;
-    let (first, ada) = signed_in(&db.pool).await;
+    let (first, ada) = signed_in(&db).await;
     let (_, claude) = first.add(&ada, anthropic(Some(KEY))).await;
     for settings_key in [other_settings_key(), None] {
-        let second = Workshop::new(&db.pool, settings_key).await;
+        let second = Workshop::new(&db, settings_key).await;
         let (status, refused) = second.offered(&ada, &claude["id"]).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(refused["code"], "no_settings_key");
@@ -118,7 +117,7 @@ async fn a_key_this_server_cannot_open_is_neither_checked_nor_listed() {
 #[tokio::test]
 async fn a_provider_is_reached_only_within_the_network_rules() {
     let db = common::database().await;
-    let (workshop, ada) = signed_in(&db.pool).await;
+    let (workshop, ada) = signed_in(&db).await;
     for (path, code) in [
         ("slow", "timeout"),
         ("big", "answer"),
@@ -164,7 +163,7 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
 #[tokio::test]
 async fn listing_models_needs_a_signed_in_profile() {
     let db = common::database().await;
-    let (workshop, ada) = signed_in(&db.pool).await;
+    let (workshop, ada) = signed_in(&db).await;
     let (_, claude) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let path = format!("/{}/models", claude["id"].as_str().expect("an id"));
     let (status, _) = workshop.send("", Method::GET, &path, None).await;

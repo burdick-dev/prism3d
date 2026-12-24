@@ -168,17 +168,9 @@ async fn an_inflight_qualification_cannot_leave_a_hole_or_reorder_commits() {
 }
 
 #[tokio::test]
-async fn migration_does_not_invent_replay_order_or_an_exact_legacy_binding() {
-    let db = test_support::postgres().await;
-    sqlx::migrate!("../../../crates/prism3d/migrations")
-        .run_to(71, &db.pool)
-        .await
-        .unwrap();
+async fn a_print_without_an_exact_binding_does_not_enter_the_replay_stream() {
+    let db = database().await;
     let mut connection = db.pool.acquire().await.unwrap();
-    let old = qualify(&mut connection, Some(Uuid::new_v4()))
-        .await
-        .unwrap();
-    crate::migrate(&db.pool).await.unwrap();
     let unbound = qualify(&mut connection, None).await.unwrap();
     let current = qualify(&mut connection, Some(Uuid::new_v4()))
         .await
@@ -188,14 +180,13 @@ async fn migration_does_not_invent_replay_order_or_an_exact_legacy_binding() {
     let page = port.read_changes(&grant, None).await.unwrap();
     assert_eq!(page.next().position, 1);
     assert_eq!(page.changes()[0].record.print().print, current.into());
-    let old_still_recorded: i64 =
-        sqlx::query_scalar("select count(*) from recorded_prints where id in ($1,$2)")
-            .bind(old)
+    let still_recorded: bool =
+        sqlx::query_scalar("select exists (select from recorded_prints where id = $1)")
             .bind(unbound)
             .fetch_one(&db.pool)
             .await
             .unwrap();
-    assert_eq!(old_still_recorded, 2);
+    assert!(still_recorded);
 }
 
 #[tokio::test]

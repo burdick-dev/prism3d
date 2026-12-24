@@ -267,15 +267,13 @@ async fn delete_unused(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<bool, Api
     Ok(result.rows_affected() != 0)
 }
 
-/// Migration 5 preserves the previous S3 fingerprint and encrypted settings.
-/// Never guess another destination for an already bound deployment slot.
+/// Register the deployment destination without retargeting an in-use location.
 pub(crate) async fn register_deployment(
     pool: &PgPool,
     storage: &Storage,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     lock(&mut tx).await?;
-    resolve_legacy(&mut tx, storage).await?;
     let Some(bucket) = storage.deployment_bucket() else {
         return tx.commit().await;
     };
@@ -304,51 +302,12 @@ pub(crate) async fn register_deployment(
     tx.commit().await
 }
 
-/// In the old service a deployment override took precedence over saved S3
-/// credentials. Its first import recorded the override's digest. Compare with
-/// the *saved* destination, even if the original deployment is offline today.
-async fn resolve_legacy(tx: &mut PgTransaction<'_>, storage: &Storage) -> Result<(), sqlx::Error> {
-    let row: Option<Location> = sqlx::query_as(
-        "select l.*, false as in_use from project_storage_locations l where kind='legacy'",
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(row) = row else {
-        return Ok(());
-    };
-    let destination = row.external().ok_or(sqlx::Error::RowNotFound)?;
-    let saved = destination.id("external");
-    let use_saved = match row.bound_destination.as_deref() {
-        Some(bound) => bound == saved,
-        None => matches!(storage, Storage::Bundled(_)),
-    };
-    if use_saved {
-        sqlx::query(
-            "update project_storage_locations set kind='external', bound_destination=$1,
-             name='External Library' where id=$2",
-        )
-        .bind(saved.as_slice())
-        .bind(row.id)
-        .execute(&mut **tx)
-        .await?;
-    } else {
-        sqlx::query(
-            "update project_storage_locations set kind='deployment', endpoint=null,
-             bucket=null,region=null,credentials=null where id=$1",
-        )
-        .bind(row.id)
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
-}
-
 async fn reconcile_deployment(
     tx: &mut PgTransaction<'_>,
     digest: &[u8],
 ) -> Result<bool, sqlx::Error> {
-    // Bind pre-settings projects once. A corrected deployment with no references
-    // gets a fresh ID, invalidating stale import forms instead of redirecting them.
+    // A corrected deployment with no references gets a fresh ID, invalidating
+    // stale import forms instead of redirecting them.
     let candidate: Option<Uuid> = sqlx::query_scalar(
         "select id from project_storage_locations
          where kind='deployment' and bound_destination is distinct from $1
@@ -361,11 +320,8 @@ async fn reconcile_deployment(
         return Ok(false);
     };
     let changed = sqlx::query(
-        "update project_storage_locations set bound_destination=$1,
-            revision_rules=case when bound_destination is null then revision_rules else '{}' end,
-            id=case when bound_destination is null then id else gen_random_uuid() end
-         where id=$2 and (bound_destination is null or not exists(
-            select from project_location_references where location_id=$2))",
+        "update project_storage_locations set bound_destination=$1, revision_rules='{}', id=gen_random_uuid()
+         where id=$2 and not exists(select from project_location_references where location_id=$2)",
     )
     .bind(digest)
     .bind(id)

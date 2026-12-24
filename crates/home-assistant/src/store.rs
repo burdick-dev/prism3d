@@ -3,7 +3,16 @@
 #[cfg(test)]
 mod tests;
 
-use prism3d_contracts::host::source_bindings_v1::BindingPresence;
+use std::sync::Arc;
+use std::time::Duration;
+
+use prism3d_contracts::host::{
+    configuration_v1::SourceId,
+    source_bindings_v1::{
+        BindingCheck, BindingOwner, BindingPresence, SourceBindingChecks, SourceBindings,
+        SourceBindingsGrant, SourceChange, SourceChangeError,
+    },
+};
 use prism3d_home_assistant_protocol::client::{self, Connect, Error, Socket};
 use prism3d_identity::ingress::Ingress;
 use sqlx::{PgConnection, PgPool};
@@ -38,7 +47,7 @@ impl Connection {
         }
     }
 
-    pub fn token(&self) -> Option<&str> {
+    fn token(&self) -> Option<&str> {
         match &self.auth {
             Auth::Manual(token) => Some(token),
             Auth::Supervisor(_) => None,
@@ -66,10 +75,41 @@ pub struct SavedConnection {
     pub revision: Uuid,
 }
 
+impl SavedConnection {
+    /// Hold this exact manual provider credential through outlet acknowledgement.
+    /// An identical save can advance the revision without replacing the
+    /// credential. A different credential or source cannot validate this socket.
+    ///
+    /// # Errors
+    /// Returns a database error when Host cannot verify or lock the credential.
+    pub async fn hold_credentials(&self, pool: &PgPool) -> sqlx::Result<Option<Box<dyn Send>>> {
+        let mut tx = pool
+            .begin_with("begin isolation level read committed")
+            .await?;
+        // Bound the server-side lock wait as well as the command's deadline.
+        sqlx::query("set local statement_timeout = '5s'")
+            .execute(&mut *tx)
+            .await?;
+        let matched: Option<bool> = sqlx::query_scalar(
+            "select true from home_assistant_connection
+             where source_id = $1 and url = $2 and access_token = $3 for share",
+        )
+        .bind(self.source_id)
+        .bind(&self.credentials.url)
+        .bind(self.credentials.token())
+        .fetch_optional(&mut *tx)
+        .await?;
+        Ok(matched.map(|_| Box::new(tx) as Box<dyn Send>))
+    }
+}
+
 pub async fn load(pool: &PgPool) -> Result<Option<SavedConnection>, sqlx::Error> {
-    sqlx::query_as("select url, access_token, source_id, revision from home_assistant_connection")
-        .fetch_optional(pool)
-        .await
+    sqlx::query_as(
+        "select url, access_token, source_id, revision from home_assistant_connection
+         where access_token is not null",
+    )
+    .fetch_optional(pool)
+    .await
 }
 
 pub(crate) async fn current_source(
@@ -112,6 +152,7 @@ pub(super) async fn revision(db: impl sqlx::PgExecutor<'_>) -> Result<Option<Uui
 pub(super) enum WriteError {
     ConnectionChanged,
     PowerBound,
+    UnverifiedPower,
     ClimateBound,
     UnverifiedClimate,
     Database(sqlx::Error),
@@ -119,10 +160,44 @@ pub(super) enum WriteError {
 
 impl From<sqlx::Error> for WriteError {
     fn from(error: sqlx::Error) -> Self {
-        if is_power_source_violation(&error) {
-            Self::PowerBound
-        } else {
-            Self::Database(error)
+        Self::Database(error)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct PowerBindings {
+    pub(crate) port: Arc<dyn SourceBindings>,
+    pub(crate) grant: Arc<SourceBindingsGrant>,
+}
+
+// Host remains fail-closed even if the installed owner's implementation stalls.
+const POWER_PROBE_WAIT: Duration = Duration::from_secs(6);
+
+async fn check_power(
+    power: Option<&PowerBindings>,
+    source: SourceId,
+    change: SourceChange,
+) -> Result<(), WriteError> {
+    let machines = power.map_or(BindingCheck::Omitted, |power| BindingCheck::Installed {
+        port: power.port.as_ref(),
+        grant: &power.grant,
+    });
+    // Filament retains its existing removal and projection handling below.
+    let checks = SourceBindingChecks {
+        machines,
+        filament: BindingCheck::Omitted,
+    };
+    match tokio::time::timeout(POWER_PROBE_WAIT, checks.check(source, change)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(SourceChangeError::Bound(BindingOwner::Machines))) => Err(WriteError::PowerBound),
+        Ok(Err(SourceChangeError::Bound(BindingOwner::Filament))) => Err(WriteError::ClimateBound),
+        Ok(Err(error @ SourceChangeError::Unverified { .. })) => {
+            tracing::warn!(%error, "could not verify printer power bindings");
+            Err(WriteError::UnverifiedPower)
+        }
+        Err(elapsed) => {
+            tracing::warn!(%elapsed, "printer power binding check timed out");
+            Err(WriteError::UnverifiedPower)
         }
     }
 }
@@ -130,11 +205,21 @@ impl From<sqlx::Error> for WriteError {
 pub(super) async fn save(
     mut tx: sqlx::PgTransaction<'_>,
     places: &Places,
+    power: Option<&PowerBindings>,
     connection: &Connection,
     expected_revision: Option<Uuid>,
 ) -> Result<Uuid, WriteError> {
     let old_source = match expected_revision {
-        Some(revision) => Some(hold_source(&mut tx, revision).await?),
+        Some(revision) => {
+            let (source, url) = hold_source(&mut tx, revision).await?;
+            let change = if url == connection.url {
+                SourceChange::RotateCredentials
+            } else {
+                SourceChange::Replace
+            };
+            check_power(power, source.into(), change).await?;
+            Some(source)
+        }
         None => None,
     };
     let result = if let Some(revision) = expected_revision {
@@ -165,7 +250,13 @@ pub(super) async fn save(
     let revision = result?.ok_or(WriteError::ConnectionChanged)?;
     if let Some(source) = old_source {
         // A token rotation preserves identity, not prior access to readings.
-        forget_readings(&mut tx, places, source).await?;
+        forget_readings(
+            #[cfg(test)]
+            &mut tx,
+            places,
+            source,
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(revision)
@@ -174,11 +265,13 @@ pub(super) async fn save(
 pub(super) async fn remove(
     mut tx: sqlx::PgTransaction<'_>,
     places: &Places,
+    power: Option<&PowerBindings>,
     expected_revision: Uuid,
 ) -> Result<(), WriteError> {
-    let source_id = hold_source(&mut tx, expected_revision).await?;
+    let (source_id, _) = hold_source(&mut tx, expected_revision).await?;
     let is_bound = match places {
         Places::Absent => false,
+        #[cfg(test)]
         Places::Shared => climate_bound(&mut tx, source_id).await?,
         Places::Separate { sensors, grant } => sensors
             .binding_presence(grant, source_id.into())
@@ -192,21 +285,29 @@ pub(super) async fn remove(
     if is_bound {
         return Err(WriteError::ClimateBound);
     }
+    check_power(power, source_id.into(), SourceChange::Remove).await?;
     sqlx::query("delete from home_assistant_connection where source_id = $1")
         .bind(source_id)
         .execute(&mut *tx)
         .await?;
     if matches!(places, Places::Separate { .. }) {
-        forget_readings(&mut tx, places, source_id).await?;
+        forget_readings(
+            #[cfg(test)]
+            &mut tx,
+            places,
+            source_id,
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())
 }
 
-async fn hold_source(tx: &mut PgConnection, revision: Uuid) -> Result<Uuid, WriteError> {
-    // Source-aware writes and publication hold the same row in shared mode.
-    sqlx::query_scalar(
-        "select source_id from home_assistant_connection where revision = $1 for update",
+async fn hold_source(tx: &mut PgConnection, revision: Uuid) -> Result<(Uuid, String), WriteError> {
+    // Admin was verified in this transaction. Take Host's exclusive source
+    // lock before reading committed state from owner-local probes.
+    sqlx::query_as(
+        "select source_id, url from home_assistant_connection where revision = $1 for update",
     )
     .bind(revision)
     .fetch_optional(tx)
@@ -215,12 +316,13 @@ async fn hold_source(tx: &mut PgConnection, revision: Uuid) -> Result<Uuid, Writ
 }
 
 async fn forget_readings(
-    tx: &mut PgConnection,
+    #[cfg(test)] tx: &mut PgConnection,
     places: &Places,
     source: Uuid,
 ) -> Result<(), WriteError> {
     match places {
         Places::Absent => {}
+        #[cfg(test)]
         Places::Shared => {
             let exists = sqlx::query_scalar::<_, bool>(
                 "select to_regclass('place_sensor_observations') is not null",
@@ -243,6 +345,7 @@ async fn forget_readings(
     Ok(())
 }
 
+#[cfg(test)]
 async fn climate_bound(tx: &mut PgConnection, source_id: Uuid) -> sqlx::Result<bool> {
     // A printer-service-only database may not have run the filament migrations.
     let installed: bool =
@@ -256,9 +359,4 @@ async fn climate_bound(tx: &mut PgConnection, source_id: Uuid) -> sqlx::Result<b
         .bind(source_id)
         .fetch_one(tx)
         .await
-}
-
-pub fn is_power_source_violation(error: &sqlx::Error) -> bool {
-    error.as_database_error().and_then(|db| db.constraint())
-        == Some("printer_power_bindings_source_fk")
 }

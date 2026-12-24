@@ -42,22 +42,21 @@ pub(super) async fn get(
         _ => Check::Photo,
     };
     let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);
-    let mut tx = account.checked(&saved, check, tokens, outcome).await?;
-    let authorized = state
+    let grant_hold = state
         .recheck(
             &headers,
-            &mut tx,
             Permission::Personal {
                 owner: profile.into(),
             },
         )
         .await
         .map_err(internal("recheck Prusa photo viewer"))?;
+    let mut tx = account.checked(&saved, check, tokens, outcome).await?;
     let current = account.photo_target(&mut *tx, action, target.id).await;
     // Release the lease and preserve any token change even when the
     // session or the selected binding disappeared during provider I/O.
     store::commit(tx).await?;
-    if !authorized {
+    if grant_hold.is_none() {
         return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
     }
     if current? != binding {

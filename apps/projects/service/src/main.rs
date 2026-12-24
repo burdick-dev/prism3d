@@ -33,6 +33,14 @@ fn run_release() -> Result<(), String> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run_release() -> Result<(), String> {
+    // Fail on a missing owner URL before touching the independent catalog or
+    // asking for its process lock (another instance may already hold it).
+    let database_url =
+        std::env::var("DATABASE_URL").map_err(|_var_error| "DATABASE_URL is required")?;
+    let bind = std::env::var("PROJECT_BIND")
+        .unwrap_or_else(|_| "127.0.0.1:8080".into())
+        .parse()
+        .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -40,29 +48,28 @@ fn run_release() -> Result<(), String> {
     let (config, _storage_lock) = runtime
         .block_on(release_storage::start())
         .map_err(|error| error.to_string())?;
-    let result = runtime.block_on(run(config));
+    let result = runtime.block_on(run(config, &database_url, bind));
     // Keep exclusive ownership until private staging and in-flight workers stop.
     drop(runtime);
     result
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-async fn run(config: project_service::Config) -> Result<(), String> {
-    let database_url =
-        std::env::var("DATABASE_URL").map_err(|_var_error| "DATABASE_URL is required")?;
-    let bind = std::env::var("PROJECT_BIND")
-        .unwrap_or_else(|_| "127.0.0.1:8080".into())
-        .parse()
-        .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")?;
+async fn run(
+    config: project_service::Config,
+    database_url: &str,
+    bind: std::net::SocketAddr,
+) -> Result<(), String> {
     let (listener, router, staging) =
-        project_service::start_with_staging(&database_url, bind, config)
+        project_service::start_with_staging(database_url, bind, config)
             .await
             .map_err(|error| error.to_string())?;
     let (stop, stopping) = tokio::sync::oneshot::channel();
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));
     #[cfg(unix)]
-    if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR") {
+    if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR").filter(|path| !path.is_empty())
+    {
         let (socket, routes) = staging
             .bind(directory.as_ref())
             .await

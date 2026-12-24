@@ -21,6 +21,8 @@ from tools.process import ToolError
 URL = "https://workshop.example.org"
 DATABASE = "postgres://db.example.org/prism3d"
 LOCAL_DATABASE = "postgres://prism3d@postgres/prism3d"
+LOCAL_MACHINES_DATABASE = "postgres://machines@machines-postgres/machines"
+MACHINES_DATABASE = "postgres://machines-db.example.org/machines"
 LOCAL_FILAMENT_DATABASE = "postgres://filament@filament-postgres/filament"
 FILAMENT_DATABASE = "postgres://filament-db.example.org/filament"
 LOCAL_PROJECTS_DATABASE = "postgres://projects@projects-postgres/projects"
@@ -55,7 +57,9 @@ def compose_proxy(healthy: str, *, projects: bool, workflow: bool) -> dict[str, 
 
 
 def schema_job(db_env: dict[str, str], networks: dict[str, object], *, external: bool) -> dict[str, object]:
-    depends_on = {"postgres": {"condition": "service_healthy"}, "filament-postgres": {"condition": "service_healthy"}}
+    depends_on = {
+        service: {"condition": "service_healthy"} for service in ("postgres", "machines-postgres", "filament-postgres")
+    }
     if "production_database" in networks:
         depends_on["production-postgres"] = {"condition": "service_healthy"}
     return {
@@ -91,6 +95,7 @@ def production_settings(*, external: bool, workflow: bool) -> dict[str, str]:
 def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
     topology = {
         "postgres": ("database", "postgres_data", "prism3d"),
+        "machines-postgres": ("machines_database", "machines_data", "machines"),
         "filament-postgres": ("filament_database", "filament_data", "filament"),
     }
     if workflow:
@@ -99,7 +104,7 @@ def local_database_fixtures(workflow: bool) -> dict[str, tuple[str, str, str]]:
 
 
 def project_service(*, external: bool) -> dict[str, object]:
-    dependencies = {"workshop-schema": {"condition": "service_completed_successfully"}}
+    dependencies = {}
     networks = {"default": None}
     if not external:
         networks["projects_database"] = None
@@ -118,6 +123,7 @@ def default(*, external: bool = False, projects: bool = True, workflow: bool = T
     healthy = "http://127.0.0.1:8080/health"
     db_env = {
         "DATABASE_URL": DATABASE if external else LOCAL_DATABASE,
+        "PRISM3D_MACHINES_DATABASE_URL": MACHINES_DATABASE if external else LOCAL_MACHINES_DATABASE,
         "PRISM3D_FILAMENT_DATABASE_URL": FILAMENT_DATABASE if external else LOCAL_FILAMENT_DATABASE,
         **production_settings(external=external, workflow=workflow),
     }
@@ -234,12 +240,12 @@ class DefaultWorkshop(unittest.TestCase):
             with self.subTest(config=config):
                 self.assertEqual(check_default(config, URL), [Problem(Rule.APP_WAITS_FOR_SCHEMA, "prism3d")])
 
-    def test_projects_waits_for_its_database_and_legacy_fence_not_for_app_health(self) -> None:
+    def test_projects_waits_for_its_database_not_for_the_workshop(self) -> None:
         valid = default()
         path = ("services", "projects", "depends_on")
         for config in (
-            without(valid, *path, "workshop-schema"),
-            changed(valid, *path, "workshop-schema", "condition", to="service_started"),
+            changed(valid, *path, "project-storage-init", to={"condition": "service_completed_successfully"}),
+            changed(valid, *path, "workshop-schema", to={"condition": "service_completed_successfully"}),
             without(valid, *path, "projects-postgres"),
             changed(valid, *path, "prism3d", to={"condition": "service_healthy"}),
         ):
@@ -546,6 +552,7 @@ def schema_init(*, workflow: bool = True) -> dict[str, object]:
         "securityContext": {"runAsUser": 10001, "allowPrivilegeEscalation": False},
         "env": env(
             DATABASE_URL=secret("auth", "DATABASE_URL"),
+            PRISM3D_MACHINES_DATABASE_URL=secret("auth", "PRISM3D_MACHINES_DATABASE_URL"),
             PRISM3D_FILAMENT_DATABASE_URL=secret("auth", "PRISM3D_FILAMENT_DATABASE_URL"),
             **workflow_env(workflow),
         ),
@@ -604,6 +611,7 @@ def server(*, workflow: bool = True) -> dict[str, object]:
             PRISM3D_BIND="127.0.0.1:8082",
             PRISM3D_SESSION_KEY=secret("auth", "PRISM3D_SESSION_KEY"),
             PRISM3D_FILAMENT_DATABASE_URL=secret("auth", "PRISM3D_FILAMENT_DATABASE_URL"),
+            PRISM3D_MACHINES_DATABASE_URL=secret("auth", "PRISM3D_MACHINES_DATABASE_URL"),
             PRISM3D_FILAMENT_PROXY_SOCKET="/run/prism3d/ingress/workshop.sock",
             PRISM3D_SETTINGS_KEY_FILE="/run/prism3d/settings/key",
             **workflow_env(workflow),

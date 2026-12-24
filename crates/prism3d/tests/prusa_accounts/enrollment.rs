@@ -122,8 +122,8 @@ pub(super) fn draft(name: &str) -> Value {
 #[tokio::test]
 async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Home", "home").await;
     w.offer();
     let keys = json!([{"id":"a","organization_id":"42"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"unlisted"}]);
@@ -185,8 +185,8 @@ async fn test_only_listed_printers_confirm_passing_ones_and_reject_replay() {
 #[tokio::test]
 async fn a_remapped_printer_requires_a_fresh_review_even_with_the_same_provider_key() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     let reviewed = w.tested(ada, &home, json!([draft("Desk")])).await;
@@ -215,8 +215,8 @@ async fn a_remapped_printer_requires_a_fresh_review_even_with_the_same_provider_
 #[tokio::test]
 async fn same_identity_reconsent_keeps_edits_hidden_until_access_is_verified_again() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     let body = w.tested(ada, &home, json!([draft("Desk")])).await;
@@ -242,8 +242,8 @@ async fn same_identity_reconsent_keeps_edits_hidden_until_access_is_verified_aga
 #[tokio::test]
 async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     for duplicate_hardware in [false, true] {
         w.offer();
@@ -285,8 +285,8 @@ async fn failed_enrollment_retires_lost_access_without_saving_a_partial_batch() 
 #[tokio::test]
 async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     let first = w.tested(ada, &home, json!([draft("Desk")])).await;
@@ -316,8 +316,8 @@ async fn refresh_without_a_serial_updates_status_but_keeps_the_verified_hardware
 #[tokio::test]
 async fn refresh_cannot_claim_another_bindings_hardware_or_undo_lost_access() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     w.prusa.detail("b", json!({"id":"b","online":true}));
@@ -352,9 +352,9 @@ async fn refresh_cannot_claim_another_bindings_hardware_or_undo_lost_access() {
 #[tokio::test]
 async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_binding() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let bob = common::add_profile(&db.pool, "Bob").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let bob = common::add_profile(&db.host_pool, "Bob").await;
     let home = w.connect(ada, "Home", "one.ada").await;
     let lab = w.connect(bob, "Lab", "one.bob").await;
     w.offer();
@@ -414,8 +414,8 @@ async fn two_profiles_must_enroll_independently_and_cannot_target_each_others_bi
 #[tokio::test]
 async fn refresh_reports_offline_preserves_throttled_or_partial_results_and_retires_lost_access() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     let body = w.tested(ada, &home, json!([draft("Desk")])).await;
@@ -466,8 +466,8 @@ async fn refresh_reports_offline_preserves_throttled_or_partial_results_and_reti
 #[tokio::test]
 async fn multiple_owned_connections_share_one_card_without_sharing_a_grant() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     let shop = w.connect(ada, "Shop", "shop").await;
     w.offer();
@@ -496,21 +496,22 @@ async fn multiple_owned_connections_share_one_card_without_sharing_a_grant() {
     assert_eq!(w.update(ada, "refresh", latest).await, StatusCode::CONFLICT);
     sqlx::query("delete from profiles where id = $1")
         .bind(ada)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
-    let count: i64 = sqlx::query_scalar("select count(*) from prusa_printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(
+        w.update(ada, "refresh", remaining).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let new_ada = common::add_profile(&db.host_pool, "Ada").await;
+    assert!(w.fleet(new_ada).await.is_empty());
 }
 
 #[tokio::test]
 async fn invalid_or_forged_selections_are_rejected_before_provider_calls() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Home", "home").await;
     let before = w.prusa.calls();
     for printers in [
@@ -530,8 +531,8 @@ async fn invalid_or_forged_selections_are_rejected_before_provider_calls() {
 #[tokio::test]
 async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_accounting() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Studio", "home").await;
     let client = common::client();
     let url = format!("{}/api/printers", w.url.strip_suffix(API).unwrap());
@@ -561,7 +562,7 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
         .post(format!("{url}/{id}/controls"))
         .header(
             header::COOKIE,
-            common::admin_cookie(&db.pool, w.provider).await,
+            common::admin_cookie(&db.host_pool, w.provider).await,
         )
         .json(&json!({"control":"pause"}))
         .send()
@@ -624,8 +625,8 @@ async fn assert_no_accounting(pool: &sqlx::PgPool) {
 #[tokio::test]
 async fn detail_throttling_stops_the_batch_and_an_outage_does_not_erase_a_binding() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     w.offer();
     let keys = json!([{"id":"a","organization_id":"42"},{"id":"b"}]);
@@ -669,8 +670,8 @@ async fn detail_throttling_stops_the_batch_and_an_outage_does_not_erase_a_bindin
 #[tokio::test]
 async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Studio", "home").await;
     w.offer();
     let local = Uuid::new_v4();
@@ -696,7 +697,7 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     assert_eq!(linked.len(), 1);
     assert_eq!(linked[0]["local_id"], local.to_string());
     assert!(linked[0]["local_revision"].is_string());
-    let bob = common::add_profile(&db.pool, "Bob").await;
+    let bob = common::add_profile(&db.host_pool, "Bob").await;
     assert!(w.fleet(bob).await.is_empty());
     w.action(ada, "disconnect", &account, StatusCode::NO_CONTENT)
         .await;
@@ -751,8 +752,8 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
 #[tokio::test]
 async fn replacement_and_revocation_cannot_inherit_a_snapshot_or_restore_an_inflight_enrollment() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Home", "one").await;
     w.offer();
     let body = w.tested(ada, &account, json!([draft("Old")])).await;

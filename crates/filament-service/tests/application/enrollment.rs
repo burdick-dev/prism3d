@@ -1,7 +1,7 @@
-//! Exercise the host's enrollment operations against Filament's own database,
+//! Exercise standalone enrollment operations against the Host database,
 //! without starting Prism3D or exposing a login endpoint.
 
-use filament_service::migrate_standalone;
+use prism3d_host::migrate;
 use prism3d_identity::profiles::{self, Admission, Arrival};
 use prism3d_identity::{PermissionError, bootstrap, device_codes};
 use sqlx::{PgPool, PgTransaction};
@@ -18,7 +18,7 @@ fn arrival(subject: &str, code: Option<Uuid>) -> Arrival<'_> {
 }
 
 async fn setup(pool: &PgPool) -> sqlx::Result<Uuid> {
-    migrate_standalone(pool).await.unwrap();
+    migrate(pool).await.unwrap();
     let code = profiles::setup_code(pool).await?.expect("empty roster");
     Ok(profiles::good_code(pool, &code).await?.expect("setup"))
 }

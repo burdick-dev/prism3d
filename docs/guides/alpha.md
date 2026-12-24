@@ -53,12 +53,13 @@ session key across restarts and supply it from a secret manager.
 
 ### Helm
 
-Use a prepared namespace with the required Secrets and database. For
-example, `inventory` needs its own `auth` Secret with `DATABASE_URL` and
-`PRISM3D_SESSION_KEY`. The workshop requires Kubernetes 1.33 or later and
-separate settings and Projects storage encryption keys. Its `auth` Secret
-also needs `PRISM3D_FILAMENT_DATABASE_URL` pointing to the workshop's
-dedicated Filament database. With the workflow enabled it also needs
+Use a prepared namespace with the required Secrets and owner databases.
+Both charts' `auth` Secret needs `DATABASE_URL` for Host,
+`PRISM3D_FILAMENT_DATABASE_URL` for Filament and `PRISM3D_SESSION_KEY`.
+The workshop requires Kubernetes 1.33 or later, its own settings encryption
+key and `PRISM3D_MACHINES_DATABASE_URL`. When Projects is installed, also
+supply its storage encryption key and `PRISM3D_PROJECTS_DATABASE_URL`.
+With the workflow enabled it also needs
 `PRISM3D_PRODUCTION_DATABASE_URL` and `PRISM3D_HOST_GRANT_HISTORY`; see the
 [deployment guide](deployment.md#install-with-helm).
 
@@ -69,8 +70,8 @@ helm install inventory oci://ghcr.io/burdick-dev/charts/filament \
   --set publicUrl=https://filament.example.org,existingSecret=auth
 ```
 
-The application charts default to the same image version. For upgrades,
-review old image overrides; reusing them can keep an old image installed.
+The application charts default to the same image version. Use a fresh
+installation; older alpha schemas do not upgrade in place.
 
 ## Verify an image
 

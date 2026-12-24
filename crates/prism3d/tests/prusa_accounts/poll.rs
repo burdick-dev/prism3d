@@ -35,7 +35,7 @@ pub(super) async fn poll(w: &Workshop, owner: Uuid, account: &Account) -> Status
 }
 
 pub(super) async fn enroll(w: &Workshop, printers: Value) -> (Uuid, Account) {
-    let owner = common::add_profile(&w.pool, "Ada").await;
+    let owner = common::add_profile(&w.host_pool, "Ada").await;
     let account = w.connect(owner, "Home", "home").await;
     w.offer();
     w.prusa.detail("b", json!({"id":"b","online":true}));
@@ -78,9 +78,9 @@ pub(super) async fn waiting(w: &Workshop) {
 #[tokio::test]
 async fn only_same_origin_owner_demand_for_the_current_grant_can_poll() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, mut account) = enroll(&w, json!([draft("A")])).await;
-    let other = common::add_profile(&db.pool, "Bob").await;
+    let other = common::add_profile(&db.host_pool, "Bob").await;
     age(&db.pool).await;
     let before = w.prusa.calls();
     let body = demand(&account);
@@ -125,7 +125,7 @@ async fn only_same_origin_owner_demand_for_the_current_grant_can_poll() {
 #[tokio::test]
 async fn cadence_tracks_last_checked_state_and_manual_refresh_still_works() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     let saved = &w.fleet(ada).await[0];
     let before = w.prusa.calls();
@@ -168,12 +168,12 @@ async fn cadence_tracks_last_checked_state_and_manual_refresh_still_works() {
     }
 }
 
-async fn replicas(pool: &PgPool) -> (Workshop, Workshop) {
+async fn replicas(db: &common::Database) -> (Workshop, Workshop) {
     let prusa = fake::Prusa::default();
     let provider = common::test_provider();
     let id = provider.id;
     let app = common::serve_with(
-        pool,
+        db,
         common::Options {
             providers: vec![provider],
             prusa: prusa.serve().await,
@@ -186,7 +186,8 @@ async fn replicas(pool: &PgPool) -> (Workshop, Workshop) {
         url: format!("{url}{API}"),
         origin: app.state.public_url.clone(),
         provider: id,
-        pool: pool.clone(),
+        pool: app.state.pool.clone(),
+        host_pool: app.host.pool.clone(),
         cookies: Default::default(),
         prusa: prusa.clone(),
     };
@@ -196,7 +197,7 @@ async fn replicas(pool: &PgPool) -> (Workshop, Workshop) {
 #[tokio::test]
 async fn replicas_share_one_verified_batch_for_only_due_bindings() {
     let db = common::database().await;
-    let (w, replica) = replicas(&db.pool).await;
+    let (w, replica) = replicas(&db).await;
     let printers = json!([draft("A"), {"id":"b","name":"B"}, {"id":"c","name":"C"}]);
     let (ada, account) = enroll(&w, printers).await;
     sqlx::query(
@@ -242,7 +243,7 @@ async fn replicas_share_one_verified_batch_for_only_due_bindings() {
 #[tokio::test]
 async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     link(&db.pool).await;
     let before = w.prusa.calls();
@@ -283,7 +284,7 @@ async fn local_health_prevents_checks_and_loss_allows_one_prompt_fallback() {
 #[tokio::test]
 async fn a_newly_verified_detail_establishes_the_match_and_suspends_polling() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     link(&db.pool).await;
     sqlx::query("update prusa_printers set hardware = null")
@@ -303,7 +304,7 @@ async fn a_newly_verified_detail_establishes_the_match_and_suspends_polling() {
 #[tokio::test]
 async fn replacement_does_not_transfer_another_identitys_cooldown() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     sqlx::query(
         "update prusa_accounts set poll_retry_at = now() + interval '1 day', poll_failures = 3",
@@ -326,7 +327,7 @@ async fn replacement_does_not_transfer_another_identitys_cooldown() {
 #[tokio::test]
 async fn provider_failure_and_throttle_back_off_without_freshening_data() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     age(&db.pool).await;
     let before = w.fleet(ada).await;
@@ -370,7 +371,7 @@ async fn provider_failure_and_throttle_back_off_without_freshening_data() {
 #[tokio::test]
 async fn invalid_details_delay_only_the_failed_binding_and_remaps_skip_detail() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A"), {"id":"b","name":"B"}])).await;
     age(&db.pool).await;
     w.prusa
@@ -400,7 +401,7 @@ async fn invalid_details_delay_only_the_failed_binding_and_remaps_skip_detail() 
 #[tokio::test]
 async fn disconnect_during_listing_stops_details_and_never_restores_a_binding() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, account) = enroll(&w, json!([draft("A")])).await;
     age(&db.pool).await;
     let before = w.prusa.calls();

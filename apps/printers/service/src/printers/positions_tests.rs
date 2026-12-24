@@ -65,46 +65,6 @@ async fn database() -> (test_support::Postgres, Uuid) {
 }
 
 #[tokio::test]
-async fn upgrading_marks_existing_prusalink_holders_unreported_before_the_next_poll() {
-    let postgres = test_support::postgres().await;
-    let pool = &postgres.pool;
-    sqlx::migrate!("../../../crates/prism3d/migrations")
-        .run_to(49, pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "insert into printers (id, name, protocol) values \
-         (gen_random_uuid(), 'Core One', 'prusalink'), (gen_random_uuid(), 'X1C', 'bambu')",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "insert into printer_positions (printer_id, holder, label, position) \
-         select id, 'external', 'External', 1 from printers",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-
-    crate::migrate(pool).await.unwrap();
-    let holders: Vec<(String, bool, Option<f64>)> = sqlx::query_as(
-        "select protocol, unreported, remaining from printer_positions \
-         join printers on printers.id = printer_id order by protocol",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        holders,
-        [
-            ("bambu".to_string(), false, None),
-            ("prusalink".to_string(), true, None),
-        ]
-    );
-}
-
-#[tokio::test]
 async fn a_bambu_report_records_each_ams_position_and_its_empty_external_holders() {
     let (postgres, printer) = database().await;
     let mut positions = Positions::default();

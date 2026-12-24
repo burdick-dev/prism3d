@@ -33,14 +33,14 @@ const KEY: &str = "sk-test-0123456789";
 
 struct Workshop {
     url: String,
-    pool: PgPool,
+    host_pool: PgPool,
     provider: Uuid,
     /// The fake provider's `host:port`.
     fake: String,
 }
 
 impl Workshop {
-    async fn new(pool: &PgPool, settings_key: Option<prism3d::SettingsKey>) -> Self {
+    async fn new(db: &common::Database, settings_key: Option<prism3d::SettingsKey>) -> Self {
         let provider = common::test_provider();
         let id = provider.id;
         let fake = fake::provider().await;
@@ -56,7 +56,7 @@ impl Workshop {
             most_bytes: 64 * 1024,
         };
         let app = common::serve_with(
-            pool,
+            db,
             common::Options {
                 providers: vec![provider],
                 settings_key,
@@ -67,7 +67,7 @@ impl Workshop {
         .await;
         Self {
             url: format!("{}/api/ai/providers", app.url),
-            pool: pool.clone(),
+            host_pool: app.host.pool,
             provider: id,
             fake,
         }
@@ -78,10 +78,10 @@ impl Workshop {
         sqlx::query("insert into profiles (id, name, workshop_role) values ($1, $2, 'admin')")
             .bind(profile)
             .bind(name)
-            .execute(&self.pool)
+            .execute(&self.host_pool)
             .await
             .expect("insert test profile");
-        common::profile_cookie(&self.pool, self.provider, profile).await
+        common::profile_cookie(&self.host_pool, self.provider, profile).await
     }
 
     /// The providers `cookie`'s profile sees.
@@ -117,7 +117,7 @@ impl Workshop {
         let at: Option<DateTime<Utc>> =
             sqlx::query_scalar("select updated_at from ai_providers where id = $1")
                 .bind(id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&self.host_pool)
                 .await
                 .expect("read a revision");
         json!(at.unwrap_or_default())
@@ -193,7 +193,7 @@ impl Workshop {
             .as_str()
             .and_then(|id| id.parse().ok())
             .expect("an id");
-        let mut other = self.pool.begin().await.expect("begin");
+        let mut other = self.host_pool.begin().await.expect("begin");
         sqlx::query("select 1 from ai_providers where id = $1 for update")
             .bind(id)
             .execute(&mut *other)
@@ -201,7 +201,7 @@ impl Workshop {
             .expect("hold the provider's row");
         let waiting = self.change(cookie, &provider["id"], form);
         let held = async {
-            waits_for_a_lock(&self.pool).await;
+            waits_for_a_lock(&self.host_pool).await;
             sqlx::query(meanwhile)
                 .bind(id)
                 .execute(&mut *other)
@@ -214,7 +214,7 @@ impl Workshop {
 
     async fn sealed_keys(&self) -> Vec<Vec<u8>> {
         sqlx::query_scalar("select sealed_key from ai_providers where sealed_key is not null")
-            .fetch_all(&self.pool)
+            .fetch_all(&self.host_pool)
             .await
             .expect("read sealed keys")
     }
@@ -244,7 +244,7 @@ fn other_settings_key() -> Option<prism3d::SettingsKey> {
 #[tokio::test]
 async fn only_a_signed_in_profile_reads_or_changes_a_provider() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let some = format!("/{}", Uuid::new_v4());
     for (method, path) in [
         (Method::GET, ""),
@@ -261,7 +261,7 @@ async fn only_a_signed_in_profile_reads_or_changes_a_provider() {
 #[tokio::test]
 async fn a_saved_key_is_sealed_and_never_sent_back() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, before) = workshop.send(&ada, Method::GET, "", None).await;
     assert_eq!(before["keeps_keys"], true);
@@ -287,9 +287,9 @@ async fn a_saved_key_is_sealed_and_never_sent_back() {
 #[tokio::test]
 async fn members_use_shared_models_but_cannot_manage_shared_connections() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let admin = workshop.person("Ada").await;
-    let member = common::session_cookie(&db.pool, workshop.provider).await;
+    let member = common::session_cookie(&db.host_pool, workshop.provider).await;
     let local = workshop.local("v1", None);
     assert_eq!(
         workshop.add(&member, local.clone()).await.0,
@@ -321,7 +321,7 @@ async fn members_use_shared_models_but_cannot_manage_shared_connections() {
 #[tokio::test]
 async fn a_hosted_provider_is_its_owners_and_a_local_service_is_the_workshops() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let grace = workshop.person("Grace").await;
     assert!(workshop.listed(&ada).await.is_empty());
@@ -363,7 +363,7 @@ async fn a_hosted_provider_is_its_owners_and_a_local_service_is_the_workshops() 
 #[tokio::test]
 async fn who_can_use_a_connection_is_fixed_when_it_is_connected() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let grace = workshop.person("Grace").await;
     let scope = "This would change who can use the connection. Connect a new one instead: a local \
@@ -394,7 +394,7 @@ async fn who_can_use_a_connection_is_fixed_when_it_is_connected() {
 #[tokio::test]
 async fn a_provider_is_connected_once_at_each_address() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     workshop.add(&ada, anthropic(Some(KEY))).await;
     let (status, refused) = workshop.add(&ada, anthropic(Some(KEY))).await;
@@ -418,7 +418,7 @@ async fn a_provider_is_connected_once_at_each_address() {
 #[tokio::test]
 async fn a_host_on_your_network_is_saved_only_once_confirmed() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let unconfirmed = compatible("http://studio.local:1234", None, None);
     let (status, refused) = workshop.add(&ada, unconfirmed).await;
@@ -442,7 +442,7 @@ async fn a_host_on_your_network_is_saved_only_once_confirmed() {
 #[tokio::test]
 async fn a_key_is_kept_while_the_address_stays() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, router) = workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     let id = &router["id"];
@@ -481,7 +481,7 @@ async fn a_key_is_kept_while_the_address_stays() {
 #[tokio::test]
 async fn a_form_the_rules_refuse_saves_nothing() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let stray = json!({ "kind": "anthropic", "key": KEY, "extra": 1 });
     assert_eq!(workshop.add(&ada, stray).await.0, StatusCode::BAD_REQUEST);
@@ -499,7 +499,7 @@ async fn a_form_the_rules_refuse_saves_nothing() {
 #[tokio::test]
 async fn without_a_settings_key_no_key_is_saved() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, None).await;
+    let workshop = Workshop::new(&db, None).await;
     let ada = workshop.person("Ada").await;
     let (_, read) = workshop.send(&ada, Method::GET, "", None).await;
     assert_eq!(read["keeps_keys"], false);
@@ -514,8 +514,9 @@ async fn without_a_settings_key_no_key_is_saved() {
 async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing() {
     let db = common::database().await;
     let first = settings_key();
-    let checked =
-        |key: Option<prism3d::SettingsKey>| prism3d::checked_settings_key(&db.pool, key, false);
+    let checked = |key: Option<prism3d::SettingsKey>| {
+        prism3d_host::checked_settings_key(&db.host_pool, key, false)
+    };
     assert!(checked(None).await.expect("checked").is_none());
     assert!(checked(first.clone()).await.expect("checked").is_some());
     // With no key saved, a new settings key replaces the old one.
@@ -527,7 +528,7 @@ async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing()
     );
     assert!(checked(first.clone()).await.expect("checked").is_some());
 
-    let workshop = Workshop::new(&db.pool, first.clone()).await;
+    let workshop = Workshop::new(&db, first.clone()).await;
     let ada = workshop.person("Ada").await;
     assert_eq!(
         workshop.add(&ada, anthropic(Some(KEY))).await.0,
@@ -545,8 +546,8 @@ async fn a_settings_key_other_than_the_one_keys_were_sealed_with_seals_nothing()
 #[tokio::test]
 async fn a_second_server_with_another_settings_key_seals_nothing() {
     let db = common::database().await;
-    let first = Workshop::new(&db.pool, settings_key()).await;
-    let second = Workshop::new(&db.pool, other_settings_key()).await;
+    let first = Workshop::new(&db, settings_key()).await;
+    let second = Workshop::new(&db, other_settings_key()).await;
     let ada = first.person("Ada").await;
     let (_, shared) = first.add(&ada, anthropic(Some(KEY))).await;
     let kept = first.sealed_keys().await;
@@ -569,13 +570,14 @@ async fn a_second_server_with_another_settings_key_seals_nothing() {
 #[tokio::test]
 async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     workshop.add(&ada, anthropic(Some(KEY))).await;
     workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     let (_, keyless) = workshop.add(&ada, workshop.local("v1", None)).await;
 
-    let checked = |replace| prism3d::checked_settings_key(&db.pool, other_settings_key(), replace);
+    let checked =
+        |replace| prism3d_host::checked_settings_key(&db.host_pool, other_settings_key(), replace);
     assert!(checked(false).await.expect("checked").is_none());
     assert_eq!(workshop.sealed_keys().await.len(), 2);
     assert!(checked(true).await.expect("checked").is_some());
@@ -583,7 +585,7 @@ async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
     // A provider whose key is lost is removed; one that never had a key stays.
     assert_eq!(workshop.listed(&ada).await, vec![keyless]);
 
-    let replaced = Workshop::new(&db.pool, other_settings_key()).await;
+    let replaced = Workshop::new(&db, other_settings_key()).await;
     assert_eq!(
         replaced.add(&ada, anthropic(Some(KEY))).await.0,
         StatusCode::CREATED
@@ -594,7 +596,7 @@ async fn replacing_a_lost_settings_key_forgets_the_keys_it_sealed() {
 #[tokio::test]
 async fn a_change_without_a_key_keeps_one_another_change_puts_in_meanwhile() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
     let meanwhile = "update ai_providers set sealed_key = '\\x01' where id = $1";
@@ -608,7 +610,7 @@ async fn a_change_without_a_key_keeps_one_another_change_puts_in_meanwhile() {
 #[tokio::test]
 async fn a_change_checked_with_the_saved_key_is_refused_once_another_moves_the_provider() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, keyed) = workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     let meanwhile = "update ai_providers set address = 'http://elsewhere:1234' where id = $1";
@@ -629,19 +631,19 @@ async fn a_change_checked_with_the_saved_key_is_refused_once_another_moves_the_p
 #[tokio::test]
 async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_it() {
     let db = common::database().await;
-    let checked = |key| prism3d::checked_settings_key(&db.pool, key, false);
+    let checked = |key| prism3d_host::checked_settings_key(&db.host_pool, key, false);
     assert!(checked(settings_key()).await.expect("checked").is_some());
     // A save sealing a key with the current settings key, still under way, as `still_current`
     // leaves it: holding the check value's row with a share lock.
-    let mut saving = db.pool.begin().await.expect("begin");
+    let mut saving = db.host_pool.begin().await.expect("begin");
     sqlx::query("select sealed from ai_settings_key_check for share")
         .execute(&mut *saving)
         .await
         .expect("hold the check value");
-    let owner = common::add_profile(&db.pool, "Ada").await;
+    let owner = common::add_profile(&db.host_pool, "Ada").await;
     let starting = checked(other_settings_key());
     let saved = async {
-        waits_for_a_lock(&db.pool).await;
+        waits_for_a_lock(&db.host_pool).await;
         sqlx::query(
             "insert into ai_providers (id, kind, sealed_key, owner_id) \
              values ($1, 'anthropic', '\\x01', $2)",
@@ -656,7 +658,7 @@ async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_
     let (started, ()) = tokio::join!(starting, saved);
     assert!(started.expect("checked").is_none());
     let kept: i64 = sqlx::query_scalar("select count(*) from ai_providers")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .expect("count providers");
     assert_eq!(kept, 1);
@@ -666,19 +668,19 @@ async fn a_server_starting_with_another_settings_key_waits_for_a_save_and_keeps_
 #[tokio::test]
 async fn an_edit_with_a_key_waits_for_the_settings_key_before_holding_its_provider() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, hosted) = workshop.add(&ada, anthropic(Some(KEY))).await;
     // The start-up check holds the check value's row before any provider's, as `checked` does.
-    let mut starting = db.pool.begin().await.expect("begin");
+    let mut starting = db.host_pool.begin().await.expect("begin");
     sqlx::query("select sealed from ai_settings_key_check for update")
         .execute(&mut *starting)
         .await
         .expect("hold the check value");
     let editing = workshop.change(&ada, &hosted["id"], anthropic(Some(KEY)));
     let checking = async {
-        waits_for_a_lock(&db.pool).await;
-        let mut other = db.pool.begin().await.expect("begin");
+        waits_for_a_lock(&db.host_pool).await;
+        let mut other = db.host_pool.begin().await.expect("begin");
         let free = sqlx::query("select 1 from ai_providers for update nowait")
             .execute(&mut *other)
             .await

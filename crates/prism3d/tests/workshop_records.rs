@@ -1,14 +1,26 @@
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-mod common;
-
-use common::database;
-
 #[tokio::test]
-async fn migrations_apply_once_and_a_restart_applies_nothing() {
-    let db = database().await;
-    prism3d::migrate(&db.pool).await.expect("migrate again");
+async fn host_and_machines_migrations_can_run_again_without_changing_the_history() {
+    let host = test_support::host_database().await;
+    let machines = test_support::machines_database().await;
+    let host_history = migration_history(&host.pool).await;
+    let machines_history = migration_history(&machines.pool).await;
+    assert!(!host_history.is_empty(), "migrated Host");
+    assert!(!machines_history.is_empty(), "migrated Machines");
+
+    prism3d_host::migrate(&host.pool).await.unwrap();
+    printer_service::migrate(&machines.pool).await.unwrap();
+    assert_eq!(migration_history(&host.pool).await, host_history);
+    assert_eq!(migration_history(&machines.pool).await, machines_history);
+}
+
+async fn migration_history(pool: &sqlx::PgPool) -> Vec<(i64, Vec<u8>)> {
+    sqlx::query_as("select version, checksum from _sqlx_migrations order by version")
+        .fetch_all(pool)
+        .await
+        .expect("read migration history")
 }
 
 #[tokio::test]
@@ -90,7 +102,7 @@ async fn drying_entry_rejects_a_shelf() {
 
 #[tokio::test]
 async fn job_events_keep_filament_use_separate_from_status() {
-    let db = database().await;
+    let db = test_support::machines_database().await;
     let mut tx = db.pool.begin().await.expect("begin");
     let place = Uuid::new_v4();
     let printer = Uuid::new_v4();
@@ -219,16 +231,53 @@ async fn filament_database() -> test_support::Postgres {
 
 #[tokio::test]
 async fn separated_owners_have_no_peer_relations_even_after_restart() {
-    let workshop = database().await;
+    let host = test_support::host_database().await;
+    let machines = test_support::machines_database().await;
     let filament = filament_database().await;
+    assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;
+
+    prism3d_host::migrate(&host.pool).await.unwrap();
+    printer_service::migrate(&machines.pool).await.unwrap();
+    filament_service::migrate(&filament.pool).await.unwrap();
+    assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;
+}
+
+async fn assert_owner_isolation(
+    host: &sqlx::PgPool,
+    machines: &sqlx::PgPool,
+    filament: &sqlx::PgPool,
+) {
     for (pool, peers) in [
         (
-            &workshop.pool,
-            ["spools", "places", "drying_entries", "spool_prints"],
+            host,
+            &[
+                "printers",
+                "prusa_accounts",
+                "machine_profile_preferences",
+                "spools",
+            ][..],
         ),
         (
-            &filament.pool,
-            ["printers", "job_events", "printer_positions", "job_usage"],
+            machines,
+            &[
+                "profiles",
+                "profile_sign_ins",
+                "sign_in_policy",
+                "spools",
+                "places",
+                "drying_entries",
+                "spool_prints",
+            ],
+        ),
+        (
+            filament,
+            &[
+                "profiles",
+                "printers",
+                "job_events",
+                "printer_positions",
+                "job_usage",
+            ],
         ),
     ] {
         for name in peers {
@@ -244,13 +293,14 @@ async fn separated_owners_have_no_peer_relations_even_after_restart() {
         }
     }
     for (pool, statement) in [
-        (&workshop.pool, "select id from spools"),
-        (
-            &workshop.pool,
-            "update spools set remaining_weight_grams = 0",
-        ),
-        (&filament.pool, "select id from printers"),
-        (&filament.pool, "update printers set name = 'peer write'"),
+        (machines, "select id from spools"),
+        (machines, "update spools set remaining_weight_grams = 0"),
+        (filament, "select id from printers"),
+        (filament, "update printers set name = 'peer write'"),
+        (host, "select id from printers"),
+        (host, "update printers set name = 'peer write'"),
+        (machines, "select id from profiles"),
+        (machines, "update profiles set name = 'peer write'"),
     ] {
         let error = sqlx::query(statement)
             .execute(pool)
@@ -264,6 +314,4 @@ async fn separated_owners_have_no_peer_relations_even_after_restart() {
             Some("42P01"),
         );
     }
-    prism3d::migrate(&workshop.pool).await.unwrap();
-    filament_service::migrate(&filament.pool).await.unwrap();
 }

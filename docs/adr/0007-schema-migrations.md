@@ -116,4 +116,14 @@ The first migrations are the workshop-records issue. This decision does not choo
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+**[#539](https://github.com/burdick-dev/prism3d/issues/539):**
+~~After boundaries are explicit, #539 gives Machines, Filament and Projects distinct Postgres databases and fresh baselines. Host and Production receive their own databases when extracted, through #626 and #627.~~
+The fresh PostgreSQL layout in #539 covers Host, Machines and Filament and
+keeps the separate Projects and opt-in Production databases. All five use one
+SQLx baseline per owner, not per release, with SQLx's default history table in
+each database. Settings owns none; Storage and Observations use their own
+settings when registered, not provisioned early. #626 and #627 are still the
+SQLite ports. No migration or startup path copies or uses earlier alpha
+databases.

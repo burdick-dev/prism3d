@@ -1,6 +1,6 @@
-//! Local identity storage for a fresh or previously inventory-only Filament database.
+//! Local identity storage used by standalone Filament.
 
-use filament_service::{MIGRATION_HISTORY, migrate_standalone};
+use prism3d_host::migrate;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ async fn joinable(pool: &PgPool) -> Vec<String> {
 async fn standalone_setup_and_invitations_depend_on_the_current_roster() -> sqlx::Result<()> {
     let db = test_support::postgres().await;
     let pool = &db.pool;
-    migrate_standalone(pool).await.unwrap();
+    migrate(pool).await.unwrap();
     let initial: (bool, i64, i64, i64) = sqlx::query_as(
         "select required, (select count(*) from profiles), (select count(*) from join_codes),
                 (select count(*) from workshop_admin_bootstrap) from sign_in_policy",
@@ -62,49 +62,10 @@ async fn standalone_setup_and_invitations_depend_on_the_current_roster() -> sqlx
 }
 
 #[tokio::test]
-async fn standalone_upgrade_rejects_foreign_profiles_and_preserves_stock() -> sqlx::Result<()> {
-    let db = test_support::postgres().await;
-    let pool = &db.pool;
-    let mut baseline = sqlx::migrate!("./migrations/standalone");
-    baseline.dangerous_set_table_name(MIGRATION_HISTORY);
-    baseline.run_to(0, pool).await.unwrap();
-    // A conflicting table must fail the identity migration, not adopt an unknown roster.
-    sqlx::raw_sql(
-        "insert into spools(id,remaining_weight_grams) values(gen_random_uuid(),700);
-         create table profiles (unrelated text)",
-    )
-    .execute(pool)
-    .await?;
-    assert!(matches!(
-        migrate_standalone(pool).await,
-        Err(sqlx::migrate::MigrateError::ExecuteMigration(_, 33))
-    ));
-    let (version, rolled_back, code): (i64, bool, String) = sqlx::query_as(
-        "select (select max(version) from _filament_migrations),
-                to_regclass('sign_in_policy') is null, code from spools",
-    )
-    .fetch_one(pool)
-    .await?;
-    assert_eq!(version, 31);
-    assert!(rolled_back);
-    sqlx::query("alter table profiles rename to unrelated_profiles")
-        .execute(pool)
-        .await?;
-    migrate_standalone(pool).await.unwrap();
-    let upgraded: (String, i32, i64) = sqlx::query_as(
-        "select code, remaining_weight_grams::int, (select count(*) from profiles) from spools",
-    )
-    .fetch_one(pool)
-    .await?;
-    assert_eq!(upgraded, (code, 700, 0));
-    Ok(())
-}
-
-#[tokio::test]
 async fn standalone_grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()> {
     let db = test_support::postgres().await;
     let pool = &db.pool;
-    migrate_standalone(pool).await.unwrap();
+    migrate(pool).await.unwrap();
     sqlx::raw_sql(
         "update sign_in_policy set required=true;
          insert into profiles(id,name,workshop_role,access_version)
@@ -121,7 +82,7 @@ async fn standalone_grants_and_credentials_survive_restart_not_removal() -> sqlx
     let link: Uuid = sqlx::query_scalar("select link_id from profile_sign_ins")
         .fetch_one(pool)
         .await?;
-    migrate_standalone(pool).await.unwrap();
+    migrate(pool).await.unwrap();
     let saved: (bool, String, i64, Uuid) = sqlx::query_as(
         "select required, p.workshop_role, p.access_version, s.link_id
          from profiles p join profile_sign_ins s on p.id=s.profile_id

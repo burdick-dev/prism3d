@@ -117,15 +117,20 @@ fn an_expired_start_needs_fresh_confirmation_and_a_reset_counter_is_not_consumpt
     assert!(run.energy_kwh.is_none());
 }
 
+const SOURCE: Uuid = Uuid::from_u128(1);
+
 async fn setup(pool: &PgPool) -> sqlx::Result<Uuid> {
-    crate::migrate_home_assistant(pool).await.unwrap();
-    sqlx::raw_sql(
-        "insert into places (id,kind,name) values (gen_random_uuid(),'dryer','Box');
-         insert into place_climate_bindings
+    crate::migrate(pool).await.unwrap();
+    sqlx::raw_sql("insert into places (id,kind,name) values (gen_random_uuid(),'dryer','Box');")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "insert into place_climate_bindings
            (place_id,revision,device_id,device_name,source,source_id,power)
-           select id,gen_random_uuid(),'plug','Outlet',url,source_id,'sensor.power'
-           from places cross join home_assistant_source;",
+           select id,gen_random_uuid(),'plug','Outlet','supervisor',$1,'sensor.power'
+           from places",
     )
+    .bind(SOURCE)
     .execute(pool)
     .await?;
     sqlx::query(
@@ -163,7 +168,7 @@ async fn publish(pool: &PgPool, at: Time, watts: f64) -> sqlx::Result<()> {
 
 async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
     let mut tx = pool.begin().await?;
-    let state = worker::advance(&mut tx, place, crate::place_climate::MeterScope::Shared).await?;
+    let state = worker::advance(&mut tx, place, Some(SOURCE.into())).await?;
     tx.commit().await?;
     Ok(state)
 }

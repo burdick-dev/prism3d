@@ -27,7 +27,7 @@ class NoHistoriesError(Exception):
 
 
 def check_numbers(migrations: Path) -> list[Unnumbered | Duplicate]:
-    """Check one service's history. Filament reserves one set of numbers across bundled and standalone files."""
+    """Check one SQLx history."""
     problems: list[Unnumbered | Duplicate] = []
     versions: defaultdict[int, list[Path]] = defaultdict(list)
     for path in sorted(migrations.rglob("*.sql")):
@@ -42,7 +42,14 @@ def check_numbers(migrations: Path) -> list[Unnumbered | Duplicate]:
 
 def check_repository(root: Path) -> list[Unnumbered | Duplicate]:
     """Check every service's history under the repository root. Each service numbers its own."""
-    histories = sorted([*root.glob("crates/*/migrations"), *root.glob("apps/*/service/migrations")])
+    histories = sorted(
+        [
+            *root.glob("crates/*/migrations"),
+            *root.glob("apps/*/service/migrations"),
+            *root.glob("host/service/migrations"),
+            *root.glob("storage/service/migrations/*/"),
+        ]
+    )
     if not histories:
         raise NoHistoriesError
     return [problem for migrations in histories for problem in check_numbers(migrations)]

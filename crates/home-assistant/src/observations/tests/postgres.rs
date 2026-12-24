@@ -1,5 +1,4 @@
 use sqlx::PgPool;
-use sqlx::migrate::{Migration, Migrator};
 use test_support::Postgres;
 use uuid::Uuid;
 
@@ -10,15 +9,13 @@ pub(crate) const BINDING: Uuid = Uuid::from_u128(4);
 pub(crate) const ADDRESS: &str = "http://fixture.invalid";
 
 pub(crate) async fn shared_database() -> Postgres {
-    let database = test_support::postgres().await;
-    let migrations: Vec<Migration> = sqlx::migrate!("../filament-service/migrations/standalone")
-        .iter()
-        .chain(sqlx::migrate!("../filament-service/migrations").iter())
-        .cloned()
-        .collect();
-    let mut migrator = Migrator::with_migrations(migrations);
-    migrator.dangerous_set_table_name("_filament_migrations");
-    migrator.run(&database.pool).await.unwrap();
+    let database = test_support::host_database().await;
+    // The shared projection tests exercise the legacy adapter shape without
+    // installing another owner's baseline into the Host database.
+    sqlx::raw_sql(include_str!("shared_projection.sql"))
+        .execute(&database.pool)
+        .await
+        .unwrap();
     database
 }
 

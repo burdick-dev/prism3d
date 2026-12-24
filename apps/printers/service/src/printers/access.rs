@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::permissions::{Access, Action, JobControl, SessionCaller};
+use crate::permissions::{Access, Action, GrantHold, JobControl, SessionCaller};
 
 pub(crate) async fn authorize(
     State(state): State<AppState>,
@@ -75,7 +75,7 @@ pub(super) async fn hold_operation(
     caller: &SessionCaller,
     printer: Uuid,
     db: &mut sqlx::PgConnection,
-) -> Result<Option<Access>, sqlx::Error> {
+) -> Result<Option<(Access, GrantHold)>, sqlx::Error> {
     let job_state: Option<String> = sqlx::query_scalar(
         "select job_state from printers where id=$1 and status <> 'unavailable'",
     )
@@ -88,12 +88,9 @@ pub(super) async fn hold_operation(
         _ => JobControl::Observed,
     };
     caller
-        .hold(
-            db,
-            Action::Operate {
-                machine: printer.into(),
-                job,
-            },
-        )
+        .hold(Action::Operate {
+            machine: printer.into(),
+            job,
+        })
         .await
 }

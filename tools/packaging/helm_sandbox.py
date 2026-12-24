@@ -1,4 +1,4 @@
-"""Check install, upgrade and restore of both charts. Creates and deletes its own kind cluster.
+"""Check fresh install and Filament-only restore of both charts in a disposable kind cluster.
 
 Explicit opt-in only. Never selects an existing Kubernetes context.
 """
@@ -27,6 +27,7 @@ from tools.packaging.checks import (
     sequence,
     write_from,
 )
+from tools.packaging.owner_schema import HISTORY_QUERY, SCHEMA_QUERY, check_history, check_schema
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 USAGE = "Usage: python3 -m tools.packaging.helm_sandbox --create-kind PRISM3D_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE"
@@ -48,25 +49,11 @@ HOLD = {
 ADMIN = ("-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
 PLACES = "/api/filament/places"
 DRYER = "Recovery dryer"
-TABLES = (
-    "printers",
-    "_sqlx_migrations",
-    "projects",
-    "_project_migrations",
-    "places",
-    "spools",
-    "drying_entries",
-    "drying_entry_spools",
-    "_filament_migrations",
-    "plate_requests",
-)
-SCHEMA_QUERY = "SELECT " + ", ".join(f"to_regclass('public.{table}') IS NOT NULL" for table in TABLES)
 
 
 class Rule(Enum):
     NOT_EXPLICIT = "use local, explicit non-latest tags"
     MISSING_TAG = "missing local image tag"
-    SCHEMA = "wrong database schema"
     INVENTORY = "the inventory does not contain just the recovery dryer"
     HTTP = "unexpected ingress status"
 
@@ -122,28 +109,24 @@ class Database:
         return f"db-{self.release(phase)}-0"
 
 
+HOST = Database("prism3d")
+FILAMENT = Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL")
+
+
 def databases(product: str) -> tuple[Database, ...]:
     if product == "prism3d":
         return (
-            Database("prism3d"),
-            Database("filament", "filament-db", "filament-", "PRISM3D_FILAMENT_DATABASE_URL"),
+            HOST,
+            Database("machines", "machines-db", "machines-", "PRISM3D_MACHINES_DATABASE_URL"),
+            FILAMENT,
             Database("projects", "projects-db", "projects-", "PRISM3D_PROJECTS_DATABASE_URL"),
             Database("production", "production-db", "production-", "PRISM3D_PRODUCTION_DATABASE_URL"),
         )
-    return (Database("filament"),)
+    return (HOST, FILAMENT)
 
 
-def check_schema(database: Database, answer: str) -> list[Problem]:
-    """None of the databases has tables belonging to a different owner."""
-    expected = {
-        "prism3d": "t|t|f|f|f|f|f|f|f|f",
-        "projects": "f|f|t|t|f|f|f|f|f|f",
-        "filament": "f|f|f|f|t|t|t|t|t|f",
-        "production": "f|t|f|f|f|f|f|f|f|t",
-    }
-    found = Findings()
-    found.expect(Rule.SCHEMA, answer.strip() == expected[database.name], database.name)
-    return found.problems
+def database_phase(database: Database, phase: str) -> str:
+    return phase if database == FILAMENT else "original"
 
 
 def check_inventory(stock: object) -> list[Problem]:
@@ -227,12 +210,14 @@ class Cluster:
                 env_file,
                 f"APP_PASSWORD={password}\nPOSTGRES_PASSWORD={secrets.token_hex(32)}\n",
             )
+        identity = f"PRISM3D_SESSION_KEY={session}\n"
+        if product == "prism3d":
+            identity += f"PRISM3D_HOST_GRANT_HISTORY={uuid.uuid4()}\n"
         for phase in ("original", "restored"):
-            content = f"PRISM3D_SESSION_KEY={session}\n"
-            if product == "prism3d":
-                content += f"PRISM3D_HOST_GRANT_HISTORY={uuid.uuid4()}\n"
+            content = identity
             for database, password in passwords.items():
-                content += f"{database.key}=postgres://{database.name}:{password}@{database.address(phase)}\n"
+                address = database.address(database_phase(database, phase))
+                content += f"{database.key}=postgres://{database.name}:{password}@{address}\n"
             self.secret(product, phase, env_file, content)
         self.secret(product, "settings", "--from-file=key=/dev/stdin", secrets.token_hex(32) + "\n")
 
@@ -250,7 +235,7 @@ class Cluster:
             projects = database.name == "projects"
             key = "DATABASE_URL" if projects else database.key
             script = f'case "${key}" in *@"$1") ;; *) exit 1 ;; esac'
-            command = ("sh", "-ec", script, "--", database.address(phase))
+            command = ("sh", "-ec", script, "--", database.address(database_phase(database, phase)))
             self.kubectl(product, "exec", workload, "-c", "projects" if projects else product, "--", *command)
         stock = self.curl(product, workload, PLACES, "--retry", "6", "--retry-connrefused", "-f")
         try:
@@ -286,8 +271,12 @@ class Cluster:
 
     def verify_databases(self, product: str, phase: str) -> None:
         for database in databases(product):
-            result = self.psql(product, database, phase, "-Atc", SCHEMA_QUERY)
-            require(f"{product} with {phase} database", check_schema(database, result))
+            location = database_phase(database, phase)
+            label = f"{product} with {location} database"
+            schema = self.psql(product, database, location, "-Atc", SCHEMA_QUERY)
+            history = self.psql(product, database, location, "-Atc", HISTORY_QUERY)
+            require(label, check_schema(database.name, schema))
+            require(label, check_history(database.name, history))
 
     def restore_database(self, product: str, database: Database) -> None:
         self.database(product, database, "restored")
@@ -309,21 +298,16 @@ class Cluster:
         self.helm("install", "test", chart, product, "--set", values(product, named))
         self.verify_databases(product, "original")
         dryer = f"insert into places(id,kind,name) values(gen_random_uuid(),'dryer','{DRYER}')"
-        inventory = next(database for database in databases(product) if database.name == "filament")
-        self.psql(product, inventory, "original", "-c", dryer)
-        self.probe(product, workload, "original")
-        moved = f"publicUrl=https://new-{product}.example.org"
-        self.helm("upgrade", "test", chart, product, "--reuse-values", "--set", moved)
+        self.psql(product, FILAMENT, "original", "-c", dryer)
         self.probe(product, workload, "original")
         # Only synthetic records. No dump, key or session value goes into Helm values.
-        for database in databases(product):
-            self.restore_database(product, database)
+        self.restore_database(product, FILAMENT)
         self.helm("upgrade", "test", chart, product, "--reuse-values", "--set", "existingSecret=restored")
         self.verify_databases(product, "restored")
         self.probe(product, workload, "restored")
         if product == "prism3d":
             self.check_ingress(workload)
-        print(f"{product}: clean install, upgrade, restore and access checks passed")
+        print(f"{product}: fresh install, Filament-only restore and access checks passed")
 
 
 def check(named: Images) -> None:

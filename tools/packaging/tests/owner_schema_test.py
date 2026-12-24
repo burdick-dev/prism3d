@@ -1,0 +1,45 @@
+import unittest
+
+from tools.packaging.checks import Problem
+from tools.packaging.owner_schema import HISTORY, OWNER_TABLES, Rule, check_history, check_schema
+
+
+class Schema(unittest.TestCase):
+    def test_each_owner_keeps_its_own_tables_and_standard_history_name(self) -> None:
+        for owner, tables in OWNER_TABLES.items():
+            with self.subTest(owner=owner):
+                self.assertEqual(check_schema(owner, "\n".join(tables | {HISTORY})), [])
+
+    def test_a_missing_table_or_another_owners_table_is_an_error_even_without_old_history(self) -> None:
+        self.assertEqual(
+            check_schema("filament", "_sqlx_migrations\nplaces\nspools\nprofiles\n"),
+            [
+                Problem(
+                    Rule.SCHEMA, "filament: missing ['drying_entries', 'drying_entry_spools'], unexpected ['profiles']"
+                )
+            ],
+        )
+
+    def test_obsolete_production_tables_and_the_dispatch_column_are_rejected(self) -> None:
+        extra = {"production_submissions", "jobs.dispatch_review_id"}
+        actual = "\n".join(OWNER_TABLES["machines"] | {HISTORY} | extra)
+        self.assertEqual(
+            check_schema("machines", actual),
+            [Problem(Rule.SCHEMA, f"machines: missing [], unexpected {sorted(extra)}")],
+        )
+
+    def test_one_successful_baseline(self) -> None:
+        checksum = "a" * 96
+        self.assertEqual(check_history("prism3d", f"1|t|{checksum}\n"), [])
+        for actual in ("", f"1|f|{checksum}\n", f"1|t|{checksum}\n2|t|{checksum}\n", f"2|t|{checksum}\n"):
+            with self.subTest(actual=actual):
+                self.assertEqual(check_history("prism3d", actual), [Problem(Rule.HISTORY, "prism3d")])
+
+    def test_projects_requires_its_baseline_and_the_managed_storage_migration(self) -> None:
+        checksum = "a" * 96
+        baseline = f"1|t|{checksum}\n"
+        applied = f"2|t|{checksum}\n"
+        self.assertEqual(check_history("projects", baseline + applied), [])
+        for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
+            with self.subTest(actual=actual):
+                self.assertEqual(check_history("projects", actual), [Problem(Rule.HISTORY, "projects")])

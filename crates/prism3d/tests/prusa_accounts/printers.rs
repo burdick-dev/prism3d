@@ -6,8 +6,8 @@ use super::{Workshop, common, fake};
 #[tokio::test]
 async fn disconnect_while_prusa_is_replying_discards_the_printer_list() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Home", "home").await;
     workshop.prusa.offer_printers(json!({
         "structuredContent":{"items":[{"id":123,"name":"Private printer"}]}
@@ -35,9 +35,9 @@ async fn disconnect_while_prusa_is_replying_discards_the_printer_list() {
 #[tokio::test]
 async fn discovery_reads_only_the_selected_grant_and_never_adds_a_printer() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let grace = common::add_profile(&db.pool, "Grace").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let grace = common::add_profile(&db.host_pool, "Grace").await;
     workshop.prusa.offer_printers(json!({"structuredContent":{
         "items":[
             {"id":"first","name":"Desk","model":"XL","online":true,"state":"IDLE","serial_number":fake::PRIVATE,
@@ -86,8 +86,8 @@ async fn discovery_reads_only_the_selected_grant_and_never_adds_a_printer() {
 #[tokio::test]
 async fn the_wrong_identity_never_reads_printers_or_inherits_the_previous_connection() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Home", "home").await;
     workshop
         .prusa
@@ -103,8 +103,8 @@ async fn the_wrong_identity_never_reads_printers_or_inherits_the_previous_connec
 #[tokio::test]
 async fn a_listing_that_is_not_the_json_it_claims_to_be_fails_and_keeps_the_account() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Home", "home").await;
     workshop
         .prusa
@@ -123,8 +123,8 @@ async fn a_listing_that_is_not_the_json_it_claims_to_be_fails_and_keeps_the_acco
 #[tokio::test]
 async fn a_missing_tool_or_failed_discovery_does_not_disconnect_the_account() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let workshop = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = workshop.connect(ada, "Home", "home").await;
     workshop
         .action(ada, "printers", &saved, StatusCode::BAD_GATEWAY)

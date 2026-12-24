@@ -2,7 +2,7 @@
 image: ""
 publicUrl: ""
 
-# Existing Secret with DATABASE_URL and PRISM3D_SESSION_KEY for this installation.
+# Existing Secret with DATABASE_URL (Host), PRISM3D_FILAMENT_DATABASE_URL and PRISM3D_SESSION_KEY.
 existingSecret: ""
 
 # Optional, separate Secret with providers.toml and its referenced client secret files.

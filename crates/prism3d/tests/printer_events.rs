@@ -66,7 +66,7 @@ async fn requiring_sign_in_closes_a_quiet_guest_stream() {
     assert_eq!(stream.status(), 200);
     assert!(stream.chunk().await.unwrap().is_some());
     sqlx::query("update sign_in_policy set required=true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     tokio::time::pause();
@@ -82,8 +82,8 @@ async fn requiring_sign_in_closes_a_quiet_guest_stream() {
 #[tokio::test]
 async fn guest_snapshots_and_events_both_hide_connection_details() {
     let db = database().await;
-    let admin = common::serve(&db.pool).await;
-    let guest = anonymous::serve(&db.pool).await;
+    let admin = common::serve(&db).await;
+    let guest = anonymous::serve(&db).await;
     let mut events = Stream::open(&guest).await;
     let address = common::serve_fake(moonraker()).await;
     let id = add(&admin, &address).await;
@@ -107,7 +107,7 @@ async fn guest_snapshots_and_events_both_hide_connection_details() {
 async fn a_printer_added_is_sent_as_the_list_shows_it() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
 
     let id = add(&app, &address).await;
@@ -151,7 +151,7 @@ async fn a_printer_wait_can_follow_a_change_after_the_snapshot() {
 async fn a_printer_that_answers_is_sent_again_on_each_poll() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
     let id = add(&app, &address).await;
     let polled = |data: &Value| data["id"] == id && data["nozzle_temp"] == 24.0;
@@ -206,7 +206,7 @@ async fn a_moonraker_session_has_no_recovery_actions_and_is_gone_after_the_remov
 async fn a_new_sample_is_announced_by_its_printer() {
     let db = database().await;
     let address = common::serve_fake(moonraker()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
     let id = add(&app, &address).await;
 
@@ -228,7 +228,7 @@ async fn a_new_sample_is_announced_by_its_printer() {
 #[tokio::test]
 async fn a_printers_cleared_history_is_announced_as_a_sample() {
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     // A printer with no session, so nothing but this test adds or clears its readings.
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
@@ -267,7 +267,7 @@ async fn a_printers_cleared_history_is_announced_as_a_sample() {
 #[tokio::test]
 async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() {
     let db = database().await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
 
     let ended: i64 = sqlx::query_scalar(

@@ -3,7 +3,11 @@
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::Router;
-use prism3d_host::{Host, LocalIdentity};
+use prism3d_contracts::host::{
+    configuration_v1::bind_source_configuration,
+    source_bindings_v1::{SourceBindingsGrant, bind_source_bindings},
+};
+use prism3d_host::{HomeAssistantMonitor, Host, LocalIdentity, PostgresSourceConfiguration};
 use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
@@ -11,8 +15,7 @@ use tokio::sync::watch;
 
 use crate::{
     Admission, AppState, LocalConfig, Mode, Sources, StartError, app, automatic, catalog, changes,
-    details, ingress, machines::Machines, migrate, migrate_home_assistant, migrate_standalone,
-    standalone, tailscale,
+    details, ingress, machines::Machines, migrate, place_climate::Sensors, standalone, tailscale,
 };
 
 /// Catalog from the selected release image, with its manifest and licenses.
@@ -38,7 +41,9 @@ pub struct Settings {
 impl Settings {
     /// Read deployment settings. `lookup` is typically `std::env::var`.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let database_url = lookup("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let database_url = lookup("PRISM3D_FILAMENT_DATABASE_URL")
+            .filter(|url| !url.is_empty())
+            .ok_or("PRISM3D_FILAMENT_DATABASE_URL is required")?;
         let public_url = lookup("PRISM3D_PUBLIC_URL")
             .and_then(|url| public_origin(&url))
             .ok_or("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")?;
@@ -84,10 +89,7 @@ pub async fn mount(
     let catalog = catalog::load(&settings.catalog)?;
     let mut state = start_workers(settings, pool, catalog, Some(ports.identity.clone())).await?;
     state.machines = ports.machines.clone();
-    tokio::spawn(automatic::watch_with_sources(
-        state.pool.clone(),
-        ports.sources.clone(),
-    ));
+    tokio::spawn(automatic::watch(state.pool.clone(), ports.sources.clone()));
     if let Some(machines) = ports.machines {
         tokio::spawn(catch_up(state.pool.clone(), machines, ports.material_wakes));
     }
@@ -134,10 +136,14 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), StartEr
         Mode::Bundled => {}
     }
     let (listener, state) = prepare(settings).await?;
-    let sources = Sources::from_host_database(state.pool.clone());
     Ok((
         listener,
-        app(state, &settings.web_root, Admission::Fixture, sources),
+        app(
+            state,
+            &settings.web_root,
+            Admission::Fixture,
+            Sources::disconnected(),
+        ),
     ))
 }
 
@@ -151,10 +157,7 @@ pub async fn start_fixture_with_machines(
 ) -> Result<(TcpListener, Router), StartError> {
     let (listener, mut state) = prepare(settings).await?;
     state.machines = machines.clone();
-    tokio::spawn(automatic::watch_with_sources(
-        state.pool.clone(),
-        sources.clone(),
-    ));
+    tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
     if let Some(machines) = machines {
         tokio::spawn(catch_up(state.pool.clone(), machines, material_wakes));
     }
@@ -167,11 +170,13 @@ pub async fn start_fixture_with_machines(
 /// Start a local host without a settings key.
 pub async fn start_with_identity(
     settings: &Settings,
+    host_database_url: &str,
     key: SessionKey,
     providers: Vec<Provider>,
 ) -> Result<(TcpListener, Router), StartError> {
     start_standalone(
         settings,
+        host_database_url,
         LocalConfig {
             session_key: key,
             providers,
@@ -184,14 +189,30 @@ pub async fn start_with_identity(
 
 pub async fn start_standalone(
     settings: &Settings,
+    host_database_url: &str,
     config: LocalConfig,
 ) -> Result<(TcpListener, Router), StartError> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
     }
+    let host_pool = prepare_host(settings, host_database_url).await?;
+    if !prism3d_host::validate_local_database(&host_pool)
+        .await
+        .map_err(crate::start_error::unread(
+            "Cannot verify the local Host database",
+        ))?
+    {
+        return Err(StartError::NotLocalHost);
+    }
     let (listener, state) = prepare(settings).await?;
-    let host = standalone::host(settings, state.pool.clone(), config).await?;
-    let sources = Sources::from_host_database(state.pool.clone());
+    let (sources, sensors, bindings) = sensor_ports(&host_pool, &state.pool);
+    let monitor = HomeAssistantMonitor::start_with_filament(&host_pool, sensors, bindings)
+        .await
+        .map_err(crate::start_error::unread(
+            "Cannot load Home Assistant settings",
+        ))?;
+    let host = standalone::host(settings, host_pool, config, monitor).await?;
+    tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
     Ok((
         listener,
         app(
@@ -203,17 +224,53 @@ pub async fn start_standalone(
     ))
 }
 
+pub(super) fn host_database_url(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<String, StartError> {
+    lookup("DATABASE_URL")
+        .filter(|url| !url.is_empty())
+        .ok_or(StartError::MissingHostDatabase)
+}
+
+pub(super) async fn prepare_host(
+    settings: &Settings,
+    host_database_url: &str,
+) -> Result<PgPool, StartError> {
+    if host_database_url == settings.database_url {
+        return Err(StartError::SharedDatabase);
+    }
+    let host = PgPool::connect(host_database_url)
+        .await
+        .map_err(StartError::HostDatabase)?;
+    prism3d_host::migrate(&host)
+        .await
+        .map_err(StartError::HostMigration)?;
+    Ok(host)
+}
+
+pub(super) fn sensor_ports(
+    host: &PgPool,
+    inventory: &PgPool,
+) -> (Sources, Arc<Sensors>, SourceBindingsGrant) {
+    let (grant, access) = bind_source_configuration();
+    let sources = Sources::from_release(
+        Arc::new(PostgresSourceConfiguration::new(host.clone(), access)),
+        grant,
+    );
+    let (bindings, access) = bind_source_bindings();
+    (
+        sources,
+        Arc::new(Sensors::new(inventory.clone(), access)),
+        bindings,
+    )
+}
+
 pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
     let pool = PgPool::connect(&settings.database_url)
         .await
         .map_err(StartError::Database)?;
-    match settings.mode {
-        Mode::Bundled => migrate(&pool).await,
-        Mode::Standalone => migrate_standalone(&pool).await,
-        Mode::HomeAssistant => migrate_home_assistant(&pool).await,
-    }
-    .map_err(StartError::Migration)?;
+    migrate(&pool).await.map_err(StartError::Migration)?;
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(StartError::Bind)?;
@@ -242,9 +299,6 @@ async fn start_workers(
     if settings.mode != Mode::HomeAssistant {
         tokio::spawn(tailscale::watch(pool.clone(), tailscale.clone()));
     }
-    if settings.mode != Mode::Bundled {
-        tokio::spawn(automatic::watch(pool.clone()));
-    }
     Ok(AppState {
         mode: settings.mode,
         pool,
@@ -266,7 +320,11 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
     }
     let settings = Settings::from_lookup(&lookup)?;
     let (listener, router) = match settings.mode {
-        Mode::Standalone => start_standalone(&settings, LocalConfig::read(lookup)?).await?,
+        Mode::Standalone => {
+            let config = LocalConfig::read(&lookup)?;
+            let host_url = host_database_url(lookup)?;
+            start_standalone(&settings, &host_url, config).await?
+        }
         Mode::HomeAssistant => return ingress::run(&settings, lookup).await,
         Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),
     };

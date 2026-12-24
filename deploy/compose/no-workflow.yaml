@@ -25,7 +25,9 @@ services:
       - workshop_ingress:/run/prism3d/ingress
   projects:
     environment:
-      PROJECT_STAGING_DIR: !reset null
+      # An explicit empty value overrides the directory even when this overlay
+      # follows another overlay that also changes the Projects environment.
+      PROJECT_STAGING_DIR: ""
     volumes: !override
       - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro

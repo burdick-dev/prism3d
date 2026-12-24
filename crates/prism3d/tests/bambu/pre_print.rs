@@ -16,7 +16,7 @@ async fn preparing(scene: usize) -> (common::Database, App, Printer, Arc<Camera>
     Camera::configure(&db.pool, id, &url).await;
     camera.scene.store(scene, Ordering::SeqCst);
     let app = common::serve_with(
-        &db.pool,
+        &db,
         common::Options {
             cameras,
             ..Default::default()
@@ -64,7 +64,7 @@ async fn an_observed_preparation_issues_one_advisory_without_controlling_the_pri
     let view = admin_view(&app, "change").await;
     assert_eq!(view["details"]["preparing"], "Heating the bed");
     assert_eq!(view["plate_cleared"], false);
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     for cookie in ["other=guest", member.as_str()] {
         let list: Vec<Value> = common::client()
             .get(format!("{}/api/printers", app.url))
@@ -115,7 +115,7 @@ async fn an_open_stream_does_not_send_a_new_verdict_after_admin_access_is_lost()
     assert_eq!(stream.status(), 200);
     assert!(stream.chunk().await.unwrap().is_some());
     sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     camera.release.notify_one();

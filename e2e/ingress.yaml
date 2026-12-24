@@ -1,4 +1,4 @@
-# Layer on compose.filament.yaml and standalone.yaml (the invoice reader).
+# Layer on compose.filament.yaml (separate Host and Filament stores) and standalone.yaml (the invoice reader).
 services:
   proxy: !reset null
 

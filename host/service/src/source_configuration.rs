@@ -172,6 +172,12 @@ mod tests {
         .expect("insert fixture source");
     }
 
+    async fn host_database() -> test_support::Postgres {
+        let database = test_support::postgres().await;
+        crate::migrate(&database.pool).await.expect("migrate Host");
+        database
+    }
+
     #[tokio::test]
     async fn foreign_grants_are_refused_even_when_the_database_is_unavailable() {
         let pool = PgPool::connect_lazy("postgres://localhost/fixture").expect("valid fixture URL");
@@ -203,7 +209,7 @@ mod tests {
 
     #[tokio::test]
     async fn reads_empty_and_configured_sources_without_caching() {
-        let fixture = test_support::migrated_by_prism3d().await;
+        let fixture = host_database().await;
         let (grant, access) = bind_source_configuration();
         let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
         assert_eq!(adapter.current_source(&grant).await, Ok(None));
@@ -227,7 +233,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_picker_hold_rejects_a_different_address_even_with_the_current_id() {
-        let fixture = test_support::migrated_by_prism3d().await;
+        let fixture = host_database().await;
         configured(&fixture.pool).await;
         let (grant, access) = bind_source_configuration();
         let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
@@ -244,7 +250,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_exhausted_source_pool_times_out_and_the_same_picker_can_recover() {
-        let fixture = test_support::migrated_by_prism3d().await;
+        let fixture = host_database().await;
         configured(&fixture.pool).await;
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
@@ -273,19 +279,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_supervisor_source_can_be_read_and_held_without_a_credential_column() {
-        let fixture = test_support::postgres().await;
-        sqlx::raw_sql(include_str!(
-            "../../../crates/filament-service/migrations/home-assistant/0037_app_source.sql"
-        ))
-        .execute(&fixture.pool)
+    async fn the_supervisor_source_is_tokenless_and_keeps_its_version_on_restart() {
+        let fixture = host_database().await;
+        crate::register_supervisor(&fixture.pool).await.unwrap();
+        let (source, revision, token): (_, _, Option<String>) = sqlx::query_as(
+            "select source_id, revision, access_token from home_assistant_connection",
+        )
+        .fetch_one(&fixture.pool)
         .await
-        .expect("install the Supervisor source");
-        let (source, revision) =
-            sqlx::query_as("select source_id, revision from home_assistant_connection")
-                .fetch_one(&fixture.pool)
-                .await
-                .expect("Supervisor seeds one source version");
+        .expect("Supervisor seeds one source version");
+        assert_eq!(token, None);
+        assert!(!crate::validate_local_database(&fixture.pool).await.unwrap());
+        crate::register_supervisor(&fixture.pool).await.unwrap();
         let (grant, access) = bind_source_configuration();
         let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
         assert_eq!(
@@ -299,8 +304,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn supervisor_startup_does_not_replace_a_saved_manual_source() {
+        let fixture = host_database().await;
+        configured(&fixture.pool).await;
+        assert!(matches!(
+            crate::register_supervisor(&fixture.pool).await,
+            Err(sqlx::Error::RowNotFound)
+        ));
+        let (grant, access) = bind_source_configuration();
+        let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);
+        assert_eq!(
+            adapter.current_source(&grant).await,
+            Ok(Some(version(CURRENT.0, CURRENT.1)))
+        );
+    }
+
+    #[tokio::test]
+    async fn supervisor_startup_does_not_adopt_an_initialized_local_host() {
+        let fixture = host_database().await;
+        sqlx::query("insert into profiles (id, name) values (gen_random_uuid(), 'Local user')")
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            crate::register_supervisor(&fixture.pool).await,
+            Err(sqlx::Error::RowNotFound)
+        ));
+        assert!(crate::validate_local_database(&fixture.pool).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn a_held_version_blocks_rotation_until_drop_and_rejects_stale_versions() {
-        let fixture = test_support::migrated_by_prism3d().await;
+        let fixture = host_database().await;
         configured(&fixture.pool).await;
         let (grant, access) = bind_source_configuration();
         let adapter = PostgresSourceConfiguration::new(fixture.pool.clone(), access);

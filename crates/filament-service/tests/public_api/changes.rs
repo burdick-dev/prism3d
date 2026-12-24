@@ -173,7 +173,7 @@ async fn climate_binding_notices_follow_committed_edits_without_binding_details(
     sqlx::query("insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only')")
         .bind(SOURCE)
         .bind(source_id)
-        .execute(&service.pool)
+        .execute(&service.host_pool)
         .await
         .expect("configure the fixture source");
     let shelf = add_shelf(&service, "Sensor shelf").await;

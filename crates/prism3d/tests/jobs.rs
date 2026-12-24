@@ -105,7 +105,7 @@ struct Bench {
 async fn bench(db: &Database, print: Print) -> Bench {
     let printer: Printer = Arc::new(Mutex::new(print));
     let address = fake_moonraker(printer.clone()).await;
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(db).await;
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))
         .json(&json!({ "name": "Bench U1", "address": address, "model": "snapmaker-u1" }))

@@ -22,7 +22,7 @@ async fn removed(workshop: &Workshop, code: &str) -> StatusCode {
 #[tokio::test]
 async fn removing_chatgpt_revokes_its_sign_in() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     assert_eq!(removed(&workshop, "first").await, StatusCode::NO_CONTENT);
     assert_eq!(
         workshop.accounts.revoked(),
@@ -33,7 +33,7 @@ async fn removing_chatgpt_revokes_its_sign_in() {
 #[tokio::test]
 async fn a_revocation_that_fails_still_removes_chatgpt() {
     let db = common::database().await;
-    let workshop = Workshop::new(&db.pool, settings_key()).await;
+    let workshop = Workshop::new(&db, settings_key()).await;
     assert_eq!(removed(&workshop, "stuck").await, StatusCode::NO_CONTENT);
     workshop.accounts.elsewhere.store(true, Ordering::SeqCst);
     assert_eq!(removed(&workshop, "second").await, StatusCode::NO_CONTENT);
@@ -44,7 +44,7 @@ async fn a_revocation_that_fails_still_removes_chatgpt() {
 async fn a_sign_in_this_server_cannot_open_is_removed_without_revoking() {
     let (db, workshop, ada) = crate::signed_in().await;
     let connected = workshop.connected(&ada, "first").await;
-    let keyless = Workshop::new(&db.pool, None).await;
+    let keyless = Workshop::new(&db, None).await;
     let path = format!("/providers/{}", connected["id"].as_str().expect("an id"));
     let status = keyless.send(&ada, Method::DELETE, &path, None).await.0;
     assert_eq!(status, StatusCode::NO_CONTENT);

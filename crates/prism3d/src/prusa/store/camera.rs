@@ -164,11 +164,6 @@ mod tests {
         let subject = [1_u8; 32];
         let context = access.grant_context(account, revision, &subject);
         let sealed = access.seal(&context, tokens).unwrap();
-        sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Ada','admin')")
-            .bind(access.profile)
-            .execute(access.pool)
-            .await
-            .unwrap();
         sqlx::query(
             "insert into prusa_accounts (profile_id,id,revision,name,subject_hash,sealed_grant)
              values ($1,$2,$3,'Lab',$4,$5)",
@@ -200,8 +195,7 @@ mod tests {
     // Stop at URL resolution: an authorized request must not dial the LAN in a test.
     #[tokio::test]
     async fn resolution_rechecks_the_verified_revision_and_opens_the_exact_grant() {
-        let db = test_support::postgres().await;
-        crate::migrate(&db.pool).await.unwrap();
+        let db = test_support::machines_database().await;
         let access = Accounts {
             profile: Uuid::new_v4(),
             pool: &db.pool,

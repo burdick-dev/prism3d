@@ -86,20 +86,20 @@ impl Workshop {
         let provider = common::test_provider();
         let provider_id = provider.id;
         let app = common::serve_with(
-            &db.pool,
+            &db,
             common::Options {
                 providers: vec![provider],
                 ..common::Options::default()
             },
         )
         .await;
-        let admin = common::add_profile(&db.pool, "Ada").await;
+        let admin = common::add_profile(&db.host_pool, "Ada").await;
         sqlx::query("update profiles set workshop_role='admin' where id=$1")
             .bind(admin)
-            .execute(&db.pool)
+            .execute(&db.host_pool)
             .await
             .unwrap();
-        let cookie = common::profile_cookie(&db.pool, provider_id, admin).await;
+        let cookie = common::profile_cookie(&db.host_pool, provider_id, admin).await;
         let device = Arc::new(Device::new(code));
         let peer = device.clone();
         let address = mqtt::broker(SERIAL, CODE, move |request| peer.answer(request));
@@ -171,7 +171,7 @@ async fn recovery_resume_needs_an_operator_and_uses_the_native_job_not_the_task(
     assert_eq!(offer["state"], "offered");
     assert_eq!(offer["code"], "0700-8011");
     assert_eq!(offer["actions"], json!(["refill_resume"]));
-    let member = common::session_cookie(&workshop.db.pool, workshop.provider).await;
+    let member = common::session_cookie(&workshop.db.host_pool, workshop.provider).await;
     for (cookie, status) in [
         ("".into(), StatusCode::UNAUTHORIZED),
         (member, StatusCode::FORBIDDEN),
@@ -361,7 +361,7 @@ async fn recovery_rechecks_the_grant_after_waiting_for_the_printer() {
         .unwrap();
     sqlx::query("update profiles set access_version=access_version+1, suspended=true where id=$1")
         .bind(workshop.admin)
-        .execute(&workshop.db.pool)
+        .execute(&workshop.db.host_pool)
         .await
         .unwrap();
     release.send(()).unwrap();

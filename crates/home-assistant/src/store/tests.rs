@@ -1,3 +1,8 @@
+use std::{pin::Pin, sync::Mutex};
+
+use prism3d_contracts::host::source_bindings_v1::{
+    BindingReadError, SourceBindingsAccess, bind_source_bindings,
+};
 use sqlx::PgPool;
 
 use crate::observations::tests::postgres::{
@@ -13,22 +18,36 @@ async fn saved(pool: &PgPool) -> SavedConnection {
 
 #[tokio::test]
 async fn a_printer_only_host_can_rotate_credentials_and_remove_without_place_tables() {
-    let database = test_support::migrated_by_prism3d().await;
+    let database = test_support::host_database().await;
     let pool = &database.pool;
     assert_eq!(summary(pool).await.unwrap(), None);
     let initial = Connection::manual(ADDRESS.into(), "fixture".into());
-    let initial_revision = save(pool.begin().await.unwrap(), &Places::Shared, &initial, None)
-        .await
-        .unwrap();
+    let initial_revision = save(
+        pool.begin().await.unwrap(),
+        &Places::Absent,
+        None,
+        &initial,
+        None,
+    )
+    .await
+    .unwrap();
     assert!(matches!(
-        save(pool.begin().await.unwrap(), &Places::Shared, &initial, None).await,
+        save(
+            pool.begin().await.unwrap(),
+            &Places::Absent,
+            None,
+            &initial,
+            None
+        )
+        .await,
         Err(WriteError::ConnectionChanged)
     ));
     let source = saved(pool).await.source_id;
     let rotated = Connection::manual(ADDRESS.into(), "rotated-fixture".into());
     let revision = save(
         pool.begin().await.unwrap(),
-        &Places::Shared,
+        &Places::Absent,
+        None,
         &rotated,
         Some(initial_revision),
     )
@@ -45,13 +64,14 @@ async fn a_printer_only_host_can_rotate_credentials_and_remove_without_place_tab
     assert!(matches!(
         remove(
             pool.begin().await.unwrap(),
-            &Places::Shared,
+            &Places::Absent,
+            None,
             initial_revision
         )
         .await,
         Err(WriteError::ConnectionChanged)
     ));
-    remove(pool.begin().await.unwrap(), &Places::Shared, revision)
+    remove(pool.begin().await.unwrap(), &Places::Absent, None, revision)
         .await
         .unwrap();
     assert_eq!(summary(pool).await.unwrap(), None);
@@ -74,20 +94,20 @@ async fn an_owner_binding_outage_does_not_allow_disconnecting_a_source() {
         state.binding_outage = true;
     }
     assert!(matches!(
-        remove(pool.begin().await.unwrap(), &separate, REVISION).await,
+        remove(pool.begin().await.unwrap(), &separate, None, REVISION).await,
         Err(WriteError::UnverifiedClimate)
     ));
     assert_eq!(saved(pool).await.revision, REVISION);
 
     owner.state.lock().unwrap().binding_outage = false;
     assert!(matches!(
-        remove(pool.begin().await.unwrap(), &separate, REVISION).await,
+        remove(pool.begin().await.unwrap(), &separate, None, REVISION).await,
         Err(WriteError::ClimateBound)
     ));
     assert_eq!(saved(pool).await.revision, REVISION);
 
     owner.state.lock().unwrap().bindings.clear();
-    remove(pool.begin().await.unwrap(), &separate, REVISION)
+    remove(pool.begin().await.unwrap(), &separate, None, REVISION)
         .await
         .unwrap();
     assert_eq!(summary(pool).await.unwrap(), None);
@@ -95,7 +115,7 @@ async fn an_owner_binding_outage_does_not_allow_disconnecting_a_source() {
 
 #[tokio::test]
 async fn a_projection_outage_rolls_back_the_new_credential_and_leaves_rotation_retryable() {
-    let database = test_support::migrated_by_prism3d().await;
+    let database = test_support::host_database().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
     let (owner, separate) = Owner::registered();
@@ -105,6 +125,7 @@ async fn a_projection_outage_rolls_back_the_new_credential_and_leaves_rotation_r
         save(
             pool.begin().await.unwrap(),
             &separate,
+            None,
             &update,
             Some(REVISION)
         )
@@ -119,6 +140,7 @@ async fn a_projection_outage_rolls_back_the_new_credential_and_leaves_rotation_r
     let revision = save(
         pool.begin().await.unwrap(),
         &separate,
+        None,
         &update,
         Some(REVISION),
     )
@@ -150,6 +172,7 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
     let revision = save(
         pool.begin().await.unwrap(),
         &Places::Shared,
+        None,
         &connection,
         Some(REVISION),
     )
@@ -163,55 +186,141 @@ async fn shared_rotation_keeps_the_binding_but_drops_its_old_reading() {
             .is_empty()
     );
     assert!(matches!(
-        remove(pool.begin().await.unwrap(), &Places::Shared, revision).await,
+        remove(pool.begin().await.unwrap(), &Places::Shared, None, revision).await,
         Err(WriteError::ClimateBound)
     ));
     assert_eq!(saved(pool).await.revision, revision);
 }
 
 #[tokio::test]
-async fn a_printer_power_binding_blocks_source_removal_even_without_filament() {
-    let database = test_support::migrated_by_prism3d().await;
+async fn an_unavailable_machines_owner_blocks_source_changes_but_not_rotation() {
+    let database = test_support::host_database().await;
     let pool = &database.pool;
     configure(pool, ADDRESS).await;
-    sqlx::query(
-        "with printer as (
-             insert into printers (id, name) values (gen_random_uuid(), 'Fixture printer') returning id
-         )
-         insert into printer_power_bindings (printer_id, revision, connection_url, device_id, device_name, power)
-         select id, gen_random_uuid(), $1, 'meter', 'Fixture meter', 'sensor.watts' from printer",
-    )
-    .bind(ADDRESS)
-    .execute(pool)
-    .await
-    .unwrap();
+    let (grant, access) = bind_source_bindings();
+    let owner = Arc::new(MachinesProbe {
+        access,
+        result: Mutex::new(Err(BindingReadError::Unavailable)),
+    });
+    let power = Some(PowerBindings {
+        port: owner.clone(),
+        grant: Arc::new(grant),
+    });
+    let replacement = Connection::manual("https://other.invalid".into(), "fixture".into());
     assert!(matches!(
-        remove(pool.begin().await.unwrap(), &Places::Absent, REVISION).await,
-        Err(WriteError::PowerBound)
+        save(
+            pool.begin().await.unwrap(),
+            &Places::Absent,
+            power.as_ref(),
+            &replacement,
+            Some(REVISION)
+        )
+        .await,
+        Err(WriteError::UnverifiedPower)
     ));
+    assert!(matches!(
+        remove(
+            pool.begin().await.unwrap(),
+            &Places::Absent,
+            power.as_ref(),
+            REVISION
+        )
+        .await,
+        Err(WriteError::UnverifiedPower)
+    ));
+    assert_eq!(saved(pool).await.revision, REVISION);
+
     let update = Connection::manual(ADDRESS.into(), "rotated-fixture".into());
     let revision = save(
         pool.begin().await.unwrap(),
         &Places::Absent,
+        power.as_ref(),
         &update,
         Some(REVISION),
     )
     .await
-    .expect("the same address keeps its power binding");
-    assert!(matches!(
-        remove(pool.begin().await.unwrap(), &Places::Absent, revision).await,
-        Err(WriteError::PowerBound)
-    ));
-    assert_eq!(saved(pool).await.revision, revision);
+    .expect("rotation never needs a Machines probe");
+    assert_eq!(saved(pool).await.source_id, SOURCE);
+
+    *owner.result.lock().unwrap() = Ok(BindingPresence::Clear);
+    remove(
+        pool.begin().await.unwrap(),
+        &Places::Absent,
+        power.as_ref(),
+        revision,
+    )
+    .await
+    .expect("a healthy clear check allows removal again");
+    assert_eq!(summary(pool).await.unwrap(), None);
+}
+
+struct MachinesProbe {
+    access: SourceBindingsAccess,
+    result: Mutex<Result<BindingPresence, BindingReadError>>,
+}
+
+impl SourceBindings for MachinesProbe {
+    fn binding_presence<'a>(
+        &'a self,
+        grant: &'a SourceBindingsGrant,
+        source: SourceId,
+    ) -> Pin<Box<dyn Future<Output = Result<BindingPresence, BindingReadError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.access.authorize(grant)?;
+            assert_eq!(source, SOURCE.into());
+            *self.result.lock().unwrap()
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_refreshed_revision_only_invalidates_a_socket_if_the_credential_changed() {
+    let database = test_support::host_database().await;
+    let pool = &database.pool;
+    configure(pool, ADDRESS).await;
+    let authenticated = saved(pool).await;
+    let unchanged = Connection::manual(ADDRESS.into(), "fixture".into());
+    let refreshed = save(
+        pool.begin().await.unwrap(),
+        &Places::Absent,
+        None,
+        &unchanged,
+        Some(REVISION),
+    )
+    .await
+    .unwrap();
+    assert_ne!(refreshed, REVISION);
+    let hold = authenticated.hold_credentials(pool).await.unwrap();
+    assert!(hold.is_some());
+    drop(hold);
+
+    let updated = Connection::manual(ADDRESS.into(), "rotated-fixture".into());
+    save(
+        pool.begin().await.unwrap(),
+        &Places::Absent,
+        None,
+        &updated,
+        Some(refreshed),
+    )
+    .await
+    .unwrap();
+    assert!(
+        authenticated
+            .hold_credentials(pool)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
 async fn a_read_only_database_reports_the_write_failure_without_inventing_a_revision() {
-    let database = test_support::migrated_by_prism3d().await;
+    let database = test_support::host_database().await;
     let pool = &database.pool;
     let tx = pool.begin_with("begin read only").await.unwrap();
     let update = Connection::manual(ADDRESS.into(), "fixture".into());
-    let Err(WriteError::Database(error)) = save(tx, &Places::Absent, &update, None).await else {
+    let Err(WriteError::Database(error)) = save(tx, &Places::Absent, None, &update, None).await
+    else {
         panic!("a read-only transaction cannot save a connection");
     };
     assert_eq!(

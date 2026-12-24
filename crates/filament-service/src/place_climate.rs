@@ -90,17 +90,12 @@ async fn list(
     let held;
     let visibility = if admin {
         store::Visibility::All
-    } else if sources.separate() {
+    } else {
         held = sources.meter_source().await?;
         let MeterSource::Held { source, .. } = &held else {
             return Ok(Json(Bindings { bindings: vec![] }));
         };
         store::Visibility::Release(*source)
-    } else {
-        let Some(source) = sources.current().await? else {
-            return Ok(Json(Bindings { bindings: vec![] }));
-        };
-        store::Visibility::Shared(source)
     };
     let mut bindings = store::list(&state.pool, visibility).await?;
     if !admin {
@@ -130,17 +125,18 @@ async fn save(
 ) -> Result<Json<Binding>, Failure> {
     let Json(device) = form?;
     device.validate(state.mode)?;
-    let separate = sources.separate();
-    let save = persist(admin, state.mode, place, device, edit.revision, sources);
-    if separate {
-        // A cancelled HTTP request must not drop the Host hold while
-        // Postgres is still committing the owner's assignment.
-        tokio::spawn(save)
-            .await
-            .map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?
-    } else {
-        save.await
-    }
+    // A cancelled HTTP request must not drop the Host hold while
+    // Postgres is still committing the owner's assignment.
+    tokio::spawn(persist(
+        admin,
+        state.mode,
+        place,
+        device,
+        edit.revision,
+        sources,
+    ))
+    .await
+    .map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?
 }
 
 async fn persist(
@@ -151,7 +147,7 @@ async fn persist(
     expected_revision: Option<Uuid>,
     sources: Sources,
 ) -> Result<Json<Binding>, Failure> {
-    let (mut tx, source) = admin
+    let (mut tx, _source) = admin
         .begin_after(sources.hold_selection(device.source_id, &device.source))
         .await?;
     let place_id = crate::places::known(&mut *tx, &place).await?;
@@ -161,12 +157,7 @@ async fn persist(
         revision: Uuid::new_v4(),
         device,
     };
-    let fence = if source.is_some() {
-        store::SourceFence::Held
-    } else {
-        store::SourceFence::Shared
-    };
-    store::save(&mut tx, mode, &binding, expected_revision, fence).await?;
+    store::save(&mut tx, mode, &binding, expected_revision).await?;
     place_changed(&mut tx, &binding.place).await?;
     admin.commit(tx).await?;
     Ok(Json(binding))

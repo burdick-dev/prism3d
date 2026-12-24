@@ -52,7 +52,7 @@ fn enable_camera(w: &Workshop) {
 }
 
 async fn enrolled_member(w: &Workshop) -> (Uuid, Value) {
-    let owner = common::add_profile(&w.pool, "Ada").await;
+    let owner = common::add_profile(&w.host_pool, "Ada").await;
     let (_, printer) = w.enrolled(owner).await;
     enable_camera(w);
     (owner, printer)
@@ -114,8 +114,8 @@ async fn denied(reply: Response, status: StatusCode) {
 #[tokio::test]
 async fn only_an_explicit_request_reads_one_image_in_the_verified_session_without_refreshing() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let owner = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let owner = common::add_profile(&db.host_pool, "Ada").await;
     enable_camera(&w);
     let (account, printer) = w.enrolled(owner).await;
     assert_eq!(printer["can_manage_camera"], false);
@@ -172,7 +172,7 @@ async fn only_an_explicit_request_reads_one_image_in_the_verified_session_withou
 #[tokio::test]
 async fn a_member_can_disable_and_reenable_their_own_snapshots_without_affecting_buddy3d() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let other = w.admin("Bob").await;
     let (_, admin_printer) = w.enrolled(other).await;
@@ -216,7 +216,7 @@ async fn a_member_can_disable_and_reenable_their_own_snapshots_without_affecting
 #[tokio::test]
 async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let other = w.admin("Bob").await;
     let (_, other_printer) = w.enrolled(other).await;
@@ -262,7 +262,7 @@ async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa
     .await;
     sqlx::query("delete from profile_sign_ins where profile_id = $1")
         .bind(owner)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     denied(
@@ -276,7 +276,7 @@ async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa
 #[tokio::test]
 async fn an_identity_change_stops_before_listing_and_the_revoked_grant_cannot_read_again() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
@@ -295,7 +295,7 @@ async fn an_identity_change_stops_before_listing_and_the_revoked_grant_cannot_re
 #[tokio::test]
 async fn a_missing_duplicate_or_incompatible_camera_tool_is_never_called() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
@@ -314,7 +314,7 @@ async fn a_missing_duplicate_or_incompatible_camera_tool_is_never_called() {
 #[tokio::test]
 async fn only_fresh_listing_and_detail_evidence_for_the_enrolled_machine_allows_a_camera_call() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
@@ -342,7 +342,7 @@ async fn only_fresh_listing_and_detail_evidence_for_the_enrolled_machine_allows_
 #[tokio::test]
 async fn malformed_camera_results_and_provider_errors_never_return_or_publish_a_partial_image() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
@@ -392,7 +392,7 @@ async fn malformed_camera_results_and_provider_errors_never_return_or_publish_a_
 #[tokio::test]
 async fn losing_the_workshop_session_stops_a_pending_read_and_discards_a_late_image() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     for requested in [false, true] {
@@ -405,7 +405,7 @@ async fn losing_the_workshop_session_stops_a_pending_read_and_discards_a_late_im
             poll::waiting(&w).await;
             sqlx::query("delete from profile_sign_ins where profile_id = $1")
                 .bind(owner)
-                .execute(&db.pool)
+                .execute(&db.host_pool)
                 .await
                 .unwrap();
             // A new login by the same profile cannot authorize this request.
@@ -423,7 +423,7 @@ async fn losing_the_workshop_session_stops_a_pending_read_and_discards_a_late_im
 #[tokio::test]
 async fn a_busy_connection_refuses_another_request_and_disabling_discards_the_inflight_image() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, printer) = enrolled_member(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
@@ -453,8 +453,8 @@ async fn a_busy_connection_refuses_another_request_and_disabling_discards_the_in
 #[tokio::test]
 async fn disconnect_discards_the_inflight_image_and_does_not_restore_access() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let owner = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let owner = common::add_profile(&db.host_pool, "Ada").await;
     let (account, printer) = w.enrolled(owner).await;
     enable_camera(&w);
     let body = target(&printer);

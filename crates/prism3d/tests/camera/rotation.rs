@@ -20,7 +20,7 @@ async fn rotating_a_camera_keeps_both_the_stream_and_the_separate_still() {
         assert_eq!(rotated["camera_config"], before["camera_config"]);
     }
 
-    let guest = anonymous::serve(&db.pool).await;
+    let guest = anonymous::serve(&db).await;
     let shared = listed(&guest).await;
     assert_eq!(shared["camera_rotation"], 0);
     assert!(shared.get("camera_config").is_none());

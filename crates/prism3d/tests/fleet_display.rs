@@ -8,12 +8,11 @@ use common::read_profile_preference as read_preference;
 use reqwest::StatusCode;
 use reqwest::header;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
-async fn serve(pool: &PgPool, provider: prism3d::Provider) -> String {
+async fn serve(db: &common::Database, provider: prism3d::Provider) -> String {
     let app = common::serve_with(
-        pool,
+        db,
         common::Options {
             providers: vec![provider],
             ..common::Options::default()
@@ -31,37 +30,22 @@ async fn assert_view(url: &str, cookie: &str, profile: Uuid, view: &str) {
 }
 
 #[tokio::test]
-async fn both_upgraded_and_new_profiles_default_to_cards() {
-    let db = test_support::postgres().await;
-    let before_preference = sqlx::migrate::Migrator::with_migrations(
-        sqlx::migrate!()
-            .iter()
-            .filter(|migration| migration.version < 33)
-            .cloned()
-            .collect(),
-    );
-    before_preference.run(&db.pool).await.unwrap();
+async fn a_new_profile_defaults_to_cards_without_a_machines_preference() {
+    let db = common::database().await;
     let provider = common::test_provider();
-    let provider_id = provider.id;
-    let existing = add_profile(&db.pool, "Ada").await;
-    prism3d::migrate(&db.pool).await.unwrap();
-    let new = add_profile(&db.pool, "Grace").await;
-    let url = serve(&db.pool, provider).await;
+    let new = add_profile(&db.host_pool, "Ada").await;
+    let cookie = session(&db.host_pool, provider.id, new).await;
+    let url = serve(&db, provider).await;
 
-    assert_view(
-        &url,
-        &session(&db.pool, provider_id, existing).await,
-        existing,
-        "cards",
+    assert_view(&url, &cookie, new, "cards").await;
+    let preference_exists: bool = sqlx::query_scalar(
+        "select exists (select 1 from machine_profile_preferences where profile_id = $1)",
     )
-    .await;
-    assert_view(
-        &url,
-        &session(&db.pool, provider_id, new).await,
-        new,
-        "cards",
-    )
-    .await;
+    .bind(new)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert!(!preference_exists);
 }
 
 #[tokio::test]
@@ -69,15 +53,15 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
     let db = common::database().await;
     let provider = common::test_provider();
     let provider_id = provider.id;
-    let own_profile = add_profile(&db.pool, "Ada").await;
-    let other_profile = add_profile(&db.pool, "Grace").await;
-    let url = serve(&db.pool, provider.clone()).await;
+    let own_profile = add_profile(&db.host_pool, "Ada").await;
+    let other_profile = add_profile(&db.host_pool, "Grace").await;
+    let url = serve(&db, provider.clone()).await;
 
     let response = common::client()
         .put(&url)
         .header(
             header::COOKIE,
-            session(&db.pool, provider_id, own_profile).await,
+            session(&db.host_pool, provider_id, own_profile).await,
         )
         .header("x-prism3d-profile", other_profile.to_string())
         .json(&json!({ "default_view": "cameras", "profile_scope": own_profile }))
@@ -86,19 +70,19 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
         .unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
-    let second_app = serve(&db.pool, provider).await;
-    let own_cookie = session(&db.pool, provider_id, own_profile).await;
+    let second_app = serve(&db, provider).await;
+    let own_cookie = session(&db.host_pool, provider_id, own_profile).await;
     assert_view(&second_app, &own_cookie, own_profile, "cameras").await;
     assert_view(
         &second_app,
-        &session(&db.pool, provider_id, other_profile).await,
+        &session(&db.host_pool, provider_id, other_profile).await,
         other_profile,
         "cards",
     )
     .await;
 
     sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
     let response = common::client()
@@ -116,11 +100,11 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
 async fn a_write_from_before_a_profile_switch_changes_neither_profile() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let ada = add_profile(&db.pool, "Ada").await;
-    let grace = add_profile(&db.pool, "Grace").await;
-    let ada_cookie = session(&db.pool, provider.id, ada).await;
-    let grace_cookie = session(&db.pool, provider.id, grace).await;
-    let url = serve(&db.pool, provider).await;
+    let ada = add_profile(&db.host_pool, "Ada").await;
+    let grace = add_profile(&db.host_pool, "Grace").await;
+    let ada_cookie = session(&db.host_pool, provider.id, ada).await;
+    let grace_cookie = session(&db.host_pool, provider.id, grace).await;
+    let url = serve(&db, provider).await;
 
     let mut preference = read_preference(&url, &ada_cookie).await;
     assert_eq!(preference["profile_scope"], json!(ada));
@@ -141,7 +125,7 @@ async fn a_write_from_before_a_profile_switch_changes_neither_profile() {
 #[tokio::test]
 async fn an_open_workshop_still_requires_a_session_for_both_methods() {
     let db = common::database().await;
-    let url = serve(&db.pool, common::test_provider()).await;
+    let url = serve(&db, common::test_provider()).await;
     let client = common::client();
 
     assert_eq!(
@@ -168,9 +152,9 @@ async fn an_open_workshop_still_requires_a_session_for_both_methods() {
 async fn invalid_preferences_are_rejected_without_changing_the_saved_default() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let profile = add_profile(&db.pool, "Ada").await;
-    let cookie = session(&db.pool, provider.id, profile).await;
-    let url = serve(&db.pool, provider).await;
+    let profile = add_profile(&db.host_pool, "Ada").await;
+    let cookie = session(&db.host_pool, provider.id, profile).await;
+    let url = serve(&db, provider).await;
 
     for invalid in [
         json!({ "default_view": "list", "profile_scope": profile }),
@@ -198,13 +182,13 @@ async fn a_session_for_a_removed_profile_cannot_read_or_save_a_default() {
     let db = common::database().await;
     let provider = common::test_provider();
     let provider_id = provider.id;
-    let removed = add_profile(&db.pool, "Ada").await;
-    let remaining = add_profile(&db.pool, "Grace").await;
-    let removed_cookie = session(&db.pool, provider_id, removed).await;
-    let url = serve(&db.pool, provider).await;
+    let removed = add_profile(&db.host_pool, "Ada").await;
+    let remaining = add_profile(&db.host_pool, "Grace").await;
+    let removed_cookie = session(&db.host_pool, provider_id, removed).await;
+    let url = serve(&db, provider).await;
     sqlx::query("delete from profiles where id = $1")
         .bind(removed)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
 
@@ -232,7 +216,7 @@ async fn a_session_for_a_removed_profile_cannot_read_or_save_a_default() {
     );
     assert_view(
         &url,
-        &session(&db.pool, provider_id, remaining).await,
+        &session(&db.host_pool, provider_id, remaining).await,
         remaining,
         "cards",
     )

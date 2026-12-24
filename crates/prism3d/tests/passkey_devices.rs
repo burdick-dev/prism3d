@@ -85,7 +85,7 @@ async fn a_device_code_works_once_and_not_after_it_ends() {
     sqlx::query(
         "update join_codes set expires_at = now() - interval '1 second' where kind = 'device'",
     )
-    .execute(&db.pool)
+    .execute(&db.host_pool)
     .await
     .unwrap();
     assert_eq!(second.add(&mut tablet, &late).await, StatusCode::CONFLICT);

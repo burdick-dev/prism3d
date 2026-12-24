@@ -4,14 +4,14 @@ use super::*;
 async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let member = common::session_cookie(&db.pool, provider.id).await;
-    let admin = common::admin_cookie(&db.pool, provider.id).await;
+    let member = common::session_cookie(&db.host_pool, provider.id).await;
+    let admin = common::admin_cookie(&db.host_pool, provider.id).await;
     let options = Options {
         providers: vec![provider],
         workshop_index: Some("Timelapse shell".into()),
         ..Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
+    let app = common::serve_with(&db, options).await;
     for page in [
         "/timelapses".to_owned(),
         format!("/plate-check/{}", Uuid::new_v4()),
@@ -25,7 +25,7 @@ async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
         assert_eq!(allowed.status(), 200);
         assert_eq!(allowed.text().await.unwrap(), "Timelapse shell");
     }
-    db.pool.close().await;
+    db.host_pool.close().await;
     assert_eq!(
         fetch(format!("{}/timelapses", app.url), Some(&admin))
             .await
@@ -74,7 +74,7 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
         "only the note about the web app"
     );
 
-    require_sign_in(&db.pool).await;
+    require_sign_in(&db.host_pool).await;
     let locked = fetch(app.url, None).await;
     assert_eq!(locked.status(), 303);
     assert_eq!(location(&locked), "/login?next=/");
@@ -89,22 +89,22 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
 async fn a_built_workshop_checks_access_before_serving_the_index() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let cookie = common::session_cookie(&db.pool, provider.id).await;
+    let cookie = common::session_cookie(&db.host_pool, provider.id).await;
     let index = "<div id=\"root\">Workshop shell</div>";
     let options = Options {
         providers: vec![provider],
         workshop_index: Some(index.into()),
         ..Options::default()
     };
-    let app = common::serve_with(&db.pool, options).await;
-    require_sign_in(&db.pool).await;
+    let app = common::serve_with(&db, options).await;
+    require_sign_in(&db.host_pool).await;
     let anonymous = fetch(app.url.clone(), None).await;
     assert_eq!(location(&anonymous), "/login?next=/");
     let signed_in = fetch(app.url.clone(), Some(&cookie)).await;
     assert_eq!(signed_in.status(), 200);
     assert_eq!(signed_in.text().await.unwrap(), index);
 
-    db.pool.close().await;
+    db.host_pool.close().await;
     let unavailable = fetch(app.url, Some(&cookie)).await;
     assert_eq!(unavailable.status(), 500);
     assert!(!unavailable.text().await.unwrap().contains(index));

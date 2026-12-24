@@ -146,13 +146,13 @@ impl Workshop {
         sqlx::query("update profiles set workshop_role = $2 where id = $1")
             .bind(id)
             .bind(role)
-            .execute(&self.pool)
+            .execute(&self.host_pool)
             .await
             .unwrap();
     }
 
     async fn owner(&self, name: &str) -> (Uuid, Value) {
-        let profile = common::add_profile(&self.pool, name).await;
+        let profile = common::add_profile(&self.host_pool, name).await;
         self.role(profile, "admin").await;
         (profile, self.enrolled(profile).await.1)
     }
@@ -194,7 +194,7 @@ async fn assert_code(response: reqwest::Response, status: StatusCode, code: &str
 #[tokio::test]
 async fn setup_waits_for_required_info_and_never_sends_the_raw_key_over_http() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, desk) = w.owner("Ada").await;
     let link = Link {
         info_delay: Duration::from_millis(2250),
@@ -218,7 +218,7 @@ async fn setup_waits_for_required_info_and_never_sends_the_raw_key_over_http() {
 #[tokio::test]
 async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, desk) = w.owner("Ada").await;
     let link = Link {
         key_only: true,
@@ -231,7 +231,7 @@ async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
 }
 
 async fn assert_monitoring_views(w: &Workshop, revision: &Value) {
-    let member = common::add_profile(&w.pool, "Member").await;
+    let member = common::add_profile(&w.host_pool, "Member").await;
     for cookie in [None, Some(w.cookie(member).await)] {
         let mut request = common::client().get(w.shared_url());
         if let Some(value) = &cookie {
@@ -251,7 +251,7 @@ async fn assert_monitoring_views(w: &Workshop, revision: &Value) {
 #[tokio::test]
 async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, desk) = w.owner("Ada").await;
     let mut edit = edit_body(&desk);
     edit["buddy_camera"] = json!("10.0.0.8");
@@ -324,7 +324,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
 #[tokio::test]
 async fn validates_confirmation_credentials_model_and_labels_before_network() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
     let link = Link::matching();
     let body = draft(&printer, &link.serve().await);
@@ -362,7 +362,7 @@ async fn validates_confirmation_credentials_model_and_labels_before_network() {
 #[tokio::test]
 async fn only_same_origin_admin_owner_with_a_current_verified_binding_may_probe() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
     let (bob, _) = w.owner("Bob").await;
     let link = Link::matching();
@@ -423,7 +423,7 @@ async fn only_same_origin_admin_owner_with_a_current_verified_binding_may_probe(
 #[tokio::test]
 async fn requires_authenticated_info_healthy_status_and_the_same_reliable_serial() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
     for (link, code) in [
         (Link::default(), "prusa_local_identity_missing"),
@@ -478,18 +478,20 @@ async fn requires_authenticated_info_healthy_status_and_the_same_reliable_serial
 #[tokio::test]
 async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_revocation() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
-    for (sql, expected) in [
+    for (pool, sql, expected) in [
         (
+            &db.host_pool,
             "update profiles set workshop_role = 'member'",
             StatusCode::FORBIDDEN,
         ),
         (
+            &db.pool,
             "update prusa_printers set hardware = repeat('x',32)::bytea",
             StatusCode::CONFLICT,
         ),
-        ("delete from prusa_accounts", StatusCode::CONFLICT),
+        (&db.pool, "delete from prusa_accounts", StatusCode::CONFLICT),
     ] {
         w.role(ada, "admin").await;
         let pause = Arc::new(Pause::default());
@@ -500,7 +502,7 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
         let body = draft(&printer, &link.serve().await);
         let revoke = async {
             pause.waiting.notified().await;
-            sqlx::query(sql).execute(&db.pool).await.unwrap();
+            sqlx::query(sql).execute(pool).await.unwrap();
             pause.resume.notify_one();
         };
         let (reply, ()) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -516,7 +518,7 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
 #[tokio::test]
 async fn concurrent_confirmations_from_different_profiles_reuse_one_verified_connection() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, first) = w.owner("Ada").await;
     let (bob, second) = w.owner("Bob").await;
     let a = draft(&first, &Link::matching().serve().await);
@@ -575,8 +577,8 @@ async fn observed_jobs(pool: &sqlx::PgPool) -> Vec<(Uuid, String, String)> {
 #[tokio::test]
 async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let admin = common::admin_cookie(&db.pool, w.provider).await;
+    let w = Workshop::new(&db).await;
+    let admin = common::admin_cookie(&db.host_pool, w.provider).await;
     let link = Link::matching();
     let address = link.serve().await;
     let legacy = format!("http://{}", address.replace(':', ":0"));
@@ -620,7 +622,7 @@ async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin()
 #[tokio::test]
 async fn an_address_alone_neither_proves_a_match_nor_permits_another_local() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
     let address = Link::matching().serve().await;
     let id = Uuid::new_v4();

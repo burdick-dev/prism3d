@@ -67,8 +67,8 @@ async fn during_listing(w: &Workshop) -> DateTime<Utc> {
 #[tokio::test]
 async fn enrollment_and_manual_refresh_each_date_readings_before_their_listing() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let owner = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let owner = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(owner, "Home", "home").await;
     w.offer();
     let review = w.tested(owner, &account, json!([draft("Desk")])).await;
@@ -96,9 +96,9 @@ async fn enrollment_and_manual_refresh_each_date_readings_before_their_listing()
 #[tokio::test]
 async fn only_verified_detail_readings_are_saved_and_only_for_the_owner() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
-    let bob = common::add_profile(&db.pool, "Bob").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
+    let bob = common::add_profile(&db.host_pool, "Bob").await;
     let saved = enroll(&w, ada).await;
     assert_eq!(saved["telemetry"], readings());
     assert!(saved.get("job_id").is_none());
@@ -139,8 +139,8 @@ async fn only_verified_detail_readings_are_saved_and_only_for_the_owner() {
 #[tokio::test]
 async fn refresh_replaces_readings_and_discards_stale_job_and_offline_temperatures() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = enroll(&w, ada).await;
     let paused = json!({
         "progress_percent":100, "time_remaining_seconds":0,
@@ -184,8 +184,8 @@ async fn refresh_replaces_readings_and_discards_stale_job_and_offline_temperatur
 #[tokio::test]
 async fn invalid_optional_fields_do_not_hide_valid_readings_or_basic_status() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let saved = enroll(&w, ada).await;
     let mut malformed = json!({
         "firmware":"bad\u{0000}build", "nozzle_diameter_mm":0,
@@ -213,18 +213,10 @@ async fn invalid_optional_fields_do_not_hide_valid_readings_or_basic_status() {
 }
 
 #[tokio::test]
-async fn pre_telemetry_bindings_survive_upgrade_and_gain_readings_on_refresh() {
-    let db = test_support::postgres().await;
-    let before = sqlx::migrate::Migrator::with_migrations(
-        sqlx::migrate!()
-            .iter()
-            .filter(|migration| migration.version < 46)
-            .cloned()
-            .collect(),
-    );
-    before.run(&db.pool).await.unwrap();
-    let w = Workshop::new(&db.pool).await;
-    let ada = common::add_profile(&db.pool, "Ada").await;
+async fn a_binding_without_telemetry_gains_readings_on_refresh() {
+    let db = common::database().await;
+    let w = Workshop::new(&db).await;
+    let ada = common::add_profile(&db.host_pool, "Ada").await;
     let home = w.connect(ada, "Home", "home").await;
     let id = Uuid::new_v4();
     sqlx::query(
@@ -239,7 +231,6 @@ async fn pre_telemetry_bindings_survive_upgrade_and_gain_readings_on_refresh() {
     .execute(&db.pool)
     .await
     .unwrap();
-    prism3d::migrate(&db.pool).await.unwrap();
     let old = w.fleet(ada).await.remove(0);
     assert_eq!(old["id"], id.to_string());
     assert_eq!(old["name"], "Saved");

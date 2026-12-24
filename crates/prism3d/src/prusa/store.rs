@@ -27,6 +27,7 @@ pub(super) const NO_KEY: ApiError = ApiError::Unavailable("Restore the workshop 
 /// a grant needs the old one unless the operator explicitly requested recovery.
 pub(crate) async fn approve_key_change(
     change: &mut sqlx::PgConnection,
+    _key: &SettingsKey,
     replace: bool,
 ) -> Result<bool, sqlx::Error> {
     if !replace

@@ -48,36 +48,11 @@ pub fn safe_log_target(metadata: &tracing::Metadata<'_>) -> bool {
         && !target.starts_with("retina::")
 }
 
-/// The workshop settings key also protects Prusa grants.
+/// Check the settings key against the Machines credentials it protects.
 pub async fn checked_settings_key(
     pool: &PgPool,
     key: Option<SettingsKey>,
     replace: bool,
 ) -> Result<Option<SettingsKey>, sqlx::Error> {
     ai::key_check::checked_with(pool, key, replace, prusa::approve_key_change).await
-}
-
-/// Applies pending SQL migrations. A failure here must stop startup.
-pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut connection = pool.acquire().await?;
-    connection.close_on_drop();
-    sqlx::raw_sql(include_str!("workshop_database.sql"))
-        .execute(&mut *connection)
-        .await?;
-    sqlx::migrate!().run(&mut *connection).await
-}
-
-#[cfg(test)]
-mod tests {
-    /// Two branches can each take the next migration number. A workshop that applied one of
-    /// them would then refuse to start, so no number is used twice.
-    #[test]
-    fn every_migration_has_its_own_number() {
-        let migrator = sqlx::migrate!();
-        let mut versions: Vec<i64> = migrator.iter().map(|migration| migration.version).collect();
-        let count = versions.len();
-        versions.sort_unstable();
-        versions.dedup();
-        assert_eq!(versions.len(), count, "two migrations share a number");
-    }
 }

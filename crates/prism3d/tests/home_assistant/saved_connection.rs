@@ -13,7 +13,7 @@ async fn stale_removal_cannot_delete_a_connection_rotated_while_waiting_for_the_
     let http = common::client();
     save_connection(&http, &settings, &ha, TOKEN).await;
     let displayed = read_json(&http, &settings).await;
-    let mut replacement = db.pool.begin().await.unwrap();
+    let mut replacement = db.host_pool.begin().await.unwrap();
     let blocker = sqlx::query_scalar("select pg_backend_pid()")
         .fetch_one(&mut *replacement)
         .await
@@ -29,7 +29,7 @@ async fn stale_removal_cannot_delete_a_connection_rotated_while_waiting_for_the_
     let removal = remove_displayed(&http, &settings, &displayed);
     tokio::pin!(removal);
     tokio::select! {
-        () = wait_for_pg_waiter(&db.pool, Some(blocker)) => {}
+        () = wait_for_pg_waiter(&db.host_pool, Some(blocker)) => {}
         result = &mut removal => panic!("removal must wait for the row lock: {result:?}"),
     }
     replacement.commit().await.unwrap();
@@ -165,6 +165,29 @@ async fn removing_a_saved_connection_requires_detaching_power_first() {
     );
 }
 
+#[tokio::test]
+async fn an_unreadable_machines_binding_store_does_not_authorize_source_removal() {
+    let workshop = PowerWorkshop::start().await;
+    let settings = format!("{}{SETTINGS}", workshop.app.url);
+    let displayed = read_json(&workshop.http, &settings).await;
+    sqlx::query("alter table printer_power_bindings rename to unavailable_power_bindings")
+        .execute(&workshop.db.pool)
+        .await
+        .unwrap();
+
+    let unavailable = remove_displayed(&workshop.http, &settings, &displayed).await;
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let same = read_json(&workshop.http, &settings).await;
+    assert_eq!(same["revision"], displayed["revision"]);
+
+    sqlx::query("alter table unavailable_power_bindings rename to printer_power_bindings")
+        .execute(&workshop.db.pool)
+        .await
+        .unwrap();
+    let removed = remove_displayed(&workshop.http, &settings, &displayed).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_the_database_error() {
     let (db, app) = common::serve_with_database().await;
@@ -178,7 +201,7 @@ async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_th
         "alter table home_assistant_connection add constraint test_token_length_limit
          check (length(access_token) <= 30)",
     )
-    .execute(&db.pool)
+    .execute(&db.host_pool)
     .await
     .expect("install the fixture constraint that rejects the longer replacement token");
 
@@ -249,7 +272,7 @@ async fn connection_save_returns_an_internal_error_if_the_pool_closes_during_val
             remote.authenticate(&mut socket, TOKEN, true).await;
             let id = ping(&mut socket).await;
             // Admission and the settings read have finished; lose storage before the write.
-            db.pool.close().await;
+            db.host_pool.close().await;
             assert!(send(&mut socket, json!({"type": "pong", "id": id})).await);
         },
         request,
@@ -359,7 +382,7 @@ async fn revoke_during_auth(
 async fn revocation_during_authentication_prevents_saving_the_connection() {
     let (db, app) = common::serve_with_database().await;
     let ha = start_home_assistant().await;
-    let revoke = revoke_during_auth(&db.pool, ha.auth_pause.arm());
+    let revoke = revoke_during_auth(&db.host_pool, ha.auth_pause.arm());
     let save = common::client()
         .put(format!("{}{SETTINGS}", app.url))
         .json(&json!({"url": ha.url, "token": TOKEN}))
@@ -367,7 +390,7 @@ async fn revocation_during_authentication_prevents_saving_the_connection() {
     let (response, ()) = tokio::join!(save, revoke);
     assert_eq!(response.unwrap().status(), StatusCode::FORBIDDEN);
     let count: i64 = sqlx::query_scalar("select count(*) from home_assistant_connection")
-        .fetch_one(&db.pool)
+        .fetch_one(&db.host_pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
@@ -376,7 +399,7 @@ async fn revocation_during_authentication_prevents_saving_the_connection() {
 #[tokio::test]
 async fn revocation_during_discovery_prevents_saving_a_power_binding() {
     let workshop = PowerWorkshop::start().await;
-    let revoke = revoke_during_auth(&workshop.db.pool, workshop.ha.auth_pause.arm());
+    let revoke = revoke_during_auth(&workshop.db.host_pool, workshop.ha.auth_pause.arm());
     let url = workshop.binding(workshop.printer);
     let save = workshop.put(&url, "meter", json!({"power":"sensor.watts"}));
     let (response, ()) = tokio::join!(save, revoke);
@@ -950,9 +973,9 @@ async fn serve_with_saved_token(url: &str) -> (common::Database, common::App) {
     sqlx::query("insert into home_assistant_connection (url, access_token) values ($1, $2)")
         .bind(url)
         .bind(TOKEN)
-        .execute(&db.pool)
+        .execute(&db.host_pool)
         .await
         .unwrap();
-    let app = common::serve(&db.pool).await;
+    let app = common::serve(&db).await;
     (db, app)
 }

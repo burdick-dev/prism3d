@@ -115,6 +115,7 @@ async fn body(request: RequestBuilder, status: u16) -> Value {
 
 struct App {
     db: test_support::Postgres,
+    host: test_support::Postgres,
     sensors: Sensors,
     active: Arc<AtomicBool>,
     machines: Router,
@@ -123,13 +124,13 @@ struct App {
 }
 
 async fn app() -> App {
-    let db = test_support::postgres().await;
+    let (db, host) = tokio::join!(test_support::postgres(), test_support::postgres());
     let root = super::web::build();
     std::fs::write(root.join("index.html"), INDEX).unwrap();
     std::fs::write(root.join("key"), "ef".repeat(32)).unwrap();
     let settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("home-assistant".into()),
-        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
         "FILAMENT_WEB_ROOT" => Some(root.display().to_string()),
@@ -141,6 +142,7 @@ async fn app() -> App {
     let sensors = Sensors::default();
     let verifier = supervisor(active.clone(), sensors.clone()).await;
     let app = start_home_assistant(&settings, verifier, |name| match name {
+        "DATABASE_URL" => Some(host.url.clone()),
         "PRISM3D_SETTINGS_KEY_FILE" => Some(root.join("key").display().to_string()),
         "FILAMENT_INTEGRATION_BIND" => Some("127.0.0.1:0".into()),
         _ => None,
@@ -153,6 +155,7 @@ async fn app() -> App {
     tokio::spawn(serve(listener, from_supervisor(router.clone())));
     App {
         db,
+        host,
         sensors,
         active,
         machines: app.integrations.unwrap().1,
@@ -163,10 +166,10 @@ async fn app() -> App {
 
 #[tokio::test]
 async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
-    let db = test_support::postgres().await;
+    let (db, host) = tokio::join!(test_support::postgres(), test_support::postgres());
     let settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("home-assistant".into()),
-        "DATABASE_URL" => Some(db.url.clone()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(db.url.clone()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
         _ => None,
@@ -176,11 +179,13 @@ async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let verifier = Ingress::fixture(listener.local_addr().unwrap().port());
     tokio::spawn(serve(listener, offline));
-    let host = start_home_assistant(&settings, verifier, |_| None)
-        .await
-        .unwrap();
-    assert!(host.integrations.is_none());
-    let (listener, router) = host.ingress;
+    let app = start_home_assistant(&settings, verifier, |name| {
+        (name == "DATABASE_URL").then(|| host.url.clone())
+    })
+    .await
+    .unwrap();
+    assert!(app.integrations.is_none());
+    let (listener, router) = app.ingress;
     let address = listener.local_addr().unwrap();
     tokio::spawn(serve(listener, from_supervisor(router)));
     let response = expect(
@@ -189,6 +194,39 @@ async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
     )
     .await;
     assert_eq!(response.headers()["x-filament-access"], "denied");
+}
+
+#[tokio::test]
+async fn a_supervisor_host_never_qualifies_for_local_sign_in_or_admin_recovery() {
+    let app = app().await;
+    let mut settings = Settings::from_lookup(|name| match name {
+        "FILAMENT_MODE" => Some("standalone".into()),
+        "PRISM3D_FILAMENT_DATABASE_URL" => Some(app.db.url.clone()),
+        "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
+        _ => None,
+    })
+    .unwrap();
+    settings.bind.set_port(0);
+    let startup =
+        filament_service::start_with_identity(&settings, &app.host.url, [0; 32], vec![]).await;
+    assert!(matches!(
+        startup,
+        Err(filament_service::StartError::NotLocalHost)
+    ));
+
+    let result = filament_service::permissions_command(
+        &["permissions".into(), "recover-admin".into()],
+        |name| match name {
+            "FILAMENT_MODE" => Some("standalone".into()),
+            "DATABASE_URL" => Some(app.host.url.clone()),
+            _ => None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(filament_service::PermissionsError::NotStandaloneDatabase)
+    ));
 }
 
 #[tokio::test]
@@ -217,6 +255,18 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
     let access = body(member.get(format!("{url}{PERMISSIONS}")), 200).await;
     assert_eq!(access["role"], "member");
     assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    let identities: Vec<uuid::Uuid> = sqlx::query_scalar("select id from profiles")
+        .fetch_all(&app.host.pool)
+        .await
+        .unwrap();
+    assert_eq!(identities, [uuid::Uuid::parse_str(MEMBER).unwrap()]);
+    let (no_profiles, no_host_source): (bool, bool) = sqlx::query_as(
+        "select to_regclass('profiles') is null, to_regclass('home_assistant_connection') is null",
+    )
+    .fetch_one(&app.db.pool)
+    .await
+    .unwrap();
+    assert_eq!((no_profiles, no_host_source), (true, true));
     let spools = format!("{url}/api/filament/spools");
     expect(member.get(&spools), 200).await;
     expect(member.get(format!("{url}/api/filament/events")), 200).await;
@@ -354,7 +404,7 @@ async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_na
     expect(member.post(&start).json(&json!({})), 200).await;
     let (pending, state): (uuid::Uuid, String) =
         sqlx::query_as("select profile_id, state from ai_chatgpt_sign_ins")
-            .fetch_one(&app.db.pool)
+            .fetch_one(&app.host.pool)
             .await
             .unwrap();
     assert_eq!(pending.simple().to_string(), MEMBER);
@@ -392,7 +442,7 @@ async fn a_role_lost_during_a_shared_provider_probe_cannot_save_a_connection() {
         "denied"
     );
     let count: i64 = sqlx::query_scalar("select count(*) from ai_providers")
-        .fetch_one(&app.db.pool)
+        .fetch_one(&app.host.pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
@@ -416,7 +466,7 @@ async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice
         201,
     )
     .await;
-    let mut refresh = app.db.pool.begin().await?;
+    let mut refresh = app.host.pool.begin().await?;
     sqlx::query("select id from ai_providers for update")
         .execute(&mut *refresh)
         .await?;
@@ -428,7 +478,7 @@ async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice
     assert_eq!(response.status(), 403);
     assert_eq!(response.headers()["x-filament-access"], "denied");
     let count: i64 = sqlx::query_scalar("select count(*) from ai_model_choices")
-        .fetch_one(&app.db.pool)
+        .fetch_one(&app.host.pool)
         .await?;
     assert_eq!(count, 0);
     Ok(())

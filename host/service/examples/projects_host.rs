@@ -14,6 +14,9 @@ async fn main() {
     let pool = PgPool::connect(&config.database_url)
         .await
         .expect("disposable identity database");
+    prism3d_host::migrate(&pool)
+        .await
+        .expect("migrate the Host database");
     let setup = config
         .identity
         .prepare(&pool)

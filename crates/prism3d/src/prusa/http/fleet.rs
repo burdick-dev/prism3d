@@ -200,15 +200,18 @@ async fn edit(
 ) -> ApiResult<StatusCode> {
     normalize(&mut edit.name, &mut edit.location)?;
     let access = accounts(&state, profile, false).await?;
-    let mut tx = access.write().await?;
-    if edit.buddy_camera.is_some()
-        && !state
-            .recheck(&headers, &mut tx, Permission::Administer)
-            .await
-            .map_err(internal("authorize Prusa camera edit"))?
-    {
-        return Err(ApiError::Status(StatusCode::FORBIDDEN));
-    }
+    let _grant = if edit.buddy_camera.is_some() {
+        Some(
+            state
+                .recheck(&headers, Permission::Administer)
+                .await
+                .map_err(internal("authorize Prusa camera edit"))?
+                .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?,
+        )
+    } else {
+        None
+    };
+    let tx = access.write().await?;
     access.edit_printer(tx, edit).await?;
     Ok(StatusCode::NO_CONTENT)
 }

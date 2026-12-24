@@ -151,7 +151,7 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     let stock = spool(&filament.pool).await;
     assert_no_machines_tables(&filament.pool).await?;
 
-    let (printer, app, mut push) = start_printing(&db.pool).await?;
+    let (printer, app, mut push) = start_printing(&db).await?;
 
     let (observer_grant, access) = bind_filament_usage();
     let observer = UsageFeed::new(db.pool.clone(), access);
@@ -240,7 +240,7 @@ type Report = serde_json::Value;
 type ReportResult = Result<(), Box<rumqttd::local::LinkError>>;
 
 async fn start_printing(
-    pool: &PgPool,
+    db: &common::Database,
 ) -> Result<(Printer, App, impl FnMut(Report) -> ReportResult), Box<dyn std::error::Error>> {
     let printer = Printer::printing(true);
     printer
@@ -251,8 +251,8 @@ async fn start_printing(
     let fake = printer.clone();
     let (address, push) =
         mqtt::reporting_broker(SERIAL, CODE, move |request| fake.answer(request))?;
-    let app = common::serve(pool).await;
+    let app = common::serve(db).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
-    wait_started(pool, "577").await;
+    wait_started(&db.pool, "577").await;
     Ok((printer, app, push))
 }

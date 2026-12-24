@@ -10,6 +10,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 mod filament_mount;
+mod owner_databases;
 mod production_mount;
 mod server;
 
@@ -44,7 +45,7 @@ async fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [] => run().await,
-        [command] if command == "migrate" => migration_command().await,
+        [command] if command == "migrate" => owner_databases::migrate().await,
         [command, path] if command == "check-filament-catalog" => {
             let result = filament_service::check_catalog(std::path::Path::new(path));
             result
@@ -71,22 +72,29 @@ const DEFAULT_FILAMENTS: &str = "/usr/share/prism3d/filaments.json";
 /// Migrates, resumes printer sessions, then serves.
 async fn run() -> Result<(), RunError> {
     let config = BundleConfig::from_env().map_err(host_diagnostic)?;
-    let filament_url = filament_mount::database_url();
-    let proxy_socket = filament_mount::proxy_socket(filament_url.is_some())?;
-    let (pool, inventory) = prepare_databases(&config.database_url, filament_url).await?;
-    let production = prepare_production(&pool).await?;
+    let owner_databases::Installed {
+        host: host_pool,
+        machines,
+        filament,
+        production,
+    } = owner_databases::prepare(&config.database_url).await?;
+    let proxy_socket = filament_mount::proxy_socket(filament.is_some())?;
     let workshop = WorkshopProfile::configured(production.is_some());
     let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
-    let settings_key = prism3d::checked_settings_key(&pool, config.settings_key, replace)
+    let host_key =
+        prism3d_host::checked_settings_key(&host_pool, config.settings_key.clone(), replace)
+            .await
+            .map_err(|error| format!("checking the Host settings key failed: {error}"))?;
+    let machines_key = prism3d::checked_settings_key(&machines, config.settings_key, replace)
         .await
-        .map_err(|error| format!("checking the settings key failed: {error}"))?;
+        .map_err(|error| format!("checking the Machines settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
     if let Some(code) = config
         .identity
-        .prepare(&pool)
+        .prepare(&host_pool)
         .await
         .map_err(host_diagnostic)?
     {
@@ -95,25 +103,25 @@ async fn run() -> Result<(), RunError> {
     let web_root = prism3d::web_root();
     let host = config
         .identity
-        .into_host(pool.clone(), &web_root, workshop.document())
+        .into_host(host_pool, &web_root, workshop.document())
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
-    let printer = initialize_printers(&pool, &identity).await?;
+    let printer = initialize_printers(&machines, &host, &identity).await?;
     let (filament_routes, home_assistant) =
-        filament_mount::configure(inventory, &host, &identity, &printer, workshop).await?;
-    let settings_key = settings_key.map(Arc::new);
+        filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
+            .await?;
     let settings = prism3d_host::settings_routes(
         &host,
-        settings_key.clone(),
+        host_key.map(Arc::new),
         prism3d::AiReach::default(),
         home_assistant,
     );
     let state = AppState {
-        pool,
+        pool: machines,
         printer,
         identity,
         public_url: host.public_url.clone(),
-        settings_key,
+        settings_key: machines_key.map(Arc::new),
         prusa: prism3d::prusa::Connector::default(),
     };
     state
@@ -136,6 +144,7 @@ async fn run() -> Result<(), RunError> {
 
 async fn initialize_printers(
     pool: &sqlx::PgPool,
+    host: &prism3d_host::Host,
     identity: &Arc<LocalIdentity>,
 ) -> Result<Runtime, String> {
     let catalog = env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string());
@@ -146,55 +155,10 @@ async fn initialize_printers(
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|error| format!("http client failed: {error}"))?;
-    let ports = prism3d::printer_ports(pool.clone(), http, identity.clone());
+    let ports = prism3d::printer_ports(pool.clone(), host.pool.clone(), http, identity.clone());
     Runtime::initialize(ports, equipment)
         .await
         .map_err(|error| format!("listening for printer changes failed: {error}"))
-}
-
-/// One-shot bootstrap. No sign-in, equipment or HTTP listener.
-async fn migration_command() -> Result<(), RunError> {
-    let database_url =
-        env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required".to_owned())?;
-    let (pool, _) = prepare_databases(&database_url, filament_mount::database_url()).await?;
-    prepare_production(&pool).await?;
-    Ok(())
-}
-
-async fn prepare_production(
-    workshop: &sqlx::PgPool,
-) -> Result<Option<production_mount::Installed>, production_mount::StartError> {
-    match production_mount::Config::from_lookup(|name| env::var(name).ok())? {
-        Some(config) => config.prepare(workshop).await.map(Some),
-        None => Ok(None),
-    }
-}
-
-async fn prepare_databases(
-    database_url: &str,
-    filament_url: Option<String>,
-) -> Result<(sqlx::PgPool, Option<filament_mount::Inventory>), String> {
-    // A legacy shared estate must fail before we initialize a second database,
-    // write setup state, or open an ingress listener.
-    let pool = migrate_workshop(database_url).await?;
-    let inventory = match filament_url {
-        Some(url) => Some(filament_mount::Inventory::prepare(url).await?),
-        None => None,
-    };
-    Ok((pool, inventory))
-}
-
-async fn migrate_workshop(database_url: &str) -> Result<sqlx::PgPool, String> {
-    let pool = sqlx::PgPool::connect(database_url)
-        .await
-        .map_err(|error| format!("database connection failed: {error}"))?;
-    prism3d::migrate(&pool)
-        .await
-        .map_err(|error| match error {
-            sqlx::migrate::MigrateError::VersionMissing(1) => "the legacy shared workshop database is not supported by this release; keep it intact and configure separate workshop and Filament databases".into(),
-            _ => format!("database migration failed: {error}"),
-        })?;
-    Ok(pool)
 }
 
 fn host_diagnostic(error: StartupError) -> String {
@@ -209,14 +173,20 @@ fn answer(line: &str) -> Result<(), String> {
         .map_err(|error| format!("Cannot write the answer: {error}"))
 }
 
-/// Deployment-only operations use the migrated workshop database, not the
+/// Deployment-only operations use the migrated Host database, not the
 /// web listener. Never resume printers or emit a recovery code in server logs.
 async fn permissions_command(args: &[String]) -> Result<(), String> {
     use prism3d::permissions;
     let url = env::var("DATABASE_URL").map_err(|_not_set| "DATABASE_URL is required")?;
     let pool = sqlx::PgPool::connect(&url)
         .await
-        .or(Err("Cannot open workshop database"))?;
+        .or(Err("Cannot open Host database"))?;
+    if !prism3d_host::validate_local_database(&pool)
+        .await
+        .or(Err("Cannot verify Host database"))?
+    {
+        return Err("DATABASE_URL must select the initialized local Host database".into());
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["permissions", "list"] => {

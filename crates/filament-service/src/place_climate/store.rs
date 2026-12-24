@@ -7,13 +7,7 @@ use crate::{Failure, Mode};
 
 pub(super) enum Visibility {
     All,
-    Shared(SourceId),
     Release(SourceId),
-}
-
-pub(super) enum SourceFence {
-    Shared,
-    Held,
 }
 
 pub(super) async fn list(
@@ -21,31 +15,18 @@ pub(super) async fn list(
     visibility: Visibility,
 ) -> Result<Vec<Binding>, sqlx::Error> {
     // Only admins need to see dormant bindings so they can unlink them.
-    let (all, source, address) = match visibility {
-        Visibility::All => (true, None, None),
-        Visibility::Release(source) => (false, Some(Uuid::from(source)), None),
-        Visibility::Shared(source) => {
-            let address: Option<String> =
-                sqlx::query_scalar("select url from home_assistant_source where source_id = $1")
-                    .bind(Uuid::from(source))
-                    .fetch_optional(pool)
-                    .await?;
-            let Some(address) = address else {
-                return Ok(Vec::new());
-            };
-            (false, Some(Uuid::from(source)), Some(address))
-        }
+    let source = match visibility {
+        Visibility::All => None,
+        Visibility::Release(source) => Some(Uuid::from(source)),
     };
     sqlx::query_as(
         "select b.place_id, p.code as place, b.revision, b.device_id, b.device_name, b.source, \
          b.source_id, b.humidity, b.temperature, b.power, b.energy \
          from place_climate_bindings b join places p on p.id = b.place_id \
-         where $1 or (b.source_id = $2 and ($3::text is null or b.source = $3)) \
+         where $1::uuid is null or b.source_id = $1 \
          order by p.code, b.device_id",
     )
-    .bind(all)
     .bind(source)
-    .bind(address)
     .fetch_all(pool)
     .await
 }
@@ -54,7 +35,6 @@ async fn check_assignment(
     change: &mut PgConnection,
     mode: Mode,
     binding: &Binding,
-    source: SourceFence,
 ) -> Result<(), Failure> {
     // Serialize assignments at this place so two devices can't claim the same entity
     // under different roles. The partial unique indexes protect the roles themselves.
@@ -66,20 +46,6 @@ async fn check_assignment(
     let device = &binding.device;
     let kind = kind.ok_or_else(crate::places::no_place)?;
     device.entities.validate_place(mode, &kind)?;
-
-    if matches!(source, SourceFence::Shared) {
-        // A shared release keeps the equivalent source hold in the local transaction.
-        let matches = sqlx::query_scalar(
-            "select true from home_assistant_source where url = $1 and source_id = $2 for share",
-        )
-        .bind(&device.source)
-        .bind(device.source_id)
-        .fetch_optional(&mut *change)
-        .await?;
-        if matches != Some(true) {
-            return Err(Failure::HomeAssistantSourceChanged);
-        }
-    }
 
     let claimed: bool = sqlx::query_scalar(
         "select exists (select from place_climate_bindings \
@@ -105,9 +71,8 @@ pub(super) async fn save(
     mode: Mode,
     binding: &Binding,
     expected_revision: Option<Uuid>,
-    source: SourceFence,
 ) -> Result<(), Failure> {
-    check_assignment(change, mode, binding, source).await?;
+    check_assignment(change, mode, binding).await?;
     let device = &binding.device;
     // An edit may update an existing revision, but must never recreate a removed binding.
     let statement = if expected_revision.is_some() {

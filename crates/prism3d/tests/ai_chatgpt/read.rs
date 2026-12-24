@@ -40,7 +40,7 @@ async fn revocation_during_refresh_stops_the_invoice_before_dispatch() {
         .await
         .expect("the provider was asked to refresh");
         sqlx::query("delete from profile_sign_ins")
-            .execute(&workshop.pool)
+            .execute(&workshop.host_pool)
             .await
             .unwrap();
         workshop.accounts.resume.notify_one();

@@ -66,11 +66,11 @@ async fn guests_and_members_cannot_see_play_configure_or_delete_workshop_clips()
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let id = clip(&db, printer, "ready").await;
     let before = library(&app).await;
-    let member = common::session_cookie(&db.pool, common::test_provider().id).await;
+    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     for required in [false, true] {
         sqlx::query("update sign_in_policy set required = $1")
             .bind(required)
-            .execute(&db.pool)
+            .execute(&db.host_pool)
             .await
             .unwrap();
         for (cookie, status) in [("unrelated=guest", 401), (member.as_str(), 403)] {
@@ -387,7 +387,7 @@ async fn streamed_playback_fails_if_a_later_chunk_is_deleted_or_replaced() {
 
     let db = common::database().await;
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
-    let cookie = common::admin_cookie(&db.pool, common::test_provider().id).await;
+    let cookie = common::admin_cookie(&db.host_pool, common::test_provider().id).await;
     let router = app.router();
     let bytes = vec![7; 1024 * 1024 + 10];
     for delete in [false, true] {

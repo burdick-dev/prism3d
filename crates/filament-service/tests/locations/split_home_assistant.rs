@@ -53,10 +53,8 @@ struct Split {
 
 impl Split {
     async fn start() -> Self {
-        let (host_db, filament) = tokio::join!(
-            test_support::migrated_by_prism3d(),
-            test_support::postgres()
-        );
+        let (host_db, filament) =
+            tokio::join!(test_support::host_database(), test_support::postgres());
         filament_service::migrate(&filament.pool).await.unwrap();
         let (source_grant, source_access) = bind_source_configuration();
         let (bindings_grant, bindings_access) = bind_source_bindings();

@@ -85,7 +85,12 @@ async fn readings(
     let requested: HashSet<_> = request.entities.into_iter().collect();
     let bound = app
         .places
-        .bindings(&app.pool, saved.source_id.into(), &saved.credentials.url)
+        .bindings(
+            #[cfg(test)]
+            &app.pool,
+            saved.source_id.into(),
+            &saved.credentials.url,
+        )
         .await
         .map_err(internal("read place sensors"))?;
     let linked: HashSet<_> = bound
@@ -111,25 +116,17 @@ async fn readings(
     {
         return Err(ApiError::Conflict("The Home Assistant connection changed."));
     }
-    let current = match &app.places {
-        crate::place_sensors::Places::Absent => Ok(HashSet::new()),
-        // Do not require two connections from a legacy release's single pool.
-        crate::place_sensors::Places::Shared => {
-            // The source row stays held while reading the owner snapshot.
-            crate::observations::storage::shared_bindings(
-                &mut tx,
-                saved.source_id.into(),
-                &saved.credentials.url,
-            )
-            .await
-        }
-        crate::place_sensors::Places::Separate { sensors, .. } => {
-            sensors
-                .bindings(saved.source_id.into(), &saved.credentials.url)
-                .await
-        }
-    }
-    .map_err(internal("verify place sensors"))?;
+    // Re-read the owner assignments while the Host source is still held.
+    let current = app
+        .places
+        .bindings(
+            #[cfg(test)]
+            &app.pool,
+            saved.source_id.into(),
+            &saved.credentials.url,
+        )
+        .await
+        .map_err(internal("verify place sensors"))?;
     let unchanged = bound.iter().filter(|binding| current.contains(*binding));
     let mut readings = bound_readings(unchanged, &states, &requested);
     // Keep the existing Admin climate preview. A stale binding never

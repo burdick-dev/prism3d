@@ -5,7 +5,6 @@ use reqwest::Method;
 use reqwest::StatusCode;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
 
 use crate::KEY;
 use crate::Workshop;
@@ -13,8 +12,8 @@ use crate::common;
 use crate::settings_key;
 
 /// A workshop with Ada signed in and a keyed provider on the fake server.
-async fn keyed(pool: &PgPool) -> (Workshop, String, Value) {
-    let workshop = Workshop::new(pool, settings_key()).await;
+async fn keyed(db: &common::Database) -> (Workshop, String, Value) {
+    let workshop = Workshop::new(db, settings_key()).await;
     let ada = workshop.person("Ada").await;
     let (_, keyed) = workshop.add(&ada, workshop.local("keyed", Some(KEY))).await;
     (workshop, ada, keyed)
@@ -26,7 +25,7 @@ const CHANGED: &str =
 #[tokio::test]
 async fn an_edit_from_an_older_read_changes_nothing() {
     let db = common::database().await;
-    let (workshop, ada, keyed) = keyed(&db.pool).await;
+    let (workshop, ada, keyed) = keyed(&db).await;
     let read = workshop.revision(&keyed["id"]).await;
     let (status, _) = workshop
         .change(&ada, &keyed["id"], workshop.local("keyed", Some(KEY)))
@@ -46,7 +45,7 @@ async fn an_edit_from_an_older_read_changes_nothing() {
 #[tokio::test]
 async fn a_save_after_the_form_was_read_refuses_an_edit_waiting_to_save() {
     let db = common::database().await;
-    let (workshop, ada, keyed) = keyed(&db.pool).await;
+    let (workshop, ada, keyed) = keyed(&db).await;
     let sealed = workshop.sealed_keys().await;
     let meanwhile =
         "update ai_providers set updated_at = updated_at + interval '1 second' where id = $1";
@@ -61,7 +60,7 @@ async fn a_save_after_the_form_was_read_refuses_an_edit_waiting_to_save() {
 #[tokio::test]
 async fn an_edit_without_a_revision_is_refused() {
     let db = common::database().await;
-    let (workshop, ada, keyed) = keyed(&db.pool).await;
+    let (workshop, ada, keyed) = keyed(&db).await;
     let path = format!("/{}", keyed["id"].as_str().expect("an id"));
     let form = json!({ "address": keyed["address"], "confirmed_host": keyed["confirmed_host"] });
     let (status, _) = workshop.send(&ada, Method::PUT, &path, Some(form)).await;

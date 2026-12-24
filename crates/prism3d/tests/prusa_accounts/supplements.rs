@@ -47,7 +47,7 @@ async fn check(w: &Workshop, owner: Uuid, account: &Account, due: bool) {
 #[tokio::test]
 async fn only_missing_heaters_and_active_job_readings_need_live_supplements() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     for (state, missing, due) in [
         ("printing", "none", false),
@@ -90,7 +90,7 @@ async fn only_missing_heaters_and_active_job_readings_need_live_supplements() {
 #[tokio::test]
 async fn live_cadence_follows_local_state_but_respects_offline_connect_reports() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     for (local, online, cloud, seconds) in [
         ("printing", true, "IDLE", 30),
@@ -121,7 +121,7 @@ async fn live_cadence_follows_local_state_but_respects_offline_connect_reports()
 #[tokio::test]
 async fn even_daily_metadata_waits_for_a_local_poll_with_a_known_job_state() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     age(&db.pool, 86400).await;
     for (seen, state) in [
@@ -177,7 +177,7 @@ async fn backed_off(w: &Workshop, owner: Uuid, account: &Account, original: &Val
 #[tokio::test]
 async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_repeats() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     sqlx::query("update printers set bed_temp = null")
         .execute(&db.pool)
@@ -216,7 +216,7 @@ async fn throttling_and_bad_details_leave_a_stale_snapshot_without_requesting_re
 #[tokio::test]
 async fn fallback_is_published_before_a_separate_supplement_can_throttle_the_account() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = enroll(&w, json!([draft("A"), {"id":"b","name":"B"}])).await;
     link(&db.pool).await;
     // The daily supplement is older, but B has no working local connection.
@@ -261,7 +261,7 @@ async fn fallback_is_published_before_a_separate_supplement_can_throttle_the_acc
 #[tokio::test]
 async fn local_recovery_during_listing_cancels_the_supplement() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     sqlx::query("update printers set bed_temp = null")
         .execute(&db.pool)
@@ -306,7 +306,7 @@ async fn start_job(pool: &PgPool, name: &str) -> DateTime<Utc> {
 #[tokio::test]
 async fn job_switch_during_detail_keeps_observation_before_the_new_job() {
     let db = common::database().await;
-    let w = Workshop::new(&db.pool).await;
+    let w = Workshop::new(&db).await;
     let (owner, account) = paired(&w).await;
     let first = start_job(&db.pool, "A").await;
     age(&db.pool, 30).await;

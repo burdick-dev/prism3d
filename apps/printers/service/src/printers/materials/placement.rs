@@ -13,7 +13,7 @@ use prism3d_contracts::machines::readiness_v1::{
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::permissions::{Access, Authority};
+use crate::permissions::{Access, Authority, GrantHold};
 
 use super::feed::Presence;
 use super::positions::{FALLBACK, MachineRow, SlotRow, slot_rows};
@@ -56,23 +56,20 @@ impl PlacementPort {
 
     async fn hold_authority(
         &self,
-        db: &mut PgConnection,
         caller: &Caller,
         target: &PlacementTarget,
-    ) -> Result<(), PlacementError> {
+    ) -> Result<GrantHold, PlacementError> {
         // Keep these Host proofs through the inventory commit. Equipment edits
         // take their Host fence before touching Machines rows too.
-        for action in actions(target) {
-            let held = self
-                .identity
-                .hold(db, caller, action)
-                .await
-                .map_err(unavailable)?;
-            if !matches!(held, Some(Access::Member { .. } | Access::Admin { .. })) {
-                return Err(PlacementError::Forbidden);
-            }
+        match self
+            .identity
+            .hold(caller, &actions(target))
+            .await
+            .map_err(unavailable)?
+        {
+            Some((Access::Member { .. } | Access::Admin { .. }, hold)) => Ok(hold),
+            _ => Err(PlacementError::Forbidden),
         }
-        Ok(())
     }
 }
 
@@ -116,9 +113,8 @@ impl PlacementReader for PlacementPort {
     ) -> PlacementOperation<'a, PlacementHold> {
         Box::pin(async move {
             self.authorize(grant, caller, check.destination).await?;
+            let authority = self.hold_authority(caller, check.destination).await?;
             let mut tx = self.pool.begin().await.map_err(unavailable)?;
-            self.hold_authority(&mut tx, caller, check.destination)
-                .await?;
             // Unlike a row lock, this also orders creation of a first attached
             // report, serial transfer from another machine and printer removal.
             // Do not queue a save behind a writer already touching these tables.
@@ -128,7 +124,7 @@ impl PlacementReader for PlacementPort {
                 .map_err(unavailable)?;
             let snapshot = snapshot(&mut tx, check.destination).await?;
             self.access
-                .fence(check, snapshot.as_ref(), Instant::now(), tx)
+                .fence(check, snapshot.as_ref(), Instant::now(), (tx, authority))
         })
     }
 }

@@ -139,7 +139,7 @@ async fn create(
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(internal("generate overlay token"))?;
     let token = URL_SAFE_NO_PAD.encode(bytes);
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     let saved = store::insert(
         &mut tx,
         id,
@@ -165,7 +165,7 @@ async fn revoke(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> ApiResult<StatusCode> {
     let Path(id) = path.map_err(|error| ApiError::Status(error.status()))?;
-    let mut tx = state.admin_write(&headers).await?;
+    let (mut tx, _grant) = state.admin_write(&headers).await?;
     if !store::revoke(&mut tx, id)
         .await
         .map_err(internal("revoke overlay token"))?

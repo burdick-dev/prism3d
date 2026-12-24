@@ -18,6 +18,21 @@ services:
       timeout: 5s
       retries: 20
 
+  host-postgres:
+    image: postgres:17-alpine
+    volumes:
+      - host_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: prism3d
+      POSTGRES_DB: prism3d
+      POSTGRES_HOST_AUTH_METHOD: trust
+    networks: [host_database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism3d", "-d", "prism3d"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
   filament:
     build:
       context: .
@@ -27,7 +42,8 @@ services:
     environment:
       FILAMENT_MODE: standalone
       FILAMENT_BIND: 0.0.0.0:8080
-      DATABASE_URL: postgres://filament@postgres/filament
+      DATABASE_URL: postgres://prism3d@host-postgres/prism3d
+      PRISM3D_FILAMENT_DATABASE_URL: postgres://filament@postgres/filament
       PRISM3D_PUBLIC_URL: ${FILAMENT_STANDALONE_PUBLIC_URL:-http://localhost:${FILAMENT_STANDALONE_PORT:-18080}}
       PRISM3D_SESSION_KEY: ${FILAMENT_STANDALONE_SESSION_KEY:?Generate a separate session key for standalone Filament}
       # Set PRISM3D_SETTINGS_KEY_FILE only alongside the optional secret mount
@@ -35,9 +51,11 @@ services:
       PRISM3D_SETTINGS_KEY_REPLACE: ${FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE:-false}
       # Mount the file and its client secrets only here, not on the proxy.
       PRISM3D_PROVIDERS_FILE: ${FILAMENT_STANDALONE_PROVIDERS_FILE:-}
-    networks: [default, database]
+    networks: [default, database, host_database]
     depends_on:
       postgres:
+        condition: service_healthy
+      host-postgres:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/filament/health"]
@@ -62,7 +80,10 @@ services:
 
 volumes:
   postgres_data:
+  host_data:
 
 networks:
   database:
+    internal: true
+  host_database:
     internal: true

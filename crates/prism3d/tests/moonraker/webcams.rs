@@ -69,7 +69,7 @@ async fn listed_without_secrets(app: &App) {
 #[tokio::test]
 async fn the_printer_list_never_shows_a_webcams_address_the_printers_key_or_a_cameras_secrets() {
     let (db, app) = common::serve_with_database().await;
-    let guest = anonymous::serve(&db.pool).await;
+    let guest = anonymous::serve(&db).await;
     let address = serve(json!([front(), top()]), Arc::default()).await;
     let mut body = snapmaker(&address);
     body["camera_source"] = json!("custom");
@@ -129,7 +129,7 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
     assert_eq!(orientation["rotation"], 90);
     assert_eq!(orientation["aspect_ratio"], "4:3");
     assert_eq!(orientation["flip_horizontal"], true);
-    let guest = anonymous::serve(&db.pool).await;
+    let guest = anonymous::serve(&db).await;
     let guest_view = printer(&guest).await;
     assert!(guest_view.get("camera_choices").is_none());
     assert_eq!(guest_view["camera"]["shown"], "");

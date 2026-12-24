@@ -512,16 +512,8 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
             pause.waiting.notified().await;
             match change {
                 Revoke::Role => w.role(ada, "member").await,
-                Revoke::Hardware => machines_query!(
-                    &db.pool,
-                    execute,
-                    "update prusa_printers set hardware = $1",
-                    vec![b'x'; 32]
-                )
-                .unwrap(),
-                Revoke::Account => {
-                    machines_query!(&db.pool, execute, "delete from prusa_accounts").unwrap()
-                }
+                Revoke::Hardware => replace_hardware(&db.pool).await,
+                Revoke::Account => remove_accounts(&db.pool).await,
             }
             pause.resume.notify_one();
         };
@@ -533,6 +525,20 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
         assert_eq!(reply.status(), expected);
         w.no_local().await;
     }
+}
+
+async fn replace_hardware(pool: &printer_service::database::Pool) {
+    machines_query!(
+        pool,
+        execute,
+        "update prusa_printers set hardware = $1",
+        vec![b'x'; 32]
+    )
+    .unwrap()
+}
+
+async fn remove_accounts(pool: &printer_service::database::Pool) {
+    machines_query!(pool, execute, "delete from prusa_accounts").unwrap()
 }
 
 #[tokio::test]

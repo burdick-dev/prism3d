@@ -322,6 +322,20 @@ pub(super) async fn maintain(pool: &Pool, policy: RecoveryWindow) -> sqlx::Resul
         .take();
     let positions: Vec<(i64, DateTime<Utc>)> =
         query_tx!(&mut tx, positions, query_as_with, fetch_all)?;
+    let through = eligible_floor(policy, now, floor, tail, positions)?;
+    if through != floor {
+        prune_through(&mut tx, through).await?;
+    }
+    tx.commit().await
+}
+
+fn eligible_floor(
+    policy: RecoveryWindow,
+    now: DateTime<Utc>,
+    floor: i64,
+    tail: i64,
+    positions: Vec<(i64, DateTime<Utc>)>,
+) -> sqlx::Result<i64> {
     let tail = u64::try_from(tail).map_err(sqlx::Error::protocol)?;
     let mut through = floor;
     for (position, committed_at) in positions {
@@ -340,18 +354,19 @@ pub(super) async fn maintain(pool: &Pool, policy: RecoveryWindow) -> sqlx::Resul
             Retention::Eligible => through = position,
         }
     }
-    if through != floor {
-        let delete = Query::delete()
-            .from_table(CHANGES)
-            .and_where(Expr::col("position").lte(through))
-            .take();
-        query_tx!(&mut tx, delete, query_with, execute)?;
-        let floor = Query::update()
-            .table(STREAM)
-            .value("floor", through)
-            .and_where(Expr::col("singleton"))
-            .take();
-        query_tx!(&mut tx, floor, query_with, execute)?;
-    }
-    tx.commit().await
+    Ok(through)
+}
+
+async fn prune_through(tx: &mut Transaction<'_>, through: i64) -> sqlx::Result<()> {
+    let delete = Query::delete()
+        .from_table(CHANGES)
+        .and_where(Expr::col("position").lte(through))
+        .take();
+    query_tx!(&mut *tx, delete, query_with, execute)?;
+    let floor = Query::update()
+        .table(STREAM)
+        .value("floor", through)
+        .and_where(Expr::col("singleton"))
+        .take();
+    query_tx!(tx, floor, query_with, execute).map(drop)
 }

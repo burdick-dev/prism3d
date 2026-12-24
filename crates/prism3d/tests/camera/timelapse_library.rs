@@ -509,11 +509,7 @@ async fn deletion_sees_a_render_queued_while_waiting_for_the_clip() {
                     .execute(&mut *tx)
                     .await
                     .unwrap();
-                let commit = async {
-                    wait_for_admin_write(&db.host_pool).await;
-                    tx.commit().await.unwrap();
-                };
-                tokio::join!(send(request, 409), commit);
+                tokio::join!(send(request, 409), commit_when_admitted(tx, &db.host_pool));
             }
         }
     })
@@ -523,6 +519,11 @@ async fn deletion_sees_a_render_queued_while_waiting_for_the_clip() {
 
 const QUEUE_RENDER: &str =
     "insert into timelapse_renders (id, clip_id, state) values ($1, $2, 'queued')";
+
+async fn commit_when_admitted(tx: sqlx::SqliteTransaction<'_>, host: &sqlx::PgPool) {
+    wait_for_admin_write(host).await;
+    tx.commit().await.unwrap();
+}
 
 async fn enqueue_behind_pg_lock(mut tx: sqlx::PgTransaction<'_>, id: Uuid) {
     while !sqlx::query_scalar::<_, bool>(

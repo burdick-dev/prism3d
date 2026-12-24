@@ -4,7 +4,7 @@ use sqlx::migrate::{MigrateError, Migrator};
 
 use super::Pool;
 
-pub(crate) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
+static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 
 // Catalog checks read no peer rows. Keep this in step with the paired history;

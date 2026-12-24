@@ -73,24 +73,7 @@ async fn the_secret_is_returned_once_and_only_its_digest_is_saved() {
             .unwrap();
             (digest, stored.contains(&secret))
         },
-        |sqlite| {
-            let row = sqlx::query("select * from overlay_tokens where id = $1")
-                .bind(id)
-                .fetch_one(sqlite)
-                .await
-                .unwrap();
-            // SQLite cannot put BLOBs into a JSON object. Inspect the bytes of
-            // every stored column, including any future columns.
-            let leaked = (0..row.len()).any(|column| {
-                row.get_unchecked::<Option<Vec<u8>>, _>(column)
-                    .is_some_and(|bytes| {
-                        bytes
-                            .windows(secret.len())
-                            .any(|part| part == secret.as_bytes())
-                    })
-            });
-            (row.get("token_hash"), leaked)
-        }
+        |sqlite| sqlite_grant(sqlite, id, &secret).await
     );
     assert_eq!(digest, Sha256::digest(secret.as_bytes()).to_vec());
     assert!(!leaked);
@@ -309,19 +292,12 @@ async fn a_grant_cannot_cross_a_connection_change_while_it_is_being_created() {
                 tokio::join!(issue, replace_behind_pg_lock(edit, printer)).0
             }
             printer_service::database::Pool::Sqlite(pool) => {
-                let mut edit = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-                let replace = async {
-                    // The handler reads the old connection before taking the Host write fence.
-                    wait_for_admin_write(&db.host_pool).await;
-                    sqlx::query("update printers set connection_revision = $2 where id = $1")
-                        .bind(printer)
-                        .bind(Uuid::new_v4())
-                        .execute(&mut *edit)
-                        .await
-                        .unwrap();
-                    edit.commit().await.unwrap();
-                };
-                tokio::join!(issue, replace).0
+                let edit = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+                tokio::join!(
+                    issue,
+                    replace_behind_sqlite_lock(edit, &db.host_pool, printer)
+                )
+                .0
             }
         }
     })
@@ -333,6 +309,24 @@ async fn a_grant_cannot_cross_a_connection_change_while_it_is_being_created() {
         json!({"error": "printer_changed"})
     );
     assert_eq!(tokens(&app).await, json!([]));
+}
+
+async fn sqlite_grant(pool: &sqlx::SqlitePool, id: Uuid, secret: &str) -> (Vec<u8>, bool) {
+    let row = sqlx::query("select * from overlay_tokens where id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    // SQLite cannot put BLOBs into JSON; inspect every stored column's bytes.
+    let leaked = (0..row.len()).any(|column| {
+        row.get_unchecked::<Option<Vec<u8>>, _>(column)
+            .is_some_and(|bytes| {
+                bytes
+                    .windows(secret.len())
+                    .any(|part| part == secret.as_bytes())
+            })
+    });
+    (row.get("token_hash"), leaked)
 }
 
 async fn replace_behind_pg_lock(mut edit: sqlx::PgTransaction<'_>, printer: Uuid) {
@@ -348,6 +342,22 @@ async fn replace_behind_pg_lock(mut edit: sqlx::PgTransaction<'_>, printer: Uuid
     {
         tokio::task::yield_now().await;
     }
+    sqlx::query("update printers set connection_revision = $2 where id = $1")
+        .bind(printer)
+        .bind(Uuid::new_v4())
+        .execute(&mut *edit)
+        .await
+        .unwrap();
+    edit.commit().await.unwrap();
+}
+
+async fn replace_behind_sqlite_lock(
+    mut edit: sqlx::SqliteTransaction<'_>,
+    host: &sqlx::PgPool,
+    printer: Uuid,
+) {
+    // The handler reads the old connection before taking the Host write fence.
+    wait_for_admin_write(host).await;
     sqlx::query("update printers set connection_revision = $2 where id = $1")
         .bind(printer)
         .bind(Uuid::new_v4())

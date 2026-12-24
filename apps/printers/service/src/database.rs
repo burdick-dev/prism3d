@@ -17,7 +17,6 @@ pub mod query;
 pub use crate::{query_pool, query_read, query_tx};
 pub use expressions::now;
 pub use migrations::MigrationError;
-pub(crate) use migrations::POSTGRES;
 pub use query::{Row, RowsAffected, sqlite_args};
 
 // Some session guards intentionally span a bounded command. A different

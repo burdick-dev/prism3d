@@ -298,7 +298,7 @@ async fn capture_state(pool: &Pool, clip: Uuid) -> (String, Option<Vec<u8>>) {
         tick.tick().await;
         let (state, video): (String, Option<Vec<u8>>) =
             query_pool!(pool, statement, query_as_with, fetch_one).unwrap();
-        if state != "capturing" {
+        if !matches!(state.as_str(), "capturing" | "processing") {
             return (state, video);
         }
     }

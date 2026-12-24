@@ -684,16 +684,7 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     let ada = common::add_profile(&db.host_pool, "Ada").await;
     let account = w.connect(ada, "Studio", "home").await;
     w.offer();
-    let local = Uuid::new_v4();
-    machines_query!(
-        &db.pool,
-        execute,
-        "insert into printers (id,name,address,protocol,serial)
-        values ($1,'Desk','http://127.0.0.1','prusalink',$2)",
-        local,
-        SERIAL,
-    )
-    .unwrap();
+    let local = save_desk(&db.pool).await;
     let body = w.tested(ada, &account, json!([draft("Desk")])).await;
     assert_eq!(
         w.post(ada, "enroll", body.clone()).await.status(),
@@ -766,6 +757,20 @@ async fn verified_hardware_links_both_ways_without_sharing_the_cloud_binding() {
     assert_eq!(separate[0]["id"], linked[0]["id"]);
     assert!(separate[0].get("local_id").is_none());
     assert_no_accounting(&db.pool).await;
+}
+
+async fn save_desk(pool: &printer_service::database::Pool) -> Uuid {
+    let local = Uuid::new_v4();
+    machines_query!(
+        pool,
+        execute,
+        "insert into printers (id,name,address,protocol,serial)
+        values ($1,'Desk','http://127.0.0.1','prusalink',$2)",
+        local,
+        SERIAL,
+    )
+    .unwrap();
+    local
 }
 
 #[tokio::test]

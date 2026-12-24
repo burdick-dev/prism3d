@@ -7,7 +7,7 @@ use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::{UsageFeed, unavailable};
-use crate::database::{Engine, query_pool, query_tx};
+use crate::database::{Engine, Transaction, expressions::lock, query_pool, query_tx};
 
 /// One maintenance pass bounds the number of old rows it deletes while
 /// holding the stream lock shared with publishers.
@@ -21,15 +21,7 @@ impl UsageFeed {
     /// Rolls back if the store cannot establish a consistent retention window.
     pub async fn maintain_history(&self, policy: RecoveryWindow) -> sqlx::Result<()> {
         let mut tx = self.pool.begin().await?;
-        let mut statement = Query::select();
-        statement
-            .columns(["floor", "tail"])
-            .from("machines_usage_stream")
-            .and_where(Expr::col("singleton"));
-        if tx.engine() == Engine::Postgres {
-            statement.lock(LockType::Update);
-        }
-        let (floor, tail): (i64, i64) = query_tx!(&mut tx, statement, query_as_with, fetch_one)?;
+        let (floor, tail) = lock_bounds(&mut tx).await?;
         // Use wall-clock time after obtaining the stream lock, not transaction start.
         let now = match tx.engine() {
             Engine::Postgres => {
@@ -56,17 +48,7 @@ impl UsageFeed {
         let rows = query_tx!(&mut tx, retained, query_as_with, fetch_all)?;
         let next = safe_floor(policy, now, floor, tail, rows)?;
         if next > floor {
-            let delete = Query::delete()
-                .from_table("machines_usage_changes")
-                .and_where(Expr::col("position").lte(next))
-                .take();
-            query_tx!(&mut tx, delete, query_with, execute)?;
-            let advance = Query::update()
-                .table("machines_usage_stream")
-                .value("floor", next)
-                .and_where(Expr::col("singleton"))
-                .take();
-            query_tx!(&mut tx, advance, query_with, execute)?;
+            prune_through(&mut tx, next).await?;
         }
         tx.commit().await
     }
@@ -96,6 +78,30 @@ impl UsageFeed {
             ..restored
         })
     }
+}
+
+async fn lock_bounds(tx: &mut Transaction<'_>) -> sqlx::Result<(i64, i64)> {
+    let mut statement = Query::select()
+        .columns(["floor", "tail"])
+        .from("machines_usage_stream")
+        .and_where(Expr::col("singleton"))
+        .take();
+    lock(&mut statement, tx.engine(), LockType::Update);
+    query_tx!(tx, statement, query_as_with, fetch_one)
+}
+
+async fn prune_through(tx: &mut Transaction<'_>, through: i64) -> sqlx::Result<()> {
+    let delete = Query::delete()
+        .from_table("machines_usage_changes")
+        .and_where(Expr::col("position").lte(through))
+        .take();
+    query_tx!(&mut *tx, delete, query_with, execute)?;
+    let advance = Query::update()
+        .table("machines_usage_stream")
+        .value("floor", through)
+        .and_where(Expr::col("singleton"))
+        .take();
+    query_tx!(tx, advance, query_with, execute).map(drop)
 }
 
 fn safe_floor(

@@ -45,15 +45,3 @@ pub use printers::{PlateAdvisory, PlateProbe};
 fn profile_preference_routes() -> Router<app::AppState> {
     display_preference::routes().merge(camera_preferences::routes())
 }
-
-/// Apply Machines migrations before starting sessions or serving routes.
-///
-/// # Errors
-/// Returns the migration error if the Machines database is unavailable or its
-/// migration history does not match.
-pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    let mut connection = pool.acquire().await?;
-    // Do not return a failed migrator's PostgreSQL advisory lock to the pool.
-    connection.close_on_drop();
-    database::POSTGRES.run(&mut *connection).await
-}

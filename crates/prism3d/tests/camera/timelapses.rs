@@ -295,31 +295,9 @@ async fn a_capture_limit_is_visible_instead_of_silently_truncating_the_recording
 
 #[tokio::test]
 async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
-    let Ok(movie) = std::process::Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=blue:size=1280x720:rate=24",
-            "-frames:v",
-            "240",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-movflags",
-            "frag_keyframe+empty_moov",
-            "-f",
-            "mp4",
-            "pipe:1",
-        ])
-        .output()
-    else {
+    let Some(movie) = cancellation_movie() else {
         return;
     };
-    assert!(movie.status.success());
     let (db, app) = common::serve_with_database().await;
     let original = StoredClip {
         printer: Uuid::new_v4(),
@@ -327,7 +305,7 @@ async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
         name: "Vase",
         state: "ready",
         job_ended: false,
-        video: Some(&movie.stdout),
+        video: Some(&movie),
         duration: Some(10.0),
     };
     let (id, revision) = original.insert(&db).await;
@@ -378,8 +356,35 @@ async fn canceling_an_active_render_keeps_the_source_bytes_and_revision() {
     )
     .unwrap();
     assert_eq!(saved, revision);
-    assert_eq!(bytes, movie.stdout);
+    assert_eq!(bytes, movie);
     task.abort();
+}
+
+fn cancellation_movie() -> Option<Vec<u8>> {
+    let movie = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:size=1280x720:rate=24",
+            "-frames:v",
+            "240",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ])
+        .output()
+        .ok()?;
+    assert!(movie.status.success());
+    Some(movie.stdout)
 }
 
 #[tokio::test]

@@ -1,4 +1,8 @@
-//! The bundled Library API, backed by disposable Postgres and RustFS.
+//! The bundled Library API, backed by a disposable Projects database and RustFS.
+
+#[macro_use]
+#[path = "support/database.rs"]
+mod database;
 
 #[path = "library/artifacts.rs"]
 mod artifacts;
@@ -62,11 +66,11 @@ use std::time::Duration;
 use aws_sdk_s3::Client as S3;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
-use project_service::{Cleanup, Config, Staging, start_with_staging};
+use database::OwnerDatabase;
+use project_service::{Cleanup, Config, Pool, Staging, start_database};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use testcontainers::core::wait::HttpWaitStrategy;
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
@@ -230,7 +234,7 @@ async fn overlapping_rustfs_fixtures_share_a_server_but_isolate_the_same_key() {
 }
 
 struct Api {
-    postgres: Arc<test_support::Postgres>,
+    database: Arc<OwnerDatabase>,
     router: axum::Router,
     cleanup: Cleanup,
     staging: Staging,
@@ -241,16 +245,16 @@ struct Api {
 
 impl Api {
     async fn start(config: Config) -> Self {
-        Self::start_on(Arc::new(test_support::postgres().await), config).await
+        Self::start_on(Arc::new(OwnerDatabase::migrated().await), config).await
     }
 
-    async fn start_on(postgres: Arc<test_support::Postgres>, config: Config) -> Self {
+    async fn start_on(database: Arc<OwnerDatabase>, config: Config) -> Self {
         let (listener, router, staging) =
-            start_with_staging(&postgres.url, "127.0.0.1:0".parse().unwrap(), config)
+            start_database(&database.database, "127.0.0.1:0".parse().unwrap(), config)
                 .await
                 .unwrap();
         Self {
-            postgres,
+            database,
             router: router.clone(),
             cleanup: staging.cleanup.clone(),
             staging,
@@ -266,8 +270,8 @@ impl Api {
         }
     }
 
-    fn pool(&self) -> &PgPool {
-        &self.postgres.pool
+    fn pool(&self) -> &Pool {
+        &self.database.pool
     }
 
     fn project_request(
@@ -477,14 +481,50 @@ fn addresses_part(path: &str) -> bool {
     segments.windows(2).any(|pair| pair == ["parts", "sha256"])
 }
 
-/// Whether a reported time is the instant Postgres stored for a row.
-async fn is_stored_time(pool: &PgPool, stored: &'static str, id: Uuid, reported: &Value) -> bool {
-    sqlx::query_scalar(stored)
-        .bind(id)
-        .bind(reported.as_str().unwrap())
-        .fetch_one(pool)
-        .await
-        .unwrap()
+/// Whether a reported time is the instant stored for a row.
+async fn is_stored_time(
+    pool: &Pool,
+    stored: [&'static str; 2],
+    id: Uuid,
+    reported: &Value,
+) -> bool {
+    let [postgres, sqlite] = stored;
+    let reported = reported.as_str().unwrap();
+    let instant = chrono::DateTime::parse_from_rfc3339(reported).unwrap();
+    assert_eq!(instant.offset().local_minus_utc(), 0);
+    let (query, value) = match pool.engine() {
+        project_service::Engine::Postgres => (postgres, reported.to_owned()),
+        project_service::Engine::Sqlite => (
+            sqlite,
+            instant
+                .to_utc()
+                .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        ),
+    };
+    owner_sql!(
+        pool,
+        sqlx::query_scalar(query).bind(id).bind(value),
+        fetch_one
+    )
+    .unwrap()
+}
+
+/// Install a fixture failure only at the final row insert, not during setup.
+async fn refuse_import(pool: &Pool, refuse: bool) {
+    let query = match (pool.engine(), refuse) {
+        (project_service::Engine::Postgres, true) => {
+            "alter table project_file_revisions add constraint reject_import check (false)"
+        }
+        (project_service::Engine::Postgres, false) => {
+            "alter table project_file_revisions drop constraint reject_import"
+        }
+        (project_service::Engine::Sqlite, true) => {
+            "create trigger reject_import before insert on project_file_revisions
+             begin select raise(abort, 'fixture rejects revision insert'); end"
+        }
+        (project_service::Engine::Sqlite, false) => "drop trigger reject_import",
+    };
+    owner_sql!(pool, sqlx::query(query), execute).unwrap();
 }
 
 async fn assert_roundtrip(response: Response) {
@@ -658,24 +698,20 @@ async fn failed_imports_leave_no_library_records_and_can_retry_the_attempt() {
     );
 
     let api = Api::start(storage.config()).await;
-    sqlx::query("alter table project_file_revisions add constraint reject_import check (false)")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    refuse_import(api.pool(), true).await;
     let request = || form(import_id, "Desk bracket", SOURCE, fixture());
     response_json(api.import(profile, request()).await, 500).await;
-    let project_count: i64 = sqlx::query_scalar("select count(*) from projects")
-        .fetch_one(api.pool())
-        .await
-        .unwrap();
+    let project_count: i64 = owner_sql!(
+        api.pool(),
+        sqlx::query_scalar("select count(*) from projects"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(
         project_count, 0,
         "late SQL failure must roll back the project row"
     );
-    sqlx::query("alter table project_file_revisions drop constraint reject_import")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    refuse_import(api.pool(), false).await;
     let (a, b) = tokio::join!(
         api.import(profile, request()),
         api.import(profile, request())

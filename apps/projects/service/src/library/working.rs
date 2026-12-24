@@ -13,17 +13,14 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, OnConflict, PostgresQueryBuilder, Query, SelectStatement,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Query, SelectStatement};
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, PgTransaction};
 use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, STORAGE_TIMEOUT, settings, storage::Backend, store};
 use crate::Profile;
+use crate::database::{Engine, Pool, Transaction, query_pool, query_tx};
 use crate::three_mf::Limits;
 pub(crate) use paths::SupportFolders;
 
@@ -85,7 +82,7 @@ pub(super) async fn status(
     path: ProjectPath,
 ) -> Result<Json<Status>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let (sql, args) = project_receipt(id, profile.0, JoinType::LeftJoin)
+    let query = project_receipt(id, profile.0, JoinType::LeftJoin)
         .columns([
             ("p", "title"),
             ("p", "location_id"),
@@ -100,10 +97,8 @@ pub(super) async fn status(
             ),
             "current",
         )
-        .build_sqlx(PostgresQueryBuilder);
-    let receipt: DirectoryReceipt = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&state.pool)
-        .await?
+        .take();
+    let receipt: DirectoryReceipt = query_pool!(&state.pool, query, query_as_with, fetch_optional)?
         .ok_or_else(ApiError::not_found)?;
     // Never list unreviewed storage contents or show old path reservations
     // as current after a move, new revision or model reassignment.
@@ -129,12 +124,10 @@ pub(super) async fn download(
     path: ProjectPath,
 ) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let (sql, args) = project_receipt(id, profile.0, JoinType::InnerJoin)
+    let query = project_receipt(id, profile.0, JoinType::InnerJoin)
         .column(("w", "manifest"))
-        .build_sqlx(PostgresQueryBuilder);
-    let bytes: Vec<u8> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&state.pool)
-        .await?
+        .take();
+    let bytes: Vec<u8> = query_pool!(&state.pool, query, query_scalar_with, fetch_optional)?
         .ok_or_else(ApiError::not_found)?;
     Ok((
         [
@@ -192,7 +185,7 @@ pub(super) async fn prepare(
 /// Never hold a project, membership or settings edit lock during a copy.
 pub(super) async fn commit(
     state: &Library,
-    mut tx: PgTransaction<'_>,
+    mut tx: Transaction<'_>,
     id: Uuid,
     lease: Option<Lease>,
     incoming: Incoming,
@@ -202,15 +195,13 @@ pub(super) async fn commit(
     let generation = Expr::col("working_generation");
     let folders = Expr::case(generation.clone().eq(0_i64), support_folders)
         .finally(Expr::col("support_folders"));
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table("projects")
         .value("working_generation", generation.add(1_i64))
         .value("support_folders", folders)
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    query_tx!(&mut tx, query, query_with, execute)?;
     tx.commit().await?;
     if let Err(error) = refresh(state, id, None, lease, incoming).await {
         tracing::warn!(
@@ -259,15 +250,13 @@ impl Working {
         paths::directory(&self.title, self.id)
     }
 
-    async fn load(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<Self, ApiError> {
-        let (sql, args) = queries::working_record(id).build_sqlx(PostgresQueryBuilder);
-        Ok(sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut **tx)
-            .await?)
+    async fn load(tx: &mut Transaction<'_>, id: Uuid) -> Result<Self, ApiError> {
+        let query = queries::working_record(tx.engine(), id);
+        Ok(query_tx!(tx, query, query_as_with, fetch_one)?)
     }
 
-    async fn check_current(&self, tx: &mut PgTransaction<'_>) -> Result<(), ApiError> {
-        let (sql, args) = Query::select()
+    async fn check_current(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
+        let query = Query::select()
             .expr(
                 Expr::col("working_generation")
                     .eq(self.generation)
@@ -275,10 +264,8 @@ impl Working {
             )
             .from("projects")
             .and_where(Expr::col("id").eq(self.id))
-            .build_sqlx(PostgresQueryBuilder);
-        let current: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut **tx)
-            .await?;
+            .take();
+        let current: bool = query_tx!(tx, query, query_scalar_with, fetch_one)?;
         if !current {
             return Err(ApiError(
                 StatusCode::CONFLICT,
@@ -288,9 +275,9 @@ impl Working {
         Ok(())
     }
 
-    async fn record(&self, tx: &mut PgTransaction<'_>, bytes: Vec<u8>) -> Result<(), ApiError> {
+    async fn record(&self, tx: &mut Transaction<'_>, bytes: Vec<u8>) -> Result<(), ApiError> {
         let payload = ["location_revision", "generation", "manifest"];
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table(DIRECTORIES)
             .columns(["project_id"].into_iter().chain(payload))
             .values_panic([
@@ -304,17 +291,15 @@ impl Working {
                     .update_columns(payload)
                     .to_owned(),
             )
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
         Ok(())
     }
 }
 
 struct Publication<'a> {
     work: &'a Working,
-    pool: &'a sqlx::PgPool,
+    pool: &'a Pool,
     backend: &'a Backend,
     limits: Limits,
     lease: Lease,
@@ -328,11 +313,12 @@ async fn publish(
     lease: Lease,
     incoming: Incoming,
 ) -> Result<(), ApiError> {
+    let _publisher = state.pool.publisher(id).await;
     let mut tx = state.pool.begin().await?;
     lock_publisher(&mut tx, id).await?;
     let work = Working::load(&mut tx, id).await?;
     if let Some(profile) = writer {
-        store::writer_location(&mut *tx, profile, id, false).await?;
+        store::writer_location(&mut tx, profile, id, false).await?;
     }
     if work.ready {
         return Ok(());
@@ -355,36 +341,45 @@ async fn publish(
     let mut bytes = manifest.bytes()?;
     work.check_current(&mut tx).await?;
     let directory = work.directory();
-    if let Err(error) = backend
-        .publish_manifest(&directory, bytes.clone(), id, work.generation)
-        .await
-    {
-        // #526 briefly wrote the URL into the summary. A crash before record()
-        // can leave that exact document in storage. Never write the variant.
-        if error.0 != StatusCode::CONFLICT {
-            return Err(error);
-        }
-        bytes = manifest
-            .interim_bytes(work.license_url.as_deref())
-            .ok_or(error)?;
-        backend.verify_manifest(&directory, &bytes).await?;
+    bytes = tx
+        .during_io(async {
+            if let Err(error) = backend
+                .publish_manifest(&directory, bytes.clone(), id, work.generation)
+                .await
+            {
+                // #526 briefly wrote the URL into the summary. A crash before record()
+                // can leave that exact document in storage. Never write the variant.
+                if error.0 != StatusCode::CONFLICT {
+                    return Err(error);
+                }
+                bytes = manifest
+                    .interim_bytes(work.license_url.as_deref())
+                    .ok_or(error)?;
+                backend.verify_manifest(&directory, &bytes).await?;
+            }
+            Ok(bytes)
+        })
+        .await?;
+    if tx.engine() == Engine::Sqlite {
+        work.check_current(&mut tx).await?;
     }
     work.record(&mut tx, bytes).await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn lock_publisher(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), sqlx::Error> {
+async fn lock_publisher(tx: &mut Transaction<'_>, id: Uuid) -> Result<(), sqlx::Error> {
+    if tx.engine() == Engine::Sqlite {
+        return Ok(()); // The local publisher guard was acquired before beginning the transaction.
+    }
     // This transaction-scoped PostgreSQL advisory lock serializes publishers
     // without locking the project row across I/O.
     let key = Func::cust("hashtextextended")
         .arg(Func::cast_as(id, "text"))
         .arg(9_i64);
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .expr(Func::cust("pg_advisory_xact_lock").arg(key))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(())
 }

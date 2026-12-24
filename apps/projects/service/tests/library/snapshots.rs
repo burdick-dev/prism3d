@@ -96,7 +96,10 @@ async fn capture_freezes_the_display_title_but_a_restored_title_is_explicit() {
 }
 
 async fn assert_first(case: &Library, first: &Value, before: &Value) {
-    let stored = "select created_at = $2::timestamptz from project_snapshots where id = $1";
+    let stored = [
+        "select created_at = $2::timestamptz from project_snapshots where id = $1",
+        "select created_at = $2 from project_snapshots where id = $1",
+    ];
     let timestamp = &first["created_at"];
     assert!(
         is_stored_time(case.api.pool(), stored, uuid(&first["id"]), timestamp).await,
@@ -223,12 +226,14 @@ async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() 
     let other_path = format!("snapshots/{}/restore", uuid(&other["id"]));
     post(&case, &other_path, &request, 409).await;
     for access in ["read", "write"] {
-        sqlx::query("update project_members set access=$2 where project_id=$1")
-            .bind(case.id)
-            .bind(access)
-            .execute(case.api.pool())
-            .await
-            .unwrap();
+        owner_sql!(
+            case.api.pool(),
+            sqlx::query("update project_members set access=$2 where project_id=$1")
+                .bind(case.id)
+                .bind(access),
+            execute
+        )
+        .unwrap();
         post(
             &case,
             &path,
@@ -237,11 +242,12 @@ async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() 
         )
         .await;
     }
-    sqlx::query("delete from project_members where project_id=$1")
-        .bind(copy)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("delete from project_members where project_id=$1").bind(copy),
+        execute
+    )
+    .unwrap();
     post(&case, &path, &request, 404).await;
 }
 

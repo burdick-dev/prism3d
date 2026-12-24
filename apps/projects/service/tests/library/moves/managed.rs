@@ -127,8 +127,8 @@ async fn wrong_managed_destination_does_not_switch_the_original_reference() {
 #[tokio::test]
 async fn omitting_storage_after_binding_cannot_reopen_the_library_in_legacy_mode() {
     let m = ManagedMove::start().await;
-    let error = project_service::start_configured(
-        &m.case.api.postgres.url,
+    let error = project_service::start_database(
+        &m.case.api.database.database,
         "127.0.0.1:0".parse().unwrap(),
         Config::default(),
     )

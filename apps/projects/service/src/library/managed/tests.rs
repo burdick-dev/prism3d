@@ -1,14 +1,19 @@
 use prism3d_contracts::storage::objects_v1::{Operation, ReleaseRequest, WriteId, WriteRequest};
 use prism3d_storage::registry::LocalRegistry;
+use sea_query::{Expr, ExprTrait, Query};
 use sha2::{Digest, Sha256};
+use sqlx::sqlite::SqlitePoolOptions;
 
 use super::*;
+use crate::database::{Engine, expressions::uuid, query_tx};
+use crate::test_database::{TestDatabase, database, sql};
 
 struct Library {
     _directory: tempfile::TempDir,
-    _database: test_support::Postgres,
+    _database: TestDatabase,
+    _storage_postgres: Option<test_support::Postgres>,
     storage: ManagedStorage,
-    projects: PgPool,
+    projects: Pool,
     location: LocationId,
 }
 
@@ -16,14 +21,27 @@ impl Library {
     async fn fresh() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
-        let database = test_support::postgres().await;
-        let projects = crate::database::open(&database.url).await.unwrap();
-        let storage_db = test_support::postgres().await;
-        let registry = Arc::new(
-            LocalRegistry::postgres(storage_db.pool, [("local".into(), root)].into())
-                .await
-                .unwrap(),
-        );
+        let database = database().await;
+        let projects = database.pool.clone();
+        let roots = [("local".into(), root)].into();
+        let (registry, storage_postgres) = match projects.engine() {
+            Engine::Postgres => {
+                let storage = test_support::postgres().await;
+                let registry = LocalRegistry::postgres(storage.pool.clone(), roots)
+                    .await
+                    .unwrap();
+                (registry, Some(storage))
+            }
+            Engine::Sqlite => {
+                let storage = SqlitePoolOptions::new()
+                    .max_connections(1)
+                    .connect("sqlite::memory:")
+                    .await
+                    .unwrap();
+                (LocalRegistry::sqlite(storage, roots).await.unwrap(), None)
+            }
+        };
+        let registry = Arc::new(registry);
         let location = registry.register("local", "Library").await.unwrap().id;
         let storage = ManagedStorage::from_registry(Uuid::new_v4(), registry, location);
         ManagedStorage::bind(&projects, Some(&storage))
@@ -32,6 +50,7 @@ impl Library {
         Self {
             _directory: directory,
             _database: database,
+            _storage_postgres: storage_postgres,
             storage,
             projects,
             location,
@@ -108,19 +127,29 @@ fn descriptor(bytes: &[u8]) -> Content {
 #[tokio::test]
 async fn a_fresh_storage_port_cannot_adopt_pre_milestone_library_metadata() {
     let f = Library::fresh().await;
-    let legacy = test_support::postgres().await;
-    let projects = crate::database::open(&legacy.url).await.unwrap();
+    let legacy = database().await;
+    let projects = &legacy.pool;
     let old = Uuid::new_v4();
-    sqlx::query("insert into project_storage_locations (id,name,kind) values ($1,'Prior Library','deployment')")
-        .bind(old).execute(&projects).await.unwrap();
+    sql!(
+        projects,
+        query,
+        "insert into project_storage_locations (id,name,kind) values ($1,'Prior Library','deployment')",
+        [old],
+        execute
+    )
+    .unwrap();
     assert!(matches!(
-        ManagedStorage::bind(&projects, Some(&f.storage)).await,
+        ManagedStorage::bind(projects, Some(&f.storage)).await,
         Err(BindError::LegacyLibrary)
     ));
-    let ids = sqlx::query_scalar::<_, Uuid>("select id from project_storage_locations")
-        .fetch_all(&projects)
-        .await
-        .unwrap();
+    let ids: Vec<Uuid> = sql!(
+        projects,
+        query_scalar,
+        "select id from project_storage_locations",
+        [],
+        fetch_all
+    )
+    .unwrap();
     assert_eq!(ids, vec![old]);
 }
 
@@ -294,6 +323,28 @@ async fn projects_keeps_an_unconfirmed_release_intent_and_will_not_replace_it() 
 }
 
 #[tokio::test]
+async fn rolling_back_the_last_unlink_keeps_the_exact_managed_reference() {
+    let f = Library::fresh().await;
+    let bytes = b"still linked after rollback";
+    let content = descriptor(bytes);
+    let reference = f
+        .storage
+        .put(&f.projects, f.location, content, &mut Source(bytes))
+        .await
+        .unwrap();
+    let key = serde_json::from_value(serde_json::json!(hex::encode(content.sha256))).unwrap();
+    let mut tx = f.projects.begin().await.unwrap();
+    ManagedStorage::queue_release(&mut tx, f.location.into(), [key])
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+
+    assert_eq!(store::releases(&f.projects).await.unwrap(), []);
+    f.storage.replay_releases(&f.projects).await.unwrap();
+    assert_eq!(f.reconcile(content).await.unwrap(), reference);
+}
+
+#[tokio::test]
 async fn a_page_of_unconfirmed_releases_does_not_starve_a_later_valid_release() {
     let f = Library::fresh().await;
     let bytes = b"unlinked managed bytes";
@@ -304,29 +355,31 @@ async fn a_page_of_unconfirmed_releases_does_not_starve_a_later_valid_release() 
         .await
         .unwrap();
     let blocked: Vec<_> = (1..=128).map(Uuid::from_u128).collect();
-    sqlx::query(
-        "insert into project_managed_releases (id,object_id,digest,size)
-         select id,gen_random_uuid(),$2,$3 from unnest($1::uuid[]) as ids(id)",
-    )
-    .bind(&blocked)
-    .bind(content.sha256.as_slice())
-    .bind(content.bytes as i64)
-    .execute(&f.projects)
-    .await
-    .unwrap();
     let key: BlobKey =
         serde_json::from_value(serde_json::json!(hex::encode(content.sha256))).unwrap();
     let mut tx = f.projects.begin().await.unwrap();
+    let mut seed = Query::insert();
+    seed.into_table("project_managed_releases")
+        .columns(["id", "object_id", "digest", "size"]);
+    for &id in &blocked {
+        seed.values_panic([
+            Expr::val(id),
+            uuid(tx.engine()),
+            Expr::val(content.sha256.to_vec()),
+            Expr::val(i64::try_from(content.bytes).unwrap()),
+        ]);
+    }
+    query_tx!(&mut tx, seed, query_with, execute).unwrap();
     ManagedStorage::queue_release(&mut tx, f.location.into(), [key])
         .await
         .unwrap();
     let valid = Uuid::from_u128(u128::MAX);
-    sqlx::query("update project_managed_releases set id=$1 where object_id=$2")
-        .bind(valid)
-        .bind(Uuid::from(reference.object))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let identify = Query::update()
+        .table("project_managed_releases")
+        .value("id", valid)
+        .and_where(Expr::col("object_id").eq(Uuid::from(reference.object)))
+        .take();
+    query_tx!(&mut tx, identify, query_with, execute).unwrap();
     tx.commit().await.unwrap();
 
     let range = ByteRange {
@@ -340,10 +393,13 @@ async fn a_page_of_unconfirmed_releases_does_not_starve_a_later_valid_release() 
         f.storage.open(reference, range).await,
         Err(Error::Storage(StorageError::Missing))
     ));
-    let remaining: Vec<Uuid> =
-        sqlx::query_scalar("select id from project_managed_releases order by id")
-            .fetch_all(&f.projects)
-            .await
-            .unwrap();
+    let remaining: Vec<Uuid> = sql!(
+        &f.projects,
+        query_scalar,
+        "select id from project_managed_releases order by id",
+        [],
+        fetch_all
+    )
+    .unwrap();
     assert_eq!(remaining, blocked);
 }

@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Seek;
 
-use sea_query::{Expr, ExprTrait, OnConflict, Order, PostgresQueryBuilder, Query, SelectStatement};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, OnConflict, Order, Query, SelectStatement};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgTransaction, types::Json};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::paths::{Paths, SupportFolders};
 use super::{ApiError, Publication, REVISIONS, WORKING_PATHS, Working, queries};
+use crate::database::{Transaction, query_pool, query_tx};
 use crate::library::{download, original, storage::MANIFEST_LIMIT, store, with_codec};
 use crate::three_mf::{self, Manifest as Package};
 
@@ -56,20 +56,16 @@ struct Entry {
 }
 
 impl Manifest {
-    pub(super) async fn load(tx: &mut PgTransaction<'_>, work: &Working) -> Result<Self, ApiError> {
-        let (sql, args) = Query::select()
+    pub(super) async fn load(tx: &mut Transaction<'_>, work: &Working) -> Result<Self, ApiError> {
+        let query = Query::select()
             .columns(["id", "name"])
             .from("project_models")
             .and_where(Expr::col("project_id").eq(work.id))
             .order_by("id", Order::Asc)
-            .build_sqlx(PostgresQueryBuilder);
-        let models = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut **tx)
-            .await?;
-        let (sql, args) = queries::manifest_entries(work.id).build_sqlx(PostgresQueryBuilder);
-        let files = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut **tx)
-            .await?;
+            .take();
+        let models = query_tx!(tx, query, query_as_with, fetch_all)?;
+        let query = queries::manifest_entries(tx.engine(), work.id);
+        let files = query_tx!(tx, query, query_as_with, fetch_all)?;
         Ok(Self {
             schema_version: 1,
             project_id: work.id,
@@ -127,7 +123,7 @@ impl Manifest {
     pub(super) async fn stage_restore(
         &mut self,
         publication: &mut Publication<'_>,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         revision: Uuid,
         expected: &str,
     ) -> Result<File, ApiError> {
@@ -146,29 +142,23 @@ impl Manifest {
     pub(super) async fn publish(
         &mut self,
         publication: &mut Publication<'_>,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<(), ApiError> {
         let work = publication.work;
-        let (sql, args) = working_paths(work)
-            .columns(["path", "revision_id"])
-            .build_sqlx(PostgresQueryBuilder);
-        let reserved = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut **tx)
-            .await?;
+        let query = working_paths(work).columns(["path", "revision_id"]).take();
+        let reserved = query_tx!(tx, query, query_as_with, fetch_all)?;
         self.layout(&work.folders, Paths::previous(reserved));
         // Trust only server-recorded progress for this binding. Re-reading
         // editable copies here would turn a retry into external change detection.
-        let (sql, args) = working_paths(work)
+        let query = working_paths(work)
             .columns(["path", "size", "sha256"])
             .and_where(Expr::col("copied_to").eq(work.location_revision))
-            .build_sqlx(PostgresQueryBuilder);
-        let prior: HashMap<String, (i64, String)> =
-            sqlx::query_as_with::<_, (String, i64, String), _>(AssertSqlSafe(sql), args)
-                .fetch_all(&mut **tx)
-                .await?
-                .into_iter()
-                .map(|(path, size, hash)| (path, (size, hash)))
-                .collect();
+            .take();
+        let prior: Vec<(String, i64, String)> = query_tx!(tx, query, query_as_with, fetch_all)?;
+        let prior: HashMap<_, _> = prior
+            .into_iter()
+            .map(|(path, size, hash)| (path, (size, hash)))
+            .collect();
         // Bound the document before writing any copies, and again after
         // filling in hashes of pre-original, reconstructed packages.
         self.bytes()?;
@@ -227,13 +217,13 @@ impl Entry {
     async fn publish(
         &mut self,
         publication: &mut Publication<'_>,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<(), ApiError> {
         let work = publication.work;
         // Autocommit both steps outside the publisher's advisory-lock
         // transaction. FK locks must end before I/O and an interrupted
         // manifest must never release a name that may already be in use.
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table(WORKING_PATHS)
             .columns(["project_id", "path", "revision_id", "location_id"])
             .values_panic([
@@ -243,19 +233,21 @@ impl Entry {
                 Expr::val(work.location_id),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(publication.pool)
+            .take();
+        tx.during_io(async { query_pool!(publication.pool, query, query_with, execute) })
             .await?;
         let file = self.content(publication, tx).await?;
         // The project can move or change while we fetch the original.
         work.check_current(tx).await?;
         let path = format!("{}/{}", work.directory(), self.path);
-        publication
-            .backend
-            .publish_working(&path, file, self.byte_size()?, &self.sha256)
-            .await?;
-        let (sql, args) = Query::update()
+        tx.during_io(publication.backend.publish_working(
+            &path,
+            file,
+            self.byte_size()?,
+            &self.sha256,
+        ))
+        .await?;
+        let query = Query::update()
             .table(WORKING_PATHS)
             .value("copied_to", work.location_revision)
             .value("size", self.size)
@@ -264,9 +256,8 @@ impl Entry {
             .and_where(Expr::col("path").eq(self.path.as_str()))
             .and_where(Expr::col("revision_id").eq(self.revision_id))
             .and_where(Expr::col("location_id").eq(work.location_id))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(publication.pool)
+            .take();
+        tx.during_io(async { query_pool!(publication.pool, query, query_with, execute) })
             .await?;
         Ok(())
     }
@@ -274,7 +265,7 @@ impl Entry {
     async fn content(
         &mut self,
         publication: &mut Publication<'_>,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<File, ApiError> {
         if let Some((_, file)) = publication
             .incoming
@@ -291,41 +282,49 @@ impl Entry {
             sha256: serde_json::from_value(self.sha256.clone().into())
                 .map_err(ApiError::storage_cause("read working file digest"))?,
         };
-        let (file, _) =
-            original::download(original, publication.backend, &publication.lease).await?;
+        let (file, _) = tx
+            .during_io(original::download(
+                original,
+                publication.backend,
+                &publication.lease,
+            ))
+            .await?;
         Ok(file)
     }
 
     async fn rebuild(
         &mut self,
         publication: &Publication<'_>,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<File, ApiError> {
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .columns(["manifest", "manifest_sha256"])
             .from(REVISIONS)
             .and_where(Expr::col("id").eq(self.revision_id))
-            .build_sqlx(PostgresQueryBuilder);
+            .take();
         let (package, digest): (Json<Package>, Vec<u8>) =
-            sqlx::query_as_with(AssertSqlSafe(sql), args)
-                .fetch_one(&mut **tx)
-                .await?;
+            query_tx!(tx, query, query_as_with, fetch_one)?;
         store::verify_manifest(Some(&package), Some(&digest))?;
-        let (mut file, size) = download::rebuild(
-            publication.backend,
-            package.0,
-            publication.limits,
-            &publication.lease,
-        )
-        .await?;
-        let (file, hash) = with_codec(publication.lease.clone(), move || {
-            let hash = three_mf::copy_and_hash(&mut file, &mut std::io::sink(), "rebuilt", size)
-                .map_err(ApiError::local_cause("hash rebuilt working file"))?;
-            file.rewind()
-                .map_err(ApiError::local_cause("rewind rebuilt working file"))?;
-            Ok((file, hash))
-        })
-        .await?;
+        let (file, hash, size) = tx
+            .during_io(async {
+                let (mut file, size) = download::rebuild(
+                    publication.backend,
+                    package.0,
+                    publication.limits,
+                    &publication.lease,
+                )
+                .await?;
+                with_codec(publication.lease.clone(), move || {
+                    let hash =
+                        three_mf::copy_and_hash(&mut file, &mut std::io::sink(), "rebuilt", size)
+                            .map_err(ApiError::local_cause("hash rebuilt working file"))?;
+                    file.rewind()
+                        .map_err(ApiError::local_cause("rewind rebuilt working file"))?;
+                    Ok((file, hash, size))
+                })
+                .await
+            })
+            .await?;
         self.size =
             i64::try_from(size).map_err(ApiError::internal_cause("size rebuilt working file"))?;
         self.sha256 = hash.to_string();

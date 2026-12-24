@@ -1,5 +1,6 @@
 use super::*;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use project_service::Database;
 use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection};
@@ -139,14 +140,14 @@ async fn fresh_start_refuses_nonempty_roots_and_private_catalog_overlap() {
 #[tokio::test]
 async fn fresh_projects_downloads_the_same_original_after_storage_restarts_without_s3() {
     let (_temp, path, _) = fixture();
-    let postgres = test_support::postgres().await;
+    let (database, _server) = owner_database(&path).await;
     let profile = Uuid::new_v4().to_string();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .unwrap();
     let original = include_bytes!("../../../../../e2e/fixtures/inbox/hook.3mf");
-    let (base, stop, served, lock) = serve(&postgres.url, &path, None).await;
+    let (base, stop, served, lock) = serve(&database, &path, None).await;
     let form = Form::new()
         .text("import_id", Uuid::new_v4().to_string())
         .text("title", "Fresh library")
@@ -175,7 +176,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
     served.await.unwrap().unwrap();
     drop(lock);
 
-    let (base, stop, served, _lock) = serve(&postgres.url, &path, None).await;
+    let (base, stop, served, _lock) = serve(&database, &path, None).await;
     let response = client
         .get(format!(
             "{base}/api/projects/library/{project}/revisions/{revision}/original"
@@ -193,7 +194,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
 #[tokio::test]
 async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_release_restart() {
     let (_temp, path, _) = fixture();
-    let postgres = test_support::postgres().await;
+    let (database, _server) = owner_database(&path).await;
     let bucket = DisposableBucket::start().await;
     let mount = tempfile::tempdir().unwrap();
     let slots = mount.path().canonicalize().unwrap();
@@ -217,7 +218,7 @@ async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_releas
         .timeout(Duration::from_secs(20))
         .build()
         .unwrap();
-    let (base, stop, served, lock) = serve(&postgres.url, &path, Some(slots.clone())).await;
+    let (base, stop, served, lock) = serve(&database, &path, Some(slots.clone())).await;
     let url = format!("{base}/api/projects/storage/settings");
     let initial = storage_settings(client.get(&url), &profile).await;
     assert_eq!(initial["can_add_s3"], true);
@@ -250,7 +251,7 @@ async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_releas
     served.await.unwrap().unwrap();
     drop(lock);
 
-    let (base, stop, served, _lock) = serve(&postgres.url, &path, Some(slots)).await;
+    let (base, stop, served, _lock) = serve(&database, &path, Some(slots)).await;
     let reopened = storage_settings(
         client.get(format!("{base}/api/projects/storage/settings")),
         &profile,
@@ -272,8 +273,22 @@ async fn storage_settings(request: reqwest::RequestBuilder, profile: &str) -> Va
     response.json().await.unwrap()
 }
 
+async fn owner_database(path: &Path) -> (Database, Option<test_support::Postgres>) {
+    match std::env::var("PROJECTS_TEST_ENGINE")
+        .unwrap_or_else(|_| "postgres".into())
+        .as_str()
+    {
+        "sqlite" => (Database::Sqlite(path.join("projects.sqlite3")), None),
+        "postgres" => {
+            let postgres = test_support::postgres().await;
+            (Database::Postgres(postgres.url.clone()), Some(postgres))
+        }
+        engine => panic!("unknown PROJECTS_TEST_ENGINE: {engine}"),
+    }
+}
+
 async fn serve(
-    database: &str,
+    database: &Database,
     path: &Path,
     slots: Option<PathBuf>,
 ) -> (
@@ -284,7 +299,7 @@ async fn serve(
 ) {
     let (config, lock) = configured(path, slots, |_| None).await.unwrap();
     let (listener, router, _) =
-        project_service::start_with_staging(database, "127.0.0.1:0".parse().unwrap(), config)
+        project_service::start_database(database, "127.0.0.1:0".parse().unwrap(), config)
             .await
             .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

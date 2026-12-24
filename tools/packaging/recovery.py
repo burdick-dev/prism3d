@@ -439,7 +439,39 @@ class Run:
             for db in self.package.databases:
                 self.verify_missing_url(db.key, "filament", "filament-service")
         if PROJECTS in self.package.databases:
-            self.verify_missing_url(PROJECTS.key, "projects", "project-service")
+            self.verify_projects_opt_in()
+
+    def verify_projects_opt_in(self) -> None:
+        # An absent URL selects SQLite. A present invalid URL must fail, not
+        # create a local owner database in place of the configured PostgreSQL.
+        result = run(
+            self.compose(
+                "run",
+                "--rm",
+                "-T",
+                "--no-deps",
+                "--entrypoint",
+                "env",
+                "projects",
+                "DATABASE_URL=not-postgres",
+                "timeout",
+                "45",
+                "project-service",
+            ),
+            cwd=ROOT,
+            env=self.env,
+            capture=True,
+            check=False,
+        )
+        require(
+            self.package.name,
+            check_refusal(
+                result.returncode,
+                result.stdout + result.stderr,
+                "Projects PostgreSQL opt-in",
+                "DATABASE_URL must be a PostgreSQL connection URL",
+            ),
+        )
 
     def prepare_images(self, local: Images | None) -> None:
         if local is None:

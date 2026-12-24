@@ -83,11 +83,12 @@ async fn import_for_retry(api: &Api, writer: Uuid, plan: &Value) -> (Uuid, Value
 
 // Simulate interruption between writing project.json and committing the receipt.
 async fn forget_publication(api: &Api, id: Uuid) {
-    sqlx::query("delete from project_working_directories where project_id=$1")
-        .bind(id)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_working_directories where project_id=$1").bind(id),
+        execute
+    )
+    .unwrap();
 }
 
 #[tokio::test]
@@ -180,24 +181,32 @@ pub(super) async fn open(api: Api, writer: Uuid, receipt: &Value) -> Library {
 // request should create, expose, copy, or depend on this private record.
 pub(super) async fn legacy_review(case: &Library, revision: &Value) {
     let revision = uuid(revision);
-    let attached = sqlx::query_scalar::<_, Uuid>(
-        "with old as (
-            insert into project_usage_reviews (profile_id,location_id,basis,uses,evidence)
-            select $1,location_id,'permission',
-                '{\"managed_storage\":\"allowed\",\"editable_copy\":\"allowed\",
-                  \"remix\":\"restricted\",\"restore\":\"restricted\",\"zip_export\":\"restricted\"}',
-                jsonb_build_object('granted_by','Designer','reference',$2::text)
-            from projects where id=$3 returning id
-         )
-         update project_revision_credits set review_id=old.id from old
-         where revision_id=$4 returning revision_id",
-    )
-    .bind(case.writer).bind(PRIVATE).bind(case.id).bind(revision)
-    .fetch_one(case.api.pool()).await;
-    assert!(
-        matches!(attached, Ok(id) if id == revision),
-        "legacy review fixture: {attached:?}"
-    );
+    let review = Uuid::new_v4();
+    let uses = json!({
+        "managed_storage": "allowed", "editable_copy": "allowed",
+        "remix": "restricted", "restore": "restricted", "zip_export": "restricted"
+    });
+    let evidence = json!({"granted_by": "Designer", "reference": PRIVATE});
+    owner_sql!(case.api.pool(), |pool| {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "insert into project_usage_reviews (id,profile_id,location_id,basis,uses,evidence)
+             select $1,$2,location_id,'permission',$3,$4 from projects where id=$5",
+        )
+        .bind(review)
+        .bind(case.writer)
+        .bind(sqlx::types::Json(uses))
+        .bind(sqlx::types::Json(evidence))
+        .bind(case.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let attached: Uuid = sqlx::query_scalar(
+            "update project_revision_credits set review_id=$1 where revision_id=$2 returning revision_id",
+        ).bind(review).bind(revision).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(attached, revision);
+        tx.commit().await.unwrap();
+    });
 }
 
 #[tokio::test]
@@ -264,10 +273,12 @@ async fn legacy_reviews_do_not_block_edits_exports_or_restores_or_leak_private_e
         .unwrap();
     assert_eq!(plate["revisions"][0]["attribution"], *credit);
     assert_ne!(plate["revisions"][0]["id"], revision["id"]);
-    let links: i64 = sqlx::query_scalar("select count(review_id) from project_revision_credits")
-        .fetch_one(case.api.pool())
-        .await
-        .unwrap();
+    let links: i64 = owner_sql!(
+        case.api.pool(),
+        sqlx::query_scalar("select count(review_id) from project_revision_credits"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(links, 1);
 }
 
@@ -292,10 +303,12 @@ async fn older_import_fields_only_identify_retries_and_never_create_new_evidence
         .header("X-Prism3D-Upload","1").header("X-Prism3D-Import-Scope",writer.to_string())
         .send().await.unwrap();
     assert_eq!(retired.status(), 404);
-    let count: i64 = sqlx::query_scalar("select count(*) from project_usage_reviews")
-        .fetch_one(case.api.pool())
-        .await
-        .unwrap();
+    let count: i64 = owner_sql!(
+        case.api.pool(),
+        sqlx::query_scalar("select count(*) from project_usage_reviews"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(count, 0);
 }
 
@@ -330,14 +343,20 @@ async fn a_legacy_review_does_not_prevent_a_writer_from_moving_a_project() {
     let storage = Rustfs::start().await;
     let case = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let revision = uuid(&case.project["revision_id"]);
-    sqlx::query(
-        "with old as (
-            insert into project_usage_reviews (profile_id,location_id,basis,uses)
-            values ($1,$2,'own_design','{\"managed_storage\":\"allowed\",\"editable_copy\":\"allowed\"}')
-            returning id)
-         update project_revision_credits set review_id=old.id from old where revision_id=$3 returning revision_id",
-    ).bind(case.writer).bind(uuid(&case.project["location_id"])).bind(revision)
-    .fetch_one(case.api.pool()).await.unwrap();
+    let review = Uuid::new_v4();
+    owner_sql!(case.api.pool(), |pool| {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "insert into project_usage_reviews (id,profile_id,location_id,basis,uses)
+             values ($1,$2,$3,'own_design','{\"managed_storage\":\"allowed\",\"editable_copy\":\"allowed\"}')",
+        ).bind(review).bind(case.writer).bind(uuid(&case.project["location_id"]))
+            .execute(&mut *tx).await.unwrap();
+        let attached: Uuid = sqlx::query_scalar(
+            "update project_revision_credits set review_id=$1 where revision_id=$2 returning revision_id",
+        ).bind(review).bind(revision).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(attached, revision);
+        tx.commit().await.unwrap();
+    });
     let moved = case
         .move_to(case.writer, &case.project, &case.archive, 200)
         .await;

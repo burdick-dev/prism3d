@@ -120,12 +120,14 @@ async fn member_reports_do_not_disclose_other_projects_and_follow_membership() {
         let path = format!("/{}/revisions/{id}/usage", case.id);
         response_json(case.api.get(&path, Some(reader)).await, 404).await;
     }
-    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-        .bind(case.id)
-        .bind(reader)
-        .execute(case.api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        case.api.pool(),
+        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+            .bind(case.id)
+            .bind(reader),
+        execute
+    )
+    .unwrap();
     response_json(case.api.get(&path, Some(reader)).await, 404).await;
 }
 
@@ -157,7 +159,7 @@ async fn location_accounting_counts_copies_separately_only_after_they_move() {
     let moved = usage(&case.api, id, case.writer).await;
     assert_eq!(moved["location_id"], case.archive);
     // The restarted service has no filesystem root for the archive.
-    let offline = Api::start_on(case.api.postgres.clone(), storage.config()).await;
+    let offline = Api::start_on(case.api.database.clone(), storage.config()).await;
     assert_eq!(usage(&offline, id, case.writer).await, moved);
     for location in [first, second] {
         let report = accounting::location(offline.pool(), location)
@@ -175,12 +177,16 @@ async fn conflicting_sizes_for_the_same_payload_do_not_produce_a_partial_total()
     let loose = upload(Uuid::new_v4(), "config.txt", CONFIG, None);
     let receipt = case.save(loose, 201).await;
     let pool = case.api.pool();
-    sqlx::query(
-        "update project_file_revisions set original=jsonb_set(original,'{size}','1') where id=$1",
+    let corrupt = if pool.postgres().is_some() {
+        "update project_file_revisions set original=jsonb_set(original,'{size}','1') where id=$1"
+    } else {
+        "update project_file_revisions set original=json_set(original,'$.size',1) where id=$1"
+    };
+    owner_sql!(
+        pool,
+        sqlx::query(corrupt).bind(uuid(&receipt["revision_id"])),
+        execute
     )
-    .bind(uuid(&receipt["revision_id"]))
-    .execute(pool)
-    .await
     .unwrap();
     let path = format!("/{}/usage", case.id);
     response_json(case.api.get(&path, Some(case.writer)).await, 503).await;
@@ -195,16 +201,20 @@ async fn legacy_rebuilds_have_no_zip_charge_and_bad_manifests_fail_closed() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let pool = case.api.pool();
-    sqlx::query("update project_file_revisions set original=null")
-        .execute(pool)
-        .await
-        .unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("update project_file_revisions set original=null"),
+        execute
+    )
+    .unwrap();
     let report = usage(&case.api, case.id, case.writer).await;
     assert_eq!(report["project"], totals(4, parts(), 0));
-    sqlx::query("update project_file_revisions set manifest_sha256=decode(repeat('00',32),'hex')")
-        .execute(pool)
-        .await
-        .unwrap();
+    owner_sql!(
+        pool,
+        sqlx::query("update project_file_revisions set manifest_sha256=$1").bind(&[0u8; 32][..]),
+        execute
+    )
+    .unwrap();
     let path = format!("/{}/usage", case.id);
     response_json(case.api.get(&path, Some(case.writer)).await, 503).await;
     assert!(

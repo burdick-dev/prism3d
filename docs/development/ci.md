@@ -216,7 +216,7 @@ From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernet
 
 - `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. The workshop check also verifies that the migration gates are independent of app readiness and preserve the proxy's health check. Neither command contacts a cluster.
 - `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
-- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE`. It starts the full workshop, both omission profiles and standalone Filament in separate disposable Compose projects. Each installed owner gets a fresh database with its own tables and SQLx history, without earlier shared-layout tables; bundled and standalone Filament must apply the same baseline. The check also exercises required URLs, forged-header denial, label preservation through Caddy after recreation and a Filament-only restore into an empty database. In the full workshop the Projects Discover profile and the Production queue fixture stay in their own databases. It does not replay older migrations.
+- `python3 -m tools.packaging.recovery` builds local images. With current builds already available, use `python3 -m tools.packaging.recovery --images PRINTER_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE`. It starts the full workshop, both omission profiles and standalone Filament in separate disposable Compose projects. Each installed owner gets a fresh database with its own tables and SQLx history, without earlier shared-layout tables; bundled and standalone Filament must apply the same baseline. The check also exercises required URLs, refusal of an invalid Projects PostgreSQL opt-in, forged-header denial, label preservation through Caddy after recreation and a Filament-only restore into an empty database. In the full workshop the Projects Discover profile and the Production queue fixture stay in their own databases. It does not replay older migrations.
 
 The recovery check first runs `workshop-schema` with only the Postgres
 dependencies of the selected workshop profile. It checks the job exits
@@ -385,7 +385,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | --- | --- |
 | Printers | `printer-service` and the existing `prism3d` integration harness and binary |
 | Filament | `filament-service`, `filament`; the same owner tests run with SQLite and PostgreSQL |
-| Projects | `project-service` |
+| Projects | `project-service`; the same owner tests run with SQLite and PostgreSQL |
 | Production | `production-service` |
 | Host | `prism3d-host`, identity, AI and Home Assistant |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
@@ -393,13 +393,20 @@ packages and their production budgets. It runs in parallel so a service's tests 
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
 lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds the SQLite Filament owner pass to the workspace's PostgreSQL
-pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+instrumented dependency cache. It adds the SQLite Filament and Projects owner passes to the
+workspace's PostgreSQL pass before reporting. Both workflows use `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
 still provisions disposable PostgreSQL databases when a test uses the Host sign-in or Machines
 contracts. Verifying the read-only catalog does not exercise the Filament owner database.
+
+For a direct Projects run, set `PROJECTS_TEST_ENGINE=sqlite` or `PROJECTS_TEST_ENGINE=postgres`
+and run `cargo test --locked -p project-service`. The Projects executable uses a separate
+managed Storage catalog regardless of its owner engine. `e2e/run-projects-standalone.sh`
+uses local SQLite for Projects but the existing PostgreSQL-backed Host fixture for sign-in.
+The composed Workshop browser sandbox also selects SQLite for Projects; its remaining
+PostgreSQL owners are unchanged. Neither fixture demonstrates an all-SQLite Workshop.
 
 PRs keep inputs and completion receipts for GitHub's 30-day rerun window. `changes` resolves stable
 once for all selected owners and the merger. **Re-run failed jobs** reuses that version and successful

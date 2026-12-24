@@ -180,12 +180,14 @@ async fn revoked_access_hides_the_whole_target_and_blocks_resume_and_reopen() {
     let complete = json!({"action": "complete", "id": done["id"]});
     api.change_design(reader, aside, 200).await;
     api.change_design(reader, complete, 200).await;
-    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-        .bind(case.id)
-        .bind(reader)
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+            .bind(case.id)
+            .bind(reader),
+        execute
+    )
+    .unwrap();
 
     let redacted = api.queue(reader).await;
     let unavailable = json!({"unavailable": true});
@@ -221,15 +223,52 @@ async fn resume_cannot_pass_a_revocation_already_in_progress() {
     let receipt = api.create_design(reader, &request, 201).await;
     let aside = json!({"action":"set_aside","id":receipt["id"]});
     let version = api.change_design(reader, aside, 200).await;
-    let mut revoke = api.pool().begin().await.unwrap();
-    sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
+    let body =
+        json!({"revision":version["revision"],"change":{"action":"resume","id":receipt["id"]}});
+    let delete = "delete from project_members where project_id=$1 and profile_id=$2";
+    let Some(pool) = api.pool().postgres() else {
+        let mut revoke = api
+            .pool()
+            .sqlite()
+            .unwrap()
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        sqlx::query(delete)
+            .bind(case.id)
+            .bind(reader)
+            .execute(&mut *revoke)
+            .await
+            .unwrap();
+        response_json(
+            api.designs(reader, Method::PUT)
+                .json(&body)
+                .send()
+                .await
+                .unwrap(),
+            500,
+        )
+        .await;
+        revoke.commit().await.unwrap();
+        response_json(
+            api.designs(reader, Method::PUT)
+                .json(&body)
+                .send()
+                .await
+                .unwrap(),
+            404,
+        )
+        .await;
+        assert_eq!(api.queue(reader).await["items"][0]["status"], "set_aside");
+        return;
+    };
+    let mut revoke = pool.begin().await.unwrap();
+    sqlx::query(delete)
         .bind(case.id)
         .bind(reader)
         .execute(&mut *revoke)
         .await
         .unwrap();
-    let body =
-        json!({"revision":version["revision"],"change":{"action":"resume","id":receipt["id"]}});
     let resume = tokio::spawn(api.designs(reader, Method::PUT).json(&body).send());
     // Observe the waiter on the blocking connection, in one bounded round trip.
     sqlx::query(

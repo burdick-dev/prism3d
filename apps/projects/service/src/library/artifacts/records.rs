@@ -1,17 +1,14 @@
 use std::num::NonZeroU64;
 
 use axum::http::StatusCode;
-use sea_query::{
-    Expr, ExprTrait, Func, JoinType, LockType, OnConflict, PostgresQueryBuilder, Query, Returning,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query, Returning};
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgExecutor, PgTransaction};
 use uuid::Uuid;
 
 use super::inspect::Plate;
 use super::lifecycle::State;
+use crate::database::{Read, Transaction, query_read, query_tx};
 use crate::library::original::{Original, StagedFile};
 use crate::library::{ApiError, store};
 
@@ -54,8 +51,8 @@ impl Artifact {
     }
 }
 
-pub(super) async fn get(
-    db: impl PgExecutor<'_>,
+pub(super) async fn get<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<Artifact, ApiError> {
@@ -65,37 +62,33 @@ pub(super) async fn get(
         .and_where(Expr::col("artifact_id").eq(id))
         .and_where(Expr::col("state").ne("removed"))
         .take();
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .columns(ARTIFACT_COLUMNS)
         .from(ARTIFACTS)
         .and_where(Expr::col("profile_id").eq(profile))
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::exists(visible))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?
+        .take();
+    let db: Read<'a, 't> = db.into();
+    query_read!(db, statement, query_as_with, fetch_optional)?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "Artifact not found."))
 }
 
 pub(super) async fn lock_owned(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     // Serialize v1 acquisitions with each other and with discard/reclamation.
     // Leave the tombstone visible to its owner for an exact hold retry.
-    let (sql, args) = Query::select()
+    let statement = Query::select()
         .column("id")
         .from(ARTIFACTS)
         .and_where(Expr::col("profile_id").eq(profile))
         .and_where(Expr::col("id").eq(id))
         .lock(LockType::NoKeyUpdate)
-        .build_sqlx(PostgresQueryBuilder);
-    Ok(sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .is_some())
+        .take();
+    Ok(query_tx!(tx, statement, query_with, fetch_optional)?.is_some())
 }
 
 #[derive(sqlx::FromRow)]
@@ -112,12 +105,12 @@ pub(super) struct Receipt {
 }
 
 impl Receipt {
-    pub async fn replay<'a>(
+    pub async fn replay<'a, 't: 'a>(
         &self,
-        db: impl PgExecutor<'a>,
+        db: impl Into<Read<'a, 't>>,
         original: &Original,
     ) -> Result<Option<Artifact>, ApiError> {
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .columns(
                 ARTIFACT_COLUMNS
                     .into_iter()
@@ -138,10 +131,9 @@ impl Receipt {
             )
             .and_where(Expr::col(("a", "profile_id")).eq(self.profile_id))
             .and_where(Expr::col(("a", "upload_id")).eq(self.upload_id))
-            .build_sqlx(PostgresQueryBuilder);
-        let saved: Option<Saved> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(db)
-            .await?;
+            .take();
+        let db: Read<'a, 't> = db.into();
+        let saved = query_read!(db, statement, query_as_with, fetch_optional)?;
         let Some(Saved { artifact, state }) = saved else {
             return Ok(None);
         };
@@ -163,7 +155,7 @@ impl Receipt {
 
     pub async fn claim(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         file: &StagedFile,
         plates: &[Plate],
     ) -> Result<Option<Artifact>, ApiError> {
@@ -181,7 +173,7 @@ impl Receipt {
             .map(serde_json::to_value)
             .transpose()
             .map_err(ApiError::internal_cause("encode artifact manifest"))?;
-        let (sql, args) = Query::insert()
+        let statement = Query::insert()
             .into_table(ARTIFACTS)
             .columns([
                 "profile_id",
@@ -192,6 +184,8 @@ impl Receipt {
                 "plates",
                 "manifest",
                 "manifest_sha256",
+                "created_at",
+                "unused_since",
             ])
             .values_panic([
                 Expr::val(self.profile_id),
@@ -202,6 +196,8 @@ impl Receipt {
                 Expr::val(plates),
                 Expr::val(manifest),
                 Expr::val(digest.map(|hash| hash.to_vec())),
+                tx.now(),
+                tx.now(),
             ])
             .on_conflict(
                 OnConflict::columns(["profile_id", "upload_id"])
@@ -209,9 +205,7 @@ impl Receipt {
                     .to_owned(),
             )
             .returning(Returning::new().columns(ARTIFACT_COLUMNS))
-            .build_sqlx(PostgresQueryBuilder);
-        Ok(sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?)
+            .take();
+        Ok(query_tx!(tx, statement, query_as_with, fetch_optional)?)
     }
 }

@@ -1,12 +1,11 @@
 use futures_util::TryStreamExt;
 use futures_util::stream::BoxStream;
-use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, JoinType, LockType, Order, Query};
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, changed, store};
+use crate::database::{Engine, Transaction, expressions, query_tx};
 use crate::library::original::Original;
 use crate::three_mf::Manifest;
 
@@ -34,7 +33,7 @@ impl Revision {
 }
 
 pub(super) fn revisions<'a>(
-    tx: &'a mut PgTransaction<'_>,
+    tx: &'a mut Transaction<'_>,
     project: Uuid,
     lock: bool,
 ) -> BoxStream<'a, Result<Revision, sqlx::Error>> {
@@ -56,15 +55,14 @@ pub(super) fn revisions<'a>(
         )
         .and_where(Expr::col(("f", "project_id")).eq(project))
         .order_by(("r", "id"), Order::Asc);
-    if lock {
+    if lock && tx.engine() == Engine::Postgres {
         query.lock_with_tables(LockType::Update, ["r"]);
     }
-    let (sql, args) = query.build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args).fetch(&mut **tx)
+    query_tx!(tx, query, query_as_with, fetch)
 }
 
 pub(super) async fn switch(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     project: Uuid,
     destination: Uuid,
     copied: &[Key],
@@ -72,31 +70,29 @@ pub(super) async fn switch(
     // The project and writer are already locked. Lock each FK parent before
     // reading its children in a fresh statement, so even inserts that were
     // in flight when the lock was taken are visible to the comparison.
-    let (sql, args) = Query::select()
-        .column("id")
-        .from("project_files")
-        .and_where(Expr::col("project_id").eq(project))
-        .order_by("id", Order::Asc)
-        .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+    if tx.engine() == Engine::Postgres {
+        let query = Query::select()
+            .column("id")
+            .from("project_files")
+            .and_where(Expr::col("project_id").eq(project))
+            .order_by("id", Order::Asc)
+            .lock(LockType::Update)
+            .take();
+        query_tx!(tx, query, query_with, execute)?;
+    }
     verify_history(tx, project, copied).await?;
-    let (sql, args) = Query::update()
+    let query = Query::update()
         .table("projects")
         .value("location_id", destination)
-        .value("location_revision", Func::cust("gen_random_uuid"))
+        .value("location_revision", expressions::uuid(tx.engine()))
         .and_where(Expr::col("id").eq(project))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
     Ok(())
 }
 
 async fn verify_history(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     project: Uuid,
     copied: &[Key],
 ) -> Result<(), ApiError> {

@@ -1,14 +1,15 @@
 use axum::http::StatusCode;
-use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Order, Query};
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
 use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
+use crate::database::{Pool, Transaction, expressions, query_tx};
 use crate::library::credit;
 use crate::library::policies::{Layers, Revision};
+
+mod sqlite;
 
 #[derive(sqlx::FromRow, Serialize)]
 pub(super) struct FileHistory {
@@ -20,21 +21,24 @@ pub(super) struct FileHistory {
 }
 
 async fn history_rows(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     project: Uuid,
 ) -> Result<Vec<FileHistory>, sqlx::Error> {
+    let Transaction::Postgres(conn) = tx else {
+        return sqlite::history_rows(tx, profile, project).await;
+    };
     // PostgreSQL assembles the ordered JSON with membership-gated provenance and UTC fields.
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query_as(include_str!("history.sql"))
         .bind(profile)
         .bind(project)
-        .fetch_all(&mut **tx)
+        .fetch_all(&mut **conn)
         .await
 }
 
 pub(super) async fn history(
-    pool: &PgPool,
+    pool: &Pool,
     profile: Uuid,
     project: Uuid,
 ) -> Result<History, ApiError> {
@@ -47,20 +51,14 @@ pub(super) async fn history(
     }
     // Reassignment and renaming change the path even when revision IDs
     // stay the same. Pair this snapshot with only its own publication.
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .column("working_generation")
         .from("projects")
         .and_where(Expr::col("id").eq(project))
-        .build_sqlx(PostgresQueryBuilder);
-    let generation = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut *tx)
-        .await?;
+        .take();
+    let generation = query_tx!(&mut tx, query, query_scalar_with, fetch_one)?;
     let rules = Layers::project(&mut tx, project).await?;
-    // The recursive closure deduplicates revisions reached through different retention roots.
-    // ast-grep-ignore: owner-handwritten-query
-    let protected = sqlx::query_scalar(include_str!("protected.sql"))
-        .bind(project)
-        .fetch_all(&mut *tx)
+    let protected = protected_revisions(&mut tx, project)
         .await?
         .into_iter()
         .collect();
@@ -69,16 +67,17 @@ pub(super) async fn history(
             .rule(&file.kind)
             .annotate(&mut file.revisions, &protected);
     }
-    let (sql, args) = Query::select()
+    let query = Query::select()
         .columns(["id", "name"])
         .from("project_models")
         .and_where(Expr::col("project_id").eq(project))
-        .order_by_expr(Func::lower(Expr::col("name")).into(), Order::Asc)
+        .order_by_expr(
+            expressions::folded(tx.engine(), Expr::col("name")),
+            Order::Asc,
+        )
         .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let models = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *tx)
-        .await?;
+        .take();
+    let models = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
     tx.commit().await?;
     Ok(History {
         generation,
@@ -87,35 +86,62 @@ pub(super) async fn history(
     })
 }
 
+async fn protected_revisions(
+    tx: &mut Transaction<'_>,
+    project: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    // Shared recursive closure: an input reached from many holds is visited once.
+    const QUERY: &str = include_str!("protected.sql");
+    match tx {
+        Transaction::Postgres(conn) => {
+            // ast-grep-ignore: owner-handwritten-query
+            sqlx::query_scalar(QUERY)
+                .bind(project)
+                .fetch_all(&mut **conn)
+                .await
+        }
+        Transaction::Sqlite(local) => {
+            // ast-grep-ignore: owner-handwritten-query
+            sqlx::query_scalar(QUERY)
+                .bind(project)
+                .fetch_all(local.connection()?)
+                .await
+        }
+    }
+}
+
 impl Save<'_> {
-    pub(super) async fn replay(
-        &self,
-        tx: &mut PgTransaction<'_>,
-    ) -> Result<Option<Saved>, ApiError> {
+    pub(super) async fn replay(&self, tx: &mut Transaction<'_>) -> Result<Option<Saved>, ApiError> {
         let Source::Upload(save_id) = self.source else {
             return Ok(None);
         };
+        let engine = tx.engine();
         let matches = Expr::col(("f", "project_id"))
             .eq(self.project)
             .and(store::is_not_distinct_from(
                 Expr::col(("r", "parent_revision_id")),
                 self.parent,
             ))
-            .and(Expr::col(("r", "original")).eq(store::json_value(Some(&self.file.original))?))
+            .and(expressions::same_json(
+                engine,
+                Expr::col(("r", "original")),
+                Expr::val(store::json_value(Some(&self.file.original))?),
+            ))
             .and(Expr::col(("r", "source_artifact_id")).is_null())
             .and(store::is_not_distinct_from(
                 Expr::col(("r", "save_model_id")),
                 self.model,
             ))
-            .and(store::is_not_distinct_from(
+            .and(expressions::same_json(
+                engine,
                 Expr::col(("lineage", "derivation")),
-                store::json_value(self.derivation.as_ref())?,
+                Expr::val(store::json_value(self.derivation.as_ref())?),
             ))
             .and(store::is_not_distinct_from(
                 Expr::col(("r", "source_url")),
                 self.source_url.as_deref(),
             ));
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .columns([("r", "file_id"), ("r", "id")])
             .expr_as(matches, "matches")
             .from_as("project_file_revisions", "r")
@@ -144,10 +170,9 @@ impl Save<'_> {
             .and_where(Expr::col(("r", "saved_by")).eq(self.profile))
             .and_where(Expr::col(("r", "save_id")).eq(save_id))
             .and_where(Expr::col(("m", "access")).eq("write"))
-            .build_sqlx(PostgresQueryBuilder);
-        let existing: Option<(Uuid, Uuid, bool)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?;
+            .take();
+        let existing: Option<(Uuid, Uuid, bool)> =
+            query_tx!(tx, query, query_as_with, fetch_optional)?;
         match existing {
             Some((file_id, revision_id, true)) => Ok(Some(Saved {
                 file_id,
@@ -158,13 +183,13 @@ impl Save<'_> {
         }
     }
 
-    async fn check_parent(&self, tx: &mut PgTransaction<'_>) -> Result<Option<Uuid>, ApiError> {
+    async fn check_parent(&self, tx: &mut Transaction<'_>) -> Result<Option<Uuid>, ApiError> {
         let Some(parent) = self.parent else {
             return Ok(None);
         };
-        let (sql, args) = Query::select()
+        let query = Query::select()
             .column(("f", "id"))
-            .expr(store::revision_file_name("r", "f"))
+            .expr(store::revision_file_name(tx.engine(), "r", "f"))
             .from_as("project_files", "f")
             .join_as(
                 JoinType::InnerJoin,
@@ -174,11 +199,9 @@ impl Save<'_> {
             )
             .and_where(Expr::col(("f", "project_id")).eq(self.project))
             .and_where(Expr::col(("r", "id")).eq(parent))
-            .build_sqlx(PostgresQueryBuilder);
-        let (id, name): (Uuid, String) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(ApiError::not_found)?;
+            .take();
+        let (id, name): (Uuid, String) =
+            query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
         if extension(&name) != extension(&self.file.original.file_name) {
             return Err(ApiError::invalid(
                 "Keep the same file extension or add a separate file.",
@@ -189,7 +212,7 @@ impl Save<'_> {
 
     pub(in crate::library) async fn check_targets(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<Option<Uuid>, ApiError> {
         let file = self.check_parent(tx).await?;
         if let Some(model) = self.model {
@@ -204,51 +227,47 @@ impl Save<'_> {
         Ok(file)
     }
 
-    async fn new_file(&self, tx: &mut PgTransaction<'_>) -> Result<Uuid, sqlx::Error> {
+    async fn new_file(&self, tx: &mut Transaction<'_>) -> Result<Uuid, sqlx::Error> {
         let name = &self.file.original.file_name;
         let kind = match self.source {
             Source::Artifact(_) => "sliced",
             _ => kind(name),
         };
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table("project_files")
             .columns(["id", "project_id", "file_name", "kind", "model_id"])
             .values_panic([
-                Func::cust("gen_random_uuid").into(),
+                expressions::uuid(tx.engine()),
                 Expr::val(self.project),
                 Expr::val(name),
                 Expr::val(kind),
                 Expr::val(self.model),
             ])
             .returning_col("id")
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut **tx)
-            .await
+            .take();
+        query_tx!(tx, query, query_scalar_with, fetch_one)
     }
 
     /// A browser edit gets a distinct working path. Only an external review
     /// can adopt the editable copy in place.
     pub(in crate::library) async fn publish_upload(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
     ) -> Result<Saved, ApiError> {
         let saved = self.publish(tx).await?;
         if self.parent.is_some() {
-            let (sql, args) = Query::update()
+            let query = Query::update()
                 .table("project_files")
                 .value("working_path", Expr::null())
                 .and_where(Expr::col("id").eq(saved.file_id))
                 .and_where(Expr::col("working_path").is_not_null())
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(&mut **tx)
-                .await?;
+                .take();
+            query_tx!(tx, query, query_with, execute)?;
         }
         Ok(saved)
     }
 
-    pub(super) async fn publish(&self, tx: &mut PgTransaction<'_>) -> Result<Saved, ApiError> {
+    pub(super) async fn publish(&self, tx: &mut Transaction<'_>) -> Result<Saved, ApiError> {
         let file_id = match self.check_targets(tx).await? {
             Some(id) => id,
             None => self.new_file(tx).await?,
@@ -265,7 +284,7 @@ impl Save<'_> {
 
     async fn record_credit(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         revision: Uuid,
     ) -> Result<(), ApiError> {
         let method = match self.source {
@@ -279,7 +298,7 @@ impl Save<'_> {
 
     async fn insert_revision(
         &self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         file_id: Uuid,
     ) -> Result<Saved, ApiError> {
         let manifest = self.file.parts.as_ref().map(|p| p.manifest());
@@ -314,7 +333,7 @@ impl Save<'_> {
         };
         let mut conflict = OnConflict::columns(["saved_by", "save_id"]);
         conflict.do_nothing();
-        let (sql, args) = Query::insert()
+        let query = Query::insert()
             .into_table("project_file_revisions")
             .columns([
                 "id",
@@ -335,12 +354,12 @@ impl Save<'_> {
                 "source_artifact_id",
             ])
             .values_panic([
-                Func::cust("gen_random_uuid").into(),
+                expressions::uuid(tx.engine()),
                 Expr::val(file_id),
                 next_revision_number(file_id).into(),
                 Expr::val(self.parent),
                 Expr::val(saved_by),
-                Func::cust("clock_timestamp").into(),
+                expressions::clock(tx.engine()),
                 Expr::val(origin),
                 Expr::val(save_id),
                 Expr::val(store::json_value(Some(&self.file.original))?),
@@ -353,15 +372,11 @@ impl Save<'_> {
                 Expr::val(source_artifact),
             ])
             .on_conflict(conflict)
-            .returning(Query::returning().exprs([
-                Expr::cust_with_expr("$1 AS revision_id", Expr::col("id")),
-                Expr::col("file_id"),
-            ]))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(save_conflict)
+            .returning(
+                Query::returning().exprs([Expr::cust("id AS revision_id"), Expr::col("file_id")]),
+            )
+            .take();
+        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(save_conflict)
     }
 }
 

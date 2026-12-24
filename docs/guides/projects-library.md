@@ -25,7 +25,7 @@ legacy Library to try to attach it.
 
 ## Databases and recovery
 
-The [Projects baseline](../../apps/projects/service/migrations/0001_projects.sql)
+The [Projects migration history](../../apps/projects/service/migrations/README.md)
 and subsequent managed-object migration run in the dedicated Projects
 PostgreSQL database. For recovery of a compatible installation, retain that
 database, the Storage catalog and all enrolled destinations, including

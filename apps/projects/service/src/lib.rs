@@ -8,6 +8,8 @@ mod designs;
 mod discover;
 mod library;
 pub mod retention;
+#[cfg(test)]
+mod test_database;
 pub mod three_mf;
 mod vault;
 
@@ -31,6 +33,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 pub use config::Config;
+pub use database::{Database, Engine, Pool};
 pub use library::{Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, accounting};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
@@ -42,10 +45,10 @@ pub enum StartError {
     Connect(#[source] sqlx::Error),
     #[error("could not verify the Projects database: {0}")]
     VerifyDatabase(#[source] sqlx::Error),
-    #[error(
-        "Projects requires a dedicated PostgreSQL database with its tables in public; keep the existing database intact"
-    )]
+    #[error("Projects requires a dedicated database (the public schema on PostgreSQL)")]
     SharedDatabase,
+    #[error("Projects requires a local SQLite database with WAL enabled")]
+    JournalMode,
     #[error("database migration failed: {0}")]
     Migrate(#[source] sqlx::migrate::MigrateError),
     #[error("could not register Projects storage locations: {0}")]
@@ -143,8 +146,18 @@ pub async fn start_with_staging(
     bind: SocketAddr,
     config: Config,
 ) -> Result<(TcpListener, Router, Staging), StartError> {
-    let pool = database::open(database_url).await?;
+    start_database(&Database::Postgres(database_url.to_owned()), bind, config).await
+}
+
+/// Apply the selected Projects history and bind the service to its trusted network boundary.
+pub async fn start_database(
+    database: &Database,
+    bind: SocketAddr,
+    config: Config,
+) -> Result<(TcpListener, Router, Staging), StartError> {
+    let pool = Pool::connect(database).await?;
     ManagedStorage::bind(&pool, config.managed_storage.as_ref()).await?;
+    tracing::info!(engine = ?pool.engine(), "Projects database ready");
     if config.managed_storage.is_none() {
         library::register_deployment(&pool, &config.storage)
             .await

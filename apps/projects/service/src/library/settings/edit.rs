@@ -2,15 +2,13 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::{AssertSqlSafe, PgTransaction};
 use uuid::Uuid;
 
-use super::store::{LOCATIONS, Registry};
+use super::store::Registry;
 use super::vault::CredentialPair;
 use super::{ApiError, Backend, Bucket, Destination, Library, Profile, Settings, conflict, store};
+use crate::database::Transaction;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -94,7 +92,7 @@ pub(in crate::library) async fn put(
         return Err(conflict());
     }
     let change = prepare(update, &state, &registry).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = store::begin_edit(&state.pool, matches!(change, Change::Remove(_))).await?;
     let mut current = store::lock(&mut tx).await?;
     if current.revision != registry.settings.revision {
         return Err(conflict());
@@ -287,78 +285,27 @@ fn unique(error: sqlx::Error) -> ApiError {
 impl Change {
     async fn apply(
         self,
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         current: &mut store::Snapshot,
     ) -> Result<(), ApiError> {
         match self {
             Self::S3(name, destination, credentials) => {
-                let digest = destination.id("external");
-                let (sql, args) = Query::insert()
-                    .into_table(LOCATIONS)
-                    .columns([
-                        "name",
-                        "kind",
-                        "endpoint",
-                        "bucket",
-                        "region",
-                        "credentials",
-                        "bound_destination",
-                    ])
-                    .values_panic([
-                        Expr::val(name),
-                        Expr::val("external"),
-                        Expr::val(destination.endpoint),
-                        Expr::val(destination.bucket),
-                        Expr::val(destination.region),
-                        Expr::val(credentials),
-                        Expr::val(digest.as_slice()),
-                    ])
-                    .returning_col("id")
-                    .build_sqlx(PostgresQueryBuilder);
-                let id = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-                    .fetch_one(&mut **tx)
+                let id = store::insert_s3(tx, name, destination, credentials)
                     .await
                     .map_err(unique)?;
                 current.default_id.get_or_insert(id);
             }
             Self::Filesystem(name, root, identity) => {
-                let (sql, args) = Query::insert()
-                    .into_table(LOCATIONS)
-                    .columns(["name", "kind", "root", "root_id"])
-                    .values_panic([
-                        Expr::val(name),
-                        Expr::val("filesystem"),
-                        Expr::val(root),
-                        Expr::val(identity),
-                    ])
-                    .returning_col("id")
-                    .build_sqlx(PostgresQueryBuilder);
-                let id = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-                    .fetch_one(&mut **tx)
+                let id = store::insert_filesystem(tx, name, root, identity)
                     .await
                     .map_err(unique)?;
                 current.default_id.get_or_insert(id);
             }
             Self::Credentials(id, credentials) => {
-                let (sql, args) = Query::update()
-                    .table(LOCATIONS)
-                    .value("credentials", credentials)
-                    .and_where(Expr::col("id").eq(id))
-                    .build_sqlx(PostgresQueryBuilder);
-                sqlx::query_with(AssertSqlSafe(sql), args)
-                    .execute(&mut **tx)
-                    .await?;
+                store::rotate(tx, id, credentials).await?;
             }
             Self::Name(id, name) => {
-                let (sql, args) = Query::update()
-                    .table(LOCATIONS)
-                    .value("name", name)
-                    .and_where(Expr::col("id").eq(id))
-                    .build_sqlx(PostgresQueryBuilder);
-                sqlx::query_with(AssertSqlSafe(sql), args)
-                    .execute(&mut **tx)
-                    .await
-                    .map_err(unique)?;
+                store::rename(tx, id, name).await.map_err(unique)?;
             }
             Self::Default(id) => current.default_id = Some(id),
             Self::Remove(id) => store::remove(tx, id).await?,

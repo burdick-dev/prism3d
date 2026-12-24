@@ -1,23 +1,22 @@
 mod deployment;
+mod legacy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod projection;
 
 use sea_query::{
-    Asterisk, Expr, ExprTrait, LockBehavior, LockType, Order, PostgresQueryBuilder, Query,
-    SelectStatement,
+    Asterisk, BinOper, Expr, ExprTrait, LockBehavior, LockType, Order, Query, SelectStatement,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgExecutor, PgPool, PgTransaction};
 use uuid::Uuid;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use prism3d_storage::registry::Location as EnrolledLocation;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use sea_query::{Func, extension::postgres::PgFunc};
-
 use super::{ApiError, Destination, conflict};
+use crate::database::{Engine, Pool, Read, Transaction, query_pool, query_read, query_tx};
 
 pub(crate) use deployment::register_deployment;
+pub(super) use legacy::{insert_filesystem, insert_s3, rename, rotate};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use projection::{check_projected_name, project_destinations, prune_destinations};
 
-pub(super) const LOCATIONS: &str = "project_storage_locations";
+const LOCATIONS: &str = "project_storage_locations";
 const SETTINGS: &str = "project_storage_settings";
 const REFERENCES: &str = "project_location_references";
 
@@ -66,16 +65,22 @@ impl Registry {
     }
 }
 
-pub(super) async fn read(pool: &PgPool) -> Result<Registry, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+pub(super) async fn read(pool: &Pool) -> Result<Registry, sqlx::Error> {
+    // PostgreSQL takes the settings share lock before reading any locations.
+    // SQLite can read both from a single snapshot without reserving its writer.
+    let mut tx = match pool.engine() {
+        Engine::Postgres => pool.begin().await?,
+        Engine::Sqlite => pool.read().await?,
+    };
     let settings = snapshot(&mut tx, LockType::Share).await?;
-    let (sql, args) = locations()
-        .order_by("created_at", Order::Asc)
-        .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let locations = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *tx)
-        .await?;
+    let locations = query_tx!(
+        &mut tx,
+        locations()
+            .order_by("created_at", Order::Asc)
+            .order_by("id", Order::Asc),
+        query_as_with,
+        fetch_all
+    )?;
     tx.commit().await?;
     Ok(Registry {
         settings,
@@ -96,184 +101,134 @@ fn locations() -> SelectStatement {
         .take()
 }
 
-pub(super) async fn location<'a>(db: impl PgExecutor<'a>, id: Uuid) -> Result<Location, ApiError> {
-    let (sql, args) = locations()
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(conflict)
+pub(super) async fn location<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
+    id: Uuid,
+) -> Result<Location, ApiError> {
+    query_read!(
+        db.into(),
+        locations().and_where(Expr::col("id").eq(id)),
+        query_as_with,
+        fetch_optional
+    )?
+    .ok_or_else(conflict)
 }
 
-pub(in crate::library) async fn lock(tx: &mut PgTransaction<'_>) -> Result<Snapshot, sqlx::Error> {
+pub(super) async fn configured(pool: &Pool) -> Result<bool, sqlx::Error> {
+    let locations = Query::select().expr(1_i32).from(LOCATIONS).take();
+    query_pool!(
+        pool,
+        Query::select().expr(Expr::exists(locations)),
+        query_scalar_with,
+        fetch_one
+    )
+}
+
+pub(in crate::library) async fn lock(tx: &mut Transaction<'_>) -> Result<Snapshot, sqlx::Error> {
     snapshot(tx, LockType::Update).await
 }
 
-async fn snapshot(tx: &mut PgTransaction<'_>, lock: LockType) -> Result<Snapshot, sqlx::Error> {
-    let (sql, args) = Query::select()
-        .columns(["revision", "default_id"])
-        .from(SETTINGS)
-        .and_where(Expr::col("singleton"))
-        .lock(lock)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await
+pub(super) async fn begin_edit(
+    pool: &Pool,
+    removing: bool,
+) -> Result<Transaction<'static>, ApiError> {
+    // Refuse an explicit removal rather than waiting for a writer. PostgreSQL
+    // checks the target row below; SQLite's reservation is owner-wide.
+    if removing && pool.engine() == Engine::Sqlite {
+        return pool.try_begin().await?.ok_or_else(conflict);
+    }
+    Ok(pool.begin().await?)
+}
+
+async fn snapshot(tx: &mut Transaction<'_>, lock: LockType) -> Result<Snapshot, sqlx::Error> {
+    query_tx!(
+        tx,
+        Query::select()
+            .columns(["revision", "default_id"])
+            .from(SETTINGS)
+            .and_where(Expr::col("singleton"))
+            .lock(lock),
+        query_as_with,
+        fetch_one
+    )
 }
 
 /// Replace the singleton settings under lock. Connections live in the separate
 /// location rows; an edit must publish their changes and the new revision together.
 pub(super) async fn replace(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     snapshot: &Snapshot,
 ) -> Result<(), sqlx::Error> {
-    let (sql, args) = Query::update()
-        .table(SETTINGS)
-        .value("revision", snapshot.revision)
-        .value("default_id", snapshot.default_id)
-        .and_where(Expr::col("singleton"))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+    query_tx!(
+        tx,
+        Query::update()
+            .table(SETTINGS)
+            .value("revision", snapshot.revision)
+            .value("default_id", snapshot.default_id)
+            .and_where(Expr::col("singleton")),
+        query_with,
+        execute
+    )?;
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) async fn project_destinations(
-    tx: &mut PgTransaction<'_>,
-    enrolled: &[EnrolledLocation],
-) -> Result<bool, ApiError> {
-    let ids: Vec<Uuid> = enrolled.iter().map(|location| location.id.into()).collect();
-    let names: Vec<&str> = enrolled
-        .iter()
-        .map(|location| location.name.as_str())
-        .collect();
-    let revisions: Vec<Uuid> = enrolled
-        .iter()
-        .map(|location| location.revision.into())
-        .collect();
-    // The typed parallel arrays become one named relation for the null-safe,
-    // changed-only projection. Keep the batch and its upsert in one statement.
-    // ast-grep-ignore: owner-handwritten-query
-    let changed = sqlx::query(
-        "insert into project_storage_locations (id,name,kind,storage_revision)
-         select enrolled.id, enrolled.name, 'managed', enrolled.revision
-         from unnest($1::uuid[],$2::text[],$3::uuid[]) as enrolled(id,name,revision)
-         left join project_storage_locations saved on saved.id=enrolled.id
-         where saved.id is null or (saved.kind='managed' and
-             (saved.name, saved.storage_revision) is distinct from (enrolled.name, enrolled.revision))
-         on conflict (id) do update set name=excluded.name, storage_revision=excluded.storage_revision",
-    )
-    .bind(ids)
-    .bind(names)
-    .bind(revisions)
-    .execute(&mut **tx)
-    .await?;
-    Ok(changed.rows_affected() != 0)
+fn distinct_from(column: Expr, value: Expr) -> Expr {
+    column.binary(BinOper::Custom("IS DISTINCT FROM"), value)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) async fn prune_destinations(
-    tx: &mut PgTransaction<'_>,
-    enrolled: &[EnrolledLocation],
-    is_initial: impl Fn(Uuid) -> bool,
-) -> Result<bool, ApiError> {
-    let ids: Vec<Uuid> = enrolled.iter().map(|location| location.id.into()).collect();
-    let (sql, args) = Query::select()
-        .column("id")
-        .from(LOCATIONS)
-        .and_where(Expr::col("kind").eq("managed"))
-        .and_where(Expr::col("id").ne(PgFunc::all(ids)))
-        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
-        .build_sqlx(PostgresQueryBuilder);
-    let absent = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await?;
-    let mut changed = false;
-    for id in absent {
-        if !is_initial(id) {
-            changed |= delete_unused(tx, id).await?;
-        }
-    }
-    Ok(changed)
+pub(in crate::library) async fn default_id(tx: &mut Transaction<'_>) -> Result<Uuid, ApiError> {
+    let id: Option<Uuid> = query_tx!(
+        tx,
+        Query::select()
+            .column("default_id")
+            .from(SETTINGS)
+            .and_where(Expr::col("singleton")),
+        query_scalar_with,
+        fetch_one
+    )?;
+    id.ok_or_else(|| ApiError::storage("resolve default location"))
 }
 
-// A missing row still fenced by a writer can keep its name until the next sync.
-// Never commit a Storage name change that this Projects projection would reject.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) async fn check_projected_name(
-    tx: &mut PgTransaction<'_>,
-    name: &str,
-    same_id: Option<Uuid>,
-) -> Result<(), ApiError> {
-    let held = Query::select()
-        .expr(1_i32)
-        .from(LOCATIONS)
-        .and_where(distinct_from("id", Expr::val(same_id)))
-        .and_where(Expr::from(Func::lower(Expr::col("name"))).eq(Func::lower(name.trim())))
-        .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(held))
-        .build_sqlx(PostgresQueryBuilder);
-    let held: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await?;
-    if held { Err(conflict()) } else { Ok(()) }
-}
-
-fn distinct_from(column: &'static str, value: Expr) -> Expr {
-    Expr::cust_with_exprs("$1 IS DISTINCT FROM $2", [Expr::col(column), value])
-}
-
-pub(in crate::library) async fn default_id(tx: &mut PgTransaction<'_>) -> Result<Uuid, ApiError> {
-    let (sql, args) = Query::select()
-        .column("default_id")
-        .from(SETTINGS)
-        .and_where(Expr::col("singleton"))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with::<_, Option<Uuid>, _>(AssertSqlSafe(sql), args)
-        .fetch_one(&mut **tx)
-        .await?
-        .ok_or_else(|| ApiError::storage("resolve default location"))
-}
-
-/// Pin identity without blocking renames, credential rotation or default changes.
-/// Removal takes the conflicting row lock with NOWAIT and reports a conflict.
+/// Pin the location identity until publication. PostgreSQL's key-share lock
+/// still allows renames, credential rotation and default changes; SQLite
+/// carries the pin even when byte I/O releases its writer reservation.
 pub(in crate::library) async fn reserve(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     id: Uuid,
 ) -> Result<(), ApiError> {
-    let (sql, args) = Query::select()
-        .column("id")
-        .from(LOCATIONS)
-        .and_where(Expr::col("id").eq(id))
-        .lock(LockType::KeyShare)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(conflict)?;
+    query_tx!(
+        tx,
+        Query::select()
+            .column("id")
+            .from(LOCATIONS)
+            .and_where(Expr::col("id").eq(id))
+            .lock(LockType::KeyShare),
+        query_with,
+        fetch_optional
+    )?
+    .ok_or_else(conflict)?;
+    tx.pin_location(id);
     Ok(())
 }
 
-/// Shut out every writer until this transaction ends, or return None if one is
-/// busy. Two S3 addresses can name the same bucket, so take those together and
-/// let nobody register another one meanwhile. That needs the table lock: row
-/// locks only cover locations that already exist.
+/// Return locations fenced against concurrent writes, or None if unavailable.
+/// Two S3 addresses can name the same bucket, so take those together and let
+/// nobody register another meanwhile. On PostgreSQL this requires a non-waiting
+/// table lock as well as row locks. On SQLite the writer reservation covers both.
 pub(in crate::library) async fn try_exclusive(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     id: Uuid,
 ) -> Result<Option<Vec<Uuid>>, ApiError> {
-    // ast-grep-ignore: owner-handwritten-query
-    let table = sqlx::query("lock table project_storage_locations in share mode nowait")
-        .execute(&mut **tx)
-        .await;
-    match table {
-        Ok(_) => (),
-        Err(error) if busy(&error) => return Ok(None),
-        Err(error) => return Err(error.into()),
+    if let Transaction::Postgres(tx) = tx {
+        // ast-grep-ignore: owner-handwritten-query
+        let table = sqlx::query("lock table project_storage_locations in share mode nowait")
+            .execute(&mut **tx)
+            .await;
+        match table {
+            Ok(_) => (),
+            Err(error) if busy(&error) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
     }
     let remote = Query::select()
         .expr(1_i32)
@@ -281,22 +236,26 @@ pub(in crate::library) async fn try_exclusive(
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("root").is_null())
         .take();
-    let (sql, args) = Query::select()
-        .column("id")
-        .from(LOCATIONS)
-        .and_where(
-            Expr::col("id")
-                .eq(id)
-                .or(Expr::col("root").is_null().and(Expr::exists(remote))),
-        )
-        .order_by("id", Order::Asc)
-        .lock_with_behavior(LockType::Update, LockBehavior::Nowait)
-        .build_sqlx(PostgresQueryBuilder);
-    let locked = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut **tx)
-        .await;
+    let locked: Result<Vec<Uuid>, _> = query_tx!(
+        tx,
+        Query::select()
+            .column("id")
+            .from(LOCATIONS)
+            .and_where(
+                Expr::col("id")
+                    .eq(id)
+                    .or(Expr::col("root").is_null().and(Expr::exists(remote))),
+            )
+            .order_by("id", Order::Asc)
+            .lock_with_behavior(LockType::Update, LockBehavior::Nowait),
+        query_scalar_with,
+        fetch_all
+    );
     match locked {
-        Ok(ids) => Ok(ids.contains(&id).then_some(ids)),
+        Ok(ids) if ids.contains(&id) && !ids.iter().any(|id| tx.location_pinned(*id)) => {
+            Ok(Some(ids))
+        }
+        Ok(_) => Ok(None),
         Err(error) if busy(&error) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -306,24 +265,28 @@ fn busy(error: &sqlx::Error) -> bool {
     error.as_database_error().and_then(|e| e.code()).as_deref() == Some("55P03")
 }
 
-pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), ApiError> {
-    let (sql, args) = Query::select()
-        .column("id")
-        .from(LOCATIONS)
-        .and_where(Expr::col("id").eq(id))
-        .lock_with_behavior(LockType::Update, LockBehavior::Nowait)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|error| {
-            if busy(&error) {
-                conflict()
-            } else {
-                error.into()
-            }
-        })?
-        .ok_or_else(conflict)?;
+pub(super) async fn remove(tx: &mut Transaction<'_>, id: Uuid) -> Result<(), ApiError> {
+    if tx.location_pinned(id) {
+        return Err(conflict());
+    }
+    query_tx!(
+        tx,
+        Query::select()
+            .column("id")
+            .from(LOCATIONS)
+            .and_where(Expr::col("id").eq(id))
+            .lock_with_behavior(LockType::Update, LockBehavior::Nowait),
+        query_with,
+        fetch_optional
+    )
+    .map_err(|error| {
+        if busy(&error) {
+            conflict()
+        } else {
+            error.into()
+        }
+    })?
+    .ok_or_else(conflict)?;
     if !delete_unused(tx, id).await? {
         return Err(conflict());
     }
@@ -331,22 +294,23 @@ pub(super) async fn remove(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<(), A
 }
 
 // Recheck references after the conflicting row lock has been acquired.
-async fn delete_unused(tx: &mut PgTransaction<'_>, id: Uuid) -> Result<bool, ApiError> {
+async fn delete_unused(tx: &mut Transaction<'_>, id: Uuid) -> Result<bool, ApiError> {
     let default = Query::select()
         .expr(1_i32)
         .from(SETTINGS)
         .and_where(Expr::col("default_id").eq(id))
         .take();
-    let (sql, args) = Query::delete()
-        .from_table(LOCATIONS)
-        .and_where(Expr::col("id").eq(id))
-        .and_where(Expr::col("kind").ne("deployment"))
-        .and_where(Expr::exists(default).not())
-        .and_where(unreferenced(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let result = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+    let result = query_tx!(
+        tx,
+        Query::delete()
+            .from_table(LOCATIONS)
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("kind").ne("deployment"))
+            .and_where(Expr::exists(default).not())
+            .and_where(unreferenced(id)),
+        query_with,
+        execute
+    )?;
     Ok(result.rows_affected() != 0)
 }
 

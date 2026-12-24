@@ -2,12 +2,11 @@ use prism3d_contracts::projects::protected_input_v1::{
     ExecutionState, Hold as ScopedHold, HoldId, HoldStatus, InputError, Preparation, Prepared,
     RequestState,
 };
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgTransaction};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, Query};
 use uuid::Uuid;
 
 use super::database_failure;
+use crate::database::{Transaction, expressions::uuid, query_tx};
 use crate::retention::State;
 
 const REFERENCES: &str = "project_production_references";
@@ -38,7 +37,7 @@ struct Hold {
 
 impl Hold {
     async fn exact(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         hold: ScopedHold,
         artifact_id: Uuid,
     ) -> Result<Self, InputError> {
@@ -64,7 +63,7 @@ impl Hold {
     }
 
     async fn read(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         id: Uuid,
         binding: Binding,
     ) -> Result<Self, InputError> {
@@ -73,7 +72,7 @@ impl Hold {
         } else {
             Expr::col("input_request").is_null()
         };
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .columns([
                 "artifact_id",
                 "profile_id",
@@ -88,11 +87,9 @@ impl Hold {
             .and_where(Expr::col("input_id").eq(id))
             .and_where(namespace)
             .lock(LockType::Update)
-            .build_sqlx(PostgresQueryBuilder);
-        let saved = sqlx::query_as_with::<_, Saved, _>(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(database_failure)?;
+            .take();
+        let saved: Option<Saved> =
+            query_tx!(tx, statement, query_as_with, fetch_optional).map_err(database_failure)?;
         let state = match saved {
             Some(saved) if binding == saved.binding => Some(saved.state),
             Some(saved) if saved.binding.profile_id != binding.profile_id => {
@@ -110,14 +107,14 @@ impl Hold {
         Ok(Self { id, binding, state })
     }
 
-    async fn acquire(self, tx: &mut PgTransaction<'_>) -> Result<State, InputError> {
+    async fn acquire(self, tx: &mut Transaction<'_>) -> Result<State, InputError> {
         if let Some(state) = self.state {
             return Ok(state);
         }
         let binding = self.binding;
         // The artifact lock serializes exact retries. If another artifact
         // claimed this ID since the lookup, never adopt that other binding.
-        let (sql, args) = Query::insert()
+        let statement = Query::insert()
             .into_table(REFERENCES)
             .columns([
                 "id",
@@ -131,7 +128,7 @@ impl Hold {
                 "input_size",
             ])
             .values_panic([
-                Func::cust("gen_random_uuid").into(),
+                uuid(tx.engine()),
                 Expr::val(binding.artifact_id),
                 Expr::val(binding.profile_id),
                 Expr::val(self.id),
@@ -143,17 +140,15 @@ impl Hold {
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .returning_col("state")
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut **tx)
-            .await
+            .take();
+        query_tx!(tx, statement, query_scalar_with, fetch_optional)
             .map_err(database_failure)?
             .ok_or(InputError::Conflict)
     }
 }
 
 pub(super) async fn status(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     hold: ScopedHold,
     artifact_id: Uuid,
 ) -> Result<Option<HoldStatus>, InputError> {
@@ -174,7 +169,7 @@ pub(super) struct Acquisition {
 
 impl Acquisition {
     pub(super) async fn read(
-        tx: &mut PgTransaction<'_>,
+        tx: &mut Transaction<'_>,
         preparation: Preparation,
         artifact_id: Uuid,
     ) -> Result<Self, InputError> {
@@ -199,7 +194,7 @@ impl Acquisition {
                 .is_some_and(|hold| hold.state.is_none())
     }
 
-    pub(super) async fn acquire(self, tx: &mut PgTransaction<'_>) -> Result<Prepared, InputError> {
+    pub(super) async fn acquire(self, tx: &mut Transaction<'_>) -> Result<Prepared, InputError> {
         let request = request_state(self.request.acquire(tx).await?)?;
         let execution = match self.execution {
             Some(hold) => Some(execution_state(hold.acquire(tx).await?)),

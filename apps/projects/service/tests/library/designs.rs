@@ -71,7 +71,7 @@ async fn a_personal_list_needs_no_storage_or_workshop_and_survives_a_restart() {
     });
     let request = json!({"request_id":Uuid::new_v4(),"details":details});
     let second = api.create_design(owner, &request, 201).await;
-    let db = api.postgres.clone();
+    let db = api.database.clone();
     drop(api);
     let api = Api::start_on(db, Config::default()).await;
     let list = api.queue(owner).await;
@@ -443,10 +443,12 @@ async fn database_failure_does_not_claim_the_list_is_empty_or_expose_sql() {
     let api = Api::start(Config::default()).await;
     let owner = Uuid::new_v4();
     api.create_design(owner, &idea("Private design"), 201).await;
-    sqlx::query("drop view project_design_list")
-        .execute(api.pool())
-        .await
-        .unwrap();
+    owner_sql!(
+        api.pool(),
+        sqlx::query("drop view project_design_list"),
+        execute
+    )
+    .unwrap();
     let response = api.designs(owner, Method::GET).send().await.unwrap();
     let error = response_json(response, 500).await.to_string();
     assert!(!error.contains("project_design_list")); // allow-text-assert: database details are private

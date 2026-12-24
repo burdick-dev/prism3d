@@ -5326,6 +5326,7 @@ dependencies = [
  "axum 0.8.9",
  "base64 0.23.1",
  "bitstream-io",
+ "chrono",
  "digest-io",
  "flate2",
  "futures-util",

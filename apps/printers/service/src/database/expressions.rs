@@ -25,10 +25,10 @@ pub fn epoch(engine: Engine, value: Expr) -> Expr {
         Engine::Postgres => crate::postgres::epoch(value),
         // SQLite's fractional date functions round to milliseconds. Read the
         // stored six fractional digits separately for readings and history.
-        Engine::Sqlite => Expr::cust_with_expr(
-            "CAST(strftime('%s', substr($1, 1, 19)) AS REAL) \
-             + CAST(substr($1, 21, 6) AS REAL) / 1000000.0",
-            value,
+        Engine::Sqlite => Expr::cust_with_exprs(
+            "CAST(strftime('%s', substr(?, 1, 19)) AS REAL) \
+             + CAST(substr(?, 21, 6) AS REAL) / 1000000.0",
+            [value.clone(), value],
         ),
     }
 }

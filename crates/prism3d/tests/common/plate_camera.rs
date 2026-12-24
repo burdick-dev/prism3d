@@ -42,14 +42,26 @@ impl Camera {
         )
     }
 
-    pub async fn configure(pool: &sqlx::PgPool, id: uuid::Uuid, url: &str) {
-        sqlx::query("insert into plate_references(printer_id,name,image) values($1,'Daylight',$2)")
+    pub async fn configure(pool: &printer_service::database::Pool, id: uuid::Uuid, url: &str) {
+        crate::machines_sql!(
+            pool,
+            sqlx::query(
+                "insert into plate_references(id,printer_id,name,image) values($1,$2,'Daylight',$3)"
+            )
+            .bind(uuid::Uuid::new_v4())
             .bind(id)
-            .bind(picture(0))
-            .execute(pool)
-            .await
-            .unwrap();
-        sqlx::query("update printers set camera_url=$2,plate_check_area=$3,pre_print_enabled=true where id=$1")
-            .bind(id).bind(url).bind(area()).execute(pool).await.unwrap();
+            .bind(picture(0)),
+            execute
+        )
+        .unwrap();
+        crate::machines_sql!(
+            pool,
+            sqlx::query("update printers set camera_url=$2,plate_check_area=$3,pre_print_enabled=true where id=$1")
+                .bind(id)
+                .bind(url)
+                .bind(area()),
+            execute
+        )
+        .unwrap();
     }
 }

@@ -1,26 +1,32 @@
-use rust_decimal::Decimal;
+mod common;
+
+use common::{MachinesDatabase, machines};
+use printer_service::database::Pool;
 use uuid::Uuid;
 
 #[tokio::test]
 async fn host_and_machines_migrations_can_run_again_without_changing_the_history() {
     let host = test_support::host_database().await;
-    let machines = test_support::machines_database().await;
-    let host_history = migration_history(&host.pool).await;
+    let machines = MachinesDatabase::new().await;
+    let host_pool = Pool::Postgres(host.pool.clone());
+    let host_history = migration_history(&host_pool).await;
     let machines_history = migration_history(&machines.pool).await;
     assert!(!host_history.is_empty(), "migrated Host");
     assert!(!machines_history.is_empty(), "migrated Machines");
 
     prism3d_host::migrate_postgres(&host.pool).await.unwrap();
-    printer_service::migrate(&machines.pool).await.unwrap();
-    assert_eq!(migration_history(&host.pool).await, host_history);
+    machines.pool.migrate().await.unwrap();
+    assert_eq!(migration_history(&host_pool).await, host_history);
     assert_eq!(migration_history(&machines.pool).await, machines_history);
 }
 
-async fn migration_history(pool: &sqlx::PgPool) -> Vec<(i64, Vec<u8>)> {
-    sqlx::query_as("select version, checksum from _sqlx_migrations order by version")
-        .fetch_all(pool)
-        .await
-        .expect("read migration history")
+async fn migration_history(pool: &Pool) -> Vec<(i64, Vec<u8>)> {
+    machines_sql!(
+        pool,
+        sqlx::query_as("select version, checksum from _sqlx_migrations order by version"),
+        fetch_all
+    )
+    .expect("read migration history")
 }
 
 #[tokio::test]
@@ -102,59 +108,74 @@ async fn drying_entry_rejects_a_shelf() {
 
 #[tokio::test]
 async fn job_events_keep_filament_use_separate_from_status() {
-    let db = test_support::machines_database().await;
-    let mut tx = db.pool.begin().await.expect("begin");
+    let db = MachinesDatabase::new().await;
     let place = Uuid::new_v4();
     let printer = Uuid::new_v4();
-    sqlx::query("insert into printers (id, name, place_id) values ($1, $2, $3)")
-        .bind(printer)
-        .bind("Prusa")
-        .bind(place)
-        .execute(&mut *tx)
-        .await
-        .expect("printer");
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into printers (id, name, place_id) values ($1, $2, $3)")
+            .bind(printer)
+            .bind("Prusa")
+            .bind(place),
+        execute
+    )
+    .expect("printer");
     let job = Uuid::new_v4();
-    sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
-        .bind(job)
-        .bind(printer)
-        .execute(&mut *tx)
-        .await
-        .expect("job");
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into jobs (id, printer_id) values ($1, $2)")
+            .bind(job)
+            .bind(printer),
+        execute
+    )
+    .expect("job");
 
+    let at = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+        .unwrap()
+        .to_utc();
     for kind in ["started", "paused", "failed", "finished"] {
-        sqlx::query(
-            "insert into job_events (id, job_id, kind, occurred_at) values ($1, $2, $3, now())",
+        machines_sql!(
+            &db.pool,
+            |timestamp| sqlx::query(
+                "insert into job_events (id, job_id, kind, occurred_at) values ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(job)
+            .bind(kind)
+            .bind(timestamp(at)),
+            execute
         )
-        .bind(Uuid::new_v4())
-        .bind(job)
-        .bind(kind)
-        .execute(&mut *tx)
-        .await
         .unwrap_or_else(|_| panic!("insert {kind}"));
     }
 
     let spool = Uuid::new_v4();
-    sqlx::query(
-        "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_grams)
-         values ($1, $2, 'filament_used', now(), $3, $4)",
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into job_events (id, job_id, kind, occurred_at, spool_id, weight_grams)
+             values ($1, $2, 'filament_used', $3, $4, 12.5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(job)
+        .bind(timestamp(at))
+        .bind(spool),
+        execute
     )
-    .bind(Uuid::new_v4())
-    .bind(job)
-    .bind(spool)
-    .bind(Decimal::new(12500, 3))
-    .execute(&mut *tx)
-    .await
     .expect("filament used");
 
-    let rejected = sqlx::query(
-        "insert into job_events (id, job_id, kind, occurred_at) values ($1, $2, 'filament_used', now())",
+    let rejected = machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into job_events (id, job_id, kind, occurred_at)
+             values ($1, $2, 'filament_used', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(job)
+        .bind(timestamp(at)),
+        execute
     )
-    .bind(Uuid::new_v4())
-    .bind(job)
-    .execute(&mut *tx)
-    .await;
-    assert!(rejected.is_err());
-    tx.rollback().await.expect("rollback");
+    .expect_err("filament use without a spool and weight is invalid");
+    assert!(rejected.as_database_error().unwrap().is_check_violation());
 }
 
 #[tokio::test]
@@ -232,21 +253,19 @@ async fn filament_database() -> test_support::Postgres {
 #[tokio::test]
 async fn separated_owners_have_no_peer_relations_even_after_restart() {
     let host = test_support::host_database().await;
-    let machines = test_support::machines_database().await;
+    let machines = MachinesDatabase::new().await;
     let filament = filament_database().await;
     assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;
 
     prism3d_host::migrate_postgres(&host.pool).await.unwrap();
-    printer_service::migrate(&machines.pool).await.unwrap();
+    machines.pool.migrate().await.unwrap();
     filament_service::migrate(&filament.pool).await.unwrap();
     assert_owner_isolation(&host.pool, &machines.pool, &filament.pool).await;
 }
 
-async fn assert_owner_isolation(
-    host: &sqlx::PgPool,
-    machines: &sqlx::PgPool,
-    filament: &sqlx::PgPool,
-) {
+async fn assert_owner_isolation(host: &sqlx::PgPool, machines: &Pool, filament: &sqlx::PgPool) {
+    let host = &Pool::Postgres(host.clone());
+    let filament = &Pool::Postgres(filament.clone());
     for (pool, peers) in [
         (
             host,
@@ -281,13 +300,8 @@ async fn assert_owner_isolation(
         ),
     ] {
         for name in peers {
-            let visible: Option<String> = sqlx::query_scalar("select to_regclass($1)::text")
-                .bind(name)
-                .fetch_one(pool)
-                .await
-                .unwrap();
-            assert_eq!(
-                visible, None,
+            assert!(
+                !machines::has_relation(pool, name).await,
                 "{name} must not be accessible in the peer store"
             );
         }
@@ -302,16 +316,19 @@ async fn assert_owner_isolation(
         (machines, "select id from profiles"),
         (machines, "update profiles set name = 'peer write'"),
     ] {
-        let error = sqlx::query(statement)
-            .execute(pool)
-            .await
+        let error = machines_sql!(pool, sqlx::query(statement), execute)
             .expect_err("peer table is inaccessible");
+        let expected = match pool.engine() {
+            printer_service::database::Engine::Postgres => "42P01",
+            // SQLITE_ERROR: querying a missing table is not a constraint failure.
+            printer_service::database::Engine::Sqlite => "1",
+        };
         assert_eq!(
             error
                 .as_database_error()
                 .and_then(|error| error.code())
                 .as_deref(),
-            Some("42P01"),
+            Some(expected),
         );
     }
 }

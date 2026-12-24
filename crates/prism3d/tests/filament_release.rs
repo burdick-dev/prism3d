@@ -8,6 +8,10 @@ use reqwest::{Client, Response, StatusCode};
 use sqlx::PgPool;
 use tokio::process::{Child, Command};
 
+mod common;
+
+use common::MachinesDatabase;
+
 fn release_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command.env_clear().stdin(Stdio::null()).kill_on_drop(true);
@@ -17,11 +21,10 @@ fn release_command() -> Command {
     command
 }
 
-fn workshop_command(host: &str, machines: &str, filament: &str, socket: &Path) -> Command {
+fn workshop_command(host: &str, filament: &str, socket: &Path) -> Command {
     let mut command = release_command();
     command
         .env("DATABASE_URL", host)
-        .env("PRISM3D_MACHINES_DATABASE_URL", machines)
         .env("PRISM3D_FILAMENT_DATABASE_URL", filament)
         .env("PRISM3D_FILAMENT_PROXY_SOCKET", socket)
         .env("PRISM3D_BIND", "127.0.0.1:0")
@@ -159,7 +162,7 @@ async fn stop(child: &mut Child) {
 async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     let (host, machines, filament) = tokio::join!(
         test_support::postgres(),
-        test_support::postgres(),
+        MachinesDatabase::empty(),
         test_support::postgres()
     );
     let folder = tempfile::tempdir_in(".").unwrap();
@@ -169,9 +172,9 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .unix_socket(socket.clone())
         .build()
         .unwrap();
-    let mut child = workshop_command(&host.url, &machines.url, &filament.url, &socket)
-        .spawn()
-        .unwrap();
+    let mut command = workshop_command(&host.url, &filament.url, &socket);
+    machines.configure(&mut command);
+    let mut child = command.spawn().unwrap();
     let health = "http://localhost/api/filament/health";
     wait_ready(&client, &mut child, health).await;
 
@@ -211,19 +214,19 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     next_invalidation(&mut events, "filament", "owner recovery").await;
     next_invalidation(&mut inventory_events, "printer-slots", "owner recovery").await;
     assert!(
-        sqlx::query("select id from places")
-            .execute(&machines.pool)
-            .await
-            .is_err(),
+        machines_sql!(
+            &machines.pool,
+            sqlx::query("select id from places"),
+            execute
+        )
+        .is_err(),
         "the live workshop process must not provision the peer table"
     );
     drop(events);
     drop(inventory_events);
     stop(&mut child).await;
     // Restart without deleting the socket or any owner database.
-    let mut restarted = workshop_command(&host.url, &machines.url, &filament.url, &socket)
-        .spawn()
-        .unwrap();
+    let mut restarted = command.spawn().unwrap();
     wait_ready(&client, &mut restarted, health).await;
     let stock: serde_json::Value = client
         .get("http://localhost/api/filament/places")
@@ -241,12 +244,13 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
 async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_proxy() {
     let (host, machines, production) = tokio::join!(
         test_support::postgres(),
-        test_support::postgres(),
+        MachinesDatabase::empty(),
         test_support::postgres()
     );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
-    let mut command = workshop_command(&host.url, &machines.url, "", &socket);
+    let mut command = workshop_command(&host.url, "", &socket);
+    machines.configure(&mut command);
     let invalid = command.output().await.unwrap();
     assert_eq!(invalid.status.code(), Some(1));
     assert!(!socket.exists());
@@ -304,15 +308,19 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
 async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database() {
     let (host, machines, wrong_owner) = tokio::join!(
         test_support::postgres(),
-        test_support::postgres(),
+        MachinesDatabase::empty(),
         test_support::host_database()
     );
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
+    let mut command = workshop_command(&host.url, "", &socket);
+    machines.configure(&mut command);
     for database in ["not-a-postgres-url", wrong_owner.url.as_str()] {
         let output = tokio::time::timeout(
             Duration::from_secs(15),
-            workshop_command(&host.url, &machines.url, database, &socket).output(),
+            command
+                .env("PRISM3D_FILAMENT_DATABASE_URL", database)
+                .output(),
         )
         .await
         .expect("an unusable Filament store must not start serving")
@@ -327,11 +335,12 @@ async fn the_workshop_does_not_open_ingress_with_an_unusable_filament_database()
 
 #[tokio::test]
 async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
-    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
+    let (host, machines) = tokio::join!(test_support::postgres(), MachinesDatabase::empty());
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let sqlite = folder.path().join("inventory.sqlite3");
-    let mut command = workshop_command(&host.url, &machines.url, "", &socket);
+    let mut command = workshop_command(&host.url, "", &socket);
+    machines.configure(&mut command);
     command
         .env_remove("PRISM3D_FILAMENT_DATABASE_URL")
         .env("PRISM3D_FILAMENT_SQLITE_PATH", &sqlite);
@@ -385,12 +394,13 @@ async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
 }
 
 #[tokio::test]
-async fn the_workshop_reopens_its_sqlite_host_alongside_postgres_owners() {
-    let (machines, filament) = tokio::join!(test_support::postgres(), test_support::postgres());
+async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owner() {
+    let (machines, filament) = tokio::join!(MachinesDatabase::empty(), test_support::postgres());
     let folder = tempfile::tempdir_in(".").unwrap();
     let socket = Path::new(folder.path().file_name().unwrap()).join("workshop.sock");
     let host_path = folder.path().join("host.sqlite3");
-    let mut command = workshop_command("", &machines.url, &filament.url, &socket);
+    let mut command = workshop_command("", &filament.url, &socket);
+    machines.configure(&mut command);
     command
         .env_remove("DATABASE_URL")
         .env("PRISM3D_HOST_SQLITE_PATH", &host_path);
@@ -407,10 +417,12 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_postgres_owners() {
     let guest = check().await.unwrap();
     assert_eq!(guest.status(), StatusCode::NO_CONTENT);
     assert_eq!(guest.headers()["x-prism3d-role"], "guest");
-    let printers: i64 = sqlx::query_scalar("select count(*) from printers")
-        .fetch_one(&machines.pool)
-        .await
-        .unwrap();
+    let printers: i64 = machines_sql!(
+        &machines.pool,
+        sqlx::query_scalar("select count(*) from printers"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(printers, 0);
     create_place(&filament.pool, "Postgres shelf").await;
     let places: serde_json::Value = client
@@ -441,4 +453,96 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_postgres_owners() {
     wait_ready(&client, &mut restarted, health).await;
     assert_eq!(check().await.unwrap().status(), StatusCode::UNAUTHORIZED);
     stop(&mut restarted).await;
+}
+
+#[tokio::test]
+async fn the_workshop_reopens_its_default_machines_file_after_process_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = reserve.local_addr().unwrap();
+    drop(reserve);
+    let mut command = standalone_machines_command(folder.path());
+    command.env("PRISM3D_BIND", addr.to_string());
+    let client = Client::builder().no_proxy().build().unwrap();
+    let health = format!("http://{addr}/health");
+    let mut first = command.spawn().unwrap();
+    wait_ready(&client, &mut first, &health).await;
+
+    let machines = open_existing_sqlite(&folder.path().join(common::machines::SQLITE_FILE)).await;
+    let host = open_existing_sqlite(&folder.path().join("host.sqlite3")).await;
+    let machines = printer_service::database::Pool::Sqlite(machines);
+    let host = printer_service::database::Pool::Sqlite(host);
+    assert_eq!(
+        common::machines::assert_native_engine(&machines).await,
+        printer_service::database::Engine::Sqlite
+    );
+    assert!(common::machines::has_relation(&host, "profiles").await);
+    assert!(!common::machines::has_relation(&host, "printers").await);
+    for peer in ["profiles", "spools", "plate_requests"] {
+        assert!(!common::machines::has_relation(&machines, peer).await);
+    }
+    let id = uuid::Uuid::new_v4();
+    let stored = machines_sql!(
+        &machines,
+        sqlx::query("insert into printers (id, name) values ($1, 'Fixture printer')").bind(id),
+        execute
+    )
+    .unwrap();
+    assert_eq!(stored, 1);
+    machines.sqlite().unwrap().close().await;
+    host.sqlite().unwrap().close().await;
+    stop(&mut first).await;
+
+    let mut restarted = command.spawn().unwrap();
+    wait_ready(&client, &mut restarted, &health).await;
+    let printers: serde_json::Value = client
+        .get(format!("http://{addr}/api/printers"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(printers.as_array().unwrap().len(), 1);
+    assert_eq!(printers[0]["id"], id.to_string());
+    assert_eq!(printers[0]["name"], "Fixture printer");
+    stop(&mut restarted).await;
+}
+
+#[tokio::test]
+async fn an_explicit_invalid_machines_database_url_does_not_fall_back_to_sqlite() {
+    for url in ["", "not-a-postgres-url"] {
+        let folder = tempfile::tempdir().unwrap();
+        let local = folder.path().join("fallback.sqlite3");
+        let refused = tokio::time::timeout(
+            Duration::from_secs(10),
+            standalone_machines_command(folder.path())
+                .env(common::machines::DATABASE_URL, url)
+                .env(common::machines::SQLITE_PATH, &local)
+                .output(),
+        )
+        .await
+        .expect("an invalid Machines URL must stop startup")
+        .unwrap();
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(!local.exists());
+        assert!(!folder.path().join(common::machines::SQLITE_FILE).exists());
+    }
+}
+
+fn standalone_machines_command(folder: &Path) -> Command {
+    let mut command = workshop_command("", "", Path::new(""));
+    command
+        .current_dir(folder)
+        .env_remove("DATABASE_URL")
+        .env_remove("PRISM3D_FILAMENT_PROXY_SOCKET");
+    command
+}
+
+async fn open_existing_sqlite(path: &Path) -> sqlx::SqlitePool {
+    sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(path))
+        .await
+        .expect("the shipped process opened the SQLite file")
 }

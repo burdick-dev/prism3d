@@ -1,8 +1,35 @@
 //! The workshop shares a Prusa client registration, not grants or pending consent.
 
+// Host fixtures still use PostgreSQL directly. Machines fixtures use the same
+// SQL with typed SQLx bindings on the selected engine.
+macro_rules! machines_query {
+    ($pool:expr, $query:ident, $method:ident, $sql:literal $(, $arg:expr)* $(,)?) => {
+        match $pool {
+            printer_service::database::Pool::Postgres(pool) => {
+                sqlx::$query($sql)$(.bind($arg))*.$method(pool).await
+            }
+            printer_service::database::Pool::Sqlite(pool) => {
+                sqlx::$query($sql)$(.bind($arg))*.$method(pool).await
+            }
+        }
+    };
+    ($pool:expr, execute, $sql:literal $(, $arg:expr)* $(,)?) => {
+        match $pool {
+            printer_service::database::Pool::Postgres(pool) => {
+                sqlx::query($sql)$(.bind($arg))*.execute(pool).await.map(|_| ())
+            }
+            printer_service::database::Pool::Sqlite(pool) => {
+                sqlx::query($sql)$(.bind($arg))*.execute(pool).await.map(|_| ())
+            }
+        }
+    };
+}
+
 #[path = "prusa_accounts/camera.rs"]
 mod camera;
 mod common;
+#[path = "prusa_accounts/database.rs"]
+mod database;
 #[path = "prusa_accounts/edit.rs"]
 mod edit;
 #[path = "prusa_accounts/enrollment.rs"]
@@ -28,7 +55,9 @@ mod telemetry;
 
 use std::collections::HashMap;
 
+use printer_service::database::Pool;
 use reqwest::{StatusCode, Url, header};
+use sea_query::{Expr, ExprTrait};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -78,7 +107,7 @@ struct Workshop {
     url: String,
     origin: String,
     provider: Uuid,
-    pool: PgPool,
+    pool: Pool,
     host_pool: PgPool,
     cookies: tokio::sync::Mutex<HashMap<Uuid, String>>,
     prusa: fake::Prusa,
@@ -255,13 +284,14 @@ impl Workshop {
     }
 }
 
-async fn sealed(pool: &PgPool, id: Uuid) -> Option<Vec<u8>> {
-    sqlx::query_scalar(
+async fn sealed(pool: &Pool, id: Uuid) -> Option<Vec<u8>> {
+    machines_query!(
+        pool,
+        query_scalar,
+        fetch_optional,
         "select sealed_grant from prusa_accounts where id = $1 and sealed_grant is not null",
+        id,
     )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
     .unwrap()
 }
 
@@ -427,11 +457,13 @@ async fn a_profile_manages_multiple_named_grants_independently_by_id_and_revisio
         let response = workshop.post(ada, action, mixed.clone()).await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
     }
-    let clients: Vec<(String, String)> =
-        sqlx::query_as("select redirect_uri, client_id from prusa_clients")
-            .fetch_all(&db.pool)
-            .await
-            .unwrap();
+    let clients: Vec<(String, String)> = machines_query!(
+        &db.pool,
+        query_as,
+        fetch_all,
+        "select redirect_uri, client_id from prusa_clients"
+    )
+    .unwrap();
     assert_eq!(
         clients,
         [(
@@ -547,11 +579,13 @@ async fn two_profiles_can_use_the_same_name_and_prusa_identity_but_not_each_othe
     let second = workshop.connect(grace, "Studio", "studio.grace").await;
     assert_ne!(first.id, second.id);
     assert_ne!(first.revision, second.revision);
-    let distinct: i64 =
-        sqlx::query_scalar("select count(distinct subject_hash) from prusa_accounts")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let distinct: i64 = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
+        "select count(distinct subject_hash) from prusa_accounts"
+    )
+    .unwrap();
     assert_eq!(distinct, 2, "no shared subject fingerprint across profiles");
     assert_eq!(workshop.only_account(ada).await, first);
     assert_eq!(workshop.only_account(grace).await, second);
@@ -779,14 +813,14 @@ async fn transient_checks_can_recover_but_a_rejected_unrenewable_token_expires()
         assert_eq!(workshop.only_account(ada).await, account);
     }
     // Backdate the last check so the test needn't wait for a clock tick.
-    let previous: DateTime<Utc> = sqlx::query_scalar(
-        "update prusa_accounts set checked_at = now() - interval '1 day' \
-         where id = $1 returning checked_at",
+    let previous = database::set_time(
+        &db.pool,
+        "prusa_accounts",
+        "checked_at",
+        -86_400,
+        Some(Expr::col("id").eq(account.id)),
     )
-    .bind(account.id)
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    .await;
     workshop
         .action(ada, "test", &account, StatusCode::NO_CONTENT)
         .await;

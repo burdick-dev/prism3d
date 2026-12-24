@@ -8,11 +8,11 @@ use prism3d_contracts::machines::materials_v1::{
     ReportedSlot, SlotReport,
 };
 use prism3d_contracts::machines::{AmsSerial, ReportedTag};
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::types::chrono::{DateTime, Utc};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
+
+use crate::database::{Pool, Transaction, query_tx};
 
 use super::feed::{Location, Presence};
 
@@ -87,10 +87,10 @@ struct TagEvidence {
 }
 
 pub(in crate::printers) async fn slot_rows(
-    db: &mut PgConnection,
+    db: &mut Transaction<'_>,
     printer: Option<Uuid>,
 ) -> sqlx::Result<Vec<SlotRow>> {
-    let (sql, args) = Query::select()
+    let slots = Query::select()
         .columns([
             "printer_id",
             "holder",
@@ -125,10 +125,8 @@ pub(in crate::printers) async fn slot_rows(
             ("holder", Order::Asc),
             ("position", Order::Asc),
         ])
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await
+        .take();
+    query_tx!(db, slots, query_as_with, fetch_all)
 }
 
 impl SlotRow {
@@ -305,16 +303,14 @@ fn holders(rows: &[SlotRow], online: bool) -> sqlx::Result<Vec<FdmHolder>> {
     Ok(holders)
 }
 
-pub(super) async fn current(pool: &PgPool) -> sqlx::Result<Vec<CurrentMachine>> {
-    let mut tx = super::read_snapshot(pool).await?;
-    let (sql, args) = Query::select()
+pub(super) async fn current(pool: &Pool) -> sqlx::Result<Vec<CurrentMachine>> {
+    let mut tx = pool.read().await?;
+    let machines = Query::select()
         .columns(MachineRow::COLUMNS)
         .from("printers")
         .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let machines: Vec<MachineRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(&mut *tx)
-        .await?;
+        .take();
+    let machines: Vec<MachineRow> = query_tx!(&mut tx, machines, query_as_with, fetch_all)?;
     let rows = slot_rows(&mut tx, None).await?;
     let mut grouped = rows
         .chunk_by(|a, b| a.printer_id == b.printer_id)

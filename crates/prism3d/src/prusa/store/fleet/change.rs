@@ -1,14 +1,14 @@
 //! Reconcile a verified provider inventory and write its personal snapshots.
 
-use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{Acquire, AssertSqlSafe, Postgres, Transaction};
+use printer_service::database::{Transaction, expressions::lock};
+use printer_service::query_tx;
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
 use super::Change;
 use crate::error::{ApiResult, internal};
 use crate::prusa::discovery::printers::{LocalMatch, Printer, PrinterPage};
-use crate::prusa::store::{ACCOUNTS, Accounts, BINDINGS, STALE, Saved, current, postgres};
+use crate::prusa::store::{ACCOUNTS, Accounts, BINDINGS, STALE, Saved, current, dialect};
 
 impl<'a> Change<'a> {
     pub async fn begin(
@@ -16,23 +16,21 @@ impl<'a> Change<'a> {
         saved: &Saved,
         check: Uuid,
         page: &mut PrinterPage,
-        mut tx: Transaction<'a, Postgres>,
+        mut tx: Transaction<'a>,
         polling: bool,
     ) -> ApiResult<Self> {
         // A newer check, revocation or replacement must win even if it
         // happened between saving a rotated token and applying this read.
-        let (sql, args) = Query::select()
+        let mut statement = Query::select()
             .column("id")
             .from(ACCOUNTS)
             .and_where(saved.action().account_scope(access.profile))
             .and_where(Expr::col("verified_check").eq(check))
             .and_where(Expr::col("sealed_grant").is_not_null())
             .and_where(Expr::col("check_id").is_null())
-            .lock(LockType::Update)
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .fetch_optional(&mut *tx)
-            .await
+            .take();
+        lock(&mut statement, tx.engine(), LockType::Update);
+        query_tx!(&mut tx, statement, query_with, fetch_optional)
             .map_err(internal("lock Prusa binding"))?
             .ok_or(STALE)?;
         let mut change = Self {
@@ -53,16 +51,14 @@ impl<'a> Change<'a> {
     }
 
     async fn reconcile(&mut self, page: &mut PrinterPage, polling: bool) -> ApiResult<()> {
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .columns(["id", "organization_id", "provider_id", "hardware"])
             .from(BINDINGS)
             .and_where(self.scope())
             .and_where_option(polling.then(|| Expr::col("verified_revision").eq(self.revision)))
-            .build_sqlx(PostgresQueryBuilder);
+            .take();
         let saved: Vec<(Uuid, String, String, Option<Vec<u8>>)> =
-            sqlx::query_as_with(AssertSqlSafe(sql), args)
-                .fetch_all(&mut *self.tx)
-                .await
+            query_tx!(&mut self.tx, statement, query_as_with, fetch_all)
                 .map_err(internal("read Prusa bindings"))?;
         let mut removed = Vec::new();
         let mut confirmed = Vec::new();
@@ -103,19 +99,22 @@ impl<'a> Change<'a> {
         if digests.is_empty() {
             return Ok(());
         }
-        let (sql, args) = Query::select()
+        let engine = self.tx.engine();
+        let mut statement = Query::select()
             .columns(["prusa_hardware", "id", "connection_revision", "name"])
             .from("printers")
             .and_where(Expr::col("protocol").eq("prusalink"))
             .and_where(Expr::col("address").is_not_null())
-            .and_where(postgres::matches_any(Expr::col("prusa_hardware"), digests))
+            .and_where(dialect::matches_hardware(
+                engine,
+                Expr::col("prusa_hardware"),
+                digests,
+            ))
             .order_by("id", Order::Asc)
-            .lock(LockType::Share)
-            .build_sqlx(PostgresQueryBuilder);
+            .take();
+        lock(&mut statement, engine, LockType::Share);
         let local: Vec<(Vec<u8>, Uuid, Uuid, String)> =
-            sqlx::query_as_with(AssertSqlSafe(sql), args)
-                .fetch_all(&mut *self.tx)
-                .await
+            query_tx!(&mut self.tx, statement, query_as_with, fetch_all)
                 .map_err(internal("match PrusaLink hardware"))?;
         for printer in page
             .printers
@@ -145,28 +144,25 @@ impl<'a> Change<'a> {
     async fn apply_inventory(&mut self, confirmed: Vec<Uuid>, removed: Vec<Uuid>) -> ApiResult<()> {
         // Reconsent by the same identity preserves names and locations.
         // Only re-expose bindings present in this grant's own inventory.
+        let engine = self.tx.engine();
         if !confirmed.is_empty() {
-            let (sql, args) = Query::update()
+            let statement = Query::update()
                 .table(BINDINGS)
                 .value("verified_revision", self.revision)
                 .and_where(self.scope())
-                .and_where(postgres::matches_any(Expr::col("id"), confirmed))
+                .and_where(dialect::matches_id(engine, Expr::col("id"), confirmed))
                 .and_where(Expr::col("verified_revision").ne(self.revision))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(&mut *self.tx)
-                .await
+                .take();
+            query_tx!(&mut self.tx, statement, query_with, execute)
                 .map_err(internal("confirm Prusa bindings"))?;
         }
         if !removed.is_empty() {
-            let (sql, args) = Query::delete()
+            let statement = Query::delete()
                 .from_table(BINDINGS)
                 .and_where(self.scope())
-                .and_where(postgres::matches_any(Expr::col("id"), removed))
-                .build_sqlx(PostgresQueryBuilder);
-            sqlx::query_with(AssertSqlSafe(sql), args)
-                .execute(&mut *self.tx)
-                .await
+                .and_where(dialect::matches_id(engine, Expr::col("id"), removed))
+                .take();
+            query_tx!(&mut self.tx, statement, query_with, execute)
                 .map_err(internal("retire inaccessible Prusa printers"))?;
         }
         Ok(())
@@ -177,7 +173,7 @@ impl<'a> Change<'a> {
         Ok(Change {
             tx: self
                 .tx
-                .begin()
+                .savepoint()
                 .await
                 .map_err(internal("start Prusa enrollment"))?,
             ..*self
@@ -191,7 +187,7 @@ impl<'a> Change<'a> {
         location: Option<&str>,
     ) -> ApiResult<()> {
         let telemetry = telemetry_json(printer)?;
-        let (sql, args) = Query::insert()
+        let statement = Query::insert()
             .into_table(BINDINGS)
             .columns([
                 "profile_id",
@@ -231,10 +227,8 @@ impl<'a> Change<'a> {
                 self.observed_at.into(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .build_sqlx(PostgresQueryBuilder);
-        let inserted = sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *self.tx)
-            .await
+            .take();
+        let inserted = query_tx!(&mut self.tx, statement, query_with, execute)
             .map_err(internal("enroll Prusa printer"))?;
         current(inserted.rows_affected())
     }
@@ -251,12 +245,12 @@ impl<'a> Change<'a> {
             .and_where(Expr::col("id").ne(id))
             .and_where(Expr::col("hardware").eq(hardware.clone()))
             .take();
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table(BINDINGS)
             .value("online", printer.online)
             .value("state", printer.state.as_deref())
             .value("model", printer.model.as_deref())
-            .value("checked_at", Expr::current_timestamp())
+            .value("checked_at", self.tx.now())
             .value(
                 "hardware",
                 Func::coalesce([Expr::col("hardware"), hardware.clone()]),
@@ -273,10 +267,8 @@ impl<'a> Change<'a> {
                     .or(Expr::col("hardware").eq(hardware)),
             )
             .and_where(Expr::not_exists(duplicate))
-            .build_sqlx(PostgresQueryBuilder);
-        let updated = sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut *self.tx)
-            .await
+            .take();
+        let updated = query_tx!(&mut self.tx, statement, query_with, execute)
             .map_err(internal("refresh Prusa printer"))?;
         current(updated.rows_affected())
     }

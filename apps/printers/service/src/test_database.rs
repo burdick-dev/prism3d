@@ -1,5 +1,3 @@
-use printer_engine::Selected;
-
 use crate::database::{Engine, Pool};
 
 pub(crate) struct Database {
@@ -10,8 +8,12 @@ pub(crate) struct Database {
 
 impl Database {
     pub(crate) async fn new() -> Self {
-        match Selected::from_env() {
-            Selected::Postgres => {
+        Self::start(selected_engine()).await
+    }
+
+    pub(crate) async fn start(selected: Engine) -> Self {
+        match selected {
+            Engine::Postgres => {
                 let db = test_support::postgres().await;
                 let pool = Pool::Postgres(db.pool.clone());
                 assert_eq!(pool.engine(), Engine::Postgres);
@@ -31,7 +33,7 @@ impl Database {
                     _postgres: Some(db),
                 }
             }
-            Selected::Sqlite => {
+            Engine::Sqlite => {
                 let directory = tempfile::tempdir().unwrap();
                 let pool = Pool::connect(None, &directory.path().join("machines.sqlite3"))
                     .await
@@ -56,20 +58,32 @@ impl Database {
     }
 }
 
-mod printer_engine {
-    pub(super) enum Selected {
-        Postgres,
-        Sqlite,
+fn selected_engine() -> Engine {
+    match std::env::var("MACHINES_TEST_ENGINE") {
+        Ok(value) if value == "sqlite" => Engine::Sqlite,
+        Ok(value) if value == "postgres" => Engine::Postgres,
+        Err(std::env::VarError::NotPresent) => Engine::Postgres,
+        value => panic!("invalid MACHINES_TEST_ENGINE: {value:?}"),
     }
+}
 
-    impl Selected {
-        pub(super) fn from_env() -> Self {
-            match std::env::var("MACHINES_TEST_ENGINE") {
-                Ok(value) if value == "sqlite" => Self::Sqlite,
-                Ok(value) if value == "postgres" => Self::Postgres,
-                Err(std::env::VarError::NotPresent) => Self::Postgres,
-                value => panic!("invalid MACHINES_TEST_ENGINE: {value:?}"),
-            }
-        }
+#[tokio::test]
+async fn migration_refuses_a_database_with_peer_relations() {
+    let db = Database::new().await;
+    // Simulate a misconfigured destination without opening a peer owner pool.
+    match &db.pool {
+        Pool::Postgres(pool) => sqlx::raw_sql("create table project_models (id integer)")
+            .execute(pool)
+            .await
+            .map(drop),
+        Pool::Sqlite(pool) => sqlx::raw_sql("create table project_models (id integer)")
+            .execute(pool)
+            .await
+            .map(drop),
     }
+    .unwrap();
+    assert!(matches!(
+        db.pool.migrate().await,
+        Err(crate::database::MigrationError::SharedDatabase)
+    ));
 }

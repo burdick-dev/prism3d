@@ -1,21 +1,23 @@
 //! Opt-in recording of observed jobs. A printer session never waits for a
 //! camera, FTPS transfer or video encoder to finish.
 mod capture;
+mod dialect;
 mod edits;
 mod encode;
 mod library;
 mod native;
 mod worker;
 
+#[cfg(test)]
+mod fixtures;
+
 use axum::Router;
-use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::postgres::epoch_numeric as epoch;
+use crate::database::{Transaction, query_tx};
 
 pub(super) use capture::Recorder;
 pub use worker::run_timelapses;
@@ -30,16 +32,10 @@ pub(super) fn routes() -> Router<AppState> {
 
 /// Snapshot the workshop decision when the printer accepts the job. Neither
 /// a reconnect nor a preference edit can enable recording halfway through.
-pub(super) async fn open(db: &mut PgConnection, job: Uuid) -> sqlx::Result<bool> {
-    let basename = Func::cust("regexp_replace").args([
-        Expr::col(("j", "name")),
-        Expr::val(r"^.*[/\\]"),
-        Expr::val(""),
-    ]);
+pub(super) async fn open(tx: &mut Transaction<'_>, job: Uuid) -> sqlx::Result<bool> {
+    let basename = dialect::basename(tx.engine(), Expr::col(("j", "name")));
     let name = Func::coalesce([
-        Func::cust("nullif")
-            .args([Expr::from(basename), Expr::val("")])
-            .into(),
+        Func::cust("nullif").args([basename, Expr::val("")]).into(),
         Expr::val("Untitled print"),
     ]);
     let opening = Query::select()
@@ -52,6 +48,8 @@ pub(super) async fn open(db: &mut PgConnection, job: Uuid) -> sqlx::Result<bool>
             Expr::col(("p", "camera_rotation")),
             Expr::val(0_i16),
         ]))
+        .expr(tx.now())
+        .expr(tx.now())
         .from_as("jobs", "j")
         .join_as(
             JoinType::InnerJoin,
@@ -70,7 +68,7 @@ pub(super) async fn open(db: &mut PgConnection, job: Uuid) -> sqlx::Result<bool>
                     .and(Expr::col(("p", "protocol")).eq("bambu"))),
         )
         .take();
-    let (sql, args) = Query::insert()
+    let stmt = Query::insert()
         .into_table("timelapses")
         .columns([
             "id",
@@ -82,14 +80,14 @@ pub(super) async fn open(db: &mut PgConnection, job: Uuid) -> sqlx::Result<bool>
             "state",
             "still_revision",
             "rotation",
+            "created_at",
+            "available_at",
         ])
         .select_from(opening)
         .expect("the opening query selects each timelapse column")
         .returning(Query::returning().expr(Expr::col("kind").eq("layers")))
-        .build_sqlx(PostgresQueryBuilder);
-    let layers = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await?;
+        .take();
+    let layers = query_tx!(tx, stmt, query_scalar_with, fetch_optional)?;
     Ok(layers.unwrap_or(false))
 }
 

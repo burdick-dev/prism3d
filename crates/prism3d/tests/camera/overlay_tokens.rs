@@ -1,7 +1,9 @@
 //! Exercise the admin surface independently of the bearer-only viewer.
 use super::*;
+use crate::machines_sql;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
+use sqlx::Row;
 
 fn endpoint(app: &App) -> String {
     format!("{}/api/printers/overlay-tokens", app.url)
@@ -59,14 +61,39 @@ async fn the_secret_is_returned_once_and_only_its_digest_is_saved() {
     assert_eq!(tokens(&app).await, json!([]));
     let start = log.0.lock().unwrap().len();
     let (id, secret) = create(&app, &draft(&app, printer).await).await;
-    let (digest, stored): (Vec<u8>, String) =
-        sqlx::query_as("select token_hash, to_jsonb(t)::text from overlay_tokens t where id = $1")
+    let (digest, leaked): (Vec<u8>, bool) = machines_sql!(
+        &db.pool,
+        |pg| {
+            let (digest, stored): (Vec<u8>, String) = sqlx::query_as(
+                "select token_hash, to_jsonb(t)::text from overlay_tokens t where id = $1",
+            )
             .bind(id)
-            .fetch_one(&db.pool)
+            .fetch_one(pg)
             .await
             .unwrap();
+            (digest, stored.contains(&secret))
+        },
+        |sqlite| {
+            let row = sqlx::query("select * from overlay_tokens where id = $1")
+                .bind(id)
+                .fetch_one(sqlite)
+                .await
+                .unwrap();
+            // SQLite cannot put BLOBs into a JSON object. Inspect the bytes of
+            // every stored column, including any future columns.
+            let leaked = (0..row.len()).any(|column| {
+                row.get_unchecked::<Option<Vec<u8>>, _>(column)
+                    .is_some_and(|bytes| {
+                        bytes
+                            .windows(secret.len())
+                            .any(|part| part == secret.as_bytes())
+                    })
+            });
+            (row.get("token_hash"), leaked)
+        }
+    );
     assert_eq!(digest, Sha256::digest(secret.as_bytes()).to_vec());
-    assert!(!stored.contains(&secret));
+    assert!(!leaked);
 
     let mut video = draft(&app, printer).await;
     video["label"] = json!("Video");
@@ -110,13 +137,17 @@ async fn each_preset_expires_in_the_requested_number_of_hours() {
     for hours in [1, 24, 720, 8760] {
         body["lifetime_hours"] = json!(hours);
         let (id, _) = create(&app, &body).await;
-        let created: f64 = sqlx::query_scalar(
-            "select extract(epoch from created_at)::float8 from overlay_tokens where id = $1",
+        let created = machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+                "select created_at from overlay_tokens where id = $1"
+            )
+            .bind(id),
+            fetch_one
         )
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
         .unwrap();
+        let created =
+            created.timestamp() as f64 + f64::from(created.timestamp_subsec_micros()) / 1e6;
         let latest = &tokens(&app).await[0];
         assert_eq!(latest["id"], json!(id));
         assert_eq!(latest["fields"], body["fields"]);
@@ -197,33 +228,52 @@ async fn invalid_scopes_labels_and_lifetimes_are_refused_without_echoing_input()
 
 pub(super) async fn private_printer(db: &common::Database) -> Uuid {
     let profile = common::add_profile(&db.host_pool, "Private owner").await;
-    sqlx::query_scalar(
-        "with account as (
-            insert into prusa_accounts (profile_id, id, name, subject_hash, revision)
-            values ($1, gen_random_uuid(), 'Private', $2, gen_random_uuid())
-            returning profile_id, id, revision
-         )
-         insert into prusa_printers
-             (profile_id, account_id, verified_revision, id, provider_id, organization_id, name)
-         select profile_id, id, revision, gen_random_uuid(), 'one', '', 'Private printer'
-         from account returning id",
+    let (account, revision, printer) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    machines_sql!(&db.pool, |pool| {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "insert into prusa_accounts (profile_id, id, name, subject_hash, revision)
+             values ($1, $2, 'Private', $3, $4)",
+        )
+        .bind(profile)
+        .bind(account)
+        .bind(vec![0u8; 32])
+        .bind(revision)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into prusa_printers
+                 (profile_id, account_id, verified_revision, id, provider_id, organization_id, name)
+             values ($1, $2, $3, $4, 'one', '', 'Private printer')",
+        )
+        .bind(profile)
+        .bind(account)
+        .bind(revision)
+        .bind(printer)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    });
+    printer
+}
+
+pub(super) async fn unsaved_printer(db: &common::Database) -> Uuid {
+    let id = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into printers (id, name) values ($1, 'Unsaved')").bind(id),
+        execute
     )
-    .bind(profile)
-    .bind(vec![0u8; 32])
-    .fetch_one(&db.pool)
-    .await
-    .unwrap()
+    .unwrap();
+    id
 }
 
 #[tokio::test]
 async fn only_saved_shared_printers_can_be_selected() {
     let (db, app) = common::serve_with_database().await;
-    let unsaved: Uuid = sqlx::query_scalar(
-        "insert into printers (id, name) values (gen_random_uuid(), 'Unsaved') returning id",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
+    let unsaved = unsaved_printer(&db).await;
     for id in [unsaved, private_printer(&db).await, Uuid::new_v4()] {
         let response = common::client()
             .post(endpoint(&app))
@@ -244,38 +294,36 @@ async fn only_saved_shared_printers_can_be_selected() {
 async fn a_grant_cannot_cross_a_connection_change_while_it_is_being_created() {
     let db = common::database().await;
     let (app, printer) = workshop(&db, "http://live.test/stream").await;
-    // Hold the insert until the request has seen the old connection.
-    let mut edit = db.pool.begin().await.unwrap();
-    sqlx::query("lock table overlay_tokens in exclusive mode")
-        .execute(&mut *edit)
-        .await
-        .unwrap();
-    let replace = async {
-        while !sqlx::query_scalar::<_, bool>(
-            "select exists(select from pg_locks
-                where database = (select oid from pg_database where datname = current_database())
-                  and relation = 'overlay_tokens'::regclass and not granted
-                  and pg_backend_pid() = any(pg_blocking_pids(pid)))",
-        )
-        .fetch_one(&mut *edit)
-        .await
-        .unwrap()
-        {
-            tokio::task::yield_now().await;
-        }
-        sqlx::query("update printers set connection_revision = gen_random_uuid() where id = $1")
-            .bind(printer)
-            .execute(&mut *edit)
-            .await
-            .unwrap();
-        edit.commit().await.unwrap();
-    };
     let issue = common::client()
         .post(endpoint(&app))
         .json(&draft(&app, printer).await)
         .send();
-    let (result, ()) = within(Duration::from_secs(5), async {
-        tokio::join!(issue, replace)
+    let result = within(Duration::from_secs(5), async {
+        match &db.pool {
+            printer_service::database::Pool::Postgres(pool) => {
+                let mut edit = pool.begin().await.unwrap();
+                sqlx::query("lock table overlay_tokens in exclusive mode")
+                    .execute(&mut *edit)
+                    .await
+                    .unwrap();
+                tokio::join!(issue, replace_behind_pg_lock(edit, printer)).0
+            }
+            printer_service::database::Pool::Sqlite(pool) => {
+                let mut edit = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+                let replace = async {
+                    // The handler reads the old connection before taking the Host write fence.
+                    wait_for_admin_write(&db.host_pool).await;
+                    sqlx::query("update printers set connection_revision = $2 where id = $1")
+                        .bind(printer)
+                        .bind(Uuid::new_v4())
+                        .execute(&mut *edit)
+                        .await
+                        .unwrap();
+                    edit.commit().await.unwrap();
+                };
+                tokio::join!(issue, replace).0
+            }
+        }
     })
     .await;
     let response = result.unwrap();
@@ -287,16 +335,41 @@ async fn a_grant_cannot_cross_a_connection_change_while_it_is_being_created() {
     assert_eq!(tokens(&app).await, json!([]));
 }
 
+async fn replace_behind_pg_lock(mut edit: sqlx::PgTransaction<'_>, printer: Uuid) {
+    while !sqlx::query_scalar::<_, bool>(
+        "select exists(select from pg_locks
+            where database = (select oid from pg_database where datname = current_database())
+              and relation = 'overlay_tokens'::regclass and not granted
+              and pg_backend_pid() = any(pg_blocking_pids(pid)))",
+    )
+    .fetch_one(&mut *edit)
+    .await
+    .unwrap()
+    {
+        tokio::task::yield_now().await;
+    }
+    sqlx::query("update printers set connection_revision = $2 where id = $1")
+        .bind(printer)
+        .bind(Uuid::new_v4())
+        .execute(&mut *edit)
+        .await
+        .unwrap();
+    edit.commit().await.unwrap();
+}
+
 #[tokio::test]
 async fn replacement_revokes_old_grants_and_removal_deletes_them() {
     let db = common::database().await;
     let (app, printer) = workshop(&db, "http://live.test/stream").await;
     let (old, _) = create(&app, &draft(&app, printer).await).await;
-    sqlx::query("update printers set connection_revision = gen_random_uuid() where id = $1")
-        .bind(printer)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set connection_revision = $2 where id = $1")
+            .bind(printer)
+            .bind(Uuid::new_v4()),
+        execute
+    )
+    .unwrap();
     let (new, _) = create(&app, &draft(&app, printer).await).await;
     let list = tokens(&app).await;
     assert_eq!(list[0]["id"], json!(new));
@@ -310,9 +383,11 @@ async fn replacement_revokes_old_grants_and_removal_deletes_them() {
         .unwrap();
     assert_eq!(deleted.status(), 204);
     assert_eq!(tokens(&app).await, json!([]));
-    let remaining: i64 = sqlx::query_scalar("select count(*) from overlay_tokens")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let remaining: i64 = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select count(*) from overlay_tokens"),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(remaining, 0);
 }

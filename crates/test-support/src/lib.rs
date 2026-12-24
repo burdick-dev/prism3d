@@ -112,7 +112,7 @@ async fn start_server() -> Server {
 /// A disposable Machines database for tests without a Machines dependency.
 pub async fn machines_database() -> Postgres {
     let postgres = postgres().await;
-    sqlx::migrate!("../../apps/printers/service/migrations")
+    sqlx::migrate!("../../apps/printers/service/migrations/postgres")
         .run(&postgres.pool)
         .await
         .expect("Machines migrations");

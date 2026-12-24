@@ -3,13 +3,22 @@
 use std::process::Output;
 use std::time::Duration;
 
+use printer_service::database::Pool;
 use test_support::Postgres;
 use tokio::process::Command;
+
+mod common;
+use common::{MachinesDatabase, machines};
+
+enum Machines<'a> {
+    Fixture(&'a MachinesDatabase),
+    PostgresUrl(&'a str),
+}
 
 async fn migrate(
     phase: &str,
     host_url: &str,
-    machines: Option<&Postgres>,
+    machines: Machines<'_>,
     filament: Option<&Postgres>,
     production: Option<(&Postgres, bool)>,
 ) -> Output {
@@ -30,8 +39,11 @@ async fn migrate(
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         command.env("LLVM_PROFILE_FILE", profile);
     }
-    if let Some(db) = machines {
-        command.env("PRISM3D_MACHINES_DATABASE_URL", &db.url);
+    match machines {
+        Machines::Fixture(db) => db.configure(&mut command),
+        Machines::PostgresUrl(url) => {
+            command.env(common::machines::DATABASE_URL, url);
+        }
     }
     command.env(
         "PRISM3D_FILAMENT_DATABASE_URL",
@@ -65,22 +77,21 @@ async fn migrate(
 async fn the_migration_command_provisions_each_configured_store_without_starting_apps() {
     let (host, machines, filament, production) = tokio::join!(
         test_support::postgres(),
-        test_support::postgres(),
+        MachinesDatabase::empty(),
         test_support::postgres(),
         test_support::postgres(),
     );
     assert_eq!(
-        migrate("blank Host URL", "", Some(&machines), None, None)
-            .await
-            .status
-            .code(),
-        Some(1)
-    );
-    assert_eq!(
-        migrate("no Machines", &host.url, None, None, None)
-            .await
-            .status
-            .code(),
+        migrate(
+            "blank Host URL",
+            "",
+            Machines::Fixture(&machines),
+            None,
+            None
+        )
+        .await
+        .status
+        .code(),
         Some(1)
     );
     for (phase, inventory, queue) in [
@@ -92,7 +103,7 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
         let completed = migrate(
             phase,
             &host.url,
-            Some(&machines),
+            Machines::Fixture(&machines),
             inventory,
             Some((&production, queue)),
         )
@@ -105,7 +116,7 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
             String::from_utf8_lossy(&completed.stdout)
         );
         assert_schema(&host, [true, false, false, false]).await;
-        assert_schema(&machines, [false, true, false, false]).await;
+        assert_owner_schema(&machines.pool, [false, true, false, false]).await;
         assert_schema(&production, [false, false, false, queue]).await;
         if phase == "workshop only" {
             assert_schema(&filament, [false; 4]).await;
@@ -122,31 +133,50 @@ async fn the_migration_command_provisions_each_configured_store_without_starting
 }
 
 async fn assert_schema(db: &Postgres, owners: [bool; 4]) {
-    let (present, histories, old_column): (Vec<bool>, Vec<String>, bool) = sqlx::query_as(
-        "select array(select to_regclass('public.' || name) is not null
-                      from unnest(array['profiles','printers','spools','plate_requests',
-                                        'production_submissions','production_requests','production_jobs',
-                                        'production_bed_reviews','production_start_authorizations',
-                                        'projects']) name),
-                array(select tablename::text from pg_tables
-                      where schemaname = 'public' and tablename like '%migrations'),
-                exists (select from information_schema.columns
-                        where table_schema = 'public' and table_name = 'jobs'
-                          and column_name = 'dispatch_review_id')",
+    assert_owner_schema(&Pool::Postgres(db.pool.clone()), owners).await;
+}
+
+async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
+    let names = [
+        "profiles",
+        "printers",
+        "spools",
+        "plate_requests",
+        "production_submissions",
+        "production_requests",
+        "production_jobs",
+        "production_bed_reviews",
+        "production_start_authorizations",
+        "projects",
+    ];
+    for (name, expected) in names.into_iter().zip(owners.into_iter().chain([false; 6])) {
+        assert_eq!(machines::has_relation(pool, name).await, expected, "{name}");
+    }
+    assert!(!machines::has_column(pool, "jobs", "dispatch_review_id").await);
+    let histories: Vec<String> = machines_sql!(
+        pool,
+        |pg| sqlx::query_scalar(
+            "select tablename::text from pg_tables
+                      where schemaname = 'public' and tablename like '%migrations'"
+        )
+        .fetch_all(pg)
+        .await,
+        |local| sqlx::query_scalar(
+            "select name from sqlite_schema
+                      where type = 'table' and name like '%migrations'"
+        )
+        .fetch_all(local)
+        .await
     )
-    .fetch_one(&db.pool)
-    .await
-    .expect("inspect owner schema");
-    assert_eq!(present[..4], owners);
-    assert_eq!(present[4..], [false; 6]);
-    assert!(!old_column);
+    .unwrap();
     if owners.into_iter().any(|installed| installed) {
         assert_eq!(histories, ["_sqlx_migrations"]);
-        let versions: Vec<i64> =
-            sqlx::query_scalar("select version from _sqlx_migrations order by version")
-                .fetch_all(&db.pool)
-                .await
-                .unwrap();
+        let versions: Vec<i64> = machines_sql!(
+            pool,
+            sqlx::query_scalar("select version from _sqlx_migrations order by version"),
+            fetch_all
+        )
+        .unwrap();
         assert_eq!(versions, [1]);
     } else {
         assert!(histories.is_empty());
@@ -154,16 +184,14 @@ async fn assert_schema(db: &Postgres, owners: [bool; 4]) {
 }
 
 #[tokio::test]
-async fn migrate_provisions_a_fresh_sqlite_host_without_preparing_sign_in() {
+async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sign_in() {
     let folder = tempfile::tempdir().unwrap();
-    let machines = test_support::postgres().await;
     let path = folder.path().join("host.sqlite3");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command
         .current_dir(folder.path())
         .env_clear()
         .arg("migrate")
-        .env("PRISM3D_MACHINES_DATABASE_URL", &machines.url)
         .env("PRISM3D_FILAMENT_DATABASE_URL", "")
         .kill_on_drop(true);
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
@@ -178,7 +206,19 @@ async fn migrate_provisions_a_fresh_sqlite_host_without_preparing_sign_in() {
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );
-    assert_schema(&machines, [false, true, false, false]).await;
+    let machines_path = folder.path().join(machines::SQLITE_FILE);
+    let machines = Pool::Sqlite(
+        sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(machines_path),
+        )
+        .await
+        .expect("migrate created the default Machines SQLite database"),
+    );
+    assert_eq!(
+        machines::assert_native_engine(&machines).await,
+        printer_service::database::Engine::Sqlite
+    );
+    assert_owner_schema(&machines, [false, true, false, false]).await;
 
     let host = prism3d_host::HostPool::connect_existing(None, &path)
         .await
@@ -199,7 +239,7 @@ async fn migrate_provisions_a_fresh_sqlite_host_without_preparing_sign_in() {
 async fn migrate_a_bad_host_does_not_initialize_peer_databases() {
     let (wrong_owner, machines, filament) = tokio::join!(
         test_support::machines_database(),
-        test_support::postgres(),
+        MachinesDatabase::empty(),
         test_support::postgres(),
     );
     // A malformed PostgreSQL connection and a healthy database with the wrong
@@ -208,9 +248,16 @@ async fn migrate_a_bad_host_does_not_initialize_peer_databases() {
         ("unopenable Host", "postgres://["),
         ("wrong owner for Host", wrong_owner.url.as_str()),
     ] {
-        let refused = migrate(phase, url, Some(&machines), Some(&filament), None).await;
+        let refused = migrate(
+            phase,
+            url,
+            Machines::Fixture(&machines),
+            Some(&filament),
+            None,
+        )
+        .await;
         assert_eq!(refused.status.code(), Some(1), "{phase}");
-        assert_schema(&machines, [false; 4]).await;
+        assert_owner_schema(&machines.pool, [false; 4]).await;
         assert_schema(&filament, [false; 4]).await;
         assert_schema(&wrong_owner, [false, true, false, false]).await;
     }
@@ -219,12 +266,18 @@ async fn migrate_a_bad_host_does_not_initialize_peer_databases() {
 #[tokio::test]
 async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
     let (host, repaired_machines) =
-        tokio::join!(test_support::postgres(), test_support::postgres());
+        tokio::join!(test_support::postgres(), MachinesDatabase::empty());
     assert_eq!(
-        migrate("duplicate database", &host.url, Some(&host), None, None)
-            .await
-            .status
-            .code(),
+        migrate(
+            "duplicate database",
+            &host.url,
+            Machines::PostgresUrl(&host.url),
+            None,
+            None
+        )
+        .await
+        .status
+        .code(),
         Some(1)
     );
     assert_schema(&host, [true, false, false, false]).await;
@@ -232,7 +285,7 @@ async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
         migrate(
             "corrected database",
             &host.url,
-            Some(&repaired_machines),
+            Machines::Fixture(&repaired_machines),
             None,
             None
         )
@@ -240,5 +293,5 @@ async fn a_database_selected_for_two_owners_cannot_gain_the_second_schema() {
         .status
         .success()
     );
-    assert_schema(&repaired_machines, [false, true, false, false]).await;
+    assert_owner_schema(&repaired_machines.pool, [false, true, false, false]).await;
 }

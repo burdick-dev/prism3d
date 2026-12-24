@@ -32,13 +32,15 @@ async fn assert_location_refused(response: reqwest::Response) {
 async fn a_saved_generic_printer_without_a_location_lists_both_fields_as_null() {
     let db = common::database().await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, model)
-         values ($1, 'Klipper', 'moonraker', 'http://127.0.0.1:9', 'other-moonraker')",
+    crate::machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, model)
+             values ($1, 'Klipper', 'moonraker', 'http://127.0.0.1:9', 'other-moonraker')",
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let app = common::serve(&db).await;
     let printers = listed(&app).await;

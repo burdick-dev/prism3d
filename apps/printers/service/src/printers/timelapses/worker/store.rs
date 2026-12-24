@@ -1,9 +1,9 @@
-use futures::Stream;
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query, TableRef, UnionType};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool, types::Json};
+use futures::stream::BoxStream;
+use sea_query::{Expr, ExprTrait, Order, Query, TableRef, UnionType};
+use sqlx::types::Json;
 use uuid::Uuid;
 
+use crate::database::{Engine, Pool, query_pool};
 use crate::printers::bambu::timelapse::Recording;
 
 #[derive(sqlx::FromRow)]
@@ -32,8 +32,8 @@ pub(super) struct Render {
     pub replace_original: bool,
 }
 
-pub(super) async fn queue_closed_captures(pool: &PgPool) -> sqlx::Result<()> {
-    let (sql, args) = Query::update()
+pub(super) async fn queue_closed_captures(pool: &Pool) -> sqlx::Result<()> {
+    let stmt = Query::update()
         .table(TableRef::from("timelapses").alias("t"))
         .value("state", "processing")
         .from(TableRef::from("jobs").alias("j"))
@@ -41,14 +41,12 @@ pub(super) async fn queue_closed_captures(pool: &PgPool) -> sqlx::Result<()> {
         .and_where(Expr::col(("t", "kind")).eq("layers"))
         .and_where(Expr::col(("t", "state")).eq("capturing"))
         .and_where(Expr::col(("j", "ended_at")).is_not_null())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    query_pool!(pool, stmt, query_with, execute)?;
     Ok(())
 }
 
-pub(super) async fn next(pool: &PgPool) -> sqlx::Result<Option<Pending>> {
+pub(super) async fn next(pool: &Pool) -> sqlx::Result<Option<Pending>> {
     let renders = Query::select()
         .columns(["clip_id", "id", "created_at"])
         .from("timelapse_renders")
@@ -62,71 +60,81 @@ pub(super) async fn next(pool: &PgPool) -> sqlx::Result<Option<Pending>> {
         .and_where(Expr::col("state").eq("processing"))
         .union(UnionType::All, renders)
         .take();
-    let (sql, args) = Query::select()
+    let stmt = Query::select()
         .columns(["id", "render"])
         .from_subquery(candidates, "candidates")
         .order_by("queued", Order::Asc)
         .limit(1)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    query_pool!(pool, stmt, query_as_with, fetch_optional)
 }
 
-pub(super) async fn capture(pool: &PgPool, id: Uuid) -> sqlx::Result<Capture> {
-    let (sql, args) = Query::select()
+pub(super) async fn capture(pool: &Pool, id: Uuid) -> sqlx::Result<Capture> {
+    let stmt = Query::select()
         .columns(["kind", "printer_id", "rotation", "layers", "selected_file"])
         .from("timelapses")
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
+        .take();
+    query_pool!(pool, stmt, query_as_with, fetch_one)
 }
 
-pub(super) fn frames(pool: &PgPool, id: Uuid) -> impl Stream<Item = sqlx::Result<Vec<u8>>> + '_ {
-    let (sql, args) = Query::select()
+pub(super) fn frames(pool: &Pool, id: Uuid) -> BoxStream<'_, sqlx::Result<Vec<u8>>> {
+    let stmt = Query::select()
         .column("jpeg")
         .from("timelapse_frames")
         .and_where(Expr::col("clip_id").eq(id))
         .order_by("layer", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args).fetch(pool)
+        .take();
+    query_pool!(pool, stmt, query_scalar_with, fetch)
 }
 
-pub(super) async fn begin_render(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Render>> {
-    let (sql, args) = Query::update()
-        .table(TableRef::from("timelapse_renders").alias("r"))
+pub(super) async fn begin_render(pool: &Pool, id: Uuid) -> sqlx::Result<Option<Render>> {
+    const RENDER: &str = "timelapse_renders";
+    let mut stmt = Query::update()
+        .table(RENDER)
         .value("state", "running")
         .value("progress", 0)
-        .from(TableRef::from("timelapses").alias("t"))
-        .and_where(Expr::col(("r", "id")).eq(id))
-        .and_where(Expr::col(("t", "id")).equals(("r", "clip_id")))
-        .and_where(Expr::col(("r", "state")).is_in(["queued", "running"]))
-        .returning(Query::returning().columns([
-            ("r", "start_seconds"),
-            ("r", "end_seconds"),
-            ("r", "speed"),
-            ("r", "volume"),
-            ("r", "music"),
-            ("t", "video"),
-            ("r", "replace_original"),
-        ]))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .and_where(Expr::col((RENDER, "id")).eq(id))
+        .and_where(Expr::col((RENDER, "state")).is_in(["queued", "running"]))
+        .take();
+    let video = match pool.engine() {
+        Engine::Postgres => {
+            stmt.from(TableRef::from("timelapses").alias("t"))
+                .and_where(Expr::col(("t", "id")).equals((RENDER, "clip_id")));
+            Expr::col(("t", "video"))
+        }
+        // SQLite RETURNING can't see tables in UPDATE FROM. The FK guarantees
+        // the clip exists; read its bytes in the same statement as the claim.
+        Engine::Sqlite => Expr::cust_with_expr(
+            "? AS video",
+            Expr::from(
+                Query::select()
+                    .column("video")
+                    .from("timelapses")
+                    .and_where(Expr::col(("timelapses", "id")).equals((RENDER, "clip_id")))
+                    .take(),
+            ),
+        ),
+    };
+    let spec = [
+        "start_seconds",
+        "end_seconds",
+        "speed",
+        "volume",
+        "music",
+        "replace_original",
+    ];
+    stmt.returning(Query::returning().exprs(spec.map(Expr::col).into_iter().chain([video])));
+    query_pool!(pool, stmt, query_as_with, fetch_optional)
 }
 
-pub(super) async fn progress(pool: &PgPool, id: Uuid, percent: i32) -> sqlx::Result<bool> {
-    let (sql, args) = Query::update()
+pub(super) async fn progress(pool: &Pool, id: Uuid, percent: i32) -> sqlx::Result<bool> {
+    let stmt = Query::update()
         .table("timelapse_renders")
         .value("progress", percent)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("state").eq("running"))
-        .build_sqlx(PostgresQueryBuilder);
-    let result = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await?;
+        .take();
+    let result = query_pool!(pool, stmt, query_with, execute)?;
     Ok(result.rows_affected() != 0)
 }

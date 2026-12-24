@@ -1,12 +1,17 @@
 //! Read the same printer card for the fleet and for a single printer.
 
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query, SelectStatement};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool, types::Json};
+use chrono::{TimeDelta, Utc};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::PRINTERS;
-use crate::postgres::{epoch, is_not_distinct_from, minute_ago, overlay_revision};
+use crate::database::{
+    Engine, Pool,
+    expressions::{duration_seconds, epoch},
+    query_pool,
+};
+use crate::postgres::is_not_distinct_from;
 use crate::printers::{
     camera,
     errors::Raised,
@@ -36,6 +41,7 @@ pub struct Printer {
     pub serial: Option<String>,
     pub(in crate::printers) connection_revision: Option<Uuid>,
     /// Admin preview precondition, including the discovery report it displayed.
+    #[sqlx(skip)]
     pub(in crate::printers) overlay_revision: Vec<Uuid>,
     pub(in crate::printers) developer_mode: Option<String>,
     pub(in crate::printers) bambu_manual: bool,
@@ -68,14 +74,36 @@ pub struct Printer {
     pub(in crate::printers) discovery: camera::Discovery,
 }
 
+#[derive(sqlx::FromRow)]
+struct Card {
+    #[sqlx(flatten)]
+    printer: Printer,
+    saved_connection_revision: Uuid,
+    camera_revision: Uuid,
+    still_revision: Uuid,
+    webcam_revision: Uuid,
+}
+
+impl Card {
+    fn into_printer(mut self) -> Printer {
+        self.printer.overlay_revision = vec![
+            self.saved_connection_revision,
+            self.camera_revision,
+            self.still_revision,
+            self.webcam_revision,
+        ];
+        self.printer
+    }
+}
+
 /// The same card fields and time expressions for a single printer and the fleet.
-fn cards() -> SelectStatement {
+fn cards(engine: Engine) -> SelectStatement {
     let bambu = Expr::col("protocol").eq("bambu");
     let expose_binding = bambu.clone().or(Expr::col("protocol")
         .eq("prusalink")
         .and(Expr::col("prusa_hardware").is_not_null()));
     let job = Query::select()
-        .expr(epoch(Expr::col("started_at")))
+        .expr(epoch(engine, Expr::col("started_at")))
         .from("jobs")
         .and_where(Expr::col(("jobs", "printer_id")).eq(Expr::col((PRINTERS, "id"))))
         .and_where(Expr::col("ended_at").is_null())
@@ -126,7 +154,10 @@ fn cards() -> SelectStatement {
             Expr::case(expose_binding, Expr::col("connection_revision")).finally(Expr::null()),
             "connection_revision",
         )
-        .expr_as(overlay_revision(), "overlay_revision")
+        .expr_as(
+            Expr::col("connection_revision"),
+            "saved_connection_revision",
+        )
         .expr_as(
             Expr::case(bambu, Expr::col("developer_mode")).finally(Expr::null()),
             "developer_mode",
@@ -134,62 +165,59 @@ fn cards() -> SelectStatement {
         .expr_as(job, "job_started_at")
         .from(PRINTERS)
         .and_where(Expr::col("address").is_not_null());
-    card_times(&mut cards);
+    card_times(&mut cards, engine);
     cards
 }
 
-fn card_times(cards: &mut SelectStatement) {
-    let recently_resumed = Expr::col("resumed_at").gt(minute_ago());
+fn card_times(cards: &mut SelectStatement, engine: Engine) {
+    let minute_ago = match engine {
+        Engine::Postgres => crate::postgres::minute_ago(),
+        Engine::Sqlite => Expr::val(Utc::now() - TimeDelta::minutes(1)),
+    };
+    let recently_resumed = Expr::col("resumed_at").gt(minute_ago.clone());
+    let epoch = |name| epoch(engine, Expr::col(name));
     cards
-        .expr_as(epoch(Expr::col("job_ended_at")), "job_ended_at")
-        .expr_as(epoch(Expr::col("offline_since")), "offline_since")
+        .expr_as(epoch("job_ended_at"), "job_ended_at")
+        .expr_as(epoch("offline_since"), "offline_since")
         .expr_as(
             Expr::case(
-                Expr::col("back_at").gt(minute_ago()),
-                epoch(Expr::col("back_at").sub(Expr::col("offline_since"))),
+                Expr::col("back_at").gt(minute_ago),
+                duration_seconds(engine, Expr::col("offline_since"), Expr::col("back_at")),
             )
             .finally(Expr::null()),
             "offline_for",
         )
         .expr_as(
-            Expr::case(recently_resumed.clone(), epoch(Expr::col("resumed_at")))
-                .finally(Expr::null()),
+            Expr::case(recently_resumed.clone(), epoch("resumed_at")).finally(Expr::null()),
             "resumed_at",
         )
         .expr_as(
             Expr::case(
                 recently_resumed,
-                epoch(Expr::col("resumed_at").sub(Expr::col("paused_at"))),
+                duration_seconds(engine, Expr::col("paused_at"), Expr::col("resumed_at")),
             )
             .finally(Expr::null()),
             "paused_for",
         )
         .expr_as(
-            Expr::case(
-                Expr::col("job_state").eq("paused"),
-                epoch(Expr::col("paused_at")),
-            )
-            .finally(Expr::null()),
+            Expr::case(Expr::col("job_state").eq("paused"), epoch("paused_at"))
+                .finally(Expr::null()),
             "paused_at",
         )
-        .expr_as(epoch(Expr::col("door_opened_at")), "door_opened_at");
+        .expr_as(epoch("door_opened_at"), "door_opened_at");
 }
 
-pub async fn list(pool: &PgPool) -> Result<Vec<Printer>, sqlx::Error> {
-    let (sql, args) = cards()
-        .order_by("name", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await
+pub async fn list(pool: &Pool) -> Result<Vec<Printer>, sqlx::Error> {
+    let cards = cards(pool.engine()).order_by("name", Order::Asc).take();
+    let rows: Vec<Card> = query_pool!(pool, cards, query_as_with, fetch_all)?;
+    Ok(rows.into_iter().map(Card::into_printer).collect())
 }
 
 /// One saved printer, as the list shows it.
-pub async fn printer(pool: &PgPool, id: Uuid) -> Result<Option<Printer>, sqlx::Error> {
-    let (sql, args) = cards()
+pub async fn printer(pool: &Pool, id: Uuid) -> Result<Option<Printer>, sqlx::Error> {
+    let card = cards(pool.engine())
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
+        .take();
+    let row: Option<Card> = query_pool!(pool, card, query_as_with, fetch_optional)?;
+    Ok(row.map(Card::into_printer))
 }

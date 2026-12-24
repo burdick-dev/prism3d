@@ -132,11 +132,13 @@ async fn a_printer_wait_can_follow_a_change_after_the_snapshot() {
     });
     let rename = async {
         snapshot_seen.notified().await;
-        sqlx::query("update printers set name = 'Renamed' where id = $1::uuid")
-            .bind(&id)
-            .execute(&db.pool)
-            .await
-            .expect("rename");
+        machines_sql!(
+            &db.pool,
+            sqlx::query("update printers set name = 'Renamed' where id = $1")
+                .bind(uuid::Uuid::parse_str(&id).unwrap()),
+            execute
+        )
+        .expect("rename");
     };
     let (printer, ()) = tokio::join!(listed, rename);
     assert_eq!(printer["id"], id);
@@ -210,14 +212,17 @@ async fn a_new_sample_is_announced_by_its_printer() {
     let mut stream = Stream::open(&app).await;
     let id = add(&app, &address).await;
 
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value) \
-         values ($1::uuid, now() + interval '1 hour', 'bed', 23), \
-                ($1::uuid, now() + interval '1 hour', 'nozzle', 24)",
+    let at = chrono::Utc::now() + chrono::TimeDelta::hours(1);
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into readings (printer_id, at, series, value)
+             values ($1, $2, 'bed', 23), ($1, $2, 'nozzle', 24)",
+        )
+        .bind(uuid::Uuid::parse_str(&id).unwrap())
+        .bind(timestamp(at)),
+        execute
     )
-    .bind(&id)
-    .execute(&db.pool)
-    .await
     .expect("sample");
 
     stream
@@ -230,34 +235,40 @@ async fn a_printers_cleared_history_is_announced_as_a_sample() {
     let db = database().await;
     let app = common::serve(&db).await;
     // A printer with no session, so nothing but this test adds or clears its readings.
-    let id = uuid::Uuid::new_v4().to_string();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, status) \
-         values ($1::uuid, 'Voron', 'moonraker', 'http://127.0.0.1:9', 'unavailable')",
+    let id = uuid::Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, status)
+             values ($1, 'Voron', 'moonraker', 'http://127.0.0.1:9', 'unavailable')",
+        )
+        .bind(id),
+        execute
     )
-    .bind(&id)
-    .execute(&db.pool)
-    .await
     .expect("printer");
     let mut stream = Stream::open(&app).await;
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value) \
-         values ($1::uuid, now() + interval '1 hour', 'bed', 23)",
+    let at = chrono::Utc::now() + chrono::TimeDelta::hours(1);
+    machines_sql!(
+        &db.pool,
+        |timestamp| sqlx::query(
+            "insert into readings (printer_id, at, series, value) values ($1, $2, 'bed', 23)",
+        )
+        .bind(id)
+        .bind(timestamp(at)),
+        execute
     )
-    .bind(&id)
-    .execute(&db.pool)
-    .await
     .expect("sample");
     stream
         .next_where("sampled", |data| data["ids"] == json!([id]))
         .await;
 
     // An edit that points the printer at another machine clears what the last one read.
-    sqlx::query("delete from readings where printer_id = $1::uuid")
-        .bind(&id)
-        .execute(&db.pool)
-        .await
-        .expect("clear");
+    machines_sql!(
+        &db.pool,
+        sqlx::query("delete from readings where printer_id = $1").bind(id),
+        execute
+    )
+    .expect("clear");
 
     stream
         .next_where("sampled", |data| data["ids"] == json!([id]))
@@ -265,20 +276,44 @@ async fn a_printers_cleared_history_is_announced_as_a_sample() {
 }
 
 #[tokio::test]
-async fn a_listener_that_lost_its_connection_tells_every_stream_to_read_again() {
+async fn a_change_source_that_becomes_unavailable_tells_every_stream_to_read_again() {
     let db = database().await;
     let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
 
-    let ended: i64 = sqlx::query_scalar(
-        "select count(pg_terminate_backend(pid)) from pg_stat_activity \
-         where datname = current_database() \
-         and query ilike 'listen%printer_changes%' and pid <> pg_backend_pid()",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .expect("terminate");
-    assert_eq!(ended, 1);
+    match &db.pool {
+        printer_service::database::Pool::Postgres(pool) => {
+            let ended: i64 = sqlx::query_scalar(
+                "select count(pg_terminate_backend(pid)) from pg_stat_activity \
+                 where datname = current_database() \
+                 and query ilike 'listen%printer_changes%' and pid <> pg_backend_pid()",
+            )
+            .fetch_one(pool)
+            .await
+            .expect("terminate");
+            assert_eq!(ended, 1);
+        }
+        printer_service::database::Pool::Sqlite(pool) => {
+            sqlx::query("alter table printer_change_outbox rename to unavailable_outbox")
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
 
     stream.next_where("reset", |_| true).await;
+    if let Some(pool) = db.pool.sqlite() {
+        sqlx::query("alter table unavailable_outbox rename to printer_change_outbox")
+            .execute(pool)
+            .await
+            .unwrap();
+        // Re-baseline before the next insert; recovery is also announced as a reset.
+        stream.next_where("reset", |_| true).await;
+        let address = common::serve_fake(moonraker()).await;
+        let id = add(&app, &address).await;
+        assert_eq!(
+            stream.next_where("printer", names(&id)).await["name"],
+            "Voron"
+        );
+    }
 }

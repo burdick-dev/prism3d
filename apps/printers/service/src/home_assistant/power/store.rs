@@ -99,7 +99,7 @@ pub(super) async fn revisions(pool: &Pool, source: SourceId) -> sqlx::Result<Has
         .from(BINDINGS)
         .and_where(Expr::col("source_id").eq(Uuid::from(source)))
         .take();
-    let rows = query_pool!(pool, statement, query_as_with, fetch_all)?;
+    let rows: Vec<(Uuid, Uuid)> = query_pool!(pool, statement, query_as_with, fetch_all)?;
     Ok(rows.into_iter().collect())
 }
 
@@ -131,7 +131,7 @@ pub(super) async fn switch_at_revision(
 }
 
 pub(super) async fn lock_binding(
-    tx: &mut Transaction,
+    tx: &mut Transaction<'_>,
     printer_id: Uuid,
     revision: Uuid,
     source: SourceId,
@@ -146,7 +146,7 @@ pub(super) async fn lock_binding(
     Ok(matched.is_some())
 }
 
-pub(super) async fn begin_guarded(pool: &Pool) -> sqlx::Result<Transaction> {
+pub(super) async fn begin_guarded(pool: &Pool) -> sqlx::Result<Transaction<'static>> {
     match pool {
         Pool::Postgres(pool) => {
             // Ownership must be read from a new snapshot after acquiring the advisory lock.
@@ -174,7 +174,7 @@ async fn limit_wait(db: &mut PgConnection) -> sqlx::Result<()> {
 /// Removing an owner can't make the switch shared; changes to the target binding are
 /// separately excluded by its revision and row lock.
 pub(super) async fn lock_outlet(
-    tx: &mut Transaction,
+    tx: &mut Transaction<'_>,
     source: SourceId,
     entity_id: &str,
 ) -> sqlx::Result<()> {
@@ -198,7 +198,7 @@ pub(super) async fn lock_outlet(
 }
 
 pub(super) async fn has_other_owner(
-    tx: &mut Transaction,
+    tx: &mut Transaction<'_>,
     source: SourceId,
     entity_id: &str,
     printer_id: Uuid,
@@ -227,7 +227,7 @@ pub(super) async fn stage(
     source: SourceId,
     binding: &Binding,
     expected_revision: Option<Uuid>,
-) -> Result<Transaction, SaveError> {
+) -> Result<Transaction<'static>, SaveError> {
     timeout(SAVE_WAIT, async {
         let mut tx = begin_guarded(pool).await.map_err(SaveError::Database)?;
         if let Some(entity_id) = &binding.entities.plug_state {
@@ -243,7 +243,7 @@ pub(super) async fn stage(
 }
 
 async fn write_binding(
-    tx: &mut Transaction,
+    tx: &mut Transaction<'_>,
     source: SourceId,
     binding: &Binding,
     expected_revision: Option<Uuid>,
@@ -329,7 +329,7 @@ fn classify_save_error(engine: Engine, error: sqlx::Error) -> SaveError {
 
 /// Returns false when a different revision remains at this printer.
 pub(super) async fn detach(
-    tx: &mut Transaction,
+    tx: &mut Transaction<'_>,
     printer_id: Uuid,
     revision: Uuid,
 ) -> sqlx::Result<bool> {

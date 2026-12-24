@@ -76,10 +76,13 @@ async fn discovery_reads_only_the_selected_grant_and_never_adds_a_printer() {
         [format!("Bearer {}lab", fake::PRIVATE)]
     );
     assert_eq!(workshop.only_account(grace).await, other);
-    let count: i64 = sqlx::query_scalar("select count(*) from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let count: i64 = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
+        "select count(*) from printers"
+    )
+    .unwrap();
     assert_eq!(count, 0);
 }
 

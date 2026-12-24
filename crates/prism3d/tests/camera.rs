@@ -66,6 +66,26 @@ const ACCESS_CODE: &str = "1234abcd";
 const BAMBU_SIGN_IN: &str = "bblp:1234abcd";
 const SERIAL: &str = "0938AC5B0600334";
 
+/// With the SQLite writer reserved by the fixture, wait for the request to reach its write fence.
+/// Middleware only reads the credential; the handler holds it through the Machines transaction.
+async fn wait_for_admin_write(host: &sqlx::PgPool) {
+    loop {
+        let result: Result<Uuid, _> = sqlx::query_scalar(
+            "select s.link_id from profile_sign_ins s join profiles p on p.id = s.profile_id
+             where p.workshop_role = 'admin' for update of s nowait",
+        )
+        .fetch_one(host)
+        .await;
+        match result {
+            Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => return,
+            other => {
+                other.expect("probe the fixture Admin credential");
+                tokio::task::yield_now().await;
+            }
+        }
+    }
+}
+
 /// Counts the connections the fake camera has taken, and those still open.
 #[derive(Clone, Default)]
 struct Camera {
@@ -305,13 +325,15 @@ async fn workshop(db: &common::Database, camera: &str) -> (App, Uuid) {
     }
     let app = common::serve_with(db, options).await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, status, model)
-         values ($1, 'U1', 'moonraker', 'http://127.0.0.1:9', 'connected', 'snapmaker-u1')",
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, status, model)
+             values ($1, 'U1', 'moonraker', 'http://127.0.0.1:9', 'connected', 'snapmaker-u1')",
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let response = edit(&app, id, json!({ "camera": camera })).await;
     assert_eq!(response.status(), 204);
@@ -858,16 +880,18 @@ async fn bambu_printer(db: &common::Database, model: &str, camera_port: u16) -> 
     };
     let app = common::serve_with(db, options).await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)
-         values ($1, 'H3C', 'bambu', '127.0.0.1:9', $2, 'connected', $3, 'bblp', $4)",
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, protocol, address, access_token, status, model, access_user, serial)
+             values ($1, 'H3C', 'bambu', '127.0.0.1:9', $2, 'connected', $3, 'bblp', $4)",
+        )
+        .bind(id)
+        .bind(ACCESS_CODE)
+        .bind(model)
+        .bind(SERIAL),
+        execute
     )
-    .bind(id)
-    .bind(ACCESS_CODE)
-    .bind(model)
-    .bind(SERIAL)
-    .execute(&db.pool)
-    .await
     .unwrap();
     (app, id)
 }

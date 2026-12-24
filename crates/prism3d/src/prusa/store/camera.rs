@@ -3,10 +3,10 @@
 
 use std::net::Ipv4Addr;
 
-use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
+use printer_service::database::{Read, expressions::lock};
+use printer_service::{query_pool, query_read, query_tx};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, Query};
 use serde::{Deserialize, Deserializer, Serialize};
-use sqlx::AssertSqlSafe;
 use url::Url;
 use uuid::Uuid;
 
@@ -29,20 +29,18 @@ impl Accounts<'_> {
         printer: Uuid,
     ) -> ApiResult<(Saved, PhotoTarget)> {
         let mut tx = self.write().await?;
-        let saved = self.lease(&mut *tx, action, check).await?;
-        let target = self.photo_target(&mut *tx, action, printer).await?;
-        let (sql, args) = Query::select()
+        let saved = self.lease(&mut tx, action, check).await?;
+        let target = self.photo_target((&mut tx).into(), action, printer).await?;
+        let statement = Query::select()
             .expr(Func::coalesce([
-                Expr::col("poll_retry_at").gt(Expr::current_timestamp()),
+                Expr::col("poll_retry_at").gt(tx.now()),
                 Expr::val(false),
             ]))
             .from(ACCOUNTS)
             .and_where(Expr::col("profile_id").eq(self.profile))
             .and_where(Expr::col("id").eq(action.id))
-            .build_sqlx(PostgresQueryBuilder);
-        let limited: bool = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut *tx)
-            .await
+            .take();
+        let limited: bool = query_tx!(&mut tx, statement, query_scalar_with, fetch_one)
             .map_err(internal("check Prusa photo backoff"))?;
         if limited {
             return Err(ApiError::Status(axum::http::StatusCode::TOO_MANY_REQUESTS));
@@ -51,13 +49,13 @@ impl Accounts<'_> {
         Ok((saved, target))
     }
 
-    pub async fn photo_target<'a>(
+    pub async fn photo_target(
         &self,
-        db: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
+        read: Read<'_, '_>,
         action: Action,
         printer: Uuid,
     ) -> ApiResult<PhotoTarget> {
-        let (sql, args) = Query::select()
+        let mut statement = Query::select()
             .column("provider_id")
             .expr(organization_id(Expr::col("organization_id")))
             .column("hardware")
@@ -65,13 +63,14 @@ impl Accounts<'_> {
             .and_where(action.binding_scope(self.profile))
             .and_where(Expr::col("id").eq(printer))
             .and_where(Expr::col("cloud_snapshots"))
-            .lock(LockType::Share)
-            .build_sqlx(PostgresQueryBuilder);
-        let (id, organization_id, hardware) = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_optional(db)
-            .await
-            .map_err(internal("check Prusa photo binding"))?
-            .ok_or(STALE)?;
+            .take();
+        if matches!(read, Read::Transaction(_)) {
+            lock(&mut statement, read.engine(), LockType::Share);
+        }
+        let (id, organization_id, hardware) =
+            query_read!(read, statement, query_as_with, fetch_optional)
+                .map_err(internal("check Prusa photo binding"))?
+                .ok_or(STALE)?;
         Ok(PhotoTarget {
             key: Key {
                 id,
@@ -136,7 +135,7 @@ impl Accounts<'_> {
     /// A media request rechecks only its own binding and sealed grant.
     /// Never refresh the grant or contact the provider on this path.
     pub async fn camera_target(&self, printer: Uuid, camera: Uuid) -> ApiResult<Option<Url>> {
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .column((ACCOUNTS, Asterisk))
             .columns([(BINDINGS, "buddy_camera_id"), (BINDINGS, "buddy_camera_ip")])
             .from(BINDINGS)
@@ -150,11 +149,10 @@ impl Accounts<'_> {
             .and_where(Expr::col((BINDINGS, "buddy_camera_id")).eq(camera))
             .and_where(Expr::col((BINDINGS, "verified_revision")).equals((ACCOUNTS, "revision")))
             .and_where(Expr::col((ACCOUNTS, "sealed_grant")).is_not_null())
-            .build_sqlx(PostgresQueryBuilder);
-        let target = sqlx::query_as_with::<_, Target, _>(AssertSqlSafe(sql), args)
-            .fetch_optional(self.pool)
-            .await
-            .map_err(internal("read personal Prusa camera"))?;
+            .take();
+        let target: Option<Target> =
+            query_pool!(self.pool, statement, query_as_with, fetch_optional)
+                .map_err(internal("read personal Prusa camera"))?;
         Ok(target
             .filter(|t| self.connected(&t.account))
             .and_then(|t| t.camera.url()))
@@ -166,8 +164,9 @@ mod tests {
     use super::*;
     use crate::SettingsKey;
     use crate::prusa::{Connector, Registration, Tokens};
+    use printer_service::database::Pool;
 
-    async fn saved_camera(access: &Accounts<'_>) -> (Uuid, Uuid, Uuid) {
+    async fn saved_camera(pool: &sqlx::PgPool, access: &Accounts<'_>) -> (Uuid, Uuid, Uuid) {
         let account = Uuid::new_v4();
         let revision = Uuid::new_v4();
         let printer = Uuid::new_v4();
@@ -189,7 +188,7 @@ mod tests {
         .bind(revision)
         .bind(subject.as_slice())
         .bind(sealed)
-        .execute(access.pool)
+        .execute(pool)
         .await
         .unwrap();
         sqlx::query(
@@ -202,7 +201,7 @@ mod tests {
         .bind(revision)
         .bind(printer)
         .bind(camera)
-        .execute(access.pool)
+        .execute(pool)
         .await
         .unwrap();
         (printer, camera, revision)
@@ -214,7 +213,7 @@ mod tests {
         let db = test_support::machines_database().await;
         let access = Accounts {
             profile: Uuid::new_v4(),
-            pool: &db.pool,
+            pool: &Pool::Postgres(db.pool.clone()),
             key: &SettingsKey::from_hex(&"ab".repeat(32)).unwrap(),
             app: &Registration {
                 transport: Connector::default().transport().unwrap(),
@@ -222,7 +221,7 @@ mod tests {
                 redirect_uri: "https://workshop.example/callback".into(),
             },
         };
-        let (printer, camera, revision) = saved_camera(&access).await;
+        let (printer, camera, revision) = saved_camera(&db.pool, &access).await;
         let resolve = || access.camera_target(printer, camera);
         assert_eq!(
             resolve().await.unwrap().unwrap().as_str(),

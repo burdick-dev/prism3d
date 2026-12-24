@@ -1,6 +1,7 @@
 //! Real JPEG captures, calibration storage and comparison through the workshop API.
 use super::plate_scene::{area, picture};
 use super::*;
+use crate::machines_sql;
 
 async fn fixture(db: &common::Database) -> (App, Uuid, Arc<AtomicUsize>) {
     let scene = Arc::new(AtomicUsize::new(0));
@@ -97,16 +98,19 @@ async fn a_check_compares_a_new_frame_to_the_exact_preview_and_never_clears_the_
     let db = common::database().await;
     let (app, id, scene) = fixture(&db).await;
     let endpoint = url(&app, id);
-    sqlx::query("update printers set job_state='complete',plate_cleared=false where id=$1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    let bed: Uuid = sqlx::query_scalar("select bed_revision from printers where id=$1")
-        .bind(id)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set job_state='complete',plate_cleared=false where id=$1")
+            .bind(id),
+        execute
+    )
+    .unwrap();
+    let bed: Uuid = machines_sql!(
+        &db.pool,
+        sqlx::query_scalar("select bed_revision from printers where id=$1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     let initial = get(&endpoint).await;
     assert_eq!(initial["references"], json!([]));
     assert!(initial["area"].is_null());
@@ -128,12 +132,12 @@ async fn a_check_compares_a_new_frame_to_the_exact_preview_and_never_clears_the_
             assert!(result["marks"].as_array().unwrap().contains(&json!(8080)));
         }
     }
-    let after: (Uuid, bool) =
-        sqlx::query_as("select bed_revision,plate_cleared from printers where id=$1")
-            .bind(id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let after: (Uuid, bool) = machines_sql!(
+        &db.pool,
+        sqlx::query_as("select bed_revision,plate_cleared from printers where id=$1").bind(id),
+        fetch_one
+    )
+    .unwrap();
     assert_eq!(after, (bed, false));
     let removed = post(
         &endpoint,
@@ -225,11 +229,14 @@ async fn calibration_is_bound_to_the_selected_camera_and_preview() {
     let saved = post(&endpoint, &area_saved, add(&photo), 200).await;
     post(&endpoint, &saved, add(&photo), 409).await;
     // A control-permission change can restart a session without changing the camera.
-    sqlx::query("update printers set connection_revision=gen_random_uuid() where id=$1")
-        .bind(id)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("update printers set connection_revision=$2 where id=$1")
+            .bind(id)
+            .bind(Uuid::new_v4()),
+        execute
+    )
+    .unwrap();
     assert_eq!(get(&endpoint).await, saved);
     assert_eq!(
         edit(&app, id, json!({"camera_rotation":90})).await.status(),
@@ -268,9 +275,16 @@ async fn reference_limit_is_atomic_and_removal_cannot_cross_printers() {
     }
     let preview = post(&endpoint, &current, json!({"action":"preview"}), 200).await;
     post(&endpoint, &current, add(&preview), 422).await;
-    let other: Uuid = sqlx::query_scalar(
-        "insert into printers (id, name, address) values (gen_random_uuid(),'Second','http://127.0.0.1:8') returning id"
-    ).fetch_one(&db.pool).await.unwrap();
+    let other = Uuid::new_v4();
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, address) values ($1,'Second','http://127.0.0.1:8')"
+        )
+        .bind(other),
+        execute
+    )
+    .unwrap();
     let second = url(&app, other);
     let settings = get(&second).await;
     post(&second, &settings, add(&preview), 409).await;

@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use axum::http::{HeaderMap, header};
 use passkey_support::{Authenticator, Browser, ada_in, call, grace_joins, setup_code};
+use printer_service::database::Pool;
 use prism3d::permissions::{self, Access, Action, Error, Grant, Job};
 use reqwest::{Method, StatusCode};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tokio::process::Command;
@@ -418,14 +420,23 @@ async fn a_machines_delete_holds_its_host_grant_until_the_write_finishes() {
     let grace = login(&app, &mut key).await;
     let printer = registered_printer(&db.pool).await;
     let mut gate = db.pool.begin().await.unwrap();
-    sqlx::query("select id from printers where id=$1 for update")
-        .bind(printer)
-        .fetch_one(&mut *gate)
-        .await
-        .unwrap();
+    if db.pool.postgres().is_some() {
+        let lock = Query::select()
+            .column("id")
+            .from("printers")
+            .and_where(Expr::col("id").eq(printer))
+            .lock(LockType::Update)
+            .take();
+        let locked: Uuid =
+            printer_service::query_tx!(&mut gate, lock, query_scalar_with, fetch_one).unwrap();
+        assert_eq!(locked, printer);
+    }
 
-    let deletion = tokio::spawn(delete_printer(app.clone(), grace.clone(), printer));
-    wait_for_lock(&db.pool).await;
+    let mut deletion = tokio::spawn(delete_printer(app.clone(), grace.clone(), printer));
+    tokio::select! {
+        result = &mut deletion => panic!("deletion finished before Machines unlocked: {result:?}"),
+        () = wait_for_delete_fence(&db, profile) => {}
+    }
     let demotion = tokio::spawn({
         let host = app.host.clone();
         async move { permissions::change(&host, &headers(&ada), profile, 1, Grant::Member(None)).await }
@@ -468,14 +479,18 @@ async fn a_machines_delete_waiting_on_its_host_credential_is_refused_after_revoc
     assert!(printer_is_registered(&db.pool, printer).await);
 }
 
-async fn registered_printer(pool: &PgPool) -> Uuid {
-    sqlx::query_scalar(
-        "insert into printers(id,name,address)
-         values(gen_random_uuid(),'Retiring','http://127.0.0.1:9') returning id",
+async fn registered_printer(pool: &Pool) -> Uuid {
+    let printer = Uuid::new_v4();
+    crate::machines_sql!(
+        pool,
+        sqlx::query(
+            "insert into printers(id,name,address) values($1,'Retiring','http://127.0.0.1:9')"
+        )
+        .bind(printer),
+        execute
     )
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    .unwrap();
+    printer
 }
 
 async fn delete_printer(app: common::App, cookie: String, printer: Uuid) -> StatusCode {
@@ -490,12 +505,45 @@ async fn delete_printer(app: common::App, cookie: String, printer: Uuid) -> Stat
     .0
 }
 
-async fn printer_is_registered(pool: &PgPool, printer: Uuid) -> bool {
-    sqlx::query_scalar("select exists(select from printers where id=$1 and address is not null)")
-        .bind(printer)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+async fn printer_is_registered(pool: &Pool, printer: Uuid) -> bool {
+    crate::machines_sql!(
+        pool,
+        sqlx::query_scalar(
+            "select exists(select 1 from printers where id=$1 and address is not null)"
+        )
+        .bind(printer),
+        fetch_one
+    )
+    .unwrap()
+}
+
+async fn wait_for_delete_fence(db: &common::Database, profile: Uuid) {
+    if let Some(pg) = db.pool.postgres() {
+        wait_for_lock(pg).await;
+        return;
+    }
+
+    // SQLite exposes no writer-wait list. While the fixture owns the writer slot,
+    // observe the deletion's Host grant before issuing the competing demotion.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match sqlx::query_scalar::<_, Uuid>(
+                "select id from profiles where id=$1 for update nowait",
+            )
+            .bind(profile)
+            .fetch_one(&db.host_pool)
+            .await
+            {
+                Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => {
+                    break;
+                }
+                result => assert_eq!(result.unwrap(), profile),
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("deletion holds its Host grant while Machines is locked");
 }
 
 async fn wait_for_lock(pool: &PgPool) {
@@ -573,20 +621,27 @@ async fn admins(pool: &PgPool) -> Vec<Uuid> {
         .unwrap()
 }
 
-async fn command(host_pool: &PgPool, args: &[&str]) -> std::process::Output {
+fn permissions_command(args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     cmd.env_clear()
         .env("RUST_LOG", "off")
-        .env(
-            "DATABASE_URL",
-            host_pool.connect_options().to_url_lossy().as_str(),
-        )
         .arg("permissions")
         .args(args);
     if let Some(path) = std::env::var_os("LLVM_PROFILE_FILE") {
         cmd.env("LLVM_PROFILE_FILE", path);
     }
-    cmd.output().await.unwrap()
+    cmd
+}
+
+async fn command(host_pool: &PgPool, args: &[&str]) -> std::process::Output {
+    permissions_command(args)
+        .env(
+            "DATABASE_URL",
+            host_pool.connect_options().to_url_lossy().as_str(),
+        )
+        .output()
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -601,7 +656,17 @@ async fn deployment_permissions_lists_only_profiles_from_the_host_store() {
                 "suspended": false, "printer_ids": null, "nominated": false}]),
     );
 
-    let wrong_owner = command(&db.pool, &["list"]).await;
+    let wrong_owner = match &db.pool {
+        Pool::Postgres(pool) => command(pool, &["list"]).await,
+        Pool::Sqlite(pool) => permissions_command(&["list"])
+            .env(
+                "PRISM3D_HOST_SQLITE_PATH",
+                pool.connect_options().get_filename(),
+            )
+            .output()
+            .await
+            .unwrap(),
+    };
     assert_eq!(wrong_owner.status.code(), Some(1));
     assert!(wrong_owner.stdout.is_empty());
 }

@@ -12,7 +12,6 @@ use axum::extract::State;
 use axum::response::Response;
 use axum::routing::get;
 use futures::FutureExt;
-use sqlx::PgPool;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -24,6 +23,7 @@ use super::pictures::Image;
 use super::pictures::Pictures;
 use super::status::PrinterStatus;
 use crate::app::AppState;
+use crate::database::Pool;
 
 /// How often a photo is taken in a print's last stretch.
 pub const EVERY: Duration = Duration::from_secs(15);
@@ -108,7 +108,7 @@ impl Finish {
         photos: &Pictures,
         printer: Uuid,
         update: &PrinterStatus,
-        camera: Option<(&PgPool, &Cameras)>,
+        camera: Option<(&Pool, &Cameras)>,
     ) -> Option<(String, Candidate)> {
         let finished = self.settle(photos, printer, update);
         if let (Some(job), Some((pool, cameras))) = (self.due(update, Instant::now()), camera) {

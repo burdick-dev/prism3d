@@ -2,9 +2,20 @@
 services:
   # Discover starts with no provider; browser fixtures must never search the web.
   searxng: !reset null
-  # Projects uses its local owner file. The other workshop owners keep their
-  # configured engines; this is a mixed-engine composition.
+  # Use local files for Projects and Machines, keeping the other owners on PostgreSQL.
   projects-postgres: !reset null
+  machines-postgres: !reset null
+  workshop-schema:
+    networks:
+      machines_database: !reset null
+    depends_on:
+      machines-postgres: !reset null
+    environment: &machines_sqlite
+      PRISM3D_MACHINES_DATABASE_URL: !reset null
+      PRISM3D_MACHINES_SQLITE_PATH: /var/lib/prism3d/settings/machines.sqlite3
+    volumes:
+      # The disposable runtime volume already has a directory writable by the image's UID.
+      - prism3d_settings:/var/lib/prism3d/settings
   projects:
     environment:
       DATABASE_URL: !reset null
@@ -29,9 +40,11 @@ services:
     ports:
       - "127.0.0.1:${PRISM3D_E2E_MOCKS_PORT:-9090}:${PRISM3D_E2E_MOCKS_PORT:-9090}"
     networks:
+      machines_database: !reset null
       default:
         aliases: [home-assistant]
     environment:
+      <<: *machines_sqlite
       PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:
@@ -60,8 +73,10 @@ services:
       retries: 20
 
 networks:
+  machines_database: !reset null
   projects_database: !reset null
 volumes:
+  machines_data: !reset null
   projects_data: !reset null
 
 configs:

@@ -1,17 +1,20 @@
 //! Keep the library projection separate from the worker's private inputs and video.
 use sea_query::{
-    CaseStatement, Expr, ExprTrait, Func, JoinType, LockType, Order, PostgresQueryBuilder, Query,
-    extension::postgres::{PgExpr, PgFunc},
+    CaseStatement, Expr, ExprTrait, Func, JoinType, LockType, Order, Query,
+    extension::postgres::PgFunc,
 };
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool, PgTransaction};
 use uuid::Uuid;
 
+use super::super::{dialect, json};
 use super::Library;
+use crate::database::{Engine, Pool, Transaction, expressions, query_pool, query_tx};
 use crate::printers::Protocol;
 
-pub(super) async fn library(pool: &PgPool) -> sqlx::Result<Library> {
-    let (sql, args) = Query::select()
+#[cfg(test)]
+mod tests;
+
+pub(super) async fn library(pool: &Pool) -> sqlx::Result<Library> {
+    let printer_list = Query::select()
         .columns(["id", "name"])
         .expr_as(Expr::col("protocol").eq(Protocol::Bambu.as_str()), "bambu")
         .expr_as(Expr::col("timelapse_mode"), "mode")
@@ -19,11 +22,10 @@ pub(super) async fn library(pool: &PgPool) -> sqlx::Result<Library> {
         .and_where(Expr::col("address").is_not_null())
         .order_by("name", Order::Asc)
         .order_by("id", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let printers = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
-    let (sql, args) = Query::select()
+        .take();
+    let printers = query_pool!(pool, printer_list, query_as_with, fetch_all)?;
+    let engine = pool.engine();
+    let clip_list = Query::select()
         .columns(
             [
                 "id",
@@ -41,14 +43,11 @@ pub(super) async fn library(pool: &PgPool) -> sqlx::Result<Library> {
             .map(|column| ("t", column)),
         )
         .expr_as(
-            Func::cast_as(
-                super::super::epoch(Expr::col(("t", "created_at"))),
-                "float8",
-            ),
+            expressions::epoch(engine, Expr::col(("t", "created_at"))),
             "created_at",
         )
-        .expr_as(review_choices(), "choices")
-        .expr_as(render_status(), "render")
+        .expr_as(review_choices(engine), "choices")
+        .expr_as(render_status(engine), "render")
         .from_as("timelapses", "t")
         .join_as(
             JoinType::LeftJoin,
@@ -58,63 +57,117 @@ pub(super) async fn library(pool: &PgPool) -> sqlx::Result<Library> {
         )
         .order_by(("t", "created_at"), Order::Desc)
         .order_by(("t", "id"), Order::Desc)
-        .build_sqlx(PostgresQueryBuilder);
-    let clips = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+        .take();
+    let clips = query_pool!(pool, clip_list, query_as_with, fetch_all)?;
     Ok(Library { printers, clips })
 }
 
-fn review_choices() -> Expr {
-    // ARRAY(subquery) keeps the empty result a jsonb[] rather than a SQL NULL.
+fn review_choices(engine: Engine) -> Expr {
+    let projected = json_object(engine).args(["id", "name"].into_iter().flat_map(|field| {
+        [
+            Expr::val(field),
+            dialect::choice_text(engine, "choice", field),
+        ]
+    }));
+    let projection = match engine {
+        Engine::Postgres => projected,
+        Engine::Sqlite => Func::cust("json_group_array").arg(projected),
+    };
     let choices = Query::select()
-        .expr(Func::cust("jsonb_build_object").args([
-            Expr::val("id"),
-            Expr::col("choice").cast_json_field("id"),
-            Expr::val("name"),
-            Expr::col("choice").cast_json_field("name"),
-        ]))
+        .expr(projection)
         .from_function(
-            Func::cust("jsonb_array_elements").arg(Expr::col(("t", "choices"))),
+            Func::cust(dialect::choice_entries(engine)).arg(Expr::col(("t", "choices"))),
             "choice",
         )
         .and_where(Expr::col(("t", "state")).eq("review"))
         .take();
-    Expr::cust_with_expr("ARRAY $1", Expr::from(choices))
+    // Neither aggregation returns NULL when the clip is outside review.
+    match engine {
+        Engine::Postgres => Expr::cust_with_expr("to_jsonb(ARRAY $1)", Expr::from(choices)),
+        Engine::Sqlite => Expr::from(choices),
+    }
 }
 
-fn render_status() -> CaseStatement {
+fn json_object(engine: Engine) -> sea_query::FunctionCall {
+    Func::cust(match engine {
+        Engine::Postgres => "jsonb_build_object",
+        Engine::Sqlite => "json_object",
+    })
+}
+
+fn render_status(engine: Engine) -> CaseStatement {
+    let id = Expr::col(("r", "id"));
+    let uuid = match engine {
+        Engine::Postgres => id,
+        // JSON has no BLOB type. Expose the same canonical UUID string as PG.
+        Engine::Sqlite => Expr::cust_with_expr(
+            "(select lower(substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-' ||
+              substr(h, 13, 4) || '-' || substr(h, 17, 4) || '-' ||
+              substr(h, 21)) from (select hex(?) as h))",
+            id,
+        ),
+    };
     CaseStatement::new().case(
         Expr::col(("r", "id")).is_not_null(),
-        Func::cust("jsonb_build_object").args(
-            ["id", "progress", "state", "error"]
-                .into_iter()
-                .flat_map(|column| [Expr::val(column), Expr::col(("r", column))]),
+        json_object(engine).args(
+            [Expr::val("id"), uuid].into_iter().chain(
+                ["progress", "state", "error"]
+                    .into_iter()
+                    .flat_map(|column| [Expr::val(column), Expr::col(("r", column))]),
+            ),
         ),
     )
 }
 
 pub(super) async fn lock_printers(
-    db: &mut PgConnection,
+    tx: &mut Transaction<'_>,
     ids: &[Uuid],
 ) -> sqlx::Result<Vec<(Uuid, bool, String)>> {
-    let (sql, args) = Query::select()
+    let id = Expr::col("id");
+    let selected = match tx.engine() {
+        Engine::Postgres => id.eq(PgFunc::any(Expr::val(ids.to_vec()))),
+        Engine::Sqlite => id.in_subquery(
+            Query::select()
+                .expr(Func::cust("unhex").args([Expr::col(("input", "value")), Expr::val("-")]))
+                .from_function(Func::cust("json_each").arg(json(ids)?), "input")
+                .take(),
+        ),
+    };
+    let stmt = Query::select()
         .column("id")
         .expr(Expr::col("protocol").eq(Protocol::Bambu.as_str()))
         .column("timelapse_mode")
         .from("printers")
-        .and_where(Expr::col("id").eq(PgFunc::any(Expr::val(ids.to_vec()))))
+        .and_where(selected)
         .and_where(Expr::col("address").is_not_null())
         .order_by("id", Order::Asc)
         .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(db)
-        .await
+        .take();
+    query_tx!(tx, stmt, query_as_with, fetch_all)
 }
 
 pub(super) async fn save(
-    db: &mut PgConnection,
+    tx: &mut Transaction<'_>,
+    ids: &[Uuid],
+    modes: &[String],
+) -> sqlx::Result<()> {
+    if let Transaction::Postgres(tx) = tx {
+        return save_postgres(tx, ids, modes).await;
+    }
+    // The same writer reservation protects the whole validated batch.
+    for (id, mode) in ids.iter().zip(modes) {
+        let stmt = Query::update()
+            .table("printers")
+            .value("timelapse_mode", mode.as_str())
+            .and_where(Expr::col("id").eq(*id))
+            .take();
+        query_tx!(tx, stmt, query_with, execute)?;
+    }
+    Ok(())
+}
+
+async fn save_postgres(
+    db: &mut sqlx::PgConnection,
     ids: &[Uuid],
     modes: &[String],
 ) -> sqlx::Result<()> {
@@ -139,40 +192,34 @@ pub(super) enum Removal {
     Deleted,
 }
 
-pub(super) async fn remove(mut tx: PgTransaction<'_>, id: Uuid) -> sqlx::Result<Removal> {
-    let (sql, args) = Query::select()
+pub(super) async fn remove(mut tx: Transaction<'_>, id: Uuid) -> sqlx::Result<Removal> {
+    let clip = Query::select()
         .expr(Expr::col("state").is_in(["capturing", "processing"]))
         .from("timelapses")
         .and_where(Expr::col("id").eq(id))
         .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let busy: Option<bool> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    let busy: Option<bool> = query_tx!(&mut tx, clip, query_scalar_with, fetch_optional)?;
     let Some(busy) = busy else {
         return Ok(Removal::Missing);
     };
     // A render may have been queued while waiting for the clip lock.
     // Check in a new statement, locking even a failed render against retries.
-    let (sql, args) = Query::select()
+    let render = Query::select()
         .expr(Expr::col("state").is_in(["queued", "running"]))
         .from("timelapse_renders")
         .and_where(Expr::col("clip_id").eq(id))
         .lock(LockType::Update)
-        .build_sqlx(PostgresQueryBuilder);
-    let rendering: Option<bool> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(&mut *tx)
-        .await?;
+        .take();
+    let rendering: Option<bool> = query_tx!(&mut tx, render, query_scalar_with, fetch_optional)?;
     if busy || rendering == Some(true) {
         return Ok(Removal::Busy);
     }
-    let (sql, args) = Query::delete()
+    let delete = Query::delete()
         .from_table("timelapses")
         .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut *tx)
-        .await?;
+        .take();
+    query_tx!(&mut tx, delete, query_with, execute)?;
     tx.commit().await?;
     Ok(Removal::Deleted)
 }

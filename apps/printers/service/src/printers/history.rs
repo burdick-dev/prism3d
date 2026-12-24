@@ -1,5 +1,5 @@
 //! Sampled readings, for the graphs in the temperature and fan panels (ADR 0013). The printer
-//! service keeps one sample an interval of each connected printer's readings in Postgres, and
+//! service keeps one sample an interval of each connected printer's readings, and
 //! deletes samples past the retention period. Only the current job and when the last sample was
 //! taken are kept in memory.
 
@@ -7,16 +7,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use sea_query::{Expr, ExprTrait, Func, Order, PostgresQueryBuilder, Query};
-use sea_query_sqlx::SqlxBinder;
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::status::PrinterStatus;
 use super::status::Readings;
-use super::store::Connection;
+use crate::database::Pool;
 use shape::shape;
+
+mod store;
+pub use store::{clear, keep};
 
 /// How often a printer's readings are sampled, in seconds: far coarser than a poll, and fine
 /// enough that the shortest range still holds a few hundred samples.
@@ -142,7 +142,7 @@ impl History {
     /// One series over a range, from the samples kept.
     pub async fn series(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         id: Uuid,
         key: &str,
         range: Range,
@@ -150,14 +150,14 @@ impl History {
     ) -> sqlx::Result<View> {
         let job_started = match self.job_started(id) {
             Some(start) => Some(
-                open_job_start(pool, id)
+                store::open_job_start(pool, id)
                     .await?
                     .map_or(start, |open| std::cmp::min(open, start)),
             ),
             None => None,
         };
         let from = window(range, job_started, now);
-        let raw = samples(pool, id, key, from).await?;
+        let raw = store::samples(pool, id, key, from).await?;
         Ok(shape(raw, from, now, job_started))
     }
 
@@ -175,125 +175,6 @@ fn window(range: Range, job_started: Option<i64>, now: i64) -> i64 {
         (Range::Print, Some(start)) => start.clamp(now - KEPT, now),
         _ => now - range.seconds(),
     }
-}
-
-/// Deletes a printer's samples, as when it is pointed at what may be another machine: in the same
-/// transaction as that edit, after it. Its old session keeps nothing after, as `keep` waits on the
-/// edit's lock and writes only for the connection the printer still has.
-pub async fn clear(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> sqlx::Result<()> {
-    let (sql, args) = Query::delete()
-        .from_table("readings")
-        .and_where(Expr::col("printer_id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await
-        .map(|_| ())
-}
-
-/// Keeps a sample's readings and deletes the printer's samples past the retention period. A
-/// printer removed or pointed elsewhere meanwhile keeps nothing from this machine.
-pub async fn keep(pool: &PgPool, printer: &Connection, sample: Option<Sample>) {
-    let Some(sample) = sample else {
-        return;
-    };
-    let id = printer.id;
-    let at = sample.at;
-    let kept = keep_samples(pool, printer, sample).await;
-    let (sql, args) = Query::delete()
-        .from_table("readings")
-        .and_where(Expr::col("printer_id").eq(id))
-        .and_where(Expr::col("at").lt(timestamp(at - KEPT)))
-        .build_sqlx(PostgresQueryBuilder);
-    let pruned = sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(pool)
-        .await
-        .map(|_| ());
-    if let Err(error) = kept.and(pruned) {
-        tracing::warn!(printer = %id, %error, "readings were not kept");
-    }
-}
-
-async fn keep_samples(pool: &PgPool, printer: &Connection, sample: Sample) -> sqlx::Result<()> {
-    if sample.readings.is_empty() {
-        return Ok(());
-    }
-    let (series, rest): (Vec<String>, Vec<(f64, Option<f64>)>) = sample
-        .readings
-        .into_iter()
-        .map(|(key, value, target)| (key, (value, target)))
-        .unzip();
-    let (values, targets): (Vec<f64>, Vec<Option<f64>>) = rest.into_iter().unzip();
-    // PostgreSQL's multi-array unnest zips names, values and nullable targets into one batch.
-    // Keep its connection check and row lock in that statement: an edit's `clear` either
-    // removes this write, or this write waits and sees the new connection.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value, target)
-         select $1, to_timestamp($2::int8), series, value, target
-         from unnest($3::text[], $4::float8[], $5::float8[]) as sample (series, value, target)
-         where exists (select 1 from printers where id = $1 and address = $6
-                       and access_token is not distinct from $7 and serial is not distinct from $8
-                       for share)
-         on conflict do nothing",
-    )
-    .bind(printer.id)
-    .bind(sample.at)
-    .bind(&series)
-    .bind(&values)
-    .bind(&targets)
-    .bind(&printer.address)
-    .bind(&printer.token)
-    .bind(&printer.serial)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-fn timestamp(seconds: i64) -> Expr {
-    Func::cust("to_timestamp")
-        .arg(Func::cast_as(Expr::val(seconds), "int8"))
-        .into()
-}
-
-fn epoch_seconds(column: &'static str) -> Expr {
-    Func::cast_as(crate::postgres::epoch_numeric(Expr::col(column)), "int8").into()
-}
-
-/// When the printer's open job was first seen, which outlasts a restart of the service.
-async fn open_job_start(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<i64>> {
-    let (sql, args) = Query::select()
-        .expr(epoch_seconds("started_at"))
-        .from("jobs")
-        .and_where(Expr::col("printer_id").eq(id))
-        .and_where(Expr::col("ended_at").is_null())
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await
-}
-
-async fn samples(pool: &PgPool, id: Uuid, key: &str, from: i64) -> sqlx::Result<Vec<Point>> {
-    let (sql, args) = Query::select()
-        .expr(epoch_seconds("at"))
-        .columns(["value", "target"])
-        .from("readings")
-        .and_where(Expr::col("printer_id").eq(id))
-        .and_where(Expr::col("series").eq(key))
-        .and_where(Expr::col("at").gte(timestamp(from)))
-        .order_by("at", Order::Asc)
-        .build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<(i64, f64, Option<f64>)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(at, value, target)| Point {
-            at,
-            value: Some(value),
-            target,
-        })
-        .collect())
 }
 
 /// The current job and when it started: the same job carries on, a new one starts at its printed

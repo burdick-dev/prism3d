@@ -109,6 +109,11 @@ cargo test -p project-service --test library
 
 Overlapping fixtures within a binary share a disposable Postgres server, but each fixture gets an empty database and runs its own migrations. Queries that inspect or terminate sessions by activity must limit them to the fixture's database. Projects Library fixtures also share a disposable RustFS server. Each gets a fresh bucket and a client on its own Tokio runtime. Use the fixture's bucket even when listing, corrupting or deleting objects. Testcontainers removes each server and its data when the last fixture using it drops.
 
+The Machines integration fixtures use `MACHINES_TEST_ENGINE=postgres` (the default)
+or `MACHINES_TEST_ENGINE=sqlite`. SQLite fixtures each own their migrated temporary
+file. `--test` targets that also exercise Host or Filament still use those owners'
+independent fixtures; switching Machines to SQLite does not skip or change them.
+
 For periodic work, `filament-service` tests can advance the current test's Tokio clock with `support::advance`. Set up the real connection first, then advance by the expected interval. The helper resumes time before the test waits for a database notification or WebSocket message, so the I/O timeout still bounds a real wait.
 
 ## Review

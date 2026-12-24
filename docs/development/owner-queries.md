@@ -63,9 +63,9 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `home_assistant::power::store::{limit_wait, lock_outlet}` | Keep the transaction-local timeout and the exact PostgreSQL advisory key used to fence a possibly absent row. |
 | Machines `printers::positions::{upsert, detach_missing}` | Zip typed arrays (including null elements and composite slot keys) in one statement; independent array matches have different semantics. |
 | Machines `printers::materials::{feed::append, occupancy::stamp, placement::lock_placement}` | Allocate contiguous feed positions atomically, zip complete composite keys, and retain the non-waiting table lock that orders placement and removal. |
-| Machines `printers::history::keep_samples` | Zip the sampled values with their nullable targets while checking the locked connection in the same insert. |
+| Machines `printers::history::store::keep_postgres` | Zip the sampled values with their nullable targets while checking the locked connection in the same insert. |
 | Machines `printers::timelapses::{capture::save_frame, library::store::save}` | Only a frame accepted by the job update may be inserted; keep bulk mode changes paired with their locked printer IDs. |
-| Machines `printers::usage::store::{append_revisions, set_replay_snapshot}` | Allocate ordered usage positions with the tail update in one writable CTE; read replay bounds and changes on one read-only snapshot. |
+| Machines `printers::usage::store::append_postgres` | Allocate ordered usage positions with the tail update in one writable CTE. Both engines read replay bounds and changes in one snapshot. |
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
 | Production `store::contains_foreign_relations` | Check PostgreSQL's catalogs and schema ownership before SQLx migrations. |
 
@@ -128,6 +128,24 @@ transaction is reacquired for the final membership, generation, and binding
 checks. A local per-project guard serializes working-directory publishers;
 PostgreSQL keeps its advisory lock. Managed Storage remains a separate owner
 with its own transactions, identity, and database.
+
+### Machines on SQLite
+
+Printers selects one Machines database. Its stores, including the existing
+bundled Prusa stores, share one SeaQuery execution boundary. PostgreSQL keeps
+its migration checksum, locks and native value types. SQLite uses 16-byte UUIDs,
+JSON text, and UTC timestamps with six fractional digits. It takes `BEGIN
+IMMEDIATE` before checking write preconditions; related reads use a deferred
+snapshot. Use the same writer for guarded batches and read trigger-normalized
+state back on that writer when SQLite `RETURNING` would show the earlier row.
+Host still owns identity and source grants; acquire those holds before the
+Machines writer when a command or edit requires both.
+
+Readings, job history, camera and timelapse metadata and bytes stay in Machines.
+The fleet stream follows a bounded SQLite journal of committed IDs and emits
+`reset` when its cursor falls behind or the journal becomes unavailable.
+PostgreSQL still uses `LISTEN` on `printer_changes`. Neither mechanism replaces
+the existing durable material, usage and recorded-print stream positions.
 
 The scoped `owner-handwritten-query` ast-grep rule inspects production Rust
 calls to the direct SQLx query APIs, including ordinary qualified calls inside

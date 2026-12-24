@@ -48,7 +48,7 @@ Commit detector state, review/output participation and the validated input curso
 
 The former shared bootstrap constrained `printers.place_id` and
 `job_events.spool_id` against Filament tables. The
-[Machines baseline](../../apps/printers/service/migrations/0001_machines.sql)
+[Machines baselines](../../apps/printers/service/migrations/)
 uses owner-local schema and never cascades into inventory. See the
 [cutover matrix](machines-filament-cutover.md).
 

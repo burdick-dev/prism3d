@@ -9,7 +9,6 @@
 
 mod printing_usage;
 
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use self::printing_usage::PendingEnd;
@@ -25,6 +24,7 @@ use super::job_records::noted;
 use super::job_records::open_job;
 use super::status::PrinterStatus;
 use super::usage::{OccupancyStamps, Sample, Usage};
+use crate::database::Pool;
 
 /// One printer's open job, kept by its session.
 pub(super) struct Jobs {
@@ -102,7 +102,7 @@ impl Jobs {
     #[cfg(test)]
     pub(super) async fn observe(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         update: &PrinterStatus,
     ) -> Result<Option<Uuid>, sqlx::Error> {
         self.observe_with_occupancy(pool, update, &OccupancyStamps::new())
@@ -111,7 +111,7 @@ impl Jobs {
 
     pub(super) async fn observe_with_occupancy(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         update: &PrinterStatus,
         occupancy: &OccupancyStamps,
     ) -> Result<Option<Uuid>, sqlx::Error> {
@@ -170,7 +170,7 @@ impl Jobs {
     /// identifying a job. Ordinary polls of a known job need no lookup.
     async fn replayed(
         &self,
-        pool: &PgPool,
+        pool: &Pool,
         update: &PrinterStatus,
         step: Step,
     ) -> sqlx::Result<bool> {
@@ -189,7 +189,7 @@ impl Jobs {
 
     /// A terminal poll may be the first positive reading. After the job is
     /// closed only a matching native ID can supply late flow evidence.
-    async fn note_flow(&mut self, pool: &PgPool, update: &PrinterStatus) -> sqlx::Result<()> {
+    async fn note_flow(&mut self, pool: &Pool, update: &PrinterStatus) -> sqlx::Result<()> {
         if !update.filament_flowed || update.state == "unavailable" || !names_a_job(update) {
             return Ok(());
         }
@@ -214,7 +214,7 @@ impl Jobs {
     }
 
     /// Reads the job an earlier session left open, or else the printer's latest ended job.
-    async fn load(&mut self, pool: &PgPool) -> Result<(), sqlx::Error> {
+    async fn load(&mut self, pool: &Pool) -> Result<(), sqlx::Error> {
         self.open = open_job(pool, self.printer).await?;
         match &self.open {
             Some(open) => self.noted = noted(pool, open.id).await?,
@@ -226,7 +226,7 @@ impl Jobs {
 
     /// Records the poll's errors without holding up the job's own start, pause, or end. An error
     /// that is not written is tried again on the next poll while its job is open.
-    async fn try_note_errors(&mut self, pool: &PgPool, update: &PrinterStatus) {
+    async fn try_note_errors(&mut self, pool: &Pool, update: &PrinterStatus) {
         if let Err(error) = self.note_errors(pool, update).await {
             tracing::warn!(printer = %self.printer, %error, "printer error was not recorded");
         }
@@ -234,7 +234,7 @@ impl Jobs {
 
     async fn take(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         sample: Sample<'_>,
         step: Step,
     ) -> Result<(), sqlx::Error> {
@@ -262,7 +262,7 @@ impl Jobs {
         }
     }
 
-    async fn start(&mut self, pool: &PgPool, sample: Sample<'_>) -> Result<(), sqlx::Error> {
+    async fn start(&mut self, pool: &Pool, sample: Sample<'_>) -> Result<(), sqlx::Error> {
         self.open = Some(insert_job(pool, self.printer, sample).await?);
         self.continuous = sample
             .update
@@ -279,7 +279,7 @@ impl Jobs {
     /// as the printer's state then makes it.
     async fn note_errors(
         &mut self,
-        pool: &PgPool,
+        pool: &Pool,
         update: &PrinterStatus,
     ) -> Result<(), sqlx::Error> {
         let Some(open) = self.open.as_ref() else {
@@ -300,7 +300,7 @@ impl Jobs {
         Ok(())
     }
 
-    async fn pause(&mut self, pool: &PgPool, paused: bool) -> Result<(), sqlx::Error> {
+    async fn pause(&mut self, pool: &Pool, paused: bool) -> Result<(), sqlx::Error> {
         let Some(open) = self.open.as_mut() else {
             return Ok(());
         };
@@ -311,7 +311,7 @@ impl Jobs {
     }
 
     /// Saves the printer's id for the open job once the printer gives one it did not at the start.
-    async fn identify(&mut self, pool: &PgPool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
+    async fn identify(&mut self, pool: &Pool, update: &PrinterStatus) -> Result<(), sqlx::Error> {
         let Some(open) = self.open.as_mut() else {
             return Ok(());
         };

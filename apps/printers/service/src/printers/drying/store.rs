@@ -71,7 +71,7 @@ pub(super) async fn open_runs(db: &mut Transaction<'_>, printer: Uuid) -> sqlx::
             "material_revision",
         ])
         .from(SPOTS)
-        .and_where(Expr::col("run_id").eq_any(runs.iter().map(|run| run.id)))
+        .and_where(Expr::col("run_id").is_in(runs.iter().map(|run| run.id)))
         .and_where(Expr::col("present_until").is_null())
         .order_by_columns([
             ("run_id", Order::Asc),

@@ -1,11 +1,10 @@
 //! How to reach each saved printer.
 
-use sea_query::{Condition, Expr, ExprTrait, PostgresQueryBuilder, Query, SelectStatement};
-use sea_query_sqlx::SqlxBinder;
-use sqlx::{AssertSqlSafe, PgPool};
+use sea_query::{Condition, Expr, ExprTrait, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::PRINTERS;
+use crate::database::{Pool, Read, query_pool, query_read};
 use crate::postgres::is_not_distinct_from;
 use crate::printers::models;
 use crate::printers::protocol::Protocol;
@@ -75,21 +74,14 @@ fn to_connection(
     })
 }
 
-pub async fn connection(pool: &PgPool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
-    let (sql, args) = connected()
-        .and_where(Expr::col("id").eq(id))
-        .build_sqlx(PostgresQueryBuilder);
-    let row: Option<ConnectionRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_optional(pool)
-        .await?;
+pub async fn connection(pool: &Pool, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
+    let select = connected().and_where(Expr::col("id").eq(id)).take();
+    let row: Option<ConnectionRow> = query_pool!(pool, select, query_as_with, fetch_optional)?;
     Ok(row.and_then(to_connection))
 }
 
-pub async fn connections(pool: &PgPool) -> Result<Vec<Connection>, sqlx::Error> {
-    let (sql, args) = connected().build_sqlx(PostgresQueryBuilder);
-    let rows: Vec<ConnectionRow> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-        .fetch_all(pool)
-        .await?;
+pub async fn connections(pool: &Pool) -> Result<Vec<Connection>, sqlx::Error> {
+    let rows: Vec<ConnectionRow> = query_pool!(pool, connected(), query_as_with, fetch_all)?;
     Ok(rows.into_iter().filter_map(to_connection).collect())
 }
 
@@ -128,20 +120,18 @@ pub(super) fn matches_binding(printer: &Connection) -> Condition {
 
 /// The saved consent only applies to this exact session revision.
 pub(in crate::printers) async fn manual_for(
-    db: impl sqlx::PgExecutor<'_>,
+    db: Read<'_, '_>,
     printer: &Connection,
 ) -> sqlx::Result<Option<bool>> {
-    let (sql, args) = Query::select()
+    let manual = Query::select()
         .column("bambu_manual")
         .from(PRINTERS)
         .cond_where(matches_binding(printer))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_optional(db)
-        .await
+        .take();
+    query_read!(db, manual, query_scalar_with, fetch_optional)
 }
 
-pub(in crate::printers) async fn session_is_current(pool: &PgPool, printer: &Connection) -> bool {
+pub(in crate::printers) async fn session_is_current(pool: &Pool, printer: &Connection) -> bool {
     let current = Query::select()
         .expr(1)
         .from(PRINTERS)
@@ -149,13 +139,13 @@ pub(in crate::printers) async fn session_is_current(pool: &PgPool, printer: &Con
         .and_where(Expr::col("connection_revision").eq(printer.revision))
         .and_where(Expr::col("address").is_not_null())
         .take();
-    let (sql, args) = Query::select()
-        .expr(Expr::exists(current))
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_one(pool)
-        .await
-        .unwrap_or(false)
+    query_pool!(
+        pool,
+        Query::select().expr(Expr::exists(current)),
+        query_scalar_with,
+        fetch_one
+    )
+    .unwrap_or(false)
 }
 
 #[cfg(test)]

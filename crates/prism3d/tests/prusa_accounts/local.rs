@@ -173,10 +173,13 @@ impl Workshop {
     }
 
     async fn no_local(&self) {
-        let count: i64 = sqlx::query_scalar("select count(*) from printers")
-            .fetch_one(&self.pool)
-            .await
-            .unwrap();
+        let count: i64 = machines_query!(
+            &self.pool,
+            query_scalar,
+            fetch_one,
+            "select count(*) from printers"
+        )
+        .unwrap();
         assert_eq!(count, 0);
     }
 }
@@ -208,10 +211,13 @@ async fn setup_waits_for_required_info_and_never_sends_the_raw_key_over_http() {
         .unwrap();
     assert_eq!(link.cleartext.load(Ordering::Relaxed), 0);
     assert!(w.fleet(ada).await[0]["local_id"].is_string());
-    let user: String = sqlx::query_scalar("select access_user from printers")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let user: String = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
+        "select access_user from printers"
+    )
+    .unwrap();
     assert_eq!(user, "maker");
 }
 
@@ -309,11 +315,11 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
         .await
         .unwrap();
     assert_eq!(history.status(), StatusCode::OK);
-    let kept: (String, String, Uuid, bool) = sqlx::query_as(
+    let kept: (String, String, Uuid, bool) = machines_query!(
+        &db.pool, query_as, fetch_one,
         "select p.name, p.location, p.buddy_camera_id, p.hardware = l.prusa_hardware
          from prusa_printers p cross join printers l where l.camera_url is null and l.serial is null",
-    )
-    .fetch_one(&db.pool).await.unwrap();
+    ).unwrap();
     assert_eq!(kept.0, "New name");
     assert_eq!(kept.1, "New location");
     assert_eq!(json!(kept.2), private["camera"]["id"]);
@@ -400,21 +406,26 @@ async fn only_same_origin_admin_owner_with_a_current_verified_binding_may_probe(
         StatusCode::FORBIDDEN
     );
     w.role(ada, "admin").await;
-    sqlx::query("update prusa_printers set hardware = null where profile_id = $1")
-        .bind(ada)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set hardware = null where profile_id = $1",
+        ada
+    )
+    .unwrap();
     assert_code(
         w.add_local(ada, &body).await,
         StatusCode::CONFLICT,
         "prusa_cloud_identity_missing",
     )
     .await;
-    sqlx::query("update prusa_printers set verified_revision = gen_random_uuid()")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update prusa_printers set verified_revision = $1",
+        Uuid::new_v4()
+    )
+    .unwrap();
     assert_eq!(w.add_local(ada, &body).await.status(), StatusCode::CONFLICT);
     assert_eq!(link.calls.load(Ordering::Relaxed), 0);
     w.no_local().await;
@@ -480,18 +491,15 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let (ada, printer) = w.owner("Ada").await;
-    for (pool, sql, expected) in [
-        (
-            &db.host_pool,
-            "update profiles set workshop_role = 'member'",
-            StatusCode::FORBIDDEN,
-        ),
-        (
-            &db.pool,
-            "update prusa_printers set hardware = repeat('x',32)::bytea",
-            StatusCode::CONFLICT,
-        ),
-        (&db.pool, "delete from prusa_accounts", StatusCode::CONFLICT),
+    enum Revoke {
+        Role,
+        Hardware,
+        Account,
+    }
+    for (change, expected) in [
+        (Revoke::Role, StatusCode::FORBIDDEN),
+        (Revoke::Hardware, StatusCode::CONFLICT),
+        (Revoke::Account, StatusCode::CONFLICT),
     ] {
         w.role(ada, "admin").await;
         let pause = Arc::new(Pause::default());
@@ -502,7 +510,19 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
         let body = draft(&printer, &link.serve().await);
         let revoke = async {
             pause.waiting.notified().await;
-            sqlx::query(sql).execute(pool).await.unwrap();
+            match change {
+                Revoke::Role => w.role(ada, "member").await,
+                Revoke::Hardware => machines_query!(
+                    &db.pool,
+                    execute,
+                    "update prusa_printers set hardware = $1",
+                    vec![b'x'; 32]
+                )
+                .unwrap(),
+                Revoke::Account => {
+                    machines_query!(&db.pool, execute, "delete from prusa_accounts").unwrap()
+                }
+            }
             pause.resume.notify_one();
         };
         let (reply, ()) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -536,11 +556,13 @@ async fn concurrent_confirmations_from_different_profiles_reuse_one_verified_con
     };
     let saved = one.json::<Value>().await.unwrap();
     assert_eq!(saved, two.json::<Value>().await.unwrap());
-    let rows: Vec<(Uuid, String, Option<String>, String)> =
-        sqlx::query_as("select id, name, location, address from printers")
-            .fetch_all(&db.pool)
-            .await
-            .unwrap();
+    let rows: Vec<(Uuid, String, Option<String>, String)> = machines_query!(
+        &db.pool,
+        query_as,
+        fetch_all,
+        "select id, name, location, address from printers"
+    )
+    .unwrap();
     assert_eq!(rows.len(), 1);
     let (id, name, location, address) = &rows[0];
     assert_eq!(saved, json!({"id":id}));
@@ -559,13 +581,14 @@ async fn concurrent_confirmations_from_different_profiles_reuse_one_verified_con
     assert_eq!(jobs, [(*id, "local.gcode".into(), "started".into())]);
 }
 
-async fn observed_jobs(pool: &sqlx::PgPool) -> Vec<(Uuid, String, String)> {
+async fn observed_jobs(pool: &printer_service::database::Pool) -> Vec<(Uuid, String, String)> {
     loop {
-        let jobs: Vec<_> = sqlx::query_as(
+        let jobs: Vec<_> = machines_query!(
+            pool,
+            query_as,
+            fetch_all,
             "select j.printer_id, j.name, e.kind from jobs j join job_events e on j.id = e.job_id",
         )
-        .fetch_all(pool)
-        .await
         .unwrap();
         if !jobs.is_empty() {
             return jobs;
@@ -583,16 +606,16 @@ async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin()
     let address = link.serve().await;
     let legacy = format!("http://{}", address.replace(':', ":0"));
     let id = Uuid::new_v4();
-    sqlx::query(
+    machines_query!(
+        &db.pool,
+        execute,
         "insert into printers (id, name, protocol, address, access_token, prusa_hardware)
          values ($1, 'Original', 'prusalink', $2, $3, $4)",
+        id,
+        &legacy,
+        KEY,
+        vec![42_u8; 32],
     )
-    .bind(id)
-    .bind(&legacy)
-    .bind(KEY)
-    .bind([42_u8; 32])
-    .execute(&db.pool)
-    .await
     .unwrap();
     let edit = common::client()
         .post(format!("{}/{id}", w.shared_url()))
@@ -603,11 +626,13 @@ async fn a_label_edit_keeps_the_verified_identity_of_a_legacy_prusalink_origin()
         .unwrap();
     assert_eq!(edit.status(), StatusCode::NO_CONTENT);
     assert_eq!(link.calls.load(Ordering::Relaxed), 0);
-    let row: (String, String, Vec<u8>) =
-        sqlx::query_as("select name, address, prusa_hardware from printers")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let row: (String, String, Vec<u8>) = machines_query!(
+        &db.pool,
+        query_as,
+        fetch_one,
+        "select name, address, prusa_hardware from printers"
+    )
+    .unwrap();
     assert_eq!(row, ("New label".into(), legacy, vec![42_u8; 32]));
     let duplicate = common::client()
         .post(w.shared_url())
@@ -626,15 +651,15 @@ async fn an_address_alone_neither_proves_a_match_nor_permits_another_local() {
     let (ada, printer) = w.owner("Ada").await;
     let address = Link::matching().serve().await;
     let id = Uuid::new_v4();
-    sqlx::query(
+    machines_query!(
+        &db.pool,
+        execute,
         "insert into printers (id, name, protocol, address, access_token, serial)
          values ($1, 'Original', 'prusalink', $2, 'fixture-saved', $3)",
+        id,
+        format!("http://{address}"),
+        SERIAL,
     )
-    .bind(id)
-    .bind(format!("http://{address}"))
-    .bind(SERIAL)
-    .execute(&db.pool)
-    .await
     .unwrap();
     let body = draft(&printer, &format!("{address}/"));
     let reply = w.add_local(ada, &body).await;
@@ -647,19 +672,23 @@ async fn an_address_alone_neither_proves_a_match_nor_permits_another_local() {
         .await
         .unwrap();
     assert_code(ordinary, StatusCode::CONFLICT, "prusalink_address_in_use").await;
-    sqlx::query("update printers set prusa_hardware = (select hardware from prusa_printers)")
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "update printers set prusa_hardware = (select hardware from prusa_printers)"
+    )
+    .unwrap();
     let other = draft(&printer, &Link::matching().serve().await);
     let reused = w.add_local(ada, &other).await;
     assert_eq!(reused.status(), StatusCode::OK);
     assert_eq!(reused.json::<Value>().await.unwrap(), json!({"id":id}));
-    let stored: Vec<(Uuid, String, String, String)> =
-        sqlx::query_as("select id, name, access_token, address from printers")
-            .fetch_all(&db.pool)
-            .await
-            .unwrap();
+    let stored: Vec<(Uuid, String, String, String)> = machines_query!(
+        &db.pool,
+        query_as,
+        fetch_all,
+        "select id, name, access_token, address from printers"
+    )
+    .unwrap();
     assert_eq!(
         stored,
         [(
@@ -669,9 +698,14 @@ async fn an_address_alone_neither_proves_a_match_nor_permits_another_local() {
             format!("http://{address}")
         )]
     );
-    sqlx::query("insert into printers (id,name,protocol,address,prusa_hardware)
-        select gen_random_uuid(),'Duplicate','prusalink','http://other.test',hardware from prusa_printers")
-        .execute(&db.pool).await.unwrap();
+    machines_query!(
+        &db.pool,
+        execute,
+        "insert into printers (id,name,protocol,address,prusa_hardware)
+         select $1,'Duplicate','prusalink','http://other.test',hardware from prusa_printers",
+        Uuid::new_v4(),
+    )
+    .unwrap();
     let ambiguous = draft(&printer, &Link::matching().serve().await);
     assert_code(
         w.add_local(ada, &ambiguous).await,

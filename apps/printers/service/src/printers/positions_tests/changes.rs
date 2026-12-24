@@ -9,6 +9,18 @@ use std::num::NonZeroU64;
 
 use super::*;
 
+async fn status(pool: &Pool, printer: Uuid, status: &str, job_state: Option<&str>) {
+    let mut write = Query::update();
+    write
+        .table("printers")
+        .value("status", status)
+        .and_where(Expr::col("id").eq(printer));
+    if let Some(state) = job_state {
+        write.value("job_state", state);
+    }
+    query_pool!(pool, write, query_with, execute).unwrap();
+}
+
 #[tokio::test]
 async fn current_distinguishes_manual_offline_unknown_and_a_display_only_refresh() {
     let (postgres, printer) = database().await;
@@ -29,10 +41,7 @@ async fn current_distinguishes_manual_offline_unknown_and_a_display_only_refresh
     let first = reader.current(&grant).await.unwrap().remove(0);
     reported[0].slot.remaining = Some(73.0);
     write(pool, printer, &reported).await.unwrap();
-    sqlx::query("update printers set status = 'ready', job_state = 'paused'")
-        .execute(pool)
-        .await
-        .unwrap();
+    status(pool, printer, "ready", Some("paused")).await;
     let current = reader.current(&grant).await.unwrap().remove(0);
     assert_eq!(current.availability, Availability::Online);
     assert_eq!(current.active_print, Some(ActivePrint::Paused));
@@ -57,10 +66,7 @@ async fn current_distinguishes_manual_offline_unknown_and_a_display_only_refresh
             .is_empty()
     );
 
-    sqlx::query("update printers set status = 'unavailable'")
-        .execute(pool)
-        .await
-        .unwrap();
+    status(pool, printer, "unavailable", None).await;
     let last_known = reader.current(&grant).await.unwrap().remove(0);
     assert_eq!(last_known.availability, Availability::Offline);
     assert_eq!(last_known.active_print, None);
@@ -103,16 +109,8 @@ async fn two_online_machines_reporting_the_same_unit_do_not_move_it_between_them
     let (postgres, first) = database().await;
     let pool = &postgres.pool;
     let second = Uuid::new_v4();
-    sqlx::query("insert into printers (id, name, status) values ($1, 'second', 'ready')")
-        .bind(second)
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query("update printers set status = 'ready' where id = $1")
-        .bind(first)
-        .execute(pool)
-        .await
-        .unwrap();
+    add_printer(pool, second, "second", None, Some("ready")).await;
+    status(pool, first, "ready", None).await;
     let (grant, access) = bind_filament_materials();
     let reader = crate::MaterialsPort::new(pool.clone(), access);
     let positions = positions_of(&report("PLA"));
@@ -135,11 +133,7 @@ async fn two_online_machines_reporting_the_same_unit_do_not_move_it_between_them
             .all(|fact| fact.state == Occupancy::Unreported)
     );
 
-    sqlx::query("update printers set status = 'unavailable' where id = $1")
-        .bind(first)
-        .execute(pool)
-        .await
-        .unwrap();
+    status(pool, first, "unavailable", None).await;
     write(pool, second, &positions).await.unwrap();
     let resolved = reader
         .read_changes(&grant, Some(ambiguous.next()))
@@ -197,9 +191,10 @@ async fn usage_gets_the_exact_occupancy_fact_even_after_a_percentage_refresh() {
     let mut positions = Positions::default();
     let mut input = report("PLA");
     let first = poll(&input);
-    let (accepted, changed) = positions.record(pool, printer, &first, Utc::now()).await;
+    let (accepted, changed) = positions.record(pool, printer, &first, at(123)).await;
     assert!(changed);
     let stamp = accepted.unwrap().into_values().next().unwrap();
+    assert_eq!(stamp, at(123));
     let page = reader.read_changes(&grant, None).await.unwrap();
     assert!(page.changes().iter().any(|change| matches!(
         &change.fact, MaterialFact::Occupancy(fact)
@@ -208,10 +203,10 @@ async fn usage_gets_the_exact_occupancy_fact_even_after_a_percentage_refresh() {
 
     input["print"]["ams"]["ams"][0]["tray"][0]["remain"] = json!(73);
     let refresh = poll(&input);
-    let (accepted, changed) = positions.record(pool, printer, &refresh, Utc::now()).await;
+    let (accepted, changed) = positions.record(pool, printer, &refresh, at(124)).await;
     assert!(changed);
     assert_eq!(accepted.unwrap().into_values().next(), Some(stamp));
-    let (accepted, changed) = positions.record(pool, printer, &refresh, Utc::now()).await;
+    let (accepted, changed) = positions.record(pool, printer, &refresh, at(125)).await;
     assert!(!changed);
     assert_eq!(accepted.unwrap().into_values().next(), Some(stamp));
     assert_eq!(
@@ -264,10 +259,17 @@ async fn a_failed_publication_rolls_back_the_current_snapshot_and_tail() {
     let (grant, access) = bind_filament_materials();
     let reader = crate::MaterialsPort::new(pool.clone(), access);
     let start = reader.read_changes(&grant, None).await.unwrap().next();
-    sqlx::query("alter table machine_material_changes add constraint refuse_publication check (record_version <> 1)")
-        .execute(pool).await.unwrap();
+    refuse_second_change(pool, true).await;
     let observations = positions_of(&report("PLA"));
-    assert!(write(pool, printer, &observations).await.is_err());
+    let failure = write(pool, printer, &observations).await.unwrap_err();
+    let expected = match pool {
+        Pool::Postgres(_) => "23514",
+        Pool::Sqlite(_) => "1811",
+    };
+    assert_eq!(
+        failure.as_database_error().unwrap().code().as_deref(),
+        Some(expected)
+    );
     assert_eq!(
         reader
             .read_changes(&grant, Some(start))
@@ -280,10 +282,7 @@ async fn a_failed_publication_rolls_back_the_current_snapshot_and_tail() {
         reader.current(&grant).await.unwrap()[0].holders[0].presence,
         HolderPresence::AssumedExternal
     );
-    sqlx::query("alter table machine_material_changes drop constraint refuse_publication")
-        .execute(pool)
-        .await
-        .unwrap();
+    refuse_second_change(pool, false).await;
     write(pool, printer, &observations).await.unwrap();
     assert_eq!(
         reader
@@ -294,6 +293,23 @@ async fn a_failed_publication_rolls_back_the_current_snapshot_and_tail() {
             .position,
         4
     );
+}
+
+#[cfg(test)]
+async fn refuse_second_change(pool: &Pool, refuse: bool) {
+    match pool {
+        Pool::Postgres(pool) => sqlx::query(if refuse {
+            "alter table machine_material_changes add constraint refuse_publication check (position <> 2)"
+        } else {
+            "alter table machine_material_changes drop constraint refuse_publication"
+        }).execute(pool).await.map(drop),
+        Pool::Sqlite(pool) => sqlx::query(if refuse {
+            "create trigger refuse_publication before insert on machine_material_changes \
+             when new.position = 2 begin select raise(abort, 'fixture refused publication'); end"
+        } else {
+            "drop trigger refuse_publication"
+        }).execute(pool).await.map(drop),
+    }.unwrap();
 }
 
 #[tokio::test]
@@ -318,12 +334,11 @@ async fn history_requires_registration_and_distinguishes_outage_expiry_and_resto
         reader.read_changes(&grant, None).await.unwrap().next(),
         cursor
     );
-    sqlx::query(
-        "update machine_material_changes set first_seen_committed_at = now() - interval '2 days'",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    let expire = Query::update()
+        .table("machine_material_changes")
+        .value("first_seen_committed_at", DateTime::<Utc>::UNIX_EPOCH)
+        .take();
+    query_pool!(pool, expire, query_with, execute).unwrap();
     reader.maintain_history(window).await.unwrap();
     assert_eq!(
         reader.read_changes(&grant, Some(origin)).await.unwrap_err(),

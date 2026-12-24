@@ -1,5 +1,6 @@
 //! Drive actual observations independently from the Admin who sets policy.
 use super::*;
+use crate::machines_sql;
 
 async fn policy(app: &App) -> Value {
     let reply = common::client()
@@ -82,12 +83,14 @@ fn report(state: &'static str, id: &'static str, used: Value) -> Print {
 }
 
 async fn recorded(db: &Database) -> Vec<(String, String, String)> {
-    sqlx::query_as(
-        "select printer_job_id, recording_threshold::text, recorded_at::text
-         from recorded_prints order by started_at",
+    machines_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select printer_job_id, cast(recording_threshold as text), cast(recorded_at as text)
+             from recorded_prints order by started_at",
+        ),
+        fetch_all
     )
-    .fetch_all(&db.pool)
-    .await
     .unwrap()
 }
 
@@ -133,25 +136,21 @@ async fn heating_progress_and_estimates_are_not_flow_and_cancellation_is_still_a
 #[tokio::test]
 async fn flow_survives_restart_and_policy_changes_without_legacy_production_tables() {
     let db = common::database().await;
-    let legacy_tables: Vec<String> = sqlx::query_scalar(
-        "select table_name from information_schema.tables
-         where table_schema = 'public'
-           and table_name in ('production_start_authorizations', 'production_bed_reviews',
-                              'production_jobs', 'production_requests', 'production_submissions')",
-    )
-    .fetch_all(&db.pool)
-    .await
-    .unwrap();
-    assert_eq!(legacy_tables, Vec::<String>::new());
-    let legacy_column: bool = sqlx::query_scalar(
-        "select exists(select from information_schema.columns
-         where table_schema = 'public' and table_name in ('jobs', 'recorded_prints')
-           and column_name = 'dispatch_review_id')",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
-    assert!(!legacy_column);
+    for name in [
+        "production_start_authorizations",
+        "production_bed_reviews",
+        "production_jobs",
+        "production_requests",
+        "production_submissions",
+    ] {
+        assert!(
+            !anonymous::machines::has_relation(&db.pool, name).await,
+            "{name}"
+        );
+    }
+    for relation in ["jobs", "recorded_prints"] {
+        assert!(!anonymous::machines::has_column(&db.pool, relation, "dispatch_review_id").await);
+    }
     let Bench { printer, id, app } = bench(&db, report("printing", "1", Value::Null)).await;
     until_jobs(&db, id, &[("same.gcode", Some("1"), false, &["started"])]).await;
     change(&app, "completion").await;

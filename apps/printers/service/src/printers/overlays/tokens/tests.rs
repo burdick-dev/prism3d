@@ -5,7 +5,7 @@ use sea_query::{Expr, ExprTrait, Query};
 
 async fn fixture(pool: &Pool) -> Create {
     let printer_id = Uuid::new_v4();
-    let revision = std::array::from_fn::<_, 4, _>(|_| Uuid::new_v4());
+    let revision = std::array::from_fn(|_| Uuid::new_v4());
     let [connection, camera, still, webcam] = revision;
     let query = Query::insert()
         .into_table("printers")
@@ -68,10 +68,10 @@ async fn any_changed_binding_revision_prevents_issuing_an_overlay_grant() {
     let db = Database::new().await;
     let mut input = fixture(&db.pool).await;
     let original = input.revision;
-    for index in 0..4 {
+    for (index, revision) in original.into_iter().enumerate() {
         input.revision[index] = Uuid::new_v4();
         assert!(!issue(&db.pool, &input, "stale").await.1);
-        input.revision = original;
+        input.revision[index] = revision;
     }
     assert!(store::list(&db.pool).await.unwrap().is_empty());
 }

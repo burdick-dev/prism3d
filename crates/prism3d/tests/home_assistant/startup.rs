@@ -32,7 +32,7 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
         browser.join(&mut key, &code, "Admin").await,
         StatusCode::NO_CONTENT
     );
-    let mut server = command(&db.host_url, &db.machines_url)
+    let mut server = command(&db.host_url, &db.machines)
         .env(
             "PRISM3D_SESSION_KEY",
             STANDARD.encode(common::session_key()),
@@ -64,11 +64,11 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
 async fn the_binary_binds_and_switches_an_outlet_with_a_sqlite_host() {
     let (host, machines) = tokio::join!(
         test_support::HostDatabase::start_sqlite(),
-        test_support::machines_database(),
+        common::MachinesDatabase::new(),
     );
     let printer = printer(&machines.pool).await;
     let ha = start_home_assistant().await;
-    let mut server = command("", &machines.url)
+    let mut server = command("", &machines)
         .env_remove("DATABASE_URL")
         .env("PRISM3D_HOST_SQLITE_PATH", host.sqlite_path().unwrap())
         .spawn()
@@ -129,8 +129,9 @@ async fn join_binary_as_admin(base: &str, host: &prism3d_host::HostPool) -> Stri
 
 #[tokio::test]
 async fn the_binary_exits_with_a_printer_event_stream_open() {
-    let (host, machines) = tokio::join!(test_support::postgres(), test_support::postgres());
-    let mut server = command(&host.url, &machines.url)
+    let (host, machines) =
+        tokio::join!(test_support::postgres(), common::MachinesDatabase::empty());
+    let mut server = command(&host.url, &machines)
         .spawn()
         .expect("start prism3d");
     let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
@@ -166,7 +167,7 @@ async fn the_binary_reports_unloadable_home_assistant_settings_without_the_datab
         .expect("simulate missing Home Assistant settings");
     let result = timeout(
         Duration::from_secs(10),
-        command(&db.host_url, &db.machines_url)
+        command(&db.host_url, &db.machines)
             .env_remove("RUST_LOG")
             .output(),
     )
@@ -188,52 +189,61 @@ async fn the_binary_requires_the_settings_key_check_in_each_owner_store() {
     let db = common::database().await;
     let key = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(key.path(), "42".repeat(32)).unwrap();
-    for (owner, pool, host_registered) in
-        [("Host", &db.host_pool, false), ("Machines", &db.pool, true)]
-    {
-        sqlx::query("alter table ai_settings_key_check rename to unavailable_key_check")
-            .execute(pool)
-            .await
-            .unwrap();
-        let failed = timeout(
-            Duration::from_secs(10),
-            command(&db.host_url, &db.machines_url)
-                .env("PRISM3D_SETTINGS_KEY_FILE", key.path())
-                .output(),
-        )
+    let hide_check = "alter table ai_settings_key_check rename to unavailable_key_check";
+    let restore_check = "alter table unavailable_key_check rename to ai_settings_key_check";
+    sqlx::query(hide_check)
+        .execute(&db.host_pool)
         .await
-        .expect("startup must exit if the configured key can't be checked")
         .unwrap();
-        assert_eq!(
-            failed.status.code(),
-            Some(1),
-            "{owner} check did not fail startup: {}",
-            String::from_utf8_lossy(&failed.stdout)
-        );
-        sqlx::query("alter table unavailable_key_check rename to ai_settings_key_check")
-            .execute(pool)
-            .await
-            .unwrap();
-        assert_eq!(key_registered(&db.host_pool).await, host_registered);
-        assert!(!key_registered(&db.pool).await);
-    }
+    assert_key_check_failure(&db, key.path(), "Host").await;
+    sqlx::query(restore_check)
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    assert_key_registration(&db, false, false).await;
 
-    let mut server = command(&db.host_url, &db.machines_url)
+    crate::machines_sql!(&db.pool, sqlx::query(hide_check), execute).unwrap();
+    assert_key_check_failure(&db, key.path(), "Machines").await;
+    crate::machines_sql!(&db.pool, sqlx::query(restore_check), execute).unwrap();
+    assert_key_registration(&db, true, false).await;
+
+    let mut server = command(&db.host_url, &db.machines)
         .env("PRISM3D_SETTINGS_KEY_FILE", key.path())
         .spawn()
         .unwrap();
     let mut output = BufReader::new(server.stdout.take().unwrap());
     ready_address(&mut output, &mut String::new()).await;
-    assert!(key_registered(&db.host_pool).await);
-    assert!(key_registered(&db.pool).await);
+    assert_key_registration(&db, true, true).await;
     stop(&mut server).await;
 }
 
-async fn key_registered(pool: &sqlx::PgPool) -> bool {
-    sqlx::query_scalar("select exists (select 1 from ai_settings_key_check)")
-        .fetch_one(pool)
+async fn assert_key_check_failure(db: &common::Database, key: &std::path::Path, owner: &str) {
+    let failed = timeout(
+        Duration::from_secs(10),
+        command(&db.host_url, &db.machines)
+            .env("PRISM3D_SETTINGS_KEY_FILE", key)
+            .output(),
+    )
+    .await
+    .expect("startup must exit if the configured key can't be checked")
+    .unwrap();
+    assert_eq!(
+        failed.status.code(),
+        Some(1),
+        "{owner} check did not fail startup: {}",
+        String::from_utf8_lossy(&failed.stdout)
+    );
+}
+
+async fn assert_key_registration(db: &common::Database, host: bool, machines: bool) {
+    let query = "select exists (select 1 from ai_settings_key_check)";
+    let host_registered: bool = sqlx::query_scalar(query)
+        .fetch_one(&db.host_pool)
         .await
-        .unwrap()
+        .unwrap();
+    let machines_registered: bool =
+        crate::machines_sql!(&db.pool, sqlx::query_scalar(query), fetch_one).unwrap();
+    assert_eq!((host_registered, machines_registered), (host, machines));
 }
 
 #[tokio::test]
@@ -245,7 +255,7 @@ async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() 
         .unwrap();
     let failed = timeout(
         Duration::from_secs(10),
-        command(&db.host_url, &db.machines_url).output(),
+        command(&db.host_url, &db.machines).output(),
     )
     .await
     .expect("startup must exit instead of serving with an unavailable identity store")
@@ -256,7 +266,7 @@ async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() 
         .execute(&db.host_pool)
         .await
         .unwrap();
-    let mut server = command(&db.host_url, &db.machines_url).spawn().unwrap();
+    let mut server = command(&db.host_url, &db.machines).spawn().unwrap();
     let mut output = BufReader::new(server.stdout.take().unwrap());
     let address = ready_address(&mut output, &mut String::new()).await;
     let admitted = common::client()
@@ -299,17 +309,17 @@ async fn connected_settings(http: &Client, settings: &str) -> Value {
     }
 }
 
-fn command(host_database: &str, machines_database: &str) -> Command {
+fn command(host_database: &str, machines: &common::MachinesDatabase) -> Command {
     let mut key = [0; 32];
     getrandom::fill(&mut key).expect("generate a disposable session key");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
     command.env_clear();
+    machines.configure(&mut command);
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         command.env("LLVM_PROFILE_FILE", profile);
     }
     command
         .env("DATABASE_URL", host_database)
-        .env("PRISM3D_MACHINES_DATABASE_URL", machines_database)
         .env("PRISM3D_FILAMENT_DATABASE_URL", "")
         .env("PRISM3D_BIND", "127.0.0.1:0")
         .env("PRISM3D_PUBLIC_URL", "http://localhost")

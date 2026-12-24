@@ -34,10 +34,11 @@ async fn replay_reports_gaps_and_wrong_authority_instead_of_empty_history() {
         .await;
     let checkpoint = w.page(None).await.next();
     let pool = &w.db.pool;
-    sqlx::query("update machines_usage_changes set record_version = 2")
-        .execute(pool)
-        .await
-        .unwrap();
+    let version = Query::update()
+        .table("machines_usage_changes")
+        .value("record_version", 2)
+        .take();
+    query_pool!(pool, version, query_with, execute).unwrap();
     assert_eq!(
         w.reader.read_changes(&w.grant, None).await,
         Err(ReadError::UnsupportedRecordVersion(2))
@@ -89,10 +90,7 @@ async fn retention_requires_verified_commit_age_and_enough_newer_positions() {
         2,
         "old observation time does not qualify"
     );
-    sqlx::query("update machines_usage_changes set first_visible_at = now() - interval '2 days'")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    set_visibility(&w, at(100)).await;
     w.reader.maintain_history(policy).await.unwrap();
     assert_eq!(
         w.reader.read_changes(&w.grant, None).await,
@@ -128,11 +126,11 @@ async fn a_reader_can_page_a_backlog_but_cannot_advance_over_a_gap() {
     );
     assert!(!last.more());
 
-    sqlx::query("delete from machines_usage_changes where position = $1")
-        .bind(i64::try_from(last.next().position).unwrap())
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    let delete = Query::delete()
+        .from_table("machines_usage_changes")
+        .and_where(Expr::col("position").eq(i64::try_from(last.next().position).unwrap()))
+        .take();
+    query_pool!(&w.db.pool, delete, query_with, execute).unwrap();
     assert_eq!(
         w.reader.read_changes(&w.grant, Some(first.next())).await,
         Err(ReadError::InvalidHistory),
@@ -151,11 +149,13 @@ async fn invalid_retained_usage_values_block_replay_until_repaired() {
     w.observe(&mut jobs, &running, 110).await;
     let original = w.page(None).await;
     assert_eq!(original.next().position, 2);
+    let stored = Query::select()
+        .column("payload")
+        .from("machines_usage_changes")
+        .and_where(Expr::col("position").eq(2_i64))
+        .take();
     let payload: serde_json::Value =
-        sqlx::query_scalar("select payload from machines_usage_changes where position = 2")
-            .fetch_one(&w.db.pool)
-            .await
-            .unwrap();
+        query_pool!(&w.db.pool, stored, query_scalar_with, fetch_one).unwrap();
     for (pointer, bad) in [
         ("/payload", json!("not a revision")),
         ("/payload/spot/holder", json!(" ")),
@@ -179,11 +179,28 @@ async fn invalid_retained_usage_values_block_replay_until_repaired() {
 }
 
 async fn replace_revision(w: &Workshop, payload: &serde_json::Value) {
-    sqlx::query("update machines_usage_changes set payload = $1 where position = 2")
-        .bind(payload)
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    let statement = Query::update()
+        .table("machines_usage_changes")
+        .value("payload", payload.clone())
+        .and_where(Expr::col("position").eq(2_i64))
+        .take();
+    query_pool!(&w.db.pool, statement, query_with, execute).unwrap();
+}
+
+async fn set_visibility(w: &Workshop, time: DateTime<Utc>) {
+    let statement = Query::update()
+        .table("machines_usage_changes")
+        .value("first_visible_at", time)
+        .take();
+    query_pool!(&w.db.pool, statement, query_with, execute).unwrap();
+}
+
+async fn set_tail(w: &Workshop, position: i64) {
+    let statement = Query::update()
+        .table("machines_usage_stream")
+        .value("tail", position)
+        .take();
+    query_pool!(&w.db.pool, statement, query_with, execute).unwrap();
 }
 
 #[tokio::test]
@@ -193,25 +210,24 @@ async fn maintenance_rolls_back_retention_when_the_committed_prefix_has_a_gap() 
     let mut opening = status("RUNNING", 80, TAG_A);
     planned(&mut opening, 40.0);
     w.observe(&mut jobs, &opening, 100).await;
-    sqlx::query("update machines_usage_stream set tail = 2")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    set_tail(&w, 2).await;
     let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
     assert!(matches!(
         w.reader.maintain_history(policy).await,
         Err(sqlx::Error::Protocol(_))
     ));
-    let floor: i64 = sqlx::query_scalar("select floor from machines_usage_stream")
-        .fetch_one(&w.db.pool)
-        .await
-        .unwrap();
+    let stream = Query::select()
+        .column("floor")
+        .from("machines_usage_stream")
+        .take();
+    let floor: i64 = query_pool!(&w.db.pool, stream, query_scalar_with, fetch_one).unwrap();
     assert_eq!(floor, 0);
+    let changes = Query::select()
+        .columns(["position", "first_visible_at"])
+        .from("machines_usage_changes")
+        .take();
     let retained: Vec<(i64, Option<DateTime<Utc>>)> =
-        sqlx::query_as("select position, first_visible_at from machines_usage_changes")
-            .fetch_all(&w.db.pool)
-            .await
-            .unwrap();
+        query_pool!(&w.db.pool, changes, query_as_with, fetch_all).unwrap();
     assert_eq!(
         retained,
         vec![(1, None)],
@@ -227,10 +243,7 @@ async fn maintenance_leaves_the_checkpoint_unchanged_when_commit_evidence_is_in_
     planned(&mut opening, 40.0);
     w.observe(&mut jobs, &opening, 100).await;
     let original = w.page(None).await;
-    sqlx::query("update machines_usage_changes set first_visible_at = now() + interval '1 day'")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    set_visibility(&w, at(4_102_444_800)).await; // 2100-01-01
     let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
     assert!(matches!(
         w.reader.maintain_history(policy).await,
@@ -244,24 +257,41 @@ async fn a_full_retention_batch_cannot_prune_past_a_missing_position() {
     let w = Workshop::new().await;
     // A full batch can have the expected count despite a hole: the following
     // row from beyond the bounded prefix would otherwise fill its place.
-    sqlx::query(
-        "insert into machines_usage_changes (position, record_version, payload, first_visible_at)
-         select n,1,'{}',now()-interval '2 days' from generate_series(1,4098) n where n<>2",
-    )
-    .execute(&w.db.pool)
-    .await
-    .unwrap();
-    sqlx::query("update machines_usage_stream set tail = 4098")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    let positions: Vec<_> = (1_i64..=4098).filter(|position| *position != 2).collect();
+    for page in positions.chunks(256) {
+        let mut insert = Query::insert();
+        insert.into_table("machines_usage_changes").columns([
+            "position",
+            "record_version",
+            "payload",
+            "first_visible_at",
+        ]);
+        for position in page {
+            insert.values_panic([
+                Expr::val(*position),
+                Expr::val(1),
+                Expr::val(json!({})),
+                Expr::val(at(100)),
+            ]);
+        }
+        query_pool!(&w.db.pool, insert, query_with, execute).unwrap();
+    }
+    set_tail(&w, 4098).await;
     let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
     assert!(matches!(
         w.reader.maintain_history(policy).await,
         Err(sqlx::Error::Protocol(_))
     ));
-    let retained: (i64, Option<i64>) = sqlx::query_as(
-        "select floor,(select min(position) from machines_usage_changes) from machines_usage_stream",
-    ).fetch_one(&w.db.pool).await.unwrap();
+    let earliest = Query::select()
+        .expr(Func::min(Expr::col("position")))
+        .from("machines_usage_changes")
+        .take();
+    let statement = Query::select()
+        .column("floor")
+        .expr(Expr::from(earliest))
+        .from("machines_usage_stream")
+        .take();
+    let retained: (i64, Option<i64>) =
+        query_pool!(&w.db.pool, statement, query_as_with, fetch_one).unwrap();
     assert_eq!(retained, (0, Some(1)));
 }

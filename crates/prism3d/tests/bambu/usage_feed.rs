@@ -1,11 +1,13 @@
 //! Run both owners against separate databases with normal Bambu observation
 //! ingress. A restarted Filament reader gets only the changes after its
 //! durable checkpoint, not a current-slot guess or a replayed command.
+//! Keep the Filament peer on PostgreSQL while the Machines backend changes.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use filament_service::machines::Machines;
+use printer_service::database::Pool;
 use printer_service::{MaterialsPort, PlacementPort, UsageFeed};
 use prism3d_contracts::machines::materials_v1::bind_filament_materials;
 use prism3d_contracts::machines::readiness_v1::bind_filament_placement;
@@ -50,7 +52,7 @@ async fn publish(
     Ok(())
 }
 
-fn consumer(app: &App, machines_pool: &PgPool) -> Machines {
+fn consumer(app: &App, machines_pool: &Pool) -> Machines {
     let (materials_grant, materials_access) = bind_filament_materials();
     let (usage_grant, usage_access) = bind_filament_usage();
     let (placement_grant, placement_access) = bind_filament_placement();
@@ -130,13 +132,15 @@ async fn wait_usage(
     found.unwrap()
 }
 
-async fn wait_started(pool: &PgPool, native_id: &str) {
+async fn wait_started(pool: &Pool, native_id: &str) {
     wait_until(&format!("opening job {native_id}"), async || {
-        sqlx::query_scalar("select exists (select from jobs where printer_job_id = $1)")
-            .bind(native_id)
-            .fetch_one(pool)
-            .await
-            .unwrap()
+        crate::machines_sql!(
+            pool,
+            sqlx::query_scalar("select exists (select 1 from jobs where printer_job_id = $1)")
+                .bind(native_id),
+            fetch_one
+        )
+        .unwrap()
     })
     .await;
 }

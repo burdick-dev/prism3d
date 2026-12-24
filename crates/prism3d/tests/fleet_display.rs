@@ -38,12 +38,14 @@ async fn a_new_profile_defaults_to_cards_without_a_machines_preference() {
     let url = serve(&db, provider).await;
 
     assert_view(&url, &cookie, new, "cards").await;
-    let preference_exists: bool = sqlx::query_scalar(
-        "select exists (select 1 from machine_profile_preferences where profile_id = $1)",
+    let preference_exists: bool = crate::machines_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "select exists (select 1 from machine_profile_preferences where profile_id = $1)",
+        )
+        .bind(new),
+        fetch_one
     )
-    .bind(new)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert!(!preference_exists);
 }

@@ -27,10 +27,7 @@ async fn setup(w: &Workshop) -> (Uuid, Account) {
         w.post(owner, "enroll", review).await.status(),
         StatusCode::NO_CONTENT
     );
-    sqlx::query("update prusa_printers set checked_at = now() - interval '1 hour'")
-        .execute(&w.pool)
-        .await
-        .unwrap();
+    super::poll::age(&w.pool).await;
     (owner, account)
 }
 
@@ -58,12 +55,13 @@ async fn revoke_during_listing(empty_listing: bool) {
     assert_eq!(response.unwrap().status(), StatusCode::UNAUTHORIZED);
     assert_eq!(w.only_account(owner).await, connection);
     assert_eq!(w.fleet(owner).await, before);
-    let ready: bool = sqlx::query_scalar(
+    let ready: bool = machines_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
         "select check_id is null and poll_retry_at is null from prusa_accounts where id=$1",
+        account.id,
     )
-    .bind(account.id)
-    .fetch_one(&db.pool)
-    .await
     .unwrap();
     assert!(ready);
 }

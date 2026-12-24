@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::Connection;
 
 #[path = "bambu_power_control.rs"]
 mod bambu;
@@ -7,11 +8,12 @@ mod bambu;
 async fn members_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
-    sqlx::query("update printers set job_state='standby' where id=$1")
-        .bind(workshop.printer)
-        .execute(&workshop.db.pool)
-        .await
-        .unwrap();
+    crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query("update printers set job_state='standby' where id=$1").bind(workshop.printer),
+        execute
+    )
+    .unwrap();
     let cookie = common::session_cookie(&workshop.db.host_pool, common::test_provider().id).await;
     let response = workshop
         .http
@@ -105,7 +107,7 @@ async fn binding_a_second_printer_waits_for_the_in_flight_switch_command() {
         tokio::pin!(binding);
         tokio::select! {
             response = &mut binding => panic!("binding completed before the switch: {response:?}"),
-            () = wait_for_pg_waiter(&workshop.db.pool, None) => {}
+            () = observe_switch_writer(&workshop.db.pool) => {}
         }
         resume.send(()).unwrap();
         assert_eq!(binding.await.status(), StatusCode::OK);
@@ -113,6 +115,27 @@ async fn binding_a_second_printer_waits_for_the_in_flight_switch_command() {
     let (response, ()) = tokio::join!(command, bind_other);
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert_service(&workshop, "turn_on");
+}
+
+async fn observe_switch_writer(pool: &Pool) {
+    match pool {
+        Pool::Postgres(pool) => wait_for_pg_waiter(pool, None).await,
+        Pool::Sqlite(pool) => {
+            // SQLite doesn't report queued requests. A separate zero-wait connection
+            // proves the in-flight switch owns the writer slot until acknowledgement.
+            let options = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(pool.connect_options().get_filename())
+                .busy_timeout(Duration::ZERO);
+            let mut probe = sqlx::SqliteConnection::connect_with(&options)
+                .await
+                .unwrap();
+            let Err(sqlx::Error::Database(error)) = probe.begin_with("BEGIN IMMEDIATE").await
+            else {
+                panic!("the in-flight switch should exclude SQLite writers");
+            };
+            assert_eq!(error.code().as_deref(), Some("5")); // SQLITE_BUSY
+        }
+    }
 }
 
 #[tokio::test]
@@ -126,8 +149,29 @@ async fn a_switch_waiting_for_a_binding_edit_sees_the_new_owner_after_commit() {
         .await;
     assert_eq!(original.status(), StatusCode::OK);
     let original = original.json::<Value>().await.unwrap();
-    let edit_path = format!("{path}?revision={}", original["revision"].as_str().unwrap());
-    let mut hold_binding = workshop.db.pool.begin().await.unwrap();
+    let original_revision = Uuid::parse_str(original["revision"].as_str().unwrap()).unwrap();
+    let request = json!({"state": "on", "revision": revision});
+    let command = match &workshop.db.pool {
+        Pool::Postgres(pool) => {
+            let edit_path = format!("{path}?revision={original_revision}");
+            switch_behind_pg_edit(&workshop, pool, other, &edit_path, request).await
+        }
+        Pool::Sqlite(pool) => {
+            switch_behind_sqlite_edit(&workshop, pool, other, original_revision, request).await
+        }
+    };
+    assert_eq!(command.status(), StatusCode::CONFLICT);
+    assert_no_service(&workshop);
+}
+
+async fn switch_behind_pg_edit(
+    workshop: &PowerWorkshop,
+    pool: &sqlx::PgPool,
+    other: Uuid,
+    edit_path: &str,
+    request: Value,
+) -> Response {
+    let mut hold_binding = pool.begin().await.unwrap();
     let blocker: i32 = sqlx::query_scalar(
         "select pg_backend_pid() from printer_power_bindings where printer_id = $1 for update",
     )
@@ -135,24 +179,55 @@ async fn a_switch_waiting_for_a_binding_edit_sees_the_new_owner_after_commit() {
     .fetch_one(&mut *hold_binding)
     .await
     .unwrap();
-    let edit = workshop.put(&edit_path, "meter", plug());
+    let edit = workshop.put(edit_path, "meter", plug());
     tokio::pin!(edit);
     tokio::select! {
         response = &mut edit => panic!("edit finished before the row was unlocked: {response:?}"),
-        () = wait_for_pg_waiter(&workshop.db.pool, Some(blocker)) => {}
+        () = wait_for_pg_waiter(pool, Some(blocker)) => {}
     }
-    let command = switch(&workshop, json!({"state": "on", "revision": revision}));
+    let command = switch(workshop, request);
     tokio::pin!(command);
     tokio::select! {
         response = &mut command => panic!("switch finished before the binding edit: {response:?}"),
         _ = &mut edit => panic!("edit finished despite the held row lock"),
-        () = wait_for_pg_waiter(&workshop.db.pool, None) => {}
+        () = wait_for_pg_waiter(pool, None) => {}
     }
     hold_binding.rollback().await.unwrap();
     let (edit, command) = tokio::join!(edit, command);
     assert_eq!(edit.status(), StatusCode::OK);
-    assert_eq!(command.status(), StatusCode::CONFLICT);
-    assert_no_service(&workshop);
+    command
+}
+
+async fn switch_behind_sqlite_edit(
+    workshop: &PowerWorkshop,
+    pool: &sqlx::SqlitePool,
+    other: Uuid,
+    original_revision: Uuid,
+    request: Value,
+) -> Response {
+    // SQLite cannot park the HTTP edit on a single binding row while it holds
+    // the outlet guard. Stage the second owner on the sole writer instead.
+    let mut edit = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let staged = sqlx::query(
+        "update printer_power_bindings set plug_state = 'switch.printer_plug',
+         power = null, revision = $3 where printer_id = $1 and revision = $2",
+    )
+    .bind(other)
+    .bind(original_revision)
+    .bind(Uuid::new_v4())
+    .execute(&mut *edit)
+    .await
+    .unwrap();
+    assert_eq!(staged.rows_affected(), 1);
+
+    let command = switch(workshop, request);
+    tokio::pin!(command);
+    tokio::select! {
+        response = &mut command => panic!("switch finished before the binding edit: {response:?}"),
+        () = wait_for_host_source_fence(&workshop.db.host_pool) => {}
+    }
+    edit.commit().await.unwrap();
+    command.await
 }
 
 #[tokio::test]
@@ -365,19 +440,18 @@ async fn power_switch_refuses_a_registry_change_after_preflight_reads_the_owner(
 async fn power_switch_refuses_a_registry_change_while_waiting_for_its_binding_lock() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
-    let mut lock = workshop.db.pool.begin().await.unwrap();
-    let blocker: i32 = sqlx::query_scalar(
-        "select pg_backend_pid() from printer_power_bindings where printer_id = $1 for update",
+    let (lock, blocker) = hold_machines_write(
+        &workshop.db.pool,
+        "printer_power_bindings",
+        "printer_id",
+        workshop.printer,
     )
-    .bind(workshop.printer)
-    .fetch_one(&mut *lock)
-    .await
-    .unwrap();
+    .await;
     let command = switch(&workshop, json!({"state": "off", "revision": revision}));
     tokio::pin!(command);
     tokio::select! {
         response = &mut command => panic!("command did not wait on its binding: {response:?}"),
-        () = wait_for_pg_waiter(&workshop.db.pool, Some(blocker)) => {}
+        () = wait_for_power_fence(&workshop.db, blocker) => {}
     }
     workshop.ha.entities.lock().unwrap()["entities"][5]["di"] = json!("outlet");
     lock.rollback().await.unwrap();
@@ -557,12 +631,14 @@ async fn start_printing_moonraker(workshop: &PowerWorkshop) -> PausableReply {
             ),
     )
     .await;
-    sqlx::query("update printers set address = $2 where id = $1")
-        .bind(workshop.printer)
-        .bind(format!("http://{address}"))
-        .execute(&workshop.db.pool)
-        .await
-        .unwrap();
+    crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query("update printers set address = $2 where id = $1")
+            .bind(workshop.printer)
+            .bind(format!("http://{address}")),
+        execute
+    )
+    .unwrap();
     workshop.app.state.printer.resume().await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         let url = format!("{}/api/printers", workshop.app.url);

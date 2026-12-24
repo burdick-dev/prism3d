@@ -62,14 +62,27 @@ async fn a_command_refresh_revokes_manual_before_a_model_only_restart() -> TestR
     printer.set_print([("fun", Value::Null)]).await;
     let address = broker(&printer);
     let (db, app, id) = start_manual_with_slow_polls(&address).await?;
-    sqlx::raw_sql(
-        "create function hold_poll_status() returns trigger language plpgsql as
-         $$ begin return old; end; $$;
-         create trigger hold_poll_status before update of status on printers
-         for each row execute function hold_poll_status()",
-    )
-    .execute(&db.pool)
-    .await?;
+    // Reject only telemetry writes. An ignored SQLite UPDATE reports zero rows and
+    // would end the session as if its printer were removed.
+    crate::machines_sql!(
+        &db.pool,
+        |pg| sqlx::raw_sql(
+            "create function hold_poll_status() returns trigger language plpgsql as
+             $$ begin raise exception 'test blocked poll status'; end; $$;
+             create trigger hold_poll_status before update of status on printers
+             for each row execute function hold_poll_status()",
+        )
+        .execute(pg)
+        .await
+        .map(|_| ()),
+        |sqlite| sqlx::query(
+            "create trigger hold_poll_status before update of status on printers
+             begin select raise(abort, 'test blocked poll status'); end",
+        )
+        .execute(sqlite)
+        .await
+        .map(|_| ())
+    )?;
 
     // Only the command's read can learn Off; its follow-up telemetry poll cannot save it.
     printer.set_print([("fun", json!("61C18FFF"))]).await;
@@ -81,9 +94,17 @@ async fn a_command_refresh_revokes_manual_before_a_model_only_restart() -> TestR
     assert_eq!(off["developer_mode"], "off");
     assert_eq!(off["bambu_controls"], "monitoring_only");
 
-    sqlx::query("drop trigger hold_poll_status on printers")
-        .execute(&db.pool)
-        .await?;
+    crate::machines_sql!(
+        &db.pool,
+        |pg| sqlx::query("drop trigger hold_poll_status on printers")
+            .execute(pg)
+            .await
+            .map(|_| ()),
+        |sqlite| sqlx::query("drop trigger hold_poll_status")
+            .execute(sqlite)
+            .await
+            .map(|_| ())
+    )?;
     printer
         .set_print([("fun", Value::Null), ("bed_temper", json!(70.0))])
         .await;
@@ -171,10 +192,16 @@ async fn repeated_off_evidence_does_not_invalidate_an_edit_without_a_mode_change
         mqtt::reporting_broker(SERIAL, CODE, move |request| fake.answer(request))?;
     let (db, app, id) = start_saved(&address, Some("monitoring_only")).await?;
     listed_when(&app, |printer| printer["job_name"] == "Benchy").await;
-    let version = || {
-        sqlx::query_scalar::<_, i64>("select bambu_observation_version from printers where id = $1")
-            .bind(id.parse::<uuid::Uuid>().unwrap())
-            .fetch_one(&db.pool)
+    let id = id.parse::<uuid::Uuid>()?;
+    let version = async || {
+        crate::machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, i64>(
+                "select bambu_observation_version from printers where id = $1"
+            )
+            .bind(id),
+            fetch_one
+        )
     };
     let before = version().await?;
     report(json!({"print": {"fun": "61C18FFF", "bed_temper": 70.0}}))?;

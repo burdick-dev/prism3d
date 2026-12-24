@@ -202,8 +202,12 @@ async fn the_separate_jpeg_endpoint_supplies_finish_photos_without_opening_video
 }
 
 async fn wait_for_next_poll(db: &common::Database) {
-    let seen = || {
-        sqlx::query_scalar::<_, String>("select seen_at::text from printers").fetch_one(&db.pool)
+    let seen = || async {
+        machines_sql!(
+            &db.pool,
+            sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>("select seen_at from printers"),
+            fetch_one
+        )
     };
     let first = seen().await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

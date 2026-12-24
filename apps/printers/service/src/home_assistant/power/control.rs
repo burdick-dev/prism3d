@@ -125,7 +125,7 @@ async fn exclusive_outlet(
     source: SourceId,
     entity_id: &str,
     printer_id: Uuid,
-) -> ApiResult<Transaction> {
+) -> ApiResult<Transaction<'static>> {
     let mut tx = store::begin_guarded(pool)
         .await
         .map_err(internal("start power switch check"))?;

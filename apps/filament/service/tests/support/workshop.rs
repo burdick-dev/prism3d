@@ -48,12 +48,12 @@ impl Workshop {
         let (usage, usage_access) = bind_filament_usage();
         let (placement, placement_access) = bind_filament_placement();
         let machines = Machines::new(
-            Arc::new(MaterialsPort::new(pool.clone(), materials_access)),
+            Arc::new(MaterialsPort::new(pool.clone().into(), materials_access)),
             materials,
-            Arc::new(UsageFeed::new(pool.clone(), usage_access)),
+            Arc::new(UsageFeed::new(pool.clone().into(), usage_access)),
             usage,
             Arc::new(PlacementPort::new(
-                pool.clone(),
+                pool.clone().into(),
                 Arc::new(FixtureAuthority(audience)),
                 placement_access,
             )),

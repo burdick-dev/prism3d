@@ -7,28 +7,26 @@ use prism3d_contracts::machines::usage_v1::{
     ChangePage, CommittedChange, Cursor, FilamentUsageGrant, History, MachinesUsageAccess,
     ReadError, ReplayWindow, UsageReader, VERSION,
 };
-use sea_query::{
-    Expr, ExprTrait, JoinType, LockType, OnConflict, Order, PostgresQueryBuilder, Query,
-};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Order, Query};
 use serde_json::Value;
 use sqlx::types::Json;
-use sqlx::{AssertSqlSafe, PgPool, PgTransaction};
 use uuid::Uuid;
 
+use crate::database::{Engine, Pool, Transaction, query_tx};
 use crate::printers::replay;
 
 use super::Subject;
 use super::evidence::{Outcome, Revision, State};
 
-pub(super) async fn load(tx: &mut PgTransaction<'_>, job: Uuid) -> sqlx::Result<State> {
+pub(super) async fn load(tx: &mut Transaction<'_>, job: Uuid) -> sqlx::Result<State> {
     let finished = Query::select()
         .expr(1)
         .from("job_events")
         .and_where(Expr::col("job_id").equals(("j", "id")))
         .and_where(Expr::col("kind").eq("finished"))
         .take();
-    let (sql, args) = Query::select()
+    let mut statement = Query::select();
+    statement
         .columns([("e", "evidence"), ("j", "usage_progress")])
         .expr(Expr::col(("j", "ended_at")).is_not_null())
         .expr(Expr::exists(finished))
@@ -39,13 +37,12 @@ pub(super) async fn load(tx: &mut PgTransaction<'_>, job: Uuid) -> sqlx::Result<
             "e",
             Expr::col(("e", "job_id")).equals(("j", "id")),
         )
-        .and_where(Expr::col(("j", "id")).eq(job))
-        .lock_with_tables(LockType::Update, ["j"])
-        .build_sqlx(PostgresQueryBuilder);
+        .and_where(Expr::col(("j", "id")).eq(job));
+    if tx.engine() == Engine::Postgres {
+        statement.lock_with_tables(LockType::Update, ["j"]);
+    }
     let (evidence, progress, ended, finished): (Option<Json<State>>, Option<f64>, bool, bool) =
-        sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_one(&mut **tx)
-            .await?;
+        query_tx!(tx, statement, query_as_with, fetch_one)?;
     if let Some(Json(evidence)) = evidence {
         return Ok(evidence);
     }
@@ -62,7 +59,7 @@ pub(super) async fn load(tx: &mut PgTransaction<'_>, job: Uuid) -> sqlx::Result<
 }
 
 pub(super) async fn save(
-    tx: &mut PgTransaction<'_>,
+    tx: &mut Transaction<'_>,
     subject: Subject,
     before: &State,
     mut next: State,
@@ -74,18 +71,16 @@ pub(super) async fn save(
         .changes(before, subject)
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     if next.progress != before.progress {
-        let (sql, args) = Query::update()
+        let statement = Query::update()
             .table("jobs")
             .value("usage_progress", next.progress)
             .and_where(Expr::col("id").eq(subject.job))
-            .build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **tx)
-            .await?;
+            .take();
+        query_tx!(tx, statement, query_with, execute)?;
     }
     let evidence =
         serde_json::to_value(next).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
-    let (sql, args) = Query::insert()
+    let statement = Query::insert()
         .into_table("job_usage_evidence")
         .columns(["job_id", "evidence"])
         .values([Expr::val(subject.job), Expr::val(evidence)])
@@ -95,20 +90,25 @@ pub(super) async fn save(
                 .update_column("evidence")
                 .to_owned(),
         )
-        .build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(&mut **tx)
-        .await?;
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
     append_revisions(tx, revisions).await
 }
 
-async fn append_revisions(
-    tx: &mut PgTransaction<'_>,
-    revisions: Vec<Revision>,
-) -> sqlx::Result<()> {
+async fn append_revisions(tx: &mut Transaction<'_>, revisions: Vec<Revision>) -> sqlx::Result<()> {
     if revisions.is_empty() {
         return Ok(());
     }
+    match tx {
+        Transaction::Postgres(tx) => append_postgres(tx, revisions).await,
+        Transaction::Sqlite(..) => append_sqlite(tx, revisions).await,
+    }
+}
+
+async fn append_postgres(
+    tx: &mut sqlx::PgTransaction<'_>,
+    revisions: Vec<Revision>,
+) -> sqlx::Result<()> {
     // The singleton row serializes allocation through commit. A rollback
     // leaves both the tail and all positions available to the next writer.
     // PostgreSQL's data-modifying CTE and JSON ordinality assign the positions
@@ -135,31 +135,60 @@ async fn append_revisions(
     Ok(())
 }
 
+async fn append_sqlite(tx: &mut Transaction<'_>, revisions: Vec<Revision>) -> sqlx::Result<()> {
+    let count =
+        i64::try_from(revisions.len()).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let batch =
+        serde_json::to_value(revisions).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    // BEGIN IMMEDIATE serializes the tail update and batch insert through
+    // commit. Bound the addition so SQLite cannot promote it to a REAL.
+    let advance = Query::update()
+        .table("machines_usage_stream")
+        .value("tail", Expr::col("tail").add(count))
+        .and_where(Expr::col("singleton"))
+        .and_where(Expr::col("tail").lte(i64::MAX - count))
+        .returning_col("tail")
+        .take();
+    let tail: i64 = query_tx!(tx, advance, query_scalar_with, fetch_one)?;
+    // The JSON array key is its zero-based index; positions remain in the
+    // exact revision order without relying on the row order of json_each.
+    let items = Query::select()
+        .expr(Expr::val(tail - count + 1).add(Expr::col(("items", "key"))))
+        .expr(i32::from(VERSION))
+        .column(("items", "value"))
+        .from_function(Func::cust("json_each").arg(batch), "items")
+        .take();
+    let statement = Query::insert()
+        .into_table("machines_usage_changes")
+        .columns(["position", "record_version", "payload"])
+        .select_from(items)
+        .expect("each usage change column has one value")
+        .take();
+    query_tx!(tx, statement, query_with, execute)?;
+    Ok(())
+}
+
 /// Read-only access to Machines' durable usage stream, scoped to the paired Filament grant.
 pub struct UsageFeed {
-    pool: PgPool,
+    pool: Pool,
     access: MachinesUsageAccess,
 }
 
 impl UsageFeed {
     /// Bind the local Machines store and the release's matching access verifier.
-    pub fn new(pool: PgPool, access: MachinesUsageAccess) -> Self {
+    pub fn new(pool: Pool, access: MachinesUsageAccess) -> Self {
         Self { pool, access }
     }
 
     async fn read(&self, after: Option<Cursor>) -> Result<ChangePage, ReadError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        set_replay_snapshot(&mut tx).await.map_err(unavailable)?;
-        let (sql, args) = Query::select()
+        let mut tx = self.pool.read().await.map_err(unavailable)?;
+        let statement = Query::select()
             .columns(["source", "generation", "floor", "tail"])
             .from("machines_usage_stream")
             .and_where(Expr::col("singleton"))
-            .build_sqlx(PostgresQueryBuilder);
+            .take();
         let (source, generation, floor, tail): (Uuid, Uuid, i64, i64) =
-            sqlx::query_as_with(AssertSqlSafe(sql), args)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(unavailable)?;
+            query_tx!(&mut tx, statement, query_as_with, fetch_one).map_err(unavailable)?;
         let window = ReplayWindow {
             history: History {
                 source: source.into(),
@@ -170,18 +199,16 @@ impl UsageFeed {
         };
         let start = i64::try_from(window.resume_after(after)?)
             .map_err(replay::invalid("usage resume position"))?;
-        let (sql, args) = Query::select()
+        let statement = Query::select()
             .columns(["position", "record_version", "payload"])
             .from("machines_usage_changes")
             .and_where(Expr::col("position").gt(start))
             .and_where(Expr::col("position").lte(tail))
             .order_by("position", Order::Asc)
             .limit(replay::sql_page_limit())
-            .build_sqlx(PostgresQueryBuilder);
-        let rows: Vec<StoredChange> = sqlx::query_as_with(AssertSqlSafe(sql), args)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+            .take();
+        let rows: Vec<StoredChange> =
+            query_tx!(&mut tx, statement, query_as_with, fetch_all).map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         ChangePage::from_committed(
             window,
@@ -191,15 +218,6 @@ impl UsageFeed {
                 .collect::<Result<_, _>>()?,
         )
     }
-}
-
-/// Read PostgreSQL stream bounds and changes under the same snapshot.
-async fn set_replay_snapshot(tx: &mut PgTransaction<'_>) -> sqlx::Result<()> {
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query("set transaction isolation level repeatable read read only")
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
 }
 
 impl UsageReader for UsageFeed {

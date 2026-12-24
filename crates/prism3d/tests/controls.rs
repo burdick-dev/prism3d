@@ -542,14 +542,16 @@ async fn a_session_for_an_address_the_printer_no_longer_has_saves_nothing_and_en
     let printer = Printer::default();
     let (app, id) = workshop(&db, &printer).await;
     listed_when(&app, |printer| printer["details"]["fans"][0]["id"] == "fan").await;
-    sqlx::query(
-        r#"update printers set address = 'http://127.0.0.1:9',
-           details = '{"fans": [{"label": "Other", "percent": 0, "id": "fan_generic other"}]}'
-           where id = $1"#,
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            r#"update printers set address = 'http://127.0.0.1:9',
+               details = '{"fans": [{"label": "Other", "percent": 0, "id": "fan_generic other"}]}'
+               where id = $1"#,
+        )
+        .bind(id),
+        execute
     )
-    .bind(id)
-    .execute(&db.pool)
-    .await
     .unwrap();
     for _ in 0..40 {
         if set_fan(&app, id, "fan_generic other", 50.0).await.status() == 404 {

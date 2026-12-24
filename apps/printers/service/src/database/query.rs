@@ -8,13 +8,17 @@ use sqlx::{
 
 use super::Engine;
 
-pub fn build(statement: &impl SqlxBinder, engine: Engine) -> (AssertSqlSafe<String>, SqlxValues) {
-    let (sql, args) = match engine {
-        Engine::Postgres => statement.build_sqlx(PostgresQueryBuilder),
-        Engine::Sqlite => statement.build_sqlx(SqliteQueryBuilder),
-    };
-    (AssertSqlSafe(sql), args)
+pub trait BuildOwnerSql: SqlxBinder {
+    fn build_owner_sql(&self, engine: Engine) -> (AssertSqlSafe<String>, SqlxValues) {
+        let (sql, args) = match engine {
+            Engine::Postgres => self.build_sqlx(PostgresQueryBuilder),
+            Engine::Sqlite => self.build_sqlx(SqliteQueryBuilder),
+        };
+        (AssertSqlSafe(sql), args)
+    }
 }
+
+impl<T: SqlxBinder> BuildOwnerSql for T {}
 
 /// Normalize bound instants to the same UTC spelling as SQLite defaults.
 pub fn sqlite_args(mut args: SqlxValues) -> SqlxValues {
@@ -113,7 +117,8 @@ macro_rules! machines_dispatch {
 #[macro_export]
 macro_rules! query_pool {
     ($pool:expr, $statement:expr, $query:ident, $method:ident) => {{
-        let built = $crate::database::query::build(&$statement, $pool.engine());
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($pool.engine());
         $crate::query_pool!(@built $pool, built, $query, $method)
     }};
     (@built $pool:expr, $built:expr, $query:ident, $method:ident) => {
@@ -130,7 +135,8 @@ macro_rules! query_pool {
 #[macro_export]
 macro_rules! query_tx {
     ($tx:expr, $statement:expr, $query:ident, $method:ident) => {{
-        let built = $crate::database::query::build(&$statement, $tx.engine());
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($tx.engine());
         $crate::query_tx!(@built $tx, built, $query, $method)
     }};
     (@built $tx:expr, $built:expr, $query:ident, $method:ident) => {
@@ -147,7 +153,8 @@ macro_rules! query_tx {
 #[macro_export]
 macro_rules! query_read {
     ($read:expr, $statement:expr, $query:ident, $method:ident) => {{
-        let built = $crate::database::query::build(&$statement, $read.engine());
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($read.engine());
         match $read {
             $crate::database::Read::Pool(pool) => {
                 $crate::query_pool!(@built pool, built, $query, $method)

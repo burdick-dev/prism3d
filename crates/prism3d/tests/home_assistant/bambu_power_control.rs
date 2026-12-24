@@ -23,16 +23,18 @@ async fn power_off_dispatches_for_legacy_bambu_without_waiting_for_motion_to_fin
         vec![]
     });
     workshop.ha.states.lock().unwrap()[5]["state"] = json!("on");
-    sqlx::query(
-        "update printers set address = $2, protocol = 'bambu', model = 'bambu-x1c', \
-         serial = $3, access_token = $4 where id = $1",
+    crate::machines_sql!(
+        &workshop.db.pool,
+        sqlx::query(
+            "update printers set address = $2, protocol = 'bambu', model = 'bambu-x1c', \
+             serial = $3, access_token = $4 where id = $1",
+        )
+        .bind(workshop.printer)
+        .bind(address)
+        .bind(serial)
+        .bind(code),
+        execute
     )
-    .bind(workshop.printer)
-    .bind(address)
-    .bind(serial)
-    .bind(code)
-    .execute(&workshop.db.pool)
-    .await
     .unwrap();
     workshop.app.state.printer.resume().await.unwrap();
     let revision = bind(&workshop).await;

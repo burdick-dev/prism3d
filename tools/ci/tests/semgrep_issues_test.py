@@ -339,3 +339,7 @@ class SemgrepIssues(unittest.TestCase):
         self.assertEqual(writer["permissions"], {"contents": "read", "issues": "write"})
         self.assertEqual(writer["needs"], "semgrep")
         self.assertIs(writer["concurrency"]["cancel-in-progress"], False)
+
+    def test_main_pushes_are_scanned_without_a_changed_path_filter(self) -> None:
+        events = load(".github/workflows/semgrep.yml")["on"]
+        self.assertEqual(events["push"], {"branches": ["main"]})

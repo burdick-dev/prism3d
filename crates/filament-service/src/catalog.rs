@@ -18,8 +18,10 @@ use filament::catalog::Catalog;
 use filament::catalog::Owned;
 use filament::catalog::Query;
 use filament::catalog::Unreadable;
+use sea_query::{Asterisk, Expr, ExprTrait, Func, PostgresQueryBuilder, Query as SqlQuery};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::AppState;
 use crate::Failure;
@@ -81,13 +83,18 @@ pub fn routes() -> Router<AppState> {
 
 /// Spools that are not archived or on order, by the catalog color they are.
 pub async fn owned(pool: &PgPool) -> Result<Owned, sqlx::Error> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "select catalog_id::text, count(*) from spools \
-         where archived_at is null and not on_order and catalog_id is not null \
-         group by catalog_id",
-    )
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = SqlQuery::select()
+        .expr(Expr::col("catalog_id").cast_as("text"))
+        .expr(Func::count(Expr::col(Asterisk)))
+        .from("spools")
+        .and_where(Expr::col("archived_at").is_null())
+        .and_where(Expr::col("on_order").not())
+        .and_where(Expr::col("catalog_id").is_not_null())
+        .group_by_columns(["catalog_id"])
+        .build_sqlx(PostgresQueryBuilder);
+    let rows: Vec<(String, i64)> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(color, count)| (color, usize::try_from(count).unwrap_or(0)))

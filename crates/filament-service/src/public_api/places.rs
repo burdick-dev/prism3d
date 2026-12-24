@@ -8,8 +8,13 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::response::Response;
+use sea_query::{
+    Asterisk, Expr, ExprTrait, Func, JoinType, Order, PostgresQueryBuilder, Query as SqlQuery,
+};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use super::Params;
@@ -41,32 +46,62 @@ struct Row {
 /// with `code`.
 async fn rows(state: &AppState, code: Option<&str>) -> Result<Vec<Row>, sqlx::Error> {
     state.reconcile_moves().await?;
-    if !state.mode.has_printers() {
-        return sqlx::query_as(
-            "select p.code, p.name, p.kind, p.column_count, p.row_count, p.position_count, \
-             p.dehumidifier, p.printer_id, null::text as printer_name, \
-             (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
-             as spool_count from places p where ($1::text is null or p.code = $1) \
-             and p.kind in ('shelf', 'cabinet', 'dryer') order by p.position, lower(p.name), p.id",
+    let spool_count = SqlQuery::select()
+        .expr(Func::count(Expr::col(Asterisk)))
+        .from_as("spools", "s")
+        .and_where(Expr::col(("s", "place_id")).equals(("p", "id")))
+        .and_where(Expr::col(("s", "archived_at")).is_null())
+        .take();
+    let kind = Expr::col(("p", "kind"));
+    let mut query = SqlQuery::select();
+    query
+        .columns(
+            [
+                "code",
+                "kind",
+                "column_count",
+                "row_count",
+                "position_count",
+                "dehumidifier",
+                "printer_id",
+            ]
+            .map(|column| ("p", column)),
         )
-        .bind(code)
+        .expr_as(spool_count, "spool_count")
+        .from_as("places", "p")
+        .and_where_option(code.map(|code| Expr::col(("p", "code")).eq(code)));
+    let name = if state.mode.has_printers() {
+        query
+            .expr_as(Expr::col(("pr", "name")), "printer_name")
+            .join_as(
+                JoinType::LeftJoin,
+                "filament_machine_display",
+                "pr",
+                Expr::col(("pr", "id")).equals(("p", "printer_id")),
+            )
+            .and_where(
+                kind.clone()
+                    .is_in(["shelf", "cabinet", "dryer", "ams"])
+                    .or(kind.eq("external").and(Expr::cust(shown_holder!()))),
+            );
+        Func::cust("place_name")
+            .args([("p", "name"), ("p", "label"), ("pr", "name")].map(Expr::col))
+            .into()
+    } else {
+        query
+            .expr_as(Expr::null().cast_as("text"), "printer_name")
+            .and_where(kind.is_in(["shelf", "cabinet", "dryer"]));
+        Expr::col(("p", "name"))
+    };
+    let (sql, args) = query
+        .expr_as(name.clone(), "name")
+        .order_by(("p", "position"), Order::Asc)
+        .order_by_expr(Func::lower(name).into(), Order::Asc)
+        .order_by(("p", "id"), Order::Asc)
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_all(&state.pool)
-        .await;
-    }
-    sqlx::query_as(concat!(
-        "select p.code, place_name(p.name, p.label, pr.name) as name, p.kind, p.column_count, \
-         p.row_count, p.position_count, p.dehumidifier, p.printer_id, pr.name as printer_name, \
-         (select count(*) from spools s where s.place_id = p.id and s.archived_at is null) \
-         as spool_count \
-         from places p left join filament_machine_display pr on pr.id = p.printer_id \
-         where ($1::text is null or p.code = $1) \
-         and (p.kind in ('shelf', 'cabinet', 'dryer', 'ams') or (p.kind = 'external' and ",
-        shown_holder!(),
-        ")) order by p.position, lower(place_name(p.name, p.label, pr.name)), p.id",
-    ))
-    .bind(code)
-    .fetch_all(&state.pool)
-    .await
+        .await
 }
 
 /// Each place a client may name, as its code and name, in the workshop's order: the places the

@@ -16,9 +16,11 @@ use filament::spool::Custom;
 use filament::spool::NewSpools;
 use filament::spool::Start;
 use filament::spool_code::SpoolCode;
+use sea_query::{BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::about::place_named;
@@ -107,13 +109,21 @@ async fn shown_from(pool: &PgPool, number: i64) -> Result<Option<(Value, Read)>,
     let Some((_, key)) = numbers::filament(pool, number).await? else {
         return Ok(None);
     };
-    let codes: Vec<String> = sqlx::query_scalar(
-        "select code from spools where catalog_id::text is not distinct from $1 and not on_order \
-         order by removed_at is not null, archived_at is not null, number desc",
-    )
-    .bind(key["color_id"].as_str())
-    .fetch_all(pool)
-    .await?;
+    let (sql, args) = Query::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("catalog_id").cast_as("text").binary(
+            BinOper::Custom("IS NOT DISTINCT FROM"),
+            key["color_id"].as_str(),
+        ))
+        .and_where(Expr::col("on_order").not())
+        .order_by_expr(Expr::col("removed_at").is_not_null(), Order::Asc)
+        .order_by_expr(Expr::col("archived_at").is_not_null(), Order::Asc)
+        .order_by("number", Order::Desc)
+        .build_sqlx(PostgresQueryBuilder);
+    let codes: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
+        .fetch_all(pool)
+        .await?;
     let reads = spool_reads::read(pool, &codes).await?;
     let like = reads
         .into_iter()
@@ -222,8 +232,12 @@ pub async fn add(State(state): State<AppState>, body: Bytes) -> Result<Response,
     {
         return answered(failure);
     }
-    let number: i64 = sqlx::query_scalar("select number from spools where id = $1")
-        .bind(added.id)
+    let (sql, args) = Query::select()
+        .column("number")
+        .from("spools")
+        .and_where(Expr::col("id").eq(added.id))
+        .build_sqlx(PostgresQueryBuilder);
+    let number: i64 = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_one(&state.pool)
         .await?;
     shown(&state, number).await
@@ -239,8 +253,12 @@ pub async fn delete(
         Ok(number) => number,
         Err(refused) => return Ok(refused),
     };
-    let code: Option<String> = sqlx::query_scalar("select code from spools where number = $1")
-        .bind(number)
+    let (sql, args) = Query::select()
+        .column("code")
+        .from("spools")
+        .and_where(Expr::col("number").eq(number))
+        .build_sqlx(PostgresQueryBuilder);
+    let code: Option<String> = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
         .fetch_optional(&state.pool)
         .await?;
     let Some(code) = code else {

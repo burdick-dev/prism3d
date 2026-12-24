@@ -21,8 +21,10 @@ use filament::label::Undrawn;
 use filament::label::render;
 use filament::label::render_place;
 use filament::spool_code::SpoolCode;
+use sea_query::{Expr, ExprTrait, JoinType, PostgresQueryBuilder, Query as SqlQuery};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -119,14 +121,21 @@ async fn spool_facts(
     pool: &PgPool,
     code: &str,
 ) -> Result<Option<(sqlx::types::Json<Stored>, Option<String>)>, sqlx::Error> {
-    sqlx::query_as(concat!(
-        "select ",
-        stored!(),
-        ", p.name from spools s left join places p on p.id = s.home_place_id where s.code = $1",
-    ))
-    .bind(code)
-    .fetch_optional(pool)
-    .await
+    let (sql, args) = SqlQuery::select()
+        .expr(Expr::cust(stored!()))
+        .column(("p", "name"))
+        .from_as("spools", "s")
+        .join_as(
+            JoinType::LeftJoin,
+            "places",
+            "p",
+            Expr::col(("p", "id")).equals(("s", "home_place_id")),
+        )
+        .and_where(Expr::col(("s", "code")).eq(code))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_optional(pool)
+        .await
 }
 
 async fn spool(
@@ -177,8 +186,12 @@ async fn place_facts(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<Option<(String, String, String)>, sqlx::Error> {
-    sqlx::query_as("select code, kind, name from filament_places where id = $1")
-        .bind(id)
+    let (sql, args) = SqlQuery::select()
+        .columns(["code", "kind", "name"])
+        .from("filament_places")
+        .and_where(Expr::col("id").eq(id))
+        .build_sqlx(PostgresQueryBuilder);
+    sqlx::query_as_with(AssertSqlSafe(sql), args)
         .fetch_optional(pool)
         .await
 }

@@ -14,10 +14,14 @@ use filament::details::Edits;
 use filament::details::differences;
 use filament::details::kept;
 use filament::spool_code::SpoolCode;
+use sea_query::extension::postgres::PgFunc;
+use sea_query::{Expr, ExprTrait, LockType, Order, PostgresQueryBuilder, Query};
+use sea_query_sqlx::SqlxBinder;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
@@ -158,8 +162,10 @@ fn chosen(state: &AppState, spool: &Locked, form: &Form) -> Result<Link, Failure
     })
 }
 
-/// Writes links and their history together, in the transaction holding the spools.
+/// Expand the PostgreSQL JSON recordset and write history from exactly the rows updated,
+/// in spool order, in the transaction holding the spools.
 async fn store_links(change: &mut Change<'_>, color: Uuid, links: &[Link]) -> Result<(), Failure> {
+    // ast-grep-ignore: owner-handwritten-query
     sqlx::query(
         "with linked as ( \
              update spools s set catalog_id = $1, details = l.details, details_edited = l.edited, \
@@ -193,16 +199,31 @@ pub async fn link(
     }
     let codes: Vec<&str> = form.spools.iter().map(|code| code.as_str()).collect();
     let mut change = state.pool.begin().await?;
-    let locked: Vec<Locked> = sqlx::query_as(concat!(
-        "select s.id, s.code, ",
-        stored!(),
-        " as details, s.catalog_id is not null as linked, s.to_choose is not null as to_choose, \
-         s.starting_weight_grams::float8 as starting, s.bought_as from spools s \
-         where s.code = any($1) order by s.number for update"
-    ))
-    .bind(&codes)
-    .fetch_all(&mut *change)
-    .await?;
+    let (sql, args) = Query::select()
+        .columns([("s", "id"), ("s", "code")])
+        .expr_as(Expr::cust(stored!()), "details")
+        .expr_as(Expr::col(("s", "catalog_id")).is_not_null(), "linked")
+        .expr_as(Expr::col(("s", "to_choose")).is_not_null(), "to_choose")
+        .expr_as(
+            Expr::col(("s", "starting_weight_grams")).cast_as("float8"),
+            "starting",
+        )
+        .column(("s", "bought_as"))
+        .from_as("spools", "s")
+        .and_where(
+            Expr::col(("s", "code")).eq(PgFunc::any(
+                codes
+                    .iter()
+                    .map(|&code| code.to_owned())
+                    .collect::<Vec<_>>(),
+            )),
+        )
+        .order_by(("s", "number"), Order::Asc)
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let locked: Vec<Locked> = sqlx::query_as_with(AssertSqlSafe(sql), args)
+        .fetch_all(&mut *change)
+        .await?;
     if let Some(missing) = form
         .spools
         .iter()

@@ -30,15 +30,18 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `details::store::outdated_copies` | JSON text extraction distinguishes a missing copy from a present copy whose catalog version is null. |
 | Filament `displace::store::lock` | The place-key advisory lock serializes assignments even when a position has no occupant to lock. |
 | Filament `displace::store::move_occupants_to_holding` | A data-modifying CTE records history from precisely the displaced spools in the same statement. |
-| Filament `inventory::stock::store::repeatable_snapshot` | `SET TRANSACTION` gives all stock and place reads the same read-only snapshot. |
+| Filament `database::read_snapshot` | `SET TRANSACTION` gives the related stock, places, drying, and spool reads a consistent read-only snapshot. |
+| Filament `linking::store_links` | Expand a typed JSON batch and record history from precisely the updated rows. |
 | Filament `machines::occupancy::store::latest_observations` | `FETCH FIRST … WITH TIES` must retain all observations sharing the latest timestamp so uncertain evidence cannot charge a spool. |
 | Filament `machines::occupancy::store::queue_reconciliation` | Extract the machine from usage evidence and cast it to UUID before matching pending records. |
 | Filament `network::store::overlap` | Check typed network overlap against the input array in its original order using `WITH ORDINALITY`. |
+| Filament `place_climate::projection::{set_statement_timeout, upsert_readings}` | Bound the transaction's waits; recheck the exact binding and lock it as the typed JSON batch is written so revocation cannot overtake a dispatched commit. |
 | Filament `print_usage::store::lock` | The transaction advisory lock serializes the receiver, corrections, and review against the same usage ledger. |
 | Filament `printer_places::store::external_place` | The literal partial-index predicate must remain visible in the `ON CONFLICT` target when PostgreSQL uses a cached generic plan. |
 | Filament `printer_places::store::write_slots` | A typed JSON batch drives the snapshot delete and upsert in one statement; a no-op doesn't invalidate the UI. |
 | Filament `printer_places::store::notify_places` | The existing PostgreSQL notification is sent in the same transaction as the display changes. |
 | Filament `recent_prints::store::save_summaries` | The PostgreSQL display row type decodes a JSON batch for a single upsert. |
+| Filament `spoolman::numbers::{vendors, filaments}` | Preserve first spelling per folded key and correlate results to their exact input positions, including duplicates, using `DISTINCT ON` and `WITH ORDINALITY`. |
 | Filament `tailscale::store::upsert_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
 | Filament `tailscale::store::remove_old_addresses` | `DELETE USING` consults the current device and compares against the networks in its `inet[]`. |
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |

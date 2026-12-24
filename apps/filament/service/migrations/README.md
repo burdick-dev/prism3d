@@ -8,6 +8,8 @@ open or migrate the selected backend stops startup instead of trying the other.
 The workshop's explicit empty-URL omission profile still skips Filament.
 
 SQLite uses WAL on a local persistent filesystem with one owning process.
+New database files are private to the process user on Unix; keep an existing
+file and its WAL sidecars in a private data directory as well.
 SQLx records only Filament's migrations in that database's `_sqlx_migrations`.
 The Host still uses PostgreSQL through `DATABASE_URL` for sign-in, personal AI
 settings and Home Assistant source configuration. The read-only catalog is a

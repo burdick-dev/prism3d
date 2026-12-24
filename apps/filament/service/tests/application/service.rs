@@ -129,7 +129,13 @@ async fn standalone_starts_a_real_sqlite_file_without_an_owner_database_url() {
         serde_json::json!({"places": [], "not_placed": []})
     );
     server.abort();
-    assert!(tokio::fs::metadata(&path).await.unwrap().is_file());
+    let metadata = tokio::fs::metadata(&path).await.unwrap();
+    assert!(metadata.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(metadata.permissions().mode() & 0o077, 0);
+    }
     let file = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(&path)
         .read_only(true);
@@ -139,6 +145,17 @@ async fn standalone_starts_a_real_sqlite_file_without_an_owner_database_url() {
         .unwrap();
     assert!(relation_exists(&Database::Sqlite(pool), "spools").await);
     assert!(!pg_table_exists(&host.pool, "spools").await);
+}
+
+#[tokio::test]
+async fn sqlite_does_not_start_when_its_owner_file_cannot_be_created() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = configured("", "bundled").unwrap();
+    settings.catalog = test_support::catalog().to_path_buf();
+    settings.sqlite_path = directory.path().join("absent").join("inventory.sqlite");
+    let failed = filament_service::start(&settings).await;
+    assert!(matches!(failed, Err(StartError::Database(_))));
+    assert!(!settings.sqlite_path.exists());
 }
 
 #[tokio::test]

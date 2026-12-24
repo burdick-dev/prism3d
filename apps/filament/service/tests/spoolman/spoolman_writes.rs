@@ -218,6 +218,37 @@ async fn measure_weighs_the_spool_less_its_empty_spool() {
 }
 
 #[tokio::test]
+async fn measure_leaves_stock_unchanged_until_the_empty_spool_weight_is_known() {
+    let service = listed().await;
+    let code = service
+        .add(json!({
+            "color_id": support::BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool",
+        }))
+        .await;
+    let id = number(&service, &code).await;
+    let path = format!("/spool/{id}/measure");
+    let inventory = format!("/api/filament/spools/{code}");
+    let reading = json!({ "weight": 850 });
+
+    let (status, failure) = call(&service, Method::PUT, &path, reading.clone()).await;
+    assert_eq!(status, 400, "{failure}");
+    let unchanged = service.get(&inventory).await;
+    assert_eq!(unchanged["remaining_grams"], 1000.0);
+    assert_eq!(support::kinds(&unchanged), ["added"]);
+
+    let edit = json!({ "starting_weight_grams": 1000, "empty_spool_weight_grams": 250 });
+    let (status, edited) = service.send(Method::PATCH, &inventory, Some(edit)).await;
+    assert_eq!(status, 200, "{edited}");
+
+    let (status, measured) = call(&service, Method::PUT, &path, reading).await;
+    assert_eq!(status, 200, "{measured}");
+    assert_eq!(measured["remaining_weight"], 600.0);
+    let saved = service.get(&inventory).await;
+    assert_eq!(saved["remaining_grams"], 600.0);
+    assert_eq!(support::kinds(&saved), ["added", "edited", "weighed"]);
+}
+
+#[tokio::test]
 async fn a_tag_is_linked_as_spoolman_keeps_one_and_taken_off() {
     let service = listed().await;
     let (id, code) = spool(&service).await;

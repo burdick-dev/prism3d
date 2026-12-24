@@ -150,7 +150,7 @@ pub async fn revoke(change: &mut Transaction<'_>, id: Uuid) -> Result<bool, sqlx
         &mut *change,
         Query::update()
             .table(CLIENTS)
-            .value("revoked_at", crate::database::now(change.engine()))
+            .value("revoked_at", change.now())
             .and_where(Expr::col("id").eq(id))
             .and_where(Expr::col("revoked_at").is_null()),
         query_with,
@@ -201,7 +201,7 @@ pub async fn issue(
         &mut change,
         Query::delete()
             .from_table(TOKENS)
-            .and_where(Expr::col("expires_at").lte(crate::database::now(change.engine()))),
+            .and_where(Expr::col("expires_at").lte(change.now())),
         query_with,
         execute
     )?;
@@ -209,7 +209,7 @@ pub async fn issue(
         &mut change,
         Query::update()
             .table(CLIENTS)
-            .value("last_token_at", crate::database::now(change.engine()))
+            .value("last_token_at", change.now())
             .and_where(Expr::col("id").eq(client))
             .and_where(Expr::col("revoked_at").is_null()),
         query_with,

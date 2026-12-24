@@ -20,7 +20,7 @@ async fn update(change: &mut Change<'_>, query: &UpdateStatement) -> sqlx::Resul
 pub(super) async fn use_up(change: &mut Change<'_>, id: Uuid) -> sqlx::Result<()> {
     let query = spool(id)
         .value("remaining_weight_grams", Expr::Constant(0.into()))
-        .value("archived_at", crate::database::now(change.engine()))
+        .value("archived_at", change.now())
         .value("archive_reason", Expr::null())
         .take();
     update(change, &query).await
@@ -37,7 +37,7 @@ pub(super) async fn weigh(
 
 pub(super) async fn archive(change: &mut Change<'_>, id: Uuid, reason: &str) -> sqlx::Result<()> {
     let query = spool(id)
-        .value("archived_at", crate::database::now(change.engine()))
+        .value("archived_at", change.now())
         .value("archive_reason", reason)
         .take();
     update(change, &query).await

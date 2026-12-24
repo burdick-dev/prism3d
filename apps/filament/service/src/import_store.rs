@@ -229,11 +229,7 @@ async fn insert(
                 Expr::val(spool.notes.as_deref()),
                 Expr::val(json_value(&spool.details)?),
                 Expr::val(json_value(&spool.edits)?),
-                Expr::case(
-                    Expr::val(spool.used_up),
-                    crate::database::now(change.engine())
-                )
-                .into(),
+                Expr::case(Expr::val(spool.used_up), change.now()).into(),
             ])
             .expect("each imported spool column has one value")
             .returning_col("code"),

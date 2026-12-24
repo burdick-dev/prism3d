@@ -29,7 +29,7 @@ pub async fn record(
                 Expr::val(spool),
                 Expr::val(kind),
                 Expr::val(detail),
-                change.history_time(),
+                change.now(),
             ])
             .expect("each spool event column has one value"),
         query_with,
@@ -133,7 +133,7 @@ pub async fn release_tags(change: &mut Change<'_>, spool: Uuid) -> Result<u64, s
         &mut *change,
         Query::update()
             .table("spool_tags")
-            .value("released_at", crate::database::now(change.engine()))
+            .value("released_at", change.now())
             .and_where(Expr::col("spool_id").eq(spool))
             .and_where(Expr::col("released_at").is_null()),
         query_with,

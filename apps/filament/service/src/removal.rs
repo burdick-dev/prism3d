@@ -55,10 +55,7 @@ async fn set_removed(change: &mut Change<'_>, spool: Uuid, removed: bool) -> sql
         &mut *change,
         Query::update()
             .table("spools")
-            .value(
-                "removed_at",
-                Expr::case(Expr::val(removed), crate::database::now(change.engine())),
-            )
+            .value("removed_at", Expr::case(Expr::val(removed), change.now()))
             .and_where(Expr::col("id").eq(spool)),
         query_with,
         execute

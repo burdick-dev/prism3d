@@ -69,6 +69,8 @@ impl Pool {
         match postgres_url {
             Some(url) => PgPool::connect(url).await.map(Self::Postgres),
             None => {
+                #[cfg(unix)]
+                create_private_file(sqlite_path).await?;
                 let options = SqliteConnectOptions::new()
                     .filename(sqlite_path)
                     .create_if_missing(true)
@@ -134,6 +136,23 @@ impl Pool {
     }
 }
 
+#[cfg(unix)]
+async fn create_private_file(path: &Path) -> sqlx::Result<()> {
+    // SQLite otherwise creates the file with the process umask and its own
+    // default mode. This owner can hold saved integration credentials.
+    match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(sqlx::Error::Io(error)),
+    }
+}
+
 pub enum Transaction<'a> {
     Postgres(sqlx::Transaction<'a, Postgres>),
     Sqlite(sqlx::Transaction<'a, Sqlite>, DateTime<Utc>),
@@ -178,9 +197,9 @@ impl<'a> Transaction<'a> {
         }
     }
 
-    /// History records from one change share a timestamp, including a receipt
-    /// and the move that placed the spool. Spoolman uses that boundary.
-    pub(crate) fn history_time(&self) -> sea_query::Expr {
+    /// Like PostgreSQL's `now()`, keep the logical change's time fixed for
+    /// every statement in the transaction. `clock()` is the actual wall time.
+    pub(crate) fn now(&self) -> sea_query::Expr {
         match self {
             Self::Postgres(_) => sea_query::Expr::current_timestamp(),
             Self::Sqlite(_, began_at) => sea_query::Expr::val(*began_at),

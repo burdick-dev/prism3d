@@ -1,9 +1,25 @@
 use chrono::SecondsFormat;
-use sea_query::Value;
-use sea_query_sqlx::SqlxValues;
+use sea_query::{PostgresQueryBuilder, SqliteQueryBuilder, Value};
+use sea_query_sqlx::{SqlxBinder, SqlxValues};
 use sqlx::{
-    ColumnIndex, Decode, Postgres, Row as _, Sqlite, Type, postgres::PgRow, sqlite::SqliteRow,
+    AssertSqlSafe, ColumnIndex, Decode, Postgres, Row as _, Sqlite, Type, postgres::PgRow,
+    sqlite::SqliteRow,
 };
+
+use super::Engine;
+
+/// Render the store's one statement without holding a mutable executor borrow.
+pub(crate) trait BuildOwnerSql: SqlxBinder {
+    fn build_owner_sql(&self, engine: Engine) -> (AssertSqlSafe<String>, SqlxValues) {
+        let (sql, args) = match engine {
+            Engine::Postgres => self.build_sqlx(PostgresQueryBuilder),
+            Engine::Sqlite => self.build_sqlx(SqliteQueryBuilder),
+        };
+        (AssertSqlSafe(sql), args)
+    }
+}
+
+impl<T: SqlxBinder> BuildOwnerSql for T {}
 
 /// SQLx's default SQLite timestamp encoding has variable precision and an
 /// offset. A single UTC spelling is required for text ordering and equality.
@@ -79,17 +95,8 @@ macro_rules! finish {
 pub(crate) use finish;
 
 macro_rules! dispatch {
-    ($source:expr, $statement:expr, $query:ident, $method:ident, $pg:pat, $sqlite:pat, $executor:expr) => {{
-        use sea_query_sqlx::SqlxBinder as _;
-        let (sql, args) = match $source.engine() {
-            $crate::database::Engine::Postgres => {
-                $statement.build_sqlx(sea_query::PostgresQueryBuilder)
-            }
-            $crate::database::Engine::Sqlite => {
-                $statement.build_sqlx(sea_query::SqliteQueryBuilder)
-            }
-        };
-        let sql = sqlx::AssertSqlSafe(sql);
+    ($source:expr, $built:expr, $query:ident, $method:ident, $pg:pat, $sqlite:pat, $executor:expr) => {{
+        let (sql, args) = $built;
         match $source {
             $pg => {
                 let query = sqlx::$query(sql, args);
@@ -105,10 +112,15 @@ macro_rules! dispatch {
 pub(crate) use dispatch;
 
 macro_rules! query_pool {
-    ($pool:expr, $statement:expr, $query:ident, $method:ident) => {
+    ($pool:expr, $statement:expr, $query:ident, $method:ident) => {{
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($pool.engine());
+        $crate::database::query_pool!(@built $pool, built, $query, $method)
+    }};
+    (@built $pool:expr, $built:expr, $query:ident, $method:ident) => {
         $crate::database::query::dispatch!(
             $pool,
-            $statement,
+            $built,
             $query,
             $method,
             $crate::database::Pool::Postgres(pool),
@@ -120,10 +132,15 @@ macro_rules! query_pool {
 pub(crate) use query_pool;
 
 macro_rules! query_tx {
-    ($tx:expr, $statement:expr, $query:ident, $method:ident) => {
+    ($tx:expr, $statement:expr, $query:ident, $method:ident) => {{
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($tx.engine());
+        $crate::database::query_tx!(@built $tx, built, $query, $method)
+    }};
+    (@built $tx:expr, $built:expr, $query:ident, $method:ident) => {
         $crate::database::query::dispatch!(
             $tx,
-            $statement,
+            $built,
             $query,
             $method,
             $crate::database::Transaction::Postgres(tx),
@@ -135,15 +152,17 @@ macro_rules! query_tx {
 pub(crate) use query_tx;
 
 macro_rules! query_read {
-    ($read:expr, $statement:expr, $query:ident, $method:ident) => {
+    ($read:expr, $statement:expr, $query:ident, $method:ident) => {{
+        use $crate::database::query::BuildOwnerSql as _;
+        let built = $statement.build_owner_sql($read.engine());
         match $read {
             $crate::database::Read::Pool(pool) => {
-                $crate::database::query_pool!(pool, $statement, $query, $method)
+                $crate::database::query_pool!(@built pool, built, $query, $method)
             }
             $crate::database::Read::Transaction(tx) => {
-                $crate::database::query_tx!(tx, $statement, $query, $method)
+                $crate::database::query_tx!(@built tx, built, $query, $method)
             }
         }
-    };
+    }};
 }
 pub(crate) use query_read;

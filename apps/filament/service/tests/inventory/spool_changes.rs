@@ -342,6 +342,43 @@ async fn a_new_reusable_spool_returns_its_saved_fractional_weight() {
 }
 
 #[tokio::test]
+async fn an_unavailable_reusable_spool_catalog_is_not_reported_as_empty() {
+    let service = service().await;
+    let path = "/api/filament/reusable-spools";
+    let (status, saved) = service
+        .post(
+            path,
+            json!({ "name": "Refill holder", "empty_weight_grams": 180 }),
+        )
+        .await;
+    assert_eq!(status, 201, "{saved}");
+
+    // Make the table unavailable without losing the saved holder.
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table reusable_spool_types rename to unavailable_reusable_spool_types"),
+        execute
+    )
+    .expect("take the holder catalog offline");
+
+    let (status, failure) = service.send(reqwest::Method::GET, path, None).await;
+    assert_eq!(status, 500, "{failure}");
+    assert!(failure["error"].is_string(), "{failure}");
+    assert!(failure.get("reusable_spools").is_none(), "{failure}");
+
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table unavailable_reusable_spool_types rename to reusable_spool_types"),
+        execute
+    )
+    .expect("restore the holder catalog");
+
+    let (status, available) = service.send(reqwest::Method::GET, path, None).await;
+    assert_eq!(status, 200, "{available}");
+    assert_eq!(available, json!({ "reusable_spools": [saved] }));
+}
+
+#[tokio::test]
 async fn repeating_a_holder_change_does_not_add_another_history_entry() {
     let service = service().await;
     let code = service

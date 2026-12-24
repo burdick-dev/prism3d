@@ -55,6 +55,20 @@ class ImageBuilds(unittest.TestCase):
         tasks = browser_tasks(Selection(browser=frozenset({"printers"})))
         self.assertEqual([t["key"] for t in tasks], ["e2e-dependencies", "browser-printers"])
 
+    def test_manifests_are_shared_but_app_sources_are_not(self) -> None:
+        self.assertLessEqual(
+            {"Cargo.lock", "rust-toolchain.toml", "apps/*/service/Cargo.toml"}, set(STAGES["rust-source"])
+        )
+        for service in ("printer-rust", "project-rust"):
+            self.assertLessEqual(set(STAGES["rust-source"]), set(STAGES[service]))
+            self.assertNotIn("apps/*/service", STAGES[service])
+        self.assertIn("apps/projects/service", STAGES["project-rust"])
+        self.assertNotIn("apps/projects/service", STAGES["printer-rust"])
+        self.assertIn("apps/*/web", STAGES["web"])
+        self.assertEqual(STAGES["mocks"], ["e2e/server"])
+        for inputs in STAGES.values():
+            self.assertTrue(set(inputs).isdisjoint({"e2e", "e2e/compose.yaml", "compose.yaml", "tools", ".git"}))
+
     def test_only_binaries_depend_on_the_shared_cargo_build(self) -> None:
         tasks = {t["key"]: t for t in image_tasks()}
         self.assertIs(tasks["image-bases"]["cache"], False)

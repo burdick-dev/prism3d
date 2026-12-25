@@ -213,9 +213,12 @@ class RustCoverageWorkflows(unittest.TestCase):
 
 
 class EvidenceWorkflows(unittest.TestCase):
-    def test_a_failed_profile_upload_fails_the_evidence_job(self) -> None:
+    def test_the_catalog_measurement_is_saved_even_when_its_upload_fails_the_job(self) -> None:
         job = load(".github/workflows/repowise-evidence.yml")["jobs"]["evidence"]
+        save = step(job, name="Save the runtime measurement")
         upload = step(job, name="Upload runtime evidence to Repowise")
+        self.assertLess(job["steps"].index(save), job["steps"].index(upload))
+        self.assertEqual(save["with"]["path"], upload["with"]["evidence"])
         self.assertEqual(upload["uses"], UPLOAD_ACTION)
         self.assertFalse(job.get("continue-on-error", False))
         self.assertFalse(upload.get("continue-on-error", False))

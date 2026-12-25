@@ -52,15 +52,22 @@ impl Queue {
             )))
             .execute(admin)
             .await;
-            // A session can arrive after the snapshot. Only object_in_use is deferrable.
             if let Err(sqlx::Error::Database(error)) = &result
-                && error.code().as_deref() == Some("55006")
+                && self.requeue_if_busy(&old, error.code().as_deref())
             {
-                drop(self.retire_on_drop(&old));
-            } else {
-                result.expect("remove retired fixture database");
+                return;
             }
+            result.expect("remove retired fixture database");
         }
+    }
+
+    // A session can arrive after the snapshot. Only object_in_use is deferrable.
+    fn requeue_if_busy(&self, name: &str, sqlstate: Option<&str>) -> bool {
+        if sqlstate != Some("55006") {
+            return false;
+        }
+        drop(self.retire_on_drop(name));
+        true
     }
 
     fn claim(&self, busy: &[String]) -> io::Result<Option<String>> {
@@ -102,6 +109,19 @@ fn take(marker: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_racing_connection_returns_the_claim_but_insufficient_privilege_is_fatal() {
+        let dir = tempfile::tempdir().unwrap();
+        let queue = Queue(dir.path().to_owned());
+        let name = "test_0123456789abcdef0123456789abcdef";
+        assert!(!queue.requeue_if_busy(name, Some("42501")));
+        assert!(!queue.requeue_if_busy(name, None));
+        assert_eq!(queue.claim(&[]).unwrap(), None);
+        assert!(queue.requeue_if_busy(name, Some("55006")));
+        assert_eq!(queue.claim(&[name.to_owned()]).unwrap(), None);
+        assert_eq!(queue.claim(&[]).unwrap().as_deref(), Some(name));
+    }
 
     #[test]
     fn only_one_claimant_can_remove_a_retired_database() {

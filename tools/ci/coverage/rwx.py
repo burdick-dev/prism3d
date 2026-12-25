@@ -95,12 +95,13 @@ def baseline(root: Path, sha: str, owners: Sequence[Owner], ignore: Sequence[str
     for name in ("commit", "checksums"):
         if not (root / name).is_file() or (root / name).is_symlink():
             raise ToolError(f"Invalid Main coverage {name} for {sha}")
-    if (root / "commit").read_bytes() != f"{sha}\n".encode():
+    commit = (root / "commit").read_bytes()
+    if commit != f"{sha}\n".encode():
         raise ToolError(f"Expected Main coverage for first parent {sha}")
     reports = validated(root / "reports", owners)
     # Derive paths from the validated owner set, never follow filenames supplied by the artifact.
-    paths = ["commit", *sorted(f"reports/{owner.flag}.lcov" for owner in owners)]
-    expected = "".join(f"{hashlib.sha256((root / path).read_bytes()).hexdigest()}  {path}\n" for path in paths)
+    contents = {"commit": commit, **{f"reports/{owner.flag}.lcov": text.encode() for owner, text in reports.items()}}
+    expected = "".join(f"{hashlib.sha256(data).hexdigest()}  {path}\n" for path, data in sorted(contents.items()))
     if (root / "checksums").read_bytes() != expected.encode():
         raise ToolError(f"Inconsistent Main coverage checksums for {sha}")
     print(f"Verified RWX Main coverage for {sha}: {len(reports)} owners")

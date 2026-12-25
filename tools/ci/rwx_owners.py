@@ -96,6 +96,23 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
     return tasks
 
 
+def release_commands(plan: Selection, *, main: bool) -> list[str]:
+    """Main only needs the release test LCOV. Builds and publication checks belong to the PR."""
+    release = 'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release"'
+    if main:
+        return [release]
+    commands = [
+        f"{release} --captain",
+        "bun run build",
+        "bun run --filter @prism3d/host build:printers-only",
+        "bun run --filter @prism3d/host build",
+        "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
+    ]
+    if plan.composed or "filament" in plan.web:
+        commands.append("python3 -B -m tools.ci.lit_build")
+    return commands
+
+
 def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
     if not plan.web:
         return []
@@ -114,18 +131,6 @@ def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web"{report}',
             }
         )
-    commands = [f'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release"{report}']
-    if not main:
-        commands.extend(
-            [
-                "bun run build",
-                "bun run --filter @prism3d/host build:printers-only",
-                "bun run --filter @prism3d/host build",
-                "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
-            ]
-        )
-        if plan.composed or "filament" in plan.web:
-            commands.append("python3 -B -m tools.ci.lit_build")
     tasks.append(
         {
             "key": f"{prefix}web-release",
@@ -142,20 +147,14 @@ def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "tools/ci/biome",
                 "tools/ci/lit_*",
             ],
-            "run": "\n".join(commands),
+            "run": "\n".join(release_commands(plan, main=main)),
         }
     )
     return tasks
 
 
-def coverage_task(plan: Selection, *, main: bool = False) -> Task:
-    """Mount only the selected raw artifacts, never the producers' target directories."""
-    prefix = "main-" if main else ""
-    source = "main-source" if main else "selection"
-    env = {
-        "COVERAGE_OWNERS": "all" if main else json.dumps(plan.coverage),
-        "REPORTS_DIR": "baseline/reports" if main else "reports",
-    }
+def pack_commands(plan: Selection, prefix: str, env: dict[str, str]) -> list[str]:
+    """Mount only this checkout's selected raw artifacts, never the producers' target directories."""
     commands = []
     inputs = []
     if plan.rust_lanes:
@@ -181,6 +180,17 @@ def coverage_task(plan: Selection, *, main: bool = False) -> Task:
             "python3 -B -m tools.ci.coverage.reports validate",
         ]
     )
+    return commands
+
+
+def coverage_task(plan: Selection, *, main: bool = False) -> Task:
+    prefix = "main-" if main else ""
+    source = "main-source" if main else "selection"
+    env = {
+        "COVERAGE_OWNERS": "all" if main else json.dumps(plan.coverage),
+        "REPORTS_DIR": "baseline/reports" if main else "reports",
+    }
+    commands = pack_commands(plan, prefix, env)
     if main:
         commands.extend(
             [

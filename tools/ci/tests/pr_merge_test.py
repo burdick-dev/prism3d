@@ -115,7 +115,8 @@ class PullRequestMerge(unittest.TestCase):
         self.assertEqual(plan["composed-backends"], ["sqlite", "postgres"])
         self.assertEqual(plan["standalone-owners"], ["printers"])
         self.assertCountEqual(
-            plan["e2e-suites"], ["printers-sqlite", "printers-postgres", "composed-sqlite", "composed-postgres"]
+            plan["e2e-suites"],
+            ["printers-sqlite", "printers-postgres", "composed-sqlite", "composed-postgres", "screenshots"],
         )
 
     def test_partial_publication_waits_for_all_flags_on_the_first_parent_not_the_event_base(self) -> None:

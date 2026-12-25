@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import CHECKS, HELP_PAGES, checks_for
+from tools.ci.check_inputs import CAPTURE_ONLY, CHECKS, HELP_PAGES, checks_for
 from tools.ci.check_steps import JOBS, PACKAGE
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
@@ -70,6 +70,8 @@ class Selection:
         """Each real owner must finish the same suite on both engines, independently of the bundle."""
         return [
             *(f"composed-{backend}" for backend in self.composed),
+            # The workshop and capture suites share image builds, never their seeded state.
+            *(["screenshots"] if self.composed or "screenshots" in self.checks else []),
             *(f"{owner}-{engine}" for owner in sorted(self.standalone) for engine in OWNER_ENGINES),
         ]
 
@@ -231,7 +233,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
-    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts")):
+    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts", *CAPTURE_ONLY)):
         return Selection()
     if path in ("Dockerfile", ".dockerignore"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)

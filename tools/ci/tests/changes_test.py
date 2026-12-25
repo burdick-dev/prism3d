@@ -6,7 +6,7 @@ from tools.ci.check_inputs import CHECKS, INPUTS
 from tools.process import ROOT
 
 ENGINES = ("sqlite", "postgres")
-WORKSHOP = ["composed-sqlite", "composed-postgres"]
+WORKSHOP = ["composed-sqlite", "composed-postgres", "screenshots"]
 
 
 class Changes(unittest.TestCase):
@@ -281,6 +281,27 @@ class Changes(unittest.TestCase):
         source = self.plan("apps/filament/web/src/help/page.ts")
         self.assertEqual(source.web, {"filament"})
         self.assertNotIn("help", source.checks)
+
+    def test_capture_inputs_select_one_fresh_workshop_without_unrelated_owner_suites(self) -> None:
+        for path in (
+            "e2e/run-screenshots.sh",
+            "e2e/screenshots.yaml",
+            "e2e/site.capture.ts",
+            "e2e/site.capture.product.ts",
+            "e2e/fixtures/library-label.png",
+            "apps/projects/help/revision-map.png",
+            "apps/filament/help/library-label.png",
+            "apps/printers/help/detail-desk-light.png",
+            "site/src/assets/product/printers-phone-dark.png",
+        ):
+            with self.subTest(path=path):
+                plan = self.plan(path)
+                self.assertEqual(plan.sandboxes, ["screenshots"])
+                self.assertFalse(plan.browser)
+        self.assertEqual(
+            self.plan("e2e/label-files.ts").sandboxes, ["screenshots", "filament-sqlite", "filament-postgres"]
+        )
+        self.assertEqual(self.plan("shared/web/foundation-tokens.css").sandboxes.count("screenshots"), 1)
 
     def test_site_pages_check_without_app_builds_and_follow_shared_inputs(self) -> None:
         self.assertEqual(

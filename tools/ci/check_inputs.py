@@ -3,9 +3,16 @@
 import fnmatch
 
 from tools.ci.browser_apps import APP_PATHS
+from tools.e2e.screenshots import CAPTURES
 
 # Named per app: a `*` there would also match a `help` folder deeper in an app's source.
 HELP_PAGES = tuple(f"apps/{app}/help/*" for app in APP_PATHS)
+CAPTURE_ONLY = (
+    "e2e/site.capture*.ts",
+    "e2e/screenshots.yaml",
+    "e2e/run-screenshots.sh",
+    "e2e/fixtures/library-label.png",
+)
 
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
@@ -23,6 +30,13 @@ INPUTS: dict[str, tuple[str, ...]] = {
     "docs": ("*.md", "justfile", "package.json", "*/package.json", "tools/ci/docs.py"),
     "source": ("*.rs", "*.ts", "*.tsx", "*.css", "tools/ci/ratchet*", "tools/ci/budget.py"),
     "migrations": ("*/migrations/*", "tools/ci/migration_numbers.py"),
+    "screenshots": (
+        *(path.as_posix() for path in CAPTURES),
+        *CAPTURE_ONLY,
+        "e2e/filament-inventory.ts",
+        "e2e/label-files.ts",
+        "e2e/projects-owner-files.ts",
+    ),
     "tokens": (
         "shared/web/figma-tokens.json",
         "shared/web/foundation-tokens.css",

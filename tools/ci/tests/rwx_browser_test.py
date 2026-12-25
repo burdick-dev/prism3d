@@ -35,7 +35,7 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(browser_tasks(Selection(web=frozenset({"host"}))), [])
 
     def test_composed_only_uses_the_full_checkout_and_disposable_sandbox_without_web_or_rust(self) -> None:
-        setup, *builds, sqlite, workshop, gate = browser_tasks(select(["e2e/composed.browser.ts"], {}))
+        setup, *builds, sqlite, workshop, screenshots, gate = browser_tasks(select(["e2e/composed.browser.ts"], {}))
         self.assertEqual(setup["key"], "e2e-dependencies")
         self.assertEqual(setup["use"], ["selection", "bun"])
         self.assertEqual(setup["filter"], ["e2e/package.json", "e2e/bun.lock"])
@@ -80,9 +80,11 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(workshop["outputs"], {"filesystem": False})
         self.assertEqual(workshop["timeout"], "60m")
         self.assertEqual(workshop["key"], "composed-postgres")
-        self.assertEqual(sqlite["key"], "composed-sqlite")
-        self.assertEqual(sqlite["use"], inputs)
-        self.assertIs(sqlite["cache"], False)
+        for task, key in ((sqlite, "composed-sqlite"), (screenshots, "screenshots")):
+            with self.subTest(key=key):
+                self.assertEqual(task["key"], key)
+                self.assertEqual(task["use"], inputs)
+                self.assertIs(task["cache"], False)
         self.assertEqual(gate["key"], "workshop-receipts")
         self.assertIs(gate["cache"], False)
 

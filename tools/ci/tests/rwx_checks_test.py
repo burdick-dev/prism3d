@@ -48,8 +48,9 @@ class CheckTasks(unittest.TestCase):
         self.assertEqual(lint["env"]["HEAD_SHA"], "${{ init.head-sha }}")
 
     def test_every_tool_check_selects_one_job_with_runnable_commands(self) -> None:
-        self.assertCountEqual([check for job in JOBS.values() for check in job], CHECKS - {"migrations", "docs"})
-        for check in CHECKS - {"migrations", "docs"}:
+        tool_checks = CHECKS - {"migrations", "docs", "screenshots"}
+        self.assertCountEqual([check for job in JOBS.values() for check in job], tool_checks)
+        for check in tool_checks:
             with self.subTest(check=check):
                 (task,) = check_tasks(Selection(checks=frozenset({check})))
                 steps = selected_steps(str(task["key"]), {check}, web=False)

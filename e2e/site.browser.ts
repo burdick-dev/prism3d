@@ -77,6 +77,26 @@ test("the narrowest desktop layout fits the header and follows an explicit theme
   await expect(header).toHaveCSS("height", "69px");
 });
 
+for (const width of [1440, 390]) {
+  test(`a locked-out Admin can find recovery and check the sign-in address in Docs at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/help/workshop/");
+    if (width === 390) await page.locator("summary").click();
+    const query = page.getByRole("searchbox");
+    await query.fill("recover-admin");
+    await query.press("Enter");
+    const recovery = page.locator('.results a[href="/docs/help/regain-access/#when-no-admin-can-sign-in"]');
+    await expect(recovery).toBeVisible();
+    await recovery.click();
+    await expect(page.locator("h2:target")).toHaveId("when-no-admin-can-sign-in");
+    await expect(page.getByRole("article").locator("pre")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole("article").locator('a[href="/docs/help/https-address/"]').click();
+    await expect(page).toHaveURL("/docs/help/https-address/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
 test("the desktop header remembers overrides, follows System live and marks the current area", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");

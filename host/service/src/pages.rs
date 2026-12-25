@@ -2,12 +2,46 @@
 
 use axum::Router;
 use axum::extract::{Path, RawQuery, Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
 use prism3d_identity::{Host, error::ApiError, sign_in};
 use sign_in::see_other;
+
+/// Mount only Help's home and page addresses. Help decides whether an ID
+/// exists; a missing asset must never get the release document instead.
+pub fn help_documents<S>(entry: MethodRouter<S>) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    Router::new().route("/help", entry.clone()).route(
+        "/help/{app}/{page}",
+        entry.route_layer(middleware::from_fn(help_id)),
+    )
+}
+
+async fn help_id(
+    Path((app, page)): Path<(String, String)>,
+    request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if !slug(&app) || !slug(&page) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(next.run(request).await)
+}
+
+// The manifest's app ID and the kebab-case page name (ADR 0030).
+fn slug(value: &str) -> bool {
+    value.starts_with(|c: char| c.is_ascii_lowercase())
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
 
 pub(crate) fn routes<S>(host: Host, printer_fallback: Option<MethodRouter<S>>) -> Router<S>
 where
@@ -41,7 +75,6 @@ async fn plate_check(
 }
 
 async fn admin_page(state: &Host, headers: &HeaderMap, path: &str) -> Response {
-    use axum::http::StatusCode;
     use sign_in::permissions::{Access, current};
     match current(state, headers).await {
         Ok(Some(Access::Admin { .. })) => match &state.web_index {

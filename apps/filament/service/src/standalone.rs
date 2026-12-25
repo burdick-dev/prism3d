@@ -7,7 +7,7 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use prism3d_host::{
     HomeAssistantMonitor, Host, HostDatabaseConfig, HostPool, LocalConfig, StartupError, admission,
-    prepare_local, settings_routes, sign_in_routes,
+    help_documents, prepare_local, settings_routes, sign_in_routes,
 };
 use prism3d_identity::sign_in::Target;
 use prism3d_identity::{Product, bootstrap};
@@ -59,8 +59,7 @@ pub fn routes(
 ) -> Router<AppState> {
     let host = local.identity;
     let authority = Extension(LocalAuthority(host.pool.clone()));
-    let entry = crate::web::standalone_document(host.web_index.clone());
-    let pages = crate::web::pages(entry.clone(), state);
+    let pages = crate::web::pages(admission::release_document(&host), state);
     admission::admit_routes(
         host.clone(),
         Target::Inventory,
@@ -73,9 +72,13 @@ pub fn routes(
     ))
     .merge(admission::public_api_routes(host.clone(), public))
     .merge(admission::admit_documents(host.clone(), pages))
+    .merge(help_documents(admission::admitted_document(
+        host.clone(),
+        Target::Inventory,
+    )))
     .route(
         "/settings",
-        admission::settings_document(host.clone(), entry),
+        admission::admitted_document(host.clone(), Target::Profile),
     )
     .route("/", get(|| async { Redirect::to("/filament") }))
     // Host settings authenticate even in open mode. The inventory gate

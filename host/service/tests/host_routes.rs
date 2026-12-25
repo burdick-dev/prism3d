@@ -13,10 +13,12 @@ use prism3d_contracts::host::source_bindings_v1::{
 use prism3d_home_assistant::place_sensors::{PlaceBindings, PlaceReading, PlaceSensors};
 use prism3d_host::{
     HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, WorkshopProfile,
-    bundle_routes, host_routes, read_settings_key, settings_routes, supervisor_settings_routes,
+    admission, bundle_routes, help_documents, host_routes, read_settings_key, settings_routes,
+    supervisor_settings_routes,
 };
 use prism3d_identity::cookie::Way;
 use prism3d_identity::ingress::Ingress;
+use prism3d_identity::sign_in::Target;
 use reqwest::{Client, Response, redirect};
 use support::{PASSKEY, VERSION, database, host, member, session_headers};
 use tokio::net::TcpListener;
@@ -208,6 +210,112 @@ async fn absent_apps_do_not_serve_their_documents() {
 }
 
 #[tokio::test]
+async fn help_serves_the_release_to_guests_and_returns_members_to_their_bookmark() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let index = host.web_index.clone().unwrap();
+    let server = Server::start(bundle_routes(
+        host,
+        Path::new("no-web-build"),
+        Some((
+            WorkshopProfile::WithoutProjects,
+            get(|| async { "Printer fixture" }),
+        )),
+        Router::new(),
+    ))
+    .await;
+    let bookmark = "/help/filament/places?from=labels&view=all";
+    for path in ["/help", bookmark, "/help/other-app/first-3d-print"] {
+        let response = server.get(path).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        assert_eq!(response.text().await.unwrap(), index.as_ref());
+    }
+    for path in [
+        "/help/filament",
+        "/help/filament/places/details",
+        "/help/assets/missing.js",
+        "/help/filament/places%2Ecss",
+        "/help/not.an.app/places",
+        "/help/filament/not--a-page",
+    ] {
+        assert_eq!(
+            server.get(path).await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    support::fixture_query!(
+        execute,
+        &database.pool,
+        "update sign_in_policy set required=true"
+    )
+    .unwrap();
+    let denied = server.get(bookmark).await;
+    assert_eq!(denied.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        denied.headers()[header::LOCATION],
+        "/login?next=%2Fhelp%2Ffilament%2Fplaces%3Ffrom%3Dlabels%26view%3Dall"
+    );
+    let member = |path: &str| {
+        server
+            .client
+            .get(format!("{}{path}", server.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+            .send()
+    };
+    let login = member(denied.headers()[header::LOCATION].to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    assert_eq!(login.headers()[header::LOCATION], bookmark);
+    let page = member(bookmark).await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(page.text().await.unwrap(), index.as_ref());
+}
+
+#[tokio::test]
+async fn a_profile_only_release_keeps_help_private_even_when_sign_in_is_optional() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let index = host.web_index.clone().unwrap();
+    let server = Server::start(help_documents(admission::admitted_document(
+        host,
+        Target::Profile,
+    )))
+    .await;
+    let path = "/help/projects/library";
+    let guest = server.get(path).await;
+    assert_eq!(guest.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        guest.headers()[header::LOCATION],
+        "/login?next=%2Fhelp%2Fprojects%2Flibrary"
+    );
+    assert_eq!(
+        server.get("/help/assets/app.js").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let response = server
+        .client
+        .get(format!("{}{path}", server.origin))
+        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    assert_eq!(response.text().await.unwrap(), index.as_ref());
+}
+
+#[tokio::test]
 async fn installed_printer_fallback_does_not_bypass_host_admission() {
     let database = database().await;
     member(&database.pool, &[]).await;
@@ -232,6 +340,7 @@ async fn installed_printer_fallback_does_not_bypass_host_admission() {
         "text/plain; charset=utf-8"
     );
     assert_eq!(guest.headers()[header::CACHE_CONTROL], "private, no-store");
+    assert_eq!(server.get("/help").await.status(), StatusCode::NOT_FOUND);
     support::fixture_query!(
         execute,
         &database.pool,

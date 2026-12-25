@@ -1,13 +1,13 @@
 name: Repowise runtime evidence
 on:
-  # Restore the main push trigger after Repowise accepts a manual Rust profile again.
+  # Restore the main push trigger after Repowise accepts a manual run.
   workflow_dispatch:
     inputs:
-      profile_format:
-        description: Encoding of the same Rust CPU profile
+      measurement:
+        description: Wall-time benchmark or CPU profile of the catalog check
         type: choice
-        default: collapsed
-        options: [collapsed, speedscope]
+        default: benchmark
+        options: [benchmark, collapsed, speedscope]
 
 permissions:
   contents: read
@@ -25,6 +25,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      MEASUREMENT: ${{ inputs.measurement || 'benchmark' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,14 +43,29 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: cargo build --release --locked -p filament-service --bin filament-service
+      - name: Install Hyperfine
+        if: env.MEASUREMENT == 'benchmark'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends hyperfine=1.18.0-2build1
+      - name: Benchmark filament-service check-catalog
+        id: benchmark
+        if: env.MEASUREMENT == 'benchmark'
+        env:
+          RUST_LOG: warn
+        run: |
+          hyperfine --shell=none --warmup 3 --runs 20 \
+            --export-json "$RUNNER_TEMP/catalog-benchmark.json" \
+            "target/release/filament-service check-catalog '$RUNNER_TEMP/catalog'"
+          printf 'path=%s\n' "$RUNNER_TEMP/catalog-benchmark.json" >> "$GITHUB_OUTPUT"
       - name: Install Linux perf
+        if: env.MEASUREMENT != 'benchmark'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends linux-tools-generic binutils
       - name: Profile filament-service check-catalog
         id: profile
-        env:
-          PROFILE_FORMAT: ${{ inputs.profile_format || 'collapsed' }}
+        if: env.MEASUREMENT != 'benchmark'
         run: |
           # Use the installed perf directly, not Ubuntu's wrapper for the runner's Azure kernel.
           perf_bins=(/usr/lib/linux-tools/*-generic/perf)
@@ -71,12 +88,18 @@ jobs:
           if [ "$profile_status" -ne 0 ]; then
             exit "$profile_status"
           fi
-          python3 -m tools.profiling.perf publish "$folded" "$RUNNER_TEMP" --format "$PROFILE_FORMAT"
+          python3 -m tools.profiling.perf publish "$folded" "$RUNNER_TEMP" --format "$MEASUREMENT"
+      - name: Save the runtime measurement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: filament-catalog-${{ env.MEASUREMENT }}
+          path: ${{ steps.profile.outputs.path || steps.benchmark.outputs.path }}
+          if-no-files-found: error
       - name: Upload runtime evidence to Repowise
         uses: ./.github/actions/upload-runtime-evidence
         with:
-          evidence: ${{ steps.profile.outputs.path }}
-          input-format: ${{ steps.profile.outputs.format }}
-          workload: filament-service check-catalog
-          class: entry_point
-          value-kind: cpu
+          evidence: ${{ steps.profile.outputs.path || steps.benchmark.outputs.path }}
+          input-format: ${{ steps.profile.outputs.format || 'hyperfine' }}
+          workload: ${{ env.MEASUREMENT == 'benchmark' && 'filament-service check-catalog wall time' || 'filament-service check-catalog' }}
+          class: ${{ env.MEASUREMENT == 'benchmark' && 'benchmark' || 'entry_point' }}
+          value-kind: ${{ env.MEASUREMENT != 'benchmark' && 'cpu' || '' }}

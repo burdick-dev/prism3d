@@ -83,8 +83,8 @@ class Upload(unittest.TestCase):
         )
 
     def test_a_benchmark_is_sent_without_a_clock(self) -> None:
-        fields = form_fields(
-            self.env | {"VALUE_KIND": "", "CLASS": "benchmark", "INPUT_FORMAT": "repowise-evidence-v1"}
-        )
-        self.assertNotIn("value_kind", fields)
-        self.assertEqual((fields["class"], fields["input_format"]), ("benchmark", "repowise-evidence-v1"))
+        for input_format in ("hyperfine", "repowise-evidence-v1"):
+            with self.subTest(input_format=input_format):
+                fields = form_fields(self.env | {"VALUE_KIND": "", "CLASS": "benchmark", "INPUT_FORMAT": input_format})
+                self.assertNotIn("value_kind", fields)
+                self.assertEqual((fields["class"], fields["input_format"]), ("benchmark", input_format))

@@ -1,6 +1,7 @@
 name: Repowise runtime evidence
 on:
-  # Restore the main push trigger after Repowise accepts a manual run.
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       measurement:

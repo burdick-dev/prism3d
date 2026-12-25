@@ -1,4 +1,4 @@
-"""Turn the existing owner plan into cacheable RWX jobs and a fresh coverage comparison."""
+"""Turn the owner plan into cacheable RWX jobs and a fresh coverage gate."""
 
 import json
 import shlex
@@ -165,4 +165,22 @@ def coverage_task(plan: Selection) -> Task:
         "env": env,
         "run": "\n".join(commands),
         "outputs": {"filesystem": False, "artifacts": [{"key": "owner-reports", "path": "reports"}]},
+    }
+
+
+def coverage_gate(plan: Selection) -> Task:
+    """Recheck the exact tested merge, even when every owner came from cache."""
+    return {
+        "key": "coverage-gate",
+        "use": "selection",
+        "cache": False,
+        "timeout": "40m",
+        "env": {
+            "COVERAGE_OWNERS": json.dumps(plan.coverage),
+            "REPORTS_DIR": "${{ tasks.coverage.artifacts.owner-reports }}",
+            "GITHUB_REPOSITORY": "burdick-dev/prism3d",
+            "HEAD_SHA": "${{ init.head-sha }}",
+        },
+        "run": "GITHUB_SHA=$(git rev-parse HEAD) python3 -B -m tools.ci.coverage.rwx",
+        "outputs": {"filesystem": False},
     }

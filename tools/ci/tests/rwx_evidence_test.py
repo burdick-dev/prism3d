@@ -1,4 +1,4 @@
-"""Reusable owner data is advisory; the uncached consumer still validates every producer."""
+"""The uncached RWX coverage task validates every producer, including reused outputs."""
 
 import os
 import unittest
@@ -89,4 +89,5 @@ class OwnerEvidence(unittest.TestCase):
                 result = run(["bash", "-c", str(producer["run"])], cwd=root, env=env, capture=True, check=False)
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual((root / "web-inputs" / RECEIPT).exists(), status == 0)
-            self.assertIs(tasks[-1]["cache"], False)
+            coverage = next(t for t in tasks if t["key"] == "coverage")
+            self.assertIs(coverage["cache"], False)

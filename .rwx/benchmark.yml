@@ -1,4 +1,4 @@
-# Advisory only. Actions owns Repository and all coverage publication.
+# Required PR aggregate. GitHub Actions independently publishes comparison reports.
 on:
   cli:
     init:
@@ -8,7 +8,7 @@ on:
     pull_request:
       if: ${{ event.github.pull_request.pull_request.head.repo.full_name == 'burdick-dev/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
       status-checks:
-        name: Prism3D shadow
+        name: Prism3D
       init:
         pr-number: ${{ event.github.pull_request.number }}
         merge-sha: refs/pull/${{ event.github.pull_request.number }}/merge
@@ -16,7 +16,7 @@ on:
         head-branch: ${{ event.github.pull_request.pull_request.head.ref }}
 
 concurrency-pools:
-  - id: burdick-dev/prism3d:shadow-pr-${{ init.pr-number }}
+  - id: burdick-dev/prism3d:pr-${{ init.pr-number }}
     if: ${{ init.pr-number != 'manual' }}
     capacity: 1
     on-overflow: cancel-running

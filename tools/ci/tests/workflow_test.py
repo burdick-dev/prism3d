@@ -222,6 +222,12 @@ class RustCoverageWorkflows(unittest.TestCase):
 
 
 class EvidenceWorkflows(unittest.TestCase):
+    def test_only_main_pushes_and_manual_runs_collect_catalog_evidence(self) -> None:
+        events = load(".github/workflows/repowise-evidence.yml")["on"]
+        self.assertEqual(set(events), {"push", "workflow_dispatch"})
+        self.assertEqual(events["push"], {"branches": ["main"]})
+        self.assertEqual(events["workflow_dispatch"]["inputs"]["measurement"]["default"], "benchmark")
+
     def test_the_catalog_measurement_is_saved_even_when_its_upload_fails_the_job(self) -> None:
         job = load(".github/workflows/repowise-evidence.yml")["jobs"]["evidence"]
         save = step(job, name="Save the runtime measurement")

@@ -1,4 +1,4 @@
-"""Bind advisory owner artifacts to the current plan without caching a coverage verdict."""
+"""Bind RWX owner artifacts to the current plan without caching a coverage verdict."""
 
 import fnmatch
 import hashlib

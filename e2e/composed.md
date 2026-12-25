@@ -47,7 +47,7 @@ and removes its own containers, tags and volumes on exit. Leave that variable un
 local commands above. When comparing timings, include archive upload, download and load,
 not just Bake and Playwright.
 
-The advisory [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
+The required [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
 caches rather than the Actions cache. Both providers run the same sandbox against fresh state.
 
 The hosted check still selects just one lane. [#536](https://github.com/burdick-dev/prism3d/issues/536)

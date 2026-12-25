@@ -1,4 +1,4 @@
-"""Emit the optional RWX task graph for the same tested merge as Repository."""
+"""Emit the required RWX checks for the same tested merge as Repository."""
 
 import json
 import os
@@ -10,7 +10,7 @@ from tools.ci.changes import Selection, write_selection
 from tools.ci.rwx_browser import browser_tasks
 from tools.ci.rwx_checks import check_tasks
 from tools.ci.rwx_evidence import bind_inputs
-from tools.ci.rwx_owners import Task, coverage_task, rust_tasks, web_tasks
+from tools.ci.rwx_owners import Task, coverage_gate, coverage_task, rust_tasks, web_tasks
 from tools.process import ToolError, exit_status
 
 
@@ -30,7 +30,7 @@ def tasks_for(plan: Selection) -> list[Task]:
                 }
             )
     if plan.coverage:
-        tasks.append(coverage_task(plan))
+        tasks.extend([coverage_task(plan), coverage_gate(plan)])
     return tasks
 
 

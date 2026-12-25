@@ -19,7 +19,7 @@ On first setup, enter the address reachable from the machine running Prism3D and
 
 ## Link a sensor
 
-Under **Sensors**, choose **Add sensor**. Find the Home Assistant device, select compatible readings and choose their destination. For example, link a humidity reading to a filament shelf. Where Printers is installed, you can also link power readings to a printer.
+Under **Sensors**, choose **Add sensor**. Find the Home Assistant device, select compatible readings and choose their destination. For example, [match a humidity reading to a filament shelf](help:settings.home-assistant-devices#match-a-reading-to-a-place). Where Printers is installed, you can also [monitor a printer outlet](help:settings.home-assistant-devices#monitor-a-printer-outlet).
 
 > [!WARNING]
 > A switch can cut power even during a print. Only link a switch to a dedicated printer outlet. To monitor power without controlling the outlet, select the meter alone.

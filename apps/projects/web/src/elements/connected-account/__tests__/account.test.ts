@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor } from "@testing-library/dom";
+import { openSetupGuide } from "../../../__tests__/setup-guide";
 import { authorize, cleanup, connected, empty, expired, fixture, path, revision } from "./fixture";
 
 afterEach(cleanup);
@@ -10,20 +11,20 @@ test.each([{ status: 404 }, { body: { ...empty, enabled: false } }])(
     const { shown, ui, row } = fixture(reply);
     await ui.findByRole("group", { name: "MyMiniFactory" });
     const account = row();
-    if (reply.status === 404) await account.findByText("Not available yet");
-    else {
-      await account.findByText(/Setup required on the workshop server/);
-      expect(account.getByRole("link", { name: "Open the setup guide" }).getAttribute("href")).toContain(
-        "#enable-myminifactory-as-an-operator",
-      );
+    if (reply.status === 404) {
+      await waitFor(() => expect(account.queryByRole("status")).toBeNull());
+      expect(ui.queryByRole("button")).toBeNull();
+    } else {
+      const guide = await account.findByRole("button", { name: "Open the setup guide" });
+      expect(ui.getAllByRole("button")).toEqual([guide]);
+      expect(openSetupGuide(shown, guide)).toEqual(["projects.model-communities#enable-myminifactory-as-an-operator"]);
     }
     expect(shown.shadowRoot).toBeNull();
     expect(ui.queryByRole("heading", { name: "Connected accounts" })).toBeNull();
-    expect(ui.getByText("Bambu Cloud (MakerWorld)")).toBeTruthy();
-    expect(ui.getByText("Thingiverse")).toBeTruthy();
-    expect(ui.getByText("Snapmaker Space")).toBeTruthy();
-    expect(ui.getByText(/use your Snapmaker account/i)).toBeTruthy();
-    expect(ui.queryByRole("button")).toBeNull();
+    for (const name of ["Bambu Cloud (MakerWorld)", "Thingiverse", "Snapmaker Space"]) {
+      expect(ui.getByRole("group", { name }).hidden).toBe(false);
+    }
+    expect(ui.queryByRole("textbox")).toBeNull();
     expect(ui.queryByLabelText(/password|api key|token/i)).toBeNull();
   },
 );

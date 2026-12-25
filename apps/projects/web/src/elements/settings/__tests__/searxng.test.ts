@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/dom";
+import { openSetupGuide } from "../../../__tests__/setup-guide";
 import { DiscoverError, saveEngines } from "../../../settings/discover/api";
 import {
   alertCode,
@@ -19,7 +20,6 @@ afterEach(cleanup);
 
 const overviewName = "Built-in search (SearXNG)";
 const pickerName = "Choose search engines";
-const guide = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md";
 
 test.each(["not declared", "catalog 404"] as const)(
   "absent built-in search (%s) leaves hosted search usable",
@@ -38,9 +38,10 @@ test.each(["not declared", "catalog 404"] as const)(
       view.route("GET", enginesPath, empty(404));
     }
 
-    expect((await screen.findByRole("link", { name: "Setup guide ↗" })).getAttribute("href")).toBe(guide);
+    const guide = await screen.findByRole("button", { name: "Setup guide" });
     const builtIn = row("SearXNG");
-    expect(builtIn.queryByRole("button")).toBeNull();
+    expect(builtIn.getAllByRole("button")).toEqual([guide]);
+    expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.model-communities#enable-search-as-an-operator"]);
     expect(row("Brave Search").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
     expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
     if (reason === "not declared") expect(view.requests.some(({ url }) => url === enginesPath)).toBe(false);

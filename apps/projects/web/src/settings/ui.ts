@@ -1,4 +1,10 @@
 import { html, nothing } from "lit";
+import { learnMore } from "../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../manifest.json";
+
+export function cardHelp(bookmark: keyof typeof settingsHelp) {
+  return learnMore(settingsHelp[bookmark]);
+}
 
 type ButtonOptions = {
   variant?: "primary" | "secondary" | "link" | "danger" | "link danger";

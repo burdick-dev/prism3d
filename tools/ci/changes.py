@@ -281,6 +281,7 @@ def workspace_change(path: str) -> Selection | None:
         *GENERATED_DOCUMENTS,
         ".github/dependabot.yml",
         "justfile",
+        "mise.toml",
         "pyproject.toml",
         ".editorconfig",
         ".gitattributes",

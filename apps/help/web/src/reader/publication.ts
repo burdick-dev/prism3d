@@ -1,10 +1,7 @@
 import type { Resource } from "@prism3d/shared/runtime";
-import { appHref } from "../../../../../shared/web/src/app-path";
 import { type HelpIndexEntry, type HelpPublication, isHelpIndex } from "../../../../../shared/web/src/help/publication";
 
-export function helpHref(id: string, section?: string | null) {
-  return appHref(`/help/${id.replace(".", "/")}${section ? `#${section}` : ""}`);
-}
+export { helpHref } from "../../../../../shared/web/src/help/addresses";
 
 /** The release has already prefixed asset paths for Supervisor ingress. Never follow a redirect. */
 export async function readAsset(path: string, signal: AbortSignal) {

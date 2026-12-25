@@ -158,6 +158,18 @@ for (const width of [1440, 390]) {
   });
 }
 
+test("the printer reference leads to setup and a readable job card on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/docs/printers/supported/");
+  const article = page.getByRole("article");
+  await article.locator('a[href="/docs/printers/connect/"]').click();
+  await article.locator('a[href="/docs/printers/monitor/"]').click();
+  const card = article.getByRole("figure").getByRole("img");
+  await expect(card).toHaveAccessibleName(/\S/);
+  await card.evaluate((image: HTMLImageElement) => image.decode());
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("a failed local index load can recover to no matches, then find developer pages", async ({ page }) => {
   await page.route("**/pagefind/pagefind.js", (route) => route.abort(), { times: 1 });
   await page.goto("/docs/search/?q=developers");
@@ -169,7 +181,7 @@ test("a failed local index load can recover to no matches, then find developer p
   await expect(page.locator(".results a")).toHaveCount(0);
   await query.fill("developers");
   await query.press("Enter");
-  await expect(page.locator(".results a")).toHaveAttribute("href", "/developers/");
+  await expect(page.locator('.results a[href="/developers/"]')).toBeVisible();
 });
 
 test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {

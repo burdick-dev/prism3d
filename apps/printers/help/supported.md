@@ -11,6 +11,8 @@ Choose the connection your printer offers. The models below are choices in **Add
 | Klipper through Moonraker | Snapmaker U1. For another machine running Moonraker, choose **Other Moonraker printer**. |
 | Prusa through PrusaLink | CORE One, CORE One L, MK4S, MK4, MINI+, XL |
 
+Once you know which connection to use, [connect the printer](help:printers.connect).
+
 ## What has been tested
 
 Automated tests use simulated printers, not physical machines. They check that the [fleet](help:printers.fleet) can show a running job and temperatures for a Bambu Lab X1 Carbon, a Snapmaker U1 and a Prusa CORE One.

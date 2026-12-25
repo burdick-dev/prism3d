@@ -1,6 +1,6 @@
 {
   "id": "printers",
-  "help": ["printers.fleet", "printers.supported"],
+  "help": ["printers.fleet", "printers.connect", "printers.monitor", "printers.supported"],
   "routes": [
     { "path": "/", "element": "printers-workshop" },
     { "path": "/timelapses", "element": "printers-timelapses" },

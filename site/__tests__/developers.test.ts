@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import "../../shared/web/__tests__/setup.ts";
+import { OpenApiReferenceError, readOperations } from "../src/openapi.ts";
 
 function page(path: string) {
   const template = document.createElement("template");
@@ -12,6 +13,50 @@ function page(path: string) {
 function blocks(path: string) {
   return Array.from(page(path).querySelectorAll("article pre code"), (el) => el.textContent);
 }
+
+test.each(["#/components/schemas/Missing", "#/components/schemas/Loop", "https://example.invalid/schema.json"])(
+  "the build rejects unresolved, circular and external definitions: %s",
+  (reference) => {
+    const fixture = { components: { schemas: { Loop: { $ref: reference } } } };
+    try {
+      readOperations("example", JSON.stringify(fixture));
+      throw new Error("accepted an invalid reference");
+    } catch (error) {
+      expect(error).toBeInstanceOf(OpenApiReferenceError);
+      expect(error).toMatchObject({ reference });
+    }
+  },
+);
+
+test("an inherited grant, a parameter override and a nested schema follow the contract", () => {
+  const name = { in: "query", name: "kind", schema: { type: "string" } };
+  const fixture = {
+    info: { title: "Test" },
+    servers: [{ url: "/v1" }],
+    security: [{ client: [] }],
+    components: {
+      securitySchemes: { client: { type: "oauth2", flows: { clientCredentials: { tokenUrl: "/token", scopes: {} } } } },
+      schemas: { Kind: { type: "string", enum: ["A", "B"] } },
+    },
+    paths: {
+      "/items": {
+        parameters: [name],
+        get: {
+          operationId: "list",
+          tags: ["Items"],
+          summary: "List",
+          parameters: [{ ...name, schema: { $ref: "#/components/schemas/Kind" } }],
+          responses: { 204: { description: "Empty" } },
+        },
+      },
+    },
+  };
+  const [entry] = readOperations("example", JSON.stringify(fixture));
+  expect(entry?.grants).toEqual([{ tokenUrl: "/token", scopes: [] }]);
+  expect(entry?.parameters).toEqual([
+    { name: "kind", in: "query", required: false, schema: { type: "string", enum: ["A", "B"] } },
+  ]);
+});
 
 test("the read-only grant stays in the form body and returns the requested scope", () => {
   const [request, response] = blocks("guides");

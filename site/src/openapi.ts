@@ -5,12 +5,18 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export class OpenApiReferenceError extends Error {
+  constructor(readonly reference: string) {
+    super(`Invalid or circular OpenAPI reference: ${reference}`);
+  }
+}
+
 // Both contracts are self-contained. Never read a file or URL supplied by a reference.
 function component(root: unknown, ref: string) {
-  if (!ref.startsWith("#/components/")) throw new Error(`Unsupported OpenAPI reference: ${ref}`);
+  if (!ref.startsWith("#/components/")) throw new OpenApiReferenceError(ref);
   let target = root;
   for (const key of ref.slice(2).split("/")) {
-    if (!object(target) || !Object.hasOwn(target, key)) throw new Error(`Missing OpenAPI reference: ${ref}`);
+    if (!object(target) || !Object.hasOwn(target, key)) throw new OpenApiReferenceError(ref);
     target = target[key];
   }
   return target;
@@ -22,9 +28,9 @@ function resolve(root: unknown, value: unknown, trail: readonly string[] = []): 
   const { $ref, ...fields } = value;
   const siblings = Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, resolve(root, item, trail)]));
   if ($ref === undefined) return siblings;
-  if (typeof $ref !== "string" || trail.includes($ref)) throw new Error(`Invalid or circular reference: ${$ref}`);
+  if (typeof $ref !== "string" || trail.includes($ref)) throw new OpenApiReferenceError(String($ref));
   const definition = resolve(root, component(root, $ref), [...trail, $ref]);
-  if (!object(definition)) throw new Error(`Invalid OpenAPI reference: ${$ref}`);
+  if (!object(definition)) throw new OpenApiReferenceError($ref);
   return { ...definition, ...siblings };
 }
 

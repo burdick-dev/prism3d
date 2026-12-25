@@ -1,7 +1,9 @@
 ---
 import { groups } from "../catalog.ts";
-import { destinations } from "../developers.ts";
+import { architecture, destinations } from "../developers.ts";
 import Brand from "./Brand.astro";
+
+const links = destinations.filter(({ href }) => href !== architecture.href);
 ---
 <footer class="site-footer">
   <div>
@@ -18,7 +20,7 @@ import Brand from "./Brand.astro";
   </section>
   <section>
     <h2 class="label">Developers</h2>
-    {destinations.map(({ title, href }) => <a href={href}>{title}</a>)}
+    {links.map(({ title, href }) => <a href={href}>{title}</a>)}
   </section>
   <section>
     <h2 class="label">Project</h2>

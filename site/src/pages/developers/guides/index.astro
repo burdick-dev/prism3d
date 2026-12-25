@@ -40,8 +40,8 @@ Content-Length: ${form.length}
 ${form}`}</code></pre>
   <p>On HTTP 200 the JSON response looks like this:</p>
   <pre><code>{JSON.stringify({ access_token: "ACCESS_TOKEN", token_type: "Bearer", expires_in: 3600, scope: "spools:read" }, null, 2)}</code></pre>
-  <p>Check the granted scope. Reuse the access token to <a href={inventory.href}>read inventory</a>
-    until it expires. <code>expires_in</code> counts seconds. Repeat the exchange to get a new token.</p>
+  <p>Check the granted scope. Reuse the access token to <a href={inventory.href}>read inventory</a> until
+    it expires. <code>expires_in</code> counts seconds. Repeat the exchange to get a new token.</p>
 
   <h2 id="errors">If access fails</h2>
   <p>Read the token endpoint’s OAuth <code>error</code> on 400 or 401. For 400, check the grant and

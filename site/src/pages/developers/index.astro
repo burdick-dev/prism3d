@@ -1,15 +1,6 @@
 ---
-import { architecture, destinations } from "../../developers.ts";
+import { destinations } from "../../developers.ts";
 import Site from "../../layouts/Site.astro";
-
-const cards = [
-  ...destinations,
-  {
-    title: "Architecture",
-    href: architecture.href,
-    description: "Follow a request from your client to the filament catalog.",
-  },
-];
 ---
 <Site title="Developers">
   <main data-pagefind-body data-pagefind-meta="area:Developers">
@@ -17,7 +8,7 @@ const cards = [
     <h1>Build on Prism3D</h1>
     <p>Connect your own tools to a Prism3D workshop through its API.</p>
     <nav aria-label="Developers" data-pagefind-index-attrs="aria-label">
-      {cards.map(({ title, href, description }) => (
+      {destinations.map(({ title, href, description }) => (
         <a href={href}>
           <h2>{title}</h2>
           <p>{description}</p>

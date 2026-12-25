@@ -32,6 +32,11 @@ export const destinations = [
     description: "Authenticate a client and read your spool inventory.",
   },
   {
+    title: "Architecture overview",
+    href: architecture.href,
+    description: "Follow a request from your client to the filament catalog.",
+  },
+  {
     ...contribute,
     description: "Run Prism3D from source and submit your first change.",
   },

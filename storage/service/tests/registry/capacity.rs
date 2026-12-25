@@ -61,6 +61,13 @@ macro_rules! check_upgrade {
                 .await
                 .unwrap();
         assert_eq!(totals, (22_096, 9096));
+        let retained: i64 = sqlx::query_scalar(
+            "select count(*) from storage_writes where release_id is not null and reclaim = 0",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(retained, 1);
     }};
 }
 

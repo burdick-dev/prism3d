@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
 use super::super::common::Fixture;
+use super::super::publication::reclaim::Coordinator;
 use super::*;
 
 const FIVE_GIB: u64 = 5 * 1024 * 1024 * 1024;
@@ -86,7 +87,8 @@ async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;
         let (registry, location) = registry(&fixture, &bucket, TEST_BUDGET).await;
-        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let owner = Uuid::new_v4().into();
+        let (grant, access) = bind_owner(owner);
         let objects = registry.objects(access);
         let intent = request(location, FULL_BUCKET);
         objects.reserve(&grant, intent).await.unwrap();
@@ -128,6 +130,26 @@ async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
         let mut byte = [0];
         assert_eq!(reader.read(&mut byte).await.unwrap(), 1);
         assert_eq!(byte, [0x35]);
+        drop(reader);
+        let target = prism3d_storage::registry::ReclaimTarget {
+            lineage: registry.installation().await.unwrap().lineage,
+            owner,
+            location,
+            write: intent.id,
+            release,
+        };
+        let coordinator = Coordinator(Arc::new(tokio::sync::Mutex::new(target)));
+        let registry = registry.with_reclaim_coordinator(Box::new(coordinator));
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        assert_eq!(
+            objects.reclaim_local(&grant, release).await,
+            Err(StorageError::Uncertain)
+        );
+        assert_eq!(
+            objects.reserve(&grant, next).await,
+            Err(StorageError::Capacity)
+        );
     })
     .await;
 }

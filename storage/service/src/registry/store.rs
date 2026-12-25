@@ -83,9 +83,21 @@ mod buckets;
 mod capacity;
 mod writes;
 pub(super) use capacity::Usage;
-pub(super) use writes::{Decision, Disposition, Reservation, State, Write};
+pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Write};
 
 impl Store {
+    // Reclamation must never bootstrap a missing history.
+    pub(super) async fn lineage(&self) -> Result<Uuid, sqlx::Error> {
+        let query = Query::select()
+            .column("lineage")
+            .from("storage_installation")
+            .and_where(Expr::col("singleton").eq(1_i32))
+            .take();
+        with_pool!(self, query, |pool, sql, args| {
+            sqlx::query_scalar_with(sql, args).fetch_one(pool).await
+        })
+    }
+
     pub(super) async fn installation(&self) -> Result<Installation, RegistryError> {
         const INSTALLATION: &str = "storage_installation";
         let insert = Query::insert()

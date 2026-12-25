@@ -115,8 +115,48 @@ range at EOF. One registry-owned reader lease stays with the opened descriptor
 until both the stream and any blocking read finish. Admission rechecks liveness
 with the lease held. An idempotent logical release tombstones the live reference:
 it denies new readers but does not stop already admitted readers or remove bytes.
-This protection is process-local; it does not fence other processes or authorize
-physical reclaim. The same private-root requirement applies after publication.
+The reader count is process-local. Local verification, first publication and
+range reads also hold a shared advisory lock on the candidate file. Storage
+checks the directory entry again under that lock. An exclusive holder or a
+filesystem that cannot grant the shared lock makes the operation unavailable;
+Storage does not wait or switch roots. Use a filesystem with working advisory
+locks across all participating handles. These locks do not protect against
+outside writers that ignore them. The private-root requirement still applies.
+
+An exclusive lock alone is **not** permission to delete. It says nothing
+about owner references, transfers, snapshot pins, restore history or S3.
+
+### Reclaiming a released local version
+
+**Disabled in the packaged release.** Ordinary `release` never deletes a
+file. Neither the v1 owner port nor location administration exposes a delete
+operation. Storage's internal `LocalObjects::reclaim_local` needs the original
+owner grant, the exact release and a separate `ReclaimCoordinator` installed
+by trusted composition. Without that coordinator it returns `Uncertain`.
+There is no age-based sweep, deletion on capacity pressure or S3 removal.
+
+The coordinator must independently reconcile the installation histories,
+owner's committed last unlink, shared references, holds, writes, transfers
+and snapshot pins. It must prevent new uses, other removals and restore
+through completion, including late I/O after cancellation. A matching
+lineage or journal alone is not proof. Missing owners and incomplete or
+divergent histories must suspend cleanup. Do not wire a coordinator until
+the release can enforce these guarantees across restarts.
+
+Storage rechecks the release under that fence, verifies the bound root,
+locks the single-link file exclusively without waiting and checks its
+identity, size and digest. Migration 9 tracks three states on each write:
+
+| State | Retry with the same release and a fresh fence |
+| --- | --- |
+| Retained | Require the exact file. Absence is ambiguous. All earlier releases start here. |
+| Removing | The verified intent committed. Recheck and remove only that file if still present, sync the directory and confirm absence. |
+| Removed | Return success without another unlink or credit. |
+
+Only the transaction recording `Removed` returns the managed charge. The
+write and release receipts survive. This is not a measurement of filesystem
+space freed. If an operation is interrupted, retry the original request:
+never substitute a file, root or new release ID.
 
 ### Recovering a reservation
 
@@ -187,8 +227,8 @@ The S3 budget comes from trusted deployment configuration because the S3 API
 does not report free space. The [reservation recovery rules](#recovering-a-reservation)
 apply here too: a failed response after a possible PUT is not a confirmed discard.
 
-`LocalRegistry::objects` implements the v1 `ManagedObjects` port. Physical
-reclaim, cross-process reader fencing and restore coordination are separate.
+`LocalRegistry::objects` implements the v1 `ManagedObjects` port. Local
+file locks do not fence remote readers or establish restore history.
 Pre-Milestone 1 Library import and namespace adoption are not supported.
 
 From the repository root, run `cargo test --locked -p prism3d-storage` with

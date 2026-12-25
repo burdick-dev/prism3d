@@ -5,10 +5,12 @@ pub(super) mod file;
 mod port;
 mod publication;
 mod reader;
+mod reclaim;
 mod remote;
 mod verifier;
 
 pub(super) use reader::Readers;
+pub use reclaim::{ReclaimCoordinator, ReclaimFence, ReclaimTarget};
 
 use std::fmt::Display;
 use std::ops::Deref;

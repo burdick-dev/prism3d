@@ -502,7 +502,7 @@ async fn staging_pins_the_verified_root_and_concurrent_staging_cannot_replace_it
 #[tokio::test]
 async fn a_cancelled_attempt_remains_uncertain_after_a_fresh_connection() {
     on_both_engines(async |fixture| {
-        let registry = fixture.connect().await;
+        let registry = fixture.connect().await.with_local_quota(ROOT, 4096).unwrap();
         let location = registry.register(ROOT, "Local").await.unwrap().id;
         let owner = Uuid::new_v4().into();
         let (grant, access) = bind_owner(owner);
@@ -520,13 +520,16 @@ async fn a_cancelled_attempt_remains_uncertain_after_a_fresh_connection() {
             ready = ready => ready.unwrap(),
         }
         drop(registry);
-        let restarted = fixture.connect().await;
+        let restarted = fixture.connect().await.with_local_quota(ROOT, 4096).unwrap();
         let (fresh, access) = bind_owner(owner);
         let writes = restarted.objects(access);
         assert_eq!(writes.write_status(&fresh, intent.id).await, Err(StorageError::Uncertain));
         assert_eq!(writes.reserve(&fresh, intent).await, Err(StorageError::Uncertain));
         assert_eq!(writes.stage(&fresh, intent.id, &mut NeverRead).await, Err(StorageError::Conflict));
         assert_eq!(writes.verify(&fresh, intent.id).await, Err(StorageError::Uncertain));
+        writes.abandon(&fresh, intent.id).await.unwrap();
+        assert_eq!(writes.write_status(&fresh, intent.id).await, Ok(WriteStatus::Abandoned));
+        assert_eq!(writes.reserve(&fresh, request(location, BYTES)).await, Err(StorageError::Capacity));
     })
     .await;
 }

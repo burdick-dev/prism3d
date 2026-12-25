@@ -13,7 +13,7 @@ import "../styles/product.css";
 const printers = [
   { name: "Bambu Lab", logo: bambuLab },
   { name: "Klipper", logo: klipper, connection: "Moonraker" },
-  { name: "Prusa", logo: prusa, connection: "PrusaLink" },
+  { name: "Prusa", logo: prusa, connection: "PrusaLink or Prusa Connect" },
 ];
 ---
 <Site title="Product">
@@ -78,6 +78,7 @@ const printers = [
           </article>
         ))}
       </div>
+      <p class="klipper-examples">Prism3D can connect to Klipper printers such as the Voron 2.4, Sovol SV08 and Snapmaker U1 when Moonraker is accessible.</p>
       <a class="models" href={docsPath("printers.supported")}>Models and what has been tested <span aria-hidden="true">→</span></a>
     </section>
 

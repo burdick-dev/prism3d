@@ -163,6 +163,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.875rem;
+  padding-block: 1.0625rem;
 }
 
 .printer-brands img {
@@ -174,11 +175,16 @@
 
 .printer-brands p {
   margin-top: 0.25rem;
+  text-wrap: balance;
+}
+
+.klipper-examples,
+.models {
+  margin-top: var(--spacing);
 }
 
 .models {
   display: inline-block;
-  margin-top: var(--spacing);
   text-decoration: underline;
   text-underline-offset: 0.125rem;
   font: var(--type-body-strong);

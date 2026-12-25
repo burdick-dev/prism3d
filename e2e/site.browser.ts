@@ -85,10 +85,21 @@ for (const [width, jobColumns, appColumns, capture] of [
     }
     await main.getByRole("link", { name: "Models and what has been tested" }).press("Enter");
     await expect(page).toHaveURL("/docs/printers/supported/");
-    await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
+    const connections = page.getByRole("table");
+    await expect(connections.getByRole("link", { name: "Prusa Connect" })).toHaveAttribute(
+      "href",
+      "/docs/printers/connect/#use-prusa-connect",
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+test("a Klipper model search leads to the Moonraker connection instructions", async ({ page }) => {
+  await page.goto("/docs/search/?q=Sovol+SV08");
+  await page.getByRole("main").locator('a[href^="/docs/printers/supported/"]').click();
+  await page.getByRole("table").getByRole("link", { name: "Moonraker" }).click();
+  await expect(page.locator("h3:target")).toHaveId("klipper-moonraker");
+});
 
 for (const width of [1440, 320]) {
   test(`at ${width}px searching for a library label leads to its preview and the spool's home`, async ({ page }) => {

@@ -171,6 +171,52 @@ async fn the_relay_starts_at_current_state_and_stops_when_its_owner_closes() {
 }
 
 #[tokio::test]
+async fn missing_notice_storage_refuses_startup_and_explicit_place_writes() {
+    let db = test_support::postgres().await;
+    let pool = Pool::Postgres(db.pool.clone());
+    pool.migrate().await.unwrap();
+    sqlx::query("drop table filament_notices")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let missing_table = |error: sqlx::Error| {
+        let sqlx::Error::Database(db) = error else {
+            panic!("expected a database error, got {error:?}");
+        };
+        assert_eq!(db.code().as_deref(), Some("42P01"));
+    };
+    missing_table(start(&pool, Changes::default()).await.unwrap_err());
+    let mut tx = pool.begin().await.unwrap();
+    missing_table(queue_places(&mut tx, None).await.unwrap_err());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_refused_sqlite_delete_leaves_the_committed_notice_for_the_next_drain() {
+    let sqlite = sqlite_pool().await;
+    let pool = Pool::Sqlite(sqlite.clone());
+    insert_shelf(&sqlite, 1, "AAA").await;
+    sqlx::query(
+        "create trigger refuse_drain before delete on filament_notices
+         begin select raise(abort, 'drain refused'); end",
+    )
+    .execute(&sqlite)
+    .await
+    .unwrap();
+    assert!(matches!(
+        drain_notices(&pool).await,
+        Err(sqlx::Error::Database(_))
+    ));
+    sqlx::query("drop trigger refuse_drain")
+        .execute(&sqlite)
+        .await
+        .unwrap();
+    assert_shelf_notice(drain_notices(&pool).await.unwrap(), "AAA");
+    assert!(drain_notices(&pool).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_postgres_writer_committing_after_the_drain_still_announces_the_same_place() {
     let db = test_support::postgres().await;
     let pool = Pool::Postgres(db.pool.clone());

@@ -133,6 +133,37 @@ async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
 }
 
 #[tokio::test]
+async fn a_discarded_upload_keeps_its_budget_until_the_owner_abandons_it() {
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (registry, location) = registry(&fixture, &bucket, TEST_BUDGET).await;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let intent = request(location, FULL_BUCKET);
+        objects.reserve(&grant, intent).await.unwrap();
+        assert_eq!(
+            objects.stage(&grant, intent.id, &mut Slice(b"short")).await,
+            Err(StorageError::Unverified)
+        );
+        let (peer, access) = bind_owner(Uuid::new_v4().into());
+        let other = registry.objects(access);
+        let next = request(location, FULL_BUCKET);
+        assert_eq!(
+            other.reserve(&peer, next).await,
+            Err(StorageError::Capacity)
+        );
+        objects.abandon(&grant, intent.id).await.unwrap();
+        assert_eq!(other.reserve(&peer, next).await, Ok(WriteStatus::Reserved));
+        objects.abandon(&grant, intent.id).await.unwrap();
+        assert_eq!(
+            objects.reserve(&grant, request(location, BYTES)).await,
+            Err(StorageError::Capacity)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn abandonment_cannot_refund_bucket_space_while_an_upload_can_still_finish() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;
@@ -164,6 +195,20 @@ async fn abandonment_cannot_refund_bucket_space_while_an_upload_can_still_finish
         assert_eq!(
             objects.write_status(&grant, intent.id).await,
             Ok(WriteStatus::Abandoned)
+        );
+        // The late PUT succeeded: the bytes are no longer pending, but
+        // abandonment cannot free the bucket quota or resurrect the write.
+        let (issuer, audience) = bind_caller_audience();
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let report = registry
+            .admin(&Host(audience))
+            .capacity(&caller, location)
+            .await
+            .unwrap();
+        assert_eq!((report.charged_bytes, report.pending_bytes), (8192, 0));
+        assert_eq!(
+            objects.publish(&grant, intent.id).await,
+            Err(StorageError::Conflict)
         );
     })
     .await;

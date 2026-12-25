@@ -18,7 +18,7 @@ use prism3d_contracts::storage::objects_v1::{
 };
 
 use super::LocalRegistry;
-use super::store::{Disposition, Reservation, State, Write};
+use super::store::{Decision, Disposition, Reservation, State, Write};
 
 /// Storage-internal lifecycle bound to one registered owner's verifier.
 ///
@@ -86,7 +86,8 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         progress(&self.find(owner, id).await?)
     }
 
-    /// Record that this write will not publish, without dropping its charge or bytes.
+    /// Fence publication. Only an unused or confirmed discarded reservation
+    /// returns its charge. This never authorizes deleting stored bytes.
     ///
     /// # Errors
     ///
@@ -101,7 +102,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             Disposition::Pending => (),
         }
         let store = &self.registry.store;
-        if store.abandon(&write).await? {
+        if store.settle(&write, Decision::Abandon).await? {
             return Ok(());
         }
         // A competing terminal decision may have won. In particular, the
@@ -139,23 +140,17 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         let destination = self.destination(owner, write.location()).await?;
         let reference = write.reference()?;
         let store = &self.registry.store;
-        if !store
-            .transition(&write, &[State::Reserved], State::Staging, None)
-            .await?
-        {
+        if !store.claim_stage(&write).await? {
             return Err(StorageError::Conflict);
         }
         // Cancellation can leave a worker running or a complete file without a
         // receipt. The durable claim fences every retry in either case.
         let staged = destination.stage(reference, source).await?;
-        let (state, stamp, result) = match &staged {
-            file::Stage::Complete(stamp) => (State::Staged, Some(stamp.as_slice()), Ok(())),
-            file::Stage::Discarded(error) => (State::Reserved, None, Err(*error)),
+        let (decision, result) = match &staged {
+            file::Stage::Complete(stamp) => (Decision::Complete(stamp), Ok(())),
+            file::Stage::Discarded(error) => (Decision::Discard, Err(*error)),
         };
-        if !store
-            .transition(&write, &[State::Staging], state, stamp)
-            .await?
-        {
+        if !store.settle(&write, decision).await? {
             return Err(StorageError::Uncertain);
         }
         result
@@ -187,17 +182,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         if found.stamp != stamp {
             return Err(StorageError::Uncertain);
         }
-        if !self
-            .registry
-            .store
-            .transition(
-                &write,
-                &[State::Staged, State::Verified],
-                State::Verified,
-                Some(&stamp),
-            )
-            .await?
-        {
+        if !self.registry.store.verify_stage(&write).await? {
             return Err(StorageError::Uncertain);
         }
         Ok(())

@@ -82,3 +82,10 @@ pub(super) fn allocated(id: LocationId, charge: i64) -> sea_query::UpdateStateme
         .and_where(Expr::col("pending_bytes").gte(charge))
         .take()
 }
+
+/// A reservation with no candidate no longer needs either kind of charge.
+pub(super) fn unused(id: LocationId, charge: i64) -> sea_query::UpdateStatement {
+    allocated(id, charge)
+        .value("charged_bytes", Expr::col("charged_bytes").sub(charge))
+        .take()
+}

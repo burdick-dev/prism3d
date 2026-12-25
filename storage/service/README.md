@@ -78,9 +78,9 @@ Buckets require a configured budget and have no filesystem space reading.
 Local writes must fit both the destination quota and the available disk space.
 Storage leaves 64 MiB for database and metadata writes. It subtracts pending
 allocations across owners and roots on the same filesystem, not charges for
-completed stages already reflected in free space. A stage leaves the pending
-total only when its completion receipt commits. Publication, logical release
-and abandonment never refund quota or authorize deletion.
+completed stages already reflected in free space. A completed stage moves
+out of the pending total when its receipt commits, but remains charged to
+the quota. Publication and logical release never refund quota.
 
 Storage reads outstanding charges before sampling the verified directory.
 A concurrent local reservation changes the admission revision, forcing
@@ -118,9 +118,23 @@ it denies new readers but does not stop already admitted readers or remove bytes
 This protection is process-local; it does not fence other processes or authorize
 physical reclaim. The same private-root requirement applies after publication.
 
-Abandon records the owner's decision not to publish. It can win while staging is
-still running, so an abandoned write keeps its charge and possible candidate.
-It does not authorize cleanup or substitute for reconciling an ambiguous attempt.
+### Recovering a reservation
+
+After a lost reply, retry the same request under the original owner and write
+ID. A new ID would be a new allocation. Only an explicit `abandon` fences
+publication of an unpublished write. The write ID and receipt survive restart.
+
+| Evidence when the write is abandoned | Capacity outcome |
+| --- | --- |
+| Never staged, or Storage confirmed the attempt was discarded | Return pending space and quota once. |
+| Staging still in flight or its outcome is unknown | Keep both charges. A late confirmed discard can still return them. |
+| Complete candidate, including a late completion | Keep the quota charge. The bytes are no longer pending and cannot be published. |
+
+The transaction that first records **both** abandonment and the absence of a
+candidate returns the reservation, in either order. A discarded attempt without
+abandonment stays reserved for retry. Migration 8 applies the same rule to
+existing receipts. Neither a timeout, an offline destination nor an application
+restart proves that I/O stopped. Abandonment never deletes physical bytes.
 
 ## Administration and fresh S3 enrollment
 
@@ -170,8 +184,8 @@ can return to its exact reservation only when no candidate PUT began; uncertain
 attempts remain fenced. A provider or bucket failure never falls back to local
 storage.
 The S3 budget comes from trusted deployment configuration because the S3 API
-does not report free space. Charges are not refunded by logical release or
-abandon.
+does not report free space. The [reservation recovery rules](#recovering-a-reservation)
+apply here too: a failed response after a possible PUT is not a confirmed discard.
 
 `LocalRegistry::objects` implements the v1 `ManagedObjects` port. Physical
 reclaim, cross-process reader fencing and restore coordination are separate.

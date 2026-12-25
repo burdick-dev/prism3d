@@ -267,20 +267,28 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let _temp = runtime.block_on(async {
+        let (_temp, exclusive) = runtime.block_on(async {
             let (temp, mut reader) = fixture(&readers).await;
+            // Open independently: a cloned descriptor shares the same lock.
+            let entry = std::fs::read_dir(temp.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap();
+            let exclusive = std::fs::File::open(entry.path()).unwrap();
             let (armed, resume) = pause(&mut reader);
             armed.await.unwrap();
             drop(reader);
-            assert_eq!(
-                readers.0.lock().unwrap().values().copied().sum::<usize>(),
-                1
-            );
+            let pins = readers.0.lock().unwrap().values().copied().sum::<usize>();
+            let blocked = exclusive.try_lock();
             resume.send(()).unwrap();
-            temp
+            assert_eq!(pins, 1);
+            assert!(matches!(blocked, Err(std::fs::TryLockError::WouldBlock)));
+            (temp, exclusive)
         });
         // Runtime shutdown waits for its blocking worker, unlike stream drop.
         drop(runtime);
+        exclusive.try_lock().unwrap();
         assert!(readers.0.lock().unwrap().is_empty());
     }
 

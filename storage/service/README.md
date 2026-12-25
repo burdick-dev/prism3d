@@ -115,8 +115,16 @@ range at EOF. One registry-owned reader lease stays with the opened descriptor
 until both the stream and any blocking read finish. Admission rechecks liveness
 with the lease held. An idempotent logical release tombstones the live reference:
 it denies new readers but does not stop already admitted readers or remove bytes.
-This protection is process-local; it does not fence other processes or authorize
-physical reclaim. The same private-root requirement applies after publication.
+The reader count is process-local. Local verification, first publication and
+range reads also hold a shared advisory lock on the candidate file. Storage
+checks the directory entry again under that lock. An exclusive holder or a
+filesystem that cannot grant the shared lock makes the operation unavailable;
+Storage does not wait or switch roots. Use a filesystem with working advisory
+locks across all participating handles. These locks do not protect against
+outside writers that ignore them. The private-root requirement still applies.
+
+An exclusive lock alone is **not** permission to delete. It says nothing
+about owner references, transfers, snapshot pins, restore history or S3.
 
 ### Recovering a reservation
 

@@ -124,11 +124,10 @@ pub(super) async fn verify(
 ) -> Result<Evidence, StorageError> {
     blocking(move || {
         let leaf = name(object);
-        let file = regular_file(&root, leaf.as_ref()).map_err(uncertain)?;
-        let before = file.metadata().map_err(uncertain)?;
+        let (file, before) = pinned(&root, &leaf)?;
         let sha256 = digest(&file, size)?;
         let after = linked_stamp(&root, &leaf, &file)?;
-        if stamp(&before) != after {
+        if before != after {
             return Err(StorageError::Uncertain);
         }
         Ok(Evidence {
@@ -152,13 +151,26 @@ fn name(object: ObjectId) -> String {
     format!(".prism3d-stage-{}", Uuid::from(object))
 }
 
+// The descriptor owns the shared lock, including while a blocking read
+// outlives its stream. An exclusive holder may have unlinked the candidate
+// between open and lock, so verify the directory entry after acquiring it.
+fn pinned(root: &File, leaf: &str) -> Result<(File, Stamp), StorageError> {
+    let file = regular_file(root, leaf.as_ref()).map_err(uncertain)?;
+    file.try_lock_shared().map_err(|error| {
+        tracing::warn!(%error, "cannot pin local Storage candidate");
+        StorageError::Unavailable
+    })?;
+    let stamp = linked_stamp(root, leaf, &file)?;
+    Ok((file, stamp))
+}
+
 pub(super) fn candidate(
     root: &File,
     object: ObjectId,
     size: u64,
     expected: Stamp,
 ) -> Result<File, StorageError> {
-    let file = regular_file(root, name(object).as_ref()).map_err(uncertain)?;
+    let (file, _) = pinned(root, &name(object))?;
     confirm(&file, size, expected)?;
     Ok(file)
 }

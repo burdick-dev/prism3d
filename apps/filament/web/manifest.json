@@ -1,6 +1,13 @@
 {
   "id": "filament",
-  "help": ["filament.find-spool"],
+  "help": [
+    "filament.find-spool",
+    "filament.add-spool",
+    "filament.weight",
+    "filament.labels",
+    "filament.places",
+    "filament.drying"
+  ],
   "routes": [
     { "path": "/filament", "element": "filament-inventory" },
     { "path": "/filament/spools", "element": "filament-inventory" },

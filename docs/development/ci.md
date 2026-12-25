@@ -228,6 +228,25 @@ as `compose.yaml` or `Terminal`. Add the actual input paths to the selector. A m
 fails the build. Don't use a source checkout's development Compose configuration, invent
 commands, or substitute a GitHub file link.
 
+### Curate public release notes
+
+`/docs/release-notes/` reads only [`site/src/release-notes.json`](../../site/src/release-notes.json).
+Keep the array empty until there is verified public material for the beta. Neither a stage
+switch nor a prerelease tag creates an entry. The site builds from the tagged commit, so
+review the release candidate’s changes and packaged files with the release owner **before
+tagging**. Include the approved notes in the release commit, not in a later edit to the
+GitHub release. Prepend one object for each eligible release:
+
+- `tag`: the exact release tag for review, not displayed on the page.
+- `date`: the release’s UTC publication date as `YYYY-MM-DD`.
+- `changes`: a nonempty list of plain-text, user-facing changes. No alpha labels,
+  beta version numbers, URLs or raw GitHub changelog.
+
+Run the site checks above and compare the built dates and bullets with the source.
+Record the source and the comparison in the pull request.
+If the release date or contents change, correct the entry before tagging.
+The build never queries GitHub. The page belongs to the site, not the installed Help index.
+
 ### Owner opt-in: production
 
 [Publish release site](../../.github/workflows/site.yml) is **off by default**. Merging code

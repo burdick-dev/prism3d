@@ -29,7 +29,7 @@ test("Workshop Help searches real indexes and follows a Filament link to the ins
   await page.getByRole("link", { name: "Find a spool · Filament" }).click();
   await expect(page).toHaveURL("/help/filament/find-spool");
   const article = page.getByRole("article", { name: "Find a spool" });
-  const link = article.getByRole("link");
+  const link = article.locator('a[data-help="printers.fleet"]');
   await expect(link).toHaveAttribute("href", "/help/printers/fleet#search-by-name-or-model");
   await link.click();
   await expect(page).toHaveURL("/help/printers/fleet#search-by-name-or-model");
@@ -42,7 +42,8 @@ test("Workshop Help can read the printer card screenshot from the installed Prin
   const check = await onlyAppOrigin(page);
   await page.goto("/help");
   await page.getByRole("searchbox").fill("Moonraker");
-  await page.getByRole("link", { name: "Connect a printer · Printers" }).click();
+  // General can finish loading a matching article above this result while the pointer moves.
+  await page.getByRole("link", { name: "Connect a printer · Printers" }).press("Enter");
   const article = page.getByRole("article");
   await article.locator('a[href="/help/printers/monitor"]').click();
   const card = article.getByRole("figure").getByRole("img");

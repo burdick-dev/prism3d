@@ -48,6 +48,21 @@ for (const width of [1440, 390, 320]) {
   });
 }
 
+for (const width of [1440, 320]) {
+  test(`at ${width}px searching for a library label leads to its preview and the spool's home`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=library+label");
+    await page.getByRole("main").locator('a[href^="/docs/filament/labels/"]').press("Enter");
+    const article = page.getByRole("article");
+    const preview = article.getByRole("figure").getByRole("img");
+    await expect(preview).toHaveAccessibleName(/\S/);
+    await preview.evaluate((image: HTMLImageElement) => image.decode());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await article.locator('a[href="/docs/filament/places/#move-a-spool"]').press("Enter");
+    await expect(article.locator("h2:target")).toHaveId("move-a-spool");
+  });
+}
+
 test("the product calls to action lead to published docs and only offer installation from beta", async ({ page }) => {
   await page.goto("/");
   const main = page.getByRole("main");

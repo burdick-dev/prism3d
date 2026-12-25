@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
 from tools.ci.check_inputs import (
+    CAPTURE_ONLY,
     CHECKS,
     HELP_PAGES,
     LINT_CHECKS,
@@ -256,7 +257,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
-    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts")):
+    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts", *CAPTURE_ONLY)):
         return Selection()
     if path in ("Dockerfile", ".dockerignore"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
@@ -325,8 +326,6 @@ def sandbox_change(path: str) -> Selection | None:
     for owner, inputs in OWNER_INPUTS.items():
         if matches(path, inputs):
             return Selection(standalone=frozenset({owner}))
-    if "screenshots" in checks_for(path):
-        return Selection()
     if matches(path, ("e2e/composed*.ts",)):
         return Selection(composed=COMPOSED_BACKENDS)
     if path in ("e2e/owner-database.ts", "e2e/owner-passkey.ts"):

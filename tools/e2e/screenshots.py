@@ -21,17 +21,23 @@ CAPTURES = {
 }
 
 
+def read_capture(capture: Path) -> bytes:
+    if not capture.is_file() or capture.is_symlink():
+        raise ToolError(f"Expected a regular screenshot file: {capture}")
+    data = capture.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ToolError(f"Expected a captured PNG: {capture}")
+    return data
+
+
 def refresh(root: Path, *, write: bool) -> list[Path]:
     """Read every required capture before replacing any published file. Never copy test attachments."""
     changes = {}
     for destination, source in CAPTURES.items():
-        capture = root / OUTPUT / source
+        data = read_capture(root / OUTPUT / source)
         target = root / destination
-        if not capture.is_file() or capture.is_symlink() or target.is_symlink():
-            raise ToolError(f"Expected regular screenshot files: {capture} -> {target}")
-        data = capture.read_bytes()
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ToolError(f"Expected a captured PNG: {capture}")
+        if target.is_symlink():
+            raise ToolError(f"Refusing a linked screenshot destination: {target}")
         if not target.exists() or target.read_bytes() != data:
             changes[destination] = data
     if write:

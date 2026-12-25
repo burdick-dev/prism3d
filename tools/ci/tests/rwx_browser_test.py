@@ -80,12 +80,11 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(workshop["outputs"], {"filesystem": False})
         self.assertEqual(workshop["timeout"], "60m")
         self.assertEqual(workshop["key"], "composed-postgres")
-        self.assertEqual(sqlite["key"], "composed-sqlite")
-        self.assertEqual(sqlite["use"], inputs)
-        self.assertIs(sqlite["cache"], False)
-        self.assertEqual(screenshots["key"], "screenshots")
-        self.assertEqual(screenshots["use"], inputs)
-        self.assertIs(screenshots["cache"], False)
+        for task, key in ((sqlite, "composed-sqlite"), (screenshots, "screenshots")):
+            with self.subTest(key=key):
+                self.assertEqual(task["key"], key)
+                self.assertEqual(task["use"], inputs)
+                self.assertIs(task["cache"], False)
         self.assertEqual(gate["key"], "workshop-receipts")
         self.assertIs(gate["cache"], False)
 

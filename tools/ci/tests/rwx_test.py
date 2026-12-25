@@ -17,14 +17,14 @@ from tools.process import ROOT, run
 
 
 class PrimaryPlan(unittest.TestCase):
-    def test_docs_do_not_generate_tasks_or_start_installers(self) -> None:
+    def test_docs_generate_only_their_own_check_and_start_no_installers(self) -> None:
         plan = select(["docs/development/ci.md"], {})
         with tempfile.TemporaryDirectory() as directory, patch("tools.ci.rwx.write_selection", return_value=plan):
             generate({"RWX_VALUES": directory, "RWX_DYNAMIC_TASKS": directory})
-            self.assertEqual(
-                {p.name: p.read_text() for p in Path(directory).iterdir()},
-                {"web": "no", "rust": "no", "bun": "no", "instrument": "no", "captain": "no"},
-            )
+            written = {p.name: p.read_text() for p in Path(directory).iterdir()}
+        tasks = json.loads(written.pop("checks.yml"))
+        self.assertEqual(written, {"web": "no", "rust": "no", "bun": "no", "instrument": "no", "captain": "no"})
+        self.assertEqual(tasks, [{"key": "docs", "use": "selection", "run": "python3 -B -m tools.ci.docs"}])
 
     def test_generated_jobs_follow_owner_selection_including_peers(self) -> None:
         for plan in (

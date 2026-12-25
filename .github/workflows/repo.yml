@@ -197,6 +197,9 @@ jobs:
       - name: Check migration numbers across the PR checkout
         if: contains(fromJSON(steps.filter.outputs.checks), 'migrations')
         run: python3 -m tools.ci.migration_numbers
+      - name: Check that the docs point at things that exist
+        if: contains(fromJSON(steps.filter.outputs.checks), 'docs')
+        run: python3 -m tools.ci.docs
       # A failed-jobs rerun keeps this successful job's outputs and the successful
       # owners' profiles, even if stable has moved to a different LLVM version.
       - name: Resolve stable once for Rust coverage

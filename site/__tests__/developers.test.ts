@@ -145,8 +145,8 @@ test("the inline request preserves form encoding and keeps its schema separate f
 
 test("Spoolman keeps every named example under the matching request or error", () => {
   const use = page("api/spoolman/useSpool");
-  const requests = Array.from(use.querySelectorAll("#request-panel pre"), (node) => node.textContent);
-  expect(requests.slice(0, -1).map((text) => JSON.parse(text.split("\n\n")[1] ?? "null"))).toEqual([
+  const requests = use.querySelectorAll('#request-panel pre[aria-label^="Request example"]');
+  expect(Array.from(requests, (node) => JSON.parse(node.textContent.split("\n\n")[1] ?? "null"))).toEqual([
     { use_length: 1250.4 },
     { use_weight: 5.3 },
   ]);
@@ -158,7 +158,12 @@ test("Spoolman keeps every named example under the matching request or error", (
     "Schema",
   ]);
   expect(error?.querySelector("details[open]")).toBeNull();
-  expect(JSON.parse(error?.querySelector("pre")?.textContent ?? "null").message).toContain("use_weight");
+  const errors = error?.querySelectorAll('pre[aria-label^="400 example"]') ?? [];
+  expect(Array.from(errors, (node) => JSON.parse(node.textContent))).toEqual([
+    { message: expect.any(String) },
+    { message: expect.any(String) },
+    { message: expect.any(String) },
+  ]);
 });
 
 test("the label operation carries every format, its default and the binary response types", () => {
@@ -173,7 +178,7 @@ test("the label operation carries every format, its default and the binary respo
     "200 schema · application/pdf",
   ]);
   const empty = page("api/filament/deleteSpool").querySelector("#response-204");
-  expect(empty?.textContent).toContain("204");
+  expect(empty?.querySelector("strong")?.textContent).toBe("204");
   expect(empty?.querySelector("pre")).toBeNull();
 });
 

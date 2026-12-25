@@ -46,7 +46,7 @@ for (const width of [1440, 390, 320]) {
     await page.waitForURL("/developers/api/spoolman/findSpools/");
     await main.getByRole("link", { name: "Parameters" }).press("Enter");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
-    await expect(main.getByRole("region", { name: "Response 200" })).toContainText("x-total-count");
+    await expect(main.getByRole("region", { name: "Response 200" }).locator("p > code")).toHaveText("x-total-count");
     if (width === 1440) {
       await expect(token).toBeHidden();
       await expect(nav.locator("[aria-current]")).toBeInViewport({ ratio: 1 });
@@ -85,7 +85,7 @@ for (const width of [1440, 390, 320]) {
     else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
     await success.screenshot({ path: info.outputPath("comparison.png") });
     const error = main.getByRole("region", { name: "Response 403" });
-    await expect(error).toContainText("WWW-Authenticate");
+    await expect(error.locator("p > code:first-child")).toHaveText("WWW-Authenticate");
     const status = error.getByText("403", { exact: true });
     expect(
       await status.evaluate((chip) => chip.clientHeight < 2 * Number.parseFloat(getComputedStyle(chip).lineHeight)),

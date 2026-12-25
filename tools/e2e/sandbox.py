@@ -324,8 +324,13 @@ def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
         sandbox.test(arguments)
 
 
-def capture_screenshots(sandbox: Sandbox, arguments: Sequence[str]) -> None:
-    """Run the complete set. The hosted reporter may change output format but not test selection."""
+def run_browser(name: str, sandbox: Sandbox, arguments: Sequence[str]) -> None:
+    """The capture suite supplies its own browser and always runs the complete set."""
+    if name != "screenshots":
+        run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
+        run_sandbox(sandbox, arguments)
+        return
+    # The hosted reporter may change output format but not test selection.
     write = list(arguments) == ["--write"]
     if arguments and not write and list(arguments) != ["--reporter=line,json"]:
         raise ToolError("Usage: sh e2e/run-screenshots.sh [--write]")
@@ -347,11 +352,7 @@ def check(name: str, arguments: Sequence[str]) -> None:
             raise ToolError("Set PRISM3D_E2E_PRINTERS_DIST to the built Printers-only web output")
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
-    if name == "screenshots":
-        capture_screenshots(sandbox, arguments)
-        return
-    run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
-    run_sandbox(sandbox, arguments)
+    run_browser(name, sandbox, arguments)
 
 
 def main(argv: Sequence[str]) -> int:

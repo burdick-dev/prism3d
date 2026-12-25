@@ -246,10 +246,17 @@ fonts; update it with the Playwright version in `e2e/package.json`.
 
 The [capture suite](../../e2e/site.capture.ts) starts with an empty workshop and the
 sandbox identity provider. Never point it at an existing installation. It uses no live
-printer, account or project. The product images are the Printers overview, Atlas job
-card and Workshop Matte spool group in light and dark, from 1066 × 800 desk and
-390 × 800 phone viewports. Cards are cropped to their content. The clock and displayed
-spool codes are fixed. Don't illustrate a screen that doesn't exist.
+printer, account or project. The [product page placeholders](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1175-149)
+name the same screens before and from the beta. Each has light and dark captures
+from 1066 × 800 desk and 390 × 800 phone viewports. Cards are cropped to their
+content. The clock and displayed spool codes are fixed. Don't illustrate a screen
+that doesn't exist.
+
+| Capture | Product filename prefix | Desk slot | Phone slot |
+| --- | --- | --- | --- |
+| Printers overview | `printers` | 533 × 400 | 350 × 220 |
+| Atlas job card | `detail` | 219 × 170 | 304 × 150 |
+| Workshop Matte spool group | `spools` | 219 × 170 | 304 × 150 |
 
 The [destination list](../../tools/e2e/screenshots.py) also publishes the same light
 desk job card in Printers Help, the branched revision map in Projects Help and the PDF

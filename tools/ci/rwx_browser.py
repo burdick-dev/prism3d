@@ -2,9 +2,9 @@
 
 import shlex
 
-from tools.ci.changes import APPS, COMPOSED_BACKENDS, Selection
+from tools.ci.changes import APPS, Selection
 from tools.ci.rwx_owners import PYTHON
-from tools.e2e.rwx_images import composed_task, image_tasks
+from tools.e2e.rwx_images import image_tasks, sandbox_task
 from tools.process import ToolError
 
 
@@ -53,13 +53,34 @@ def _app_task(app: str) -> dict[str, object]:
     }
 
 
+def _printers_web() -> dict[str, object]:
+    """Both fresh engines mount the same Printers-only release, not the bundled Workshop UI."""
+    return {
+        "key": "printers-web",
+        "use": ["web-dependencies"],
+        "filter": [
+            "package.json",
+            "bun.lock",
+            "apps/*/web/package.json",
+            "**/node_modules",
+            "apps/printers/web",
+            "apps/settings/web",
+            "host/web",
+            "shared/web",
+            *PYTHON,
+            "tools/e2e/*.py",
+            "tools/packaging/__init__.py",
+            "tools/packaging/checks.py",
+        ],
+        "run": "python3 -B -m tools.e2e.hosted printers-web",
+        "outputs": {"filesystem": {"filter": {"workspace": ["host/web/dist-release/printers-only"]}}},
+    }
+
+
 def browser_tasks(plan: Selection) -> list[dict[str, object]]:
     """Share Chromium setup without making Compose wait for the web workspace."""
-    if not plan.browser and not plan.composed:
+    if not plan.browser and not plan.sandboxes:
         return []
-    for backend in plan.composed:
-        if backend not in COMPOSED_BACKENDS:
-            raise ToolError(f"unknown composed backend: {backend}")
     return [
         {
             "key": "e2e-dependencies",
@@ -70,6 +91,7 @@ def browser_tasks(plan: Selection) -> list[dict[str, object]]:
             "run": "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium",
         },
         *(_app_task(app) for app in sorted(plan.browser)),
-        *(image_tasks() if plan.composed else []),
-        *(composed_task(f"composed-{backend}") for backend in plan.composed),
+        *([_printers_web()] if "printers" in plan.standalone else []),
+        *(image_tasks(projects=bool(plan.composed)) if plan.sandboxes else []),
+        *(sandbox_task(suite) for suite in plan.sandboxes),
     ]

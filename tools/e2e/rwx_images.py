@@ -2,7 +2,8 @@
 
 import shlex
 
-from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, SUITES
+from tools.e2e.hosted import sandbox_args
+from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT
 
 # Keep the caches outside both the checkout and the Docker build contexts.
 CACHE_ROOT = "/opt/prism3d-e2e"
@@ -85,7 +86,7 @@ def assembly_cli() -> dict[str, object]:
     }
 
 
-def image_tasks() -> list[dict[str, object]]:
+def image_tasks(*, projects: bool = True) -> list[dict[str, object]]:
     """Share the manifest build; build the two binaries, web and mocks independently."""
     # BuildKit will validate FROM again during assembly. Refresh the producers too
     # when a floating builder tag advances, instead of taking that miss on every PR.
@@ -107,6 +108,8 @@ def image_tasks() -> list[dict[str, object]]:
         },
     ]
     for stage, inputs in STAGES.items():
+        if stage == "project-rust" and not projects:
+            continue
         uses_deps = stage in {"printer-rust", "project-rust"}
         destination = f"{CACHE_ROOT}/{stage}"
         build = ["docker", "buildx", "build", "--progress=plain", "--output=type=cacheonly"]
@@ -138,15 +141,19 @@ def image_tasks() -> list[dict[str, object]]:
     return tasks
 
 
-def composed_task(suite: str) -> dict[str, object]:
+def sandbox_task(suite: str) -> dict[str, object]:
     """Assemble the current Compose targets and give the sandbox only this run's tags."""
-    files = shlex.join([arg for file in SUITES[suite].files for arg in ("-f", file)])
-    compose = f'docker compose --env-file /dev/null -p "${COMPOSED_IMAGE_PROJECT}" {files}'
-    stages = [name for name in STAGES if name != "rust-source"]
+    printers = sandbox_args(suite)[0] == "printers"
+    stages = ["printer-rust", "web", "mocks"]
+    if not printers:
+        stages.append("project-rust")
+    uses = ["e2e-dependencies", "captain", "image-cli", *(f"image-{stage}" for stage in stages)]
+    if printers:
+        uses.append("printers-web")
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
     return {
         "key": suite,
-        "use": ["e2e-dependencies", "captain", "image-cli", *(f"image-{stage}" for stage in stages)],
+        "use": uses,
         "docker": True,
         "cache": False,
         "outputs": {"filesystem": False},
@@ -160,9 +167,8 @@ def composed_task(suite: str) -> dict[str, object]:
                 f'ln -s {CACHE_ROOT}/cli/cli-plugins "$DOCKER_CONFIG/cli-plugins"',
                 *BUILDX,
                 f'export {COMPOSED_IMAGE_PROJECT}="prism3d-e2e-images-$RWX_TASK_ID"',
-                f"{compose} build --print | docker buildx bake --file - --load {caches} default",
-                f"python3 -B -m tools.ci.rwx_results Playwright {suite} "
-                + shlex.join(("python3", "-B", "-m", "tools.e2e.sandbox", suite)),
+                f"python3 -B -m tools.e2e.hosted bake {suite} | docker buildx bake --file - --load {caches} default",
+                f"python3 -B -m tools.ci.rwx_results Playwright {suite} python3 -B -m tools.e2e.hosted test {suite}",
             ]
         ),
     }

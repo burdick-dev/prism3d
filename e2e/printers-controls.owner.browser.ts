@@ -1,16 +1,54 @@
-import { expect } from "@playwright/test";
-import { test } from "./owner-session";
+import { type Browser, expect, type Page } from "@playwright/test";
+import { ownerSandbox, restrictToOwner, test } from "./owner-session";
+import { connectPrinter, printerProtocol } from "./printers-protocol";
 
-test("a person pauses, resumes, lights, and stops a print, then clears the plate", async ({ page }) => {
+async function printerState(page: Page) {
+  const answer = await page.request.get(`${printerProtocol()}/printer/objects/query?print_stats`, {
+    headers: { "X-Api-Key": "controls-fixture" },
+  });
+  expect(answer.status()).toBe(200);
+  return (await answer.json()).result.status.print_stats.state;
+}
+
+async function guestCannotPause(browser: Browser) {
+  const { baseURL } = ownerSandbox();
+  const guest = await browser.newPage({ baseURL, storageState: { cookies: [], origins: [] } });
+  try {
+    await restrictToOwner(guest.context());
+    await guest.goto("/");
+    expect(await (await guest.request.get("/api/session/permissions")).json()).toEqual({ role: "guest" });
+    const card = guest.getByRole("article").filter({ has: guest.getByRole("heading", { name: "Lit", exact: true }) });
+    await expect(card.getByText("bracket.gcode", { exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Pause" })).toHaveCount(0);
+    const printers = await (await guest.request.get("/api/printers")).json();
+    const printer = printers.find((entry: { name: string }) => entry.name === "Lit");
+    expect(printer).toMatchObject({ id: expect.any(String), status: "connected", job_state: "printing" });
+    const refused = await guest.request.post(`/api/printers/${printer.id}/controls`, {
+      data: { control: "pause", automatic: false },
+    });
+    expect(refused.status()).toBe(401);
+    expect(await printerState(guest)).toBe("printing");
+  } finally {
+    await guest.close();
+  }
+}
+
+test("a Guest cannot pause; an Admin pauses, resumes, lights, stops and clears the plate", async ({
+  browser,
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByLabel("Printer name").fill("Lit");
   await page.getByLabel("Address").fill("127.0.0.1:9090");
-  await page.getByLabel("API key").fill("sandbox-token");
-  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByLabel("API key").fill("controls-fixture");
+  const created = await connectPrinter(page);
+  expect(created.status()).toBe(201);
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Lit", exact: true }) });
 
   const pause = card.getByRole("button", { name: "Pause" });
+  await expect(pause).toBeEnabled();
+  await guestCannotPause(browser);
   // Keyboard focus, so its tooltip shows: over to Stop and back. Stop always follows Pause in the
   // job actions, while the card above them still fills in as the printer's first reports arrive,
   // so a step back from Pause could land on a control that then appears in between.
@@ -24,6 +62,8 @@ test("a person pauses, resumes, lights, and stops a print, then clears the plate
   await expect(card.getByRole("tooltip")).toBeHidden();
   await expect(pause).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(card.getByRole("button", { name: "Resume" })).toBeVisible();
+  expect(await printerState(page)).toBe("paused");
   await card.getByRole("button", { name: "Resume" }).click();
   await expect(pause).toBeVisible();
 

@@ -9,8 +9,7 @@ from unittest.mock import patch
 
 from tools.ci.changes import Selection
 from tools.ci.rwx_browser import browser_tasks
-from tools.e2e.rwx_images import STAGES, assembly_cli, composed_task, image_tasks
-from tools.e2e.sandbox import SUITES
+from tools.e2e.rwx_images import STAGES, assembly_cli, image_tasks, sandbox_task
 from tools.process import run
 
 STAND_INS = """
@@ -25,12 +24,14 @@ docker() {
                     --cache-to=*) dir=${arg#*dest=}; echo manifest > "${dir%%,*}/index.json" ;;
                 esac
             done ;;
-        "compose --env-file") echo plan ;;
         "buildx bake") read -r plan && test "$plan" = plan && test "$FAIL" != bake ;;
     esac
 }
 sudo() { mkdir -p "${@: -1}"; }
-python3() { record python3 "$@" "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"; }
+python3() {
+    record python3 "$@" "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
+    if [[ $4 = bake ]]; then echo plan; fi
+}
 """
 
 
@@ -42,13 +43,14 @@ class ImageBuilds(unittest.TestCase):
     def commands(self, task: dict[str, object], *, fail: str = "") -> list[list[str]]:
         log = self.root / "commands"
         log.write_text("")
-        result = run(
-            ["bash", "-c", STAND_INS + str(task["run"])],
-            env={**os.environ, "HOME": str(self.root), "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
-            cwd=self.root,
-            capture=True,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory(dir=self.root) as home:
+            result = run(
+                ["bash", "-c", STAND_INS + str(task["run"])],
+                env={**os.environ, "HOME": home, "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
+                cwd=self.root,
+                capture=True,
+                check=False,
+            )
         self.assertEqual(result.returncode == 0, not fail, result.stderr)
         return [line.rstrip().split("\t") for line in log.read_text().splitlines()]
 
@@ -116,25 +118,33 @@ class ImageBuilds(unittest.TestCase):
 
     def test_assembly_imports_each_cache_and_hands_the_same_tags_to_a_fresh_sandbox(self) -> None:
         suite = "composed-postgres"
-        task = composed_task(suite)
+        task = sandbox_task(suite)
         created, *commands, cleanup = self.commands(task)
         self.assertEqual(created[:3], ["docker", "buildx", "create"])
-        compose = next(cmd for cmd in commands if cmd[1] == "compose")
+        compose = next(cmd for cmd in commands if cmd[0] == "python3" and cmd[4] == "bake")
         bake = next(cmd for cmd in commands if cmd[1:3] == ["buildx", "bake"])
         project = "prism3d-e2e-images-123"
-        self.assertEqual(compose[4:6], ["-p", project])
-        self.assertEqual(compose[7:-2:2], list(SUITES[suite].files))
-        self.assertEqual(compose[-2:], ["build", "--print"])
+        self.assertEqual(compose, ["python3", "-B", "-m", "tools.e2e.hosted", "bake", suite, project])
         self.assertIn("--load", bake)
         self.assertCountEqual(
             [arg for arg in bake if arg.startswith("--set=")],
             [f"--set=*.cache-from+=type=local,src={self.root}/{stage}" for stage in STAGES if stage != "rust-source"],
         )
         reporter = ["python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite]
-        self.assertEqual(commands[-1], [*reporter, "python3", "-B", "-m", "tools.e2e.sandbox", suite, project])
+        self.assertEqual(commands[-1], [*reporter, "python3", "-B", "-m", "tools.e2e.hosted", "test", suite, project])
         self.assertEqual(cleanup, ["docker", "buildx", "rm", "disposable-builder"])
 
+    def test_each_engine_reports_under_its_own_captain_suite(self) -> None:
+        for suite in ("printers-sqlite", "printers-postgres"):
+            with self.subTest(suite=suite):
+                commands = self.commands(sandbox_task(suite))
+                reporter = ["python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite]
+                self.assertEqual(
+                    commands[-2],
+                    [*reporter, "python3", "-B", "-m", "tools.e2e.hosted", "test", suite, "prism3d-e2e-images-123"],
+                )
+
     def test_failed_assembly_cannot_start_the_sandbox(self) -> None:
-        commands = self.commands(composed_task("composed-postgres"), fail="bake")
-        self.assertNotIn("python3", [cmd[0] for cmd in commands])
+        commands = self.commands(sandbox_task("composed-postgres"), fail="bake")
+        self.assertEqual([cmd[4] for cmd in commands if cmd[0] == "python3"], ["bake"])
         self.assertEqual(commands[-1], ["docker", "buildx", "rm", "disposable-builder"])

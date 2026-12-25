@@ -1,7 +1,10 @@
 import { expect } from "@playwright/test";
 import { test } from "./owner-session";
+import { connectPrinter } from "./printers-protocol";
 
-test("a person adds a printer", async ({ page }) => {
+test("a refused key saves no printer; correcting it connects and restores the running job on reload", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByRole("combobox", { name: "Model" }).click();
@@ -9,8 +12,16 @@ test("a person adds a printer", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "Model" }).getByText("Snapmaker U1", { exact: true })).toBeVisible();
   await page.getByLabel("Printer name").fill("U1");
   await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("rejected-fixture");
+  const response = await connectPrinter(page);
+  expect(response.status()).toBe(422);
+  expect(await response.json()).toEqual({ error: "token_refused" });
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "keyRefused");
+  expect(await (await page.request.get("/api/printers")).json()).not.toContainEqual(
+    expect.objectContaining({ name: "U1" }),
+  );
   await page.getByLabel("API key").fill("sandbox-token");
-  await page.getByRole("button", { name: "Connect" }).click();
+  expect((await connectPrinter(page)).status()).toBe(201);
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "U1" }) });
   await expect(card).toBeVisible();
   await expect(card.getByText("Snapmaker U1", { exact: true })).toBeVisible();
@@ -19,6 +30,9 @@ test("a person adds a printer", async ({ page }) => {
   }
   await expect(card.getByText(/^active/)).toBeVisible();
   await expect(card.getByText("PLA", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(card.getByText("bracket.gcode", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Pause" })).toBeEnabled();
 
   // On a phone the card is compact, and each temperature tile's label is still whole.
   await page.setViewportSize({ width: 390, height: 844 });

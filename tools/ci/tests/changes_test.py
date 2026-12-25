@@ -39,8 +39,47 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.web, set())
         self.assertEqual(result.browser, {"printers"})
         self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.sandboxes, ["composed-postgres", "printers-sqlite", "printers-postgres"])
         self.assertEqual(result.checks, {"source", "queries"})
         self.assertEqual(result.tool_jobs, {"scripts", "lint"})
+
+    def test_real_owner_inputs_select_both_engines_without_unrelated_suites(self) -> None:
+        pair = ["printers-sqlite", "printers-postgres"]
+        for path in (
+            "e2e/printers-owner.browser.ts",
+            "e2e/printers-controls.owner.browser.ts",
+            "e2e/printers-postgres.yaml",
+            "e2e/workshop-without-filament.compose.yaml",
+            "e2e/owner-session.ts",
+        ):
+            with self.subTest(path=path):
+                plan = self.plan(path)
+                self.assertEqual(plan.sandboxes, pair)
+                self.assertEqual(plan.browser, set())
+                self.assertEqual(plan.coverage, [])
+        for path in (
+            "apps/printers/web/src/main.ts",
+            "crates/contracts/src/machines/units_v1.rs",
+            "host/service/src/lib.rs",
+            "shared/http/src/lib.rs",
+            "tools/e2e/sandbox.py",
+            "deploy/compose/postgres.yaml",
+            "e2e/server/server.ts",
+            "Dockerfile",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path).sandboxes, ["composed-postgres", *pair])
+        for path in (
+            "apps/filament/service/src/lib.rs",
+            "apps/settings/web/src/main.ts",
+            "apps/projects/web/src/main.ts",
+            "apps/production/service/src/main.rs",
+            "e2e/composed.browser.ts",
+            "crates/test-support/src/lib.rs",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path).sandboxes, ["composed-postgres"])
+        self.assertEqual(self.plan("e2e/apps/printers/fleet.browser.ts", "tools/ci/rust_owners.py").sandboxes, [])
 
     def test_service_test_edits_do_not_select_peer_or_browser_work(self) -> None:
         for owner, path in (
@@ -164,7 +203,7 @@ class Changes(unittest.TestCase):
                 self.assertEqual(self.plan(path), Selection(checks=frozenset({"python"})))
         self.assertEqual(
             self.plan("tools/e2e/sandbox.py"),
-            Selection(composed=POSTGRES, checks=frozenset({"python"})),
+            Selection(composed=POSTGRES, checks=frozenset({"python"}), standalone=frozenset({"printers"})),
         )
 
     def test_runner_changes_do_not_hide_independent_application_checks(self) -> None:

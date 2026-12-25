@@ -300,6 +300,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Changed area | Local checks |
 | --- | --- |
 | Documentation or agent instructions | Verify links, examples and consistency with the behavior described. |
+| Help pages (`apps/*/help/`) or an app manifest | Run `bun run check:help`, which rejects content the [docs contract](../adr/0030-help-and-published-docs.md) doesn't allow and links to pages that don't exist. |
 | GitHub Actions or Codecov configuration | Run actionlint and the affected tooling tests. Exercise tested-merge plans for one app, a contract and shared code. Check gate success, failure, cancellation, intentional skips and missing cells or reports. |
 | Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |
 | Tooling under `tools/` | Run `ruff check tools`, `ruff format --check tools`, `uvx mypy==2.5.0` and `python3 -B -m unittest discover -s tools -t . -p '*_test.py'`. For a shell script, run ShellCheck and the Python test that runs it. |

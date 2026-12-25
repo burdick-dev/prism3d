@@ -26,6 +26,15 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "bun.lock",
         "package.json",
     ),
+    "help": (
+        "apps/*/help/*",
+        "apps/*/web/manifest.json",
+        "shared/web/check-help.ts",
+        "shared/web/src/help/*",
+        "shared/web/src/manifest.ts",
+        "bun.lock",
+        "package.json",
+    ),
     "api": (
         "apps/filament/service/api/*",
         "apps/filament/service/src/public_api*",
@@ -96,7 +105,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
 }
 SCRIPT_CHECKS = frozenset({"python", "shell", "source"})
 LINT_CHECKS = frozenset(
-    {"workflows", "queries", "timeouts", "api", "biome-config", "browser-tooling", "catalog-script"}
+    {"workflows", "queries", "timeouts", "api", "help", "biome-config", "browser-tooling", "catalog-script"}
 )
 PACKAGE_CHECKS = frozenset(
     {"catalog", "workshop-package", "filament-package", "tailscale-package", "project-storage", "project-search"}

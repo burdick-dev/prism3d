@@ -93,7 +93,7 @@ jobs:
           env.WEB_OWNERS != '[]' || contains(fromJSON(env.CHECKS), 'biome-config')
           || contains(fromJSON(env.CHECKS), 'browser-tooling') || contains(fromJSON(env.CHECKS), 'catalog-script')
           || contains(fromJSON(env.CHECKS), 'queries') || contains(fromJSON(env.CHECKS), 'timeouts')
-          || contains(fromJSON(env.CHECKS), 'api')
+          || contains(fromJSON(env.CHECKS), 'api') || contains(fromJSON(env.CHECKS), 'help')
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -118,6 +118,9 @@ jobs:
         run: |
           bunx --no-install ast-grep test --config tools/ci/ast-grep/owner-queries/sgconfig.yml --skip-snapshot-tests
           bunx --no-install ast-grep scan --config tools/ci/ast-grep/owner-queries/sgconfig.yml
+      - name: Check the help pages every app ships (ADR 0030)
+        if: contains(fromJSON(env.CHECKS), 'help')
+        run: bun run check:help
       - name: Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)
         if: contains(fromJSON(env.CHECKS), 'api')
         run: bun run api:lint

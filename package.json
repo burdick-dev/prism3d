@@ -16,6 +16,7 @@
     "dev": "bun run --filter @prism3d/host dev",
     "dev:filament": "bun run --filter @prism3d/host dev:filament",
     "dev:projects": "bun run --filter @prism3d/host dev:projects",
+    "check:help": "bun shared/web/check-help.ts",
     "check:elements": "depcruise --config shared/web/dependency-cruiser.mjs apps host/web shared/web/src && tsc -p shared/web && lit-analyzer --strict --maxWarnings 0 apps/*/web/src",
     "test:elements": "bun test --preload ./shared/web/__tests__/setup.ts apps host/web/src host/web/release-document.test.ts shared/web",
     "test:release": "bun test --preload ./host/web/workshop/__tests__/setup.ts host/web/workshop",

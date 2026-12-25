@@ -138,3 +138,22 @@ test("a published stylesheet must be an asset relative to the owning build", () 
   const malformed = { ...app, elements: [{ ...app.elements[0], stylesheet: "../elsewhere.css" }] };
   expect(manifestProblem(() => readPublishedApp(malformed))).toEqual({ code: "bad-assets", id: "library" });
 });
+
+test("a manifest lists its app's help pages in order", () => {
+  const manifest = { ...declaration(), help: ["fixture.second", "fixture.first"] };
+  expect(readAppManifest(manifest).help).toEqual(["fixture.second", "fixture.first"]);
+});
+
+test.each(["other.page", "fixture.", "fixture.Page", "page"])("an app cannot list the help ID %s", (page) => {
+  const manifest = { ...declaration(), help: [page] };
+  expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "bad-help-id", id: "fixture", page });
+});
+
+test("an app cannot list a help page twice", () => {
+  const manifest = { ...declaration(), help: ["fixture.page", "fixture.page"] };
+  expect(manifestProblem(() => readAppManifest(manifest))).toEqual({
+    code: "duplicate",
+    field: "help page",
+    value: "fixture.page",
+  });
+});

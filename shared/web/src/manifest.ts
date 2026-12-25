@@ -19,6 +19,8 @@ export interface AppManifest {
   readonly settingsSections: readonly string[];
   readonly elements: readonly { readonly tag: string }[];
   readonly uses: readonly string[];
+  /** Help IDs of the app's pages, in the order Help and the site list them (ADR 0030). */
+  readonly help?: readonly string[];
 }
 
 export interface PublishedApp extends AppManifest {
@@ -30,7 +32,8 @@ type ManifestProblem =
   | { readonly code: "empty-declaration"; readonly id: string }
   | { readonly code: "duplicate"; readonly field: string; readonly value: string }
   | { readonly code: "unpublished-route-tag"; readonly path: string; readonly tag: string }
-  | { readonly code: "bad-assets"; readonly id: string };
+  | { readonly code: "bad-assets"; readonly id: string }
+  | { readonly code: "bad-help-id"; readonly id: string; readonly page: string };
 
 export class ManifestError extends Error {
   constructor(readonly problem: ManifestProblem) {
@@ -80,14 +83,15 @@ function list<T>(value: unknown, item: (value: unknown) => value is T): value is
 
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, routes, sidebar, settingsSections, elements, uses } = value;
+  const { id, routes, sidebar, settingsSections, elements, uses, help = [] } = value;
   return (
     text(id) &&
     list(routes, route) &&
     list(sidebar, destination) &&
     list(settingsSections, text) &&
     list(elements, element) &&
-    list(uses, text)
+    list(uses, text) &&
+    list(help, text)
   );
 }
 
@@ -143,6 +147,16 @@ function publishedTags({ id, elements, routes }: AppManifest) {
   return tags;
 }
 
+function validateHelp(id: string, help: readonly string[]) {
+  unique(help, "help page");
+  for (const page of help) {
+    const name = page.slice(id.length + 1);
+    if (!page.startsWith(`${id}.`) || !slug.test(name)) {
+      throw new ManifestError({ code: "bad-help-id", id, page });
+    }
+  }
+}
+
 export function readAppManifest(value: unknown): AppManifest {
   if (!manifestShape(value)) throw new ManifestError({ code: "invalid-shape" });
   const { id, routes, sidebar, settingsSections, uses } = value;
@@ -150,6 +164,7 @@ export function readAppManifest(value: unknown): AppManifest {
   const tags = publishedTags(value);
   unique(settingsSections, "Settings section");
   unique(uses, "app dependency");
+  validateHelp(id, value.help ?? []);
   validateNavigation(routes, sidebar, tags);
   for (const use of uses) {
     if (use === id || !isAppId(use)) throw new Error(`Invalid app dependency of ${id}: ${use}`);

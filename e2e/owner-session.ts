@@ -1,4 +1,4 @@
-import { test as playwright } from "@playwright/test";
+import { type BrowserContext, test as playwright } from "@playwright/test";
 
 export const ownerState = "PRISM3D_E2E_OWNER_STORAGE";
 
@@ -24,14 +24,19 @@ function sandbox(owner: "filament" | "projects" | "printers", port: string | und
   return { owner, baseURL: `http://localhost:${port}`, code };
 }
 
+// A saved external thumbnail or listing must not escape the sandbox.
+// A scenario can supply a newer route for its explicit provider fixture.
+export async function restrictToOwner(context: BrowserContext) {
+  const { baseURL } = ownerSandbox();
+  await context.route(
+    (url) => (url.protocol === "http:" || url.protocol === "https:") && url.origin !== baseURL,
+    (route) => route.abort(),
+  );
+}
+
 export const test = playwright.extend({
-  async context({ context, baseURL }, use) {
-    // A saved external thumbnail or listing must not escape the sandbox.
-    // A scenario can supply a newer route for its explicit provider fixture.
-    await context.route(
-      (url) => (url.protocol === "http:" || url.protocol === "https:") && url.origin !== baseURL,
-      (route) => route.abort(),
-    );
+  async context({ context }, use) {
+    await restrictToOwner(context);
     await use(context);
   },
   // The disposable Admin's cookie lives only in the test processes, never on disk.

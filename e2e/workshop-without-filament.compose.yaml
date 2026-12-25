@@ -1,6 +1,10 @@
-# Add after the regular SQLite E2E overlay in a fresh, privately named Compose project.
+# Add after the regular E2E overlay in a fresh, privately named Compose project.
 # PRISM3D_E2E_PRINTERS_DIST points at host/web/dist-release/printers-only from the Host build.
 services:
+  mocks:
+    # Only the issuer and Moonraker handlers, not the Home Assistant preload.
+    command: ["bun", "server.ts"]
+    volumes: !reset []
   workshop-schema:
     environment:
       FILAMENT_PROFILE: without_filament

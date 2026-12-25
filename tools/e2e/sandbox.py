@@ -43,6 +43,8 @@ class Suite:
     setup_code: tuple[str, str] | None = None
     config: str = "playwright.config.ts"
     prebuilt_services: tuple[str, ...] = ()
+    # Dual-engine owners add database infrastructure, never different scenarios.
+    postgres_overlay: str | None = None
 
 
 BUNDLED = Suite(
@@ -98,6 +100,8 @@ SUITES = {
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
         setup_code=("PRINTERS_SETUP_CODE", "prism3d"),
         config="owner.config.ts",
+        prebuilt_services=("prism3d", "workshop-schema", "mocks"),
+        postgres_overlay="e2e/printers-postgres.yaml",
     ),
     "standalone": Suite(
         files=("compose.filament.yaml", "e2e/standalone.yaml"),
@@ -129,7 +133,23 @@ SUITES = {
         config="ingress.config.ts",
     ),
 }
-USAGE = f"Usage: python3 -m tools.e2e.sandbox {'|'.join(SUITES)} [PLAYWRIGHT_ARGUMENT...]"
+USAGE = f"Usage: python3 -m tools.e2e.sandbox {'|'.join(SUITES)} [--engine sqlite|postgres] [PLAYWRIGHT_ARGUMENT...]"
+
+
+def select_engine(suite: Suite, engine: str | None) -> Suite:
+    if suite.postgres_overlay is None:
+        if engine is not None:
+            raise ToolError("This sandbox does not support --engine")
+        return suite
+    if engine is None:
+        engine = "sqlite"
+    if engine not in ("sqlite", "postgres"):
+        raise ToolError("--engine requires sqlite or postgres")
+    return replace(
+        suite,
+        files=(*suite.files, suite.postgres_overlay) if engine == "postgres" else suite.files,
+        environment={**suite.environment, "PRISM3D_E2E_ENGINE": engine},
+    )
 
 
 def project_name(suite: str) -> str:
@@ -182,8 +202,8 @@ def take_turn(
 class Sandbox:
     """One suite in its own Compose project."""
 
-    def __init__(self, name: str, image: str | None) -> None:
-        self.suite = SUITES[name]
+    def __init__(self, name: str, image: str | None, engine: str | None = None) -> None:
+        self.suite = select_engine(SUITES[name], engine)
         self.project = project_name(name)
         self.image = image
         # The tests find containers by project name. Another workshop's Compose settings must not apply.
@@ -245,6 +265,13 @@ class Sandbox:
 
 
 def check(name: str, arguments: Sequence[str]) -> None:
+    engine = None
+    if arguments and arguments[0] == "--engine":
+        if len(arguments) < 2:
+            raise ToolError(USAGE)
+        engine, arguments = arguments[1], arguments[2:]
+    uses_image = name in ("standalone", "ingress")
+    sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None, engine)
     if name == "printers":
         distribution = os.environ.get("PRISM3D_E2E_PRINTERS_DIST")
         if not distribution or not (Path(distribution) / "index.html").is_file():
@@ -252,8 +279,6 @@ def check(name: str, arguments: Sequence[str]) -> None:
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
     run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
-    uses_image = name in ("standalone", "ingress")
-    sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None)
     print(f"Sandbox {sandbox.project}", flush=True)
     # The place outlives the sandbox: the next run may start only once this one's network is gone.
     with socket.socket() as place:

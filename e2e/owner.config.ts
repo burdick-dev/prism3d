@@ -3,7 +3,7 @@ import { ownerSandbox } from "./owner-session";
 
 const { owner, baseURL } = ownerSandbox();
 
-// These scenarios own real persistence and bytes. Only the official local
+// These scenarios own real persistence and bytes. Only the official
 // standalone runner starts the service and its disposable database.
 export default defineConfig({
   testMatch: [`${owner}-owner.browser.ts`, `${owner}-*.owner.browser.ts`],

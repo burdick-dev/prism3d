@@ -66,7 +66,7 @@ def parse(framework: str, path: Path) -> Document:
             identity = test["location"]["file"], test["name"]
             rows[identity] += 1
             if rows[identity] > 1:
-                test["name"] += f" [row {rows[identity]}]"
+                test["name"] = f"{test['name']} [row {rows[identity]}]"
     return {"$schema": SCHEMA, "framework": {"language": LANGUAGES[framework], "kind": framework}, "tests": tests}
 
 

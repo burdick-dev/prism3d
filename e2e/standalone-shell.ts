@@ -138,6 +138,23 @@ export async function memberSettings(page: Page) {
   await page.getByRole("link", { name: "Settings" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "My devices" })).toBeVisible();
+  const devices = page.getByRole("region", { name: "My devices" });
+  const recovery = devices.getByRole("button", { name: "Help for Account recovery" });
+  await recovery.press("Enter");
+  await expect(devices.getByRole("tooltip")).toHaveAttribute(
+    "id",
+    (await recovery.getAttribute("aria-describedby")) ?? "",
+  );
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Help" });
+  await expect(sheet.getByRole("link", { name: "Open in Help" })).toHaveAttribute(
+    "href",
+    "/help/settings/people#recover-your-profile",
+  );
+  await expect(sheet.getByRole("article").locator("#recover-your-profile")).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(recovery).toBeFocused();
   await expect(page.getByRole("button", { name: "Recovery code" })).toBeVisible();
   const keys = page.getByRole("list", { name: "Grace's passkeys" });
   await keys.getByRole("button", { name: "Rename" }).click();

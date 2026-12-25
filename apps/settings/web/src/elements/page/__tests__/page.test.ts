@@ -116,6 +116,23 @@ test("the current Settings visit places one Help panel and only explicit Learn m
   await waitFor(() => expect(panel.isConnected).toBe(false));
 });
 
+test.each([
+  { name: "People", card: "people", session: admin },
+  { name: "My devices", card: "people", session: member },
+  { name: "Home Assistant", card: "home-assistant", session: admin },
+  { name: "AI providers", card: "ai-providers", session: member },
+  { name: "Connected accounts", card: "connected-accounts", session: member },
+])("$name opens its own help and receives focus on return from Help", async ({ name, card, session }) => {
+  open(`/settings#${card}`, [printers, filament], { climate: true, session });
+  const region = await screen.findByRole("region", { name });
+  await waitFor(() => expect(document.activeElement === region).toBe(true));
+  fireEvent.click(within(region).getByRole("button", { name: "Learn more" }));
+  await waitFor(() => {
+    const panel = placed.find(({ tag }) => tag === "help-panel");
+    expect(panel?.element.getAttribute("entry")).toBe(`settings.${card}`);
+  });
+});
+
 test("a failed panel placement leaves its card usable and a later placement can succeed", async () => {
   failedTag = "help-panel";
   open("/settings", [], { session: member });

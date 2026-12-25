@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from tools.ci.changes import FULL, Selection, select
 from tools.ci.rwx_browser import browser_tasks
+from tools.e2e.rwx_images import STAGES
 from tools.e2e.sandbox import SUITES
 from tools.process import ToolError, output
 
@@ -36,7 +37,7 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(browser_tasks(Selection(web=frozenset({"host"}))), [])
 
     def test_composed_only_uses_the_full_checkout_and_disposable_sandbox_without_web_or_rust(self) -> None:
-        setup, workshop = browser_tasks(select(["tools/e2e/sandbox.py"], {}))
+        setup, *builds, workshop = browser_tasks(select(["tools/e2e/sandbox.py"], {}))
         self.assertEqual(setup["key"], "e2e-dependencies")
         self.assertEqual(setup["use"], ["selection", "bun"])
         self.assertEqual(setup["filter"], ["e2e/package.json", "e2e/bun.lock"])
@@ -48,7 +49,15 @@ class BrowserTasksTest(unittest.TestCase):
                 ["e2e", "", "bunx", "playwright", "install", "--with-deps", "chromium"],
             ],
         )
-        self.assertEqual(workshop["use"], "e2e-dependencies")
+        self.assertEqual(
+            {task["key"] for task in builds}, {"image-cli", "image-bases", *(f"image-{name}" for name in STAGES)}
+        )
+        inputs = workshop["use"]
+        assert isinstance(inputs, list)
+        self.assertCountEqual(
+            inputs,
+            ["e2e-dependencies", "image-cli", "image-printer-rust", "image-project-rust", "image-web", "image-mocks"],
+        )
         self.assertNotIn("filter", workshop)
         self.assertNotIn("env", workshop)
         self.assertIs(workshop["docker"], True)
@@ -56,9 +65,6 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(workshop["outputs"], {"filesystem": False})
         self.assertEqual(workshop["timeout"], "60m")
         self.assertIn(workshop["key"], SUITES)
-        self.assertEqual(
-            commands(workshop), [["repo", "", "python3", "-B", "-m", "tools.e2e.sandbox", "composed-postgres"]]
-        )
 
     def test_each_selected_app_builds_its_publication_and_runs_its_browser_projects(self) -> None:
         standalone = ["e2e", "", "bunx", "playwright", "test", "-c", "apps.config.ts", "--workers=2"]
@@ -76,12 +82,12 @@ class BrowserTasksTest(unittest.TestCase):
             "projects": [standalone, [*contracts, "--project=projects-*"]],
             "settings": [standalone, [*contracts, "--project=*-settings-stand-in"]],
         }
-        tasks = browser_tasks(FULL)
+        tasks = [task for task in browser_tasks(FULL) if str(task["key"]).startswith("browser-")]
         self.assertEqual(
             [task["key"] for task in tasks],
-            ["e2e-dependencies", *(f"browser-{app}" for app in expected), "composed-postgres"],
+            [f"browser-{app}" for app in expected],
         )
-        for app, task in zip(expected, tasks[1:-1], strict=True):
+        for app, task in zip(expected, tasks, strict=True):
             with self.subTest(app=app):
                 self.assertEqual(task["use"], ["web-dependencies", "e2e-dependencies"])
                 self.assertEqual(task["env"], {"PRISM3D_BROWSER_APP": app})

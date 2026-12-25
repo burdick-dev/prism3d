@@ -3,7 +3,7 @@ id: filament.spoolman-clients
 title: Connect Spoolman clients to your spools
 ---
 
-Use Prism3D as the Spoolman server for Moonraker, OctoPrint or Home Assistant. You don't need a separate Spoolman server. Before switching, [find a spool](help:filament.find-spool) in **My spools** and note its material, place and remaining weight. You can check the connection without printing or changing stock.
+Your existing Spoolman client can use Prism3D's inventory without a separate Spoolman server. Before switching, [find a spool](help:filament.find-spool) in **My spools** and note its material, place and remaining weight. You can check the connection without printing or changing stock.
 
 ## Give the client access
 
@@ -13,7 +13,7 @@ There are two addresses. **Allow the computer running the client** in Prism3D. *
 > Anything at an allowed address can read and change inventory without signing in, including moving spools, changing weights and deleting eligible spools. Allow only individual trusted hosts, not a whole network, a shared gateway or a reverse proxy. Keep this connection on a private network.
 
 1. As a workshop Admin, open **Settings → Filament → Spoolman-compatible API → Add an address**.
-2. Enter the client computer's IP address, for example `192.168.1.42`. Under **What it is**, give it a recognizable name such as `Bench OctoPrint`. Choose **Add**. Repeat for each host.
+2. Enter the client computer's IP address, for example `192.168.1.42`. Under **What it is**, give it a recognizable name such as `Bench printer`. Choose **Add**. Repeat for each host.
 3. Copy **Spoolman server**. The address ends in `/spoolman`, for example `https://workshop.example/spoolman`. Use the name and published port the client can reach. If you opened Settings at `localhost`, that name would point the client at itself.
 
 Don't append `/api` or `/api/v1`. All three clients do that for you. Don't supply a Prism3D password or an API key. A browser can't test the connection: even **Open Spoolman** in a client isn't a link to **My spools**.

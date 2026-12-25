@@ -10,7 +10,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # rust-cache fingerprints all installed compilers, not only the active one.
+    # Keep the comparison's LLVM tools separate from the runner's default compiler.
     - name: Isolate the coverage Rust toolchain
       shell: bash
       run: printf 'RUSTUP_HOME=%s/rust-coverage-toolchains\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"

@@ -249,13 +249,6 @@ jobs:
         with:
           toolchain: ${{ needs.changes.outputs.coverage-toolchain }}
           with-ffmpeg: ${{ matrix.owner == 'printers' || matrix.owner == 'prism3d' }}
-      - name: Restore coverage dependencies built by main
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: rust-coverage
-          workspaces: . -> target/llvm-cov-target
-          cache-bin: false
-          save-if: false
       - name: Build and test the owner with coverage
         run: python3 -m tools.ci.rust_owners test "$OWNER" "$RUNNER_TEMP/rust-inputs"
       - name: Keep LLVM profiles and coverage maps

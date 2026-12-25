@@ -5,7 +5,7 @@ import { expectLabelPreview, libraryLabel } from "./label-files";
 
 /** Prepare the Library label in the signed-in, disposable Workshop. */
 export async function captureLibraryLabel(page: Page): Promise<Locator> {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1066, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await openCatalogSpoolForm(page, "Bambu Green");
   const code = await saveCatalogSpool(page);
@@ -50,5 +50,7 @@ export async function captureLibraryLabel(page: Page): Promise<Locator> {
   await expect(card.getByRole("link", { name: "View" })).toBeVisible();
   await expect(download).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  // Reflow the fully loaded card so Chromium paints the rounded controls in one pass.
+  await page.setViewportSize({ width: 1280, height: 1600 });
   return card;
 }

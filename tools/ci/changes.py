@@ -391,11 +391,13 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
         return FULL
     selected = [
         path_selection(path, consumers)
-        for path in paths
         if path.startswith("site/")
         or path in GENERATED_DOCUMENTS
         or matches(path, HELP_PAGES)
         or not matches(path, DOCUMENTATION)
+        # Prose skips the app jobs, but what it points at is still checked.
+        else Selection(checks=checks_for(path) & {"docs"})
+        for path in paths
     ]
     service = frozenset().union(*(plan.service for plan in selected))
     web = frozenset().union(*(plan.web for plan in selected))

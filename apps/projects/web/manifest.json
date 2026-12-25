@@ -1,6 +1,12 @@
 {
   "id": "projects",
-  "help": ["projects.find-project"],
+  "help": [
+    "projects.find-project",
+    "projects.import",
+    "projects.revisions",
+    "projects.my-designs",
+    "projects.print-uploads"
+  ],
   "routes": [
     { "path": "/library", "element": "projects-page" },
     { "path": "/library/discover", "element": "projects-page" },

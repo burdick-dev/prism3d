@@ -21,6 +21,20 @@ async function openUploadHelp(page: Page) {
   await expect(page.getByRole("article")).toBeVisible();
 }
 
+async function checkStorageHelp(page: Page) {
+  const storage = page.getByRole("region", { name: "Storage locations" });
+  const more = storage.getByRole("button", { name: "Learn more" });
+  await more.press("Enter");
+  const panel = page.getByRole("dialog", { name: "Help" });
+  await expect(panel.getByRole("article")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Open in Help" })).toHaveAttribute(
+    "href",
+    "/help/projects/storage-locations",
+  );
+  await panel.getByRole("button", { name: "Close help" }).click();
+  await expect(more).toBeFocused();
+}
+
 test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
   page,
 }) => {
@@ -61,16 +75,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(sections.getByRole("link")).toHaveCount(2);
   await expect(sections.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
-  const storage = page.getByRole("region", { name: "Storage locations" });
-  await storage.getByRole("button", { name: "Learn more" }).press("Enter");
-  const panel = page.getByRole("dialog", { name: "Help" });
-  await expect(panel.getByRole("article")).toBeVisible();
-  await expect(panel.getByRole("link", { name: "Open in Help" })).toHaveAttribute(
-    "href",
-    "/help/projects/storage-locations",
-  );
-  await panel.getByRole("button", { name: "Close help" }).click();
-  await expect(storage.getByRole("button", { name: "Learn more" })).toBeFocused();
+  await checkStorageHelp(page);
 
   const policy = page.getByRole("button", { name: "Revision policies", exact: true });
   await policy.click();

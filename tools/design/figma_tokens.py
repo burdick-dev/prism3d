@@ -23,7 +23,8 @@ class Kind(Enum):
 
     MODES = "the Color collection's modes are not Light and Dark"
     NAME = "the name is not lowercase words joined by hyphens, with at most one group"
-    DUPLICATE = "two entries share this name, or a token shares a group's name"
+    DUPLICATE = "two entries share this name or its CSS property, or a token shares a group's name"
+    RESERVED = "the name is font or starts with type-, which the type tokens use"
     NOT_A_COLOR = "the variable is not a plain color"
     TRANSLUCENT = "the color is not opaque"
     WEIGHT = "the font style has no known weight"
@@ -79,6 +80,11 @@ def _hex(value: object) -> str | Kind:
     return "#" + "".join(f"{channel:02x}" for channel in value[:3])
 
 
+def _use(description: str) -> str:
+    """Figma escapes an apostrophe as an entity and allows line breaks. A use is one line of text."""
+    return " ".join(html.unescape(description).split())
+
+
 def _color(variable: Mapping[str, Any]) -> Color | Problem:
     name = variable["name"]
     if variable["type"] != "COLOR":
@@ -88,7 +94,7 @@ def _color(variable: Mapping[str, Any]) -> Color | Problem:
         if isinstance(value, Kind):
             return Problem(value, name)
     assert isinstance(light, str) and isinstance(dark, str)
-    return Color(name, light, dark, html.unescape(variable["description"]))
+    return Color(name, light, dark, _use(variable["description"]))
 
 
 def _text_style(style: Mapping[str, Any]) -> TextStyle | Problem:
@@ -105,7 +111,7 @@ def _text_style(style: Mapping[str, Any]) -> TextStyle | Problem:
         style["lineHeight"]["value"],
         style["letterSpacing"]["value"],
         style["textCase"],
-        html.unescape(style["description"]),
+        _use(style["description"]),
     )
 
 
@@ -114,9 +120,13 @@ def _name_problems(names: list[str], *, grouped: bool) -> list[Problem]:
     groups = {name.partition("/")[0] for name in names if "/" in name}
     seen: set[str] = set()
     for name in names:
-        if name in seen or name in groups:
+        # `status/printing` and `status-printing` are one custom property.
+        flat = name.replace("/", "-")
+        if flat in seen or name in groups:
             problems.append(Problem(Kind.DUPLICATE, name))
-        seen.add(name)
+        if grouped and (flat == "font" or flat.startswith("type-")):
+            problems.append(Problem(Kind.RESERVED, name))
+        seen.add(flat)
     return problems
 
 

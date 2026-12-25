@@ -66,6 +66,9 @@ class FromExport(unittest.TestCase):
             (Kind.NAME, "status/fleet/idle", export([variable("status/fleet/idle")])),
             (Kind.DUPLICATE, "ink", export([variable(), variable()])),
             (Kind.DUPLICATE, "scrim", export([variable("scrim"), variable("scrim/overlay")])),
+            (Kind.DUPLICATE, "status-printing", export([variable("status/printing"), variable("status-printing")])),
+            (Kind.RESERVED, "font", export([variable("font")])),
+            (Kind.RESERVED, "type/body", export([variable("type/body")])),
             (Kind.WEIGHT, "card-title", export([], [text_style(style="Black")])),
             (Kind.UNIT, "card-title", export([], [text_style(lineHeight={"unit": "AUTO"})])),
             (Kind.UNIT, "card-title", export([], [text_style(letterSpacing={"unit": "PIXELS", "value": 1})])),
@@ -74,6 +77,10 @@ class FromExport(unittest.TestCase):
         for kind, subject, dump in cases:
             with self.subTest(kind=kind, subject=subject):
                 self.assertEqual(from_export(dump)[1], [Problem(kind, subject)])
+
+    def test_a_description_with_line_breaks_becomes_one_line(self) -> None:
+        tokens, _ = from_export(export([variable(description="Text\nand  icons\n")]))
+        self.assertEqual(tokens.colors[0].use, "Text and icons")
 
     def test_a_collection_with_other_modes_is_a_problem(self) -> None:
         dump = export([variable()])

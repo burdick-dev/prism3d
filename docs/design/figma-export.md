@@ -63,7 +63,7 @@ The script only reads. It reports colors as red, green and blue from 0 to 255 wi
 | A variable `status/printing` in the Color collection | `color.status.printing`, and `--status-printing` |
 | Its Light value | `$value` |
 | Its Dark value | `$extensions["app.prism3d.modes"].Dark`. The dark rule repeats a token only when the two differ |
-| Its description | `$description`, and the Use column |
+| Its description | `$description`, and the Use column. Line breaks become spaces |
 | A text style `Card title` | `type.card-title`, and `--type-card-title` as a `font` shorthand in rem |
 | The style's face, `Figtree` | `var(--font)`. The fallback stack is the web's and lives in the tool |
 
@@ -73,7 +73,8 @@ The import refuses a dump when:
 - a variable is not a plain color, such as a number or an alias of another variable;
 - a color is not opaque. A token is a solid color, and each use sets its own opacity;
 - a name is not lowercase words joined by hyphens, or has more than one group, or a text style has a group;
-- two entries share a name, or a variable has the same name as a group;
+- two entries share a name or would share a CSS property, as `status/printing` and `status-printing` would, or a variable has the same name as a group;
+- a color is named `font` or starts with `type-`, which the type tokens use;
 - a text style's weight is not Regular, Medium, SemiBold or Bold, its line height is not in pixels, or its letter spacing is not a percentage.
 
 Fix these in Figma and export again. Do not edit the dump.

@@ -13,6 +13,7 @@ CANVAS = Path("shared/web/appearance-canvas.css")
 DOCUMENT = Path("docs/design/tokens.md")
 # The Host inlines the canvas stylesheet before the bundles load, so the page background lives there.
 CANVAS_COLOR = "bg"
+UTF8 = "utf-8"
 # Figma names the face. The stack behind it is the web's.
 FONT_STACKS = {"Figtree": '"Figtree Variable", "Avenir Next", "Segoe UI", sans-serif'}
 ROOT_FONT_SIZE = 16
@@ -143,6 +144,6 @@ def outputs(root: Path, tokens: Tokens) -> dict[Path, str]:
     """Every generated file's path and the text it should hold."""
     return {
         STYLESHEET: stylesheet(tokens),
-        CANVAS: canvas(tokens, (root / CANVAS).read_text()),
-        DOCUMENT: document(tokens, (root / DOCUMENT).read_text()),
+        CANVAS: canvas(tokens, (root / CANVAS).read_text(encoding=UTF8)),
+        DOCUMENT: document(tokens, (root / DOCUMENT).read_text(encoding=UTF8)),
     }

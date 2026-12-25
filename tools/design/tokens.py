@@ -14,24 +14,26 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tools.design.figma_tokens import Problem, TokenFormatError, Tokens, from_export, from_text, to_text
-from tools.design.token_outputs import EXPORT, OutputError, outputs
+from tools.design.token_outputs import EXPORT, UTF8, OutputError, outputs
 from tools.process import ROOT
 
 
 def expected(root: Path, tokens: Tokens) -> dict[Path, str]:
     """The export and every generated file as this tool writes them."""
-    return {EXPORT: to_text(tokens), **outputs(root, tokens)}
+    text = to_text(tokens)
+    # The file keeps a group's tokens together, so render from the order it will be read back in.
+    return {EXPORT: text, **outputs(root, from_text(text))}
 
 
 def stale(root: Path) -> list[Path]:
     """The files that differ from what the committed export gives."""
-    files = expected(root, from_text((root / EXPORT).read_text()))
-    return [path for path, text in files.items() if (root / path).read_text() != text]
+    files = expected(root, from_text((root / EXPORT).read_text(encoding=UTF8)))
+    return [path for path, text in files.items() if (root / path).read_text(encoding=UTF8) != text]
 
 
 def write(root: Path, tokens: Tokens) -> None:
     for path, text in expected(root, tokens).items():
-        (root / path).write_text(text)
+        (root / path).write_text(text, encoding=UTF8)
 
 
 def describe(problem: Problem) -> str:
@@ -40,7 +42,7 @@ def describe(problem: Problem) -> str:
 
 def import_dump(root: Path, dump: Path) -> list[Problem]:
     """Take a Figma dump as the new export. Nothing is written when the dump has a problem."""
-    tokens, problems = from_export(json.loads(dump.read_text()))
+    tokens, problems = from_export(json.loads(dump.read_text(encoding=UTF8)))
     if not problems:
         write(root, tokens)
     return problems
@@ -58,7 +60,7 @@ def main(argv: Sequence[str]) -> int:
         if args.command == "import":
             lines = [describe(problem) for problem in import_dump(args.root, args.dump)]
         elif args.command == "generate":
-            write(args.root, from_text((args.root / EXPORT).read_text()))
+            write(args.root, from_text((args.root / EXPORT).read_text(encoding=UTF8)))
             lines = []
         else:
             lines = [

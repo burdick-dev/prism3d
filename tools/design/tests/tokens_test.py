@@ -33,6 +33,24 @@ class Checkout(unittest.TestCase):
         self.assertEqual(rules((self.root / STYLESHEET).read_text())[":root"]["--ink"], "#23262d")
         self.assertEqual(self.run_tool("check"), 0)
 
+    def test_a_group_split_by_another_token_in_figma_still_imports_to_current_files(self) -> None:
+        split = [variable("bg"), variable("status/printing"), variable("ink"), variable("status/paused")]
+        self.write_dump(split)
+        self.assertEqual(self.run_tool("import", str(self.dump)), 0)
+        self.assertEqual(stale(self.root), [])
+        self.assertEqual(
+            list(rules((self.root / STYLESHEET).read_text())[":root"])[:3],
+            ["--status-printing", "--status-paused", "--ink"],
+        )
+
+    def test_a_non_ascii_description_is_written_as_utf_8_whatever_the_locale(self) -> None:
+        self.write_dump([variable("bg"), variable("ink", description="Caf\u00e9")])
+        self.assertEqual(self.run_tool("import", str(self.dump)), 0)
+        self.assertEqual(
+            json.loads((self.root / EXPORT).read_bytes().decode("utf-8"))["color"]["ink"]["$description"], "Café"
+        )
+        self.assertEqual(stale(self.root), [])
+
     def test_a_hand_edit_to_a_generated_file_or_the_export_fails_the_check_until_generated_again(self) -> None:
         self.run_tool("import", str(self.dump))
         for path in (STYLESHEET, CANVAS, DOCUMENT, EXPORT):

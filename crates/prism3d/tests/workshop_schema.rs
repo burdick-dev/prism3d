@@ -180,8 +180,15 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
             fetch_all
         )
         .unwrap();
-        let [_, _, filament, _] = owners;
-        assert_eq!(versions, if filament { vec![1, 2] } else { vec![1] });
+        let [_, machines, filament, _] = owners;
+        assert_eq!(
+            versions,
+            if machines || filament {
+                vec![1, 2]
+            } else {
+                vec![1]
+            }
+        );
     } else {
         assert!(histories.is_empty());
     }

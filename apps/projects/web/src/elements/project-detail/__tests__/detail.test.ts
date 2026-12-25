@@ -42,7 +42,7 @@ test("a broken embedded image falls back only to the saved discovery preview", a
     ),
   );
   fireEvent.error(ui.getByRole("img", { name: "Cover for Desk bracket" }));
-  await waitFor(() => expect(ui.queryByRole("img", { name: "Cover for Desk bracket" })).toBeNull());
+  await waitFor(() => expect(ui.queryByRole("img", { name: "Cover for Desk bracket" }) === null).toBe(true));
 });
 
 test("the exact requested route remains in the signed-out return link", async () => {

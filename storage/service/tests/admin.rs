@@ -1,5 +1,7 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
+#[path = "admin/capacity.rs"]
+mod capacity;
 mod common;
 
 use std::future::{Future, ready};
@@ -233,6 +235,14 @@ async fn guests_members_and_foreign_callers_are_refused_before_validation_or_loo
             );
             assert_eq!(
                 admin.probe_local(&caller, location.id).await,
+                Err(AdminError::Forbidden)
+            );
+            assert_eq!(
+                admin.capacity(&caller, unknown).await,
+                Err(AdminError::Forbidden)
+            );
+            assert_eq!(
+                admin.capacity(&caller, location.id).await,
                 Err(AdminError::Forbidden)
             );
         }

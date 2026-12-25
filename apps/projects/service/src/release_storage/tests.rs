@@ -53,7 +53,7 @@ async fn postgres_keeps_the_same_library_on_local_disk_without_creating_a_sqlite
             .fetch_all(&postgres.pool)
             .await
             .unwrap();
-    assert_eq!(versions, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7]);
     drop((registry, lock));
     let (registry, next_lineage, next_initial, _lock) =
         open(&path, selected(), roots).await.unwrap();

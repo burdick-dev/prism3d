@@ -3,6 +3,7 @@
 mod admin;
 mod bucket_admin;
 mod buckets;
+mod capacity;
 mod local;
 mod locations;
 mod root;
@@ -13,6 +14,7 @@ mod writes;
 pub use crate::s3::S3Transport;
 pub use admin::{Admin, AdminError};
 pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
+pub use capacity::{Capacity, LocalSpace};
 pub use locations::{BucketAddress, LocationDetails, LocationKind, Locations};
 pub use workspace::{
     LocalWorkspace, OpenWorkspaceError, PENDING_FILE_PREFIX, ProjectsWorkspace, RemoteEntry,
@@ -42,6 +44,7 @@ use store::{Binding, Store};
 pub struct LocalRegistry {
     store: Store,
     roots: BTreeMap<String, PathBuf>,
+    local_quotas: BTreeMap<String, i64>,
     readers: writes::Readers,
     s3: Option<S3Deployment>,
 }
@@ -136,6 +139,7 @@ impl LocalRegistry {
         Ok(Self {
             store: Store::Sqlite(pool),
             roots,
+            local_quotas: BTreeMap::new(),
             readers: writes::Readers::default(),
             s3: None,
         })
@@ -154,6 +158,7 @@ impl LocalRegistry {
         Ok(Self {
             store: Store::Postgres(pool),
             roots,
+            local_quotas: BTreeMap::new(),
             readers: writes::Readers::default(),
             s3: None,
         })

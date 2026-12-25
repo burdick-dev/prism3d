@@ -1,7 +1,7 @@
 //! Owner-scoped local objects on the verified registry.
 
 mod destination;
-mod file;
+pub(super) mod file;
 mod port;
 mod publication;
 mod reader;
@@ -18,12 +18,11 @@ use prism3d_contracts::storage::objects_v1::{
 };
 
 use super::LocalRegistry;
-use super::store::{Disposition, State, Write};
+use super::store::{Disposition, Reservation, State, Write};
 
 /// Storage-internal lifecycle bound to one registered owner's verifier.
 ///
-/// This local adapter is not wired to any release. It does not reclaim bytes
-/// or handle divergent restore.
+/// Logical release does not reclaim bytes or resolve divergent restores.
 pub struct LocalObjects<R> {
     registry: R,
     access: OwnerAccess,
@@ -53,15 +52,16 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         let Ok(bytes) = i64::try_from(request.content.bytes) else {
             return Err(StorageError::Capacity);
         };
-        let budget = self
-            .destination(owner, request.location)
-            .await?
-            .budget(request.content.bytes)
-            .await?;
-        // Even an empty file consumes space in the managed root.
-        let charge = bytes.max(file::MIN_CHARGE);
-        if store.reserve(owner, request, bytes, charge, budget).await? {
-            return Ok(WriteStatus::Reserved);
+        loop {
+            let budget = self
+                .registry
+                .budget(request.location, request.content.bytes)
+                .await?;
+            match store.reserve(owner, request, bytes, budget).await? {
+                Reservation::Accepted => return Ok(WriteStatus::Reserved),
+                Reservation::Existing => break,
+                Reservation::Resample => continue,
+            }
         }
         // Another transaction bound the ID between lookup and insert.
         let write = store

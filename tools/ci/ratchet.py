@@ -1,6 +1,6 @@
 """Fail when a file breaks a rule more than the budget allows. The budget may only shrink.
 
-`source` reads the checkout: file length, assertions that search text, and `as unknown as`.
+`source` reads the checkout: file length, text assertions, `as unknown as` and raw style values.
 `clippy` runs Clippy on production code with lints the guide names but the build does not yet deny.
 `clippy --owner` checks a single Rust owner's budget without updating it.
 """
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.ci.budget import BudgetFormatError, Finding, Key, Kind, check, compare, parse
+from tools.ci.ratchet_styles import RAW_COLOR, RAW_TYPE, style_counts
 from tools.ci.rust_owners import LINT_PACKAGES, package_owners, scope, workspace_packages
 from tools.process import ROOT, ToolError, output
 
@@ -25,7 +26,7 @@ BUDGET = Path(__file__).with_name("ratchet.txt")
 LINES = "lines"
 TEXT_ASSERT = "text-assert"
 DOUBLE_ASSERTION = "as-unknown-as"
-SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION})
+SOURCE_RULES = frozenset({LINES, TEXT_ASSERT, DOUBLE_ASSERTION, RAW_COLOR, RAW_TYPE})
 
 # Lints from docs/development/rust.md, measured on production code only (no test targets).
 CLIPPY_RULES = frozenset(
@@ -126,6 +127,8 @@ def measure_source(files: Iterable[tuple[str, str]]) -> dict[Key, int]:
             TEXT_ASSERT: text_assertions(path, text),
             DOUBLE_ASSERTION: double_assertions(path, text),
         }
+        if not is_test(path):
+            measured.update(style_counts(path, text))
         counts.update({(rule, path): count for rule, count in measured.items() if count})
     return counts
 

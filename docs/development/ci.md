@@ -201,6 +201,9 @@ Only the advisory RWX test tasks install Captain (`rwx/install-captain 1.2.0`, C
 [RWX supplies authentication](https://www.rwx.com/docs/captain/ci-platforms/rwx); do not add a token,
 vault or Actions secret. Captain uploads from RWX are included under standard pricing. The test
 tasks still cost runner time, including installation, parsing and upload.
+The public fetch does not run `git/clone`. The reporter supplies its `RWX_GIT_*` metadata from
+the verified PR head (not the merge SHA), event branch and public repository. As with `git/clone`,
+these labels do not affect cache keys. Use the same branch as the pushed head for a CLI comparison.
 
 The [reporter](../../tools/ci/rwx_results.py) runs **after** each selected invocation, even on a
 test failure. `captain run` checks a completed file, never runs a test. It writes one
@@ -241,6 +244,8 @@ Local runs use `captain parse results` only. Compare the reported test count and
 with the corresponding executing task's log, and `TestCount` in `rwx results RUN_ID --json`.
 The digest covers sorted project, file and name triples, not timing or outcome. To roll back all
 reporting, revert the integration PR. No provider or required check settings need to change.
+If a test producer is green but has zero results, inspect the Captain warning on its original
+execution (Production may have no Bun tests). A cache hit cannot repair a missing report.
 
 ### Reproduce a comparison
 

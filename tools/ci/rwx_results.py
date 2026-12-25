@@ -7,6 +7,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -78,6 +79,27 @@ def identities(document: Document) -> set[tuple[str, str, str]]:
     return keys
 
 
+def captain_env() -> dict[str, str]:
+    """Captain requires git/clone's six RWX_GIT fields, even when the checkout used git fetch."""
+    return {
+        **os.environ,
+        "RWX_GIT_REPOSITORY_NAME": "burdick-dev/prism3d",
+        "RWX_GIT_REPOSITORY_URL": "https://github.com/burdick-dev/prism3d.git",
+        "RWX_GIT_COMMIT_SHA": os.environ["REPORT_SHA"],
+        "RWX_GIT_COMMIT_MESSAGE": os.environ["REPORT_SUBJECT"] or os.environ["REPORT_SHA"],
+        "RWX_GIT_REF": f"refs/heads/{os.environ['REPORT_BRANCH']}",
+        "RWX_GIT_REF_NAME": os.environ["REPORT_BRANCH"],
+    }
+
+
+def warn(suite: str, problem: str) -> None:
+    message = f"Captain reporting for {suite}: {problem}"
+    print(f"Warning: {message}", file=sys.stderr)
+    if directory := os.environ.get("RWX_WARNINGS"):
+        with suppress(OSError):
+            (Path(directory) / f"captain-{suite}").write_text(message)
+
+
 def publish(suite: str, path: Path) -> Document:
     destination = os.environ.get("RWX_TEST_RESULTS")
     if not (os.environ.get("RWX_TASK_ID") and destination):
@@ -87,7 +109,7 @@ def publish(suite: str, path: Path) -> Document:
     target = Path(destination) / f"{suite}.json"
     if target.exists():
         raise InvalidResultsError
-    run(
+    result = run(
         [
             "captain",
             "run",
@@ -102,17 +124,22 @@ def publish(suite: str, path: Path) -> Document:
             "--print-summary",
         ],
         cwd=path.parent,
+        env=captain_env(),
+        check=False,
     )
+    if result.returncode:
+        warn(suite, f"exited {result.returncode}")
     return document_from(target.read_text())
 
 
 def report(suite: str, load: Callable[[], Document]) -> None:
     """One fresh file per invocation. A cached task executes neither the tests nor this upload."""
+    if not re.fullmatch("[a-z0-9-]+", suite):
+        warn("unknown", "invalid suite ID")
+        return
     try:
         document = load()
         keys = identities(document)
-        if not re.fullmatch("[a-z0-9-]+", suite):
-            raise InvalidResultsError
         with TemporaryDirectory() as temp:
             path = Path(temp) / "results.json"
             path.write_text(json.dumps(document))
@@ -123,7 +150,7 @@ def report(suite: str, load: Callable[[], Document]) -> None:
             print(f"Captain {suite}: {len(keys)} tests; identity SHA-256 {digest}", flush=True)
     except (OSError, ToolError, ValueError, TypeError, KeyError, AttributeError) as error:
         # Parser diagnostics can include private input. Reporting never replaces the test exit status.
-        print(f"Warning: Captain reporting unavailable for {suite} ({type(error).__name__})", file=sys.stderr)
+        warn(suite, f"unavailable ({type(error).__name__})")
 
 
 def report_file(framework: str, suite: str, path: Path, *, verify: Callable[[], None] | None = None) -> None:
@@ -153,6 +180,9 @@ def main(argv: Sequence[str]) -> int:
         elif framework == "Bun":
             command.extend(["--reporter=junit", f"--reporter-outfile={path}"])
         elif framework == "unittest":
+            # Tooling tests exercise the reporting failure paths. They must not publish anything themselves.
+            env.pop("RWX_TEST_RESULTS", None)
+            env.pop("RWX_WARNINGS", None)
             command = [
                 "pipx",
                 "run",

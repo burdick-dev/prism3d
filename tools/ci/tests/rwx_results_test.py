@@ -145,6 +145,32 @@ class FrameworkResults(unittest.TestCase):
             rwx_results.publish("sample", Path("results.json"))
         runner.assert_not_called()
 
+    def test_nonzero_captain_with_a_result_still_reads_the_file_and_leaves_a_task_warning(self) -> None:
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        report = directory / "prism3d-web-settings.json"
+        env = {
+            "RWX_TASK_ID": "example",
+            "RWX_TEST_RESULTS": str(directory),
+            "RWX_WARNINGS": str(directory),
+            "REPORT_SHA": "a" * 40,
+            "REPORT_SUBJECT": "Example",
+            "REPORT_BRANCH": "ci/example",
+        }
+
+        def captain(command: list[str], *, cwd: Path, env: dict[str, str], check: bool) -> CompletedProcess[str]:
+            self.assertFalse(check)
+            self.assertEqual(env["RWX_GIT_REPOSITORY_NAME"], "burdick-dev/prism3d")
+            self.assertEqual(env["RWX_GIT_REF"], "refs/heads/ci/example")
+            self.assertEqual(env["RWX_GIT_COMMIT_SHA"], "a" * 40)
+            self.assertEqual(cwd, directory)
+            report.write_text('{"summary":{"tests":1,"failed":1}}')
+            return CompletedProcess(command, 1)
+
+        with patch.dict(os.environ, env, clear=True), patch.object(rwx_results, "run", side_effect=captain):
+            parsed = rwx_results.publish("prism3d-web-settings", directory / "results.json")
+            self.assertEqual(parsed["summary"]["failed"], 1)
+            self.assertTrue((directory / "captain-prism3d-web-settings").is_file())
+
     def test_local_parse_never_attempts_an_upload(self) -> None:
         with (
             patch.dict(os.environ, {}, clear=True),

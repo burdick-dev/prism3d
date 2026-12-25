@@ -70,6 +70,12 @@ class ShadowPlan(unittest.TestCase):
                     key.startswith(("rust-", "web-", "browser-", "composed-")) and key != "rust-lint"
                 )
                 self.assertEqual(setup([task])["captain"], producer)
+                env = task.get("env", {})
+                assert isinstance(env, dict)
+                metadata = {k for k in env if k.startswith("REPORT_")}
+                self.assertEqual(metadata, {"REPORT_SHA", "REPORT_BRANCH", "REPORT_SUBJECT"} if producer else set())
+                for key in metadata:
+                    self.assertEqual(env[key]["cache-key"], "excluded")
                 if producer and "filter" in task:
                     filters = task["filter"]
                     assert isinstance(filters, list)

@@ -102,6 +102,15 @@ test("the publisher refuses a browser chunk that includes the Markdown parser", 
   });
 });
 
+test("a renamed heading breaks the owning app build when a control still points to it", async () => {
+  const folder = app({ "apps/fixture/help/page.md": page("fixture.first", "## New heading") });
+  await expect(
+    publish(folder, { ...manifest, help: ["fixture.first"], settingsHelp: { setting: "fixture.first#old-heading" } }),
+  ).rejects.toMatchObject({
+    errors: [{ problems: [{ code: "missing-section", file: "web/manifest.json", id: "fixture.first#old-heading" }] }],
+  });
+});
+
 test("a listed page is required even when the app has no help folder", async () => {
   await expect(publish(app({}), { ...manifest, help: ["fixture.missing"] })).rejects.toMatchObject({
     errors: [{ problems: [{ code: "listed-without-page", id: "fixture.missing" }] }],

@@ -1,0 +1,55 @@
+.help-learn {
+  display: block;
+  width: fit-content;
+  margin-block-start: 0.5rem;
+  padding: 0.25rem 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.125rem;
+  font: var(--type-body-strong);
+  color: var(--ink);
+}
+
+.help-question-button {
+  width: 1.875rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.help-question-button:focus-visible,
+.help-question-button:has(+ :popover-open) {
+  outline: 2px solid var(--spectrum-blue);
+}
+
+.help-description {
+  position: fixed;
+  inset: auto;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  width: min(18.75rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.375rem 1rem color-mix(in srgb, var(--scrim) 16%, transparent);
+  font: var(--type-body);
+  text-align: start;
+}
+
+.help-setting-name {
+  display: block;
+  margin-block-end: 0.375rem;
+  font: var(--type-body-strong);
+}

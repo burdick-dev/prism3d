@@ -1,7 +1,7 @@
 import type { Code, Heading, Image, Link, List, ListItem, Nodes, Paragraph, Parents } from "mdast";
 import { makeCallout, makeFigure } from "./blocks.ts";
 import { linkTarget, markLink } from "./links.ts";
-import type { HelpLink, HelpSection, PageProblem } from "./page.ts";
+import { type HelpLink, type HelpSection, imageFile, type PageProblem } from "./page.ts";
 
 /** What one walk of a page collects. */
 export interface Findings {
@@ -21,7 +21,6 @@ interface Place {
 }
 
 const plain = new Set(["root", "paragraph", "emphasis", "strong", "break", "table", "tableRow", "tableCell"]);
-const imageFile = /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:png|jpg|webp|svg)$/i;
 
 const lineOf = (node: Nodes) => node.position?.start.line ?? 0;
 

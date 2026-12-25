@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime, type InstalledApp } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
+import { convertHelpPage } from "../../../../../../../shared/web/src/help/convert";
 import { element } from "../page";
 
 customElements.define("help-page", element);
@@ -52,7 +53,154 @@ test("General appears first and page titles follow the manifest, not alphabetica
   await waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(3));
   expect(view.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual(["General", "Filament"]);
   expect(view.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Start", "Spools", "Places"]);
-  expect(view.queryByRole("link")).toBeNull();
+  const contents = within(view.getByRole("navigation"));
+  expect(contents.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+    "/help/help/start",
+    "/help/filament/spools",
+    "/help/filament/places",
+  ]);
+  expect(
+    within(view.getByRole("region", { name: "General" }))
+      .getByRole("link")
+      .getAttribute("href"),
+  ).toBe("/help/help/start");
+});
+
+test("body search is local, independent of failed groups and opens a result by keyboard", async () => {
+  const api = fakeApi({ [generalIndex]: { status: 503 }, [filamentIndex]: { body: [spools, places] } });
+  const { view } = await open([general, filament]);
+  await view.findByRole("alert");
+  const box = view.getByRole("searchbox");
+  fireEvent.input(box, { target: { value: " SHELF " } });
+  const match = await view.findByRole("link", { name: "Places · Filament" });
+  expect(match.getAttribute("href")).toBe("/help/filament/places");
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(api.navigations()).toEqual(["/help/filament/places"]);
+  api.route(generalIndex, { body: [{ ...start, title: "Shelf" }] });
+  fireEvent.click(view.getByRole("button"));
+  await view.findByRole("link", { name: "Shelf · General" });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(api.navigations()).toEqual(["/help/filament/places", "/help/help/start"]);
+  fireEvent.input(box, { target: { value: "" } });
+  await view.findByRole("region", { name: "Filament" });
+});
+
+test("an absent app and a missing page share the docs link and installed-only search", async () => {
+  window.history.replaceState(null, "", "/help/filament/spools");
+  fakeApi({ [generalIndex]: { body: [start] } });
+  const { view } = await open([general]);
+  await view.findByRole("link", { name: "Start" });
+  expect(view.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+    "/help/help/start",
+    "/help",
+    "https://prism3d.app/docs/",
+  ]);
+  const box = view.getByRole("searchbox", { name: "Search for another page" });
+  fireEvent.input(box, { target: { value: "Spools" } });
+  await view.findByRole("status");
+  expect(view.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/help/help/start"]);
+  fireEvent.input(box, { target: { value: "start" } });
+  expect((await view.findByRole("link", { name: "Start · General" })).getAttribute("href")).toBe("/help/help/start");
+});
+
+const pagePath = "GET /filament/assets/apps/filament/help/filament.spools/index.html";
+function fragment(body: string) {
+  return { body: new Blob([body], { type: "text/html" }) };
+}
+
+test("a bookmark keeps contents and ingress-aware section links without a previous or next footer", async () => {
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = "/ingress";
+  window.history.replaceState(null, "", "/ingress/help/filament/spools#storage");
+  const publication = convertHelpPage(`---
+id: filament.spools
+title: Spools
+---
+## Storage
+
+### Shelves
+
+1. **Shelf**
+2. *Rack*
+
+- Case
+
+| Name | Tag |
+| --- | --- |
+| Red | A |
+
+\`\`\`sh
+echo example
+\`\`\`
+
+![Label](label.png "Sticker")
+
+> [!NOTE]
+> Example
+
+> [!WARNING]
+> Example
+
+[Start](help:help.start#setup) [Connect](help:printers.connect#setup) [Guide](site:guides/start#test)
+
+[Watch](site:films/setup)
+
+[Vendor](https://example.org/guide)
+`);
+  if (!publication.ok) throw new Error("Invalid fixture");
+  fakeApi({
+    [generalIndex]: { body: [start] },
+    [filamentIndex]: { body: [spools, places] },
+    [pagePath]: fragment(publication.page.html),
+    "GET /filament/assets/apps/filament/help/filament.spools/label.png": {
+      body: new Blob(["fixture"], { type: "image/png" }),
+    },
+  });
+  const { view } = await open([filament, general]);
+  const article = within(await view.findByRole("article", { name: "Spools" }));
+  expect(article.getAllByRole("heading").map((h) => h.id)).toEqual(["", "storage", "shelves"]);
+  expect(article.getAllByRole("listitem")).toHaveLength(3);
+  expect(article.getAllByRole("cell")).toHaveLength(2);
+  expect(article.getAllByRole("note").map((note) => note.getAttribute("data-callout"))).toEqual(["note", "warning"]);
+  expect(article.getByRole("code").textContent).toBe("echo example\n");
+  expect(article.getByRole("img").getAttribute("alt")).toBe("Label");
+  expect(article.getByRole("figure").childElementCount).toBe(2);
+  expect(article.getAllByRole("link").map((link) => [link.getAttribute("href"), link.getAttribute("target")])).toEqual([
+    ["/ingress/help/help/start#setup", null],
+    ["https://prism3d.app/docs/printers/connect/#setup", "_blank"],
+    ["https://prism3d.app/guides/start/#test", "_blank"],
+    ["https://prism3d.app/films/setup/", "_blank"],
+    ["https://example.org/guide", "_blank"],
+  ]);
+  expect(view.getAllByRole("navigation")).toHaveLength(1);
+  expect(
+    view
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("rel"))
+      .filter((rel) => rel === "prev" || rel === "next"),
+  ).toEqual([]);
+  const contents = within(view.getByRole("navigation", { name: "Help contents" }));
+  expect(contents.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/ingress/help/filament/spools");
+});
+
+test.each([
+  '<a data-external href="javascript:alert(1)">X</a>',
+  '<p onclick="alert(1)">X</p>',
+  '<p is="my-widget">X</p>',
+  '<img src="https://example.org/x.png">',
+  '<iframe src="https://example.org/"></iframe>',
+  '<a data-help="help.start" data-section="../bad">X</a>',
+])("untrusted article content is not placed and retry can recover: %s", async (body) => {
+  window.history.replaceState(null, "", "/help/filament/spools");
+  const api = fakeApi({ [filamentIndex]: { body: [spools, places] }, [pagePath]: fragment(body) });
+  const { view } = await open([{ id: "help", apiBase: "/api/help/" }, filament]);
+  await view.findByRole("alert");
+  expect(view.queryByRole("article")).toBeNull();
+  expect(api.sent("GET", "/x.png")).toEqual([]);
+  api.route(pagePath, fragment("<p>Spool.</p>"));
+  fireEvent.click(view.getByRole("button"));
+  await view.findByRole("article", { name: "Spools" });
+  expect(view.queryByRole("alert")).toBeNull();
 });
 
 test("a failed group retries independently without replacing a loaded group", async () => {

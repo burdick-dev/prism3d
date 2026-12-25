@@ -34,6 +34,13 @@ test("keeps the default-view draft across categories, restores focus and only wr
     },
   });
   const trigger = await view.screen.findByRole("button", { name: "Default view: Cards" });
+  const question = view.screen.getByRole("button", { name: "Help for Default view" });
+  const description = question.getAttribute("aria-describedby");
+  if (!description) throw new Error("Missing default view description");
+  const tip = view.document.getElementById(description);
+  expect(tip?.getAttribute("role")).toBe("tooltip");
+  expect(tip?.textContent?.trim().length).toBeGreaterThan("Default view".length);
+  expect(view.screen.queryByRole("button", { name: "Learn more" })).toBeNull();
   fireEvent.click(trigger);
   let dialog = await view.screen.findByRole("dialog", { name: "Default view" });
   view.element.settings = { ...view.settings, visible: false };

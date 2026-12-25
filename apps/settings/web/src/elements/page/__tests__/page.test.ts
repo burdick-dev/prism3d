@@ -39,6 +39,7 @@ customElements.define("settings-page", element);
 const runtime = new BrowserRuntime({
   installed: [
     { id: "host", apiBase: "/api/" },
+    { id: "help", apiBase: "/api/help/" },
     ...[printers, filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async () => new Response(null, { status: 404 }),
@@ -87,6 +88,47 @@ afterEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset["appearance"];
   delete document.documentElement.dataset["colorScheme"];
+});
+
+test("the current Settings visit places one Help panel and only explicit Learn more changes its page", async () => {
+  open("/settings", [filament]);
+  const appearance = within(await screen.findByRole("region", { name: "Appearance" }));
+  const control = appearance.getAllByRole("button", { name: "Learn more" })[0];
+  if (!control) throw new Error("Missing card help");
+  fireEvent.click(control);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  const placedPanel = placed.find(({ tag }) => tag === "help-panel");
+  expect(placedPanel?.owner).toBe("help");
+  const panel = placedPanel?.element;
+  if (!panel) throw new Error("No panel");
+  expect(panel.getAttribute("entry")).toBe("settings.appearance");
+  const signIn = within(screen.getByRole("region", { name: "Sign-in" }));
+  const next = signIn.getByRole("button", { name: "Learn more" });
+  next.focus();
+  expect(panel.getAttribute("entry")).toBe("settings.appearance");
+  fireEvent.click(next);
+  expect(panel.getAttribute("entry")).toBe("settings.sign-in");
+  fireEvent.click(tabs().getByRole("link", { name: "Filament" }));
+  await screen.findByRole("link", { name: "Filament", current: "page" });
+  expect(panel.isConnected).toBe(true);
+  expect(panel.getAttribute("entry")).toBe("settings.sign-in");
+  panel.dispatchEvent(new CustomEvent("close-help", { bubbles: true }));
+  await waitFor(() => expect(panel.isConnected).toBe(false));
+});
+
+test("a failed panel placement leaves its card usable and a later placement can succeed", async () => {
+  failedTag = "help-panel";
+  open("/settings", [], { session: member });
+  const appearance = within(await screen.findByRole("region", { name: "Appearance" }));
+  const control = appearance.getAllByRole("button", { name: "Learn more" })[0];
+  if (!control) throw new Error("Missing control");
+  fireEvent.click(control);
+  fireEvent.click(await screen.findByRole("button", { name: "Close help" }));
+  expect(document.activeElement).toBe(control);
+  failedTag = undefined;
+  fireEvent.click(control);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
 test("bundled labels match approved categories and open a Projects bookmark as Library", async () => {

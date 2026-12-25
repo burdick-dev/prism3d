@@ -1,6 +1,48 @@
 import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 
+for (const width of [1356, 390]) {
+  test(`Help keyboard search opens an article and returns to its group at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+    await page.goto("/help");
+    const search = page.getByRole("searchbox");
+    await search.fill("sidebar");
+    const result = page.getByRole("link", { name: "Find your way around Prism3D · General" });
+    await expect(result).toHaveAttribute("href", "/help/help/workshop");
+    await search.press("Enter");
+    await expect(page).toHaveURL("/help/help/workshop");
+    await expect(page.getByRole("article").getByRole("heading", { level: 2 }).first()).toBeVisible();
+    await expect(page.getByRole("searchbox")).toHaveCount(width === 390 ? 0 : 1);
+    await expect(page.getByRole("navigation", { name: "Help contents" })).toHaveCount(width === 390 ? 0 : 1);
+    await page.getByRole("link", { name: /General$/ }).click();
+    await expect(page).toHaveURL("/help#group-help");
+    await expect(page.getByRole("region", { name: "General" })).toBeInViewport();
+    await search.fill("unpublished");
+    await expect(result).toHaveCount(0);
+    await expect(page.getByRole("status")).toBeVisible();
+    await search.clear();
+    await expect(page.getByRole("region", { name: "General" })).toBeVisible();
+  });
+}
+
+test("a missing phone bookmark has one local search box and an explicit link to public docs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await page.goto("/help/absent/old");
+  await expect(page.getByRole("link", { name: "Docs on prism3d.app ↗" })).toHaveAttribute(
+    "href",
+    "https://prism3d.app/docs/",
+  );
+  const box = page.getByRole("searchbox");
+  await box.fill("sidebar");
+  await expect(page.getByRole("link", { name: "Find your way around Prism3D · General" })).toHaveAttribute(
+    "href",
+    "/help/help/workshop",
+  );
+  await expect(box).toBeFocused();
+});
+
 test("the isolated Help publication loads only its own General index", async ({ page, baseURL }) => {
   const indexes: string[] = [];
   page.on("request", (request) => {
@@ -21,16 +63,16 @@ test("the isolated Help publication loads only its own General index", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("a redirect away from the installation fails locally and the index can be retried", async ({ page }) => {
+test("a redirect away from the installation fails locally and the index can be retried", async ({ page, baseURL }) => {
   const external: string[] = [];
-  await page.route("https://example.org/**", (route) => {
-    external.push(route.request().url());
-    return route.abort();
+  const other = `http://localhost:${new URL(baseURL ?? page.url()).port}`;
+  page.on("request", (request) => {
+    if (new URL(request.url()).origin === other) external.push(request.url());
   });
   await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.route(
     "**/help/index.json",
-    (route) => route.fulfill({ status: 302, headers: { location: "https://example.org/help/index.json" } }),
+    (route) => route.fulfill({ status: 302, headers: { location: `${other}/help/index.json` } }),
     { times: 1 },
   );
   await page.goto("/help");

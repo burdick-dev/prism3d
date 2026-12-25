@@ -139,6 +139,15 @@ test("a published stylesheet must be an asset relative to the owning build", () 
   expect(manifestProblem(() => readPublishedApp(malformed))).toEqual({ code: "bad-assets", id: "library" });
 });
 
+test.each([null, "fixture.page", { theme: "" }, { "bad key": "fixture.page" }, { theme: 1 }])(
+  "invalid Settings help declarations are refused: %j",
+  (settingsHelp) => {
+    expect(manifestProblem(() => readAppManifest({ ...declaration(), settingsHelp }))).toEqual({
+      code: "invalid-shape",
+    });
+  },
+);
+
 test("a manifest lists its app's help pages in order", () => {
   const manifest = { ...declaration(), help: ["fixture.second", "fixture.first"] };
   expect(readAppManifest(manifest).help).toEqual(["fixture.second", "fixture.first"]);

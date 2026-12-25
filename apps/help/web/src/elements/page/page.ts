@@ -1,7 +1,8 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
+import { appPath } from "../../../../../../shared/web/src/app-path";
 import { helpBook } from "../../../../../../shared/web/src/help-icon";
-import "./group";
+import "./library";
 import "./page.css";
 
 export class HelpPage extends LitElement {
@@ -14,21 +15,14 @@ export class HelpPage extends LitElement {
 
   protected override render() {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
-    const groups = runtime.installed.flatMap(({ id, help }) => (help ? [{ id, help }] : []));
-    // General precedes the installed apps, which keep the release's sidebar order.
-    groups.sort((a, b) => Number(b.id === "help") - Number(a.id === "help"));
+    const path = appPath(this.ownerDocument);
+    const id = path.startsWith("/help/") ? path.slice("/help/".length).replace("/", ".") : null;
+    if (id || runtime.installed.some((app) => app.help)) {
+      return html`<help-library class="help-page-library" .runtime=${runtime} .current=${id}></help-library>`;
+    }
     return html`
       <h1 class="help-page-title">Help</h1>
       <p class="help-page-version">For the version of Prism3D installed here.</p>
-      ${
-        groups.length
-          ? groups.map(({ help }) => html`<help-group .runtime=${runtime} .source=${help}></help-group>`)
-          : this.empty()
-      }`;
-  }
-
-  private empty() {
-    return html`
       <section class="help-page-empty">
         <svg class="help-page-book" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
           <path d=${helpBook} />

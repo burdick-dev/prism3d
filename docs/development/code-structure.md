@@ -159,6 +159,13 @@ Use the published URL as supplied: the release host has already applied any ingr
 Help observes each index independently through the document runtime. A failed read doesn't change
 which apps are installed or prevent another group from loading.
 
+Name Settings entry points in the owner's `settingsHelp` manifest map. A card bookmark such as
+`appearance` names a help ID, and a setting such as `theme` can name an `id#section`. Both the isolated
+app build and `check:help` verify those targets against the owner's pages. Import the map beside the
+control; pass its values to `learnMore` or `settingHelp` from `shared/web/src/help/controls.ts`, not a
+path. A description alone needs no map entry. Settings places `help-panel` through the document runtime
+and keeps it for the visit, not the category. The Help reader uses the card bookmark to link back.
+
 ### Composing Settings
 
 `settings-page` is the `/settings` route. The host supplies verified access, the ingress path, its existing capability flags, and the installed apps' `settingsSections` declarations through [`SettingsContext`](../../shared/web/src/settings.ts). Those declarations name published tags in the owning app's manifest. The document runtime places each contribution through its publication. Do not import the owning app or probe an endpoint to decide whether it is installed.

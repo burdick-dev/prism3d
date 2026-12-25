@@ -1,9 +1,14 @@
 {
   "id": "settings",
-  "help": ["settings.appearance"],
+  "help": ["settings.appearance", "settings.sign-in"],
+  "settingsHelp": {
+    "appearance": "settings.appearance",
+    "theme": "settings.appearance#why-does-my-phone-look-different",
+    "sign-in": "settings.sign-in"
+  },
   "routes": [{ "path": "/settings", "element": "settings-page" }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],
   "settingsSections": [],
   "elements": [{ "tag": "settings-page" }],
-  "uses": ["printers", "filament", "projects"]
+  "uses": ["printers", "filament", "projects", "help"]
 }

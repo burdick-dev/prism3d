@@ -160,7 +160,7 @@ test("a short window can reach every rail link, and the rail survives reload and
   await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
 });
 
-test("desktop Settings sits below About and reappears selected after expanding the rail", async ({ page }) => {
+test("desktop Help sits between About and Settings and expanding the rail restores the selection", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await signIn(page);
   const sidebar = page.getByRole("complementary");
@@ -172,8 +172,12 @@ test("desktop Settings sits below About and reappears selected after expanding t
   await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/production"]);
   const help = sidebar.getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("href", "/help");
-  expect((await bounds(help)).y).toBeLessThan((await bounds(about)).y);
-  expect((await bounds(about)).y).toBeLessThan((await bounds(settings)).y);
+  const aboutRow = await bounds(about);
+  const helpRow = await bounds(help);
+  expect(aboutRow.height).toBe(44);
+  expect(helpRow.height).toBe(40);
+  expect(helpRow.y - (aboutRow.y + aboutRow.height)).toBe(2);
+  expect(helpRow.y).toBeLessThan((await bounds(settings)).y);
   expect((await bounds(settings)).y).toBeLessThan((await bounds(collapse)).y);
   await expect(settings).toHaveCSS("min-height", "44px");
 
@@ -207,12 +211,12 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   await about.press("Enter");
   await expect(about).toBeFocused();
   await expect(about).toBeInViewport({ ratio: 1 });
-  expect((await bounds(panel)).y).toBeLessThan((await bounds(help)).y);
+  expect((await bounds(panel)).y).toBeLessThan((await bounds(about)).y);
   await expect(report).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d/issues/new/choose");
   await expect(report).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
 
-  for (const control of [report, license, close, github, settings, collapse]) {
+  for (const control of [report, license, close, github, help, settings, collapse]) {
     await page.keyboard.press("Tab");
     await expect(control).toBeFocused();
     await expect(control).toBeInViewport({ ratio: 1 });

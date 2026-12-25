@@ -42,6 +42,27 @@ test("a link to a page or section that does not exist is reported", () => {
   ]);
 });
 
+test("a setting's named help page and heading must exist even without a link in the docs", () => {
+  const file = "apps/filament/web/manifest.json";
+  const root = repository({
+    [file]: JSON.stringify({
+      ...appManifest("filament"),
+      help: ["filament.places"],
+      settingsHelp: {
+        places: "filament.places",
+        rack: "filament.places#rack",
+        missing: "filament.absent",
+        renamed: "filament.places#gone",
+      },
+    }),
+    [places]: page("filament.places", "## Rack"),
+  });
+  expect(checkHelp(root)).toEqual([
+    { code: "missing-page", file, line: 1, id: "filament.absent" },
+    { code: "missing-section", file, line: 1, id: "filament.places#gone" },
+  ]);
+});
+
 test("a manifest and its pages must list each other", () => {
   const root = filament(["filament.gone"], { [places]: page("filament.places") });
   expect(checkHelp(root)).toEqual([

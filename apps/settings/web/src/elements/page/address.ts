@@ -8,7 +8,7 @@ export const ownerCategories = [
 export const categories = [{ id: "general", label: "General" }, ...ownerCategories] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
-export type Target = "connected-accounts" | "ai-providers";
+export type Target = "connected-accounts" | "ai-providers" | "appearance" | "sign-in";
 
 export function categoryHref(ingressPath: string, category: Category) {
   return settingsHref(ingressPath, category === "general" ? "/settings" : `/settings?category=${category}`);
@@ -32,6 +32,8 @@ function bookmark({ hash, searchParams }: URL): Target | undefined {
     return "connected-accounts";
   }
   if (hash === "#ai-providers") return "ai-providers";
+  if (hash === "#appearance") return "appearance";
+  if (hash === "#sign-in") return "sign-in";
   return undefined;
 }
 

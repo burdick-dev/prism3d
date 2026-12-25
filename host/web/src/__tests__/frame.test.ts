@@ -74,8 +74,8 @@ test("native frame keeps the route's light-DOM screen and hides destinations unt
   await frame.updateComplete;
   expect(destinations(frame)).toEqual(["/filament"]);
   expect(destinations(frame, ".sidebar-footer")).toEqual([
-    "/help",
     "https://github.com/burdick-dev/prism3d",
+    "/help",
     "/settings",
   ]);
   expect(frame.querySelector("nav [aria-current=page]")?.getAttribute("href")).toBe("/filament");

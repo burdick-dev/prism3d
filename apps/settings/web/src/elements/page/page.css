@@ -2,6 +2,21 @@ settings-page {
   display: block;
 }
 
+settings-page .settings-page-visit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+settings-page .settings-page-help-status {
+  position: fixed;
+  inset-block-end: 1rem;
+  inset-inline-end: 1rem;
+  padding: 1rem;
+  border-radius: 0.625rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
 settings-page .settings-page-surface {
   container: settings / inline-size;
 }
@@ -125,6 +140,10 @@ settings-page .settings-page-appearance {
 }
 
 settings-page .settings-page-appearance-help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-top: 0.25rem;
   font: var(--type-body);
   color: var(--muted);

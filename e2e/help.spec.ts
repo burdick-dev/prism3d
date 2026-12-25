@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+import { onlyAppOrigin } from "./help-network";
+import { signIn } from "./sign-in";
+
+test("Workshop Help searches real indexes and follows a Filament link to the installed Printers page", async ({
+  page,
+}) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.getByRole("complementary").getByRole("link", { name: "Help", exact: true }).click();
+  await page.getByRole("searchbox").fill("blue shelf");
+  await page.getByRole("link", { name: "Find a spool · Filament" }).click();
+  await expect(page).toHaveURL("/help/filament/find-spool");
+  const article = page.getByRole("article", { name: "Find a spool" });
+  const link = article.getByRole("link");
+  await expect(link).toHaveAttribute("href", "/help/printers/fleet#search-by-name-or-model");
+  await link.click();
+  await expect(page).toHaveURL("/help/printers/fleet#search-by-name-or-model");
+  await expect(page.getByRole("article").getByRole("heading", { name: "Search by name or model" })).toBeInViewport();
+  check();
+});
+
+test("Settings keeps the real Help panel across categories and replaces it only on Learn more", async ({ page }) => {
+  await page.setViewportSize({ width: 1356, height: 900 });
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/settings");
+  const appearance = page.getByRole("region", { name: "Appearance" });
+  const categories = page.getByRole("navigation", { name: "Settings categories" });
+  const width = await categories.evaluate((node) => node.clientWidth);
+  const panel = page.getByRole("dialog", { name: "Help" });
+  await appearance.getByRole("button", { name: "Learn more" }).click();
+  const article = panel.getByRole("article", { name: "Change the theme" });
+  await expect(article).toBeVisible();
+  expect(await categories.evaluate((node) => node.clientWidth)).toBeLessThan(width);
+  await categories.getByRole("link", { name: "Printers" }).click();
+  const question = page.getByRole("button", { name: "Help for Default view" });
+  await question.press("Enter");
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Learn more" })).toHaveCount(0);
+  await expect(article).toBeVisible();
+  await categories.getByRole("link", { name: "General" }).click();
+  const policy = page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Learn more" });
+  await policy.focus();
+  await expect(article).toBeVisible();
+  await policy.press("Enter");
+  await expect(panel.getByRole("article", { name: "Require sign-in" })).toBeVisible();
+  await panel.getByRole("button", { name: "Close help" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(policy).toBeFocused();
+  await expect.poll(() => categories.evaluate((node) => node.clientWidth)).toBe(width);
+  check();
+});
+
+test("a phone tooltip opens its section in a sheet and returns focus to Settings", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto("/settings");
+  const question = page.getByRole("button", { name: "Help for Theme" });
+  const panel = page.getByRole("dialog", { name: "Help" });
+  const more = page.getByRole("region", { name: "Appearance" }).getByRole("button", { name: "Learn more" });
+  await question.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(more.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  expect(await panel.evaluate((node) => node.matches(":modal"))).toBe(true);
+  const bookmark = "/help/settings/appearance#why-does-my-phone-look-different";
+  await expect(panel.getByRole("link", { name: "Open in Help" })).toHaveAttribute("href", bookmark);
+  await expect(panel.getByRole("article")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(question).toBeFocused();
+  await question.click();
+  await more.last().click();
+  await panel.getByRole("link", { name: "Open in Help" }).click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(page.getByRole("article")).toBeVisible();
+  await page.getByRole("link", { name: "Open Settings →" }).click();
+  await expect(page).toHaveURL("/settings#appearance");
+  await expect(page.getByRole("region", { name: "Appearance" })).toBeFocused();
+});

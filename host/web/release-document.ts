@@ -9,13 +9,14 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
   return {
     importMap: { imports: importsFor(apps, shared) },
     manifest: {
-      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections, help }, base }) => ({
+      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections, help, settingsHelp }, base }) => ({
         id,
         apiBase: `/api/${id}/`,
         ...(help?.length && {
           help: {
             index: `${base}${helpIndexFile}`,
             ids: help,
+            ...(settingsHelp && { settingsHelp }),
             label: id === "help" ? "General" : (sidebar[0]?.label ?? id),
           },
         }),

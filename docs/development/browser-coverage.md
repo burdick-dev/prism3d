@@ -9,7 +9,7 @@ The four deployed browser apps have owner suites.
 | --- | --- | --- |
 | Every app runs alone | Chromium runs the shipped `filament-inventory`, `printers-workshop`, `projects-page`, and `settings-page` through the built manifest and native loader. The other app builds are not served. Printers explicitly opts into a separately built Filament element for its two peer cases. | The fast lanes supply private HTTP fixtures. They don't test owner database writes or deployment admission. |
 | Owner and stand-in run the same checks | `contracts.config.ts` runs the same stock/link/native-event, printer identity/disclosure, and Settings contribution assertions on the real and stand-in publications. The opt-in packaged mode binds the stock and printer contracts to the actual owner HTTP and SSE. | Settings contribution cases verify availability and composition with HTTP fixtures. They don't prove provider callbacks, real writes, or stored changes. |
-| Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | The [real Printers owner](#real-printers-owner) is separate from the bare app checks and the [small composed suite](../../e2e/composed.md). |
+| Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | [Printers](#real-printers-owner), [Filament](#real-filament-owner) and [Projects](#real-projects-owner) run real SQLite/PostgreSQL pairs separately from the bare app checks and the [small composed suite](../../e2e/composed.md). |
 | Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
 | Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
 
@@ -47,7 +47,7 @@ are under `e2e/apps/` unless otherwise noted.
 | `spoolman.spec.ts` | Not moved. | Proxy/owner peer address and Settings network allowlists. |
 | `recent-prints.spec.ts` (moved) | `filament/recent-prints.browser.ts`: the same projected jobs, latest-three cap, date/state, precise grams, no machine name on a phone, and long-name text geometry. | The original browser spec injected every job at the Filament HTTP boundary. Actual Machines history and its reader still have database integration tests; this is a rendering check, not a real cross-app event. |
 | `projects.spec.ts` (thumbnail case moved) | `projects/discover.browser.ts`: 64px thumbnail, original link retained on failure, copy status and exact clipboard URL, SearXNG attribution after staging a different provider. `projects/navigation.browser.ts` separately covers bookmark/Back/focus and the no-provider Settings destination. | Real Host redirects and no-JS fallback, forged header rejection, sign-in and Settings navigation. |
-| `projects-grouped-import.spec.ts`; `projects-local.spec.ts` (moved to standalone Projects) | Projects intake, receipt and library suites check browser review; `projects-grouped-import.owner.browser.ts` and `projects-local.owner.browser.ts` also check real saved credits, exact originals, independent copies, Inbox and stored privacy/legacy snapshot behavior. | None; the standalone fixture includes the real Projects service, Postgres and the same persistent local Storage configuration as the bundle. |
+| `projects-grouped-import.spec.ts`; `projects-local.spec.ts` (moved to standalone Projects) | Projects intake, receipt and library suites check browser review; `projects-grouped-import.owner.browser.ts` and `projects-local.owner.browser.ts` also check real saved credits, exact originals, independent copies, Inbox and stored privacy/legacy snapshot behavior. | None; the standalone fixture includes the real Projects service and managed local Storage on both engines. |
 | `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks private link text and native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
 | `my-designs.spec.ts`; `projects-print-uploads.spec.ts` (moved to standalone Projects) | Workspace/Uploads isolated tests check exact revision, Back focus, access refusal and phone recovery. `projects-my-designs.owner.browser.ts` and `projects-print-uploads.owner.browser.ts` also keep the stored item/revision/snapshot lifecycle and actual retained uploaded bytes, discard, recovery and pin. | The separate profile-switch case in `passkeys.spec.ts` still crosses Host identity and My Designs. |
 | `default-search-provider.spec.ts`; `searxng-engines.spec.ts`; `community-accounts.spec.ts` | Not moved. | Settings writes visible to Discover, saved engines affecting provider results, and same-tab account authorization and disconnect. |
@@ -99,17 +99,78 @@ multi-owner Settings composition, shared admission and overlay revocation in the
 
 ### Real Filament owner
 
-The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owner.browser.ts`. Run them with
-`sh e2e/run-standalone.sh --config owner.config.ts`. The default bundled config does not discover the owner file.
+[#772](https://github.com/burdick-dev/prism3d/issues/772) runs the same
+[owner suite](../../e2e/owner.config.ts) twice. From the repository root:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+sh e2e/run-standalone.sh --engine sqlite --config owner.config.ts
+sh e2e/run-standalone.sh --engine postgres --config owner.config.ts
+```
+
+Each run starts [standalone Filament](../../compose.filament.yaml) with its own Caddy proxy, Host
+identity and shell, Settings publication and [private protocol fixture](../../e2e/standalone.yaml).
+No other app service or live equipment is needed. [Setup](../../e2e/owner-session.config.ts) creates
+an Admin with a virtual passkey, requires sign-in and matches the profile to the fresh Host database.
+The catalog purchase test matches the new spool code, lot, seller and unassigned place to a native
+`spools` row. The [read-only checks](../../e2e/owner-database.ts) use `host.sqlite3` and
+`filament.sqlite3` or the [two private PostgreSQL databases](../../deploy/compose/filament.postgres.yaml),
+never a fallback. The published catalog is SQLite on **both** engines and cannot prove inventory storage.
+
+The [inventory cases](../../e2e/filament-owner.browser.ts) and [API client case](../../e2e/filament-clients.owner.browser.ts)
+retain the single-owner assertions from `filament.spec.ts` and `filament-api.spec.ts`. Both create real stock
+through the [catalog purchase form](../../e2e/filament-inventory.ts).
 
 | Workflow | Evidence in standalone Filament |
 | --- | --- |
 | Published catalog and catalog purchase | Real counts and attribution, search/detail identity and colors, unknown record refusal, saved lot and the spool visible in Holding, stock search and the color's inventory. The release sidebar link still runs in the bundle. |
 | Printed spool, color and place labels | Actual PNG previews and PDF responses; the browser saves both spool formats under the exact names. The saved PNG matches the served bytes; both the served and saved PDFs are checked for binary framing and the 40 × 30 mm page. Independent PDF renders can number internal resources differently. The short link opens the spool, and the shelf's code link focuses its print action. QR raster decoding remains in the Filament service integration suite. |
-| Stock lifecycle and moves | Weight writes, Used up list, removal, restore and the weight after a fresh read; shelf → dryer → Holding → saved home and stock at the destination. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
-| NFC and manual drying | A real duplicate-tag conflict leaves the second spool untagged; the tag can be removed. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
-| Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
+| Stock lifecycle and moves | Weigh, mark used up, remove, restore and check the new weight after reload. Move a new spool from Holding to a shelf, dryer and Holding. Total stock increases by one; the dryer count rises only while the spool is there. Reload and return it to its saved home; check the shelf link. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
+| NFC and manual drying | A duplicate tag (409) leaves the second spool untagged. Remove it from the first, retry on the second and verify it after reload. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
+| Live stock after reload | Reload My spools, connect to the real Filament event stream, then import in a second tab. Check the new link and incremented stock count without refreshing. Reload again and verify the link, count and service totals. |
 | Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order; the real Places response includes the received spool and Holding links to it. Exact upload bytes are also checked in the isolated invoice suite. |
+| Sessionless scale | Anonymous and forged profiles cannot list clients. An Admin registers a scale. Its `spools:read` token can read stock but cannot weigh it (403, still 840 g). Retry with `condition:write` and verify 635 g after reload. Revocation rejects both the issued token and a new grant (401). |
+
+This tests browser reload, not process restart. The separate [standalone sign-in flow](../../e2e/standalone-login.ts)
+covers Guest and Member policy changes. Keep Workshop admission and bookmarks, Settings handoffs, gateway
+address checks, Machines slot conflicts and real printer stock synchronization in
+[combined E2E](https://github.com/burdick-dev/prism3d/issues/536).
+
+### Real Projects owner
+
+Run [#773](https://github.com/burdick-dev/prism3d/issues/773) from the repository root. Both commands
+select the same [owner tests](../../e2e/owner.config.ts) in Chromium, each in a fresh sandbox:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+sh e2e/run-projects-standalone.sh --engine sqlite --config owner.config.ts
+sh e2e/run-projects-standalone.sh --engine postgres --config owner.config.ts
+```
+
+The [sandbox](../../e2e/projects-standalone.yaml) runs Projects with managed local Storage, a trusted
+identity Host, the Settings publication and Caddy. It supplies a read-only Inbox and a disposable test
+drive. Discover listings and search results are fixtures; no live provider, Printers, Filament or
+Production service is needed. Bare-host HTTP fixtures cannot prove authorization or persistence.
+
+The [native reader](../../e2e/owner-database.ts) checks three stores independently. It reads only
+the requested engine: SQLite files mounted read-only or [private PostgreSQL servers](../../e2e/projects-postgres.yaml)
+started by the sandbox. [Setup](../../e2e/owner-session.config.ts) checks the new Admin in Host. The access test
+matches the fresh project, file, revision and parent IDs against Projects history. The storage test
+matches the newly registered drive's ID and name against the Storage catalog.
+
+| Behavior | Real browser proof |
+| --- | --- |
+| Membership and revision retry | [Access](../../e2e/projects-access.owner.browser.ts): a Member imports a private 3MF. The workshop Admin sees no project and gets 404 for both the original and an edit. The same edit succeeds for the Member; replay returns the same file and revision IDs. Both download links return their exact, distinct archives after reload. |
+| Import and recovery | [Import](../../e2e/projects-import.owner.browser.ts): correct a rejected Inbox title without losing the selection. Recover a lost save or receipt without duplicating the project. Check the rebuilt 3MF parts separately from the original ZIP bytes. |
+| Grouped and local files | [Grouped intake](../../e2e/projects-grouped-import.owner.browser.ts) keeps same-name ZIP members, credit and bytes separate, recovers a committed receipt and copies an earlier revision. [Local intake](../../e2e/projects-local.owner.browser.ts) checks STEP and Inbox originals, source IDs and private evidence exclusion. |
+| History and storage | [Import](../../e2e/projects-import.owner.browser.ts) checks branch parents, exact downloads, recorded inputs, previews and snapshot export/restore. [Storage](../../e2e/projects-storage.owner.browser.ts) changes the default, moves the same project, downloads it after reload and captures manual and automatic external edits. |
+| Saved references | [My Designs](../../e2e/projects-my-designs.owner.browser.ts) reopens the selected revision by ID after a later save and reload, checks focus and Back, and reopens model and snapshot selections. Its simulated loss of access checks stale details, not server authorization. |
+| Private print uploads | [Uploads](../../e2e/projects-print-uploads.owner.browser.ts) discards a sliced upload, reloads on a phone, recovers it and checks the pinned state and retention reason. |
+
+This proves browser reload, not process restart. Keep bundled sign-in, profile switching, Settings
+navigation and real cross-app file handoffs in the [release suite](#crossings-that-need-a-release).
 
 ## Crossings that need a release
 

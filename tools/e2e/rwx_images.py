@@ -1,9 +1,10 @@
 """Cache BuildKit inputs on RWX without saving a Docker daemon or a running sandbox."""
 
 import shlex
+from collections.abc import Sequence
 
 from tools.e2e.hosted import sandbox_args
-from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT
+from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, SUITES
 
 # Keep the caches outside both the checkout and the Docker build contexts.
 CACHE_ROOT = "/opt/prism3d-e2e"
@@ -55,6 +56,29 @@ STAGES = {
         "!apps/*/service/tests",
         "!storage/service/tests",
     ],
+    "filament-rust": [
+        *MANIFESTS,
+        "apps/filament/service",
+        "crates/{host-db,identity,ai,home-assistant,filament,contracts}",
+        "host/service",
+        "shared/http",
+        "shared/home-assistant",
+        "storage/service",
+        "!crates/*/tests",
+        "!apps/filament/service/api",
+        "!apps/filament/service/tests",
+        "!storage/service/tests",
+    ],
+    "projects-fixture-rust": [
+        *MANIFESTS,
+        "crates/{host-db,identity,ai,home-assistant,filament,contracts,test-support}",
+        "host/service",
+        "shared/http",
+        "shared/home-assistant",
+        "apps/printers/service/migrations/postgres",
+        "!crates/*/tests",
+        "!host/service/tests",
+    ],
     "project-rust": [
         *MANIFESTS,
         "apps/projects/service",
@@ -67,6 +91,21 @@ STAGES = {
     "web": [*BUILD, "package.json", "bun.lock", "apps/*/web", "host/web", "shared/web"],
     "mocks": ["e2e/server"],
 }
+
+# The selected Compose services determine which caches to export and import.
+SERVICE_STAGES = {
+    "prism3d": ("printer-rust", "web"),
+    "workshop-schema": ("printer-rust", "web"),
+    "mocks": ("mocks",),
+    "filament": ("filament-rust", "web"),
+    "projects": ("project-rust", "web"),
+    "identity-host": ("projects-fixture-rust", "web"),
+}
+
+
+def stages_for(suite: str) -> list[str]:
+    services = SUITES[sandbox_args(suite)[0]].prebuilt_services
+    return sorted({stage for service in services for stage in SERVICE_STAGES[service]})
 
 
 def assembly_cli() -> dict[str, object]:
@@ -86,8 +125,8 @@ def assembly_cli() -> dict[str, object]:
     }
 
 
-def image_tasks(*, projects: bool = True) -> list[dict[str, object]]:
-    """Share the manifest build; build the two binaries, web and mocks independently."""
+def image_tasks(suites: Sequence[str]) -> list[dict[str, object]]:
+    """Share the manifest build; build selected binaries, web and mocks independently."""
     # BuildKit will validate FROM again during assembly. Refresh the producers too
     # when a floating builder tag advances, instead of taking that miss on every PR.
     tasks: list[dict[str, object]] = [
@@ -107,10 +146,10 @@ def image_tasks(*, projects: bool = True) -> list[dict[str, object]]:
             ),
         },
     ]
-    for stage, inputs in STAGES.items():
-        if stage == "project-rust" and not projects:
-            continue
-        uses_deps = stage in {"printer-rust", "project-rust"}
+    required = {stage for suite in suites for stage in stages_for(suite)}
+    for stage in ["rust-source", *sorted(required)]:
+        inputs = STAGES[stage]
+        uses_deps = stage.endswith("-rust")
         destination = f"{CACHE_ROOT}/{stage}"
         build = ["docker", "buildx", "build", "--progress=plain", "--output=type=cacheonly"]
         if uses_deps:
@@ -143,12 +182,9 @@ def image_tasks(*, projects: bool = True) -> list[dict[str, object]]:
 
 def sandbox_task(suite: str) -> dict[str, object]:
     """Assemble the current Compose targets and give the sandbox only this run's tags."""
-    printers = sandbox_args(suite)[0] == "printers"
-    stages = ["printer-rust", "web", "mocks"]
-    if not printers:
-        stages.append("project-rust")
+    stages = stages_for(suite)
     uses = ["e2e-dependencies", "captain", "image-cli", *(f"image-{stage}" for stage in stages)]
-    if printers:
+    if sandbox_args(suite)[0] == "printers":
         uses.append("printers-web")
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
     return {

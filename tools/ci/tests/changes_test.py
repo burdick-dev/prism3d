@@ -50,7 +50,6 @@ class Changes(unittest.TestCase):
             "e2e/printers-controls.owner.browser.ts",
             "e2e/printers-postgres.yaml",
             "e2e/workshop-without-filament.compose.yaml",
-            "e2e/owner-session.ts",
         ):
             with self.subTest(path=path):
                 plan = self.plan(path)
@@ -59,27 +58,55 @@ class Changes(unittest.TestCase):
                 self.assertEqual(plan.coverage, [])
         for path in (
             "apps/printers/web/src/main.ts",
-            "crates/contracts/src/machines/units_v1.rs",
-            "host/service/src/lib.rs",
-            "shared/http/src/lib.rs",
-            "tools/e2e/sandbox.py",
-            "deploy/compose/postgres.yaml",
             "e2e/server/server.ts",
-            "Dockerfile",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).sandboxes, ["composed-postgres", *pair])
         for path in (
-            "apps/filament/service/src/lib.rs",
             "apps/settings/web/src/main.ts",
-            "apps/projects/web/src/main.ts",
             "apps/production/service/src/main.rs",
             "e2e/composed.browser.ts",
-            "crates/test-support/src/lib.rs",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).sandboxes, ["composed-postgres"])
         self.assertEqual(self.plan("e2e/apps/printers/fleet.browser.ts", "tools/ci/rust_owners.py").sandboxes, [])
+
+    def test_each_owner_has_its_own_engine_pair_and_only_runtime_changes_add_the_workshop(self) -> None:
+        for app in ("projects", "filament", "printers"):
+            pair = [f"{app}-sqlite", f"{app}-postgres"]
+            for path in (f"apps/{app}/web/src/main.ts", f"apps/{app}/service/src/lib.rs"):
+                with self.subTest(path=path):
+                    plan = self.plan(path)
+                    self.assertEqual(plan.browser, {app})
+                    self.assertEqual(plan.sandboxes, ["composed-postgres", *pair])
+            plan = self.plan(f"e2e/{app}-downloads.owner.browser.ts")
+            self.assertEqual(plan.sandboxes, pair)
+            self.assertFalse(plan.browser | plan.web | plan.service)
+
+    def test_sandbox_dependencies_follow_the_services_actually_installed(self) -> None:
+        all_owners = {"filament", "projects", "printers"}
+        for path, owners in (
+            ("compose.filament.yaml", {"filament"}),
+            ("deploy/compose/filament.postgres.yaml", {"filament"}),
+            ("e2e/standalone.yaml", {"filament"}),
+            ("e2e/invoice-files.ts", {"filament"}),
+            ("e2e/projects-postgres.yaml", {"projects"}),
+            ("e2e/projects-standalone.Caddyfile", {"projects"}),
+            ("e2e/projects-owner-files.ts", {"projects"}),
+            ("crates/test-support/src/lib.rs", {"projects"}),
+            ("e2e/fixtures/inbox/hook.3mf", {"projects"}),
+            ("e2e/owner-session.ts", all_owners),
+            ("e2e/owner-database.ts", all_owners),
+            ("host/service/src/lib.rs", all_owners),
+            ("shared/http/src/lib.rs", all_owners),
+            ("tools/e2e/sandbox.py", all_owners),
+            ("Dockerfile", all_owners),
+            ("deploy/compose/postgres.yaml", {"printers", "projects"}),
+            ("crates/contracts/src/machines/units_v1.rs", {"filament", "printers"}),
+            ("storage/service/src/lib.rs", {"filament", "projects"}),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.plan(path).standalone, owners)
 
     def test_service_test_edits_do_not_select_peer_or_browser_work(self) -> None:
         for owner, path in (
@@ -204,7 +231,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual(self.plan(path), Selection(checks=frozenset({"python"})))
         self.assertEqual(
             self.plan("tools/e2e/sandbox.py"),
-            Selection(composed=POSTGRES, checks=frozenset({"python"}), standalone=frozenset({"printers"})),
+            Selection(
+                composed=POSTGRES,
+                checks=frozenset({"python"}),
+                standalone=frozenset({"printers", "filament", "projects"}),
+            ),
         )
 
     def test_runner_changes_do_not_hide_independent_application_checks(self) -> None:

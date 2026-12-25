@@ -6,7 +6,6 @@ from tempfile import TemporaryDirectory
 
 from tools.ci.changes import FULL, Selection, select
 from tools.ci.rwx_browser import browser_tasks
-from tools.e2e.rwx_images import STAGES
 from tools.e2e.sandbox import SUITES
 from tools.process import ToolError, output
 
@@ -50,7 +49,16 @@ class BrowserTasksTest(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            {task["key"] for task in builds}, {"image-cli", "image-bases", *(f"image-{name}" for name in STAGES)}
+            {task["key"] for task in builds},
+            {
+                "image-cli",
+                "image-bases",
+                "image-rust-source",
+                "image-printer-rust",
+                "image-project-rust",
+                "image-web",
+                "image-mocks",
+            },
         )
         inputs = workshop["use"]
         assert isinstance(inputs, list)
@@ -110,6 +118,33 @@ class BrowserTasksTest(unittest.TestCase):
                     "printers-web",
                 ],
             )
+
+    def test_owner_only_pairs_share_their_builds_without_scheduling_unrelated_images(self) -> None:
+        for app, stages in (
+            ("filament", {"image-filament-rust", "image-web"}),
+            ("projects", {"image-project-rust", "image-projects-fixture-rust", "image-web"}),
+        ):
+            with self.subTest(app=app):
+                plan = select([f"e2e/{app}-example.owner.browser.ts"], {})
+                tasks = {task["key"]: task for task in browser_tasks(plan)}
+                self.assertEqual(
+                    set(tasks),
+                    {
+                        "e2e-dependencies",
+                        "image-cli",
+                        "image-bases",
+                        "image-rust-source",
+                        *stages,
+                        f"{app}-sqlite",
+                        f"{app}-postgres",
+                    },
+                )
+                for engine in ("sqlite", "postgres"):
+                    task = tasks[f"{app}-{engine}"]
+                    self.assertIs(task["cache"], False)
+                    uses = task["use"]
+                    assert isinstance(uses, list)
+                    self.assertCountEqual(uses, ["e2e-dependencies", "captain", "image-cli", *stages])
 
     def test_each_selected_app_builds_its_publication_and_runs_its_browser_projects(self) -> None:
         standalone = ["e2e", "", "bunx", "playwright", "test", "-c", "apps.config.ts", "--workers=2"]

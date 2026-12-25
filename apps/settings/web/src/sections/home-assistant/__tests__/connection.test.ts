@@ -262,7 +262,14 @@ test("an ingress member sees supervisor status with no manual API or owner reque
   });
   api.json(`${connectionPath}/status`, { state: "disconnected", reason: "supervisor" });
   await waitFor(() => expect(api.page.getByRole("status").getAttribute("data-state")).toBe("disconnected"));
-  expect(api.page.queryByRole("button")).toBeNull();
+  expect(api.page.getAllByRole("button")).toHaveLength(1);
+  const help = api.page.getByRole("button", { name: "Learn more" });
+  let entry: unknown;
+  help.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entry = event.detail;
+  });
+  help.click();
+  expect(entry).toBe("settings.home-assistant");
   expect(api.page.queryByRole("region", { name: "Sensors" })).toBeNull();
   expect(api.unmatched).toEqual([]);
   expect(api.requests.map(({ path }) => path)).toEqual([`${prefix}${connectionPath}/status`]);

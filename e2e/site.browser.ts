@@ -158,6 +158,19 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test(`at ${width}px Production search leads to the running print guide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=production");
+    await page.getByRole("main").locator('a[href^="/docs/production/availability/"]').click();
+    const article = page.getByRole("article");
+    await expect(article.getByRole("link")).toHaveAttribute("href", "/docs/printers/monitor/");
+    await article.getByRole("link").click();
+    await expect(page).toHaveURL("/docs/printers/monitor/");
+    await expect(article.getByRole("figure")).toBeVisible();
+  });
+}
+
 test("the printer reference leads to setup and a readable job card on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/docs/printers/supported/");
@@ -208,3 +221,18 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
   await expect(projects).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+for (const width of [1440, 390]) {
+  test(`Settings search at ${width}px reaches the network card and its sign-in guidance`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=proxies");
+    const main = page.getByRole("main");
+    await main.locator('a[href="/docs/settings/network/#trusted-proxies"]').press("Enter");
+    await expect(page.locator("h2:target")).toHaveId("trusted-proxies");
+    await main.getByRole("article").locator('a[href="/docs/settings/sign-in/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/settings/sign-in/");
+    await main.getByRole("article").locator('a[href="/docs/settings/people/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/settings/people/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

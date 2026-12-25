@@ -1,6 +1,23 @@
 import { expect, test } from "@playwright/test";
 import { onlyAppOrigin } from "./help-network";
+import { expectProductionPlaceholder } from "./production-placeholder";
 import { signIn } from "./sign-in";
+
+test("Production has no controls and its Help points to the installed print monitor guide", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  const sidebar = page.getByRole("complementary");
+  await sidebar.getByRole("link", { name: "Production", exact: true }).click();
+  await expectProductionPlaceholder(page);
+  await sidebar.getByRole("link", { name: "Help", exact: true }).click();
+  await page.getByRole("region", { name: "Production" }).locator('a[href="/help/production/availability"]').click();
+  const article = page.getByRole("article");
+  await expect(article.getByRole("link")).toHaveAttribute("href", "/help/printers/monitor");
+  await article.getByRole("link").click();
+  await expect(page).toHaveURL("/help/printers/monitor");
+  await expect(article.getByRole("figure")).toBeVisible();
+  check();
+});
 
 test("Workshop Help searches real indexes and follows a Filament link to the installed Printers page", async ({
   page,
@@ -94,4 +111,28 @@ test("a phone tooltip opens its section in a sheet and returns focus to Settings
   await page.getByRole("link", { name: "Open Settings →" }).click();
   await expect(page).toHaveURL("/settings#appearance");
   await expect(page.getByRole("region", { name: "Appearance" })).toBeFocused();
+});
+
+test("General cards open the installed Settings articles and Help returns to Network", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/settings");
+  const panel = page.getByRole("dialog", { name: "Help" });
+  const open = panel.getByRole("link", { name: "Open in Help" });
+  for (const [name, id] of [
+    ["People", "people"],
+    ["Home Assistant", "home-assistant"],
+    ["AI providers", "ai-providers"],
+    ["Connected accounts", "connected-accounts"],
+    ["Network", "network"],
+  ] as const) {
+    const card = page.getByRole("region", { name, exact: true });
+    await card.getByRole("button", { name: "Learn more" }).press("Enter");
+    await expect(open).toHaveAttribute("href", `/help/settings/${id}`);
+    await expect(panel.getByRole("article")).toBeVisible();
+  }
+  await open.click();
+  await page.getByRole("link", { name: "Open Settings →" }).press("Enter");
+  await expect(page.getByRole("region", { name: "Network" })).toBeFocused();
+  check();
 });

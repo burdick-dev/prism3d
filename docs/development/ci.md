@@ -582,7 +582,7 @@ lanes' counters before exporting LCOV. Both workflows resolve stable once per ru
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Both install the selected compiler in an isolated
 `RUSTUP_HOME`: `rust-cache` fingerprints every installed compiler, so a runner's unrelated default
 compiler must not change the key. Only Main's workspace PostgreSQL job writes the instrumented
-dependency cache; Main's SQLite job and PRs restore it.
+dependency cache; Main's SQLite and fallback jobs and PRs restore it.
 
 [Main's Rust jobs](../../tools/ci/coverage/main_rust.py) share the PR target inventory, instrumentation
 and LLVM merger but preserve Main's Cargo scopes. PostgreSQL runs `--workspace` with all five selectors
@@ -591,8 +591,10 @@ enables Storage's registry feature while `filament-service` alone does not. SQLi
 (`printer-service` and `prism3d` together), `filament-service`, Host's five packages, Projects and
 Production separately, setting only the corresponding owner's engine. The five passes reuse one
 Cargo target directory, not a shared owner database. They still need disposable PostgreSQL for peers.
-Both jobs use `cargo test --locked --tests` under `cargo llvm-cov show-env`. This matches the pinned
-cargo-llvm-cov 0.9.4 default; neither Main nor the PR coverage runs nightly-only doctest coverage.
+Both engine jobs use `cargo test --locked --tests` under `cargo llvm-cov show-env`. This matches
+the pinned cargo-llvm-cov 0.9.4 default; neither Main nor the PR coverage runs nightly-only
+doctest coverage. A third job instruments just `-p test-support --test postgres` without the job
+server, so Main measures the local Testcontainers path as well as the wrapped workspace.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
@@ -647,12 +649,60 @@ For normal development use `cargo test`. To reproduce a PR owner lane with `llvm
 )
 ```
 
+### Disposable PostgreSQL for Rust tests
+
+`rust_owners run` and `test` use [one server](../../tools/ci/rust_postgres.py) per owner or
+peer job, across binaries and both engine passes. SQLite passes still need PostgreSQL for
+explicit peers; they do not change the engine used for the owner's own files. Main wraps
+the workspace in one job and the five SQLite passes together in another. Lint, map merging
+and publication need no server.
+The `shared` lane is the plain Cargo control: only the fixture test needs PostgreSQL there.
+Its parent owns one Testcontainer and lends it to its subprocesses, as in Main's fallback job.
+Under the workspace job that test borrows the enclosing server instead. The same owner commands
+run on Actions and the advisory RWX shadow.
+
+The disposable job server allows 256 connections. At 18 test threads the Filament → Machines
+peer lane reached 137 simultaneous clients across owner pools, background workers and listeners.
+PostgreSQL's default 100 slots caused connection refusals. The higher limit leaves room for
+fixture setup and restarts without changing pool sizes, timeouts, test concurrency or local
+Testcontainers defaults.
+
+Run from the repository root with a local Docker engine:
+
+```sh
+cargo test --locked -p test-support --test postgres
+python3 -B -m tools.ci.rust_postgres cargo test --locked -p test-support --test postgres
+python3 -B -m tools.ci.rust_owners run filament-machines
+PRISM3D_TEST_DOCKER=1 python3 -B -m unittest tools.ci.tests.rust_postgres_test
+```
+
+Use `rust_owners test filament-machines "$inputs"` with a fresh directory for the instrumented
+peer lane. Count the server startup lines and compare Cargo's per-binary results and elapsed
+times for both engines. The last command exercises overlapping jobs, failed setup, failing
+children and cancellation on Docker; ordinary tooling tests use a stand-in.
+
+Never set `PRISM3D_TEST_POSTGRES` yourself. The wrapper rejects an inherited setting, strips
+database URLs and libpq overrides, and passes a random loopback port and one-time password
+only to the test command. Both sides derive one private directory under the temporary root
+from the job identity and port. The fixture rejects links and checks the directory and the
+server identity before issuing database DDL. A stale or invalid setting fails instead of selecting
+a different server. Without the wrapper, Cargo uses the existing process-local Testcontainers
+lifetime. Neither mode uses the Compose stack.
+
+The job directory holds no credentials or database contents. A dropped fixture leaves an empty
+marker. The next fixture can claim one marker, even from another process, to drop that database
+before creating a fresh one. A listener or pool may still be disconnecting: skip busy markers
+and put one back if a connection races the drop. No live sessions are forcibly terminated. This bounds accumulation
+on long runs without cloning migrated data. On success, failure, interrupt, hangup or termination
+the wrapper removes only its labeled container and anonymous volume, including any unclaimed
+databases. A hard kill or lost Docker daemon can prevent teardown.
+
 ## Coverage
 
 On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass. A Repowise upload failure warns without failing CI.
 
-Main runs web (`test:release` and `test:elements`) alongside both Rust jobs. **Collect coverage**
-requires both Bun reports and all six Rust passes. It checks each pass's maps and profiles against
+Main runs web (`test:release` and `test:elements`) alongside the three Rust jobs. **Collect coverage**
+requires both Bun reports, all six engine passes and the fallback control. It checks each pass's maps and profiles against
 the producer inventory, combines LLVM counters once, then packs every owner report into a 30-day artifact.
 **Publish coverage** downloads and revalidates those reports for the exact push SHA and workflow run.
 After an upload or evaluation request fails, rerun the failed coverage job, not all jobs. Main reuses

@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from tools.ci import rwx_results
+from tools.ci.rust_postgres import fallback_control, job_postgres, test_environment
 from tools.ci.rust_results import rust_results
-from tools.process import ToolError, output, run, tee
+from tools.process import ToolError, output, run, run_test, tee
 
 OWNER_PACKAGES = {
     "printers": ("printer-service",),
@@ -183,6 +184,13 @@ def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[st
 
 def run_tests(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None = None) -> None:
     """Use the same database passes for local and instrumented test runs."""
+    # Only the fixture test itself uses Postgres in shared. It owns one Testcontainer and
+    # lends it to its children, exercising the same fallback as unwrapped Cargo.
+    with fallback_control(env) if lane == "shared" else job_postgres(env) as job:
+        run_passes(lane, command, job, labels)
+
+
+def run_passes(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None) -> None:
     owner = PEER_TESTS[lane][0] if lane in PEER_TESTS else lane
     setting = OWNER_ENGINE_SETTINGS.get(owner)
     for engine in DATABASE_ENGINES if setting else ("default",):
@@ -190,7 +198,8 @@ def run_tests(lane: str, command: list[str], env: dict[str, str], labels: dict[s
             print(f"Testing the {owner} owner on {engine}", flush=True)
             env = {**env, setting: engine}
         if labels is None:
-            run(command, env=env)
+            if status := run_test(command, env=env):
+                raise ToolError(f"cargo exited {status}")
         else:
             report_pass(f"rust-{lane}-{engine}", command, env, labels)
 
@@ -213,7 +222,7 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
     command = ["cargo", "test", "--locked", *test_scope(owner)]
     print(shlex.join(command), flush=True)
     if root is None:
-        run_tests(owner, command, dict(os.environ))
+        run_tests(owner, command, test_environment(os.environ))
         return
 
     with instrumented_tests(command, targets, root.resolve() / owner) as (env, binaries):
@@ -234,7 +243,8 @@ def instrumented_tests(
 ) -> Iterator[tuple[dict[str, str], dict[str, Target | None]]]:
     """Build and verify one Cargo scope, exporting its maps only after the caller's tests pass."""
     directory.mkdir(parents=True)
-    env = dict(os.environ, CARGO_TARGET_DIR=str(Path("target/llvm-cov-target").resolve()))
+    env = test_environment(os.environ)
+    env["CARGO_TARGET_DIR"] = str(Path("target/llvm-cov-target").resolve())
     settings = output(["cargo", "llvm-cov", "show-env"], env=env)
     for item in shlex.split(settings):
         key, _, value = item.partition("=")

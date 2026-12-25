@@ -1,8 +1,11 @@
 """Run external commands and report expected failures without a traceback."""
 
+import os
+import signal
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,9 +45,40 @@ def output(command: Sequence[str | Path], *, cwd: Path | None = None, env: Mappi
     return run(command, cwd=cwd, env=env, capture=True).stdout
 
 
+@contextmanager
+def _test_process(
+    command: Sequence[str], env: Mapping[str, str], *, capture: bool
+) -> Iterator[subprocess.Popen[bytes]]:
+    """Cancel only this test tree, including grandchildren holding the output pipe open."""
+    with subprocess.Popen(
+        command,
+        env=env,
+        start_new_session=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+    ) as child:
+        try:
+            yield child
+        except BaseException:
+            # Stop the group before Popen.__exit__ waits. Cargo can exit before the actual test.
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGTERM)
+            with suppress(subprocess.TimeoutExpired):
+                child.wait(timeout=2)
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            raise
+
+
+def run_test(command: Sequence[str], env: Mapping[str, str]) -> int:
+    """Run a test in its own process group, inheriting the terminal and preserving the exit status."""
+    with _test_process(command, env, capture=False) as child:
+        return child.wait()
+
+
 def tee(command: Sequence[str], env: Mapping[str, str]) -> tuple[int, list[str]]:
     """Preserve the order of a runner's stderr headers and stdout results without hiding live progress."""
-    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+    with _test_process(command, env, capture=True) as child:
         assert child.stdout is not None
         lines = []
         for line in child.stdout:

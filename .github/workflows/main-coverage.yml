@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgres, sqlite]
+        engine: [postgres, sqlite, fallback]
     env:
       ENGINE: ${{ matrix.engine }}
       CARGO_PROFILE_TEST_DEBUG: line-tables-only

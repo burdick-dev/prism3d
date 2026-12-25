@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import nullcontext
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,12 @@ def artifact(package_id: str, kind: str, name: str, *, test: bool = True) -> dic
 
 class OwnerPlan(unittest.TestCase):
     def setUp(self) -> None:
+        self.server = self.enterContext(
+            patch(
+                "tools.ci.rust_owners.job_postgres",
+                side_effect=lambda env: nullcontext({**env, "PRISM3D_TEST_POSTGRES": "owned"}),
+            )
+        )
         self.packages = [package(name) for names in LINT_PACKAGES.values() for name in names]
         for pkg in self.packages:
             if pkg["name"] == "prism3d":
@@ -134,6 +141,7 @@ class OwnerPlan(unittest.TestCase):
             patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
             patch("tools.ci.rust_owners.output", side_effect=["", "/toolchain/lib"]),
             patch("tools.ci.rust_owners.run") as command,
+            patch("tools.ci.rust_owners.run_test", return_value=0) as tests,
             patch("tools.ci.rust_owners.build_tests", return_value=["storage-binary"]) as build,
             patch("tools.ci.rust_owners.export_maps") as maps,
         ):
@@ -142,7 +150,7 @@ class OwnerPlan(unittest.TestCase):
             lint_owners(["storage", "production"])
             args = ["--locked", "-p", "prism3d-storage", "--features", "prism3d-storage/registry"]
             self.assertEqual(
-                [call.args[0] for call in command.call_args_list],
+                [tests.call_args.args[0], *(call.args[0] for call in command.call_args_list)],
                 [
                     ["cargo", "test", *args, "--tests"],
                     ["cargo", "fmt", "--check", "-p", "prism3d-storage", "-p", "production-service"],
@@ -184,7 +192,7 @@ class OwnerPlan(unittest.TestCase):
         with (
             patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
             patch("tools.ci.rust_owners.output") as output,
-            patch("tools.ci.rust_owners.run") as command,
+            patch("tools.ci.rust_owners.run_test", return_value=0) as command,
         ):
             self.assertEqual(main(["run", "printers"]), 0)
             output.assert_not_called()
@@ -192,6 +200,18 @@ class OwnerPlan(unittest.TestCase):
             self.assertEqual([call.kwargs["env"]["MACHINES_TEST_ENGINE"] for call in calls], ["postgres", "sqlite"])
             for call in calls:
                 self.assertEqual(call.args[0], ["cargo", "test", "--locked", "-p", "printer-service", "--tests"])
+                self.assertEqual(call.kwargs["env"]["PRISM3D_TEST_POSTGRES"], "owned")
+            self.server.assert_called_once()
+
+    def test_only_the_fixture_harness_uses_unwrapped_cargo(self) -> None:
+        with (
+            patch("tools.ci.rust_owners.run_test", return_value=0) as command,
+            patch("tools.ci.rust_postgres.output", return_value=""),
+        ):
+            self.assertEqual(main(["run", "shared"]), 0)
+            self.assertNotIn("PRISM3D_TEST_POSTGRES", command.call_args.kwargs["env"])
+            self.assertIn("PRISM3D_TEST_POSTGRES_LABEL", command.call_args.kwargs["env"])
+            self.server.assert_not_called()
 
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
         for owner, setting in (
@@ -212,7 +232,7 @@ class OwnerPlan(unittest.TestCase):
             tempfile.TemporaryDirectory() as tmp,
             patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
             patch("tools.ci.rust_owners.output", side_effect=["", "/toolchain/lib"]),
-            patch("tools.ci.rust_owners.run") as command,
+            patch("tools.ci.rust_owners.run_test", return_value=0) as command,
             patch("tools.ci.rust_owners.build_tests", return_value=[f"{owner}-binary"]) as build,
             patch("tools.ci.rust_owners.export_maps") as maps,
         ):
@@ -221,6 +241,8 @@ class OwnerPlan(unittest.TestCase):
             calls = command.call_args_list
             self.assertEqual([call.args[0] for call in calls], [build.call_args.args[0]] * 2)
             self.assertEqual([call.kwargs["env"][setting] for call in calls], ["postgres", "sqlite"])
+            self.assertEqual([call.kwargs["env"]["PRISM3D_TEST_POSTGRES"] for call in calls], ["owned", "owned"])
+            self.assertNotIn("PRISM3D_TEST_POSTGRES", build.call_args.args[2])
             self.assertEqual(maps.call_count, 1)
             if owner == "filament-machines":
                 self.assertEqual(

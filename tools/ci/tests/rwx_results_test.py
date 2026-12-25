@@ -68,6 +68,7 @@ class CargoResults(unittest.TestCase):
             raise ToolError("unavailable")
 
         with (
+            patch.object(rust_owners, "job_postgres"),
             patch.object(rust_owners, "tee", return_value=(0, [HEADER, *PASSED])),
             patch.object(rwx_results, "publish", side_effect=upload),
         ):

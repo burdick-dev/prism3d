@@ -1,0 +1,32 @@
+---
+import Areas from "./Areas.astro";
+import Brand from "./Brand.astro";
+---
+<header class="site-header">
+  <Brand />
+  <Areas />
+  <button type="button" aria-haspopup="dialog" aria-controls="site-menu">Menu</button>
+</header>
+<dialog id="site-menu" aria-label="Site menu">
+  <div class="site-header">
+    <Brand />
+    <button type="button">Close</button>
+  </div>
+  <Areas />
+</dialog>
+
+<script>
+  const menu = document.querySelector<HTMLDialogElement>("#site-menu");
+  const trigger = document.querySelector<HTMLButtonElement>('[aria-controls="site-menu"]');
+  if (trigger && menu) {
+    trigger.addEventListener("click", () => {
+      menu.showModal();
+      menu.querySelector<HTMLAnchorElement>("nav a")?.focus();
+    });
+    menu.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("a, .site-header button")) menu.close();
+    });
+    menu.addEventListener("close", () => trigger.focus());
+    matchMedia("(width < 54rem)").addEventListener("change", () => menu.close());
+  }
+</script>

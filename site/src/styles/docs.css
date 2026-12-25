@@ -1,0 +1,133 @@
+.docs {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 17.5rem minmax(0, 1fr) 15rem;
+}
+
+.sections {
+  padding: 1.5rem 1rem;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.phone-sections {
+  display: none;
+}
+
+.docs form {
+  margin-bottom: 1.125rem;
+}
+
+.docs input[type="search"] {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  width: 100%;
+}
+
+.docs input::placeholder {
+  color: var(--muted);
+}
+
+.sections section + section {
+  margin-top: 1.5rem;
+}
+
+.sections a {
+  display: block;
+  padding: 0.4375rem 0.625rem;
+  margin-top: 0.125rem;
+  border-radius: 0.5rem;
+}
+
+.sections a[aria-current] {
+  font: var(--type-body-strong);
+  background: var(--sunken);
+}
+
+.docs main {
+  width: 100%;
+  max-width: 57.5rem;
+  padding: 2.25rem 3.5rem;
+  justify-self: center;
+}
+
+.crumbs {
+  margin-bottom: 1.125rem;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.contents {
+  padding: 2.25rem 1.5rem;
+  color: var(--muted);
+}
+
+.contents a {
+  display: block;
+  margin-top: 0.625rem;
+}
+
+@media (width < 64rem) {
+  .docs {
+    display: block;
+    padding: 1rem;
+  }
+
+  .docs main {
+    padding: 1rem 0 0;
+    margin: auto;
+  }
+
+  .phone-sections {
+    display: block;
+  }
+
+  .sections,
+  .phone-sections summary {
+    border: 1px solid var(--line);
+    border-radius: 0.625rem;
+    background: var(--surface);
+  }
+
+  .phone-sections summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.625rem 0.75rem;
+    font: var(--type-body-strong);
+  }
+
+  .phone-sections summary::after {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+
+  .phone-sections[open] summary::after {
+    transform: rotate(225deg);
+  }
+
+  .phone-sections summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .docs > .sections,
+  .crumbs,
+  .contents {
+    display: none;
+  }
+
+  .phone-sections nav {
+    padding: 0.75rem;
+    margin-top: 0.5rem;
+  }
+
+  .docs main input[type="search"] {
+    background: var(--surface);
+  }
+}

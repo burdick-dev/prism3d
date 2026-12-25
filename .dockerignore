@@ -3,5 +3,7 @@ target
 apps/*/web/dist
 host/web/dist
 host/web/dist-release
+site/dist
+site/.astro
 .git
 .delta

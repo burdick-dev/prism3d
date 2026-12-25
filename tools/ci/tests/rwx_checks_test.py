@@ -90,6 +90,15 @@ class CheckExecution(unittest.TestCase):
             [(str(ROOT), "bunx", "--no-install", "biome", "ci", "--error-on-warnings", "apps/printers/web")],
         )
 
+    def test_site_only_pr_checks_types_builds_then_tests_static_output(self) -> None:
+        lint = tasks(select(["site/src/pages/index.astro"], {}))["lint"]
+        self.assertEqual(lint["use"], ["web-dependencies", "captain"])
+        commands = [command[1:] for command in self.execute(lint)]
+        self.assertEqual(commands[0], ("bunx", "--no-install", "biome", "ci", "--error-on-warnings", "site"))
+        self.assertEqual(commands[1:3], [("bun", "run", "check:site"), ("bun", "run", "build:site")])
+        self.assertEqual(commands[3][-3:], ("bun", "test", "site/__tests__"))
+        self.assertEqual(self.execute(lint, fail="bun")[-1][1:], ("bun", "run", "check:site"))
+
     def test_browser_tooling_type_checks_in_e2e_after_its_own_install(self) -> None:
         lint = tasks(select(["e2e/apps/spec.ts"], {}))["lint"]
         self.assertEqual(

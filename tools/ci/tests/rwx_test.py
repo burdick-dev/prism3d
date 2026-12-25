@@ -12,7 +12,7 @@ from tools.ci.coverage.reports import validated
 from tools.ci.rust_owners import RUST_LANES
 from tools.ci.rwx import generate, setup, tasks_for
 from tools.ci.rwx_evidence import bind_inputs, check, fingerprint
-from tools.ci.rwx_owners import coverage_task
+from tools.ci.rwx_owners import coverage_task, web_dependencies
 from tools.process import ROOT, run
 
 
@@ -63,6 +63,15 @@ class PrimaryPlan(unittest.TestCase):
         self.assertTrue({"bun.lock", "shared/web", "apps/printers/web", "tools/ci/web_owners.py"} <= set(filters))
         self.assertNotIn("apps/projects/web", filters)
         self.assertNotIn(".git", filters)
+
+    def test_workspace_installs_and_consumers_include_the_site_manifest_but_not_its_pages(self) -> None:
+        tasks = {task["key"]: task for task in tasks_for(FULL)}
+        consumers = [tasks[key] for key in ("web-release", "web-help", "image-web", "browser-help", "printers-web")]
+        for task in [*consumers, web_dependencies(main=True), web_dependencies(main=False)]:
+            with self.subTest(task=task["key"]):
+                baseline = fingerprint(task, [])
+                self.assertNotEqual(fingerprint(task, ["100644 blob a\tsite/package.json"]), baseline)
+                self.assertEqual(fingerprint(task, ["100644 blob b\tsite/src/docs.ts"]), baseline)
 
     def test_help_changes_invalidate_only_tasks_that_build_the_publication(self) -> None:
         tasks = {task["key"]: task for task in tasks_for(FULL)}

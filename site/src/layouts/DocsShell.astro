@@ -1,0 +1,26 @@
+---
+import "../styles/docs.css";
+import Sections from "../components/Sections.astro";
+import Site from "./Site.astro";
+
+interface Props {
+  readonly title: string;
+  readonly label: string;
+  readonly href: string;
+}
+const { title, label, href } = Astro.props;
+---
+<Site title={title}>
+  <div class="docs">
+    <Sections current={href} />
+    <details class="phone-sections">
+      <summary><span>{href ? `${label} › ${title}` : title}</span></summary>
+      <Sections current={href} />
+    </details>
+    <main>
+      <div class="crumbs"><a href="/docs/">Docs</a> › {label}</div>
+      <slot />
+    </main>
+    <slot name="contents" />
+  </div>
+</Site>

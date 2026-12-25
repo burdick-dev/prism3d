@@ -1,0 +1,34 @@
+---
+import { install, products } from "../../../catalog.ts";
+import Docs from "../../../layouts/Docs.astro";
+import "../../../styles/install.css";
+
+interface Props {
+  readonly name: string;
+}
+
+export function getStaticPaths() {
+  return products.map(({ slug, name }) => ({ params: { product: slug }, props: { name } }));
+}
+---
+<Docs page={install}>
+  <nav class="products" aria-label="Install product" data-pagefind-ignore>
+    {products.map(({ slug, name }) => (
+      <a href={slug ? `${install.href}${slug}/` : install.href}
+         aria-current={Astro.params.product === slug ? "page" : undefined}>{name}</a>
+    ))}
+  </nav>
+  <p>Installation for {Astro.props.name} is coming soon with the beta.</p>
+</Docs>
+
+<script>
+  // A browser can leave a partially visible tab clipped when it receives focus.
+  const tabs = document.querySelector<HTMLElement>(".products");
+  if (tabs) {
+    const reveal = (link: Element | null) => link?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal(tabs.querySelector("[aria-current]"));
+    tabs.addEventListener("focusin", ({ target }) => {
+      if (target instanceof HTMLAnchorElement) reveal(target);
+    });
+  }
+</script>

@@ -68,7 +68,7 @@ COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_h
 
 FROM oven/bun:1 AS web
 WORKDIR /src
-COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json ./
+COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json site/package.json ./
 RUN bun install --frozen-lockfile
 COPY --parents apps/*/web apps/*/help host/web shared/web /src/
 ARG VITE_PRISM3D_VERSION

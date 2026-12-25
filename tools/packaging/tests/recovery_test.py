@@ -518,7 +518,8 @@ class WorkshopRecovery(unittest.TestCase):
             if args[:2] == ("exec", "-T"):
                 service = args[2]
                 if args[-1].startswith("SELECT version,"):
-                    return f"1|t|{'a' * 96}\n"
+                    baseline = f"1|t|{'a' * 96}\n"
+                    return baseline + (f"2|t|{'b' * 96}\n" if stores[service] == "filament" else "")
                 checked.add(service)
                 return "" if service == unmigrated else "\n".join(OWNER_TABLES[stores[service]] | {"_sqlx_migrations"})
             if args[0] == "up" and "workshop-schema" not in args:

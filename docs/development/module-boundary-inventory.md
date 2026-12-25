@@ -19,7 +19,7 @@ Settings does not own a database.
 
 ## Postgres notifications
 
-Only the writing owner listens to its PostgreSQL channel. On both engines
+Only Machines still listens to a PostgreSQL channel. On both engines
 the [browser streams](../adr/0020-server-data-and-change-stream.md#the-change-stream)
 announce committed changes, never rolled-back writes. An event can cover
 several changes. If the relay misses updates, `reset` tells browsers to read
@@ -27,14 +27,14 @@ again; it cannot advance a backend reader's checkpoint.
 
 | Owner | Transactional sources | Browser delivery |
 | --- | --- | --- |
-| [Filament](../../apps/filament/service/src/changes.rs) | Stock and related tags, events and prints; places, dryer settings, sessions, temperatures and drying history; reusable spool types. Besides triggers, [climate binding edits](../../apps/filament/service/src/place_climate/store.rs) name the place and [printer display reconciliation](../../apps/filament/service/src/printer_places/store.rs) can invalidate all places. | PostgreSQL `filament_changes` or a SQLite `filament_notices` drain. Events carry codes or a whole kind, never the underlying records. The normal API authorizes the subsequent read. |
+| [Filament](../../apps/filament/service/src/changes.rs) | Stock and related tags, events and prints; places, dryer settings, sessions, temperatures and drying history; reusable spool types. Besides triggers, [climate binding edits](../../apps/filament/service/src/place_climate/store.rs) name the place and [printer display reconciliation](../../apps/filament/service/src/printer_places/store.rs) can invalidate all places. | On both engines the owner drains `filament_notices` and broadcasts in process. Events carry codes or a whole kind, never the underlying records. The normal API authorizes the subsequent read. |
 | [Machines](../../apps/printers/service/src/printers/changes.rs) | Printer and job changes, excluding unchanged updates. Inserting or deleting readings announces `sampled` for the affected printers. | PostgreSQL `printer_changes` or the bounded SQLite `printer_change_outbox`. [Each stream](../../apps/printers/service/src/printers/events.rs) receives the caller's list view, a removed ID or sampled IDs. [Picture changes](../../apps/printers/service/src/printers/pictures.rs) wake the relay from memory, without a database write. |
 
-Neither channel carries commands or module-to-module delivery. The bundle uses
+Neither stream carries commands or module-to-module delivery. The bundle uses
 scoped in-process wakes and [owner replay and projection contracts](machines-filament-cutover.md).
 For example, [inventory recovery](../../crates/prism3d/src/filament_mount.rs)
 checks Filament's revision to invalidate inventory-backed views; Machines
-does not listen to `filament_changes`.
+does not read Filament's pending notices.
 
 ## Home Assistant
 

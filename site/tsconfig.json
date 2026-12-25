@@ -1,0 +1,5 @@
+{
+  "extends": "../shared/web/tsconfig.json",
+  "include": [".astro/types.d.ts", "src", "astro.config.ts", "__tests__"],
+  "exclude": ["dist", "node_modules"]
+}

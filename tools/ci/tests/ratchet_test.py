@@ -23,6 +23,7 @@ class Lines(unittest.TestCase):
         self.assertEqual(limit("lines", "shared/home-assistant/src/client.rs"), 400)
         self.assertEqual(limit("lines", "host/web/src/workshop-release.ts"), 250)
         self.assertEqual(limit("lines", "shared/web/foundation-tokens.css"), 300)
+        self.assertEqual(limit("lines", "site/src/docs.ts"), 250)
 
     def test_tests_are_exempt_from_the_length_limit(self) -> None:
         long = "line\n" * 900

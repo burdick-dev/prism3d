@@ -30,6 +30,12 @@ not a prior database or an import from PostgreSQL. Add a numbered migration in
 both histories rather than editing an applied migration. See
 [ADR 0007](../../../../docs/adr/0007-schema-migrations.md).
 
+Version 2 replaces the [PostgreSQL trigger helper](postgres/0002_pending_notices.sql)
+without changing which records cause invalidations. [SQLite](sqlite/0002_pending_notices.sql)
+already has the pending table. On both engines only the Filament process drains
+`filament_notices`. These rows are temporary browser and WebSocket hints, not
+inventory history. Startup discards them before accepting subscribers.
+
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament
 database. Never delete migration history to force a downgrade.

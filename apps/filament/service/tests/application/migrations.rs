@@ -37,9 +37,11 @@ async fn the_inventory_baseline_creates_one_history_without_registering_peer_tab
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].0, rows[0].2), (1, true));
+    assert_eq!((rows[1].0, rows[1].2), (2, true));
     for name in [
+        "filament_notices",
         "places",
         "filament_places",
         "spools",
@@ -154,17 +156,18 @@ async fn an_incompatible_checksum_refuses_start_without_leaving_the_database_loc
     let inventory = OwnerDatabase::fresh().await;
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
-    let (_, checksum, _) = history(pool).await.remove(0);
+    let original = history(pool).await;
+    let checksum = &original[0].1;
     const SET_CHECKSUM: &str = "update _sqlx_migrations set checksum = $1 where version = 1";
     owner_sql!(pool, sqlx::query(SET_CHECKSUM).bind(&[] as &[u8]), execute).unwrap();
     assert!(matches!(
         pool.migrate().await,
         Err(MigrateError::VersionMismatch(1))
     ));
-    owner_sql!(pool, sqlx::query(SET_CHECKSUM).bind(&checksum), execute).unwrap();
+    owner_sql!(pool, sqlx::query(SET_CHECKSUM).bind(checksum), execute).unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), pool.migrate())
         .await
         .expect("the original failure did not keep the migration lock")
         .unwrap();
-    assert_eq!(history(pool).await, [(1, checksum, true)]);
+    assert_eq!(history(pool).await, original);
 }

@@ -70,7 +70,7 @@ FROM oven/bun:1 AS web
 WORKDIR /src
 COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json ./
 RUN bun install --frozen-lockfile
-COPY --parents apps/*/web host/web shared/web /src/
+COPY --parents apps/*/web apps/*/help host/web shared/web /src/
 ARG VITE_PRISM3D_VERSION
 ARG VITE_PRISM3D_BUILD
 ARG VITE_PRISM3D_PUBLISHED

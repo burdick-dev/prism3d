@@ -1,37 +1,8 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { expect, test } from "bun:test";
 import { checkHelp } from "../../src/help/repository.ts";
+import { appManifest, page, repository } from "./fixtures.ts";
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function repository(files: Readonly<Record<string, string>>) {
-  const root = mkdtempSync(join(tmpdir(), "help-check-"));
-  roots.push(root);
-  mkdirSync(join(root, "apps"));
-  for (const [name, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, name)), { recursive: true });
-    writeFileSync(join(root, name), content);
-  }
-  return root;
-}
-
-const page = (id: string, body = "Body.\n") => `---\nid: ${id}\ntitle: A page\n---\n${body}`;
-
-const manifest = (id: string, help: readonly string[]) =>
-  JSON.stringify({
-    id,
-    routes: [{ path: `/${id}`, element: `${id}-page` }],
-    sidebar: [],
-    settingsSections: [],
-    elements: [{ tag: `${id}-page` }],
-    uses: [],
-    help,
-  });
+const manifest = (id: string, help: readonly string[]) => JSON.stringify({ ...appManifest(id), help });
 
 const filament = (help: readonly string[], pages: Readonly<Record<string, string>>) =>
   repository({ "apps/filament/web/manifest.json": manifest("filament", help), ...pages });

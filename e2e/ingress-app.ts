@@ -504,6 +504,11 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await page.goto(`${member.prefix}/help/filament/places#holders`);
   const heading = page.getByRole("heading", { name: "Help", level: 1 });
   await expect(heading).toBeVisible();
+  const main = page.getByRole("main");
+  for (const name of ["General", "Filament", "Settings"]) {
+    await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
+  }
+  await expect(main.getByRole("region")).toHaveCount(3);
   const help = page.getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("aria-current", "page");
   await expect(help).toHaveAttribute("href", `${member.prefix}/help`);

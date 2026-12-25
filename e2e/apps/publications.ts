@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
-import { readAppBuild } from "../../host/web/app-build";
+import { publicationType, readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
 import { publishStandIn } from "../contracts/publications";
@@ -45,7 +45,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
         const asset = assets.get(request.url?.split("?")[0] ?? "");
         if (!asset) return next();
         try {
-          response.setHeader("Content-Type", asset.endsWith(".css") ? "text/css" : "text/javascript");
+          response.setHeader("Content-Type", publicationType(asset));
           response.end(await readFile(asset));
         } catch (error) {
           next(error);

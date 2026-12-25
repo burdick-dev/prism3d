@@ -1,5 +1,6 @@
 {
   "id": "production",
+  "help": ["production.availability"],
   "routes": [{ "path": "/production", "element": "production-page" }],
   "sidebar": [{ "path": "/production", "label": "Production" }],
   "settingsSections": [],

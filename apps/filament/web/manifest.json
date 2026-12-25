@@ -1,5 +1,6 @@
 {
   "id": "filament",
+  "help": ["filament.find-spool"],
   "routes": [
     { "path": "/filament", "element": "filament-inventory" },
     { "path": "/filament/spools", "element": "filament-inventory" },

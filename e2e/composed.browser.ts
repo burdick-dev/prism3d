@@ -70,6 +70,22 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
   }
 });
 
+admitted("one failed Help publication leaves the other installed groups readable", async ({ page }) => {
+  await page.route("**/filament/assets/apps/filament/help/index.json", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goto("/help");
+  const main = page.getByRole("main");
+  const filament = main.getByRole("region", { name: "Filament" });
+  await expect(filament.getByRole("alert")).toBeVisible();
+  for (const name of ["General", "Printers", "Library", "Production", "Settings"]) {
+    await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
+  }
+  await filament.getByRole("button", { name: "Try again" }).click();
+  await expect(filament.getByRole("listitem").first()).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
 admitted(
   "Printers receives a live Filament weight update and reopens the same spool after restart",
   async ({ page, visitor }) => {

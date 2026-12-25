@@ -64,6 +64,26 @@ class PrimaryPlan(unittest.TestCase):
         self.assertNotIn("apps/projects/web", filters)
         self.assertNotIn(".git", filters)
 
+    def test_help_changes_invalidate_only_tasks_that_build_the_publication(self) -> None:
+        tasks = {task["key"]: task for task in tasks_for(FULL)}
+        for key, apps in (
+            ("web-printers", {"printers"}),
+            ("web-host", set()),
+            ("web-shared", set()),
+            ("browser-help", {"help"}),
+            ("browser-filament", {"filament", "settings"}),
+            ("printers-web", {"printers", "settings", "help"}),
+            ("web-release", FULL.browser),
+            ("image-web", FULL.browser),
+        ):
+            task = tasks[key]
+            baseline = fingerprint(task, [])
+            for app in FULL.browser:
+                for file in ("guide.md", "guide/images/example.webp"):
+                    with self.subTest(task=key, app=app, file=file):
+                        entry = f"100644 blob new\tapps/{app}/help/{file}"
+                        self.assertEqual(fingerprint(task, [entry]) != baseline, app in apps)
+
     def test_only_test_producers_have_captain_and_filtered_producers_include_the_adapter(self) -> None:
         for task in tasks_for(FULL):
             key = str(task["key"])

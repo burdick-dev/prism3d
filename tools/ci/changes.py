@@ -158,9 +158,9 @@ def service_change(path: str, owner: str) -> Selection:
 def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
-    # Help pages are Markdown that ships: their own check reads them (ADR 0030).
+    # Vite publishes the owner's help. Content alone needs no browser or service suite.
     if matches(path, HELP_PAGES):
-        return Selection()
+        return Selection(web=app)
     if path.startswith("crates/filament/tests/fixtures/invoices/"):
         return Selection(service=app, browser=app, standalone=app)
     if path.startswith("e2e/"):

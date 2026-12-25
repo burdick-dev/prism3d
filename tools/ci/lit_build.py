@@ -236,6 +236,9 @@ def copy_workspace(source: Path, fixture: Path) -> None:
             shutil.copytree(source / name, target, ignore=skipped)
         else:
             shutil.copyfile(source / name, target)
+    # A folder named dist inside a help tree is content, not Vite output.
+    for pages in source.glob("apps/*/help"):
+        shutil.copytree(pages, fixture / pages.relative_to(source), ignore=shutil.ignore_patterns("node_modules"))
 
 
 def require_rejection(gate: Gate, fixture: Path, env: Mapping[str, str]) -> None:

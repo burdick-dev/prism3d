@@ -3,7 +3,7 @@
 import shlex
 
 from tools.ci.changes import APPS, Selection
-from tools.ci.rwx_owners import PYTHON
+from tools.ci.rwx_owners import PYTHON, web_sources
 from tools.e2e.hosted import PRINTERS_PUBLICATIONS
 from tools.e2e.rwx_images import composed_receipts, image_tasks, sandbox_task
 from tools.process import ToolError
@@ -28,7 +28,7 @@ def _app_task(app: str) -> dict[str, object]:
         "**/node_modules",
         "shared/web",
         "host/web",
-        f"apps/{app}/web",
+        *web_sources(app),
         "e2e",
     ]
     commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
@@ -42,7 +42,7 @@ def _app_task(app: str) -> dict[str, object]:
         commands.append(_playwright(app, "contracts.config.ts", "--project=*-settings-stand-in"))
     elif app in ("filament", "printers", "projects"):
         # The contribution tests mount the real Settings publication alongside the owner or stand-in.
-        inputs.append("apps/settings/web")
+        inputs.extend(web_sources("settings"))
         commands.append(_playwright(app, "contracts.config.ts", f"--project={app}-*"))
     return {
         "key": f"browser-{app}",
@@ -66,7 +66,7 @@ def _printers_web() -> dict[str, object]:
             "bun.lock",
             "apps/*/web/package.json",
             "**/node_modules",
-            *(f"apps/{app}/web" for app in PRINTERS_PUBLICATIONS),
+            *(path for app in PRINTERS_PUBLICATIONS for path in web_sources(app)),
             "host/web",
             "shared/web",
             *PYTHON,

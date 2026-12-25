@@ -20,6 +20,7 @@ const printers: PublishedApp = {
 };
 const filament: PublishedApp = {
   id: "filament",
+  help: ["filament.places", "filament.find-spool"],
   elements: [
     {
       tag: "filament-spool",
@@ -67,6 +68,11 @@ test("Workshop registers both owners with their own asset surfaces and one set o
         {
           id: "filament",
           apiBase: "/api/filament/",
+          help: {
+            label: "Filament",
+            index: "/filament/assets/apps/filament/help/index.json",
+            ids: ["filament.places", "filament.find-spool"],
+          },
           sidebar: [{ path: "/filament", label: "Filament" }],
           settingsSections: [],
           elements: [

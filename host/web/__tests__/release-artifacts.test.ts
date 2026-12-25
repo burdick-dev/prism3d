@@ -47,6 +47,16 @@ function expectOwnerAssets(document: BuiltDocument, owner: string, mount: string
   const output = `assets/apps/${owner}/`;
   const app = document.manifest.apps.find(({ id }) => id === owner);
   expect(app?.settingsSections).toEqual(manifest.settingsSections);
+  expect(app?.help?.index).toBe(`${mount}${output}help/index.json`);
+  const index = JSON.parse(readFileSync(resolve(document.root, output, "help/index.json"), "utf8"));
+  expect(index.map(({ id }: { id: string }) => id)).toEqual(app?.help?.ids);
+  expect(index.length).toBeGreaterThan(0);
+  for (const { id, title, text } of index) {
+    expect(title.trim().length).toBeGreaterThan(0);
+    expect(text.trim().length).toBeGreaterThan(0);
+    const file = `help/${id}/index.html`;
+    expect(readFileSync(resolve(document.root, output, file))).toEqual(readFileSync(resolve(artifacts, file)));
+  }
   for (const element of manifest.elements) {
     expect(document.importMap.imports[element.module]).toBe(`${mount}${output}${element.script}`);
     expect(app?.elements.find(({ tag }) => tag === element.tag)?.stylesheet).toBe(

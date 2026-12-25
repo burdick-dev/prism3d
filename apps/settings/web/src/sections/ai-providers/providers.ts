@@ -5,7 +5,7 @@ import type { ProviderEditor } from "./editor";
 import { removalWarning } from "./removal-warning";
 import { kindLabel, type Problem, type Provider, type Providers } from "./responses";
 
-const learnMore = "https://help.openai.com";
+const openAiHelp = "https://help.openai.com";
 const settingsKeyHelp =
   "This server cannot keep a provider key: it has no settings key, or not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. A shared local service that needs no key still works.";
 
@@ -77,7 +77,7 @@ function connectionStatus({ checked }: Details, kept: ReturnType<typeof keeping>
     kept.links
       ? html`<p class="ai-links settings-page-ai-links">
     <a href=${manageUsage} target="_blank" rel="noreferrer">Manage usage ↗</a>
-    <a href=${learnMore} target="_blank" rel="noreferrer">Learn more ↗</a>
+    <a href=${openAiHelp} target="_blank" rel="noreferrer">OpenAI Help ↗</a>
   </p>`
       : nothing
   }`;

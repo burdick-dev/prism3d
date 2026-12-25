@@ -1,5 +1,7 @@
 import { html, LitElement, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import { settingsRuntime } from "../../settings-runtime";
 
 export function contributes({ installed }: Pick<SectionContext, "installed">, owner: string, tag: string) {
@@ -119,6 +121,7 @@ export class SettingsAccounts extends LitElement {
             <span class="settings-page-scope">Your profile</span>
           </div>
           <p>Only you can see and use these connections.</p>
+          ${learnMore(settingsHelp["connected-accounts"])}
         </header>
         ${placement({ ...context, reportAvailable: () => {} }, "printers", "printers-connected-account")}
         ${placement(context, "projects", "projects-connected-account", this.preloadCommunity)}

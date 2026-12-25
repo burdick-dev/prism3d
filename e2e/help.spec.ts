@@ -112,3 +112,27 @@ test("a phone tooltip opens its section in a sheet and returns focus to Settings
   await expect(page).toHaveURL("/settings#appearance");
   await expect(page.getByRole("region", { name: "Appearance" })).toBeFocused();
 });
+
+test("General cards open the installed Settings articles and Help returns to Network", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/settings");
+  const panel = page.getByRole("dialog", { name: "Help" });
+  const open = panel.getByRole("link", { name: "Open in Help" });
+  for (const [name, id] of [
+    ["People", "people"],
+    ["Home Assistant", "home-assistant"],
+    ["AI providers", "ai-providers"],
+    ["Connected accounts", "connected-accounts"],
+    ["Network", "network"],
+  ] as const) {
+    const card = page.getByRole("region", { name, exact: true });
+    await card.getByRole("button", { name: "Learn more" }).press("Enter");
+    await expect(open).toHaveAttribute("href", `/help/settings/${id}`);
+    await expect(panel.getByRole("article")).toBeVisible();
+  }
+  await open.click();
+  await page.getByRole("link", { name: "Open Settings →" }).press("Enter");
+  await expect(page.getByRole("region", { name: "Network" })).toBeFocused();
+  check();
+});

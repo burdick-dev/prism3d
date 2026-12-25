@@ -82,6 +82,12 @@ class CheckExecution(unittest.TestCase):
             self.assertEqual(result.returncode, 1 if fail else 0, result.stderr)
             return [tuple(line.split("\t")) for line in log.read_text().splitlines()]
 
+    def test_a_change_to_the_generated_token_document_runs_only_the_token_check(self) -> None:
+        scripts = tasks(select(["docs/design/tokens.md"], {}))["scripts"]
+        self.assertEqual(scripts["use"], "selection")
+        self.assertEqual(self.execute(scripts), [(str(ROOT), "python3", "-m", "tools.design.tokens", "check")])
+        self.assertEqual(len(self.execute(scripts, fail="python3")), 1)
+
     def test_owner_lint_needs_bun_but_no_second_workspace_install(self) -> None:
         lint = tasks(select(["apps/printers/web/src/page.ts"], {}))["lint"]
         self.assertEqual(lint["use"], "web-dependencies")

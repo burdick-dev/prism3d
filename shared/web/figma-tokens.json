@@ -1,0 +1,539 @@
+{
+  "$description": "Exported from the Prism3D design file. Do not edit by hand: docs/design/figma-export.md says how to refresh it.",
+  "color": {
+    "$type": "color",
+    "bg": {
+      "$value": "#f6f1e7",
+      "$description": "Page background",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#1f242c"
+        }
+      }
+    },
+    "surface": {
+      "$value": "#fffdf8",
+      "$description": "Cards, the sidebar, panels",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#272d37"
+        }
+      }
+    },
+    "sunken": {
+      "$value": "#efe8da",
+      "$description": "Wells inside a surface: readings, secondary buttons",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#313844"
+        }
+      }
+    },
+    "ink": {
+      "$value": "#23262d",
+      "$description": "Text, and the nozzle in the mark",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#eceef1"
+        }
+      }
+    },
+    "muted": {
+      "$value": "#5f646e",
+      "$description": "Secondary text. At least 4.5:1 on bg, surface, and sunken",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#a4abb7"
+        }
+      }
+    },
+    "line": {
+      "$value": "#ddd3c1",
+      "$description": "Borders and dividers. Decorative, not for controls",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#3d4552"
+        }
+      }
+    },
+    "accent": {
+      "$value": "#2e3440",
+      "$description": "The main button, progress, the current place",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#e6e9ee"
+        }
+      }
+    },
+    "on-accent": {
+      "$value": "#ffffff",
+      "$description": "Text on the accent",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#1f242c"
+        }
+      }
+    },
+    "danger": {
+      "$value": "#b42318",
+      "$description": "Stop, remove, errors",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#f2807a"
+        }
+      }
+    },
+    "danger-bg": {
+      "$value": "#fbe9e6",
+      "$description": "Behind an error message",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#3a2a2d"
+        }
+      }
+    },
+    "field": {
+      "$value": "#8a8172",
+      "$description": "A text field's border. At least 3:1",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#7d8796"
+        }
+      }
+    },
+    "status": {
+      "printing": {
+        "$value": "#1f6fb8",
+        "$description": "Printing",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#6ca8ee"
+          }
+        }
+      },
+      "paused": {
+        "$value": "#a15c07",
+        "$description": "Paused",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f0b45a"
+          }
+        }
+      },
+      "finished": {
+        "$value": "#2c7a4b",
+        "$description": "Finished, and a printer that can be reached",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#5dc98a"
+          }
+        }
+      },
+      "failed": {
+        "$value": "#b42318",
+        "$description": "Failed",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f2807a"
+          }
+        }
+      },
+      "offline": {
+        "$value": "#6b6f78",
+        "$description": "Offline",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#8e95a1"
+          }
+        }
+      }
+    },
+    "thermal": {
+      "heat": {
+        "$value": "#c2410c",
+        "$description": "Heating, a target above the reading, recirculating air",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f59a5b"
+          }
+        }
+      },
+      "cool": {
+        "$value": "#0b6fa4",
+        "$description": "Cooling, exhausting air",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#62b6e6"
+          }
+        }
+      }
+    },
+    "spectrum": {
+      "red": {
+        "$value": "#e5484d",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#e5484d"
+          }
+        }
+      },
+      "orange": {
+        "$value": "#f76b15",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f76b15"
+          }
+        }
+      },
+      "yellow": {
+        "$value": "#ffc53d",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#ffc53d"
+          }
+        }
+      },
+      "green": {
+        "$value": "#30a46c",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#30a46c"
+          }
+        }
+      },
+      "blue": {
+        "$value": "#0090ff",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#0090ff"
+          }
+        }
+      },
+      "violet": {
+        "$value": "#8e4ec6",
+        "$description": "The logo only",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#8e4ec6"
+          }
+        }
+      }
+    },
+    "scrim": {
+      "$value": "#23262d",
+      "$description": "Behind dialogs and menus, and behind controls over a camera picture. Dark in either theme; each use sets its own opacity",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#23262d"
+        }
+      }
+    },
+    "light-on": {
+      "$value": "#ffce57",
+      "$description": "Fill of the lit chamber bulb on the card or camera",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#ffce57"
+        }
+      }
+    },
+    "on-scrim": {
+      "$value": "#fffdf8",
+      "$description": "Text and icons on the scrim",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#fffdf8"
+        }
+      }
+    },
+    "on-band-light": {
+      "$value": "#23262d",
+      "$description": "Dark text on a light filament color band",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#23262d"
+        }
+      }
+    },
+    "family": {
+      "red": {
+        "$value": "#e5484d",
+        "$description": "The filament catalog's color filter dot for red",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#e5484d"
+          }
+        }
+      },
+      "orange": {
+        "$value": "#f76b15",
+        "$description": "The filament catalog's color filter dot for orange",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f76b15"
+          }
+        }
+      },
+      "yellow": {
+        "$value": "#ffc53d",
+        "$description": "The filament catalog's color filter dot for yellow",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#ffc53d"
+          }
+        }
+      },
+      "green": {
+        "$value": "#30a46c",
+        "$description": "The filament catalog's color filter dot for green",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#30a46c"
+          }
+        }
+      },
+      "blue": {
+        "$value": "#0090ff",
+        "$description": "The filament catalog's color filter dot for blue",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#0090ff"
+          }
+        }
+      },
+      "purple": {
+        "$value": "#8e4ec6",
+        "$description": "The filament catalog's color filter dot for purple",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#8e4ec6"
+          }
+        }
+      },
+      "black": {
+        "$value": "#111111",
+        "$description": "The filament catalog's color filter dot for black",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#111111"
+          }
+        }
+      },
+      "white": {
+        "$value": "#f4f4f4",
+        "$description": "The filament catalog's color filter dot for white",
+        "$extensions": {
+          "app.prism3d.modes": {
+            "Dark": "#f4f4f4"
+          }
+        }
+      }
+    }
+  },
+  "type": {
+    "$type": "typography",
+    "page-title": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 700,
+        "fontSize": {
+          "value": 28,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 34,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "The page heading",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "headline": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 700,
+        "fontSize": {
+          "value": 20,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 26,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "A section or panel heading. Also the card's main fact, such as '1 h 30 m left'",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "card-title": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 600,
+        "fontSize": {
+          "value": 18,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 24,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "A printer's name on its card",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "body-strong": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 500,
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 20,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "The job name, emphasized body text",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "body": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 400,
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 20,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "Body text",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "secondary": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 400,
+        "fontSize": {
+          "value": 12,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 16,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "Captions, the model line. Use the muted color",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "label": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 600,
+        "fontSize": {
+          "value": 11,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 14,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 6,
+          "unit": "%"
+        }
+      },
+      "$description": "Labels, uppercase with 0.06em tracking",
+      "$extensions": {
+        "app.prism3d.textCase": "UPPER"
+      }
+    },
+    "reading": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 600,
+        "fontSize": {
+          "value": 22,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 26,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "A temperature or other reading",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "reading-small": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 600,
+        "fontSize": {
+          "value": 16,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 20,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "A reading in a dense card",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    }
+  }
+}

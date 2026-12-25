@@ -252,6 +252,16 @@ class Changes(unittest.TestCase):
         self.assertEqual(plan.composed, ENGINES)
         self.assertEqual(plan.checks, {"python", "source"})
 
+    def test_the_figma_export_its_generator_and_each_generated_file_select_the_tokens_check(self) -> None:
+        tokens = Selection(checks=frozenset({"tokens"}))
+        self.assertEqual(self.plan("docs/design/tokens.md", "docs/design/README.md"), tokens)
+        self.assertEqual(self.plan("tools/design/tokens.py"), Selection(checks=frozenset({"python", "tokens"})))
+        for path in ("figma-tokens.json", "foundation-tokens.css", "appearance-canvas.css"):
+            with self.subTest(path=path):
+                plan = self.plan(f"shared/web/{path}")
+                self.assertIn("tokens", plan.checks)
+                self.assertEqual((plan.web, plan.tool_jobs >= {"scripts"}), (WEB, True))
+
     def test_help_pages_and_images_check_links_and_build_only_their_own_publications(self) -> None:
         for app in APPS:
             for file in ("places.md", "inventory/images/shelf.png"):

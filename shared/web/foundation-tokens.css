@@ -1,5 +1,6 @@
-/* Design tokens from the Prism3D foundations (#89). docs/design/tokens.md lists each one and
-   what it is for. The initial canvas is in shared/web/appearance-canvas.css. */
+/* Generated from shared/web/figma-tokens.json by `python3 -m tools.design.tokens generate`. Do not edit.
+   docs/design/tokens.md lists each token and what it is for. The page background is in
+   shared/web/appearance-canvas.css. */
 :root {
   --surface: #fffdf8;
   --sunken: #efe8da;
@@ -20,9 +21,7 @@
 
   --thermal-heat: #c2410c;
   --thermal-cool: #0b6fa4;
-  --light-on: #ffce57;
 
-  /* The logo's spectrum. It is not a status or a series palette. */
   --spectrum-red: #e5484d;
   --spectrum-orange: #f76b15;
   --spectrum-yellow: #ffc53d;
@@ -30,14 +29,11 @@
   --spectrum-blue: #0090ff;
   --spectrum-violet: #8e4ec6;
 
-  /* Controls laid over a camera picture stay dark in either theme. */
   --scrim: #23262d;
+  --light-on: #ffce57;
   --on-scrim: #fffdf8;
-
-  /* Dark text on a light filament color band, in either theme. */
   --on-band-light: #23262d;
 
-  /* The filament catalog's color filter, one dot per color family, in either theme. */
   --family-red: #e5484d;
   --family-orange: #f76b15;
   --family-yellow: #ffc53d;
@@ -59,7 +55,7 @@
   --type-reading-small: 600 1rem / 1.25rem var(--font);
 }
 
-/* The foundations' Dark mode. The spectrum, the scrim and type are the same in both. */
+/* The foundations' Dark mode. A token that is the same in both modes is not repeated. */
 :root[data-color-scheme="dark"] {
   --surface: #272d37;
   --sunken: #313844;

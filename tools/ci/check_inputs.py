@@ -22,6 +22,13 @@ INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "source": ("*.rs", "*.ts", "*.tsx", "*.css", "tools/ci/ratchet*", "tools/ci/budget.py"),
     "migrations": ("*/migrations/*", "tools/ci/migration_numbers.py"),
+    "tokens": (
+        "shared/web/figma-tokens.json",
+        "shared/web/foundation-tokens.css",
+        "shared/web/appearance-canvas.css",
+        "docs/design/tokens.md",
+        "tools/design/*",
+    ),
     "queries": ("*/src/*.rs", "tools/ci/ast-grep/owner-queries/*", "bun.lock", "package.json"),
     "timeouts": (
         "apps/projects/service/src/discover/*",
@@ -130,7 +137,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "tools/process.py",
     ),
 }
-SCRIPT_CHECKS = frozenset({"python", "shell", "source"})
+SCRIPT_CHECKS = frozenset({"python", "shell", "source", "tokens"})
 LINT_CHECKS = frozenset(
     {"workflows", "queries", "timeouts", "api", "help", "site", "biome-config", "browser-tooling", "catalog-script"}
 )

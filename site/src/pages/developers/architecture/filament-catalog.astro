@@ -1,0 +1,120 @@
+---
+import { architecture, endpoint, filamentCatalog } from "../../../developers.ts";
+import Docs from "../../../layouts/Docs.astro";
+
+const sections = [
+  { anchor: "pipeline", title: "From sheet to spool" },
+  { anchor: "sources", title: "Which source wins?" },
+  { anchor: "snapshot", title: "Why ship a snapshot?" },
+  { anchor: "identity", title: "What survives an update?" },
+  { anchor: "lookup", title: "Which value should a client use?" },
+];
+---
+<Docs page={{ ...filamentCatalog, label: "Architecture", sections }}>
+  <p>A maker corrects the density of a filament. When will your integration see the new number?
+    That depends on which catalog the workshop runs and whether someone edited the spool.</p>
+
+  <h2 id="pipeline">From sheet to spool</h2>
+  <p>The <a href="https://github.com/burdick-dev/prism3d-filament-catalog">prism3d-filament-catalog</a> project
+    builds the reference data. Prism3D reads a published copy. No workshop sends its
+    inventory back to the catalog.</p>
+  <figure>
+    <ol role="list">
+      <li><strong>Sources</strong>Maker data sheets, Open Filament Database and OpenPrintTag</li>
+      <li><strong>Catalog project</strong>Match products and colors, check values and review changes</li>
+      <li><strong>Published snapshot</strong>Export a versioned dataset with a manifest and source credits</li>
+      <li><strong>Prism3D image</strong>Bundle one verified snapshot with Filament</li>
+      <li><strong>Workshop</strong>Refresh linked spools and apply each spool’s own edits</li>
+    </ol>
+    <figcaption>A source correction travels through two releases: a catalog snapshot, then a Prism3D image that includes it.</figcaption>
+  </figure>
+
+  <h2 id="sources">Which source wins?</h2>
+  <p>The catalog matches brands, products and colors across sources. A brand and material
+    alone don’t identify a product: the same maker can sell several kinds of PLA in black.
+    Matching too loosely combines different products; matching too strictly leaves duplicates.</p>
+  <p>The catalog chooses values field by field. The Open Filament Database supplies a starting
+    point and OpenPrintTag fills gaps. A checked maker’s specification takes precedence for
+    the properties it states. A sheet can supply the density without replacing a color supplied
+    by another source. The dataset records the source of each value so you can trace a
+    density back to its maker without attributing the entire record to that maker.</p>
+  <p>When a check rejects a value, the catalog records why in its <strong>errata</strong>.
+    For example, a temperature outside a plausible nozzle range shouldn’t become a recommendation.
+    A valid value losing to a higher-priority source is a different case: it isn’t an error.</p>
+
+  <h2 id="snapshot">Why ship a snapshot?</h2>
+  <p>The project publishes a versioned package at <code>ghcr.io/burdick-dev/filament-catalog</code>.
+    Its compressed SQLite database, color index and per-brand JSON Lines files describe the
+    same snapshot. If you need the whole dataset with provenance, use the published files
+    and their license and credits. They contain no workshop stock counts.</p>
+  <p>Prism3D pins a version and digest rather than following the newest tag. The image build
+    verifies the package and the SQLite file against their digests. At startup Filament
+    checks the database against the expected schema, known sources and color aliases before
+    serving it read-only in memory. An incompatible snapshot fails validation rather than
+    silently changing how a field is read.</p>
+  <p>Catalog queries work without internet access or a separate catalog server. The trade-off
+    is freshness: publishing a correction alone won’t change a running workshop. The workshop
+    must start an image that bundles the new snapshot.</p>
+
+  <h2 id="identity">What survives an update?</h2>
+  <p>A linked spool stores a catalog color ID, a copy of the product details and separate
+    edits. An old ID can resolve through an alias when two records turn out to be the same
+    color. If a snapshot lacks the color entirely, Filament keeps the saved link and copy.
+    It doesn’t guess a replacement from the color name.</p>
+  <p>For example, suppose the catalog changes a density from 1.24 to 1.25 g/cm³. Here’s what
+    a client reading two linked spools sees after the refresh:</p>
+  <table>
+    <thead><tr><th scope="col">Spool</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Uses catalog</th><td>1.24</td><td>1.25</td></tr>
+      <tr><th scope="row">Local edit</th><td>1.27</td><td>1.27</td></tr>
+    </tbody>
+  </table>
+  <p>Both copies receive the correction. The second spool still reports 1.27 because the
+    workshop’s edit takes precedence. It changes neither the other spool nor the catalog.</p>
+
+  <h2 id="lookup">Which value should a client use?</h2>
+  <ul>
+    <li>For a physical spool, <a href={endpoint("filament", "getSpool").href}>read the spool</a> with <code>spools:read</code>.
+      Use <code>filament.density</code> with its unit.
+      Check <code>filament.edited</code> for <code>density</code> rather than inferring an edit
+      from a difference in numbers.</li>
+    <li>For the workshop’s reference value, use <code>catalog:read</code>. First,
+      use <code>filament.color_id</code> to <a href={endpoint("filament", "getCatalogColor").href}>look up the color</a>.
+      Use the returned <code>filament.id</code> to <a href={endpoint("filament", "getCatalogFilament").href}>read the filament</a>.
+      If the color ID is null, there’s no link to follow. A missing color doesn’t invalidate
+      the saved spool.</li>
+    <li>For products and local counts together, <a href={endpoint("filament", "searchCatalog").href}>search
+      the catalog</a>. See <a href={`${architecture.href}#request`}>how Prism3D answers that request</a>.</li>
+  </ul>
+</Docs>
+
+<style>
+  figure ol {
+    list-style: none;
+    padding: 0;
+  }
+  figure li {
+    position: relative;
+    margin: 0 0 0 0.375rem;
+    border-left: 2px solid var(--line);
+    padding: 0 0 1rem 1.25rem;
+  }
+  figure li:last-child {
+    border-color: transparent;
+    padding-bottom: 0;
+  }
+  figure li::before {
+    content: "";
+    position: absolute;
+    left: calc(-0.375rem - 1px);
+    top: 0.375rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  figure strong {
+    display: block;
+  }
+</style>

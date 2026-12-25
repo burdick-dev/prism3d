@@ -26,11 +26,17 @@ function yamlValue(source: string): unknown {
   }
 }
 
+const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+/** An ID and a title, and nothing else. */
 function isFrontMatter(value: unknown): value is FrontMatter {
   if (typeof value !== "object" || value === null || Object.keys(value).length !== 2) return false;
-  if (!("id" in value) || !("title" in value)) return false;
-  const { id, title } = value;
-  return typeof id === "string" && helpId.test(id) && typeof title === "string" && title.trim().length > 0;
+  const { id, title }: { readonly id?: unknown; readonly title?: unknown } = value;
+  return isHelpId(id) && isText(title);
+}
+
+function isHelpId(value: unknown) {
+  return isText(value) && helpId.test(value);
 }
 
 function frontMatter(tree: Root): FrontMatter | null {

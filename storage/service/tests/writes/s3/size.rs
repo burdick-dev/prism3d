@@ -3,18 +3,24 @@ use prism3d_contracts::storage::objects_v1::{
 };
 use prism3d_storage::registry::LocalRegistry;
 use sha2::{Digest, Sha256};
+use tokio::sync::oneshot;
 
 use super::super::common::Fixture;
 use super::*;
 
 const FIVE_GIB: u64 = 5 * 1024 * 1024 * 1024;
 const OPAQUE_BYTES: u64 = 64 * 1024 * 1024 + 1;
+const FULL_BUCKET: &[u8] = &[0x35; TEST_BUDGET as usize];
 
-async fn registry(fixture: &Fixture, bucket: &BucketFixture) -> (LocalRegistry, LocationId) {
+async fn registry(
+    fixture: &Fixture,
+    bucket: &BucketFixture,
+    budget: u64,
+) -> (LocalRegistry, LocationId) {
     let registry = fixture
         .connect()
         .await
-        .with_s3(bucket.deployment_with_budget(DEPLOYMENT_KEY, &bucket.name, FIVE_GIB + 1));
+        .with_s3(bucket.deployment_with_budget(DEPLOYMENT_KEY, &bucket.name, budget));
     let (issuer, audience) = bind_caller_audience();
     let caller = issuer.issue(prism3d_contracts::host::identity_v1::ProfileId::from(
         Uuid::new_v4(),
@@ -28,10 +34,136 @@ async fn registry(fixture: &Fixture, bucket: &BucketFixture) -> (LocalRegistry, 
 }
 
 #[tokio::test]
+async fn owners_competing_for_the_last_bucket_space_keep_one_reservation_across_restart() {
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (first, location) = registry(&fixture, &bucket, TEST_BUDGET).await;
+        let second = fixture
+            .connect()
+            .await
+            .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name));
+        let left = Uuid::new_v4().into();
+        let right = Uuid::new_v4().into();
+        let (a, access) = bind_owner(left);
+        let (b, other_access) = bind_owner(right);
+        // Identical write IDs in different owner namespaces are not retries.
+        let intent = request(location, FULL_BUCKET);
+        let one = first.objects(access);
+        let two = second.objects(other_access);
+        let (winner, loser) = match tokio::join!(one.reserve(&a, intent), two.reserve(&b, intent)) {
+            (Ok(WriteStatus::Reserved), Err(StorageError::Capacity)) => (left, right),
+            (Err(StorageError::Capacity), Ok(WriteStatus::Reserved)) => (right, left),
+            results => panic!("expected exactly one owner to fit: {results:?}"),
+        };
+        drop((first, second));
+
+        let restarted = fixture
+            .connect()
+            .await
+            .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name));
+        let (grant, access) = bind_owner(winner);
+        let objects = restarted.objects(access);
+        assert_eq!(
+            objects.reserve(&grant, intent).await,
+            Ok(WriteStatus::Reserved)
+        );
+        let (other, access) = bind_owner(loser);
+        let peer = restarted.objects(access);
+        assert_eq!(
+            peer.write_status(&other, intent.id).await,
+            Err(StorageError::Missing)
+        );
+        assert_eq!(
+            peer.reserve(&other, intent).await,
+            Err(StorageError::Capacity)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (registry, location) = registry(&fixture, &bucket, TEST_BUDGET).await;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let intent = request(location, FULL_BUCKET);
+        objects.reserve(&grant, intent).await.unwrap();
+        objects
+            .stage(&grant, intent.id, &mut Slice(FULL_BUCKET))
+            .await
+            .unwrap();
+        objects.verify(&grant, intent.id).await.unwrap();
+        let reference = objects.publish(&grant, intent.id).await.unwrap();
+        let range = ByteRange {
+            offset: TEST_BUDGET - 1,
+            length: 1,
+        };
+        let mut reader = objects.open_range(&grant, reference, range).await.unwrap();
+        let release = ReleaseRequest {
+            id: Uuid::new_v4().into(),
+            reference,
+        };
+        let (other, access) = bind_owner(Uuid::new_v4().into());
+        let peer = registry.objects(access);
+        let next = request(location, BYTES);
+        for _ in 0..2 {
+            objects.release(&grant, release).await.unwrap();
+            assert_eq!(
+                peer.reserve(&other, next).await,
+                Err(StorageError::Capacity)
+            );
+        }
+        let mut byte = [0];
+        assert_eq!(reader.read(&mut byte).await.unwrap(), 1);
+        assert_eq!(byte, [0x35]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn abandonment_cannot_refund_bucket_space_while_an_upload_can_still_finish() {
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (registry, location) = registry(&fixture, &bucket, TEST_BUDGET).await;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let intent = request(location, FULL_BUCKET);
+        objects.reserve(&grant, intent).await.unwrap();
+        let (entered, ready) = oneshot::channel();
+        let (resume, until) = oneshot::channel();
+        let mut source = Paused {
+            bytes: Slice(FULL_BUCKET),
+            pause: Some(Pause(entered, until)),
+        };
+        let abandon = async {
+            // Staging has all the bytes but is still waiting for EOF before PUT.
+            ready.await.unwrap();
+            objects.abandon(&grant, intent.id).await.unwrap();
+            let (other, access) = bind_owner(Uuid::new_v4().into());
+            let peer = registry.objects(access);
+            assert_eq!(
+                peer.reserve(&other, request(location, BYTES)).await,
+                Err(StorageError::Capacity)
+            );
+            resume.send(Ok(())).unwrap();
+        };
+        let (stage, ()) = tokio::join!(objects.stage(&grant, intent.id, &mut source), abandon);
+        assert_eq!(stage, Err(StorageError::Uncertain));
+        assert_eq!(
+            objects.write_status(&grant, intent.id).await,
+            Ok(WriteStatus::Abandoned)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn single_put_limit_is_independent_of_the_bucket_budget_and_leaves_no_charge() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;
-        let (registry, location) = registry(&fixture, &bucket).await;
+        let (registry, location) = registry(&fixture, &bucket, FIVE_GIB + 1).await;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
         let objects = registry.objects(access);
         let mut large = request(location, b"");
@@ -100,7 +232,7 @@ async fn assert_opaque(reader: &mut dyn ByteStream) {
 async fn opaque_payload_above_the_old_cap_is_published_and_read_back_exactly() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;
-        let (registry, location) = registry(&fixture, &bucket).await;
+        let (registry, location) = registry(&fixture, &bucket, FIVE_GIB + 1).await;
         let (grant, access) = bind_owner(Uuid::new_v4().into());
         let objects = registry.objects(access);
         let write = WriteRequest {

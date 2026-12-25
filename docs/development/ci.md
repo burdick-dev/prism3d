@@ -104,7 +104,10 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 
 ## Today
 
-The Repository workflow runs on pull requests. A new run cancels the previous run for that PR, including any wait for Codecov. Other PRs and the workflows on `main` run independently.
+`main` requires [RWX: Prism3D](#rwx-primary-check) from RWX Integration, plus attribution and
+Semgrep from GitHub Actions. The Actions `Repository` workflow runs independently for comparison
+and publication, not as a second merge requirement. A new run cancels the previous run for that
+PR, including any wait for Codecov. Other PRs and workflows on `main` run independently.
 
 `main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. CodeRabbit summaries belong in its walkthrough comment, not the description.
 
@@ -135,7 +138,7 @@ Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vu
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. [Filament](../../apps/filament/service/migrations/README.md) keeps matching versions across two independent engine histories. If two files in one history collide, renumber only the new, unshipped migration. This check does not replace the database tests.
 
 In the [Repository workflow](../../.github/workflows/repo.yml), documentation-only changes run selection
-and the required verdict without application lint, builds, tests, catalog, packaging or coverage.
+and the comparison verdict without application lint, builds, tests, catalog, packaging or coverage.
 Independent policy workflows are not part of this selector. Selection uses both paths of a rename.
 
 | Tested-merge input | Evidence selected |
@@ -173,11 +176,13 @@ even if GitHub reports an aggregate matrix result of success. Browser runs do no
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
-## RWX shadow checks
+## RWX primary check
 
 [`benchmark.yml`](../../.rwx/benchmark.yml) runs alongside Actions on same-repository PRs to `main`.
-`RWX: Prism3D shadow` is advisory. It is not required by branch protection and cannot replace
-`Repository`, attribution, or Semgrep. There is no push, fork, deployment or release trigger.
+`RWX: Prism3D` is the whole-run status, including the uncached [coverage gate](#coverage)
+when the plan selects owners. There is no push, fork, deployment or release trigger.
+Forks therefore cannot satisfy the RWX requirement. Changing the check name requires a coordinated
+update to the `Protect main` ruleset; keep it bound to RWX Integration, not any status of that name.
 New commits supersede older runs of the same PR, not other PRs.
 
 RWX fetches the public `refs/pull/<number>/merge` at depth two. The **head** in the event must be
@@ -194,13 +199,13 @@ owner files. Rust tasks still include **all Rust workspace sources** for Cargo t
 plus external fixtures. Thus a Rust edit can invalidate more than one selected Rust task. RWX's
 content cache can reuse successful tasks across commits; no task exports a writable tool cache to
 Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner reports and validates
-them. It never publishes to Codecov or Repowise. Only Actions enforces coverage thresholds and
-checks merge-specific completion receipts. No RWX artifact is accepted by the GitHub gate.
+them. RWX evaluates those reports directly without a PR upload credential. Actions checks its own
+merge-specific browser receipts and publishes its own measurements; no PR artifact crosses providers.
 The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
 
 ### Captain results
 
-Only the advisory RWX test tasks install Captain (`rwx/install-captain 1.2.0`, CLI `v2.9.2`).
+Only the RWX test tasks install Captain (`rwx/install-captain 1.2.0`, CLI `v2.9.2`).
 [RWX supplies authentication](https://www.rwx.com/docs/captain/ci-platforms/rwx); do not add a token,
 vault or Actions secret. Captain uploads from RWX are included under standard pricing. The test
 tasks still cost runner time, including installation, parsing and upload.
@@ -228,7 +233,7 @@ task. There is no separate uploader on a cache hit. Attribute results on a hit t
   host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair and `composed-postgres`.
   The normal console output, failure evidence
   and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
-- The shadow uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
+- RWX uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
   including the same discovery root and pattern. There are no pytest or Vitest lanes.
 
 Only identity, relative file, project, outcome and measured duration go into the new report. Keep
@@ -269,8 +274,9 @@ Check the pinned RWX compiler and Bun versions against Actions. Compare cold and
 review edit, an unrelated base update and a real dependency change. Record which tasks actually ran,
 dependency versus test-result hits, time to first task, wall time, runner size and billed compute.
 Use `rwx results RUN_ID --json` and `CacheHitFromTaskID` to distinguish a hit from skipped work.
-Cached tasks may report the original execution's duration. To stop the comparison, remove the
-`on.github` trigger and the PR concurrency pool; no Actions changes are necessary.
+Cached tasks may report the original execution's duration. Do not disable the RWX trigger while
+the status is required. To roll back, first verify the current Actions `Repository` job and restore
+its required check from GitHub Actions in place of the RWX status.
 
 ## Local preflight
 
@@ -673,7 +679,7 @@ and publication need no server.
 The `shared` lane is the plain Cargo control: only the fixture test needs PostgreSQL there.
 Its parent owns one Testcontainer and lends it to its subprocesses, as in Main's fallback job.
 Under the workspace job that test borrows the enclosing server instead. The same owner commands
-run on Actions and the advisory RWX shadow.
+run on RWX and Actions.
 
 The disposable job server allows 256 connections. At 18 test threads the Filament → Machines
 peer lane reached 137 simultaneous clients across owner pools, background workers and listeners.
@@ -762,6 +768,31 @@ by scope: that experiment ran Library alone, not the full Projects owner.
 
 ## Coverage
 
+### Required on RWX
+
+The uncached [coverage-gate](../../tools/ci/coverage/rwx.py) reads only this run's validated
+`coverage` task's `owner-reports` artifact and the verified two-parent checkout. It applies
+the ignore rules and targets in `codecov.yml`. A full selection with no relative file floors
+needs no external report. A missing selected report, a changed production file without coverage,
+invalid counts, or a threshold failure fails the RWX run.
+
+- Patch: at least 95% of measured lines added or changed in production files against the merge's
+  first parent. Compare renamed files to their original blobs. No changed executable lines means
+  no patch denominator, not an exemption from project or file checks.
+- Project: at least 95% across selected owners plus **only** omitted owners' exact Main file totals.
+  Fresh measurements replace a selected owner as a unit. No PR verdict is carried over.
+- [Whole-file floors](#whole-file-coverage): use the same thresholds and rename handling as Actions.
+  If a previous measurement is needed, use only the exact tested base.
+
+For an omitted owner or a relative floor, RWX verifies one complete set of Main uploads and a
+complete, consistent file report for that first parent via the public Codecov API. The bounded
+wait can extend only while the matching Main workflow is active. Recover the exact Main run first
+if its publication failed. Re-run the gate on the same tested tree or update the PR against a
+measured base. Never substitute the latest available report. Docs-only changes select neither
+coverage task.
+
+### Publication and comparison on Actions
+
 On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass. A Repowise upload failure warns without failing CI.
 
 Main runs web (`test:release` and `test:elements`) alongside the three Rust jobs. **Collect coverage**
@@ -836,7 +867,7 @@ Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
 ### Whole-file coverage
 
-The required `Repository` check also evaluates each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
+Both RWX and the independent `Repository` check evaluate each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
 
 | File on the PR base | Minimum on the PR head |
 | --- | --- |

@@ -15,7 +15,7 @@ from tools.ci.rwx_owners import coverage_task
 from tools.process import ROOT, run
 
 
-class ShadowPlan(unittest.TestCase):
+class PrimaryPlan(unittest.TestCase):
     def test_docs_do_not_generate_tasks_or_start_installers(self) -> None:
         plan = select(["docs/development/ci.md"], {})
         with tempfile.TemporaryDirectory() as directory, patch("tools.ci.rwx.write_selection", return_value=plan):
@@ -44,6 +44,7 @@ class ShadowPlan(unittest.TestCase):
                 self.assertEqual("web-release" in keys, bool(plan.web))
                 self.assertEqual("rust-lint" in keys, bool(plan.rust_lint))
                 self.assertEqual("coverage" in keys, bool(plan.coverage))
+                self.assertEqual("coverage-gate" in keys, bool(plan.coverage))
                 self.assertEqual(keys & {"scripts", "package", "lint"}, plan.tool_jobs)
                 self.assertEqual("migrations" in keys, "migrations" in plan.checks)
                 self.assertTrue({f"browser-{name}" for name in plan.browser} <= keys)

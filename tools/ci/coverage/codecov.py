@@ -98,6 +98,7 @@ class Settings:
 
     ignore: tuple[str, ...]
     project_target: str
+    patch_target: str = ""
 
 
 class Outcome(Enum):
@@ -238,12 +239,20 @@ def project_passed(report: Report, sha: str, target: str) -> bool:
     """
     if report.commitid != sha or report.state != "complete":
         return False
-    totals = checked_totals(report.totals, "project")
-    if not re.fullmatch(r"\d+(\.\d+)?%", target):
-        raise ToolError(f"Invalid project target: {target}")
-    if totals.hits * 100 < totals.lines * Decimal(target[:-1]):
-        raise ProjectBelowTargetError(totals, target)
+    require_project(checked_totals(report.totals, "project"), target)
     return True
+
+
+def percentage(target: str) -> Decimal:
+    """Compare integer line counts to the configured percentage without rounding."""
+    if not re.fullmatch(r"\d+(\.\d+)?%", target):
+        raise ToolError(f"Invalid coverage target: {target}")
+    return Decimal(target[:-1])
+
+
+def require_project(totals: Totals, target: str) -> None:
+    if totals.hits * 100 < totals.lines * percentage(target):
+        raise ProjectBelowTargetError(totals, target)
 
 
 def report_files(report: Report, sha: str) -> tuple[FileReport, ...] | None:
@@ -373,12 +382,16 @@ def parse_report(value: object) -> Report:
 
 
 def parse_settings(value: object) -> Settings:
-    """Read the ignore globs and the project target from codecov.yml's parsed content."""
+    """Read ignore globs and both line targets from codecov.yml's parsed content."""
     fields = _mapping(value)
-    target: object = fields
-    for key in ("coverage", "status", "project", "default", "target"):
-        target = _mapping(target).get(key)
-    return Settings(tuple(_text(pattern) for pattern in _items(fields.get("ignore"))), _text(target))
+    status = _mapping(_mapping(fields.get("coverage")).get("status"))
+
+    def target(name: str) -> str:
+        return _text(_mapping(_mapping(status.get(name)).get("default")).get("target"))
+
+    return Settings(
+        tuple(_text(pattern) for pattern in _items(fields.get("ignore"))), target("project"), target("patch")
+    )
 
 
 def read_settings(path: Path = Path("codecov.yml")) -> Settings:

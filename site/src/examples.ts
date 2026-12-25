@@ -10,7 +10,7 @@ function body(type: string, value: unknown) {
 
 export function examples(operation: Endpoint) {
   const lines = [`${operation.method} ${operation.path}`];
-  if (operation.scopes.length) lines.push("Authorization: Bearer <token>");
+  if (operation.grants.length) lines.push("Authorization: Bearer <token>");
   const request = lines.join("\n");
   const requests = Object.entries(operation.requestBody?.content ?? {}).flatMap(([type, media]) =>
     Object.values(media.examples).map(({ value }) => ({

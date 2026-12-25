@@ -9,6 +9,57 @@ function page(path: string) {
   return template.content;
 }
 
+function blocks(path: string) {
+  return Array.from(page(path).querySelectorAll("article pre code"), (el) => el.textContent);
+}
+
+test("the read-only grant stays in the form body and returns the requested scope", () => {
+  const [request, response] = blocks("guides");
+  const [headers, form] = request?.split("\n\n") ?? [];
+  expect(headers?.split("\n")).toEqual([
+    "POST /api/filament/v1/token HTTP/1.1",
+    "Host: workshop.example",
+    "Content-Type: application/x-www-form-urlencoded",
+    `Content-Length: ${form?.length}`,
+  ]);
+  expect(Object.fromEntries(new URLSearchParams(form))).toEqual({
+    grant_type: "client_credentials",
+    client_id: "CLIENT_ID",
+    client_secret: "CLIENT_SECRET",
+    scope: "spools:read",
+  });
+  expect(JSON.parse(response ?? "null")).toEqual({
+    access_token: "ACCESS_TOKEN",
+    token_type: "Bearer",
+    expires_in: 3600,
+    scope: "spools:read",
+  });
+});
+
+test("inventory sends the bearer header on both pages and carries the opaque cursor forward", () => {
+  const [first, result, second] = blocks("guides/inventory");
+  expect(first?.split("\n")).toEqual([
+    "GET /api/filament/v1/spools?limit=1 HTTP/1.1",
+    "Host: workshop.example",
+    "Authorization: Bearer ACCESS_TOKEN",
+  ]);
+  const response = JSON.parse(result ?? "null");
+  expect(response.items[0].amount.remaining).toEqual({ value: 0, unit: "g" });
+  expect(second?.split("\n")).toEqual([
+    `GET /api/filament/v1/spools?limit=1&cursor=${response.next} HTTP/1.1`,
+    "Host: workshop.example",
+    "Authorization: Bearer ACCESS_TOKEN",
+  ]);
+});
+
+test("Spoolman uses a server request without credentials and JSON-encoded extras in the array", () => {
+  const [request, result] = blocks("guides/spoolman");
+  expect(request?.split("\n")).toEqual(["GET /spoolman/api/v1/spool HTTP/1.1", "Host: workshop.example"]);
+  const [spool] = JSON.parse(result ?? "null");
+  expect(spool.id).toBe(31);
+  expect(JSON.parse(spool.extra.code)).toBe("P3X8R");
+});
+
 test("the reference keeps identical operation IDs separate and resolves inherited parameters", () => {
   const filament = page("api/filament/getSpool");
   const spoolman = page("api/spoolman/getSpool");
@@ -16,8 +67,8 @@ test("the reference keeps identical operation IDs separate and resolves inherite
   expect(spoolman.querySelector("article p code")?.textContent).toBe("/spoolman/api/v1/spool/{spool_id}");
   expect(filament.querySelector("tbody td")?.textContent).toBe("code");
   expect(spoolman.querySelector("tbody td")?.textContent).toBe("spool_id");
-  expect(filament.querySelector("article a code")?.textContent).toBe("spools:read");
-  expect(spoolman.querySelector("article a code")).toBeNull();
+  expect(filament.querySelector("article li code")?.textContent).toBe("spools:read");
+  expect(spoolman.querySelector("article li code")).toBeNull();
 });
 
 test("the label operation carries every format, its default and the binary response types", () => {

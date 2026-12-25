@@ -6,21 +6,24 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 // Both contracts are self-contained. Never read a file or URL supplied by a reference.
+function component(root: unknown, ref: string) {
+  if (!ref.startsWith("#/components/")) throw new Error(`Unsupported OpenAPI reference: ${ref}`);
+  let target = root;
+  for (const key of ref.slice(2).split("/")) {
+    if (!object(target) || !Object.hasOwn(target, key)) throw new Error(`Missing OpenAPI reference: ${ref}`);
+    target = target[key];
+  }
+  return target;
+}
+
 function resolve(root: unknown, value: unknown, trail: readonly string[] = []): unknown {
   if (Array.isArray(value)) return value.map((item: unknown) => resolve(root, item, trail));
   if (!object(value)) return value;
   const { $ref, ...fields } = value;
   const siblings = Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, resolve(root, item, trail)]));
   if ($ref === undefined) return siblings;
-  if (typeof $ref !== "string" || !$ref.startsWith("#/components/") || trail.includes($ref)) {
-    throw new Error(`Unsupported or circular OpenAPI reference: ${$ref}`);
-  }
-  let target = root;
-  for (const key of $ref.slice(2).split("/")) {
-    if (!object(target) || !Object.hasOwn(target, key)) throw new Error(`Missing OpenAPI reference: ${$ref}`);
-    target = target[key];
-  }
-  const definition = resolve(root, target, [...trail, $ref]);
+  if (typeof $ref !== "string" || trail.includes($ref)) throw new Error(`Invalid or circular reference: ${$ref}`);
+  const definition = resolve(root, component(root, $ref), [...trail, $ref]);
   if (!object(definition)) throw new Error(`Invalid OpenAPI reference: ${$ref}`);
   return { ...definition, ...siblings };
 }
@@ -42,7 +45,8 @@ const parameter = z.object({
   required: z.boolean().default(false),
   schema,
 });
-const security = z.array(z.record(z.string(), z.array(z.string())));
+// These contracts use one OAuth grant, not alternative authentication methods.
+const security = z.array(z.record(z.string(), z.array(z.string()))).max(1);
 const operation = z.object({
   operationId: z.string().regex(/^[a-zA-Z0-9_-]+$/),
   tags: z.tuple([z.string()]),
@@ -87,18 +91,17 @@ function parse(source: string) {
   return document.parse(resolve(data, data));
 }
 
-function scopes(api: z.infer<typeof document>, requirements: z.infer<typeof security>) {
-  return requirements.flatMap((requirement) =>
-    Object.entries(requirement).flatMap(([scheme, names]) => {
-      const flow = api.components.securitySchemes[scheme]?.flows.clientCredentials;
-      if (!flow) throw new Error(`Missing security scheme: ${scheme}`);
-      return names.map((name) => {
-        const description = flow.scopes[name];
-        if (!description) throw new Error(`Missing OAuth scope: ${name}`);
-        return { name, description, tokenUrl: flow.tokenUrl };
-      });
-    }),
-  );
+function grants(api: z.infer<typeof document>, requirements: z.infer<typeof security>) {
+  return Object.entries(requirements[0] ?? {}).map(([scheme, names]) => {
+    const flow = api.components.securitySchemes[scheme]?.flows.clientCredentials;
+    if (!flow) throw new Error(`Missing security scheme: ${scheme}`);
+    const scopes = names.map((name) => {
+      const description = flow.scopes[name];
+      if (!description) throw new Error(`Missing OAuth scope: ${name}`);
+      return { name, description };
+    });
+    return { tokenUrl: flow.tokenUrl, scopes };
+  });
 }
 
 export function readOperations(api: string, source: string) {
@@ -122,7 +125,7 @@ export function readOperations(api: string, source: string) {
         href: `/developers/api/${api}/${id}/`,
         title: op["x-refused"] ? `${op.summary}: ${method} ${path}` : op.summary,
         parameters: [...inputs.values()],
-        scopes: scopes(contract, op.security ?? contract.security),
+        grants: grants(contract, op.security ?? contract.security),
       };
     });
   });

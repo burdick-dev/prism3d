@@ -3,6 +3,7 @@ import { authentication, compatibility, endpoint, inventory } from "../../../dev
 import Docs from "../../../layouts/Docs.astro";
 
 const list = endpoint("filament", "listSpools");
+const next = "b2Zmc2V0OjE";
 const sections = [
   { anchor: "first-page", title: "Read the first page" },
   { anchor: "cursor", title: "Follow the cursor" },
@@ -22,12 +23,12 @@ Authorization: Bearer ACCESS_TOKEN`}</code></pre>
     not the filament name. An amount includes its unit. Here’s part of a response, with unrelated fields omitted:</p>
   <pre><code>{JSON.stringify({
     items: [{ code: "P9WZT", state: "used_up", amount: { remaining: { value: 0, unit: "g" } } }],
-    next: "eyJhZnRlciI6IlA5V1pUIn0",
+    next,
   }, null, 2)}</code></pre>
   <h2 id="cursor">Follow the cursor</h2>
   <p>Use <code>next</code> as the next request’s <code>cursor</code>. Treat it as opaque:
     URL-encode it without decoding its contents. Keep the same filters and bearer header.</p>
-  <pre><code>{`${list.method} ${list.path}?limit=1&cursor=eyJhZnRlciI6IlA5V1pUIn0 HTTP/1.1
+  <pre><code>{`${list.method} ${list.path}?limit=1&cursor=${encodeURIComponent(next)} HTTP/1.1
 Host: workshop.example
 Authorization: Bearer ACCESS_TOKEN`}</code></pre>
   <p>Process that page, then repeat with its own cursor. Stop only after reading the items on

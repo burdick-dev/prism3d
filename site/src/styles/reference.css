@@ -80,7 +80,7 @@
   }
 
   .developers table[aria-labelledby="parameters"] th:nth-child(2) {
-    width: 16%;
+    width: 3.25rem;
   }
 
   .developers table[aria-labelledby="responses"] th:first-child {

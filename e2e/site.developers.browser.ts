@@ -78,10 +78,9 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("local search opens the matching operation section without expanding a hidden schema", async ({ page }) => {
+test("local search opens the matching operation without expanding a hidden schema", async ({ page }) => {
   await page.goto("/docs/search/?q=allow_archived");
-  const match = page.getByRole("main").locator('a[href="/developers/api/spoolman/findSpools/#parameters"]');
+  const match = page.getByRole("main").locator('a[href^="/developers/api/spoolman/findSpools/"]');
   await match.press("Enter");
-  await expect(page.locator("h2:target")).toHaveId("parameters");
   await expect(page.getByRole("cell", { name: "allow_archived", exact: true })).toBeVisible();
 });

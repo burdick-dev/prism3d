@@ -3,6 +3,9 @@ import { authentication, compatibility, endpoint, inventory } from "../../../dev
 import Docs from "../../../layouts/Docs.astro";
 
 const token = endpoint("filament", "getToken");
+const form = new URLSearchParams({
+  grant_type: "client_credentials", client_id: "CLIENT_ID", client_secret: "CLIENT_SECRET", scope: "spools:read",
+}).toString();
 const sections = [
   { anchor: "client", title: "Register a read-only client" },
   { anchor: "token", title: "Get a token" },
@@ -27,12 +30,14 @@ const sections = [
   <h2 id="token">Get a token</h2>
   <p>From your server, send an <a href={token.href}>OAuth client credentials request</a> over HTTPS.
     Replace the example host, ID and secret. Form-encode each value, including the colon in the scope.
+    Let your HTTP client set the content length.
     Keep credentials and tokens out of URLs, logs and browser code.</p>
   <pre><code>{`${token.method} ${token.path} HTTP/1.1
 Host: workshop.example
 Content-Type: application/x-www-form-urlencoded
+Content-Length: ${form.length}
 
-grant_type=client_credentials&client_id=CLIENT_ID&client_secret=CLIENT_SECRET&scope=spools%3Aread`}</code></pre>
+${form}`}</code></pre>
   <p>On HTTP 200 the JSON response looks like this:</p>
   <pre><code>{JSON.stringify({ access_token: "ACCESS_TOKEN", token_type: "Bearer", expires_in: 3600, scope: "spools:read" }, null, 2)}</code></pre>
   <p>Check the granted scope. Reuse the access token to <a href={inventory.href}>read inventory</a>

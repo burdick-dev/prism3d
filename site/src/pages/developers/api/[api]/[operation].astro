@@ -23,10 +23,13 @@ const label = `API reference › ${entry.label}`;
     <h1>{entry.title}</h1>
     <p class="method"><span>{entry.method}</span> <code>{entry.path}</code></p>
     {entry.description?.trim().split("\n\n").map((paragraph) => <p><ApiText text={paragraph} /></p>)}
-    {entry.scopes.map(({ name, description, tokenUrl }) => (
-      <p>OAuth 2.0 · <a href={authentication.href}><code>{name}</code></a> · {description}
-        <br />Client credentials: <code>{tokenUrl}</code>
-      </p>
+    {entry.grants.map(({ scopes, tokenUrl }) => (
+      <Fragment>
+        <p><a href={authentication.href}>OAuth 2.0 client credentials</a> · <code>{tokenUrl}</code></p>
+        {scopes.length > 0 && (
+          <ul>{scopes.map(({ name, description }) => <li><code>{name}</code> · {description}</li>)}</ul>
+        )}
+      </Fragment>
     ))}
     {entry.parameters.length > 0 && (
       <Fragment>

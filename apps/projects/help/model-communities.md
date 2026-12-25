@@ -9,8 +9,8 @@ To find a public model, connect a **search provider**. To verify your MyMiniFact
 
 Open **Settings → Library → Search providers**. Choose one way to search:
 
-- **Built-in search:** Under **SearXNG**, choose **Manage → Choose engines**. Select at least one engine, **Save**, then **Test connection**. Look for **Ready**. No personal key is needed. If an engine has been removed, use **Change engines** and save a new selection.
-- **Hosted search:** Choose **Add** beside **Brave Search** or **Tavily**, enter your personal API key for that service and choose **Test and save**. Use **Manage → Test connection** to recheck it. If your workshop offers **Serper**, check that you're eligible for its business service before connecting. Tests, searches and additional pages may use credits.
+- **Built-in search:** [Choose engines for SearXNG](help:projects.built-in-search), then use **Test connection**. Look for **Ready**. You don't need a personal key.
+- **Hosted search:** [Connect Brave Search or Tavily](help:projects.search-providers#set-up-a-provider) with your own API key. Check for **Connected** after **Test and save**. If your workshop offers **Serper**, check that you're eligible for its business service before connecting. Tests, searches and additional pages may use credits.
 
 In **Library → Discover**, select the provider under **Search with**, keep one site selected under **Search in**, and search for a public term such as `spool holder`. Check the provider shown with the results. Changing the provider doesn't send the query. Press **Search** to try another one.
 
@@ -19,7 +19,7 @@ In **Library → Discover**, select the provider under **Search with**, keep one
 
 ## Use a community site
 
-MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space are search filters. The workshop's list may differ. Add a public domain under **Settings → Library → Discover communities** to include it for your profile. A filter doesn't connect an account.
+MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space are search filters. The workshop's list may differ. You can [add a public domain](help:projects.discover-communities) for your profile. A filter doesn't connect an account.
 
 Choose **Open on site** to review the listing and license. To [bring a community download into Library](help:projects.import#bring-in-a-community-download), choose **Import this model** in Discover and download the files yourself on the original site. Never give Prism3D the site's password, verification code, cookies or access token. A [Prusa Connect connection](help:printers.connect#use-prusa-connect) is for printers, not a Printables library sync.
 
@@ -35,7 +35,7 @@ Choose **Open on site** to review the listing and license. To [bring a community
 ## Restore search
 
 - **Partly available** means some engines didn't answer. Keep useful results, or retry later. For a request limit, wait before testing again. There is no automatic switch to another provider.
-- For a refused hosted key, use **Manage → Edit connection → Replace key**, then **Test and save**. A failed check keeps the previous connection. Revoke retired keys at the provider.
+- For a refused hosted key, [replace it and test again](help:projects.search-providers#if-a-hosted-connection-stops-working). Revoke retired keys at the provider.
 - If SearXNG isn't installed, choose hosted search or ask the operator to restore built-in search. If hosted keys can't be saved, the operator needs to check the separate search key below. Manual downloads and imports don't depend on search.
 
 ## Enable search as an operator

@@ -5,7 +5,6 @@ import { DiscoverError, type DiscoverSettings, discoverSettings, type SearchProv
 import { Communities } from "./communities";
 import { DefaultProvider } from "./default-provider";
 import { DiscoverEditor } from "./editor";
-import { discoverGuide } from "./engine-views";
 import { BuiltInSearch } from "./engines";
 import { HostedProviders } from "./hosted";
 
@@ -175,5 +174,5 @@ export class DiscoverPanel {
 
 function hostedSetup() {
   return html`<p class="quiet">To use hosted search, ask the workshop operator to set <code>PROJECT_DISCOVER_KEY</code>.
-    ${discoverGuide("Set up Discover")}</p>`;
+    ${cardHelp("search-setup", "Set up Discover")}</p>`;
 }

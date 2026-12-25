@@ -1,8 +1,7 @@
 import { html, nothing } from "lit";
-import { learnMore } from "../../../../../../shared/web/src/help/controls";
-import { settingsHelp } from "../../../manifest.json";
 import { type AccountStatus, allows, canManage, type Feedback } from "../../settings/community/account-status";
 import type { AccountAction, CommunityAccount } from "../../settings/community/community-account-api";
+import { cardHelp } from "../../settings/ui";
 
 const statusLabels = {
   connected: "Connected",
@@ -61,7 +60,7 @@ function knownAccount(account: CommunityAccount, checking: boolean) {
   if (!canManage(account)) {
     return html`<p class="projects-connected-account-copy">
       Setup required on the workshop server.
-      ${learnMore(settingsHelp["myminifactory-setup"], "Open the setup guide")}
+      ${cardHelp("myminifactory-setup", "Open the setup guide")}
     </p>`;
   }
   return html`

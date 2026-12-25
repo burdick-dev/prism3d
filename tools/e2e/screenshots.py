@@ -61,7 +61,5 @@ def finish(root: Path, *, write: bool) -> None:
         print(f"Warning: {message}")
         if directory := os.environ.get("RWX_WARNINGS"):
             (Path(directory) / "screenshots").write_text(message)
-        if os.environ.get("GITHUB_ACTIONS"):
-            print(f"::warning::{message}")
     except OSError as error:
         raise ToolError(f"Could not process documentation screenshots: {error}") from error

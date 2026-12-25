@@ -208,7 +208,6 @@ class Changes(unittest.TestCase):
 
     def test_coverage_tools_only_select_the_producers_they_exercise(self) -> None:
         for path, service, web in (
-            (".github/actions/setup-rust-coverage/action.yml", SERVICES, set()),
             ("tools/ci/rust_owners.py", SERVICES, set()),
             ("tools/ci/rust_postgres.py", SERVICES, set()),
             ("tools/ci/rust_fixtures.py", SERVICES, set()),
@@ -344,6 +343,7 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.coverage, [])
                 self.assertEqual(result.browser, set())
         self.assertEqual(self.plan("deploy/compose/filament.settings.yaml").composed, ())
-        self.assertEqual(self.plan(".github/workflows/repo.yml"), FULL)
+        self.assertEqual(self.plan("tools/ci/rwx.py"), FULL)
+        self.assertEqual(self.plan("tools/ci/check_steps.py"), FULL)
         self.assertEqual(FULL.checks, CHECKS)
         self.assertEqual(set(INPUTS), CHECKS)

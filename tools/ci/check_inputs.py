@@ -152,15 +152,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "tools/process.py",
     ),
 }
-SCRIPT_CHECKS = frozenset({"python", "shell", "source", "tokens"})
-LINT_CHECKS = frozenset(
-    {"workflows", "queries", "timeouts", "api", "help", "site", "biome-config", "browser-tooling", "catalog-script"}
-)
-PACKAGE_CHECKS = frozenset(
-    {"catalog", "workshop-package", "filament-package", "tailscale-package", "project-storage", "project-search"}
-)
-# These run beside the selection or as their own sandbox, not in a tool job.
-CHECKS = SCRIPT_CHECKS | LINT_CHECKS | PACKAGE_CHECKS | {"migrations", "docs", "screenshots"}
+CHECKS = frozenset(INPUTS)
 
 
 def checks_for(path: str) -> frozenset[str]:

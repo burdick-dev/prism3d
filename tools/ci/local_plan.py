@@ -1,4 +1,4 @@
-"""Preview the path-based Repository plan without fetching a base or contacting Codecov."""
+"""Preview the path-based RWX plan without fetching a base or contacting Codecov."""
 
 import sys
 from collections.abc import Sequence
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tools.ci.browser_apps import published_uses
 from tools.ci.changes import FULL, Selection, select
-from tools.ci.gate import JOBS, intended_skips
+from tools.ci.rwx import tasks_for
 from tools.process import exit_status, output
 
 
@@ -41,7 +41,8 @@ def preview(paths: Sequence[str]) -> None:
         for path in paths:
             print(f"  {path!r} -> {describe(select([path], consumers))}")
     print(f"Combined selection: {describe(plan)}")
-    print(f"Jobs: {', '.join(sorted(JOBS - intended_skips(plan)))}, Repository")
+    tasks = sorted(str(task["key"]) for task in tasks_for(plan))
+    print(f"PR tasks: {', '.join(tasks) or 'none'}")
 
 
 def main(argv: Sequence[str]) -> int:

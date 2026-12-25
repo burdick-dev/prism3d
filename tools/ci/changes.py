@@ -9,19 +9,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import (
-    CAPTURE_ONLY,
-    CHECKS,
-    HELP_PAGES,
-    LINT_CHECKS,
-    PACKAGE_CHECKS,
-    SCRIPT_CHECKS,
-    checks_for,
-)
+from tools.ci.check_inputs import CAPTURE_ONLY, CHECKS, HELP_PAGES, checks_for
+from tools.ci.check_steps import JOBS, PACKAGE
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
 from tools.e2e.hosted import COMPOSED_BACKENDS, OWNER_ENGINES, STANDALONE
-from tools.e2e.images import groups
 from tools.process import exit_status, output
 
 # Shell `case` patterns, where `*` also matches `/`.
@@ -43,14 +35,13 @@ APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
-TOOL_JOBS = frozenset({"scripts", "lint", "package"})
 
-# Only the PR workflow and the code deciding or validating its plan span all jobs.
+# Exercise all checks when the selector or the commands it dispatches change.
 WORKFLOW_CANARY = (
-    ".github/workflows/repo.yml",
     "tools/ci/changes.py",
     "tools/ci/check_inputs.py",
-    "tools/ci/gate.py",
+    "tools/ci/check_steps.py",
+    "tools/ci/rwx.py",
     "tools/ci/pr_merge.py",
     "tools/ci/browser_apps.py",
 )
@@ -99,13 +90,7 @@ class Selection:
     @property
     def tool_jobs(self) -> frozenset[str]:
         return frozenset(
-            job
-            for job, selected in {
-                "scripts": self.checks & SCRIPT_CHECKS,
-                "lint": self.web or self.checks & LINT_CHECKS,
-                "package": self.checks & PACKAGE_CHECKS,
-            }.items()
-            if selected
+            job for job, steps in JOBS.items() if not self.checks.isdisjoint(steps) or (job == "lint" and self.web)
         )
 
     @property
@@ -120,7 +105,6 @@ class Selection:
             "composed-backends": list(self.composed),
             "standalone-owners": sorted(self.standalone),
             "e2e-suites": self.sandboxes,
-            "image-groups": groups(self.sandboxes),
             "coverage-owners": self.coverage,
             "rust-integration": sorted(self.integration),
             "rust-lanes": sorted(self.rust_lanes),
@@ -209,15 +193,7 @@ def workspace_change(path: str) -> Selection | None:
         return FULL
     if path.startswith(("tools/ci/coverage/tests/", "tools/e2e/tests/")):
         return Selection()
-    if matches(
-        path,
-        (
-            ".github/actions/setup-rust-coverage/*",
-            "tools/ci/rust_owners.py",
-            "tools/ci/rust_postgres.py",
-            "tools/ci/rust_fixtures.py",
-        ),
-    ):
+    if path in {"tools/ci/rust_owners.py", "tools/ci/rust_postgres.py", "tools/ci/rust_fixtures.py"}:
         return Selection(service=SERVICES)
     if matches(path, ("tools/ci/web_owners.py", "tools/ci/coverage/web_lcov.py", "tools/ci/lit_*")):
         return Selection(web=WEB)
@@ -339,9 +315,9 @@ def sandbox_change(path: str) -> Selection | None:
     if path.startswith("docker/"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers", "filament"}))
     if matches(path, ("deploy/compose/filament.*.yaml", "deploy/charts/*")):
-        return Selection() if checks_for(path) & PACKAGE_CHECKS else None
+        return Selection() if checks_for(path) & PACKAGE.keys() else None
     if path.startswith("deploy/compose/"):
-        return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
+        return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE.keys() else None
     if not path.startswith("e2e/"):
         return None
     shared = Selection(browser=APPS, composed=COMPOSED_BACKENDS)

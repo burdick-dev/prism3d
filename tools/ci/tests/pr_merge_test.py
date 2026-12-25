@@ -93,7 +93,7 @@ class PullRequestMerge(unittest.TestCase):
             ).outputs(),
         )
 
-    def test_both_providers_collect_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
+    def test_rwx_collects_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
         path = "apps/printers/service/src/printers/history.rs"
         self.git("switch", "-qc", "printers", self.base)
         self.write_source(path)
@@ -104,12 +104,8 @@ class PullRequestMerge(unittest.TestCase):
             patch.dict(os.environ, env),
             patch("urllib.request.urlopen", side_effect=AssertionError("selection used the network")),
         ):
-            self.assertEqual(select_suites([]), 0)
-            actions = self.read_outputs()
-            Path(env["GITHUB_OUTPUT"]).unlink()
             generate({**env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)})
-            self.assertEqual(self.read_outputs(), actions)
-        plan = {key: json.loads(value) for key, value in actions.items()}
+        plan = {key: json.loads(value) for key, value in self.read_outputs().items()}
         self.assertEqual(plan["service-owners"], ["printers"])
         self.assertEqual(plan["rust-lint"], ["printers", "prism3d"])
         self.assertEqual(plan["rust-lanes"], ["filament-machines", "printers", "prism3d"])
@@ -167,7 +163,7 @@ class PullRequestMerge(unittest.TestCase):
         tasks = {task["key"]: task for task in workflow["tasks"]}
         self.assertIs(tasks["selection"]["cache"], False)
         self.git("switch", "-qc", "pilot", self.base)
-        self.write_source(".rwx/benchmark.yml", "# Edit only the shadow workflow\n")
+        self.write_source(".rwx/benchmark.yml", "# Edit only the RWX workflow\n")
         _, env = self.merge_checkout("pilot", self.commit("Update pilot"))
         self.git("update-ref", "refs/pull/1/merge", env["GITHUB_SHA"])
         checkout = self.root / "rwx"
@@ -255,15 +251,15 @@ class PullRequestMerge(unittest.TestCase):
             self.assertEqual(select_suites([]), 0)
         self.assertEqual(self.read_outputs(), Selection(checks=frozenset({"docs"})).outputs())
 
-    def test_rust_cache_action_with_docs_and_tooling_tests_only_needs_rust_producers(self) -> None:
-        self.git("switch", "-qc", "rust-cache", self.base)
-        self.write_source(".github/actions/setup-rust-coverage/action.yml", "name: Set up Rust coverage\n")
-        self.write_source("tools/ci/tests/workflow_test.py", "# Validate the action\n")
+    def test_rust_runner_with_docs_and_tooling_tests_only_needs_rust_producers(self) -> None:
+        self.git("switch", "-qc", "rust-runner", self.base)
+        self.write_source("tools/ci/rust_owners.py", "# Select Rust owners\n")
+        self.write_source("tools/ci/tests/rust_owners_test.py", "# Validate the runner\n")
         self.write_source("docs/development/ci.md", "# Coverage setup\n")
-        checkout, env = self.merge_checkout("rust-cache", self.commit("Isolate the Rust cache"))
+        checkout, env = self.merge_checkout("rust-runner", self.commit("Update Rust owner selection"))
         with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
-        expected = Selection(service=SERVICES, checks=frozenset({"docs", "python", "workflows"}))
+        expected = Selection(service=SERVICES, checks=frozenset({"docs", "python"}))
         self.assertEqual(self.read_outputs(), expected.outputs())
 
     def test_rename_keeps_both_owners_even_when_the_last_commit_changes_only_docs(self) -> None:

@@ -1,4 +1,5 @@
 import { hashKey, QueryClient } from "@tanstack/query-core";
+import type { HelpPublication } from "../help/publication";
 import { AppAddresses, apiUrl, type InstalledApi } from "./addresses";
 import {
   type FetchApi,
@@ -14,8 +15,12 @@ import { type OpenChanges, OwnerStreams, openEventSource, type RetryStream, retr
 import { ResourceUpdates } from "./updates";
 import { write } from "./writes";
 
+export interface InstalledApp extends InstalledApi {
+  readonly help?: HelpPublication;
+}
+
 export interface RuntimeOptions {
-  readonly installed: readonly InstalledApi[];
+  readonly installed: readonly InstalledApp[];
   readonly ingressPath?: string;
   readonly fetch?: FetchApi;
   readonly openChanges?: OpenChanges;
@@ -49,6 +54,11 @@ export class BrowserRuntime {
 
   get session() {
     return this.#lifetime?.session ?? null;
+  }
+
+  /** The release selects these publications, independently of network availability. */
+  get installed() {
+    return this.options.installed;
   }
 
   apiBase(owner: string) {

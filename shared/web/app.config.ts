@@ -1,6 +1,9 @@
-import { basename, dirname, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Plugin, UserConfig } from "vite";
 import { requireScopedCss } from "./element-styles.ts";
+import { type HelpIndexEntry, helpIndexFile, helpPageFile } from "./src/help/publication.ts";
+import { readAppHelp } from "./src/help/repository.ts";
 import {
   type AppManifest,
   elementJob,
@@ -47,6 +50,7 @@ function reachesOtherElement(bundle: BundleGraph, entry: string, otherFolders: r
 
 const bundledLit = /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//;
 const bundledRuntime = /\/(?:shared\/web\/src\/runtime|node_modules\/@tanstack\/query-core)\//;
+const bundledMarkdown = /\/node_modules\/(?:remark-parse|mdast-util-from-markdown|micromark)\//;
 
 // Only named exports supplied by host/web/lit.ts resolve through the existing Lit import-map entry.
 const hostLitPaths = {
@@ -69,6 +73,9 @@ function requireExternalSharedModules(bundle: BundleGraph) {
     }
     if (output.moduleIds.some((id) => bundledRuntime.test(id))) {
       throw new Error("App bundles must use the host's runtime via '@prism3d/shared/runtime'");
+    }
+    if (output.moduleIds.some((id) => bundledMarkdown.test(id))) {
+      throw new Error("Markdown parsing belongs in the app build, not in browser code");
     }
   }
 }
@@ -106,7 +113,20 @@ function requirePublishedStyles(bundle: BundleGraph, elements: readonly Publishe
   }
 }
 
-function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
+function* helpAssets(folder: string, manifest: AppManifest) {
+  const index: HelpIndexEntry[] = [];
+  for (const { page, path } of readAppHelp(folder, manifest)) {
+    const { id, title, text, html, images } = page;
+    index.push({ id, title, text });
+    yield { fileName: helpPageFile(id), source: html };
+    for (const image of new Set(images)) {
+      yield { fileName: `help/${id}/${image}`, source: readFileSync(join(dirname(path), image)) };
+    }
+  }
+  if (index.length) yield { fileName: helpIndexFile, source: JSON.stringify(index) };
+}
+
+function publishApp(folder: string, manifest: AppManifest, entries: ElementEntries): Plugin {
   return {
     name: "prism3d-publish-app",
     generateBundle(_options, bundle) {
@@ -114,6 +134,7 @@ function publishApp(manifest: AppManifest, entries: ElementEntries): Plugin {
       const elements = manifest.elements.map(({ tag }) => emittedElement(bundle, tag, manifest.id, entries));
       const published = readPublishedApp({ ...manifest, elements });
       requirePublishedStyles(bundle, published.elements);
+      for (const asset of helpAssets(folder, published)) this.emitFile({ type: "asset", ...asset });
       this.emitFile({ type: "asset", fileName: "manifest.json", source: JSON.stringify(published) });
     },
   };
@@ -125,7 +146,7 @@ export function elementApp(root: string, source: unknown): UserConfig {
   const entries = elementEntries(manifest, root);
   return {
     root,
-    plugins: [publishApp(manifest, entries)],
+    plugins: [publishApp(dirname(root), manifest, entries)],
     build: {
       cssCodeSplit: true,
       lib: {

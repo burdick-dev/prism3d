@@ -34,6 +34,12 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     expect(Object.keys(map.imports).filter((key) => omitted.includes(key.split("/")[1] ?? ""))).toEqual([]);
   }
   await expectSelection();
+  await page.getByRole("link", { name: "Help", exact: true }).click();
+  const help = page.getByRole("main");
+  await expect(help.getByRole("region")).toHaveCount(expectedApps.length);
+  await expect(help.getByRole("list")).toHaveCount(expectedApps.length);
+  await expect(help.getByRole("region", { name: "Production" })).toHaveCount(0);
+  await expect(help.getByRole("region", { name: "Library" })).toHaveCount(projects ? 1 : 0);
   await nav.getByRole("link", { name: "Filament" }).click();
   await expect(page.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
   await expectSelection();

@@ -32,6 +32,8 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await help.click();
   await expect(page).toHaveURL("/help");
   await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Library" }).getByRole("listitem").first()).toBeVisible();
+  await expect(page.getByRole("main").getByRole("region")).toHaveCount(3);
   await expect(help).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "Workspace", exact: true }).click();
   await expect(page).toHaveURL(workspace);

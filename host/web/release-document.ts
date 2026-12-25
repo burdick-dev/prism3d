@@ -1,3 +1,4 @@
+import { helpIndexFile } from "../../shared/web/src/help/publication.ts";
 import { importsFor } from "../../shared/web/src/manifest.ts";
 import type { ReleaseManifest } from "./src/release-manifest.ts";
 
@@ -8,9 +9,16 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
   return {
     importMap: { imports: importsFor(apps, shared) },
     manifest: {
-      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections }, base }) => ({
+      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections, help }, base }) => ({
         id,
         apiBase: `/api/${id}/`,
+        ...(help?.length && {
+          help: {
+            index: `${base}${helpIndexFile}`,
+            ids: help,
+            label: id === "help" ? "General" : (sidebar[0]?.label ?? id),
+          },
+        }),
         sidebar,
         settingsSections,
         elements: elements.map(({ tag, module, stylesheet }) => ({ tag, module, stylesheet: `${base}${stylesheet}` })),

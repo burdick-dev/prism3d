@@ -250,6 +250,21 @@ class Changes(unittest.TestCase):
         self.assertEqual(plan.composed, ENGINES)
         self.assertEqual(plan.checks, {"python", "source"})
 
+    def test_help_pages_are_checked_although_they_are_markdown(self) -> None:
+        for paths in (
+            ("apps/filament/help/places.md",),
+            ("apps/filament/help/images/shelf.png",),
+            ("apps/filament/help/places.md", "docs/README.md"),
+        ):
+            with self.subTest(paths=paths):
+                result = self.plan(*paths)
+                self.assertEqual(result.checks, {"help"})
+                self.assertEqual(result.tool_jobs, {"lint"})
+                self.assertEqual(result.web, set())
+                self.assertEqual(result.service, set())
+                self.assertEqual(result.browser, set())
+        self.assertEqual(self.plan("apps/filament/web/manifest.json").checks, {"help"})
+
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (
             (".agents/setup", {"shell", "python"}),

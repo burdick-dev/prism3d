@@ -13,6 +13,8 @@ A Prism3D **Admin** sets up the connection and chooses devices. Linked readings 
 2. In Prism3D, open **Settings → General → Home Assistant**. Enter the base URL the Prism3D server can reach, for example `https://homeassistant.example`, and paste the token into **Access token**. HTTP sends the token unencrypted. Use trusted HTTPS across networks.
 3. Choose **Test and save**. Look for **Connected** and the check time. This verifies the connection, not a particular sensor. The saved token isn't displayed again. Protect the server database and backups.
 
+If you see only a [connection status](help:settings.home-assistant#check-the-status) instead of a form, don't create a new token. Check whether the installation manages the connection for you.
+
 ## Match a reading to a place
 
 1. Make sure the destination already exists in **Places**. Under **Home Assistant → Sensors**, choose **Add sensor**, then **Place sensor** if there's a choice.
@@ -33,8 +35,8 @@ Only an Admin can operate the switch. A switch linked to multiple printers is re
 ## Restore missing readings
 
 - **Disconnected:** Prism3D keeps retrying. Check the server address, certificate and whether the proxy permits WebSockets. Choose **Try now** after restoring access.
-- **Token refused:** Use **Edit connection → Replace token**, then **Test and save**. A failed check leaves the previous connection in place. Replacing a token at the same address keeps links. Revoke the retired token in Home Assistant.
+- **Not connected:** Check the saved address. For a refused token, use **Edit connection → Replace token**, then **Test and save**. Revoke the retired token in Home Assistant after a successful check.
 - **Connected but no reading:** Check the device in Home Assistant, its permissions and the kind of reading. Retry discovery. Use **Edit** on the saved link to replace a missing reading on the same device. If another Admin changed the link, reopen it and check their changes before saving.
 - **New server or device:** Remove the old links and select devices again. Changing the address can leave place sensors unavailable even if you switch back. If replacing Home Assistant at the same address, don't assume a matching name still refers to the same outlet.
 
-To disconnect, remove the linked sensors first, then choose **Remove connection** and confirm. Revoke the workshop's token separately in Home Assistant.
+When you [remove the connection](help:settings.home-assistant#replace-or-remove-the-connection), revoke the workshop's token separately in Home Assistant.

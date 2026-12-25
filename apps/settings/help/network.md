@@ -3,7 +3,7 @@ id: settings.network
 title: Manage network access for Filament
 ---
 
-An Admin can open **Settings → General → Network** where Filament’s network settings are available. These workshop settings help Prism3D identify devices that use the filament APIs. They do not grant access by themselves. To control who can view the workshop, [require sign-in](help:settings.sign-in).
+An Admin can open **Settings → General → Network** where Filament’s network settings are available. These workshop settings help Prism3D identify devices that use the filament APIs. They do not grant access by themselves. To allow an existing client, [connect it to your spools](help:filament.spoolman-clients). To control who can view the workshop, [require sign-in](help:settings.sign-in).
 
 ## Trusted proxies
 

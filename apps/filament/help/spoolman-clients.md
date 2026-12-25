@@ -57,7 +57,7 @@ The location picker moves the spool in Prism3D. Check who can use the integratio
 Reload **Spoolman-compatible API** and look for the **last request** beside the client's name. If there's no request yet or you see `403`, check which address reaches Prism3D. A printer's controller, an OctoPrint host and the laptop running your browser may all have different addresses.
 
 - If the client changed addresses, remove the obsolete entry and allow the new one. Retry from the client, then check the entry again.
-- If traffic passes through another reverse proxy, ask the Admin to check **Settings → General → Trusted proxies**. Trust only a proxy you control that forwards the real client address. Never allow the proxy or `127.0.0.1` in place of the client. If Docker Desktop or rootless Docker hides the caller, use a network setup that preserves individual addresses, such as Docker Engine on Linux.
+- If traffic passes through another reverse proxy, ask the Admin to check [Trusted proxies](help:settings.network#trusted-proxies) under **Settings → General → Network**. Trust only a proxy you control that forwards the real client address. Never allow the proxy or `127.0.0.1` in place of the client. If Docker Desktop or rootless Docker hides the caller, use a network setup that preserves individual addresses, such as Docker Engine on Linux.
 - If other spools appear, check whether yours is used up or missing a **Diameter** or **Density**. Both measurements are needed to convert length to weight. Correct the spool in Prism3D and refresh the list.
 
 To stop access, **Remove** the address and confirm. Prism3D refuses the next request and closes an existing connection within a minute.

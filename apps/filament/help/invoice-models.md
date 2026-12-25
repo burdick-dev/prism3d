@@ -16,7 +16,7 @@ Open **Settings → General → AI providers**. If a **Shared local service** yo
 - **ChatGPT:** Choose **Continue with ChatGPT** and approve access in the new tab. The browser may land on a local page that doesn't load. Copy its full return address into the original Prism3D form and choose **Finish sign-in**. That address contains a private code. Never share it or paste it into a support request. Usage counts against your plan.
 - **OpenAI-compatible:** Choose a server example or enter its address, including the API base path. For example, use `http://ollama:11434/v1` only if Prism3D can reach your server as `ollama`. Enter a key if required and choose **Connect**. For a private host, verify the address and who will have access before **Confirm host & connect**. HTTP is unencrypted.
 
-Keys and sign-ins are personal. A local server without a key is different: only an Admin can add or manage it, and other signed-in profiles can use it. Its name must resolve only to private addresses. Confirm only hosts you control.
+Keys and sign-ins are personal. Only an Admin can add or manage a [shared local server](help:settings.ai-providers#who-can-use-a-connection) without a key. Its name must resolve only to private addresses. Confirm only hosts you control.
 
 ## Check the model before importing
 
@@ -33,4 +33,4 @@ Keys and sign-ins are personal. A local server without a key is different: only 
 - **No models or a missing model:** Check the address from the Prism3D server, including the port and base path. Use **Try again** after restoring service. If a model is gone, select another under **Preferred model**.
 - **File refused:** Use a model that accepts that format, a clearer document or manual entry. If you leave the import for Settings, select the file again when you return.
 
-**Remove backup** stops automatic use of that backup. Moving or removing a provider clears choices on it, and a remaining backup can become preferred. Check the model list again before importing. Removing a shared service affects everyone. Revoke any retired key at the provider as well.
+**Remove backup** stops automatic use of that backup. After [changing or removing a provider](help:settings.ai-providers#change-or-remove-a-provider), check the model list again before importing. A remaining backup can become preferred. Revoke any retired key at the provider as well.

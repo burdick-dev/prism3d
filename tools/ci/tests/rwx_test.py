@@ -70,12 +70,6 @@ class ShadowPlan(unittest.TestCase):
                     key.startswith(("rust-", "web-", "browser-", "composed-")) and key != "rust-lint"
                 )
                 self.assertEqual(setup([task])["captain"], producer)
-                env = task.get("env", {})
-                assert isinstance(env, dict)
-                metadata = {k for k in env if k.startswith("REPORT_")}
-                self.assertEqual(metadata, {"REPORT_SHA", "REPORT_BRANCH", "REPORT_SUBJECT"} if producer else set())
-                for key in metadata:
-                    self.assertEqual(env[key]["cache-key"], "excluded")
                 if producer and "filter" in task:
                     filters = task["filter"]
                     assert isinstance(filters, list)
@@ -83,6 +77,17 @@ class ShadowPlan(unittest.TestCase):
                     self.assertNotIn("cache", task)
                     if key.startswith("rust-"):
                         self.assertIn("tools/ci/rust_results.py", filters)
+
+    def test_git_labels_are_uncached_metadata_only_on_reporting_tasks(self) -> None:
+        for task in tasks_for(FULL):
+            with self.subTest(key=task["key"]):
+                env = task.get("env", {})
+                assert isinstance(env, dict)
+                metadata = {k for k in env if k.startswith("REPORT_")}
+                expected = {"REPORT_SHA", "REPORT_BRANCH", "REPORT_SUBJECT"} if setup([task])["captain"] else set()
+                self.assertEqual(metadata, expected)
+                for name in metadata:
+                    self.assertEqual(env[name]["cache-key"], "excluded")
 
     def test_missing_peer_coverage_cannot_be_replaced_by_the_owner_artifact(self) -> None:
         plan = select(["apps/printers/service/src/printers/history.rs"], {})

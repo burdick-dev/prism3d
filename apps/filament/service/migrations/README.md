@@ -5,7 +5,9 @@ startup and migration rules. `PRISM3D_FILAMENT_DATABASE_URL` selects PostgreSQL
 when set to a URL. Without it, Filament opens `filament.sqlite3` in its working
 directory; set `PRISM3D_FILAMENT_SQLITE_PATH` to use another file. A failure to
 open or migrate the selected backend stops startup instead of trying the other.
-The workshop's explicit empty-URL omission profile still skips Filament.
+An empty URL is invalid. To omit Filament from the Workshop, set
+`FILAMENT_PROFILE=without_filament`. The Workshop then skips the inventory
+database entirely.
 
 SQLite uses WAL on a local persistent filesystem with one owning process.
 New database files are private to the process user on Unix; keep an existing

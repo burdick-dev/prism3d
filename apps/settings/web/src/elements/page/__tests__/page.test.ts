@@ -7,6 +7,7 @@ import type {
   SettingsContext,
   SettingsContribution,
 } from "../../../../../../../shared/web/src/settings";
+import { readSettingsAddress } from "../address";
 import { observeColumns, pack } from "../columns";
 import { element } from "../page";
 
@@ -40,7 +41,20 @@ const runtime = new BrowserRuntime({
   installed: [
     { id: "host", apiBase: "/api/" },
     { id: "help", apiBase: "/api/help/" },
-    ...[printers, filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
+    {
+      id: "printers",
+      apiBase: "/api/printers/",
+      help: {
+        label: "Printers",
+        index: "/printers/help/index.json",
+        ids: ["printers.overlay-source", "printers.overlay-browser-source"],
+        settingsHelp: {
+          "overlay-source": "printers.overlay-source",
+          "overlay-browser-source": "printers.overlay-browser-source",
+        },
+      },
+    },
+    ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async () => new Response(null, { status: 404 }),
   placeElement: async (owner, tag) => {
@@ -148,6 +162,44 @@ test("a failed panel placement leaves its card usable and a later placement can 
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
+test("only an installed owner's card declaration can select its category from Help", () => {
+  const installed = [
+    {
+      id: "projects",
+      apiBase: "/api/projects/",
+      help: {
+        label: "Library",
+        index: "/library/help/index.json",
+        ids: ["projects.example"],
+        settingsHelp: { example: "projects.example", detail: "projects.example#section" },
+      },
+    },
+  ];
+  const url = new URL("https://example.test/settings#example");
+  expect(readSettingsAddress(url, installed)).toEqual({ category: "projects", target: "example", overlays: false });
+  expect(readSettingsAddress(url, [])).toEqual({ category: "general", target: undefined, overlays: false });
+  url.hash = "detail";
+  expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: undefined, overlays: false });
+  url.hash = "appearance";
+  expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: "appearance", overlays: false });
+});
+
+test("an overlay bookmark selects the builder or link recovery, never a previously issued URL", () => {
+  const installed = runtime.installed;
+  const url = new URL("https://example.test/settings#overlay-source");
+  expect(readSettingsAddress(url, installed)).toEqual({
+    category: "printers",
+    target: "overlay-source",
+    overlays: true,
+  });
+  url.hash = "overlay-browser-source";
+  expect(readSettingsAddress(url, installed)).toEqual({
+    category: "printers",
+    target: "overlay-tokens",
+    overlays: true,
+  });
+});
+
 test("bundled labels match approved categories and open a Projects bookmark as Library", async () => {
   open("/settings?category=projects", [printers, filament, projects]);
   await screen.findByRole("navigation", { name: "Settings categories" });
@@ -204,11 +256,14 @@ test("a member can return to General when no Printers preference cards are avail
   expect(section.closest("[hidden]") !== null).toBe(true);
 });
 
-test("a Member cannot open the Admin overlays view by its explicit URL", async () => {
-  open("/settings?category=printers&view=overlays", [printers], { session: member });
-  await screen.findByRole("textbox", { name: "Example owner draft" });
-  expect(placed.map(({ tag }) => tag)).toEqual(["printers-settings"]);
-});
+test.each(["/settings?category=printers&view=overlays", "/settings#overlay-source"])(
+  "a Member cannot open the Admin overlays view at %s",
+  async (url) => {
+    open(url, [printers], { session: member });
+    await screen.findByRole("textbox", { name: "Example owner draft" });
+    expect(placed.map(({ tag }) => tag)).toEqual(["printers-settings"]);
+  },
+);
 
 test("an Admin opens the overlays publication without loading the Printers Settings cards", async () => {
   open("/settings?category=printers&view=overlays", [printers, filament, projects]);

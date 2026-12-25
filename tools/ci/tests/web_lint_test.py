@@ -1,4 +1,6 @@
+import io
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from tools.ci.web_lint import main
@@ -33,6 +35,16 @@ class WebLint(unittest.TestCase):
             ):
                 self.assertEqual(main([]), 1)
                 run.assert_not_called()
+
+    def test_an_unknown_local_owner_is_named_with_the_owners_to_choose_from(self) -> None:
+        with patch("tools.ci.web_lint.run") as run, redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(main(["owner", "printers"]), 1)
+            run.assert_not_called()
+        self.assertIn(
+            "Unknown Biome owners: owner. Choose from filament, help, host, printers, production, projects, "
+            "settings, shared",
+            stderr.getvalue(),
+        )
 
     def assert_command(self, owners: str, checks: str, paths: list[str]) -> None:
         with patch.dict("os.environ", WEB_OWNERS=owners, CHECKS=checks), patch("tools.ci.web_lint.run") as run:

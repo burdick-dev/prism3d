@@ -13,8 +13,8 @@ PATHS = {**{app: f"apps/{app}/web" for app in APP_PATHS}, "host": "host/web", "s
 
 def lint_paths(owners: Sequence[str], checks: Sequence[str]) -> tuple[str, ...]:
     """Keep owner inputs separate from global config and browser tooling."""
-    if not PATHS.keys() >= set(owners):
-        raise ToolError("Unknown Biome owners")
+    if unknown := sorted(set(owners) - PATHS.keys()):
+        raise ToolError(f"Unknown Biome owners: {', '.join(unknown)}. Choose from {', '.join(sorted(PATHS))}")
     if "biome-config" in checks:
         return (".",)
     paths = {PATHS[owner] for owner in owners}

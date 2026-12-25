@@ -1,6 +1,6 @@
-//! The change stream (ADR 0020). Triggers write a notice in the change's own transaction:
-//! PostgreSQL notifies `filament_changes`, and SQLite records pending notices for the owner process
-//! to drain. They tell every browser with the app open what changed, at `GET /api/filament/events`,
+//! The change stream (ADR 0020). Both engines record pending notices in the change's own
+//! transaction. Filament drains committed notices and broadcasts them in process.
+//! They tell every browser with the app open what changed, at `GET /api/filament/events`,
 //! as Server-Sent Events. An event names what changed and never its content: the browser reads
 //! that through the API, which decides what it may see.
 //!
@@ -22,20 +22,16 @@ use axum::routing::get;
 use futures_util::Stream;
 use futures_util::StreamExt;
 use futures_util::stream;
-use sea_query::{Query, SqliteQueryBuilder};
-use sea_query_sqlx::SqlxBinder;
+use sea_query::{CommonTableExpression, Expr, OnConflict, Query};
 use serde_json::json;
-use sqlx::postgres::{PgListener, PgPoolOptions};
-use sqlx::{AssertSqlSafe, Executor, PgPool, Sqlite, SqlitePool};
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::AppState;
-use crate::database::Pool;
+use crate::database::{Pool, Transaction, query_pool, query_tx};
 
-/// The channel the triggers of migration 0018 notify.
-pub const CHANNEL: &str = "filament_changes";
+const NOTICES: &str = "filament_notices";
 
 /// A comment this often keeps the proxy and the browser from closing a quiet stream.
 const HEARTBEAT: Duration = Duration::from_secs(25);
@@ -44,16 +40,16 @@ const HEARTBEAT: Duration = Duration::from_secs(25);
 /// sign-in again, so a stream never outlives a session by more than this.
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-/// Notices that come within this of the first are sent with it.
+/// How often the owner gathers pending notices.
 const GATHER: Duration = Duration::from_millis(100);
 
 /// A kind with more ids than this in one event names only the kind.
 const MOST_IDS: usize = 100;
 
-/// A larger SQLite batch is discarded with a reset rather than read into memory.
+/// A larger batch is discarded with a reset rather than read into memory.
 const MOST_NOTICES: u64 = 1024;
 
-/// How long to wait before listening again after the connection could not be made.
+/// How long to wait before retrying a failed drain.
 const RETRY: Duration = Duration::from_secs(5);
 
 /// What changed, gathered from notices: for each kind, its ids, or `None` for any of that kind.
@@ -142,29 +138,39 @@ impl Changes {
     }
 }
 
-/// Prepare the relay before serving requests, and return its running task.
-pub async fn start(pool: &Pool, changes: Changes) -> Result<JoinHandle<()>, sqlx::Error> {
-    match pool {
-        Pool::Postgres(pool) => {
-            // Neither worker nor request pool is held by the listener.
-            let pool = PgPoolOptions::new()
-                .max_connections(1)
-                .connect_lazy_with((*pool.connect_options()).clone());
-            let listener = listen(&pool).await?;
-            Ok(tokio::spawn(watch(pool, changes, listener)))
-        }
-        Pool::Sqlite(pool) => {
-            // The new process has no clients to catch up; reads already see the committed state.
-            clear_notices(pool).await?;
-            Ok(tokio::spawn(watch_sqlite(pool.clone(), changes)))
-        }
-    }
+/// Climate edits name one place; a changed machine display invalidates all places.
+pub(crate) async fn queue_places(tx: &mut Transaction<'_>, code: Option<&str>) -> sqlx::Result<()> {
+    query_tx!(
+        tx,
+        Query::insert()
+            .into_table(NOTICES)
+            .columns(["notice"])
+            .values_panic([Expr::val(format!("places:{}", code.unwrap_or_default()))])
+            .on_conflict(OnConflict::new().do_nothing().to_owned()),
+        query_with,
+        execute
+    )?;
+    Ok(())
 }
 
-async fn watch_sqlite(pool: SqlitePool, changes: Changes) {
+/// No browser was connected before startup. Its initial reads see the committed state.
+pub async fn start(pool: &Pool, changes: Changes) -> Result<JoinHandle<()>, sqlx::Error> {
+    query_pool!(
+        pool,
+        Query::delete().from_table(NOTICES),
+        query_with,
+        execute
+    )?;
+    Ok(tokio::spawn(watch(pool.clone(), changes)))
+}
+
+async fn watch(pool: Pool, changes: Changes) {
     let mut missed = false;
     loop {
-        tokio::time::sleep(if missed { RETRY } else { GATHER }).await;
+        tokio::select! {
+            () = pool.closed() => return,
+            () = tokio::time::sleep(if missed { RETRY } else { GATHER }) => {}
+        }
         match drain_notices(&pool).await {
             Ok(message) => {
                 if std::mem::take(&mut missed) {
@@ -174,23 +180,66 @@ async fn watch_sqlite(pool: SqlitePool, changes: Changes) {
                 }
             }
             Err(error) => {
-                tracing::warn!(%error, "the change stream could not drain SQLite notices; trying again");
+                tracing::warn!(%error, "the change stream could not drain notices; trying again");
+                if !missed {
+                    changes.send(Message::Reset);
+                }
                 missed = true;
             }
         }
     }
 }
 
-async fn drain_notices(pool: &SqlitePool) -> Result<Option<Message>, sqlx::Error> {
-    if pending_notices(pool, 1).await?.is_empty() {
+async fn drain_notices(pool: &Pool) -> sqlx::Result<Option<Message>> {
+    let mut pending = Query::select();
+    pending.column("notice").limit(MOST_NOTICES + 1);
+    let notices: Vec<String> = match pool {
+        Pool::Postgres(_) => {
+            // One statement drains exactly its snapshot, even if an earlier writer commits
+            // later. The DELETE runs to completion regardless of the outer result limit.
+            let removed = CommonTableExpression::new()
+                .table_name("removed")
+                .query(
+                    Query::delete()
+                        .from_table(NOTICES)
+                        .returning_col("notice")
+                        .take(),
+                )
+                .to_owned();
+            query_pool!(
+                pool,
+                pending.distinct().from("removed").with_cte(removed),
+                query_scalar_with,
+                fetch_all
+            )?
+        }
+        Pool::Sqlite(_) => {
+            // SQLite already deduplicates by notice. Only reserve the writer when there
+            // is work, then hold it from the bounded read through the whole-batch delete.
+            let first: Option<String> = query_pool!(
+                pool,
+                Query::select().column("notice").from(NOTICES).limit(1),
+                query_scalar_with,
+                fetch_optional
+            )?;
+            if first.is_none() {
+                return Ok(None);
+            }
+            let mut tx = pool.begin().await?;
+            let notices = query_tx!(&mut tx, pending.from(NOTICES), query_scalar_with, fetch_all)?;
+            query_tx!(
+                &mut tx,
+                Query::delete().from_table(NOTICES),
+                query_with,
+                execute
+            )?;
+            tx.commit().await?;
+            notices
+        }
+    };
+    if notices.is_empty() {
         return Ok(None);
     }
-    // Reserve the writer only when there is work. No notice can arrive between our read and
-    // delete: later commits get a new entry, even when they change the same id.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let notices = pending_notices(&mut *tx, MOST_NOTICES + 1).await?;
-    clear_notices(&mut *tx).await?;
-    tx.commit().await?;
     if notices.len() as u64 > MOST_NOTICES {
         // Drop the entire backlog, including the part we didn't read, so no stale notices
         // follow the reset.
@@ -201,89 +250,6 @@ async fn drain_notices(pool: &SqlitePool) -> Result<Option<Message>, sqlx::Error
         changed.add(&notice);
     }
     Ok(Some(Message::Changed(changed)))
-}
-
-async fn pending_notices<'e>(
-    executor: impl Executor<'e, Database = Sqlite>,
-    limit: u64,
-) -> Result<Vec<String>, sqlx::Error> {
-    let (sql, args) = Query::select()
-        .column("notice")
-        .from("filament_notices")
-        .limit(limit)
-        .build_sqlx(SqliteQueryBuilder);
-    sqlx::query_scalar_with(AssertSqlSafe(sql), args)
-        .fetch_all(executor)
-        .await
-}
-
-async fn clear_notices<'e>(executor: impl Executor<'e, Database = Sqlite>) -> sqlx::Result<()> {
-    let (sql, args) = Query::delete()
-        .from_table("filament_notices")
-        .build_sqlx(SqliteQueryBuilder);
-    sqlx::query_with(AssertSqlSafe(sql), args)
-        .execute(executor)
-        .await?;
-    Ok(())
-}
-
-/// Sends what `listener` hears to every open stream, until the service stops. Startup listens
-/// before the service answers anything, so no stream opens before it. When the connection is lost
-/// it listens again, and then tells every stream `reset`: notices sent meanwhile were missed.
-async fn watch(pool: PgPool, changes: Changes, mut listener: PgListener) {
-    loop {
-        relay(&mut listener, &changes).await;
-        tracing::warn!("the change stream's listener lost its connection; listening again");
-        listener = listen_again(&pool).await;
-        changes.send(Message::Reset);
-    }
-}
-
-async fn listen_again(pool: &PgPool) -> PgListener {
-    loop {
-        match listen(pool).await {
-            Ok(listener) => return listener,
-            Err(error) => {
-                tracing::warn!(%error, "the change stream could not listen; trying again");
-                tokio::time::sleep(RETRY).await;
-            }
-        }
-    }
-}
-
-/// A connection listening on `filament_changes`. It does not reconnect by itself: a reconnect cut
-/// short by the gather deadline would otherwise lose the news that notices were missed, and no
-/// stream would hear `reset`. `watch` listens again instead.
-async fn listen(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
-    let mut listener = PgListener::connect_with(pool).await?;
-    listener.eager_reconnect(false);
-    listener.listen(CHANNEL).await?;
-    Ok(listener)
-}
-
-/// Sends notices on, gathered, until the connection is lost.
-async fn relay(listener: &mut PgListener, changes: &Changes) {
-    while let Ok(Some(first)) = listener.try_recv().await {
-        let mut changed = Changed::default();
-        changed.add(first.payload());
-        let lost = gather(listener, &mut changed).await;
-        changes.send(Message::Changed(changed));
-        if lost {
-            return;
-        }
-    }
-}
-
-/// Adds the notices that come within `GATHER`; answers whether the connection was lost meanwhile.
-async fn gather(listener: &mut PgListener, changed: &mut Changed) -> bool {
-    let until = Instant::now() + GATHER;
-    loop {
-        match tokio::time::timeout_at(until, listener.try_recv()).await {
-            Err(_) => return false,
-            Ok(Ok(Some(notice))) => changed.add(notice.payload()),
-            Ok(_) => return true,
-        }
-    }
 }
 
 pub fn routes() -> Router<AppState> {

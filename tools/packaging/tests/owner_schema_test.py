@@ -35,14 +35,15 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("prism3d", actual), [Problem(Rule.HISTORY, "prism3d")])
 
-    def test_projects_requires_its_baseline_and_the_managed_storage_migration(self) -> None:
+    def test_filament_and_projects_require_both_migrations_in_order(self) -> None:
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        self.assertEqual(check_history("projects", baseline + applied), [])
-        for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
-            with self.subTest(actual=actual):
-                self.assertEqual(check_history("projects", actual), [Problem(Rule.HISTORY, "projects")])
+        for owner in ("filament", "projects"):
+            self.assertEqual(check_history(owner, baseline + applied), [])
+            for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
+                with self.subTest(owner=owner, actual=actual):
+                    self.assertEqual(check_history(owner, actual), [Problem(Rule.HISTORY, owner)])
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96

@@ -6,7 +6,6 @@ use crate::support;
 
 use std::time::Duration;
 
-use filament_service::Database;
 use serde_json::Value;
 use serde_json::json;
 use support::BASIC_RED;
@@ -75,8 +74,7 @@ impl Stream {
         }
     }
 
-    /// The next event of `kind`, skipping any other, such as the `reset` sent when the listener
-    /// first connects.
+    /// The next event of `kind`, skipping any other kinds.
     async fn next_of(&mut self, kind: &str) -> Value {
         loop {
             let (name, data) = self.next().await;
@@ -115,20 +113,12 @@ impl Stream {
     // The stream groups notices by kind in sorted order. This marker follows
     // earlier place and spool notices even if the relay gathers them in one batch.
     async fn mark_end(service: &Service) {
-        match &service.pool {
-            Database::Postgres(pool) => {
-                sqlx::query("select pg_notify('filament_changes', 'test-end:')")
-                    .execute(pool)
-                    .await
-                    .expect("mark the end of the report");
-            }
-            Database::Sqlite(pool) => {
-                sqlx::query("insert into filament_notices (notice) values ('test-end:')")
-                    .execute(pool)
-                    .await
-                    .expect("mark the end of the report");
-            }
-        }
+        crate::owner_sql!(
+            &service.pool,
+            sqlx::query("insert into filament_notices (notice) values ('test-end:')"),
+            execute
+        )
+        .expect("mark the end of the report");
     }
 }
 
@@ -355,31 +345,35 @@ async fn a_shelf_removal_is_announced_only_when_its_commit_succeeds() {
 }
 
 #[tokio::test]
-async fn postgres_listener_loss_tells_every_stream_to_read_again() {
-    let service = service().await;
-    // Only Postgres uses LISTEN on a dedicated server connection.
-    let Database::Postgres(pool) = &service.pool else {
-        return;
-    };
+async fn a_notice_outage_and_recovery_tell_every_stream_to_read_again() {
+    let service = support::standalone().await;
     let mut stream = Stream::open(&service).await;
-    // The listener is up once a change reaches the stream.
-    add_shelf(&service, "Shelf A").await;
-    stream.next_of("places").await;
-
-    let ended: Vec<bool> = sqlx::query_scalar(
-        "select pg_terminate_backend(pid) from pg_stat_activity \
-         where datname = current_database() \
-         and query ilike 'listen%filament_changes%' and pid <> pg_backend_pid()",
+    let mut other = Stream::open(&service).await;
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table filament_notices rename to unavailable_notices"),
+        execute
     )
-    .fetch_all(pool)
-    .await
-    .expect("terminate");
-    assert_eq!(ended, [true]);
-
-    assert_eq!(stream.next_of("reset").await, json!({}));
-    // And it listens again.
+    .unwrap();
+    for reader in [&mut stream, &mut other] {
+        assert_eq!(reader.next().await, ("reset".into(), json!({})));
+    }
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("alter table unavailable_notices rename to filament_notices"),
+        execute
+    )
+    .unwrap();
+    for reader in [&mut stream, &mut other] {
+        assert_eq!(reader.next().await, ("reset".into(), json!({})));
+    }
     let shelf = add_shelf(&service, "Shelf B").await;
-    assert_eq!(ids(&stream.next_of("places").await), [shelf.as_str()]);
+    for reader in [&mut stream, &mut other] {
+        assert_eq!(
+            reader.next().await,
+            ("places".into(), json!({"ids": [shelf]}))
+        );
+    }
 }
 
 #[tokio::test]

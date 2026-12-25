@@ -124,7 +124,7 @@ its `scripts`, `lint` and `package` commands. Actions still [publishes Main cove
 The selector uses the following job names from the comparison workflow. RWX runs the
 corresponding checks as tasks, not as a second Actions run:
 
-- `changes`: selects checks from the tested merge, before setting up any application toolchain. Checks migration numbers across the checkout when migration inputs or the validator change
+- `changes`: selects checks from the tested merge, before setting up any application toolchain. Checks migration numbers across the checkout when migration inputs or the validator change, and [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
 - `package`: only the applicable [package checks](#package-checks): Workshop or Filament Compose and Helm, Tailscale, the catalog override build, Projects Storage boundaries, and private SearXNG transport. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint, scoped Biome using the one root configuration, behavioral test tooling and type checking, the Filament and Spoolman API document checks, and ast-grep's named timeout and [data-owner query checks](owner-queries.md). Each step runs on its own inputs
@@ -444,6 +444,22 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
 
 Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
+
+### Docs check
+
+`python3 -m tools.ci.docs` reads every tracked Markdown file and fails when:
+
+- a relative link leads to a file or folder that is not tracked, or to a heading the target document does not have
+- a `just` recipe, a `bun run` script or a `python3 -m tools.` module named in a code span or block does not exist
+- a public justfile recipe is missing from the list under [Local shortcuts](#local-shortcuts)
+
+It prints `path:line: problem` for each. A docs-only pull request runs this check and nothing else.
+Renaming a heading, a recipe or a script therefore means fixing the docs that name it in the same
+pull request.
+
+The check reads the checkout only. It does not follow web links, check a path written in backticks
+or run a command, so it cannot tell that a documented command still works. It skips a command that
+holds a placeholder such as `apps/<app>/web`. Write `bunx` for a binary: `bun run` must name a script.
 
 ### Local shortcuts
 

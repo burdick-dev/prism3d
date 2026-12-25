@@ -20,6 +20,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
         ".github/actions/*",
         "*.sh",
     ),
+    "docs": ("*.md", "justfile", "package.json", "*/package.json", "tools/ci/docs.py"),
     "source": ("*.rs", "*.ts", "*.tsx", "*.css", "tools/ci/ratchet*", "tools/ci/budget.py"),
     "migrations": ("*/migrations/*", "tools/ci/migration_numbers.py"),
     "tokens": (
@@ -144,7 +145,8 @@ LINT_CHECKS = frozenset(
 PACKAGE_CHECKS = frozenset(
     {"catalog", "workshop-package", "filament-package", "tailscale-package", "project-storage", "project-search"}
 )
-CHECKS = SCRIPT_CHECKS | LINT_CHECKS | PACKAGE_CHECKS | {"migrations"}
+# These two run beside the selection, so a change to only their inputs starts no tool job.
+CHECKS = SCRIPT_CHECKS | LINT_CHECKS | PACKAGE_CHECKS | {"migrations", "docs"}
 
 
 def checks_for(path: str) -> frozenset[str]:

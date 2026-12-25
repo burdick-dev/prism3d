@@ -1,11 +1,6 @@
 #!/bin/sh
 set -eu
 
-command -v cargo >/dev/null 2>&1 || {
-    printf '%s\n' 'Setup requires cargo on PATH. Install the toolchain in rust-toolchain.toml.' >&2
-    exit 1
-}
-
-cargo --version
-rustc --version
-printf '%s\n' 'Toolchain is available. Setup does not fetch crates or contact a workshop.'
+# Cloud Runners also deliver CI notifications. Leave toolchain checks to
+# development commands so even a runner without Rust can start the thread.
+:

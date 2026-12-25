@@ -82,6 +82,10 @@ async fn foreign_and_reminted_grants_are_refused_before_destination_or_write_loo
         fs::rename(root, &offline).unwrap();
         for wrong in [&foreign, &reminted] {
             assert_eq!(
+                writes.check_location(wrong, location).await,
+                Err(StorageError::Forbidden)
+            );
+            assert_eq!(
                 writes.reserve(wrong, intent).await,
                 Err(StorageError::Forbidden)
             );
@@ -98,6 +102,10 @@ async fn foreign_and_reminted_grants_are_refused_before_destination_or_write_loo
                 Err(StorageError::Forbidden)
             );
         }
+        assert_eq!(
+            writes.check_location(&grant, location).await,
+            Err(StorageError::Unavailable)
+        );
         assert_eq!(
             other.write_status(&foreign, intent.id).await,
             Err(StorageError::Missing)

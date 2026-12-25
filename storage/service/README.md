@@ -65,13 +65,33 @@ with the capacity charge.
 An identical retry returns saved progress, not a fresh allocation. A changed
 request conflicts.
 
-New reservations sample available space on the verified root. One durable
-budget row serializes charges from all owners and roots, including roots that
-share a volume. The admission rule subtracts a headroom allowance and counts
-the full charge even if those bytes are already on disk or on another volume.
-This conservative bound is not a quota policy or a guarantee against external
-writes. Keep managed roots private to Storage and deploy a single database for
-them. Publication and release do not refund charges in this slice.
+### Capacity and quotas
+
+`Admin::capacity` verifies the destination and reports managed-object charges,
+pending allocations and the optional quota. These are not a project's logical
+payload totals or a promise that a later reservation will succeed. Each write
+costs at least 4 KiB. Trusted composition can set a local limit in bytes with
+`LocalRegistry::with_local_quota` for a configured root key. Supply the same
+limits on every open. A lower limit blocks new charges, not exact retries.
+Buckets require a configured budget and have no filesystem space reading.
+
+Local writes must fit both the destination quota and the available disk space.
+Storage leaves 64 MiB for database and metadata writes. It subtracts pending
+allocations across owners and roots on the same filesystem, not charges for
+completed stages already reflected in free space. A stage leaves the pending
+total only when its completion receipt commits. Publication, logical release
+and abandonment never refund quota or authorize deletion.
+
+Storage reads outstanding charges before sampling the verified directory.
+A concurrent local reservation changes the admission revision, forcing
+another sample rather than committing against stale free space. The check
+compares current filesystem device IDs, never saved mount numbers. An
+unverified peer counts against the target conservatively; an unverified
+target cannot admit writes. Keep roots private and stable under one registry.
+This does not coordinate external writers or separate filesystems backed by
+the same thin-provisioned pool.
+
+### Staging and publication
 
 Staging claims the reservation before opening an exclusive private file relative
 to the pinned root. Only a complete, synced file gets a `Staged` receipt. If a

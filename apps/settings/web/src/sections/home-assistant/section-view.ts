@@ -1,6 +1,8 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import {
   type ConnectionAction,
   canKeepToken,
@@ -85,6 +87,7 @@ function header(id: string, title: string, statusId?: string, description?: stri
       <span class="settings-scope settings-page-scope">Workshop</span>
     </div>
     ${description ? html`<p class="settings-page-ha-description">${description}</p>` : nothing}
+    ${learnMore(settingsHelp["home-assistant"])}
   </header>`;
 }
 

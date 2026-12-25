@@ -5,6 +5,12 @@ title: Troubleshooting and reporting a problem
 
 If you lost the connection after sending a printer command, check the machine itself before doing anything else. Don’t send the command again just because the screen hasn’t changed.
 
+## I can’t sign in
+
+Check that you opened the right workshop. If you lost your device, follow [Regain access](help:help.regain-access) before asking for another invite. A new profile won’t restore your old one.
+
+If you can sign in but [a saved project is missing](help:projects.find-project#if-a-project-is-missing), check which profile you used to save it.
+
 ## I saved a spool but can’t find it
 
 Before adding another spool, check **My spools** rather than **Catalog**. If you still have the spool page open, note its code and [search your inventory](help:filament.find-spool) for that code. Two rolls of the same color can have different codes.

@@ -1,6 +1,16 @@
 {
   "id": "help",
-  "help": ["help.workshop", "help.troubleshooting"],
+  "help": [
+    "help.workshop",
+    "help.https-address",
+    "help.first-sign-in",
+    "help.sign-in-providers",
+    "help.tailscale",
+    "help.regain-access",
+    "help.backups",
+    "help.upgrades",
+    "help.troubleshooting"
+  ],
   "routes": [{ "path": "/help", "element": "help-page" }, { "path": "/help/{app}/{page}", "element": "help-page" }],
   "sidebar": [{ "path": "/help", "label": "Help" }],
   "settingsSections": [],

@@ -77,6 +77,26 @@ test("the narrowest desktop layout fits the header and follows an explicit theme
   await expect(header).toHaveCSS("height", "69px");
 });
 
+for (const width of [1440, 390]) {
+  test(`a locked-out Admin can find recovery and check the sign-in address in Docs at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/help/workshop/");
+    if (width === 390) await page.locator("summary").click();
+    const query = page.getByRole("searchbox");
+    await query.fill("recover-admin");
+    await query.press("Enter");
+    const recovery = page.locator('.results a[href="/docs/help/regain-access/#when-no-admin-can-sign-in"]');
+    await expect(recovery).toBeVisible();
+    await recovery.click();
+    await expect(page.locator("h2:target")).toHaveId("when-no-admin-can-sign-in");
+    await expect(page.getByRole("article").locator("pre")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole("article").locator('a[href="/docs/help/https-address/"]').click();
+    await expect(page).toHaveURL("/docs/help/https-address/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
 test("the desktop header remembers overrides, follows System live and marks the current area", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
@@ -197,6 +217,26 @@ test("a failed local index load can recover to no matches, then find developer p
   await expect(page.locator('.results a[href="/developers/"]')).toBeVisible();
 });
 
+for (const width of [1440, 390]) {
+  test(`Projects search at ${width}px leads from a revision map to a personal reference`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/projects/find-project/");
+    if (width === 390) await page.locator("summary").press("Enter");
+    const search = page.getByRole("searchbox");
+    await search.fill("branched");
+    await search.press("Enter");
+    await page.locator('.results a[href="/docs/projects/revisions/#read-the-revision-map"]').click();
+    await expect(page.locator("h2:target")).toHaveId("read-the-revision-map");
+    const article = page.getByRole("article");
+    const map = article.getByRole("figure").getByRole("img");
+    await map.evaluate((image: HTMLImageElement) => image.decode());
+    await expect(map).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await article.locator('a[href="/docs/projects/my-designs/"]').click();
+    await expect(page).toHaveURL("/docs/projects/my-designs/");
+  });
+}
+
 test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/docs/install/");
@@ -221,3 +261,18 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
   await expect(projects).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+for (const width of [1440, 390]) {
+  test(`Settings search at ${width}px reaches the network card and its sign-in guidance`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=proxies");
+    const main = page.getByRole("main");
+    await main.locator('a[href="/docs/settings/network/#trusted-proxies"]').press("Enter");
+    await expect(page.locator("h2:target")).toHaveId("trusted-proxies");
+    await main.getByRole("article").locator('a[href="/docs/settings/sign-in/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/settings/sign-in/");
+    await main.getByRole("article").locator('a[href="/docs/settings/people/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/settings/people/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

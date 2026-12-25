@@ -1,6 +1,8 @@
 import { type BrowserRuntime, ResourceController, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import { settingsRuntime } from "../../settings-runtime";
 import { providerApi } from "./api";
 import { chatgpt } from "./chatgpt";
@@ -110,6 +112,7 @@ export class SettingsAiProviders extends LitElement {
           <span class="settings-scope settings-page-scope">Your profile</span>
         </div>
         <p>Private to your profile · only you use these. A shared local service is marked.</p>
+        ${learnMore(settingsHelp["ai-providers"])}
       </header>
       ${this.content()}
     </section>`;

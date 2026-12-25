@@ -94,6 +94,51 @@ export function clipMesh(width: number) {
   };
 }
 
+interface MeshRevision {
+  readonly number: number;
+  readonly parent: number | null;
+  readonly mesh: ReturnType<typeof clipMesh>;
+}
+
+export async function saveMesh(page: Page, { number, parent, mesh }: MeshRevision) {
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const action = parent === null ? "Add file" : "Save revision";
+  const trigger = parent === null ? action : `Save revision from ${mesh.name}, revision ${parent}`;
+  await files.getByRole("button", { name: trigger, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: action, exact: true });
+  await dialog.getByLabel("Project file", { exact: true }).setInputFiles(mesh);
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  const name = `Download ${mesh.name}, revision ${number}`;
+  await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
+}
+
+export async function importBranchedClip(page: Page) {
+  await importClip(page, "branch-clip.3mf", "Clip with branches");
+  const revisions = [
+    { number: 1, parent: null, mesh: clipMesh(10) },
+    { number: 2, parent: 1, mesh: clipMesh(12) },
+    { number: 3, parent: 2, mesh: clipMesh(14) },
+    { number: 4, parent: 2, mesh: clipMesh(16) },
+  ];
+  for (const revision of revisions) await saveMesh(page, revision);
+  await page.reload();
+  return revisions;
+}
+
+export async function openClipRevisionMap(page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const browser = files.getByRole("navigation", { name: "File browser" });
+  await browser.getByRole("button", { name: "Branched", exact: true }).click();
+  await browser.getByRole("button", { name: /clip\.obj/ }).click();
+  const map = files.getByRole("navigation", { name: "Revision map for clip.obj" });
+  for (const number of [3, 4]) {
+    await expect(map.getByRole("link", { name: `Revision ${number}, from 2, tip`, exact: true })).toBeVisible();
+  }
+  return map;
+}
+
 export async function addRepresentation(page: Page, name: string, model: string, source?: string) {
   await page.getByRole("button", { name: "Add file", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add file", exact: true });

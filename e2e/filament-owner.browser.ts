@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { openCatalogSpoolForm, saveCatalogSpool } from "./filament-inventory";
 import { bambuOrderEmail } from "./invoice-files";
-import { expectLabelDownload, expectLabelPreview, expectPrintPdf } from "./label-files";
+import { expectLabelDownload, expectLabelPreview, expectPrintPdf, libraryLabel } from "./label-files";
 import { filament, ownerRows } from "./owner-database";
 import { test } from "./owner-session";
 import { required } from "./required";
@@ -119,19 +119,16 @@ test("a spool saved from the catalog is in Holding and reopens from stock and it
 
 // The owner integration tests scan the QR pixels. This checks the actual browser files and
 // follows the same short-link contract to the saved spool.
-test("spool and catalog labels draw as PNGs and the spool label downloads as PNG and PDF", async ({ page }, info) => {
+test("spool and catalog labels draw as PNGs and the spool label downloads as PNG and PDF", async ({ page }) => {
   const { colorPage } = await openCatalogSpoolForm(page);
   const code = await saveCatalogSpool(page);
   const spool = page.url();
-  const card = page.getByRole("region", { name: "Library label" });
-  await expectLabelPreview(card.getByRole("img", { name: "Library label preview" }));
-  const download = card.getByRole("link", { name: "Download" });
+  const { preview, fileType, download } = libraryLabel(page);
+  await expectLabelPreview(preview);
   const filename = `spool-${code.toLowerCase()}-label`;
   await expectLabelDownload(download, `${filename}.png`, "image/png");
-  await card.getByRole("combobox", { name: "File type" }).selectOption({ label: "PDF" });
+  await fileType.selectOption({ label: "PDF" });
   await expectLabelDownload(download, `${filename}.pdf`, "application/pdf");
-  await page.evaluate(() => document.fonts.ready);
-  await card.screenshot({ path: info.outputPath("library-label.png") });
 
   await page.goto(colorPage);
   await expectLabelPreview(page.getByRole("img", { name: "Catalog label preview" }));

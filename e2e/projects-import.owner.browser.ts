@@ -11,9 +11,12 @@ import {
   cover,
   download,
   expectProjectDownloads,
+  importBranchedClip,
   importClip,
   listing,
+  openClipRevisionMap,
   parts,
+  saveMesh,
 } from "./projects-owner-files";
 import { required } from "./required";
 
@@ -361,32 +364,9 @@ test("correcting a rejected title preserves the Inbox file and listing", async (
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
 });
 
-type MeshRevision = { number: number; parent: number | null; mesh: ReturnType<typeof clipMesh> };
-
-async function saveMesh(page: Page, { number, parent, mesh }: MeshRevision) {
+test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }) => {
+  const revisions = await importBranchedClip(page);
   const files = page.getByRole("region", { name: "Files", exact: true });
-  const action = parent === null ? "Add file" : "Save revision";
-  const trigger = parent === null ? action : `Save revision from ${mesh.name}, revision ${parent}`;
-  await files.getByRole("button", { name: trigger, exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: action, exact: true });
-  await dialog.getByLabel("Project file", { exact: true }).setInputFiles(mesh);
-  await dialog.getByRole("button", { name: action, exact: true }).click();
-  const name = `Download ${mesh.name}, revision ${number}`;
-  await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
-}
-
-test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }, info) => {
-  await importClip(page, "branch-clip.3mf", "Clip with branches");
-  const files = page.getByRole("region", { name: "Files", exact: true });
-  const revisions = [
-    { number: 1, parent: null, mesh: clipMesh(10) },
-    { number: 2, parent: 1, mesh: clipMesh(12) },
-    { number: 3, parent: 2, mesh: clipMesh(14) },
-    { number: 4, parent: 2, mesh: clipMesh(16) },
-  ];
-  for (const revision of revisions) await saveMesh(page, revision);
-
-  await page.reload();
   await expect(files.getByText("2 files", { exact: true })).toBeVisible();
   for (const { number, parent, mesh } of revisions) {
     if (parent !== null) await expect(files.getByText(`Revision ${number} · From revision ${parent}`)).toBeVisible();
@@ -395,14 +375,7 @@ test("adding a file and branching from an earlier revision keeps each exact down
     expect(await buffer(await file.createReadStream())).toEqual(mesh.buffer);
   }
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: "light" });
-  const browser = files.getByRole("navigation", { name: "File browser" });
-  await browser.getByRole("button", { name: "Branched", exact: true }).click();
-  await browser.getByRole("button", { name: /clip\.obj/ }).click();
-  const map = files.getByRole("navigation", { name: "Revision map for clip.obj" });
-  await page.evaluate(() => document.fonts.ready);
-  await map.screenshot({ path: info.outputPath("revision-map.png") });
+  const map = await openClipRevisionMap(page);
   await map.getByRole("link", { name: "Revision 3, from 2, tip" }).click();
   await expect(files.getByRole("group", { name: "clip.obj, revision 3", exact: true })).toBeFocused();
 });

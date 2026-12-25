@@ -18,6 +18,7 @@ class HostedSandbox(unittest.TestCase):
         for cell, args in (
             ("composed-sqlite", ["composed"]),
             ("composed-postgres", ["composed-postgres"]),
+            ("screenshots", ["screenshots"]),
             ("printers-sqlite", ["printers", "--engine", "sqlite"]),
             ("printers-postgres", ["printers", "--engine", "postgres"]),
             ("filament-sqlite", ["standalone", "--engine", "sqlite", "--config", "owner.config.ts"]),

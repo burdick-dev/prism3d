@@ -1,12 +1,18 @@
 import { expect, type Page } from "@playwright/test";
 import { required } from "./required";
 
-/** Opens the first Bambu Lab Basic PLA's first color and starts adding a spool of it. */
-export async function openCatalogSpoolForm(page: Page): Promise<{ color: string; colorPage: string }> {
+/** Start adding Bambu Lab Basic PLA in the requested color, or the first color by default. */
+export async function openCatalogSpoolForm(
+  page: Page,
+  colorName?: string,
+): Promise<{ color: string; colorPage: string }> {
   await page.goto("/filament/catalog?q=bambu+basic&material=PLA");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").click();
-  const tile = page.getByRole("region", { name: "Colors" }).getByRole("link").first();
-  const color = required((await tile.textContent())?.trim(), "the first catalog color");
+  const colors = page.getByRole("region", { name: "Colors" });
+  const tile = colorName
+    ? colors.getByRole("link", { name: colorName, exact: true })
+    : colors.getByRole("link").first();
+  const color = required((await tile.textContent())?.trim(), "the catalog color");
   await tile.click();
   await expect(page.getByRole("heading", { level: 1, name: color, exact: true })).toBeVisible();
   const colorPage = page.url();

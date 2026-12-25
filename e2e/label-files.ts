@@ -1,5 +1,5 @@
 import { buffer } from "node:stream/consumers";
-import { type APIResponse, expect, type Locator } from "@playwright/test";
+import { type APIResponse, expect, type Locator, type Page } from "@playwright/test";
 import { required } from "./required";
 
 type Mime = "image/png" | "application/pdf";
@@ -38,6 +38,16 @@ export async function expectLabelPreview(preview: Locator) {
     .toEqual([320, 240]);
   const url = required((await preview.getAttribute("src")) ?? undefined, "the label preview URL");
   await labelBytes(await preview.page().request.get(url), "image/png");
+}
+
+export function libraryLabel(page: Page) {
+  const card = page.getByRole("region", { name: "Library label" });
+  return {
+    card,
+    preview: card.getByRole("img", { name: "Library label preview" }),
+    fileType: card.getByRole("combobox", { name: "File type" }),
+    download: card.getByRole("link", { name: "Download" }),
+  };
 }
 
 export async function expectLabelDownload(link: Locator, filename: string, type: Mime) {

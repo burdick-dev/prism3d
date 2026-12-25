@@ -4,6 +4,7 @@ import os
 import socket
 import sys
 from collections.abc import Sequence
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -11,7 +12,7 @@ from zipfile import ZipFile
 from tools.e2e.sandbox import E2E, take_turn
 from tools.e2e.visual_report import write_report
 from tools.packaging.checks import exit_on_signals
-from tools.process import ROOT, exit_status, output, run
+from tools.process import ROOT, ToolError, exit_status, output, run, run_test
 
 SCREENS = {"printers": "fleet", "filament": "my-spools"}
 INSTALL = ["bun", "install", "--frozen-lockfile"]
@@ -40,12 +41,17 @@ def export_main(sha: str, directory: Path) -> Path:
 def render(source: Path, captures: Path) -> None:
     for app, screen in SCREENS.items():
         run(["bun", "run", "--cwd", f"apps/{app}/web", "build", "--logLevel", "warn"], cwd=source)
-        env = {**os.environ, "PRISM3D_BROWSER_APP": app, "PRISM3D_VISUAL_HOST": str(source / "e2e")}
-        run(
-            ["bunx", "playwright", "test", "-c", "visual.config.ts", "--output", captures / screen],
-            env=env,
-            cwd=E2E,
-        )
+        env = {
+            **os.environ,
+            "PRISM3D_BROWSER_APP": app,
+            "PRISM3D_VISUAL_HOST": str(source / "e2e"),
+            "TMPDIR": str(captures.parent),
+        }
+        # Wait on Playwright itself, not a bunx launcher that can exit before its children.
+        command = ["node_modules/.bin/playwright", "test", "-c", "visual.config.ts", "--output", str(captures / screen)]
+        with chdir(E2E):
+            if status := run_test(command, env):
+                raise ToolError(f"Visual capture of {screen} from {source} exited {status}")
 
 
 def compare() -> None:

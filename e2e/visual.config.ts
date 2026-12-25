@@ -2,6 +2,11 @@ import { defineConfig } from "@playwright/test";
 import app from "./apps.config";
 import { required } from "./required";
 
+// Node's default SIGTERM skips exit handlers, including Playwright's cleanup of the detached webServer.
+if (process.env["TEST_WORKER_INDEX"] === undefined) {
+  process.once("SIGTERM", () => process.exit(143));
+}
+
 // Keep the scenarios and Chromium fixed. Only the isolated host and the app it serves change trees.
 if (!app.webServer || Array.isArray(app.webServer)) throw new Error("Expected one isolated app host");
 export default defineConfig({

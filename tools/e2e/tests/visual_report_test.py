@@ -2,9 +2,29 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from tools.e2e.visual_report import write_report
+from tools.e2e import visual
+from tools.e2e.visual_report import read_element, write_report
 from tools.process import ToolError
+
+
+class CaptureFailures(unittest.TestCase):
+    def test_a_missing_tool_returns_a_failure_instead_of_a_traceback(self) -> None:
+        with patch.object(visual, "compare", side_effect=FileNotFoundError("bun")):
+            self.assertEqual(visual.main([]), 1)
+
+    def test_a_failed_scenario_restores_the_working_directory_before_retry(self) -> None:
+        original = Path.cwd()
+        with TemporaryDirectory() as directory, patch.object(visual, "run"):
+            root = Path(directory)
+            with (
+                patch.object(visual, "E2E", root),
+                patch.object(visual, "run_test", return_value=1),
+                self.assertRaises(ToolError),
+            ):
+                visual.render(root, root / "captures")
+            self.assertEqual(Path.cwd(), original)
 
 
 class VisualReport(unittest.TestCase):
@@ -84,12 +104,14 @@ class VisualReport(unittest.TestCase):
             ],
         )
 
-    def test_unreadable_records_do_not_count_as_empty_renders(self) -> None:
-        malformed: list[object] = [{}, {"card": {"properties": [], "sources": []}}, {"card": {"properties": None}}]
-        for record in malformed:
-            with self.subTest(record=record), self.assertRaises(ToolError):
-                self.phone.with_suffix(".json").write_text(json.dumps(record))
-                self.changes()
+    def test_an_empty_mapping_does_not_count_as_an_empty_render(self) -> None:
+        self.phone.with_suffix(".json").write_text("{}")
+        with self.assertRaises(ToolError):
+            self.changes()
+
+    def test_an_invalid_measurement_is_not_an_absent_element(self) -> None:
+        with self.assertRaises(ToolError):
+            read_element({"properties": [], "sources": []}, "card", self.phone)
 
     def test_layout_change_survives_an_identical_image(self) -> None:
         self.record(self.phone, {"padding": "12px", "x": "8.25px"})

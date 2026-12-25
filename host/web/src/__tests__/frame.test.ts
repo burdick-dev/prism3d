@@ -115,6 +115,39 @@ test("ingress keeps links under the document prefix and never offers local Guest
   expect(frame.querySelector("a[aria-label=Help]")?.getAttribute("href")).toBe("/api/hassio_ingress/test/help");
 });
 
+test("switching to desktop moves focus off the disappearing phone Help link", async () => {
+  const dom: unknown = Reflect.get(window, "happyDOM");
+  if (!dom || typeof dom !== "object" || !("setViewport" in dom) || typeof dom.setViewport !== "function")
+    throw new Error("Expected Happy DOM viewport controls");
+  const width = window.innerWidth;
+  try {
+    dom.setViewport({ width: 390 });
+    install(filamentSettings);
+    const frame = document.createElement("prism3d-frame");
+    frame.current = "Help";
+    frame.accessRole = "guest";
+    document.body.append(frame);
+    await frame.updateComplete;
+    const menu = button(frame, "Menu");
+    menu.click();
+    await frame.updateComplete;
+    const help = frame.querySelector<HTMLAnchorElement>('nav a[aria-label="Help"]');
+    if (!help) throw new Error("Missing phone Help link");
+    help.focus();
+    expect(help.getAttribute("aria-current")).toBe("page");
+    dom.setViewport({ width: 768 });
+    await frame.updateComplete;
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    dom.setViewport({ width: 1280 });
+    await frame.updateComplete;
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+    expect(help.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button(frame, "Collapse sidebar"));
+  } finally {
+    dom.setViewport({ width });
+  }
+});
+
 test("reconnecting a frame closes an open menu without removing the route's content", async () => {
   install(filamentSettings);
   const frame = document.createElement("prism3d-frame");
@@ -239,6 +272,26 @@ test("keyboard focus opens a rail tooltip that Escape and pointer down can dismi
   await frame.updateComplete;
   expect(tooltip()).toBeNull();
   expect(document.activeElement).toBe(link);
+});
+
+test("leaving the last phone link closes the menu without moving focus back to Menu", async () => {
+  install(filamentSettings);
+  const frame = document.createElement("prism3d-frame");
+  frame.current = "Filament";
+  frame.accessRole = "member";
+  const action = document.createElement("button");
+  document.body.append(frame, action);
+  await frame.updateComplete;
+  const menu = button(frame, "Menu");
+  menu.click();
+  await frame.updateComplete;
+  const help = frame.querySelector<HTMLAnchorElement>('nav a[aria-label="Help"]');
+  if (!help) throw new Error("Missing phone Help link");
+  help.focus();
+  action.focus();
+  await frame.updateComplete;
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(action);
 });
 
 test("the phone menu leaves focus on a control that already had it when the menu opened", async () => {

@@ -1,10 +1,15 @@
 import { html, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import { banner } from "../ui";
 import type { Engines, testEngines } from "./api";
 import { missingEngines } from "./default-options";
 import { requestLimit } from "./editor";
 
-export const discoverGuide = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md";
+export function discoverGuide(label: string) {
+  return learnMore(settingsHelp["search-setup"], label);
+}
+
 export type CheckResult = Awaited<ReturnType<typeof testEngines.write>> | "failed";
 
 export function overviewSelection(data: Engines | null | undefined, blocked: boolean) {
@@ -17,7 +22,7 @@ export function notInstalled() {
   return html`<fieldset class="projects-settings-connection" aria-label="SearXNG">
     <div><strong class="projects-settings-connection-name">SearXNG</strong>
       <p class="projects-settings-connection-detail">Not installed on this server</p></div>
-    <a class="projects-settings-guide" href=${discoverGuide} target="_blank" rel="noreferrer">Setup guide ↗</a>
+    ${discoverGuide("Setup guide")}
   </fieldset>`;
 }
 

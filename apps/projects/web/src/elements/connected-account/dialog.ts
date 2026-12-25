@@ -105,7 +105,7 @@ function consent(account: CommunityAccount) {
 
 function disconnectDetails() {
   return html`
-    <p class="projects-connected-account-dialog-copy">
+    <p class="projects-connected-account-dialog-copy" role="note" data-consequence="local-disconnect">
       This removes the connection only from your Prism3D profile and stops account verification. ${revocation}
     </p>
     <p class="projects-connected-account-dialog-copy">Search providers, communities, imported projects and printers won’t change.</p>

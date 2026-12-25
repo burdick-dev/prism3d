@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/dom";
+import { openSetupGuide } from "../../../__tests__/setup-guide";
 import type { SearchProvider } from "../../../settings/discover/api";
 import {
   alertCode,
@@ -208,10 +209,8 @@ test("vault unavailability blocks use of hosted keys but still allows explicit r
   expect(manage.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
   expect(manage.getByRole("button", { name: "Edit connection" })).toHaveProperty("disabled", true);
   expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
-  expectExternalLink(
-    screen.getByRole("link", { name: "Set up Discover →" }),
-    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md",
-  );
+  const guide = screen.getByRole("button", { name: "Set up Discover" });
+  expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.model-communities#enable-search-as-an-operator"]);
 
   click("Remove key", manage);
   const removal = within(await screen.findByRole("dialog", { name: "Remove Brave Search" }));

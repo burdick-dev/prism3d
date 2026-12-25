@@ -16,7 +16,7 @@ test("a Filament Guest can read account help and only absent apps link out", asy
   const check = await onlyAppOrigin(page);
   await page.goto("/help/settings/connected-accounts");
   const article = page.getByRole("article");
-  await expect(article.locator('a[target="_blank"]')).toHaveCount(2);
+  await expect(article.locator('a[target="_blank"]')).toHaveCount(3);
   await expect(article.locator('a[data-help="printers.connect"]')).toHaveAttribute(
     "href",
     "https://prism3d.app/docs/printers/connect/#use-prusa-connect",
@@ -24,6 +24,10 @@ test("a Filament Guest can read account help and only absent apps link out", asy
   await expect(article.locator('a[data-help="projects.find-project"]')).toHaveAttribute(
     "href",
     "https://prism3d.app/docs/projects/find-project/",
+  );
+  await expect(article.locator('a[data-help="projects.model-communities"]')).toHaveAttribute(
+    "href",
+    "https://prism3d.app/docs/projects/model-communities/#verify-myminifactory",
   );
   await article.locator('a[data-help="help.workshop"]').click();
   await expect(page).toHaveURL("/help/help/workshop#find-a-missing-destination");

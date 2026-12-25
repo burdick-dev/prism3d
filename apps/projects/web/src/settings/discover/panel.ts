@@ -174,5 +174,5 @@ export class DiscoverPanel {
 
 function hostedSetup() {
   return html`<p class="quiet">To use hosted search, ask the workshop operator to set <code>PROJECT_DISCOVER_KEY</code>.
-    <a class="projects-settings-link" href=${discoverGuide} target="_blank" rel="noreferrer">Set up Discover →</a></p>`;
+    ${discoverGuide("Set up Discover")}</p>`;
 }

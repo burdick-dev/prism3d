@@ -12,6 +12,7 @@ from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publicati
 from tools.ci.check_inputs import CHECKS, LINT_CHECKS, PACKAGE_CHECKS, SCRIPT_CHECKS, checks_for
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
+from tools.e2e.hosted import COMPOSED_BACKENDS, OWNER_ENGINES, STANDALONE
 from tools.process import exit_status, output
 
 # Shell `case` patterns, where `*` also matches `/`.
@@ -30,7 +31,6 @@ DOCUMENTATION = (
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
-COMPOSED_BACKENDS = ("postgres",)
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 TOOL_JOBS = frozenset({"scripts", "lint", "package"})
 
@@ -61,6 +61,15 @@ class Selection:
     composed: tuple[str, ...] = ()
     integration: frozenset[str] = frozenset()
     checks: frozenset[str] = frozenset()
+    standalone: frozenset[str] = frozenset()
+
+    @property
+    def sandboxes(self) -> list[str]:
+        """Each real owner must finish the same suite on both engines, independently of the bundle."""
+        return [
+            *(f"composed-{backend}" for backend in self.composed),
+            *(f"{owner}-{engine}" for owner in sorted(self.standalone) for engine in OWNER_ENGINES),
+        ]
 
     @property
     def rust_lint(self) -> frozenset[str]:
@@ -96,6 +105,8 @@ class Selection:
             "web-owners": sorted(self.web),
             "browser-apps": sorted(self.browser),
             "composed-backends": list(self.composed),
+            "standalone-owners": sorted(self.standalone),
+            "e2e-suites": self.sandboxes,
             "coverage-owners": self.coverage,
             "rust-integration": sorted(self.integration),
             "rust-lanes": sorted(self.rust_lanes),
@@ -106,7 +117,7 @@ class Selection:
         return {key: json.dumps(value, separators=(",", ":")) for key, value in values.items()}
 
 
-FULL = Selection(SERVICES, WEB, APPS, COMPOSED_BACKENDS, INTEGRATIONS, CHECKS)
+FULL = Selection(SERVICES, WEB, APPS, COMPOSED_BACKENDS, INTEGRATIONS, CHECKS, STANDALONE)
 
 
 def matches(path: str, patterns: Iterable[str]) -> bool:
@@ -139,6 +150,8 @@ def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
     if path.startswith("e2e/"):
+        if owner in STANDALONE and path.endswith("owner.browser.ts"):
+            return Selection(standalone=app)
         return Selection(browser=app)
     if path.startswith(f"apps/{owner}/web/"):
         return Selection(web=app, browser=app, composed=COMPOSED_BACKENDS)
@@ -184,8 +197,7 @@ def workspace_change(path: str) -> Selection | None:
     if matches(path, SHARED_COVERAGE):
         return Selection(service=SERVICES, web=WEB)
     if path.startswith("tools/e2e/"):
-        # Only the composed job uses the sandbox. app-browser invokes Playwright directly.
-        return Selection(composed=COMPOSED_BACKENDS)
+        return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if path.startswith("crates/prism3d/"):
         return service_change(path, "host")
     if path.startswith(("host/service/", "crates/ai/", "crates/home-assistant/", "crates/identity/")):
@@ -228,15 +240,25 @@ def workspace_change(path: str) -> Selection | None:
             "deploy/container/*",
             "compose.yaml",
             "deploy/compose/postgres.yaml",
+            "deploy/compose/no-projects.yaml",
         ),
     ):
-        return Selection(composed=COMPOSED_BACKENDS)
+        return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if matches(path, ("compose.filament.yaml", "deploy/compose/filament.*.yaml", "deploy/charts/*")):
         return Selection() if checks_for(path) & PACKAGE_CHECKS else None
     if path.startswith("deploy/compose/"):
         return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
+    if matches(path, ("e2e/owner-*.ts", "e2e/owner.config.ts")):
+        return Selection(standalone=STANDALONE)
+    if path in (
+        "e2e/printers-protocol.ts",
+        "e2e/printers-postgres.yaml",
+        "e2e/workshop-without-filament.compose.yaml",
+        "e2e/camera-test.compose.yaml",
+    ):
+        return Selection(standalone=frozenset({"printers"}))
     if path.startswith("e2e/"):
-        return Selection(browser=APPS, composed=COMPOSED_BACKENDS)
+        return Selection(browser=APPS, composed=COMPOSED_BACKENDS, standalone=shared_sandboxes(path))
     if path.startswith(
         (
             "tools/ci/",
@@ -265,12 +287,34 @@ def workspace_change(path: str) -> Selection | None:
     return None
 
 
+def shared_sandboxes(path: str) -> frozenset[str]:
+    """Inputs shared by the installed owner suites and the Workshop browser tests."""
+    shared = (
+        "e2e/server/*",
+        "e2e/compose.yaml",
+        "e2e/package.json",
+        "e2e/bun.lock",
+        "e2e/tsconfig.json",
+        "e2e/sign-in.ts",
+        "e2e/required.ts",
+        "e2e/release-document.ts",
+        "e2e/chromium-for-setup.ts",
+    )
+    return STANDALONE if matches(path, shared) else frozenset()
+
+
 def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     plan = affected(path, consumers)
     if plan is None:
         print(f"Unclassified CI input {path!r}; selecting all checks")
         return FULL
-    return replace(plan, checks=plan.checks | checks_for(path))
+    # Select from each input, before unioning unrelated browser-only and tooling changes.
+    standalone = plan.standalone
+    if plan.composed and not path.startswith("crates/test-support/"):
+        standalone |= (plan.service | plan.web) & STANDALONE
+        if path.startswith(("host/service/", "crates/prism3d/", "crates/host-db/", "crates/identity/")):
+            standalone |= STANDALONE
+    return replace(plan, checks=plan.checks | checks_for(path), standalone=standalone)
 
 
 def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selection:
@@ -291,6 +335,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
         composed,
         frozenset().union(*(plan.integration for plan in selected)),
         frozenset().union(*(plan.checks for plan in selected)),
+        frozenset().union(*(plan.standalone for plan in selected)),
     )
 
 

@@ -160,6 +160,8 @@ jobs:
       web-owners: ${{ steps.filter.outputs.web-owners }}
       browser-apps: ${{ steps.filter.outputs.browser-apps }}
       composed-backends: ${{ steps.filter.outputs.composed-backends }}
+      standalone-owners: ${{ steps.filter.outputs.standalone-owners }}
+      e2e-suites: ${{ steps.filter.outputs.e2e-suites }}
       coverage-owners: ${{ steps.filter.outputs.coverage-owners }}
       rust-integration: ${{ steps.filter.outputs.rust-integration }}
       rust-lanes: ${{ steps.filter.outputs.rust-lanes }}
@@ -450,35 +452,31 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  # #536 adds the SQLite lane to the existing PostgreSQL browser check.
-  # Standalone, ingress and package recovery remain separate local checks.
+  # Real owner and combined suites have separate state and completion receipts.
   e2e:
-    name: Composed Prism3D (${{ matrix.backend }})
+    name: E2E (${{ matrix.suite }})
     needs: changes
-    if: needs.changes.outputs.composed-backends != '[]'
+    if: needs.changes.outputs.e2e-suites != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        backend: ${{ fromJSON(needs.changes.outputs.composed-backends) }}
+        suite: ${{ fromJSON(needs.changes.outputs.e2e-suites) }}
     env:
-      BACKEND: ${{ matrix.backend }}
-      PRISM3D_E2E_COMPOSED_IMAGE_PROJECT: prism3d-e2e-images-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+      SUITE: ${{ matrix.suite }}
+      PRISM3D_E2E_COMPOSED_IMAGE_PROJECT: prism3d-e2e-images-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Get the composed sandbox build targets from Compose
-        run: |
-          docker compose --env-file /dev/null -p "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT" \
-            -f compose.yaml -f deploy/compose/postgres.yaml -f e2e/compose.yaml \
-            build --print > "$RUNNER_TEMP/composed.json"
+      - name: Get the selected sandbox build targets from Compose
+        run: python3 -m tools.e2e.hosted bake "$SUITE" > "$RUNNER_TEMP/sandbox.json"
       - name: Build the sandbox images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: ${{ runner.temp }}/composed.json
+          files: ${{ runner.temp }}/sandbox.json
           targets: default
           set: "*.cache-from=type=gha,scope=e2e-rust"
           load: true
@@ -490,23 +488,26 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install-deps chromium
-      - name: Exercise real owners through the composed workshop
+      - name: Build the Printers-only web release
+        if: startsWith(matrix.suite, 'printers-')
         run: |
-          test "$BACKEND" = postgres
-          python3 -m tools.e2e.sandbox "composed-$BACKEND"
+          bun install --frozen-lockfile
+          python3 -m tools.e2e.hosted printers-web
+      - name: Run the selected disposable sandbox
+        run: python3 -m tools.e2e.hosted test "$SUITE"
       - name: Keep Playwright failure evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: composed-failure-${{ matrix.backend }}
+          name: ${{ matrix.suite }}-failure
           path: e2e/test-results
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
-      - name: Record the completed workshop backend
-        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/composed-$BACKEND"
+      - name: Record the completed sandbox
+        run: printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/$SUITE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-result-composed-${{ matrix.backend }}
-          path: ${{ runner.temp }}/composed-${{ matrix.backend }}
+          name: ci-result-${{ matrix.suite }}
+          path: ${{ runner.temp }}/${{ matrix.suite }}
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 

@@ -24,7 +24,7 @@ def describe(plan: Selection) -> str:
         ("Rust", plan.rust_lanes),
         ("web", plan.web),
         ("browser", plan.browser),
-        ("composed", plan.composed),
+        ("sandbox", plan.sandboxes),
         ("checks", plan.checks),
     )
     return "; ".join(f"{label}: {', '.join(sorted(items))}" for label, items in groups if items) or "no extra checks"

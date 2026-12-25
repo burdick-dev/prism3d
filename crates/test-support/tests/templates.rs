@@ -169,10 +169,6 @@ async fn compare_in_sibling(admin: &Postgres) {
         .output()
         .await
         .unwrap();
-    for line in String::from_utf8(child.stdout).unwrap().lines() {
-        if line.ends_with("fresh IDs distinct") {
-            println!("{line}");
-        }
-    }
     assert!(child.status.success(), "comparison child: {}", child.status);
+    println!("{}", String::from_utf8(child.stdout).unwrap());
 }

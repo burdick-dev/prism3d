@@ -91,7 +91,7 @@ def build(lane: str, env: dict[str, str], binaries: dict[str, owners.Target | No
     )
 
 
-def result(directory: Path, build: Build, code: int, stdout: str, stderr: str, arm: str) -> bool:
+def timings(directory: Path, stderr: str, arm: str) -> None:
     points = metrics(stderr)
     (directory / "timings.json").write_text(json.dumps(points))
     for key, values in points.items():
@@ -103,16 +103,20 @@ def result(directory: Path, build: Build, code: int, stdout: str, stderr: str, a
             median_us=statistics.median(values),
             max_us=max(values),
         )
-    cases = sorted(harness(iter(stdout.splitlines())))
-    (directory / "cases.json").write_text(json.dumps(cases))
-    failed = [name for name, kind in cases if kind != "successful"]
-    matched = [name for name, _ in cases] == build.expected
-    record(directory, cases=len(cases), failed=failed, matched=matched)
     if arm == "template":
         if "clone" not in points or "create" in points:
             raise ToolError("missing or mixed clone instrumentation")
     elif "clone" in points:
         raise ToolError("unexpected template use")
+
+
+def result(directory: Path, build: Build, code: int, stdout: str, stderr: str, arm: str) -> bool:
+    cases = sorted(harness(iter(stdout.splitlines())))
+    (directory / "cases.json").write_text(json.dumps(cases))
+    failed = [name for name, kind in cases if kind != "successful"]
+    matched = [name for name, _ in cases] == build.expected
+    record(directory, cases=len(cases), failed=failed, matched=matched)
+    timings(directory, stderr, arm)
     return not code and not failed and matched
 
 

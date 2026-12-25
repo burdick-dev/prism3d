@@ -19,14 +19,17 @@ def tasks(plan: Selection) -> dict[str, Any]:
 
 
 class CheckTasks(unittest.TestCase):
-    def test_docs_need_nothing_and_migrations_do_not_pull_in_a_tool_job(self) -> None:
-        self.assertEqual(check_tasks(select(["docs/overview.md"], {})), [])
+    def test_docs_and_migrations_run_their_own_check_without_a_tool_job(self) -> None:
+        docs = check_tasks(select(["docs/overview.md"], {}))
+        self.assertEqual(
+            [(t["key"], t["use"], t["run"]) for t in docs], [("docs", "selection", "python3 -B -m tools.ci.docs")]
+        )
         plan = select(["apps/printers/service/migrations/sqlite/0123_example.sql"], {})
         self.assertEqual([(t["key"], t["use"]) for t in check_tasks(plan)], [("migrations", "selection")])
 
     def test_workflow_lint_python_packaging_tests_and_package_need_docker(self) -> None:
         full = check_tasks(FULL)
-        self.assertCountEqual([t["key"] for t in full], ["scripts", "package", "lint", "migrations"])
+        self.assertCountEqual([t["key"] for t in full], ["scripts", "package", "lint", "migrations", "docs"])
         self.assertCountEqual([t["key"] for t in full if t.get("docker")], ["lint", "package", "scripts"])
         self.assertEqual([t["key"] for t in full if t["use"] == ["web-dependencies", "captain"]], ["lint"])
         workflow = tasks(select([".github/workflows/attribution.yml"], {}))["lint"]

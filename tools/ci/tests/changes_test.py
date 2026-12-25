@@ -16,11 +16,13 @@ class Changes(unittest.TestCase):
     def plan(self, *paths: str) -> Selection:
         return select(paths, self.consumers)
 
-    def test_docs_skip_everything_but_an_empty_diff_or_unknown_input_is_conservative(self) -> None:
-        self.assertEqual(
-            self.plan("README.md", "docs/guides/filament-standalone.md", "apps/filament/service/migrations/README.md"),
-            Selection(),
+    def test_docs_run_only_their_own_check_but_an_empty_diff_or_unknown_input_is_conservative(self) -> None:
+        docs = self.plan(
+            "README.md", "docs/guides/filament-standalone.md", "apps/filament/service/migrations/README.md"
         )
+        self.assertEqual(docs, Selection(checks=frozenset({"docs"})))
+        self.assertEqual(docs.tool_jobs, frozenset())
+        self.assertEqual(self.plan("LICENSE", ".github/CODEOWNERS"), Selection())
         for paths in (
             (),
             ("new-build-input.toml",),
@@ -253,7 +255,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(plan.checks, {"python", "source"})
 
     def test_the_figma_export_its_generator_and_each_generated_file_select_the_tokens_check(self) -> None:
-        tokens = Selection(checks=frozenset({"tokens"}))
+        tokens = Selection(checks=frozenset({"docs", "tokens"}))
         self.assertEqual(self.plan("docs/design/tokens.md", "docs/design/README.md"), tokens)
         self.assertEqual(self.plan("tools/design/tokens.py"), Selection(checks=frozenset({"python", "tokens"})))
         for path in ("figma-tokens.json", "foundation-tokens.css", "appearance-canvas.css"):
@@ -268,11 +270,11 @@ class Changes(unittest.TestCase):
                 with self.subTest(app=app, file=file):
                     self.assertEqual(
                         self.plan(f"apps/{app}/help/{file}", "docs/README.md"),
-                        Selection(web=frozenset({app}), checks=frozenset({"help", "site"})),
+                        Selection(web=frozenset({app}), checks=frozenset({"docs", "help", "site"})),
                     )
         self.assertEqual(
             self.plan("apps/filament/help/places.md", "apps/help/help/workshop.md"),
-            Selection(web=frozenset({"filament", "help"}), checks=frozenset({"help", "site"})),
+            Selection(web=frozenset({"filament", "help"}), checks=frozenset({"docs", "help", "site"})),
         )
 
     def test_help_check_reads_manifests_but_not_private_sources_named_help(self) -> None:
@@ -286,8 +288,10 @@ class Changes(unittest.TestCase):
             self.plan("e2e/site.browser.ts"),
             Selection(checks=frozenset({"source", "browser-tooling", "site"})),
         )
-        for page in ("site/src/pages/index.astro", "site/src/content/guide.md", "site/package.json"):
-            self.assertEqual(self.plan(page), Selection(checks=frozenset({"site"})))
+        self.assertEqual(self.plan("site/src/pages/index.astro"), Selection(checks=frozenset({"site"})))
+        # A Markdown page can hold links, and a package.json holds the scripts the docs name.
+        for page in ("site/src/content/guide.md", "site/package.json"):
+            self.assertEqual(self.plan(page), Selection(checks=frozenset({"docs", "site"})))
         for path in (
             "host/web/releases.ts",
             "shared/web/src/help/convert.ts",
@@ -300,7 +304,7 @@ class Changes(unittest.TestCase):
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (
             (".agents/setup", {"shell", "python"}),
-            ("justfile", {"python"}),
+            ("justfile", {"docs", "python"}),
             ("mise.toml", set()),
             ("tools/ci/attribution.py", {"python"}),
             (".github/workflows/attribution.yml", {"python", "workflows"}),

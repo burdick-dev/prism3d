@@ -48,3 +48,6 @@ export type Conversion =
 const name = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 /** An app's manifest ID, a dot and a name. */
 export const helpId = new RegExp(`^${name}\\.${name}$`);
+
+/** Relative to the page's own published folder, never an address or a parent directory. */
+export const imageFile = /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:png|jpg|webp|svg)$/i;

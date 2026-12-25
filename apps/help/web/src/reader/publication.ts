@@ -1,5 +1,20 @@
 import type { Resource } from "@prism3d/shared/runtime";
-import type { HelpIndexEntry, HelpPublication } from "../../../../../../shared/web/src/help/publication";
+import { appHref } from "../../../../../shared/web/src/app-path";
+import type { HelpIndexEntry, HelpPublication } from "../../../../../shared/web/src/help/publication";
+
+export function helpHref(id: string, section?: string | null) {
+  return appHref(`/help/${id.replace(".", "/")}${section ? `#${section}` : ""}`);
+}
+
+/** The release has already prefixed asset paths for Supervisor ingress. Never follow a redirect. */
+export async function readAsset(path: string, signal: AbortSignal) {
+  if (!path.startsWith("/") || new URL(path, location.origin).pathname !== path || path.startsWith("//")) {
+    throw new Error("Expected a local Help asset");
+  }
+  const response = await fetch(path, { mode: "same-origin", redirect: "error", cache: "no-store", signal });
+  if (!response.ok) throw new Error(`Help asset unavailable (${response.status})`);
+  return response;
+}
 
 function matches(value: unknown, id: string | undefined): value is HelpIndexEntry {
   if (!value || typeof value !== "object") return false;
@@ -18,12 +33,7 @@ export function helpIndex({ index, ids }: HelpPublication): Resource<readonly He
     key: ["index", index, ids],
     staleTime: Infinity,
     async read({ signal }) {
-      // The document has already prefixed this path for Supervisor ingress.
-      if (!index.startsWith("/") || index.startsWith("//") || index.includes("\\")) {
-        throw new Error("Expected a local Help index");
-      }
-      const response = await fetch(index, { mode: "same-origin", redirect: "error", cache: "no-store", signal });
-      if (!response.ok) throw new Error(`Help index unavailable (${response.status})`);
+      const response = await readAsset(index, signal);
       const data: unknown = await response.json();
       if (!validIndex(data, ids)) throw new Error("Help index does not match its manifest");
       return data;

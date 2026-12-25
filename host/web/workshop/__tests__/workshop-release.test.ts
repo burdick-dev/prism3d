@@ -94,8 +94,11 @@ test.each([
 ] as const)("Workshop opens %s without loading the fleet", async (path, access) => {
   const api = fakeApi({ [permissions]: { body: access } });
   await open(path);
-  const home = await screen.findByRole("heading", { level: 1, name: "Help" });
-  expect(home.closest("help-page")).not.toBeNull();
+  const help =
+    path === "/help"
+      ? await screen.findByRole("heading", { level: 1, name: "Help" })
+      : await screen.findByRole("searchbox", { name: "Search for another page" });
+  expect(help.closest("help-page")).not.toBeNull();
   expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(api.sent("GET", "/api/printers")).toEqual([]);

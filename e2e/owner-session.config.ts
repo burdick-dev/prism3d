@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
-import { host, machines, ownerRows } from "./owner-database";
+import { hosts, machines, ownerRows } from "./owner-database";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
 import { setUpWorkshop } from "./sign-in";
@@ -34,16 +34,18 @@ async function createAdmin(page: Page, code: string) {
   }, code);
 }
 
-// Match this run's new profile and the Machines migration's random revision
-// to native rows. A healthy but unused database cannot satisfy either check.
-async function verifyPrintersStores(page: Page, profile: unknown) {
+// Check the new administrator against the selected Host store. Each app
+// separately verifies its own data, not just a healthy database service.
+async function verifyStores(page: Page, owner: keyof typeof hosts, profile: unknown) {
+  if (typeof profile !== "string") throw new Error("Missing owner profile");
+  expect(ownerRows(hosts[owner], (uuid) => `select ${uuid("id")} as id, workshop_role from profiles`)).toEqual([
+    { id: profile.replaceAll("-", ""), workshop_role: "admin" },
+  ]);
+  if (owner !== "printers") return;
   const policy = await page.request.get("/api/printers/recording-policy");
   expect(policy.status()).toBe(200);
   const { revision } = await policy.json();
-  if (typeof profile !== "string" || typeof revision !== "string") throw new Error("Missing owner identifiers");
-  expect(ownerRows(host, (uuid) => `select ${uuid("id")} as id, workshop_role from profiles`)).toEqual([
-    { id: profile.replaceAll("-", ""), workshop_role: "admin" },
-  ]);
+  if (typeof revision !== "string") throw new Error("Missing policy revision");
   expect(ownerRows(machines, (uuid) => `select ${uuid("revision")} as revision from print_recording_policy`)).toEqual([
     { revision: revision.replaceAll("-", "") },
   ]);
@@ -73,7 +75,7 @@ export default async function setupOwner() {
     const access = await session.json();
     expect(access).toMatchObject({ role: "admin" });
     expect((await releaseManifest(page)).apps.map(({ id }) => id).sort()).toEqual([owner, "settings"]);
-    if (owner === "printers") await verifyPrintersStores(page, access.profile);
+    await verifyStores(page, owner, access.profile);
     process.env[ownerState] = JSON.stringify(await page.context().storageState());
   } finally {
     await browser.close();

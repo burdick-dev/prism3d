@@ -1,0 +1,45 @@
+# Add only the three stores used by the Projects owner sandbox. No database
+# ports are published. The trusted identity Host has no access to Library data.
+services:
+  postgres:
+    extends:
+      file: ../deploy/compose/postgres.yaml
+      service: postgres
+  projects-postgres:
+    extends:
+      file: ../deploy/compose/postgres.yaml
+      service: projects-postgres
+  storage-postgres:
+    extends:
+      file: ../deploy/compose/postgres.yaml
+      service: storage-postgres
+  identity-host:
+    networks: [default, database]
+    environment:
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
+    depends_on:
+      postgres:
+        condition: service_healthy
+  projects:
+    networks: [default, projects_database, storage_database]
+    environment:
+      DATABASE_URL: postgres://projects@projects-postgres/projects
+      PRISM3D_STORAGE_DATABASE_URL: postgres://storage@storage-postgres/storage
+    depends_on:
+      projects-postgres:
+        condition: service_healthy
+      storage-postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  projects_data:
+  storage_data:
+
+networks:
+  database:
+    internal: true
+  projects_database:
+    internal: true
+  storage_database:
+    internal: true

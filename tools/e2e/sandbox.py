@@ -114,6 +114,8 @@ SUITES = {
         secrets=("FILAMENT_STANDALONE_SESSION_KEY",),
         setup_code=("FILAMENT_SETUP_CODE", "filament"),
         config="standalone.config.ts",
+        prebuilt_services=("filament",),
+        postgres_overlay="deploy/compose/filament.postgres.yaml",
     ),
     "projects": Suite(
         files=("e2e/projects-standalone.yaml",),
@@ -121,6 +123,8 @@ SUITES = {
         secrets=("PROJECTS_E2E_SESSION_KEY",),
         setup_code=("PROJECTS_SETUP_CODE", "identity-host"),
         config="projects-standalone.config.ts",
+        prebuilt_services=("identity-host", "projects"),
+        postgres_overlay="e2e/projects-postgres.yaml",
     ),
     "ingress": Suite(
         files=("compose.filament.yaml", "e2e/standalone.yaml", "e2e/ingress.yaml"),

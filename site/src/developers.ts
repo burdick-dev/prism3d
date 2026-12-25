@@ -18,6 +18,8 @@ export const authentication = { title: "Authentication", href: "/developers/guid
 export const inventory = { title: "Read spool inventory", href: "/developers/guides/inventory/" };
 export const compatibility = { title: "Read spools with Spoolman", href: "/developers/guides/spoolman/" };
 export const contribute = { title: "How to contribute", href: "/developers/contribute/" };
+export const architecture = { title: "How Prism3D works", href: "/developers/architecture/" };
+export const filamentCatalog = { title: "Filament catalog", href: "/developers/architecture/filament-catalog/" };
 export const destinations = [
   {
     title: "API reference",
@@ -37,6 +39,7 @@ export const destinations = [
 
 export const developerNavigation = [
   { label: "Guides", pages: [authentication, inventory, compatibility, contribute] },
+  { label: "Architecture", pages: [architecture, filamentCatalog] },
   ...Array.from(
     Map.groupBy(endpoints, (item) => item.label),
     ([label, pages]) => ({ label, pages }),

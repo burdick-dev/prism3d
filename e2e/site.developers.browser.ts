@@ -11,10 +11,10 @@ for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/developers/");
     const cards = page.getByRole("navigation", { name: "Developers" }).getByRole("link");
-    await expect(cards).toHaveCount(3);
+    await expect(cards).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
     expect(await cards.evaluateAll((links) => new Set(links.map((a) => a.getBoundingClientRect().x)).size)).toBe(
-      width === 1440 ? 3 : 1,
+      width === 1440 ? 4 : 1,
     );
     await page.screenshot({ path: info.outputPath("developers.png") });
     await cards.filter({ has: page.getByRole("heading", { name: "API reference" }) }).press("Enter");
@@ -48,6 +48,31 @@ for (const width of [1440, 390, 320]) {
     }
     await page.screenshot({ path: info.outputPath("spoolman.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+for (const width of [1440, 320]) {
+  test(`at ${width}px a developer can trace the catalog to its API and find it again by search`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/developers/");
+    const main = page.getByRole("main");
+    const catalog = "/developers/architecture/filament-catalog/";
+    await main.locator('a[href="/developers/architecture/"]').press("Enter");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await main.locator(`a[href="${catalog}"]`).press("Enter");
+    await expect(page).toHaveURL(catalog);
+    await expect(main.getByRole("figure")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("filament-catalog.png") });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await main.locator('a[href="/developers/api/filament/searchCatalog/"]').press("Enter");
+    await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
+    const query = (await navigation(page)).getByRole("searchbox");
+    await query.fill("errata");
+    await query.press("Enter");
+    await main.locator(`a[href="${catalog}#sources"]`).press("Enter");
+    await expect(main.locator("h2:target")).toHaveId("sources");
   });
 }
 

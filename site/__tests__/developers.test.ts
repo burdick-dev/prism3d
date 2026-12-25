@@ -60,6 +60,20 @@ test("Spoolman uses a server request without credentials and JSON-encoded extras
   expect(JSON.parse(spool.extra.code)).toBe("P3X8R");
 });
 
+test("the catalog walkthrough connects its producer, catalog reads and workshop spool reads", () => {
+  const catalog = page("architecture/filament-catalog");
+  const links = Array.from(catalog.querySelectorAll("article a"), (a) => a.getAttribute("href"));
+  expect(links).toEqual(
+    expect.arrayContaining([
+      "https://github.com/burdick-dev/prism3d-filament-catalog",
+      "/developers/api/filament/searchCatalog/",
+      "/developers/api/filament/getCatalogColor/",
+      "/developers/api/filament/getCatalogFilament/",
+      "/developers/api/filament/getSpool/",
+    ]),
+  );
+});
+
 test("the reference keeps identical operation IDs separate and resolves inherited parameters", () => {
   const filament = page("api/filament/getSpool");
   const spoolman = page("api/spoolman/getSpool");

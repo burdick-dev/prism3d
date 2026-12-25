@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { enroll } from "./owner-passkey";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
@@ -6,6 +6,20 @@ import { releaseManifest } from "./release-document";
 const library = "/library";
 const workspace = "/workspace";
 const settings = "/settings?category=projects";
+
+async function openUploadHelp(page: Page) {
+  const help = page.getByRole("link", { name: "Help", exact: true });
+  await help.click();
+  await expect(page).toHaveURL("/help");
+  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("region")).toHaveCount(3);
+  await expect(help).toHaveAttribute("aria-current", "page");
+  const topics = page.getByRole("region", { name: "Library" }).getByRole("listitem");
+  await topics.locator('a[href="/help/projects/import"]').click();
+  await page.getByRole("article").locator('a[href="/help/projects/print-uploads"]').click();
+  await expect(page).toHaveURL("/help/projects/print-uploads");
+  await expect(page.getByRole("article")).toBeVisible();
+}
 
 test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
   page,
@@ -28,13 +42,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(nav.getByRole("link")).toHaveCount(2);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
   expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
-  const help = page.getByRole("link", { name: "Help", exact: true });
-  await help.click();
-  await expect(page).toHaveURL("/help");
-  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Library" }).getByRole("listitem").first()).toBeVisible();
-  await expect(page.getByRole("main").getByRole("region")).toHaveCount(3);
-  await expect(help).toHaveAttribute("aria-current", "page");
+  await openUploadHelp(page);
   await nav.getByRole("link", { name: "Workspace", exact: true }).click();
   await expect(page).toHaveURL(workspace);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();

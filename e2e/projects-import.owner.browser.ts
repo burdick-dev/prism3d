@@ -375,7 +375,7 @@ async function saveMesh(page: Page, { number, parent, mesh }: MeshRevision) {
   await expect(files.getByRole("link", { name, exact: true })).toBeVisible();
 }
 
-test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }) => {
+test("adding a file and branching from an earlier revision keeps each exact download", async ({ page }, info) => {
   await importClip(page, "branch-clip.3mf", "Clip with branches");
   const files = page.getByRole("region", { name: "Files", exact: true });
   const revisions = [
@@ -394,6 +394,17 @@ test("adding a file and branching from an earlier revision keeps each exact down
     expect(file.suggestedFilename()).toBe(mesh.name);
     expect(await buffer(await file.createReadStream())).toEqual(mesh.buffer);
   }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const browser = files.getByRole("navigation", { name: "File browser" });
+  await browser.getByRole("button", { name: "Branched", exact: true }).click();
+  await browser.getByRole("button", { name: /clip\.obj/ }).click();
+  const map = files.getByRole("navigation", { name: "Revision map for clip.obj" });
+  await page.evaluate(() => document.fonts.ready);
+  await map.screenshot({ path: info.outputPath("revision-map.png") });
+  await map.getByRole("link", { name: "Revision 3, from 2, tip" }).click();
+  await expect(files.getByRole("group", { name: "clip.obj, revision 3", exact: true })).toBeFocused();
 });
 
 test("a second profile stays separate when a renamed download updates the first", async ({ page }) => {

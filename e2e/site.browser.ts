@@ -197,6 +197,26 @@ test("a failed local index load can recover to no matches, then find developer p
   await expect(page.locator('.results a[href="/developers/"]')).toBeVisible();
 });
 
+for (const width of [1440, 390]) {
+  test(`Projects search at ${width}px leads from a revision map to a personal reference`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/projects/find-project/");
+    if (width === 390) await page.locator("summary").press("Enter");
+    const search = page.getByRole("searchbox");
+    await search.fill("branched");
+    await search.press("Enter");
+    await page.locator('.results a[href="/docs/projects/revisions/#read-the-revision-map"]').click();
+    await expect(page.locator("h2:target")).toHaveId("read-the-revision-map");
+    const article = page.getByRole("article");
+    const map = article.getByRole("figure").getByRole("img");
+    await map.evaluate((image: HTMLImageElement) => image.decode());
+    await expect(map).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await article.locator('a[href="/docs/projects/my-designs/"]').click();
+    await expect(page).toHaveURL("/docs/projects/my-designs/");
+  });
+}
+
 test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/docs/install/");

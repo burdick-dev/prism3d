@@ -20,17 +20,22 @@ export function categoryHref(ingressPath: string, category: Category) {
   return settingsHref(ingressPath, category === "general" ? "/settings" : `/settings?category=${category}`);
 }
 
+function contributedCard(hash: string, installed: readonly InstalledApp[]) {
+  const owner = installed.find(({ help }) => cardBookmark(hash, help?.settingsHelp));
+  const category = ownerCategories.find(({ id }) => id === owner?.id)?.id;
+  if (!category) return;
+  const card = hash.slice(1);
+  const overlays = category === "printers" && card.startsWith("overlay-");
+  // A one-time browser source can't be reopened. Its recovery action lives on Overlay tokens.
+  const target = overlays && card === "overlay-browser-source" ? "overlay-tokens" : card;
+  return { category, overlays, target };
+}
+
 export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []) {
   const target = bookmark(url);
   if (!target && url.hash) {
-    const card = url.hash.slice(1);
-    const owner = installed.find(({ help }) => cardBookmark(url.hash, help?.settingsHelp));
-    const category = ownerCategories.find(({ id }) => id === owner?.id)?.id;
-    if (category) {
-      const overlays = category === "printers" && card.startsWith("overlay-");
-      // A one-time browser source can't be reopened. Its recovery action lives on Overlay tokens.
-      return { category, overlays, target: overlays && card === "overlay-browser-source" ? "overlay-tokens" : card };
-    }
+    const card = contributedCard(url.hash, installed);
+    if (card) return card;
   }
   const requested = target ? "general" : url.searchParams.get("category");
   return {

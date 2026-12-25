@@ -14,6 +14,7 @@ Behavior is proven by a test in the suite that owns the code, in that code's lan
 | --- | --- |
 | Rust services and libraries | `cargo test`: unit tests beside the code, integration tests under the crate's `tests/` |
 | Web screens and elements | `bun run test:elements` and `bun run test:release` from the repository root; the latter checks release entry and composition |
+| Public site | `bun run build:site` then `bun test site/__tests__` for the converter handoff, rendered routes and link checks |
 | Browser behavior owned by one app | The app's Playwright suite in `e2e/apps/` |
 | One app's browser behavior that needs real persisted state, device simulations or generated files | The app's standalone `*.owner.browser.ts` suite against its actual API |
 | A publication used by another app | The shared owner/stand-in Playwright conformance suite |

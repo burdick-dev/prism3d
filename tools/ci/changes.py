@@ -252,7 +252,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
-    if matches(path, ("biome.json", "tools/ci/biome/*")):
+    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*")):
         return Selection()
     if path in ("Dockerfile", ".dockerignore"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
@@ -387,7 +387,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
     selected = [
         path_selection(path, consumers)
         for path in paths
-        if matches(path, HELP_PAGES) or not matches(path, DOCUMENTATION)
+        if path.startswith("site/") or matches(path, HELP_PAGES) or not matches(path, DOCUMENTATION)
     ]
     service = frozenset().union(*(plan.service for plan in selected))
     web = frozenset().union(*(plan.web for plan in selected))

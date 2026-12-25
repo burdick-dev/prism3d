@@ -1,0 +1,7 @@
+---
+import { articles } from "../../catalog.ts";
+
+const [page] = articles;
+if (!page) throw new Error("No published docs");
+return Astro.redirect(page.href, 302);
+---

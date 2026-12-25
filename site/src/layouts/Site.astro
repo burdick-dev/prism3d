@@ -1,0 +1,20 @@
+---
+import "@fontsource-variable/figtree";
+import "@prism3d/shared/tokens.css";
+import "../styles/site.css";
+import favicon from "../../../shared/web/favicon.svg?url";
+
+interface Props {
+  readonly title: string;
+}
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+    <title>{Astro.props.title} · Prism3D</title>
+  </head>
+  <body><slot /></body>
+</html>

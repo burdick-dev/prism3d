@@ -10,6 +10,8 @@
       "apps/*/web/**",
       "host/web/**",
       "shared/web/**",
+      "site/**/*.{ts,css,json}",
+      "!site/.astro",
       "e2e/**/*.ts",
       "e2e/**/*.json",
       "!**/node_modules",

@@ -11,7 +11,7 @@ Each kind of code has one language and one place. Do not introduce another.
 | Code | Where | Language | Tests |
 | --- | --- | --- | --- |
 | Services and libraries | `crates/`, `host/service/`, `apps/*/service/` | Rust ([guide](rust.md)) | `cargo test` |
-| Web apps, release entry points and Playwright scenarios | `apps/*/web/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
+| Web apps, static site, release entry points and Playwright scenarios | `apps/*/web/`, `site/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
 | What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
 | Wrappers of a few lines that start Compose or Playwright | `e2e/run*.sh`, `.agents/` | POSIX `sh` | None while they decide nothing |
@@ -302,6 +302,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Changed area | Local checks |
 | --- | --- |
 | Documentation or agent instructions | Verify links, examples and consistency with the behavior described. |
+| Public site, app help or a shared docs input | After `bun install --frozen-lockfile`, run `bun run check:site`, `bun run build:site` and `bun test site/__tests__` in that order. The tests read the built site. |
 | Help pages and images (`apps/*/help/`) or an app manifest | Run `bun run check:help` for the [docs contract](../adr/0030-help-and-published-docs.md) and cross-app links. Build the [owning publication](code-structure.md#publishing-help) with `bun run --cwd apps/<app>/web build`. |
 | GitHub Actions or Codecov configuration | Run actionlint and the affected tooling tests. Exercise tested-merge plans for one app, a contract and shared code. Check gate success, failure, cancellation, intentional skips and missing cells or reports. |
 | Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |

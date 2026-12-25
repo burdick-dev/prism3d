@@ -21,6 +21,7 @@ WORKSPACE = (
     ".gitignore",
     "package.json",
     "bun.lock",
+    "site/package.json",
     "biome.json",
     # Biome loads local plugins even when their file filters don't match the copied apps.
     "tools/ci/biome",

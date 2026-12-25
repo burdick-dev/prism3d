@@ -99,17 +99,43 @@ multi-owner Settings composition, shared admission and overlay revocation in the
 
 ### Real Filament owner
 
-The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owner.browser.ts`. Run them with
-`sh e2e/run-standalone.sh --config owner.config.ts`. The default bundled config does not discover the owner file.
+[#772](https://github.com/burdick-dev/prism3d/issues/772) runs the same
+[owner suite](../../e2e/owner.config.ts) twice. From the repository root:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+sh e2e/run-standalone.sh --engine sqlite --config owner.config.ts
+sh e2e/run-standalone.sh --engine postgres --config owner.config.ts
+```
+
+Each run starts [standalone Filament](../../compose.filament.yaml) with its own Caddy proxy, Host
+identity and shell, Settings publication and [private protocol fixture](../../e2e/standalone.yaml).
+No other app service or live equipment is needed. [Setup](../../e2e/owner-session.config.ts) creates
+an Admin with a virtual passkey, requires sign-in and matches the profile to the fresh Host database.
+The catalog purchase test matches the new spool code, lot, seller and unassigned place to a native
+`spools` row. The [read-only checks](../../e2e/owner-database.ts) use `host.sqlite3` and
+`filament.sqlite3` or the [two private PostgreSQL databases](../../deploy/compose/filament.postgres.yaml),
+never a fallback. The published catalog is SQLite on **both** engines and cannot prove inventory storage.
+
+The [inventory cases](../../e2e/filament-owner.browser.ts) and [API client case](../../e2e/filament-clients.owner.browser.ts)
+retain the single-owner assertions from `filament.spec.ts` and `filament-api.spec.ts`. Both create real stock
+through the [catalog purchase form](../../e2e/filament-inventory.ts).
 
 | Workflow | Evidence in standalone Filament |
 | --- | --- |
 | Published catalog and catalog purchase | Real counts and attribution, search/detail identity and colors, unknown record refusal, saved lot and the spool visible in Holding, stock search and the color's inventory. The release sidebar link still runs in the bundle. |
 | Printed spool, color and place labels | Actual PNG previews and PDF responses; the browser saves both spool formats under the exact names. The saved PNG matches the served bytes; both the served and saved PDFs are checked for binary framing and the 40 × 30 mm page. Independent PDF renders can number internal resources differently. The short link opens the spool, and the shelf's code link focuses its print action. QR raster decoding remains in the Filament service integration suite. |
-| Stock lifecycle and moves | Weight writes, Used up list, removal, restore and the weight after a fresh read; shelf → dryer → Holding → saved home and stock at the destination. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
-| NFC and manual drying | A real duplicate-tag conflict leaves the second spool untagged; the tag can be removed. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
-| Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
+| Stock lifecycle and moves | Weigh, mark used up, remove, restore and check the new weight after reload. Move a new spool from Holding to a shelf, dryer and Holding. Total stock increases by one; the dryer count rises only while the spool is there. Reload and return it to its saved home; check the shelf link. Pending move dismissal remains in `apps/filament/places.browser.ts`. |
+| NFC and manual drying | A duplicate tag (409) leaves the second spool untagged. Remove it from the first, retry on the second and verify it after reload. A drying record defaults to the spool's dryer, and the corrected run survives reload and appears in the dryer's last-dried record. |
+| Live stock after reload | Reload My spools, connect to the real Filament event stream, then import in a second tab. Check the new link and incremented stock count without refreshing. Reload again and verify the link, count and service totals. |
 | Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order; the real Places response includes the received spool and Holding links to it. Exact upload bytes are also checked in the isolated invoice suite. |
+| Sessionless scale | Anonymous and forged profiles cannot list clients. An Admin registers a scale. Its `spools:read` token can read stock but cannot weigh it (403, still 840 g). Retry with `condition:write` and verify 635 g after reload. Revocation rejects both the issued token and a new grant (401). |
+
+This tests browser reload, not process restart. The separate [standalone sign-in flow](../../e2e/standalone-login.ts)
+covers Guest and Member policy changes. Keep Workshop admission and bookmarks, Settings handoffs, gateway
+address checks, Machines slot conflicts and real printer stock synchronization in
+[combined E2E](https://github.com/burdick-dev/prism3d/issues/536).
 
 ## Crossings that need a release
 

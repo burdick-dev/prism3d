@@ -44,70 +44,92 @@ WEB_INPUTS = [
 ]
 
 
-def rust_tasks(plan: Selection) -> list[Task]:
-    if not plan.rust_lanes:
-        return []
+def web_dependencies(*, main: bool) -> Task:
+    """Install from the same checkout as the web tests, including on lockfile changes."""
+    return {
+        "key": "main-web-dependencies" if main else "web-dependencies",
+        "use": ["main-source" if main else "selection", "bun"],
+        "filter": [
+            "package.json",
+            "bun.lock",
+            "apps/*/web/package.json",
+            "host/web/package.json",
+            "shared/web/package.json",
+        ],
+        "run": "bun install --frozen-lockfile",
+    }
+
+
+def rust_lint(plan: Selection) -> Task:
     owners = shlex.join(sorted(plan.rust_lint))
-    tasks: list[Task] = [
-        {
-            "key": "rust-lint",
-            "use": ["selection", "rust-tools"],
-            "runner": RUNNER,
-            "timeout": "20m",
-            "outputs": {"filesystem": False},
-            "filter": [*RUST_INPUTS, "rustfmt.toml", "clippy.toml", "tools/ci/ratchet*", "tools/ci/budget.py"],
-            "run": (
-                f"python3 -B -m tools.ci.rust_owners lint {owners}\n"
-                f"python3 -B -m tools.ci.ratchet clippy --owner {owners}"
-            ),
-        }
-    ]
+    return {
+        "key": "rust-lint",
+        "use": ["selection", "rust-tools"],
+        "runner": RUNNER,
+        "timeout": "20m",
+        "outputs": {"filesystem": False},
+        "filter": [*RUST_INPUTS, "rustfmt.toml", "clippy.toml", "tools/ci/ratchet*", "tools/ci/budget.py"],
+        "run": (
+            f"python3 -B -m tools.ci.rust_owners lint {owners}\npython3 -B -m tools.ci.ratchet clippy --owner {owners}"
+        ),
+    }
+
+
+def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
+    tasks = [rust_lint(plan)] if plan.rust_lanes and not main else []
+    prefix = "main-" if main else ""
+    report = "" if main else " --captain"
     for lane in sorted(plan.rust_lanes):
         tasks.append(
             {
-                "key": f"rust-{lane}",
-                "use": ["selection", "rust-tools", "captain"],
+                "key": f"{prefix}rust-{lane}",
+                "use": ["main-source", "rust-tools"] if main else ["selection", "rust-tools", "captain"],
                 "docker": True,
                 "runner": RUNNER,
                 "timeout": "35m",
                 "env": {"CARGO_PROFILE_TEST_DEBUG": "line-tables-only", "CARGO_INCREMENTAL": "0"},
                 "filter": RUST_INPUTS,
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs" --captain',
+                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}',
             }
         )
     return tasks
 
 
-def web_tasks(plan: Selection) -> list[Task]:
+def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
     if not plan.web:
         return []
     tasks: list[Task] = []
+    prefix = "main-" if main else ""
+    dependencies = ["main-web-dependencies"] if main else ["web-dependencies", "captain"]
+    report = "" if main else " --captain"
     for owner in sorted(plan.web):
         tasks.append(
             {
-                "key": f"web-{owner}",
-                "use": ["web-dependencies", "captain"],
+                "key": f"{prefix}web-{owner}",
+                "use": dependencies,
                 "runner": RUNNER,
                 "filter": sorted({*WEB_INPUTS, PATHS[owner]}),
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web" '
-                "--captain",
+                "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web"{report}',
             }
         )
-    commands = [
-        'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release" --captain',
-        "bun run build",
-        "bun run --filter @prism3d/host build:printers-only",
-        "bun run --filter @prism3d/host build",
-        "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
-    ]
-    if plan.composed or "filament" in plan.web:
-        commands.append("python3 -B -m tools.ci.lit_build")
+    commands = [f'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release"{report}']
+    if not main:
+        commands.extend(
+            [
+                "bun run build",
+                "bun run --filter @prism3d/host build:printers-only",
+                "bun run --filter @prism3d/host build",
+                "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
+            ]
+        )
+        if plan.composed or "filament" in plan.web:
+            commands.append("python3 -B -m tools.ci.lit_build")
     tasks.append(
         {
-            "key": "web-release",
-            "use": ["web-dependencies", "captain"],
+            "key": f"{prefix}web-release",
+            "use": dependencies,
             "runner": RUNNER,
             "timeout": "20m",
             "outputs": {"filesystem": False},
@@ -126,16 +148,21 @@ def web_tasks(plan: Selection) -> list[Task]:
     return tasks
 
 
-def coverage_task(plan: Selection) -> Task:
+def coverage_task(plan: Selection, *, main: bool = False) -> Task:
     """Mount only the selected raw artifacts, never the producers' target directories."""
-    env = {"COVERAGE_OWNERS": json.dumps(plan.coverage), "REPORTS_DIR": "reports"}
+    prefix = "main-" if main else ""
+    source = "main-source" if main else "selection"
+    env = {
+        "COVERAGE_OWNERS": "all" if main else json.dumps(plan.coverage),
+        "REPORTS_DIR": "baseline/reports" if main else "reports",
+    }
     commands = []
     inputs = []
     if plan.rust_lanes:
         commands.append("mkdir rust-inputs")
         for lane in sorted(plan.rust_lanes):
             key = "RUST_" + lane.upper().replace("-", "_")
-            env[key] = "${{ tasks.rust-" + lane + ".artifacts.rust-inputs }}"
+            env[key] = "${{ tasks." + prefix + "rust-" + lane + ".artifacts.rust-inputs }}"
             commands.append(f'cp -R "${key}/{lane}" rust-inputs/')
         commands.append("python3 -B -m tools.ci.rust_owners report rust-inputs " + shlex.join(sorted(plan.rust_lanes)))
         inputs.append("--rust lcov.info")
@@ -143,7 +170,7 @@ def coverage_task(plan: Selection) -> Task:
         commands.append("mkdir web-inputs")
         for owner in [*sorted(plan.web), "release"]:
             key = "WEB_" + owner.upper()
-            env[key] = "${{ tasks.web-" + owner + ".artifacts.web-inputs }}"
+            env[key] = "${{ tasks." + prefix + "web-" + owner + ".artifacts.web-inputs }}"
             name = "release" if owner == "release" else f"{owner}-web"
             commands.append(f'cp -R "${key}/{name}" web-inputs/')
         inputs.append("--web-root web-inputs")
@@ -154,14 +181,25 @@ def coverage_task(plan: Selection) -> Task:
             "python3 -B -m tools.ci.coverage.reports validate",
         ]
     )
+    if main:
+        commands.extend(
+            [
+                "git rev-parse HEAD > baseline/commit",
+                "export LC_ALL=C",
+                "cd baseline && sha256sum commit reports/*.lcov > checksums",
+            ]
+        )
     return {
-        "key": "coverage",
-        "use": ["selection", "rust-tools"] if plan.rust_lanes else ["selection"],
+        "key": f"{prefix}coverage",
+        "use": [source, "rust-tools"] if plan.rust_lanes else [source],
         "cache": False,
         "runner": RUNNER,
         "env": env,
         "run": "\n".join(commands),
-        "outputs": {"filesystem": False, "artifacts": [{"key": "owner-reports", "path": "reports"}]},
+        "outputs": {
+            "filesystem": False,
+            "artifacts": [{"key": "owner-reports", "path": "baseline" if main else "reports"}],
+        },
     }
 
 
@@ -171,11 +209,10 @@ def coverage_gate(plan: Selection) -> Task:
         "key": "coverage-gate",
         "use": "selection",
         "cache": False,
-        "timeout": "40m",
         "env": {
             "COVERAGE_OWNERS": json.dumps(plan.coverage),
             "REPORTS_DIR": "${{ tasks.coverage.artifacts.owner-reports }}",
-            "GITHUB_REPOSITORY": "burdick-dev/prism3d",
+            "BASELINE_DIR": "${{ tasks.main-coverage.artifacts.owner-reports }}",
             "HEAD_SHA": "${{ init.head-sha }}",
         },
         "run": "GITHUB_SHA=$(git rev-parse HEAD) python3 -B -m tools.ci.coverage.rwx",

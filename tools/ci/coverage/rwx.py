@@ -1,5 +1,6 @@
 """Enforce coverage on RWX's tested merge. Only untouched owners can borrow Main's measurements."""
 
+import hashlib
 import os
 import re
 import sys
@@ -19,7 +20,7 @@ from tools.ci.coverage.file_floors import (
     report_file_coverage,
 )
 from tools.ci.coverage.owners import Owner, read_owners, select
-from tools.ci.coverage.reports import validated
+from tools.ci.coverage.reports import entries, validated
 from tools.ci.coverage.web_lcov import parse_lcov
 from tools.ci.pr_merge import MergeComparison, tested_merge
 from tools.process import ToolError, exit_status, output
@@ -84,30 +85,26 @@ def total(files: Sequence[FileReport]) -> Totals:
     return Totals(sum(item.hits for item in measurements), sum(item.lines for item in measurements))
 
 
-def baseline(repository: str, sha: str, flags: Sequence[str], fetch: codecov.Fetch) -> Sequence[FileReport]:
-    """Use the same exact-base retry window as the publisher. Never read this PR's Codecov status."""
-    commits = codecov.commits_endpoint(repository)
-    files: list[FileReport] = []
+def file_reports(files: Mapping[str, Lines]) -> list[FileReport]:
+    return [FileReport(path, Totals(sum(lines.values()), len(lines))) for path, lines in files.items()]
 
-    def probe() -> codecov.Pending | None:
-        if pending := codecov.pending_baseline(fetch, commits, sha, flags):
-            return pending
-        report = codecov.parse_report(fetch(f"{commits}/{sha}/", None))
-        measured = codecov.report_files(report, sha)
-        if measured is None:
-            return codecov.Pending(codecov.Stage.BASE_REPORT, f"waiting for {sha}")
-        if len({f.name for f in measured}) != len(measured) or total(measured) != report.totals:
-            raise ToolError(f"Inconsistent Main file totals for {sha}")
-        files.extend(measured)
-        return None
 
-    codecov.wait_for_results(
-        f"RWX coverage baseline {sha}",
-        probe,
-        lambda: codecov.active_main_run(fetch, repository, sha),
-        wait=codecov.wait_for,
-    )
-    return files
+def baseline(root: Path, sha: str, owners: Sequence[Owner], ignore: Sequence[str]) -> list[FileReport]:
+    """Verify the complete Main artifact against the merge, never against a moving branch tip."""
+    entries(root, {"commit", "checksums", "reports"})
+    for name in ("commit", "checksums"):
+        if not (root / name).is_file() or (root / name).is_symlink():
+            raise ToolError(f"Invalid Main coverage {name} for {sha}")
+    if (root / "commit").read_bytes() != f"{sha}\n".encode():
+        raise ToolError(f"Expected Main coverage for first parent {sha}")
+    reports = validated(root / "reports", owners)
+    # Derive paths from the validated owner set, never follow filenames supplied by the artifact.
+    paths = ["commit", *sorted(f"reports/{owner.flag}.lcov" for owner in owners)]
+    expected = "".join(f"{hashlib.sha256((root / path).read_bytes()).hexdigest()}  {path}\n" for path in paths)
+    if (root / "checksums").read_bytes() != expected.encode():
+        raise ToolError(f"Inconsistent Main coverage checksums for {sha}")
+    print(f"Verified RWX Main coverage for {sha}: {len(reports)} owners")
+    return file_reports(measurements(reports, ignore))
 
 
 def carryforward(base: Sequence[FileReport], omitted: Sequence[Owner]) -> list[FileReport]:
@@ -120,7 +117,7 @@ def carryforward(base: Sequence[FileReport], omitted: Sequence[Owner]) -> list[F
     return carried
 
 
-def evaluate(env: Mapping[str, str], fetch: codecov.Fetch = codecov.http_get) -> None:
+def evaluate(env: Mapping[str, str]) -> None:
     merge = tested_merge(env)
     configured = read_owners()
     selected = select(env["COVERAGE_OWNERS"], configured)
@@ -129,10 +126,12 @@ def evaluate(env: Mapping[str, str], fetch: codecov.Fetch = codecov.http_get) ->
     changes = pr_sources(merge, settings.ignore)
     codecov.require_changed_owners(changes, selected)
     files = measurements(validated(Path(env["REPORTS_DIR"]), selected), settings.ignore)
-    head = [FileReport(path, Totals(sum(lines.values()), len(lines))) for path, lines in files.items()]
+    head = file_reports(files)
     base: Sequence[FileReport] = ()
     if omitted or needs_baseline(changes, head):
-        base = baseline(env["GITHUB_REPOSITORY"], merge.base_sha, list(configured), fetch)
+        if not env.get("BASELINE_DIR"):
+            raise ToolError(f"Missing RWX Main coverage artifact for {merge.base_sha}")
+        base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, list(configured.values()), settings.ignore)
     report_file_coverage(file_coverage(changes, head, base), len(changes))
     patch_coverage(merge, changes, files, settings.patch_target)
     totals = total(head + carryforward(base, omitted))

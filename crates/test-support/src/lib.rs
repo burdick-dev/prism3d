@@ -1,10 +1,11 @@
-//! Helpers the workspace's integration tests share: a disposable Postgres, and the test filament
-//! catalog. Only `[dev-dependencies]` use this crate.
+//! Disposable PostgreSQL and RustFS, test catalogs and fixtures for integration tests.
+//! Only `[dev-dependencies]` use this crate.
 
 mod bambu_tls;
 mod catalog;
 mod host;
 mod retired;
+mod rustfs;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -28,6 +29,7 @@ pub use catalog::catalog;
 pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
 pub use host::{HostDatabase, host_database};
+pub use rustfs::RustfsServer;
 
 /// An empty database on a disposable Postgres 17. Each caller migrates its own database.
 pub struct Postgres {

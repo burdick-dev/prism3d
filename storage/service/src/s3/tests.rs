@@ -3,37 +3,31 @@
 use std::io::{Seek, SeekFrom, Write};
 use std::sync::Arc;
 
+use test_support::RustfsServer;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::*;
 
-#[path = "../../tests/common/rustfs.rs"]
-mod rustfs;
+fn destination(server: &RustfsServer) -> Destination {
+    let name = format!("storage-{}", Uuid::new_v4().simple());
+    private_destination(&server.endpoint, "us-east-1", &name).unwrap()
+}
 
-use rustfs::Rustfs;
-
-impl Rustfs {
-    fn destination(&self) -> Destination {
-        let name = format!("storage-{}", Uuid::new_v4().simple());
-        private_destination(&self.endpoint, "us-east-1", &name).unwrap()
-    }
-
-    fn transport(&self, destination: &Destination, marker: Uuid) -> Bucket {
-        Bucket::new(destination, &self.access, &self.secret, marker)
-    }
+fn transport(server: &RustfsServer, destination: &Destination, marker: Uuid) -> Bucket {
+    Bucket::new(destination, &server.access, &server.secret, marker)
 }
 
 struct Fixture {
-    server: Arc<Rustfs>,
+    server: Arc<RustfsServer>,
     destination: Destination,
     bucket: Bucket,
 }
 
 impl Fixture {
     async fn fresh() -> Self {
-        let server = Rustfs::shared().await;
-        let destination = server.destination();
-        let bucket = server.transport(&destination, Uuid::new_v4());
+        let server = RustfsServer::shared().await;
+        let destination = destination(&server);
+        let bucket = transport(&server, &destination, Uuid::new_v4());
         // Only the fixture provisions buckets. Production transport never creates one.
         bucket
             .client
@@ -136,9 +130,7 @@ async fn an_unwritable_output_is_not_a_verified_copy() {
 #[tokio::test]
 async fn lost_post_put_identity_is_not_evidence_of_success_or_safe_retry() {
     let fixture = Fixture::enrolled().await;
-    let wrong = fixture
-        .server
-        .transport(&fixture.destination, Uuid::new_v4());
+    let wrong = transport(&fixture.server, &fixture.destination, Uuid::new_v4());
     assert_eq!(wrong.verify().await, Err(StorageError::WrongRoot));
     assert_eq!(wrong.confirm_put().await, Err(StorageError::Uncertain));
 }
@@ -285,7 +277,7 @@ fn debug_does_not_expose_either_credential() {
 async fn enrollment_installs_the_exact_marker_but_never_adopts_it() {
     let fixture = Fixture::fresh().await;
     let marker = Uuid::from_u128(0x01234567_89ab_cdef_0123_456789abcdef);
-    let bucket = fixture.server.transport(&fixture.destination, marker);
+    let bucket = transport(&fixture.server, &fixture.destination, marker);
     assert_eq!(bucket.verify().await, Err(StorageError::WrongRoot));
     assert_eq!(bucket.enroll().await, Ok(()));
     assert_eq!(
@@ -335,8 +327,8 @@ async fn an_unmarked_nonempty_bucket_is_not_enrolled() {
 #[tokio::test]
 async fn missing_bucket_and_refused_credentials_do_not_prove_a_missing_marker() {
     let fixture = Fixture::enrolled().await;
-    let missing = fixture.server.destination();
-    let missing = fixture.server.transport(&missing, fixture.bucket.marker);
+    let missing = destination(&fixture.server);
+    let missing = transport(&fixture.server, &missing, fixture.bucket.marker);
     assert_eq!(missing.verify().await, Err(StorageError::Unavailable));
     let denied = Bucket::new(
         &fixture.destination,
@@ -406,7 +398,7 @@ async fn size_disagreement_does_not_create_a_candidate_or_change_the_output_spoo
 #[tokio::test]
 async fn a_wrong_marker_refuses_both_object_operations() {
     let fixture = Fixture::enrolled().await;
-    let wrong = fixture.server.transport(&fixture.destination, Uuid::nil());
+    let wrong = transport(&fixture.server, &fixture.destination, Uuid::nil());
     let id = ObjectId::from(Uuid::from_u128(26));
     let mut output = File::from_std(spool(b"unchanged"));
     assert_eq!(

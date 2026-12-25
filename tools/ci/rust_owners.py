@@ -10,12 +10,13 @@ import tempfile
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
 from tools.ci import rwx_results
-from tools.ci.rust_postgres import fallback_control, job_postgres, test_environment
+from tools.ci.rust_fixtures import fallback_control, job_rustfs, test_environment
+from tools.ci.rust_postgres import job_postgres
 from tools.ci.rust_results import rust_results
 from tools.process import ToolError, output, run, run_test, tee
 
@@ -184,9 +185,11 @@ def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[st
 
 def run_tests(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None = None) -> None:
     """Use the same database passes for local and instrumented test runs."""
-    # Only the fixture test itself uses Postgres in shared. It owns one Testcontainer and
-    # lends it to its children, exercising the same fallback as unwrapped Cargo.
-    with fallback_control(env) if lane == "shared" else job_postgres(env) as job:
+    # The shared fixture tests exercise the same Testcontainers fallback as plain Cargo.
+    with ExitStack() as stack:
+        job = stack.enter_context(fallback_control(env) if lane == "shared" else job_postgres(env))
+        if lane in {"storage", "projects", "projects-production"}:
+            job.update(stack.enter_context(job_rustfs({})))
         run_passes(lane, command, job, labels)
 
 

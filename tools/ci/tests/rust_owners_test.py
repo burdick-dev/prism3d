@@ -49,6 +49,12 @@ def artifact(package_id: str, kind: str, name: str, *, test: bool = True) -> dic
 
 class OwnerPlan(unittest.TestCase):
     def setUp(self) -> None:
+        self.storage = self.enterContext(
+            patch(
+                "tools.ci.rust_owners.job_rustfs",
+                side_effect=lambda env: nullcontext({**env, "PRISM3D_TEST_RUSTFS": "bucket-host"}),
+            )
+        )
         self.server = self.enterContext(
             patch(
                 "tools.ci.rust_owners.job_postgres",
@@ -206,12 +212,22 @@ class OwnerPlan(unittest.TestCase):
     def test_only_the_fixture_harness_uses_unwrapped_cargo(self) -> None:
         with (
             patch("tools.ci.rust_owners.run_test", return_value=0) as command,
-            patch("tools.ci.rust_postgres.output", return_value=""),
+            patch("tools.ci.rust_fixtures.output", return_value=""),
         ):
             self.assertEqual(main(["run", "shared"]), 0)
             self.assertNotIn("PRISM3D_TEST_POSTGRES", command.call_args.kwargs["env"])
             self.assertIn("PRISM3D_TEST_POSTGRES_LABEL", command.call_args.kwargs["env"])
+            self.assertIn("PRISM3D_TEST_RUSTFS_LABEL", command.call_args.kwargs["env"])
+            self.assertNotIn("PRISM3D_TEST_RUSTFS", command.call_args.kwargs["env"])
             self.server.assert_not_called()
+            self.storage.assert_not_called()
+
+    def test_storage_registry_gets_both_servers(self) -> None:
+        with patch("tools.ci.rust_owners.run_test", return_value=0) as command:
+            self.assertEqual(main(["run", "storage"]), 0)
+            env = command.call_args.kwargs["env"]
+            self.assertEqual(env["PRISM3D_TEST_RUSTFS"], "bucket-host")
+            self.assertEqual(env["PRISM3D_TEST_POSTGRES"], "owned")
 
     def test_ported_owners_run_the_same_targets_on_both_engines_before_export(self) -> None:
         for owner, setting in (
@@ -243,6 +259,14 @@ class OwnerPlan(unittest.TestCase):
             self.assertEqual([call.kwargs["env"][setting] for call in calls], ["postgres", "sqlite"])
             self.assertEqual([call.kwargs["env"]["PRISM3D_TEST_POSTGRES"] for call in calls], ["owned", "owned"])
             self.assertNotIn("PRISM3D_TEST_POSTGRES", build.call_args.args[2])
+            self.assertNotIn("PRISM3D_TEST_RUSTFS", build.call_args.args[2])
+            needs_buckets = owner in {"projects", "projects-production"}
+            self.assertEqual(
+                [call.kwargs["env"].get("PRISM3D_TEST_RUSTFS") for call in calls],
+                ["bucket-host" if needs_buckets else None] * 2,
+            )
+            self.assertEqual(self.storage.call_count, int(needs_buckets))
+            self.storage.reset_mock()
             self.assertEqual(maps.call_count, 1)
             if owner == "filament-machines":
                 self.assertEqual(

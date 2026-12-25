@@ -1,5 +1,5 @@
-#[path = "../common/rustfs.rs"]
-mod rustfs;
+#[path = "s3/processes.rs"]
+mod processes;
 #[path = "s3/size.rs"]
 mod size;
 #[path = "s3/workspace.rs"]
@@ -24,10 +24,10 @@ use prism3d_storage::registry::{
     AdminError, BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment, S3Transport,
     Workspace,
 };
+use test_support::RustfsServer;
 use uuid::Uuid;
 
 use super::{BYTES, Pause, Paused, Slice, on_both_engines, request};
-use rustfs::Rustfs;
 
 const DEPLOYMENT_SLOT: &str = "s3-dedicated";
 const DEPLOYMENT_KEY: [u8; 32] = [41; 32];
@@ -70,7 +70,7 @@ impl BucketCustody for Custody {
 }
 
 struct BucketFixture {
-    server: Arc<Rustfs>,
+    server: Arc<RustfsServer>,
     name: String,
     control: Client,
     custody: Arc<Custody>,
@@ -78,7 +78,7 @@ struct BucketFixture {
 
 impl BucketFixture {
     async fn fresh() -> Self {
-        let server = Rustfs::shared().await;
+        let server = RustfsServer::shared().await;
         let name = format!("owner-{}", Uuid::new_v4().simple());
         let http = aws_smithy_http_client::Builder::new()
             .tls_provider(Provider::Rustls(CryptoMode::AwsLc))

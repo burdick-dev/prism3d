@@ -30,10 +30,6 @@ projects-connected-account .projects-connected-account-name {
   font: var(--type-body-strong);
 }
 
-projects-connected-account .projects-connected-account-guide {
-  color: var(--ink);
-}
-
 projects-connected-account .projects-connected-account-copy {
   margin: 0.25rem 0 0;
   color: var(--muted);

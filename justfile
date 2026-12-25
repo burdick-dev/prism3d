@@ -8,9 +8,13 @@ default:
     @just --list
 
 # Check the Rust toolchain and install locked web dependencies.
-setup:
+setup: web-deps
     cargo --version
     rustc --version
+
+# Install the locked web dependencies; quick when they are current.
+[private]
+web-deps:
     bun install --frozen-lockfile
 
 # Start the throwaway workshop from this checkout at http://localhost:8080.
@@ -42,7 +46,7 @@ projects-down *args:
     PROJECTS_E2E_SESSION_KEY=unused {{ projects_stack }} down "$@"
 
 # Start the Printers-only test sandbox at http://localhost:18086, with its mock printer and sign-in provider.
-printers-up *args:
+printers-up *args: web-deps
     python3 -m tools.e2e.hosted printers-web
     {{ printers_stack }} up --build -d --wait "$@"
 
@@ -51,16 +55,16 @@ printers-down *args:
     {{ printers_stack }} down "$@"
 
 # Serve a release with Vite against the service on port 8080: workshop, filament or projects.
-dev release="workshop":
+dev release="workshop": web-deps
     bun run build:elements
     bun run --cwd host/web vite -c release.config.ts --mode "$1"
 
 # Serve the prism3d.app site with live reload, without search.
-site *args:
+site *args: web-deps
     bun run --cwd site dev "$@"
 
 # Build the prism3d.app site and serve the result, with search.
-site-preview *args:
+site-preview *args: web-deps
     bun run build:site
     bun run --cwd site preview "$@"
 

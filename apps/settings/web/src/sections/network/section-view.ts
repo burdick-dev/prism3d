@@ -126,6 +126,7 @@ export function proxiesPanel(view: {
 
 export function tailscalePanel(view: {
   readonly value: ReadValue<Connection | null> | undefined;
+  readonly guide: TemplateResult | typeof nothing;
   readonly product: string;
   readonly editor: Editor;
   readonly divider: boolean;
@@ -156,7 +157,8 @@ export function tailscalePanel(view: {
     ${readWarning(value, data, "Tailscale's settings could not be read. Reload to try again.")}
     ${alert(notice)}
     ${data?.read_failure ? alert({ code: "read_failure", message: data.read_failure }) : nothing}
-    ${data !== undefined ? html`${tokenInfo(data, product, busy, forget)}${form}` : nothing}`,
+    ${data !== undefined ? html`${tokenInfo(data, product, busy, forget)}${form}` : nothing}
+    ${view.guide}`,
     divider,
   );
 }
@@ -164,7 +166,7 @@ export function tailscalePanel(view: {
 function tokenInfo(connection: Connection | null, product: string, busy: boolean, forget: () => void) {
   if (!connection)
     return html`<p class="hint">
-    No token, so the allowlist takes addresses typed by hand. Putting ${product} itself on your tailnet needs no token: see the Tailscale guide.
+    No token, so the allowlist takes addresses typed by hand. Putting ${product} itself on your tailnet needs no device-list token.
   </p>`;
   return html`<div class="settings-page-network-shown">
     <p>${product} reads your tailnet's devices with the token you saved. It isn't shown again.</p>

@@ -11,9 +11,3 @@ settings-page .settings-page-sign-in-row {
 settings-page .settings-page-sign-in-divider {
   border-top: 1px solid var(--line);
 }
-
-settings-page .settings-page-sign-in-guide {
-  justify-self: start;
-  color: var(--accent);
-  font-weight: 600;
-}

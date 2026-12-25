@@ -52,13 +52,21 @@ test("enables standalone policy for API clients only after the switch succeeds",
   expect(posted).toEqual({ required: true });
 });
 
-test("does not offer to require sign-in when passkeys are unavailable", async () => {
-  mount(settings(workshop(false)));
-  expect((await screen.findByRole("switch", { ...requireSignIn, checked: false })).hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("link", { name: /Give the workshop an https address/ }).getAttribute("href")).toBe(
-    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/https-address.md",
-  );
-});
+test.each([false, true])(
+  "without passkeys the disabled policy offers local HTTPS guidance (standalone: %s)",
+  async (standaloneFilament) => {
+    const section = mount(settings(workshop(false), { standaloneFilament }));
+    const toggle = await screen.findByRole("switch", { ...requireSignIn, checked: false });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    const entries: unknown[] = [];
+    section.addEventListener("learn-more", (event) => {
+      if (event instanceof CustomEvent) entries.push(event.detail);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set up HTTPS" }));
+    expect(entries).toEqual(["help.https-address"]);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  },
+);
 
 test("a deployment without passkeys can still turn off a saved sign-in requirement", async () => {
   let posted: unknown;

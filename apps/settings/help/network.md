@@ -20,6 +20,6 @@ For Tailscale Serve running in the workshop’s Tailscale container, **Trust Tai
 
 ## Tailscale
 
-To pick devices by name in **Settings → Filament → Spoolman-compatible API**, choose **Add a token**. Use a Tailscale access token or OAuth client with permission to read devices only. This does not join the workshop to your tailnet.
+To pick devices by name in **Settings → Filament → Spoolman-compatible API**, choose **Add a token**. Use a Tailscale access token or OAuth client with permission to read devices only. This does not [join the workshop to your tailnet](help:help.tailscale).
 
 Check the device count and last read time after saving. If a read fails, the list may be out of date. **Replace token** lets you update access. **Remove token** stops updates but leaves previously added addresses on the allowlist. Remove those entries separately to stop allowing them.

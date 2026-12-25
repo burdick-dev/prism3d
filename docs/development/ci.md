@@ -178,6 +178,83 @@ even if GitHub reports an aggregate matrix result of success. Browser runs do no
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
+## Public site and release delivery
+
+The Bun workspace includes `site/` but the app builds don't import it. With Node 24.22.1
+and Bun 1.4.4, run from the root:
+
+```sh
+bun install --frozen-lockfile
+bun run check:site
+bun run build:site
+bun test site/__tests__
+```
+
+RWX runs those checks via the `lint` steps in [Repository](../../.github/workflows/repo.yml)
+on [site inputs](../../tools/ci/check_inputs.py), including help, manifests, shared styles and
+the full release's sidebar order. Astro consumes the [shared converter](../adr/0030-help-and-published-docs.md)
+and checks the generated HTML for broken local destinations, fragments, images and links to
+repository files. It doesn't crawl the internet. Pagefind indexes only marked docs and
+developer bodies. Serve `site/dist/` as the origin root, including `pagefind/`; there is
+no server process, client framework or external search service. `site/src/` isn't an app
+coverage owner. Run the [browser tests](testing.md#which-suite-proves-it) on the same output.
+
+Keep the Install tabs at **coming soon** until the beta ships installable files. At that
+point, import the release's packaged Compose file and start instructions in the Astro page
+with `?raw` and pass each import to `ReleaseCode.astro` as `content`, with a `title` such
+as `compose.yaml` or `Terminal`. Add the actual input paths to the selector. A missing file
+fails the build. Don't use a source checkout's development Compose configuration, invent
+commands, or substitute a GitHub file link.
+
+### Owner opt-in: production
+
+[Publish release site](../../.github/workflows/site.yml) is **off by default**. Merging code
+doesn't provision Pages or deploy the site. The repository owner must approve and complete
+these steps before the first public release:
+
+1. Create a **Direct Upload** Cloudflare Pages project, production branch `main`, with no
+   automatic Git builds. Attach `prism3d.app` as its custom domain and verify DNS and TLS.
+   `main` here is the Pages production branch label, not a Git push trigger.
+2. Protect all release tags against untrusted creation, movement and deletion. Create the
+   GitHub environment `site-production`, allow only protected release tags and require a
+   trusted reviewer. Configure `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT` as environment
+   variables. Store `CLOUDFLARE_API_TOKEN` **only** as a secret of that environment. Limit
+   the token to Cloudflare Pages Edit on the target account; grant no DNS or zone access.
+   Do not put it in a build, preview, PR, repository file or command line.
+3. Set the **repository variable** `SITE_PUBLISH` to `true` last. Leave it unset or set it
+   to `false` to disable future runs. This does not enable package publishing.
+
+The `release: published` event covers releases and prereleases, not drafts. An alpha created
+by `github.token` doesn't trigger another workflow, so [Publish public packages](../../.github/workflows/publish.yml)
+also calls this same workflow after `prerelease` succeeds. Neither path runs on merges.
+The unprivileged build checks the release exists, is published, and its tag still names
+the event commit on `origin/main`. Only that commit is built. The separate deployment
+runner never checks out the repository or runs the artifact. It downloads the same run's
+static output by SHA, verifies its digest, rejects a Pages worker, and gives the token
+only to the final pinned Wrangler invocation. No PR artifact is accepted.
+
+An absent setting or failed build, check or upload fails the run. No step deletes the
+previous deployment. Verify that Pages still serves the last successful deployment before
+retrying. Approve only the intended current release; don't retry an old release over a
+newer one. The artifact expires after one day; repeat the site build if it has expired.
+After owner activation, verify the production origin, a docs deep link and local search
+on the first approved prerelease before beta.
+
+### Owner opt-in: pull request previews
+
+Previews are **not provisioned** by this repository. Use a separate Pages project with
+the GitHub integration, no production domain, no credentials or bindings available
+to builds, and no automatic production builds. Grant the integration access only to this
+repo. Enable preview builds and PR links for site changes. Use repository root as the
+working directory, the Node and Bun versions above, `bun install --frozen-lockfile && bun run build:site`
+as the build command and `site/dist` as output. Include at least the `site` inputs in
+`tools/ci/check_inputs.py` if filtering paths. Don't reuse the production project's API token.
+
+Confirm a site PR gets a preview URL on the PR, and that a merge leaves the public site
+unchanged. Confirm fork handling with the owner before allowing any untrusted build. If the
+integration cannot report a preview for that PR, leave the preview pending; never use
+`pull_request_target`, a privileged checkout of PR code, or the release workflow as a fallback.
+
 ## RWX primary check
 
 [`benchmark.yml`](../../.rwx/benchmark.yml) runs on same-repository PRs to `main`.

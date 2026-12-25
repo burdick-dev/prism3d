@@ -2,12 +2,12 @@ import json
 import os
 import unittest
 from pathlib import Path
-from shutil import copy, copytree
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from tools.ci.coverage.owners import read_owners
-from tools.process import ROOT, run
+from tools.process import run
 from tools.workflows import load, step
 
 SHA = "a" * 40
@@ -28,58 +28,50 @@ class MainCoverageWorkflow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def test_only_a_main_push_can_publish_after_both_engines_and_web_finish(self) -> None:
+    def test_only_a_main_push_can_publish_after_verified_rwx_collection(self) -> None:
         workflow = load(".github/workflows/main-coverage.yml")
         self.assertEqual(workflow["on"], {"push": {"branches": ["main"]}})
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         writers = {job for job, spec in jobs.items() if spec.get("permissions", {}).get("id-token") == "write"}
         self.assertEqual(writers, {"coverage"})
-        self.assertNotIn("needs", jobs["web"])
-        self.assertEqual(jobs["rust"]["needs"], "toolchain")
-        self.assertCountEqual(jobs["rust"]["strategy"]["matrix"]["engine"], ["postgres", "sqlite", "fallback"])
-        self.assertCountEqual(self.collector["needs"], ["rust", "web", "toolchain"])
-        for job in (jobs["rust"], self.collector):
-            (setup,) = [s for s in job["steps"] if s.get("uses") == "./.github/actions/setup-rust-coverage"]
-            self.assertEqual(setup["with"]["toolchain"], "${{ needs.toolchain.outputs.version }}")
+        self.assertEqual(set(jobs), {"collect", "coverage", "ready"})
+        self.assertEqual(self.collector["environment"], "main-coverage")
+        self.assertNotIn("environment", self.publisher)
+        self.assertNotIn("needs", self.collector)
+        fetch = step(self.collector, name="Verify this push's RWX owner reports")
+        self.assertEqual(fetch["env"], {"RWX_ACCESS_TOKEN": "${{ secrets.RWX_ACCESS_TOKEN }}"})
+        self.assertNotIn("if", fetch)
+        self.assertNotIn("continue-on-error", fetch)
+        steps = self.collector["steps"]
+        self.assertLess(steps.index(fetch), steps.index(step(self.collector, name="Keep validated Main coverage")))
+        self.assertEqual(self.keep["if-no-files-found"], "error")
+        self.assertEqual(self.keep["retention-days"], 30)
         self.assertNotIn("if", self.collector)
         self.assertNotIn("if", self.publisher)
         ready = jobs["ready"]
         self.assertEqual(ready["needs"], "coverage")
         self.assertFalse(any(s.get("uses") == self.publish["uses"] for s in ready["steps"]))
 
-    def test_resolution_rejects_a_non_release_before_sharing_the_compiler(self) -> None:
-        job = load(".github/workflows/main-coverage.yml")["jobs"]["toolchain"]
-        resolve = step(job, step_id="stable")
-        output = self.root / "version"
-        env = {**os.environ, "GITHUB_OUTPUT": str(output)}
-        commands = 'rustup() { :; }\nrustc() { echo "rustc $VERSION (fixture)"; }\n' + resolve["run"]
-        for version, status in (("nightly", 1), ("1.99.1", 0)):
-            result = run(["bash", "-e", "-c", commands], env={**env, "VERSION": version}, check=False)
-            self.assertEqual(result.returncode, status)
-        self.assertEqual(output.read_text().splitlines(), ["version=1.99.1"])
+    def test_a_non_push_stops_the_workflow_step_before_any_download(self) -> None:
+        result = run(
+            ["bash", "-e", "-c", step(self.collector, name="Verify this push's RWX owner reports")["run"]],
+            env={**os.environ, "GITHUB_EVENT_NAME": "pull_request", "RUNNER_TEMP": str(self.root)},
+            check=False,
+            capture=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.root / "baseline").exists())
 
     def keep_reports(self) -> Path:
-        checkout = self.root / "checkout"
         runner = self.root / "collector"
-        lcov: dict[str, list[str]] = {"rust": [], "web": []}
+        reports = runner / "baseline" / "reports"
+        reports.mkdir(parents=True)
         for owner in read_owners().values():
             suffix = "rs" if owner.language == "rust" else "ts"
-            lcov[owner.language].append(f"SF:{owner.roots[0]}fixture.{suffix}\nDA:1,1\nend_of_record\n")
-        for name, language in (
-            ("lcov.info", "rust"),
-            ("coverage/release/lcov.info", "web"),
-            ("coverage/elements/lcov.info", "web"),
-        ):
-            report = checkout / name
-            report.parent.mkdir(parents=True, exist_ok=True)
-            report.write_text("".join(lcov[language]), encoding="utf-8")
-        copy(ROOT / "codecov.yml", checkout)
-        run(
-            ["bash", "-e", "-c", step(self.collector, name="Prepare every owner report")["run"]],
-            cwd=checkout,
-            env={**os.environ, "RUNNER_TEMP": str(runner), "GITHUB_WORKSPACE": str(checkout), "PYTHONPATH": str(ROOT)},
-        )
+            (reports / f"{owner.flag}.lcov").write_text(
+                f"SF:{owner.roots[0]}fixture.{suffix}\nDA:1,1\nend_of_record\n", encoding="utf-8"
+            )
         name = str(self.keep["name"]).replace("${{ github.sha }}", SHA)
         path = self.root / RUN / name
         copytree(self.keep["path"].replace("${{ runner.temp }}", str(runner)), path)

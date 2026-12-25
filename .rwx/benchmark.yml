@@ -1,4 +1,4 @@
-# Required PR aggregate and Main coverage. Actions publishes Main reports separately.
+# RWX measures PR and Main coverage. Actions publishes this push's verified owner-reports.
 on:
   cli:
     init:

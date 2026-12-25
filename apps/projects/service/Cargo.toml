@@ -43,7 +43,7 @@ unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
 # Preflight entry counts with zip::unstable::read::ZipIterable before indexing.
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 prism3d-storage = { path = "../../../storage/service" }

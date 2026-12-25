@@ -29,6 +29,8 @@ DOCUMENTATION = (
     ".github/CODEOWNERS",
     "*.md",
 )
+# Markdown that is product content, not documentation: its own check reads it (ADR 0030).
+HELP_PAGES = ("apps/*/help/*",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
@@ -151,6 +153,8 @@ def service_change(path: str, owner: str) -> Selection:
 def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
+    if matches(path, HELP_PAGES):
+        return Selection()
     if path.startswith("crates/filament/tests/fixtures/invoices/"):
         return Selection(service=app, browser=app, standalone=app)
     if path.startswith("e2e/"):
@@ -374,7 +378,11 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
     if not paths:
         print("Empty tested-merge diff; selecting all checks")
         return FULL
-    selected = [path_selection(path, consumers) for path in paths if not matches(path, DOCUMENTATION)]
+    selected = [
+        path_selection(path, consumers)
+        for path in paths
+        if matches(path, HELP_PAGES) or not matches(path, DOCUMENTATION)
+    ]
     service = frozenset().union(*(plan.service for plan in selected))
     web = frozenset().union(*(plan.web for plan in selected))
     browser = frozenset().union(*(plan.browser for plan in selected))

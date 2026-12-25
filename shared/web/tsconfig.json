@@ -21,6 +21,6 @@
     "noPropertyAccessFromIndexSignature": true,
     "types": ["bun"]
   },
-  "include": ["../../apps/*/web", "../../host/web", "./src", "./__tests__"],
+  "include": ["../../apps/*/web", "../../host/web", "./src", "./__tests__", "./check-help.ts"],
   "exclude": ["**/dist", "**/dist-release", "**/node_modules"]
 }

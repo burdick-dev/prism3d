@@ -37,7 +37,7 @@ class MainCoverageWorkflow(unittest.TestCase):
         self.assertEqual(writers, {"coverage"})
         self.assertNotIn("needs", jobs["web"])
         self.assertEqual(jobs["rust"]["needs"], "toolchain")
-        self.assertCountEqual(jobs["rust"]["strategy"]["matrix"]["engine"], ["postgres", "sqlite"])
+        self.assertCountEqual(jobs["rust"]["strategy"]["matrix"]["engine"], ["postgres", "sqlite", "fallback"])
         self.assertCountEqual(self.collector["needs"], ["rust", "web", "toolchain"])
         for job in (jobs["rust"], self.collector):
             (setup,) = [s for s in job["steps"] if s.get("uses") == "./.github/actions/setup-rust-coverage"]

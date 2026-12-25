@@ -177,7 +177,7 @@ def workspace_change(path: str) -> Selection | None:
         return FULL
     if path.startswith(("tools/ci/coverage/tests/", "tools/e2e/tests/")):
         return Selection()
-    if matches(path, (".github/actions/setup-rust-coverage/*", "tools/ci/rust_owners.py")):
+    if matches(path, (".github/actions/setup-rust-coverage/*", "tools/ci/rust_owners.py", "tools/ci/rust_postgres.py")):
         return Selection(service=SERVICES)
     if matches(path, ("tools/ci/web_owners.py", "tools/ci/coverage/web_lcov.py", "tools/ci/lit_*")):
         return Selection(web=WEB)

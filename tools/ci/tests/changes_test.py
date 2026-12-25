@@ -137,6 +137,7 @@ class Changes(unittest.TestCase):
         for path, service, web in (
             (".github/actions/setup-rust-coverage/action.yml", SERVICES, set()),
             ("tools/ci/rust_owners.py", SERVICES, set()),
+            ("tools/ci/rust_postgres.py", SERVICES, set()),
             ("tools/ci/web_owners.py", set(), WEB),
             ("tools/ci/lit_build.py", set(), WEB),
             ("tools/ci/coverage/web_lcov.py", set(), WEB),

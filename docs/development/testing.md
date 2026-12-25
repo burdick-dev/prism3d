@@ -67,7 +67,7 @@ Replace assertions that search or pin prose when you next change the test. Do no
 [ADR 0005](../adr/0005-testing-trophy.md) fixes the shape. Tests are wide at the integration layer.
 
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
-- Integration tests run migrations and queries against a disposable Postgres started by Testcontainers. Object storage gets the same treatment when file records exist. `cargo test` starts those containers. A missing Docker daemon fails the run. It is not a skip.
+- Integration tests run migrations and queries against a [disposable Postgres](ci.md#disposable-postgresql-for-rust-tests). Plain `cargo test` starts Testcontainers; the Rust job wrapper can supply the server instead. Object storage still uses Testcontainers. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
 - Browser scenarios run in the smallest setup that can reject the failure. The isolated app suite opens the real routes in Chromium; the bundled suite opens the Compose sandbox only when the assertion depends on release composition or more than one owner. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
 
@@ -107,7 +107,13 @@ cargo test -p filament-service --test printers printer_moves::
 cargo test -p project-service --test library
 ```
 
-Overlapping fixtures within a binary share a disposable Postgres server, but each fixture gets an empty database and runs its own migrations. Queries that inspect or terminate sessions by activity must limit them to the fixture's database. Projects Library fixtures also share a disposable RustFS server. Each gets a fresh bucket and a client on its own Tokio runtime. Use the fixture's bucket even when listing, corrupting or deleting objects. Testcontainers removes each server and its data when the last fixture using it drops.
+Overlapping fixtures share a disposable Postgres server, including across binaries in a wrapped job.
+Each `test_support::postgres()` still gets an empty database and its own pool. Apply the owner's
+normal migrations and keep the returned fixture alive through all workers, restarts and reads,
+not just until a URL or pool has been cloned. Never stop the shared server. Queries that inspect
+or terminate sessions by activity must limit them to the fixture's database.
+
+Projects Library fixtures also share a disposable RustFS server within a binary. Each gets a fresh bucket and a client on its own Tokio runtime. Use the fixture's bucket even when listing, corrupting or deleting objects. Testcontainers removes that server and its data when the last fixture using it drops.
 
 The Machines integration fixtures use `MACHINES_TEST_ENGINE=postgres` (the default)
 or `MACHINES_TEST_ENGINE=sqlite`. SQLite fixtures each own their migrated temporary

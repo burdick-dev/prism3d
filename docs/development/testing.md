@@ -192,7 +192,7 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 | The token stylesheet and `tokens.md` match the committed [Figma export](../design/figma-export.md) | `python3 -m tools.design.tokens check`, and the generator's tests under `tools/design/` |
 | Element styles use tokens, not raw values | `python3 -m tools.ci.ratchet source` checks the [per-file budget](ci.md#ratchet); `tools/ci/tests/ratchet_styles_test.py` exercises the rules and budget updates |
 | A shared element matches its Figma component | A Playwright suite that mounts the element and compares computed styles with the committed spec |
-| A pull request's visual changes | The main-versus-branch render report and the review bot's verdict, which is advice and not a gate |
+| A pull request's visual changes | The [local render report](ci.md#visual-changes) compares main with the working tree. The planned review bot's verdict is advice, not a gate. |
 
 - Do not add a screenshot baseline, committed or hosted, or compare a screen with a Figma frame by pixels.
 - A check reads the committed export. It never contacts Figma.

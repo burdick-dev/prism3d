@@ -71,7 +71,15 @@ pub async fn with_settings(
     api: &str,
     settings_key: Option<prism3d_ai::SettingsKey>,
 ) -> (Service, Person) {
-    let (database, host) = tokio::join!(super::OwnerDatabase::fresh(), test_support::postgres());
+    let (database, host) = tokio::join!(super::OwnerDatabase::fresh(), async {
+        // The standalone case opens a raw Host itself, then starts local identity.
+        // Clone only the SQL baseline, never a session key, profile or device.
+        if std::env::var_os("P790_CLONE").is_some() {
+            test_support::host_database().await
+        } else {
+            test_support::postgres().await
+        }
+    });
     let mut settings = super::settings(&database, test_support::catalog().to_path_buf());
     settings.mode = filament_service::Mode::Standalone;
     settings.tailscale_api = api.to_string();

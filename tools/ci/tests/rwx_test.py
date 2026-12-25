@@ -75,10 +75,7 @@ class ShadowPlan(unittest.TestCase):
                     filters = task["filter"]
                     assert isinstance(filters, list)
                     self.assertIn("tools/ci/rwx_results.py", filters)
-                    if key == "rust-shared" or key.startswith("browser-"):
-                        self.assertIs(task["cache"], False)
-                    else:
-                        self.assertNotIn("cache", task)
+                    self.assertEqual(task.get("cache", True), key != "rust-shared" and not key.startswith("browser-"))
                     if key.startswith("rust-"):
                         self.assertIn("tools/ci/rust_results.py", filters)
 

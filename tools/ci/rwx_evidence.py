@@ -4,7 +4,7 @@ import fnmatch
 import hashlib
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from tools.process import ToolError, exit_status, output
@@ -49,11 +49,10 @@ def bind_inputs(tasks: list[dict[str, object]]) -> None:
     coverage["run"] = "\n".join(["set -eo pipefail", *checks, str(coverage["run"])])
 
 
-def evidence(identity: str, directory: Path) -> str:
-    """Hash every raw input before copying it into the fresh coverage job."""
+def raw_files(directory: Path) -> Iterator[Path]:
+    """A producer can hand off regular files, never links out of its artifact."""
     if directory.is_symlink() or not directory.is_dir():
         raise ToolError(f"Missing producer output: {directory}")
-    files = {}
     for path in directory.rglob("*"):
         if path.is_symlink():
             raise ToolError(f"Unexpected symlink in producer output: {path}")
@@ -61,6 +60,13 @@ def evidence(identity: str, directory: Path) -> str:
             continue
         if not path.is_file():
             raise ToolError(f"Expected a regular coverage input: {path}")
+        yield path
+
+
+def evidence(identity: str, directory: Path) -> str:
+    """Hash every raw input before copying it into the fresh coverage job."""
+    files = {}
+    for path in raw_files(directory):
         with path.open("rb") as data:
             files[str(path.relative_to(directory))] = hashlib.file_digest(data, "sha256").hexdigest()
     if not files:

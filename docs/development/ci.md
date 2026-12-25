@@ -473,7 +473,8 @@ just site-preview      # The built site with search
 the `site` recipes pass them to Astro, e.g. `just site --port 4400`. Set `COMPOSE_PROJECT_NAME`
 when another checkout's workshop is running. `filament-up` generates a session key unless
 `FILAMENT_STANDALONE_SESSION_KEY` is set, so each start signs everyone out. `dev` rebuilds the app
-publications first; run it again after changing an element.
+publications first; run it again after changing an element. `dev`, `printers-up` and the `site`
+recipes install the locked web dependencies first, so they work in a fresh checkout.
 
 Projects and Printers have no Compose file of their own, so their recipes start the stacks the
 browser suites use, under the fixed project names `prism3d-projects` and `prism3d-printers`.

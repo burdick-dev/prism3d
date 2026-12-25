@@ -16,4 +16,4 @@ If SearXNG is installed, Members and Admins can choose their own engines in **Se
 
 **Partly available** means some engines did not answer. Retry later or change your selection. If an engine is no longer offered, choose one that is available and save to remove the retired choice.
 
-If the engine list could not load, retry before editing. If SearXNG is not installed, use a [hosted provider](help:projects.search-providers) or ask the operator about built-in search.
+If the engine list could not load, retry before editing. If SearXNG is not installed, use a [hosted provider](help:projects.search-providers) or ask the operator to [restore built-in search](help:projects.model-communities#enable-search-as-an-operator).

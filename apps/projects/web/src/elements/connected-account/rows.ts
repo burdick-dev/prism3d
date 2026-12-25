@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { type AccountStatus, allows, canManage, type Feedback } from "../../settings/community/account-status";
 import type { AccountAction, CommunityAccount } from "../../settings/community/community-account-api";
+import { cardHelp } from "../../settings/ui";
 
 const statusLabels = {
   connected: "Connected",
@@ -37,7 +38,7 @@ export function accountRows(
 }
 
 function unavailable(name: string, note?: string) {
-  return html`<div class="projects-connected-account-row">
+  return html`<div class="projects-connected-account-row" role="group" aria-label=${name}>
     <div>
       <strong class="projects-connected-account-name">${name}</strong>
       <p class="projects-connected-account-copy">Not available yet${note ? ` · ${note}` : ""}</p>
@@ -59,12 +60,7 @@ function knownAccount(account: CommunityAccount, checking: boolean) {
   if (!canManage(account)) {
     return html`<p class="projects-connected-account-copy">
       Setup required on the workshop server.
-      <a
-        class="projects-connected-account-guide"
-        href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/discover.md#enable-myminifactory-as-an-operator"
-        target="_blank"
-        rel="noreferrer"
-      >Open the setup guide</a>
+      ${cardHelp("myminifactory-setup", "Open the setup guide")}
     </p>`;
   }
   return html`

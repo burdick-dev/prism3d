@@ -15,6 +15,6 @@ Use **Manage** to check a saved connection or remove it from your profile. Remov
 
 ## MyMiniFactory
 
-With Library installed, MyMiniFactory can verify your account if the workshop operator has enabled it. **Test connection** checks saved access. If sign-in expired, choose **Reconnect**.
+With Library installed, you can [verify your MyMiniFactory account](help:projects.model-communities#verify-myminifactory) if the workshop operator has enabled it. **Test connection** checks saved access. If sign-in expired, choose **Reconnect**.
 
 Verification does not enable downloads or imports. Public search and manual imports do not need a connected account. Disconnecting leaves your [saved projects](help:projects.find-project) in place.

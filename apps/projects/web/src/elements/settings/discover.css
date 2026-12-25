@@ -76,10 +76,6 @@ projects-settings .projects-settings-community-row {
   overflow-wrap: anywhere;
 }
 
-projects-settings .projects-settings-link {
-  color: var(--ink);
-}
-
 projects-settings .projects-settings-connection {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -92,8 +88,7 @@ projects-settings .projects-settings-connection {
 }
 
 projects-settings .projects-settings-connection-name,
-projects-settings .projects-settings-button,
-projects-settings .projects-settings-guide {
+projects-settings .projects-settings-button {
   font: var(--type-body-strong);
 }
 
@@ -107,27 +102,18 @@ projects-settings .projects-settings-connection-time::before {
   content: " · ";
 }
 
-projects-settings .projects-settings-button,
-projects-settings .projects-settings-guide {
+projects-settings .projects-settings-button {
   min-height: 2.5rem;
 }
 
-projects-settings .projects-settings-guide {
-  padding: 0.55rem 0.9rem;
-  border-radius: 999px;
-  text-decoration: none;
-}
-
-projects-settings .projects-settings-button.secondary:not(:disabled),
-projects-settings .projects-settings-guide {
+projects-settings .projects-settings-button.secondary:not(:disabled) {
   color: var(--ink);
   cursor: pointer;
   background: transparent;
   border: 1px solid var(--field);
 }
 
-projects-settings .projects-settings-button.secondary:not(:disabled):hover,
-projects-settings .projects-settings-guide:hover {
+projects-settings .projects-settings-button.secondary:not(:disabled):hover {
   background: var(--sunken);
 }
 

@@ -11,7 +11,8 @@
     "projects.built-in-search",
     "projects.discover-communities",
     "projects.connected-accounts",
-    "projects.project-configuration"
+    "projects.project-configuration",
+    "projects.model-communities"
   ],
   "settingsHelp": {
     "storage-locations": "projects.storage-locations",
@@ -20,7 +21,9 @@
     "discover-communities": "projects.discover-communities",
     "library-accounts": "projects.connected-accounts",
     "project-configuration": "projects.project-configuration",
-    "protected-history": "projects.project-configuration#protected-history"
+    "protected-history": "projects.project-configuration#protected-history",
+    "search-setup": "projects.model-communities#enable-search-as-an-operator",
+    "myminifactory-setup": "projects.model-communities#enable-myminifactory-as-an-operator"
   },
   "routes": [
     { "path": "/library", "element": "projects-page" },

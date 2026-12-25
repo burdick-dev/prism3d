@@ -6,6 +6,7 @@ volumes and images afterwards, also when it fails.
 """
 
 import base64
+import json
 import os
 import re
 import secrets
@@ -14,6 +15,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -60,12 +62,15 @@ COMPOSED = replace(
         "PROJECT_SERPER_ENABLED": "false",
     },
     config="composed.config.ts",
+    # Keep the other scenarios' sessions valid across a process restart in this run only.
+    secrets=("PRISM3D_SESSION_KEY",),
     setup_code=("PRISM3D_E2E_COMPOSED_SETUP_CODE", "prism3d"),
     prebuilt_services=("prism3d", "workshop-schema", "projects", "mocks"),
 )
 COMPOSED_POSTGRES = replace(COMPOSED, files=("compose.yaml", "deploy/compose/postgres.yaml", "e2e/compose.yaml"))
 COMPOSED_MIXED = replace(COMPOSED, files=("compose.yaml", "e2e/mixed-postgres.yaml", "e2e/compose.yaml"))
 COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
+REDUCED = replace(COMPOSED, config="reduced-release.config.ts", setup_code=None)
 SUITES = {
     "bundled": BUNDLED,
     "composed": COMPOSED,
@@ -76,18 +81,15 @@ SUITES = {
         ports=BUNDLED.ports,
         environment={**BUNDLED.environment, "PRISM3D_E2E_USB_PATTERN": "true"},
     ),
-    "without-projects": Suite(
+    "without-projects": replace(
+        REDUCED,
         files=(*BUNDLED.files, "deploy/compose/no-projects.yaml"),
-        ports=BUNDLED.ports,
-        environment=BUNDLED.environment,
-        config="reduced-release.config.ts",
+        prebuilt_services=("prism3d", "workshop-schema", "mocks"),
     ),
-    "without-workflow": Suite(
+    "without-workflow": replace(
+        REDUCED,
         # The Projects volume override must precede the browser inbox mount.
         files=("compose.yaml", "deploy/compose/no-workflow.yaml", "e2e/compose.yaml"),
-        ports=BUNDLED.ports,
-        environment={**BUNDLED.environment, "PRISM3D_E2E_PROJECTS_INSTALLED": "true"},
-        config="reduced-release.config.ts",
     ),
     "printers": Suite(
         files=(
@@ -228,13 +230,21 @@ class Sandbox:
             # Give this run its own tags so cleanup never removes the source tags.
             if not re.fullmatch(r"prism3d-e2e-images-[a-z0-9-]+", source):
                 raise ToolError(f"{COMPOSED_IMAGE_PROJECT} must name a prism3d-e2e-images-* build project")
-            for service in self.suite.prebuilt_services:
-                run(["docker", "tag", "--", f"{source}-{service}", f"{self.project}-{service}"], env=self.env)
+            self.tag_images(source)
         elif self.image:
             # A local standalone or ingress run can reuse its own Filament build.
             run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
         else:
             self.compose("build")
+
+    def tag_images(self, source: str) -> None:
+        for service in self.suite.prebuilt_services:
+            run(["docker", "tag", "--", f"{source}-{service}", f"{self.project}-{service}"], env=self.env)
+
+    def build_inputs(self) -> dict[str, object]:
+        """Only runtime settings may differ when a reduced release reuses the full Workshop build."""
+        services = json.loads(self.compose("config", "--format", "json", capture=True))["services"]
+        return {name: service["build"] for name, service in services.items() if "build" in service}
 
     def start(self) -> None:
         # Building can take minutes. Choose ports only now, so that nothing else takes them meanwhile.
@@ -268,6 +278,39 @@ class Sandbox:
         self.compose("down", "--volumes", "--rmi", "local", "--remove-orphans", "--timeout", "2")
 
 
+def start_reduced(workshop: Sandbox, cleanup: ExitStack) -> None:
+    """Reuse only image tags. Each omission profile gets fresh databases, issuer, ports and key."""
+    # Insert the same database overlay before either omission overlay can remove services.
+    overlays = workshop.suite.files[1:-1]
+    builds = workshop.build_inputs()
+    for name in ("without-projects", "without-workflow"):
+        reduced = Sandbox(name, None)
+        base, *files = reduced.suite.files
+        reduced.suite = replace(reduced.suite, files=(base, *overlays, *files))
+        if reduced.build_inputs() != {key: builds[key] for key in reduced.suite.prebuilt_services}:
+            raise ToolError(f"{name} needs different images from the full Workshop")
+        cleanup.callback(reduced.remove)
+        print(f"Sandbox {reduced.project}", flush=True)
+        reduced.tag_images(workshop.project)
+        reduced.start()
+        prefix = "PRISM3D_E2E_" + name.upper().replace("-", "_")
+        workshop.env[f"{prefix}_PROJECT"] = reduced.project
+        workshop.env[f"{prefix}_PORT"] = reduced.env["PRISM3D_E2E_PORT"]
+
+
+def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
+    print(f"Sandbox {sandbox.project}", flush=True)
+    # The place outlives the sandbox: the next run may start only once this one's network is gone.
+    with socket.socket() as place, ExitStack() as cleanup:
+        cleanup.callback(sandbox.remove)
+        sandbox.build()
+        take_turn(place)
+        sandbox.start()
+        if sandbox.suite.config == COMPOSED.config and "--config" not in arguments:
+            start_reduced(sandbox, cleanup)
+        sandbox.test(arguments)
+
+
 def check(name: str, arguments: Sequence[str]) -> None:
     engine = None
     if arguments and arguments[0] == "--engine":
@@ -283,16 +326,7 @@ def check(name: str, arguments: Sequence[str]) -> None:
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
     run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
-    print(f"Sandbox {sandbox.project}", flush=True)
-    # The place outlives the sandbox: the next run may start only once this one's network is gone.
-    with socket.socket() as place:
-        try:
-            sandbox.build()
-            take_turn(place)
-            sandbox.start()
-            sandbox.test(arguments)
-        finally:
-            sandbox.remove()
+    run_sandbox(sandbox, arguments)
 
 
 def main(argv: Sequence[str]) -> int:

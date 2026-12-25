@@ -7,9 +7,15 @@ python3 -m tools.e2e.sandbox composed
 python3 -m tools.e2e.sandbox composed-postgres
 ```
 
-This runs only `composed.browser.ts` against the real packaged Workshop: installed apps and
-navigation after one returning sign-in; the live Printers/Filament spool handoff; the
-Host-to-Filament dryer binding; and Discover opening the Projects contribution in Settings.
+Each command runs one Playwright invocation against three disposable Compose projects:
+the full `workshop` (`composed.browser.ts`), `without-projects` and `without-workflow`
+(both `reduced-release.ts`). They share the full release's image tags only after the runner
+matches the Compose build definitions. Ports, keys, networks and database volumes are private
+to each project. Teardown covers all three, including a partially started project.
+
+The full release checks installed apps and navigation after one returning sign-in, the live
+Printers/Filament spool handoff, the Host-to-Filament dryer binding and Discover opening
+the Projects contribution in Settings.
 The sandbox supplies an identity issuer, a printer and Home Assistant on its own network,
 not replacements for any Prism3D owner.
 
@@ -18,11 +24,24 @@ in a separate browser context. They compare the Admin and Member controls, reloa
 Printers fleet preference and a Projects Discover community, and check the owning APIs for
 profile isolation. A Member cannot change workshop sign-in policy or administer Storage.
 
+The spool scenario restarts `prism3d` (Host, Machines and Filament), reconnects the private
+protocol fixtures and signs in from a fresh browser context. It requires the original printer
+ID, slot assignment, spool link and updated weight. The Discover scenario restarts `projects`
+and reopens the Member's saved community through Library and Settings. Each restart checks
+the process start time and health; databases and volumes stay in place. A random per-run
+session key keeps the other scenarios' sessions valid without reaching the test process.
+
 The full Workshop opts into the [read-only Production queue](../docs/development/production-queue.md).
 Its page is still a placeholder. The tests call `/api/production/queue` through the package
 proxy, checking the fresh empty queue as Admin and Member, refusal before sign-in and after
 suspension, and rejection of an Admin write. Seeded queue entries and the internal preparation
 journal belong to the service integration suites, not this browser fixture.
+
+Both reduced releases verify the installed manifest, imports, navigation, native stores and
+absence of the Production page and queue. `without-projects` also omits Library, Workspace
+and Storage. `without-workflow` keeps Projects. To run just one reduced release locally on
+SQLite use `python3 -m tools.e2e.sandbox without-projects` or
+`python3 -m tools.e2e.sandbox without-workflow`.
 
 To run the same scenarios with a mixed configuration (local only):
 

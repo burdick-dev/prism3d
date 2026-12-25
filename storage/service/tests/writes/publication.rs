@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 use super::{BYTES, OTHER, ROOT, Slice, candidates, on_both_engines, request};
 
+#[path = "publication/reclaim.rs"]
+pub(super) mod reclaim;
+
 struct PublishedFixture {
     request: WriteRequest,
     reference: ObjectRef,

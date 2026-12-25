@@ -14,6 +14,9 @@ use super::uncertain;
 use crate::registry::capacity::HEADROOM;
 use crate::regular_file;
 
+mod removal;
+pub(super) use removal::Removal;
+
 const CHUNK: usize = 16 * 1024;
 
 pub(super) type Stamp = [u8; 32];
@@ -156,12 +159,14 @@ fn name(object: ObjectId) -> String {
 // between open and lock, so verify the directory entry after acquiring it.
 fn pinned(root: &File, leaf: &str) -> Result<(File, Stamp), StorageError> {
     let file = regular_file(root, leaf.as_ref()).map_err(uncertain)?;
-    file.try_lock_shared().map_err(|error| {
-        tracing::warn!(%error, "cannot pin local Storage candidate");
-        StorageError::Unavailable
-    })?;
+    file.try_lock_shared().map_err(lock_error)?;
     let stamp = linked_stamp(root, leaf, &file)?;
     Ok((file, stamp))
+}
+
+fn lock_error(error: std::fs::TryLockError) -> StorageError {
+    tracing::warn!(%error, "cannot lock local Storage candidate");
+    StorageError::Unavailable
 }
 
 pub(super) fn candidate(

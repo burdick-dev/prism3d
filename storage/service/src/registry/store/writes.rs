@@ -10,6 +10,8 @@ use crate::registry::capacity::{Budget, MIN_CHARGE};
 use crate::registry::writes::uncertain;
 
 mod publication;
+mod reclaim;
+pub(in crate::registry) use reclaim::Reclaim;
 
 const WRITES: &str = "storage_writes";
 const WRITE_COLUMNS: [&str; 8] = [
@@ -58,9 +60,14 @@ pub(in crate::registry) struct Write {
     pub stamp: Option<Vec<u8>>,
     pub disposition: Disposition,
     release_id: Option<Uuid>,
+    pub reclaim: Reclaim,
 }
 
 impl Write {
+    pub fn id(&self) -> WriteId {
+        self.write_id.into()
+    }
+
     pub fn object(&self) -> ObjectId {
         self.object_id.into()
     }
@@ -110,7 +117,7 @@ impl Store {
             .columns(
                 WRITE_COLUMNS
                     .into_iter()
-                    .chain(["disposition", "release_id"]),
+                    .chain(["disposition", "release_id", "reclaim"]),
             )
             .from(WRITES)
             .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))

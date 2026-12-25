@@ -1,6 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
+
+async function expectFourCards(cards: Locator, columns: number) {
+  await expect(cards).toHaveCount(4);
+  const positions = await cards.evaluateAll((items) => items.map((card) => card.getBoundingClientRect().x));
+  expect(new Set(positions).size).toBe(columns);
+}
 
 for (const width of [1440, 864, 390, 320]) {
   test(`at ${width}px supported printers have equal cards and local logos`, async ({ page, baseURL }, info) => {
@@ -34,7 +40,11 @@ for (const width of [1440, 864, 390, 320]) {
   });
 }
 
-for (const width of [1440, 390, 320]) {
+for (const [width, jobColumns, appColumns, capture] of [
+  [1440, 4, 2, "desk"],
+  [390, 1, 1, "phone"],
+  [320, 1, 1, "phone"],
+] as const) {
   test(`the product at ${width}px keeps screenshots and markers visible and links to the model list`, async ({
     page,
   }, info) => {
@@ -43,16 +53,9 @@ for (const width of [1440, 390, 320]) {
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
     const main = page.getByRole("main");
-    for (const [group, desktopColumns] of [
-      ["jobs", 4],
-      ["apps", 2],
-    ] as const) {
-      const cards = main.locator(`.${group} article`);
-      await expect(cards).toHaveCount(4);
-      const positions = await cards.evaluateAll((items) => items.map((card) => card.getBoundingClientRect().x));
-      expect(new Set(positions).size).toBe(width === 1440 ? desktopColumns : 1);
-    }
-    await expect(main.locator("#settings")).toBeVisible();
+    await expectFourCards(main.locator(".jobs article"), jobColumns);
+    await expectFourCards(main.locator(".apps article"), appColumns);
+    await expect(main.locator("p#settings")).toBeVisible();
     await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
     await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
     await expect(main.locator(".empty")).toHaveCount(2);
@@ -75,7 +78,7 @@ for (const width of [1440, 390, 320]) {
           await img.decode();
           return new URL(img.currentSrc).pathname.split("/").at(-1)?.split(".")[0];
         });
-        expect(asset).toBe(`${screen}-${width === 1440 ? "desk" : "phone"}-${colorScheme}`);
+        expect(asset).toBe(`${screen}-${capture}-${colorScheme}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.screenshot({ path: info.outputPath(`${colorScheme}.png`), fullPage: true });

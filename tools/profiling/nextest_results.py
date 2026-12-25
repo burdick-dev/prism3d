@@ -70,6 +70,14 @@ def nextest_results(path: Path) -> tuple[Results, dict[Identity, float]]:
     return results, durations
 
 
+def write_case(group: ET.Element, key: Identity, status: str, seconds: float | None) -> None:
+    case = ET.SubElement(group, "testcase", classname=key[0], name=key[1])
+    if seconds is not None:
+        case.set("time", str(seconds))
+    if status != "ok":
+        ET.SubElement(case, "failure" if status == "FAILED" else "skipped")
+
+
 def write_junit(path: Path, actual: Results, durations: dict[Identity, float]) -> None:
     """Allow-list fields; no error details, stdout, stderr, properties or environment."""
     root = ET.Element("testsuites", tests=str(len(actual)))
@@ -79,11 +87,7 @@ def write_junit(path: Path, actual: Results, durations: dict[Identity, float]) -
         group.set("failures", str(sum(status == "FAILED" for status in cases.values())))
         group.set("skipped", str(sum(status == "ignored" for status in cases.values())))
         for key, status in sorted(cases.items()):
-            case = ET.SubElement(group, "testcase", classname=suite, name=key[1])
-            if key in durations:
-                case.set("time", str(durations[key]))
-            if status != "ok":
-                ET.SubElement(case, "failure" if status == "FAILED" else "skipped")
+            write_case(group, key, status, durations.get(key))
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
 
 

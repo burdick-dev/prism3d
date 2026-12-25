@@ -181,6 +181,34 @@ class FrameworkResults(unittest.TestCase):
             self.assertEqual(parsed["summary"]["tests"], 3)
             uploader.assert_not_called()
 
+    def test_two_engine_reports_keep_both_captain_links_in_the_same_task(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        env = {"RWX_TASK_ID": "task", "RWX_TEST_RESULTS": str(root), "RWX_LINKS": str(root)}
+
+        def captain(command: list[str], *, cwd: Path, env: dict[str, str], check: bool) -> CompletedProcess[str]:
+            suite = command[2]
+            self.assertFalse(check)
+            report = json.loads((cwd / "results.json").read_text())
+            report["summary"] = {"tests": 1}
+            (root / f"{suite}.json").write_text(json.dumps(report))
+            (Path(env["RWX_LINKS"]) / "View Captain results").write_text(f"https://example.org/{suite}")
+            return CompletedProcess(command, 0)
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(rwx_results, "captain_env", return_value=env),
+            patch.object(rwx_results, "run", side_effect=captain),
+        ):
+            for engine in ("sqlite", "postgres"):
+                rwx_results.report(engine, lambda: rust_results("sample", BINARIES, [HEADER, *PASSED], success=True))
+        self.assertEqual(
+            {link.name: link.read_text() for link in root.glob("Captain *")},
+            {
+                "Captain prism3d-sqlite": "https://example.org/prism3d-sqlite",
+                "Captain prism3d-postgres": "https://example.org/prism3d-postgres",
+            },
+        )
+
     def test_unittest_discovery_retains_the_pattern_and_the_runner_exit_code(self) -> None:
         args = ["discover", "-s", "tools", "-t", ".", "-p", "*_test.py"]
         command = ["python3", "-B", "-m", "unittest", *args]

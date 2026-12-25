@@ -109,6 +109,10 @@ def publish(suite: str, path: Path) -> Document:
     target = Path(destination) / f"{suite}.json"
     if target.exists():
         raise InvalidResultsError
+    # Captain always writes "View Captain results". Isolate that output so a second engine
+    # or release invocation cannot replace the first suite's link in the task UI.
+    links = path.parent / "links"
+    links.mkdir()
     result = run(
         [
             "captain",
@@ -124,11 +128,17 @@ def publish(suite: str, path: Path) -> Document:
             "--print-summary",
         ],
         cwd=path.parent,
-        env=captain_env(),
+        env={**captain_env(), "RWX_LINKS": str(links)},
         check=False,
     )
     if result.returncode:
         warn(suite, f"exited {result.returncode}")
+    if destination_links := os.environ.get("RWX_LINKS"):
+        original = links / "View Captain results"
+        try:
+            (Path(destination_links) / f"Captain {suite}").write_text(original.read_text())
+        except OSError:
+            warn(suite, "missing results link")
     return document_from(target.read_text())
 
 

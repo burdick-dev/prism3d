@@ -208,7 +208,8 @@ these labels do not affect cache keys. Use the same branch as the pushed head fo
 The [reporter](../../tools/ci/rwx_results.py) runs **after** each selected invocation, even on a
 test failure. `captain run` checks a completed file, never runs a test. It writes one
 `prism3d-<suite>.json` to [RWX test results](https://www.rwx.com/docs/test-results) and sends that
-suite to Captain. There is no separate uploader on a cache hit. Attribute results on a hit to
+suite to Captain. Each invocation gets its own task link, even when multiple engines run in the same
+task. There is no separate uploader on a cache hit. Attribute results on a hit to
 `CacheHitFromTaskID`, not the new run. The uncached coverage comparison never reads or sends tests.
 
 - Stable `cargo test` keeps Cargo's flags, engine passes and LLVM inputs. The

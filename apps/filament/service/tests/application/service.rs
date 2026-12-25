@@ -17,16 +17,6 @@ async fn pg_table_exists(pool: &PgPool, name: &str) -> bool {
         .expect("look up table")
 }
 
-/// The channels that `LISTEN` statements such as `LISTEN "filament_changes"` name.
-fn channels(statements: &[String]) -> Vec<String> {
-    statements
-        .iter()
-        .flat_map(|statements| statements.split(';'))
-        .filter_map(|statement| statement.split_whitespace().nth(1))
-        .map(|channel| channel.trim_matches('"').to_string())
-        .collect()
-}
-
 /// What the program logs for a start that was refused.
 fn logged<T>(refused: Result<T, StartError>) -> String {
     match refused {
@@ -413,7 +403,7 @@ async fn standalone_starts_with_separate_empty_inventory_and_host_databases() {
     assert!(pg_table_exists(&host.pool, "profiles").await);
     assert!(!pg_table_exists(&host.pool, "spools").await);
     if let Database::Postgres(pool) = &standalone.pool {
-        assert_postgres_subscriptions(pool).await;
+        assert_no_postgres_subscriptions(pool).await;
     }
 
     // Mounting the same inventory in a different release no longer changes its history.
@@ -421,7 +411,7 @@ async fn standalone_starts_with_separate_empty_inventory_and_host_databases() {
     drop(filament_service::start(&config).await.unwrap());
 }
 
-async fn assert_postgres_subscriptions(pool: &PgPool) {
+async fn assert_no_postgres_subscriptions(pool: &PgPool) {
     // pg_stat_activity can show a stray listener even when HTTP requests succeed.
     let listeners: Vec<String> = sqlx::query_scalar(
         "select query from pg_stat_activity where datname = current_database() \
@@ -430,10 +420,7 @@ async fn assert_postgres_subscriptions(pool: &PgPool) {
     .fetch_all(pool)
     .await
     .expect("active subscriptions");
-    let channels = channels(&listeners);
-    let listens = |channel: &str| channels.iter().any(|listened| listened == channel);
-    assert!(listens("filament_changes"), "{channels:?}");
-    assert!(!listens("printer_positions"), "{channels:?}");
+    assert!(listeners.is_empty(), "{listeners:?}");
 }
 
 #[tokio::test]

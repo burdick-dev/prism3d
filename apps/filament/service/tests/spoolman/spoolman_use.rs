@@ -6,7 +6,6 @@ use crate::support;
 
 use std::time::Duration;
 
-use filament_service::Database;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use reqwest::Method;
@@ -370,20 +369,12 @@ async fn a_websocket_closes_when_any_spool_may_have_changed() {
     let mut socket = socket_every(&service).await;
 
     // What the change stream says when more spools changed at once than it names.
-    match &service.pool {
-        Database::Postgres(pool) => {
-            sqlx::query("select notify_filament_change('spools', null)")
-                .execute(pool)
-                .await
-                .expect("notify");
-        }
-        Database::Sqlite(pool) => {
-            sqlx::query("insert into filament_notices (notice) values ('spools:')")
-                .execute(pool)
-                .await
-                .expect("notify");
-        }
-    }
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("insert into filament_notices (notice) values ('spools:')"),
+        execute
+    )
+    .expect("queue whole-kind invalidation");
     assert!(closes(&mut socket, Duration::from_secs(10)).await);
 }
 

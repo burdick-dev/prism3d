@@ -43,7 +43,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `print_usage::store::lock` | The transaction advisory lock serializes the receiver, corrections, and review against the same usage ledger. |
 | Filament `printer_places::store::external_place` | The literal partial-index predicate must remain visible in the `ON CONFLICT` target when PostgreSQL uses a cached generic plan. |
 | Filament `printer_places::store::write_slots` | A typed JSON batch drives the snapshot delete and upsert in one statement; a no-op doesn't invalidate the UI. |
-| Filament `printer_places::store::notify_places` | The existing PostgreSQL notification is sent in the same transaction as the display changes. |
+| Filament `changes::drain_notices` | A `DELETE … RETURNING` CTE consumes one committed snapshot. Deduplicate the returned notices before limiting the result, not when inserting: a later commit for the same ID must survive the drain. |
 | Filament `recent_prints::store::save_summaries` | The PostgreSQL display row type decodes a JSON batch for a single upsert. |
 | Filament `spoolman::numbers::{vendors, filaments}` | Preserve first spelling per folded key and correlate results to their exact input positions, including duplicates, using `DISTINCT ON` and `WITH ORDINALITY`. |
 | Filament `tailscale::store::upsert_postgres_devices` | One typed JSON recordset upserts the observed devices and their native `inet[]` addresses. |
@@ -85,10 +85,13 @@ and JSON as text. Its exact Machines revision numbers remain decimal text;
 inventory weights use the same three-decimal scale at the store boundary.
 SQLite's CIDR predicates compare normalized, big-endian inclusive bounds of
 one address family, with triggers checking both network lists during writes.
-The SQLite change relay drains only committed invalidations into the existing
-in-process feed. It is not a durable event consumer; on backlog overflow or
-recovery after an unavailable store, connected readers re-read on `reset`.
-PostgreSQL still uses `LISTEN` and its existing notifications.
+On both engines the [Filament relay](../../apps/filament/service/src/changes.rs)
+drains committed invalidations into the in-process feed. SQLite deduplicates
+in the pending table and holds its writer reservation across the read and
+delete. PostgreSQL allows independent concurrent inserts and drains a single
+statement snapshot, without a cursor or a listening connection. More than
+1,024 distinct notices, a failed drain and recovery each trigger `reset`.
+This feed is not a durable event consumer.
 
 The SQLite owner suites check ordering and round-trip instants, including
 records sharing one millisecond. Opening the separate read-only catalog and

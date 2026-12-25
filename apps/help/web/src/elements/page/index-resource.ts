@@ -1,15 +1,9 @@
 import type { Resource } from "@prism3d/shared/runtime";
-import type { HelpIndexEntry, HelpPublication } from "../../../../../../shared/web/src/help/publication";
-
-function matches(value: unknown, id: string | undefined): value is HelpIndexEntry {
-  if (!value || typeof value !== "object") return false;
-  const entry: Partial<Record<keyof HelpIndexEntry, unknown>> = value;
-  return entry.id === id && typeof entry.title === "string" && !!entry.title.trim() && typeof entry.text === "string";
-}
-
-function validIndex(value: unknown, ids: readonly string[]): value is readonly HelpIndexEntry[] {
-  return Array.isArray(value) && value.length === ids.length && value.every((item, i) => matches(item, ids[i]));
-}
+import {
+  type HelpIndexEntry,
+  type HelpPublication,
+  isHelpIndex,
+} from "../../../../../../shared/web/src/help/publication";
 
 /** Like the stylesheet, the index is a built asset, not an owner API endpoint. */
 export function helpIndex({ index, ids }: HelpPublication): Resource<readonly HelpIndexEntry[]> {
@@ -25,7 +19,7 @@ export function helpIndex({ index, ids }: HelpPublication): Resource<readonly He
       const response = await fetch(index, { mode: "same-origin", redirect: "error", cache: "no-store", signal });
       if (!response.ok) throw new Error(`Help index unavailable (${response.status})`);
       const data: unknown = await response.json();
-      if (!validIndex(data, ids)) throw new Error("Help index does not match its manifest");
+      if (!isHelpIndex(data, ids)) throw new Error("Help index does not match its manifest");
       return data;
     },
   };

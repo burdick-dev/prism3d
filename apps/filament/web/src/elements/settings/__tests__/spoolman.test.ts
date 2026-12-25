@@ -149,8 +149,9 @@ test("a connected but empty tailnet opens a picker with no device actions and ca
   const { requests } = mount({}, { [`GET ${devices}`]: () => Response.json({ devices: [] }) });
   fireEvent.click(await findButton("Add from tailnet"));
   const spoolman = card("Spoolman-compatible API");
-  const done = await spoolman.findByRole("button", { name: "Done" });
-  expect(spoolman.getAllByRole("button")).toEqual([done]);
+  await spoolman.findByRole("button", { name: "Done" });
+  expect(spoolman.getAllByRole("button")).toHaveLength(2);
+  expect(spoolman.getByRole("button", { name: "Learn more" })).toBeInstanceOf(HTMLButtonElement);
   click("Done");
   await findButton("Add from tailnet");
   expect(requests("POST", `${addresses}/tailnet`)).toEqual([]);

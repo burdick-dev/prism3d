@@ -35,18 +35,18 @@ Confirm the actual name in Tailscale. Keep the private `tailscale_state` volume 
 
 Only an Admin can change network trust. Skip these steps if you just want to open the workshop in a browser.
 
-Open **Settings → General → Trusted proxies** through the tailnet name. Serve forwards requests, so Prism3D needs to know which proxy to trust for the original client address.
+Open **Settings → General → Network** through the tailnet name. Under [Trusted proxies](help:settings.network#trusted-proxies), tell Prism3D which proxy to trust for the original client address.
 
 - **Compose overlay:** Choose **Trust Tailscale serve** for the loopback addresses `127.0.0.1` and `::1`.
 - **Serve on the host:** Verify the address shown for this request belongs exclusively to your forwarding proxy. Use **Add a proxy** for that address only if it supplies the true client address and untrusted clients can't impersonate it.
 
-Under **Settings → Filament → Spoolman-compatible API**, choose **Add an address** for each approved client's own tailnet address. Set that client's server to the workshop HTTPS address followed by `/spoolman`. Check that it can list spools without changing stock.
+Under **Settings → Filament → Spoolman-compatible API**, [allow each approved client](help:filament.spoolman-access) at its own tailnet address. Set that client's server to the workshop HTTPS address followed by `/spoolman`. Check that it can list spools without changing stock.
 
 > [!WARNING]
 > Never allowlist loopback, a proxy or a shared gateway as a client. Doing so could grant every device behind it access to stock. If addresses overlap, review the existing entries instead of widening the range.
 
 ## Pick a device by name
 
-This is optional. A machine auth key joins the tailnet; it isn't a device-list credential. In **Settings → General → Tailscale**, choose **Add a token**. Use a Tailscale API access token or an OAuth client ID and secret with device read permission. Then choose **Add from tailnet** in the Spoolman card.
+This is optional. A machine auth key joins the tailnet; it isn't a device-list credential. In **Settings → General → Network**, find [Tailscale](help:settings.network#tailscale) and choose **Add a token**. Use a Tailscale API access token or an OAuth client ID and secret with device read permission. Then choose **Add from tailnet** in the Spoolman card.
 
 Entries follow the device's addresses when the list refreshes. Failed reads keep the previous list. If a device leaves, remove its entries promptly: the last addresses stay allowed. **Remove token** stops updates but leaves the addresses in the allowlist.

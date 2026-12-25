@@ -223,10 +223,10 @@ export class SettingsNetwork extends LocalSettingsSection {
   }
 
   private tokenView() {
-    const value = this.tailscale.value;
-    if (this.omitted(value)) return nothing;
+    if (this.omitted(this.tailscale.value)) return nothing;
     return tailscalePanel({
-      value,
+      value: this.tailscale.value,
+      guide: this.guide("help.tailscale", "Tailscale guide"),
       product: this.product,
       editor: this.token,
       divider: !this.omitted(this.proxies.value),

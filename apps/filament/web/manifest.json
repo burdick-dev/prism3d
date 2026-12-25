@@ -8,8 +8,16 @@
     "filament.places",
     "filament.drying",
     "filament.spoolman-clients",
-    "filament.invoice-models"
+    "filament.invoice-models",
+    "filament.api-clients",
+    "filament.spoolman-access",
+    "filament.invoice-reading"
   ],
+  "settingsHelp": {
+    "api-clients": "filament.api-clients",
+    "spoolman-access": "filament.spoolman-access",
+    "invoice-reading": "filament.invoice-reading"
+  },
   "routes": [
     { "path": "/filament", "element": "filament-inventory" },
     { "path": "/filament/spools", "element": "filament-inventory" },

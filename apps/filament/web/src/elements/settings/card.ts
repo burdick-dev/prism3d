@@ -6,7 +6,9 @@ import {
   RuntimeError,
 } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing, type TemplateResult } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import { admissionLost } from "../../settings/transport";
 
 export type Content = string | TemplateResult | typeof nothing;
@@ -111,14 +113,22 @@ export function data<T>(value: ReadValue<T> | undefined): T | undefined {
   return value.data;
 }
 
-export function card(title: string, scope: string | null, body: Content, description?: string, label = title) {
-  return html`<section class="settings-page-card filament-settings-card" aria-label=${label}>
+export function card(
+  bookmark: keyof typeof settingsHelp & string,
+  title: string,
+  scope: string | null,
+  body: Content,
+  description?: string,
+  label = title,
+) {
+  return html`<section class="settings-page-card filament-settings-card" aria-label=${label} id=${bookmark} tabindex="-1">
     <header class="filament-settings-head">
       <div class="settings-page-heading-row filament-settings-heading">
         <h2 class="filament-settings-title">${title}</h2>
         ${scope ? html`<span class="settings-page-scope filament-settings-scope">${scope}</span>` : nothing}
       </div>
       ${description ? html`<p class="filament-settings-description">${description}</p>` : nothing}
+      ${learnMore(settingsHelp[bookmark])}
     </header>
     ${body}
   </section>`;

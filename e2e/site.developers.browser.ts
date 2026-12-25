@@ -18,7 +18,8 @@ for (const width of [1440, 390, 320]) {
     );
     await page.screenshot({ path: info.outputPath("developers.png") });
     await cards.filter({ has: page.getByRole("heading", { name: "API reference" }) }).press("Enter");
-    await expect(page).toHaveURL("/developers/api/filament/getToken/");
+    // Wait for the reference stylesheet before measuring the two columns.
+    await page.waitForURL("/developers/api/filament/getToken/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const examples = page.getByRole("complementary", { name: "Examples" });
     const request = examples.locator("pre").first();

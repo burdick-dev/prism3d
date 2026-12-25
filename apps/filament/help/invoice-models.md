@@ -33,4 +33,4 @@ Keys and sign-ins are personal. Only an Admin can add or manage a [shared local 
 - **No models or a missing model:** Check the address from the Prism3D server, including the port and base path. Use **Try again** after restoring service. If a model is gone, select another under **Preferred model**.
 - **File refused:** Use a model that accepts that format, a clearer document or manual entry. If you leave the import for Settings, select the file again when you return.
 
-**Remove backup** stops automatic use of that backup. After [changing or removing a provider](help:settings.ai-providers#change-or-remove-a-provider), check the model list again before importing. A remaining backup can become preferred. Revoke any retired key at the provider as well.
+[Remove backup](help:filament.invoice-reading#change-or-clear-a-choice) stops automatic use of that backup. After [changing or removing a provider](help:settings.ai-providers#change-or-remove-a-provider), check the model list again before importing. A remaining backup can become preferred. Revoke any retired key at the provider as well.

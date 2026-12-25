@@ -170,7 +170,6 @@ export class SettingsSignIn extends LocalSettingsSection {
   }
 
   private rows(read: Read, standalone: boolean) {
-    const directory = "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/";
     return html`<div class="providers settings-page-sign-in-rows">
       <article class="provider settings-page-sign-in-row">
         <div><p class="provider-name">Require sign-in</p><p>${requireText(read, standalone)}</p></div>
@@ -187,9 +186,7 @@ export class SettingsSignIn extends LocalSettingsSection {
         <div><p class="provider-name">${name}</p><p>${protocol === "oidc" ? "OIDC" : "OAuth"} · from the deployment's configuration</p></div>
       </article>`,
       )}
-      <a class="settings-page-sign-in-guide" href=${directory + (standalone ? "filament-standalone.md" : "https-address.md")}>
-        ${standalone ? "Give Filament an HTTPS address →" : "Give the workshop an https address →"}
-      </a>
+      ${this.guide("help.https-address", "Set up HTTPS")}
     </div>`;
   }
 }

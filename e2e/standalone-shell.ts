@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { bambuOrderEmail } from "./invoice-files";
 import { absentSensorRoute, assistant } from "./place-sensors";
 import { releaseManifest } from "./release-document";
+import { checkSettingsGuides } from "./settings-guides";
 
 const desktop = { width: 1280, height: 900 };
 const phone = { width: 390, height: 844 };
@@ -114,6 +115,7 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("heading", { name: "Printers" })).toHaveCount(0);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
+  await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace)$/ })).toHaveCount(0);
   const categories = await personalSettings(page);
@@ -172,6 +174,15 @@ export async function memberSettings(page: Page) {
   await expect(page.getByRole("button", { name: "Add sensor" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await personalSettings(page);
+  const invoiceHelp = page.getByRole("region", { name: "Invoice reading" }).getByRole("button", { name: "Learn more" });
+  await invoiceHelp.press("Enter");
+  await expect(sheet.getByRole("link", { name: "Open in Help" })).toHaveAttribute(
+    "href",
+    "/help/filament/invoice-reading",
+  );
+  await expect(sheet.getByRole("article")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(invoiceHelp).toBeFocused();
   await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Register a client|Add an address)$/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

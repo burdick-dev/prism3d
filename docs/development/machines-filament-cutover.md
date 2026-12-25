@@ -1,4 +1,4 @@
-# Machines–Filament PostgreSQL boundary
+# Machines–Filament database boundary
 
 [#537](https://github.com/burdick-dev/prism3d/issues/537) mounts the same
 Filament module in the workshop process. The release supplies separate owner pools, three
@@ -42,20 +42,22 @@ the owner resumes from its committed checkpoint.
 ## Schema and release handoff
 
 The fresh [Machines](../../apps/printers/service/migrations/)
-and [Filament](../../apps/filament/service/migrations/postgres/0001_filament.sql)
+and [Filament](../../apps/filament/service/migrations/)
 baselines do not include the former shared bootstrap, Filament's bundle-only
 steps or any shared-database repair. Each installed owner has its own default
 SQLx history. Keep old backups with their matching binaries; these baselines
 do not upgrade or import them. See [deployment](../guides/deployment.md) for
 database URLs and recovery inputs.
 
-[#540](https://github.com/burdick-dev/prism3d/issues/540) still owns local browser
-change streams. Neither local SSE `NOTIFY` channel is a cross-owner truth or a
-replay checkpoint. [#590](https://github.com/burdick-dev/prism3d/issues/590)
-still owns shared routing and the multi-module recovery protocol. The boundary
-uses the same source/generation, outage, bounded replay, and no-command
-semantics without adding a broker. SQLite and SeaQuery are not part of this
-cutover.
+On both engines, [browser change streams](module-boundary-inventory.md#postgres-notifications)
+use committed owner-local records. Filament drains `filament_notices`;
+Machines readers follow `printer_change_outbox` independently. Each owner
+broadcasts in process. The second PostgreSQL migrations replace the original
+`NOTIFY` helpers without changing the applied baselines.
+
+On `reset` or reconnect the browser refreshes that owner's data. This does
+not advance a backend checkpoint or replay a command. Shared routing and
+multi-module recovery remain separate work under [#590](https://github.com/burdick-dev/prism3d/issues/590).
 
 ## Acceptance scenarios
 

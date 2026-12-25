@@ -1,0 +1,85 @@
+name: SQLite interaction benchmarks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: printers, sandbox: printers }
+          - { app: filament, sandbox: standalone }
+          - { app: projects, sandbox: projects }
+          - { app: workshop, sandbox: composed }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Install Chromium system dependencies
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install-deps chromium
+      - name: Build the Printers-only web release
+        if: matrix.app == 'printers'
+        run: |
+          bun install --frozen-lockfile
+          python3 -m tools.e2e.hosted printers-web
+      - name: Measure the interaction in a fresh SQLite sandbox
+        env:
+          SUITE: ${{ matrix.sandbox }}
+          PRISM3D_E2E_PRINTERS_DIST: ${{ github.workspace }}/host/web/dist-release/printers-only
+        run: python3 -m tools.e2e.sandbox "$SUITE" --config interaction.config.ts --output test-results/interaction
+      - name: Save interaction timings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interaction-${{ matrix.app }}
+          path: |
+            e2e/test-results/interaction/benchmark-samples.json
+            e2e/test-results/interaction/repowise-benchmark.json
+          if-no-files-found: error
+
+  upload:
+    needs: measure
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: interaction-*
+          path: ${{ runner.temp }}/reports
+      - name: Combine the four named benchmark series
+        shell: bash
+        run: |
+          jq -es 'select(length == 4 and all(.[]; (.benchmarks | length) == 1)) |
+            map(.benchmarks[]) as $series |
+            select(($series | unique_by(.name) | length) == 4) |
+            .[0] | .benchmarks = $series' \
+            "$RUNNER_TEMP"/reports/interaction-{printers,filament,projects,workshop}/repowise-benchmark.json \
+            > "$RUNNER_TEMP/interactions.json"
+      - name: Upload interaction benchmarks to Repowise
+        uses: ./.github/actions/upload-runtime-evidence
+        with:
+          evidence: ${{ runner.temp }}/interactions.json
+          input-format: repowise-evidence-v1
+          workload: Prism3D SQLite interactions
+          class: benchmark

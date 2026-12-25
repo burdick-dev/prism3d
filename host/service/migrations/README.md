@@ -9,10 +9,10 @@ open or migration stops startup. The deployment permissions command uses the
 same selection but requires an existing, migrated local-sign-in Host; it does
 not create a database or accept a Supervisor Host.
 
-This is not a release packaging switch. Existing Compose, Helm and Supervisor
-packages can still supply PostgreSQL URLs. Host does not read Filament's or
-any other owner's engine setting. A Workshop with a SQLite Host still requires
-its configured PostgreSQL peers until they are ported.
+The [Compose and Helm packages](../../../docs/guides/deployment.md#database-selection)
+default to a persistent SQLite file per installed owner. Host selects its
+engine independently: opting another owner into PostgreSQL does not change
+where Host stores sign-in and settings.
 
 The [PostgreSQL](postgres/0001_host.sql) and [SQLite](sqlite/0001_host.sql)
 histories are paired under the same SQLx migration versions and have separate
@@ -39,12 +39,11 @@ this image and remain independently migrated.
   treat independently timed dumps as equivalent. There are no Host-owned
   managed object versions to pin today. Protect the private image; list required
   key and external dependency identities, not actual secrets, paths or URLs.
-- **[#544](https://github.com/burdick-dev/prism3d/issues/544):** wire a local,
-  persistent Host directory and per-owner PostgreSQL opt-ins for the shipped
-  packages after all included owners pass. SQLite uses WAL, foreign keys and
-  one owning process on a local filesystem, never a network share. New Unix
-  files are private; protect the directory, existing database and sidecars as
-  well. Validate external recovery in fresh disposable packages with the
+- **[Packaged Host](https://github.com/burdick-dev/prism3d/issues/544):**
+  SQLite uses WAL, foreign keys and one owning process on a local filesystem,
+  never a network share. New Unix files are private; protect the directory,
+  existing database and sidecars as well. Validate external recovery in
+  fresh disposable packages with the
   matching session and settings keys, origin and identity-provider configuration
   (or matching Supervisor integration), plus the other owners and their
   dependencies. Host and Machines check the settings key separately; matching

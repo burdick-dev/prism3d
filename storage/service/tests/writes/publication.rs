@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 use super::{BYTES, OTHER, ROOT, Slice, candidates, on_both_engines, request};
 
+#[path = "publication/reclaim.rs"]
+pub(super) mod reclaim;
+
 struct PublishedFixture {
     request: WriteRequest,
     reference: ObjectRef,
@@ -76,6 +79,110 @@ async fn rejects_open(
         objects.open_range(grant, reference, interval).await.err(),
         Some(error)
     );
+}
+
+#[tokio::test]
+async fn released_local_bytes_stay_locked_until_the_last_reader_finishes() {
+    on_both_engines(async |fixture| {
+        let registry = fixture.connect().await;
+        let location = registry.register(ROOT, "Local").await.unwrap().id;
+        let owner = Uuid::new_v4().into();
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        let original = published(&objects, &grant, request(location, BYTES), BYTES).await;
+        let file = candidates(fixture.path(ROOT)).pop().unwrap();
+        let exclusive = fs::File::open(file).unwrap();
+
+        let peer = fixture.connect().await;
+        let (peer_grant, peer_access) = bind_owner(owner);
+        let other = peer.objects(peer_access);
+        let reference = original.reference;
+        let empty = objects
+            .open_range(&grant, reference, range(0, 0))
+            .await
+            .unwrap();
+        let mut reader = other
+            .open_range(&peer_grant, reference, range(2, 5))
+            .await
+            .unwrap();
+        objects.release(&grant, release(reference)).await.unwrap();
+        assert!(matches!(
+            exclusive.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(empty);
+        assert!(matches!(
+            exclusive.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        assert_eq!(drain(&mut *reader).await, &BYTES[2..7]);
+        drop(reader);
+        exclusive.try_lock().unwrap();
+        rejects_open(
+            &objects,
+            &grant,
+            reference,
+            range(0, 1),
+            StorageError::Missing,
+        )
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn exclusive_local_access_blocks_verification_publication_and_new_readers_until_retry() {
+    on_both_engines(async |fixture| {
+        let registry = fixture.connect().await;
+        let location = registry.register(ROOT, "Local").await.unwrap().id;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let intent = request(location, BYTES);
+        objects.reserve(&grant, intent).await.unwrap();
+        objects
+            .stage(&grant, intent.id, &mut Slice(BYTES))
+            .await
+            .unwrap();
+        let file = candidates(fixture.path(ROOT)).pop().unwrap();
+        let exclusive = fs::File::open(file).unwrap();
+
+        exclusive.try_lock().unwrap();
+        assert_eq!(
+            objects.verify(&grant, intent.id).await,
+            Err(StorageError::Unavailable)
+        );
+        exclusive.unlock().unwrap();
+        objects.verify(&grant, intent.id).await.unwrap();
+
+        exclusive.try_lock().unwrap();
+        assert_eq!(
+            objects.publish(&grant, intent.id).await,
+            Err(StorageError::Unavailable)
+        );
+        assert_eq!(
+            objects.write_status(&grant, intent.id).await,
+            Ok(WriteStatus::Verified)
+        );
+        exclusive.unlock().unwrap();
+        let reference = objects.publish(&grant, intent.id).await.unwrap();
+
+        exclusive.try_lock().unwrap();
+        rejects_open(
+            &objects,
+            &grant,
+            reference,
+            range(0, 0),
+            StorageError::Unavailable,
+        )
+        .await;
+        exclusive.unlock().unwrap();
+        let mut reader = objects
+            .open_range(&grant, reference, range(0, 3))
+            .await
+            .unwrap();
+        assert_eq!(drain(&mut *reader).await, &BYTES[..3]);
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -21,7 +21,7 @@ pub use workspace::{
     RemoteManifest, RemoteWorkspace, Workspace, WorkspaceDirectory, WorkspaceMode,
     publish_new_file,
 };
-pub use writes::LocalObjects;
+pub use writes::{LocalObjects, ReclaimCoordinator, ReclaimFence, ReclaimTarget};
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -46,6 +46,7 @@ pub struct LocalRegistry {
     roots: BTreeMap<String, PathBuf>,
     local_quotas: BTreeMap<String, i64>,
     readers: writes::Readers,
+    reclaim: Option<Box<dyn ReclaimCoordinator>>,
     s3: Option<S3Deployment>,
 }
 
@@ -141,6 +142,7 @@ impl LocalRegistry {
             roots,
             local_quotas: BTreeMap::new(),
             readers: writes::Readers::default(),
+            reclaim: None,
             s3: None,
         })
     }
@@ -160,6 +162,7 @@ impl LocalRegistry {
             roots,
             local_quotas: BTreeMap::new(),
             readers: writes::Readers::default(),
+            reclaim: None,
             s3: None,
         })
     }

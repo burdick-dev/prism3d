@@ -57,6 +57,6 @@ export function convertHelpPage(source: string): Conversion {
   if (found.problems.length) return { ok: false, problems: found.problems };
   const html = writer.stringify(writer.runSync(body));
   const { sections, links, images } = found;
-  const text = found.text.join(" ").replace(/\s+/g, " ").trim();
+  const text = found.text.join("").replace(/\s+/g, " ").trim();
   return { ok: true, page: { id: meta.id, title: meta.title, html, sections, text, links, images } };
 }

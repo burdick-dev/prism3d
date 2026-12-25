@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { readAppManifest } from "../manifest.ts";
 import { convertHelpPage } from "./convert.ts";
@@ -46,7 +46,8 @@ function addPage(scan: Scan, source: Source) {
 
 function checkImages(scan: Scan, { path, file, page }: Source) {
   for (const image of page.images) {
-    if (!existsSync(join(dirname(path), image))) scan.problems.push({ code: "missing-image", file, image });
+    const found = statSync(join(dirname(path), image), { throwIfNoEntry: false });
+    if (!found?.isFile()) scan.problems.push({ code: "missing-image", file, image });
   }
 }
 

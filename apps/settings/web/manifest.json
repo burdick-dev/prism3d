@@ -1,10 +1,24 @@
 {
   "id": "settings",
-  "help": ["settings.appearance", "settings.sign-in"],
+  "help": [
+    "settings.appearance",
+    "settings.sign-in",
+    "settings.people",
+    "settings.home-assistant",
+    "settings.ai-providers",
+    "settings.connected-accounts",
+    "settings.network"
+  ],
   "settingsHelp": {
     "appearance": "settings.appearance",
     "theme": "settings.appearance#why-does-my-phone-look-different",
-    "sign-in": "settings.sign-in"
+    "sign-in": "settings.sign-in",
+    "people": "settings.people",
+    "account-recovery": "settings.people#recover-your-profile",
+    "home-assistant": "settings.home-assistant",
+    "ai-providers": "settings.ai-providers",
+    "connected-accounts": "settings.connected-accounts",
+    "network": "settings.network"
   },
   "routes": [{ "path": "/settings", "element": "settings-page" }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],

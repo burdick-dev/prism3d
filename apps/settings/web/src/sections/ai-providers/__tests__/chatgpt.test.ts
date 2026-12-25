@@ -91,7 +91,7 @@ test("the pasted ChatGPT return finishes through the host and clears the code, s
   expect(f.element.textContent).not.toContain("fixture-code"); // allow-text-assert: the one-time code is absent
   click(modal.getByRole("button", { name: "Got it" }));
   await waitFor(() => expect(f.ui.queryByRole("dialog") === null).toBe(true));
-  expect(f.ui.getByRole("link", { name: "Learn more ↗" }).getAttribute("href")).toBe("https://help.openai.com");
+  expect(f.ui.getByRole("link", { name: "OpenAI Help ↗" }).getAttribute("href")).toBe("https://help.openai.com");
   click(f.ui.getByRole("button", { name: "Done" }));
   await open(f, /^ChatGPT/);
   expect(f.ui.queryByRole("dialog")).toBeNull();

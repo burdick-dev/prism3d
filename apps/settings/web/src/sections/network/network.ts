@@ -1,6 +1,8 @@
 import { type ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { tailnetChanged } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import { Confirmation } from "../people/confirmation";
 import { LocalSettingsSection, type SectionSession, signIn } from "../sign-in/session";
 import {
@@ -236,12 +238,11 @@ export class SettingsNetwork extends LocalSettingsSection {
 
   protected override render() {
     if (!this.available) return nothing;
-    return html`<section class="settings-page-card" aria-label="Network">
+    return html`<section class="settings-page-card" id="network" tabindex="-1" aria-label="Network">
       <header class="section-head settings-page-card-head"><div class="settings-page-heading-row">
         <h2 class="settings-page-card-title">Network</h2><span class="settings-page-scope">Workshop</span>
-      </div></header>
-      ${this.proxiesView()}
-      ${this.tokenView()}
+      </div>${learnMore(settingsHelp.network)}</header>
+      ${this.proxiesView()}${this.tokenView()}
     </section>`;
   }
 }

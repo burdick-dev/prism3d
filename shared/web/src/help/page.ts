@@ -30,6 +30,7 @@ export type PageProblem = { readonly line: number } & (
   | { readonly code: "not-allowed"; readonly node: string }
   | { readonly code: "heading-depth"; readonly depth: number }
   | { readonly code: "duplicate-section"; readonly anchor: string }
+  | { readonly code: "heading-text" }
   | { readonly code: "code-language" }
   | { readonly code: "callout" }
   | { readonly code: "nested-list" }

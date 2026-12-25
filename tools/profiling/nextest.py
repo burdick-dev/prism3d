@@ -63,7 +63,8 @@ def build(lane: str, flags: list[str], env: dict[str, str], maps: Path) -> Build
     test = ["cargo", "test", "--locked", *flags]
     print(shlex.join(test), flush=True)
     start = time.monotonic()
-    binaries = owners.build_tests(test, targets, env)
+    # PR merge checks see the path-keyed inventory from #786; the pinned head sees a path list.
+    binaries = list(owners.build_tests(test, targets, env))
     record(
         EVIDENCE,
         cold_build=time.monotonic() - start,
@@ -155,7 +156,12 @@ def compare(build: Build, engine: str) -> bool:
 
 def main(argv: Sequence[str]) -> int:
     lane, engine = argv
-    flags, owner = owners.test_scope(lane)
+    selection = owners.test_scope(lane)
+    if isinstance(selection, tuple):
+        flags, owner = selection
+    else:
+        flags = selection
+        owner = owners.PEER_TESTS[lane][0] if lane in owners.PEER_TESTS else lane
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or TARGET.exists():
         raise ToolError("requires a fresh GitHub-hosted runner")
     try:

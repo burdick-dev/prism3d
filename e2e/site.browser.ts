@@ -11,11 +11,18 @@ for (const width of [1440, 390, 320]) {
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
     const main = page.getByRole("main");
-    const jobs = main.locator(".jobs article");
-    const columns = await jobs.evaluateAll(
-      (cards) => new Set(cards.map((card) => card.getBoundingClientRect().x)).size,
-    );
-    expect(columns).toBe(width === 1440 ? 4 : 1);
+    for (const [group, desktopColumns] of [
+      ["jobs", 4],
+      ["apps", 2],
+    ] as const) {
+      const cards = main.locator(`.${group} article`);
+      await expect(cards).toHaveCount(4);
+      const positions = await cards.evaluateAll((items) => items.map((card) => card.getBoundingClientRect().x));
+      expect(new Set(positions).size).toBe(width === 1440 ? desktopColumns : 1);
+    }
+    await expect(main.locator("#settings")).toBeVisible();
+    await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
+    await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
     await expect(main.locator(".empty")).toHaveCount(2);
     await expect(main.locator(".empty img")).toHaveCount(0);
     const markers = main.locator(".coming-soon");

@@ -3,7 +3,7 @@
   padding: 4.5rem max(1.25rem, (100% - 70rem) / 2);
 }
 
-.product :where(h1, h2, h3, p) {
+.product :where(h1, h2, h3, h4, p) {
   margin: 0;
 }
 
@@ -49,6 +49,7 @@
 
 .hero .actions,
 .product h3,
+.app-feature h4,
 #install h2 {
   display: flex;
   align-items: center;
@@ -113,7 +114,7 @@
   aspect-ratio: 219 / 170;
 }
 
-.tiles article:has(.coming-soon),
+.tiles article:has(> h3 .coming-soon),
 .jobs .empty {
   background: transparent;
   border: 1px dashed var(--muted);
@@ -126,16 +127,28 @@
   color: var(--muted);
 }
 
+#settings {
+  margin-top: var(--spacing);
+}
+
 .product .apps {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
 }
 
 .apps article {
-  grid-column: span 2;
+  align-content: start;
 }
 
-.apps article:nth-last-child(-n + 2) {
-  grid-column: span 3;
+.app-feature {
+  margin-top: 0.375rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.app-feature h4 {
+  font: var(--type-body-strong);
+  margin-bottom: 0.25rem;
 }
 
 .models {
@@ -204,10 +217,6 @@
   .product .tiles:not(.jobs) {
     grid-template-columns: 100%;
     gap: 0.75rem;
-  }
-
-  .apps article:nth-child(n) {
-    grid-column: auto;
   }
 }
 

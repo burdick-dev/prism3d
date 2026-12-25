@@ -212,6 +212,7 @@ filament-place-detail .filament-place-detail-code-preview {
   aspect-ratio: 4 / 3;
   border: 1px solid #ccc;
   border-radius: 8px;
+  /* allow-raw-color: The printed place code sits on white paper in either theme. */
   background: white;
 }
 

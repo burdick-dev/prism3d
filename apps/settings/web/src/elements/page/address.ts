@@ -1,4 +1,5 @@
 import { settingsHref } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 
 export const ownerCategories = [
   { id: "printers", label: "Printers", section: "printers-settings" },
@@ -8,7 +9,10 @@ export const ownerCategories = [
 export const categories = [{ id: "general", label: "General" }, ...ownerCategories] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
-export type Target = "connected-accounts" | "ai-providers" | "appearance" | "sign-in";
+// Help links back by card bookmark, not the keys for individual setting descriptions.
+const cards = Object.entries(settingsHelp)
+  .filter(([, target]) => !target.includes("#"))
+  .map(([name]) => name);
 
 export function categoryHref(ingressPath: string, category: Category) {
   return settingsHref(ingressPath, category === "general" ? "/settings" : `/settings?category=${category}`);
@@ -24,17 +28,14 @@ export function readSettingsAddress(url: URL) {
   };
 }
 
-function bookmark({ hash, searchParams }: URL): Target | undefined {
+function bookmark({ hash, searchParams }: URL) {
   if (
     ["#connected-accounts", "#community-accounts"].includes(hash) ||
     ["community", "prusa"].some((key) => searchParams.has(key))
   ) {
     return "connected-accounts";
   }
-  if (hash === "#ai-providers") return "ai-providers";
-  if (hash === "#appearance") return "appearance";
-  if (hash === "#sign-in") return "sign-in";
-  return undefined;
+  return cards.find((card) => hash === `#${card}`);
 }
 
 /** Capture the original URL first. Back and reload must not replay account notices. */
@@ -88,7 +89,7 @@ export function focusActiveCategory(root: HTMLElement) {
 }
 
 /** Bookmark targets may arrive after an installed contribution finishes loading. */
-export function revealBookmark(root: HTMLElement, id: Target) {
+export function revealBookmark(root: HTMLElement, id: string) {
   const signal = new AbortController();
   const find = new MutationObserver(focus);
   let size: ResizeObserver | undefined;

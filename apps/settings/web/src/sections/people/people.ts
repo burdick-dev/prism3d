@@ -238,7 +238,7 @@ export class SettingsPeople extends LocalSettingsSection {
   protected override render() {
     if (!this.lease) return nothing;
     const list = this.list;
-    return html`<section class="settings-page-card people">
+    return html`<section class="settings-page-card people" id="people" tabindex="-1" aria-labelledby="settings-people-heading">
       ${heading(this.admin, this.settings?.standaloneFilament)}
       ${warning(!this.expired && this.roster.value?.status === "failed", !!list, this.removing ? undefined : this.notice)}
       ${list ? this.contents(list) : nothing}

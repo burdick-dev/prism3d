@@ -11,6 +11,25 @@ const policy = "/api/sign-in-policy";
 const spools = "/api/filament/spools";
 const clients = "/api/filament/clients";
 
+test("a Filament Guest can read account help and only absent apps link out", async ({ page }) => {
+  await page.goto("/filament");
+  const check = await onlyAppOrigin(page);
+  await page.goto("/help/settings/connected-accounts");
+  const article = page.getByRole("article");
+  await expect(article.locator('a[target="_blank"]')).toHaveCount(2);
+  await expect(article.locator('a[data-help="printers.connect"]')).toHaveAttribute(
+    "href",
+    "https://prism3d.app/docs/printers/connect/#use-prusa-connect",
+  );
+  await expect(article.locator('a[data-help="projects.find-project"]')).toHaveAttribute(
+    "href",
+    "https://prism3d.app/docs/projects/find-project/",
+  );
+  await article.locator('a[data-help="help.workshop"]').click();
+  await expect(page).toHaveURL("/help/help/workshop#find-a-missing-destination");
+  check();
+});
+
 async function passkeys(page: Page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");

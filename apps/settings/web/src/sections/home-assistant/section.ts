@@ -215,7 +215,8 @@ export class HomeAssistant extends LitElement {
               this.requestUpdate();
             },
           });
-    return html`<section class="settings-card settings-page-card ha-settings" aria-label="Home Assistant">${content}</section>`;
+    return html`<section class="settings-card settings-page-card ha-settings" id="home-assistant" tabindex="-1"
+      aria-label="Home Assistant">${content}</section>`;
   }
 
   private sensors(settings: SectionContext, configured: boolean, canAdd: boolean, testing: boolean) {

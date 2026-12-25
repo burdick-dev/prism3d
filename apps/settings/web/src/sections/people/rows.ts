@@ -1,4 +1,6 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import type { Notice } from "./changes";
 import {
   day,
@@ -53,7 +55,8 @@ function personActions({ own, admin, busy, device, recovery, remove }: PersonRow
         own
           ? html`
         <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
-        <button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>`
+        <button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>
+        ${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}`
           : nothing
       }
       ${admin ? html`<button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>` : nothing}
@@ -100,9 +103,10 @@ export function heading(admin: boolean, standalone: boolean | undefined) {
     ? "Passkeys and recovery codes for your own profile. Only you can change them."
     : "Manage your passkeys and save a personal recovery code.";
   return html`<header class="section-head settings-page-card-head">
-    <div class="settings-page-heading-row"><h2 class="settings-page-card-title">${admin ? "People" : "My devices"}</h2>
+    <div class="settings-page-heading-row"><h2 class="settings-page-card-title" id="settings-people-heading">${admin ? "People" : "My devices"}</h2>
       <span class="settings-page-scope">${admin ? "Workshop" : "Your profile"}</span></div>
     <p>${admin ? "Invite Members and manage access. Only a profile’s owner can manage its sign-in methods." : personal}</p>
+    ${learnMore(settingsHelp.people)}
   </header>`;
 }
 

@@ -141,6 +141,12 @@ class Scope(unittest.TestCase):
         source = "css`x { ${large ? css`color: red;` : css`color: var(--ink);`} font-size: 2rem }`"
         self.assertEqual(counts(source, "host/web/item.ts"), {"raw-color": 1, "raw-type": 1})
 
+    def test_regex_quotes_and_division_do_not_hide_a_lit_template(self) -> None:
+        for expression in ('/"/g', r"""/[/'"]\/+/""", "width / count", "/css`color: blue`/"):
+            with self.subTest(expression=expression):
+                source = f'const a = {expression}; const styles = css`x {{ color: red }}`; const b = "x".length / 2;'
+                self.assertEqual(counts(source, "shared/web/src/item.ts"), {"raw-color": 1})
+
     def test_exceptions_require_a_reason_and_cover_one_declaration_of_one_rule(self) -> None:
         css = """
         x { /* allow-raw-color: QR ink must be black on paper. */ fill: black;

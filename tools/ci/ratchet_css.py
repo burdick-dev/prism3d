@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 
 COMMENT = r"/\*.*?\*/"
 STRING = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
-TS_TOKEN = re.compile(rf"{COMMENT}|//[^\n]*|{STRING}|(?P<template>(?P<css>\bcss\s*)?`)|[{{}}]", re.DOTALL)
+# A slash can start a regex where an expression is expected, but not after an operand (division).
+# Inside the regex, neither escaped slashes nor slashes in a character class end the literal.
+REGEX = (
+    r"(?:^|(?<=[=(:,;!?&|\[{~%*^<>+-])|\b(?:return|throw|case|yield|await)\b)\s*"
+    r"/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\r\n])*\]|[^/\\[\r\n])+/[a-z]*"
+)
+TS_TOKEN = re.compile(rf"{COMMENT}|//[^\n]*|{REGEX}|{STRING}|(?P<template>(?P<css>\bcss\s*)?`)|[{{}}]", re.DOTALL)
 TEMPLATE_PART = re.compile(r"((?:\\.|[^\\`$]|\$(?!\{))*)(`|\$\{)", re.DOTALL)
 
 

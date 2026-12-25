@@ -74,27 +74,31 @@ class MainRust(unittest.TestCase):
         )
         with patch.object(rust_owners, "run") as llvm:
             main_rust.report(self.root)
-        self.assertEqual(llvm.call_args.args[0].count("--object"), len(list(self.root.glob("*/*/*.map"))))
+        self.assertEqual(llvm.call_args.args[0].count("--object"), len(list(self.root.rglob("*.map"))))
 
-    def test_a_missing_pass_or_one_lost_or_unexpected_input_refuses_the_whole_report(self) -> None:
+    def test_each_pass_is_required_even_when_all_owners_are_present_in_the_workspace(self) -> None:
         self.collect()
         self.enterContext(patch.object(rust_owners, "merge_profiles", side_effect=AssertionError("unexpected merge")))
         for name in ("postgres", "machines", "filament", "host", "projects", "production"):
             engine = "postgres" if name == "postgres" else "sqlite"
-            directory = self.root / f"rust-inputs-{engine}" / name
-            for item in ("0.map", "1.profraw", "extra.map"):
-                path = directory / item
-                with self.subTest(name=name, item=item), self.assertRaises(ToolError):
-                    if item == "extra.map":
-                        path.write_bytes(b"unexpected")
-                    else:
-                        path.unlink()
-                    main_rust.report(self.root)
-                if item == "extra.map":
-                    path.unlink()
-                else:
-                    path.write_bytes(b"map" if item == "0.map" else b"profile")
+            directory = self.root / f"rust-inputs-{engine}" / "passes" / name
             moved = directory.rename(directory.parent / "unselected")
-            with self.subTest(name=name), self.assertRaises(ToolError):
+            with self.subTest(name=name), self.assertRaises(rust_owners.ArtifactSetMismatchError) as raised:
                 main_rust.report(self.root)
+            self.assertEqual(raised.exception.missing, {name})
             moved.rename(directory)
+
+    def test_a_lost_or_unexpected_input_refuses_the_whole_report(self) -> None:
+        self.collect()
+        self.enterContext(patch.object(rust_owners, "merge_profiles", side_effect=AssertionError("unexpected merge")))
+        directory = self.root / "rust-inputs-postgres" / "passes" / "postgres"
+        for item in ("0.map", "1.profraw"):
+            path = directory / item
+            content = path.read_bytes()
+            path.unlink()
+            with self.subTest(item=item), self.assertRaises(ToolError):
+                main_rust.report(self.root)
+            path.write_bytes(content)
+        (directory / "extra.map").write_bytes(b"unexpected")
+        with self.assertRaises(ToolError):
+            main_rust.report(self.root)

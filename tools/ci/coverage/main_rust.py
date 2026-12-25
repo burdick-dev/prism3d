@@ -21,9 +21,9 @@ SQLITE = {
 }
 
 
-def inventory(directory: Path) -> str:
+def inventory(inputs: tuple[list[Path], list[Path]]) -> str:
     """Record every map and profile so even a partially downloaded pass fails closed."""
-    sizes = {p.name: p.stat().st_size for p in directory.iterdir() if p.suffix in (".map", ".profraw")}
+    sizes = {f"{path.parent.name}/{path.name}": path.stat().st_size for files in inputs for path in files}
     return json.dumps(sizes, sort_keys=True)
 
 
@@ -46,13 +46,13 @@ def collect(engine: str, root: Path) -> None:
         # cargo-llvm-cov 0.9.4 defaults to --tests (no nightly --doctests).
         command = ["cargo", "test", "--locked", "--tests", *flags]
         print(f"Main {name}: {settings}, {command}", flush=True)
-        directory = root.resolve() / name
+        directory = root.resolve() / "passes" / name
         with rust.instrumented_tests(command, expected, directory) as (env, binaries):
             run(command, env={**env, **settings})
         profiles = {path.name for path in directory.glob("*.profraw")}
         entries(directory, profiles | {f"{index}.map" for index in range(len(binaries))})
-        (directory / "inputs.json").write_text(inventory(directory))
-    rust.llvm_inputs(root, list(scopes))
+    inputs = rust.llvm_inputs(root / "passes", list(scopes))
+    (root / "inputs.json").write_text(inventory(inputs))
 
 
 def report(root: Path) -> None:
@@ -66,11 +66,10 @@ def report(root: Path) -> None:
 
 
 def verified_inputs(root: Path, passes: Sequence[str]) -> tuple[list[Path], list[Path]]:
-    inputs = rust.llvm_inputs(root, passes)
-    for name in passes:
-        directory = root / name
-        if (directory / "inputs.json").read_text() != inventory(directory):
-            raise ToolError(f"Main {name}: LLVM inputs differ from the successful test job")
+    entries(root, {"passes", "inputs.json"})
+    inputs = rust.llvm_inputs(root / "passes", passes)
+    if (root / "inputs.json").read_text() != inventory(inputs):
+        raise ToolError(f"Main {root.name}: LLVM inputs differ from the successful test job")
     return inputs
 
 

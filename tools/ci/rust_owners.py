@@ -293,12 +293,16 @@ def llvm_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list[Pat
     maps: list[Path] = []
     profiles: list[Path] = []
     for owner in owners:
-        for extension, files in [("map", maps), ("profraw", profiles)]:
-            inputs = sorted((root / owner).glob(f"*.{extension}"))
-            if not inputs or any(not path.is_file() or path.stat().st_size == 0 for path in inputs):
-                raise MissingInputError(owner, extension)
-            files.extend(inputs)
+        maps.extend(required_inputs(root / owner, "map"))
+        profiles.extend(required_inputs(root / owner, "profraw"))
     return maps, profiles
+
+
+def required_inputs(directory: Path, extension: str) -> list[Path]:
+    inputs = sorted(directory.glob(f"*.{extension}"))
+    if not inputs or any(not path.is_file() or path.stat().st_size == 0 for path in inputs):
+        raise MissingInputError(directory.name, extension)
+    return inputs
 
 
 def report(root: Path, owners: Sequence[str]) -> None:

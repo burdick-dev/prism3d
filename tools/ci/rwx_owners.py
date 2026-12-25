@@ -78,7 +78,15 @@ def rust_lint(plan: Selection) -> Task:
         "runner": RUNNER,
         "timeout": "20m",
         "outputs": {"filesystem": False},
-        "filter": [*RUST_INPUTS, "rustfmt.toml", "clippy.toml", "tools/ci/ratchet*", "tools/ci/budget.py"],
+        "filter": [
+            *RUST_INPUTS,
+            "rustfmt.toml",
+            "clippy.toml",
+            "tools/ci/ratchet*",
+            "tools/ci/budget.py",
+            # The ratchet imports the style rules and their token definitions even for Clippy.
+            "tools/design/*.py",
+        ],
         "run": (
             f"python3 -B -m tools.ci.rust_owners lint {owners}\npython3 -B -m tools.ci.ratchet clippy --owner {owners}"
         ),

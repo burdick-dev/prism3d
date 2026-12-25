@@ -27,7 +27,6 @@ from tools.ci.coverage.codecov import (
     Upload,
     active_main_run,
     attempt_problem,
-    baseline_ready,
     check,
     http_get,
     parse_checks,
@@ -35,6 +34,7 @@ from tools.ci.coverage.codecov import (
     parse_settings,
     parse_statuses,
     parse_uploads,
+    pending_baseline,
     pending_results,
     pending_uploads,
     project_passed,
@@ -232,11 +232,12 @@ class Baseline(unittest.TestCase):
         self.assertFalse(seeded([LEGACY], FLAGS))
         self.assertFalse(seeded([RUST, replace(WEB, upload_type="carriedforward", state="complete")], FLAGS))
 
-    def test_only_uploads_on_the_exact_base_allow_carryforward_selection(self) -> None:
+    def test_only_uploads_on_the_exact_base_allow_carryforward_publication(self) -> None:
         query = f"{COMMITS}/base/uploads/?page_size=100"
         lookup = Answers({query: upload_page(RUST, WEB)})
-        self.assertTrue(baseline_ready(lookup, COMMITS, "base", FLAGS))
-        self.assertFalse(baseline_ready(lookup, COMMITS, "other", FLAGS))
+        self.assertIsNone(pending_baseline(lookup, COMMITS, "base", FLAGS))
+        pending = pending_baseline(lookup, COMMITS, "other", FLAGS)
+        self.assertEqual(pending and pending.stage, Stage.BASE_UPLOADS)
         self.assertEqual(lookup.asked, [(query, None), (f"{COMMITS}/other/uploads/?page_size=100", None)])
 
     def test_changed_production_cannot_carry_forward_from_an_unselected_owner(self) -> None:
@@ -458,6 +459,47 @@ PATCH_RUNS = f"{GITHUB}/check-runs?app_id=254&per_page=100"
 
 
 class Recovery(unittest.TestCase):
+    def wait_for_owners(self, fetch: Fetch, clock: Clock) -> None:
+        quietly(
+            lambda: wait_for_results(
+                "owner baseline",
+                lambda: pending_baseline(fetch, COMMITS, "base", FLAGS),
+                lambda: active_main_run(fetch, "owner/repo", "base"),
+                wait=clock.wait,
+            )
+        )
+
+    def test_partial_upload_can_start_after_a_slow_main_finishes_one_complete_attempt(self) -> None:
+        clock = Clock()
+        query = f"{BASE_REPORT}uploads/?page_size=100"
+        service = Answers({BASE_RUNS: {"workflow_runs": [BASE_RUN]}})
+
+        def fetch(url: str, token: str | None) -> object | None:
+            if clock.now >= 25 * 60:
+                service.answers[query] = upload_page(RUST, WEB)
+            elif clock.now >= 120:
+                service.answers[query] = upload_page(RUST, replace(WEB, name="123-1-host-web"))
+            return service(url, token)
+
+        self.wait_for_owners(fetch, clock)
+        self.assertEqual(clock.now, 1500)
+        self.assertEqual(set(service.asked), {(query, None), (BASE_RUNS, None)})
+
+    def test_incomplete_owner_evidence_expires_even_when_main_is_running(self) -> None:
+        for run, timeout in (
+            (BASE_RUN, 1980),
+            ({**BASE_RUN, "head_sha": "older"}, 180),
+            ({**BASE_RUN, "status": "completed"}, 180),
+        ):
+            clock = Clock()
+            fetch = Answers(
+                {BASE_RUNS: {"workflow_runs": [run]}, f"{BASE_REPORT}uploads/?page_size=100": upload_page(WEB)}
+            )
+            with self.subTest(run=run), self.assertRaises(TimedOutError) as raised:
+                self.wait_for_owners(fetch, clock)
+            self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.BASE_UPLOADS)
+            self.assertEqual(clock.now, timeout)
+
     def wait_for_pr(self, fetch: Fetch, clock: Clock) -> None:
         quietly(
             lambda: wait_for_results(
@@ -500,7 +542,7 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(TimedOutError) as raised:
             self.wait_for_pr(fetch, clock)
         self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.BASE_REPORT)
-        self.assertEqual(clock.now, 1080)
+        self.assertEqual(clock.now, 1980)
 
     def test_a_stale_patch_does_not_get_the_extended_wait_or_satisfy_verdict(self) -> None:
         clock = Clock()
@@ -572,6 +614,35 @@ class CommandLine(unittest.TestCase):
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
     }
+
+    def test_main_readiness_only_reads_the_exact_completed_file_report(self) -> None:
+        url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/"
+        clock = Clock()
+        replies = iter([None, commit_report("older", 9900, [(PATH, 99)]), commit_report("head", 9500, [(PATH, 94)])])
+
+        def fetch(endpoint: str, token: str | None) -> object | None:
+            self.assertEqual((endpoint, token), (url, None))
+            return next(replies)
+
+        with patch("tools.ci.coverage.codecov.wait_for", clock.wait):
+            check(["ready"], self.ENV, fetch)
+        self.assertEqual(clock.now, 20)
+
+    def test_main_readiness_times_out_without_a_file_report(self) -> None:
+        url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/"
+        clock = Clock()
+        fetch = Answers({url: commit_report("head", 9500)})
+        with patch("tools.ci.coverage.codecov.wait_for", clock.wait), self.assertRaises(TimedOutError) as raised:
+            check(["ready"], self.ENV, fetch)
+        self.assertEqual(raised.exception.pending and raised.exception.pending.stage, Stage.MAIN_REPORT)
+        self.assertEqual(clock.now, 180)
+
+    def test_main_readiness_rejects_malformed_file_evidence(self) -> None:
+        url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/"
+        fetch = Answers({url: commit_report("head", 9500, [(PATH, 101)])})
+        with self.assertRaises(InvalidTotalsError) as raised:
+            check(["ready"], self.ENV, fetch)
+        self.assertEqual(raised.exception.label, PATH)
 
     def test_uploads_asks_codecov_about_this_repositorys_commit_and_run_attempt(self) -> None:
         url = "https://api.codecov.io/api/v2/github/owner/repos/repo/commits/head/uploads/?page_size=100"

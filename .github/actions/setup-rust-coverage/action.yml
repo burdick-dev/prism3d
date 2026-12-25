@@ -2,7 +2,7 @@ name: Set up Rust coverage
 description: Install matching LLVM tools for collecting and combining Rust test coverage.
 inputs:
   toolchain:
-    description: Exact Rust release for a PR run, or stable for the single main job.
+    description: Exact Rust release resolved once for all coverage jobs in this run.
     required: true
   with-ffmpeg:
     description: Install the codecs needed by the timelapse tests on Ubuntu.

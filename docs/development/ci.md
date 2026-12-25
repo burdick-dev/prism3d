@@ -140,7 +140,7 @@ Independent policy workflows are not part of this selector. Selection uses both 
 
 | Tested-merge input | Evidence selected |
 | --- | --- |
-| Private Printers service implementation | Printers' `printer-service` checks, the separate `prism3d` Rust harness, and Filament's targeted Machines peer test. Existing Printers Chromium and composed Workshop checks also run. No independent Filament or Projects checks with a complete tested-base coverage baseline. |
+| Private Printers service implementation | Printers' `printer-service` checks, the separate `prism3d` Rust harness, and Filament's targeted Machines peer test. Existing Printers Chromium and composed Workshop checks also run. No independent Filament or Projects checks. |
 | Rust owner test only | Its owner lane, not a browser or new peer lane. Bundle tests use the `prism3d` harness. |
 | Private app web implementation | That app's Biome paths, web tests/build and existing Chromium; keep the composed release and Workshop checks. Settings and Production retain their existing isolated browser evidence, not new standalone service E2E lanes. |
 | Versioned in-process port or published browser manifest | The contract tests and the owner/readers from [`browser_apps.py`](../../tools/ci/browser_apps.py), or the web/browser owners derived from publication `uses`. Also run the applicable combined checks. |
@@ -153,8 +153,8 @@ Independent policy workflows are not part of this selector. Selection uses both 
 | Repository workflow, selector or gate | Exercise all jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
 
 Selections combine across the whole PR. The applicable tooling checks still run in each case.
-If the exact tested base lacks complete coverage, a partial coverage plan still expands to both
-languages' producers, not browser or package jobs.
+Selection never queries Codecov. A late Main report delays [partial publication](#coverage),
+not collection, and cannot add unrelated lint, builds or tests.
 
 The Rust peer lane supplements its provider without claiming an independent owner run. The Filament
 `printers` executable uses the real `MaterialsPort`, `PlacementPort` and Machines database; the bundle's
@@ -179,7 +179,7 @@ New commits supersede older runs of the same PR, not other PRs.
 
 RWX fetches the public `refs/pull/<number>/merge` at depth two. The **head** in the event must be
 the merge's second parent. The [same selector](../../tools/ci/changes.py) as Actions compares the
-merge to its first parent, including the exact-base coverage fallback. A missing or stale merge
+merge to its first parent without a coverage lookup. A missing or stale merge
 fails selection rather than testing the branch tip. Compare the `merge` artifact (merge, base, head)
 and `selection` with the Actions checkout and plan before comparing timings. The two providers can
 see different merge commits if `main` advances between checkouts.
@@ -564,12 +564,21 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
-lanes' counters before exporting LCOV. Main coverage still runs the full workspace and seeds the
-instrumented dependency cache. It adds SQLite passes for Machines, Filament, Host, Projects and
-Production to one workspace PostgreSQL pass before exporting a single report. Both workflows use
+lanes' counters before exporting LCOV. Both workflows resolve stable once per run and use
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Both install the selected compiler in an isolated
 `RUSTUP_HOME`: `rust-cache` fingerprints every installed compiler, so a runner's unrelated default
-compiler must not change the key. Only `main` writes the dependency cache; PRs restore it.
+compiler must not change the key. Only Main's workspace PostgreSQL job writes the instrumented
+dependency cache; Main's SQLite job and PRs restore it.
+
+[Main's Rust jobs](../../tools/ci/coverage/main_rust.py) share the PR target inventory, instrumentation
+and LLVM merger but preserve Main's Cargo scopes. PostgreSQL runs `--workspace` with all five selectors
+set together. Splitting by PR owner would change Cargo feature unification: for example, the workspace
+enables Storage's registry feature while `filament-service` alone does not. SQLite runs Machines
+(`printer-service` and `prism3d` together), `filament-service`, Host's five packages, Projects and
+Production separately, setting only the corresponding owner's engine. The five passes reuse one
+Cargo target directory, not a shared owner database. They still need disposable PostgreSQL for peers.
+Both jobs use `cargo test --locked --tests` under `cargo llvm-cov show-env`. This matches the pinned
+cargo-llvm-cov 0.9.4 default; neither Main nor the PR coverage runs nightly-only doctest coverage.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
@@ -628,35 +637,51 @@ For normal development use `cargo test`. To reproduce a PR owner lane with `llvm
 
 On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). Pull requests publish once scripts, lint and the selected Rust and web checks pass. A Repowise upload failure warns without failing CI.
 
-Main's **Collect coverage** job packs every owner report into an artifact retained for 30 days.
+Main runs web (`test:release` and `test:elements`) alongside both Rust jobs. **Collect coverage**
+requires both Bun reports and all six Rust passes. It checks each pass's maps and profiles against
+the producer inventory, combines LLVM counters once, then packs every owner report into a 30-day artifact.
 **Publish coverage** downloads and revalidates those reports for the exact push SHA and workflow run.
 After an upload or evaluation request fails, rerun the failed coverage job, not all jobs. Main reuses
-its packed reports; PRs reuse their existing producer artifacts. A job rerun sends a fresh set of
+its packed reports; PRs reuse their existing producer artifacts. A publication rerun sends a fresh set of
 Codecov uploads for the new attempt. Missing or expired artifacts cannot be replaced by another run.
+After publication, **Verify Main file report** waits up to three minutes for the exact push's
+completed Codecov report and file totals. A failed-job retry here repeats only the read, not uploads.
 
 The `coverage` job assembles one LCOV report per selected source owner (`printers-service`,
 `printers-web`, etc.). It checks the exact reports before any upload and waits for Codecov to process
 each selected flag for this head, run and attempt, plus carryforward evidence for omitted flags,
 before calling Codecov's `send-notifications` command. `manual_trigger` keeps Codecov from judging an
 incomplete upload. Codecov must not wait for other CI checks because `Repository` waits for Codecov.
-If a full rerun narrows after the base is seeded, a previously measured omitted flag can still count
-when it was merged on the same head in an earlier attempt of that same workflow run.
+An earlier measurement of an omitted flag can only substitute for carryforward when it was merged
+on the same head in an earlier attempt of that same workflow run. Evidence of a complete owner set
+on the first parent and complete carried flags on the head does not prove which SHA Codecov used
+internally for each carried flag. We do not infer provenance from upload display names.
 
 On PRs, [the coverage check](../../tools/ci/coverage/codecov.py) looks up Codecov's verdict and measured coverage on the PR head SHA, not GitHub's temporary merge commit:
 
 - Require a fresh, successful `codecov/patch` check or commit status from Codecov. The target is 95% of changed lines.
 - Check the processed commit's combined Rust and web totals against the 95% project target in `codecov.yml`, even when Codecov does not post a `codecov/project` status.
-- A flag whose owner did not run carries its result forward. Partial runs are allowed only when the
-  tested merge's base has a complete set of owner uploads. A legacy, still-running or inaccessible
-  baseline collects all service and web owner reports in that PR; it does not widen the browser or
-  composed selection. Main coverage seeds all flags, and never overlaps them with legacy `rust`/`web`.
-- Documentation-only PRs skip coverage. Upload processing and verdict polling normally have three
-  minutes each. Transient lookup failures are retried within those waits without uploading again.
-  The logs identify the stage that timed out, head SHA and run attempt. If the verdict is blocked
-  on the exact tested base's file report and its Main coverage run is active, allow up to 15 more
-  minutes and link that run in the log. GitHub run metadata only controls the wait: the same fresh
-  verdict and exact Codecov reports must still pass. If the base run failed, recover its publication
-  first, then retry PR coverage. A measured coverage failure needs a coverage fix, not a retry.
+- Before any partial publication, verify every changed source has a selected owner and wait for all
+  owner flags merged in one attempt on the tested first parent, without overlapping legacy `rust`/`web`
+  flags. Neither the event base nor a nearby successful Main run counts. Full selections need no
+  carryforward but still need that parent's exact completed file report for relative floors.
+- Documentation-only PRs skip coverage. The pre-upload guard, upload processing and verdict polling
+  each have three minutes. Only missing base uploads or an outstanding base file report can extend
+  the corresponding wait by up to 30 more minutes, and only if the exact Main push is still active.
+  The log links that run. GitHub metadata grants time, never a pass. No wait repeats uploads.
+
+On timeout, check the stage, head, base and run attempt in the log. Find the Main coverage push for
+that **base SHA**, recover its failed jobs first, then **Re-run failed jobs** on the PR. If an artifact
+expired, **Re-run all jobs** on the affected run. If the exact push cannot provide owner coverage,
+update the PR against a measured Main revision and test the new merge; never substitute its report
+for the original first parent. A measured regression needs a coverage fix, not a retry.
+
+To measure after landing, time from the Main push run's `created_at` to `Verified Codecov uploads`
+for all flags on that SHA and attempt, then to `Verified Codecov Main file report`. The latter includes
+startup of the read-only runner, an upper bound on availability, not a server-side timestamp.
+Record queue, dependency restores, Rust jobs (including disk use after map export), web, artifact
+transfer, merger and publisher separately. Compare a real narrow PR's tested parents and selection
+with the resulting coverage log. A topic branch cannot publish a Main baseline.
 
 Flag paths are disjoint and follow source ownership, not where a test ran. The combined `prism3d` Rust
 harness has no new flag: its source remains in `host-service`, which always requires the bundle's maps.

@@ -28,6 +28,37 @@ class MainCoverageWorkflow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
+    def test_only_a_main_push_can_publish_after_both_engines_and_web_finish(self) -> None:
+        workflow = load(".github/workflows/main-coverage.yml")
+        self.assertEqual(workflow["on"], {"push": {"branches": ["main"]}})
+        jobs = workflow["jobs"]
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        writers = {job for job, spec in jobs.items() if spec.get("permissions", {}).get("id-token") == "write"}
+        self.assertEqual(writers, {"coverage"})
+        self.assertNotIn("needs", jobs["web"])
+        self.assertEqual(jobs["rust"]["needs"], "toolchain")
+        self.assertCountEqual(jobs["rust"]["strategy"]["matrix"]["engine"], ["postgres", "sqlite"])
+        self.assertCountEqual(self.collector["needs"], ["rust", "web", "toolchain"])
+        for job in (jobs["rust"], self.collector):
+            (setup,) = [s for s in job["steps"] if s.get("uses") == "./.github/actions/setup-rust-coverage"]
+            self.assertEqual(setup["with"]["toolchain"], "${{ needs.toolchain.outputs.version }}")
+        self.assertNotIn("if", self.collector)
+        self.assertNotIn("if", self.publisher)
+        ready = jobs["ready"]
+        self.assertEqual(ready["needs"], "coverage")
+        self.assertFalse(any(s.get("uses") == self.publish["uses"] for s in ready["steps"]))
+
+    def test_resolution_rejects_a_non_release_before_sharing_the_compiler(self) -> None:
+        job = load(".github/workflows/main-coverage.yml")["jobs"]["toolchain"]
+        resolve = step(job, step_id="stable")
+        output = self.root / "version"
+        env = {**os.environ, "GITHUB_OUTPUT": str(output)}
+        commands = 'rustup() { :; }\nrustc() { echo "rustc $VERSION (fixture)"; }\n' + resolve["run"]
+        for version, status in (("nightly", 1), ("1.99.1", 0)):
+            result = run(["bash", "-e", "-c", commands], env={**env, "VERSION": version}, check=False)
+            self.assertEqual(result.returncode, status)
+        self.assertEqual(output.read_text().splitlines(), ["version=1.99.1"])
+
     def keep_reports(self) -> Path:
         checkout = self.root / "checkout"
         runner = self.root / "collector"

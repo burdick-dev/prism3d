@@ -8,8 +8,9 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -215,8 +216,23 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
         run_tests(owner, command, dict(os.environ))
         return
 
-    # Match main's cache layout, but never pick up profiles from a previous run.
-    directory = root.resolve() / owner
+    with instrumented_tests(command, targets, root.resolve() / owner) as (env, binaries):
+        labels = None
+        if captain:
+            names = {package["id"]: package["name"] for package in packages}
+            labels = {
+                Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
+                for path, target in binaries.items()
+                if target
+            }
+        run_tests(owner, command, env, labels)
+
+
+@contextmanager
+def instrumented_tests(
+    command: list[str], targets: Sequence[Target], directory: Path
+) -> Iterator[tuple[dict[str, str], dict[str, Target | None]]]:
+    """Build and verify one Cargo scope, exporting its maps only after the caller's tests pass."""
     directory.mkdir(parents=True)
     env = dict(os.environ, CARGO_TARGET_DIR=str(Path("target/llvm-cov-target").resolve()))
     settings = output(["cargo", "llvm-cov", "show-env"], env=env)
@@ -226,15 +242,7 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    labels = None
-    if captain:
-        names = {package["id"]: package["name"] for package in packages}
-        labels = {
-            Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
-            for path, target in binaries.items()
-            if target
-        }
-    run_tests(owner, command, env, labels)
+    yield env, binaries
     libdir = output(["rustc", "--print", "target-libdir"]).strip()
     cov = Path(libdir).parent / "bin/llvm-cov"
     export_maps(cov, list(binaries), directory)
@@ -266,6 +274,12 @@ def coverage_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list
     selected = set(owners)
     if not selected or len(owners) != len(selected) or selected - RUST_LANES:
         raise PlanError(f"expected a nonempty set of known Rust owners, got {list(owners)}")
+    return llvm_inputs(root, owners)
+
+
+def llvm_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list[Path]]:
+    """Validate the selected PR owner directories or the fixed Main pass directories."""
+    selected = set(owners)
     found: set[str] = set()
     unexpected: set[str] = set()
     for artifact in root.iterdir():
@@ -290,7 +304,11 @@ def coverage_inputs(root: Path, owners: Sequence[str]) -> tuple[list[Path], list
 def report(root: Path, owners: Sequence[str]) -> None:
     """Merge only the selected owners' counters into lcov.info."""
     maps, profiles = coverage_inputs(root.resolve(), owners)
-    # Let the same LLVM tools as main merge counters before computing line coverage.
+    merge_profiles(root, maps, profiles)
+
+
+def merge_profiles(root: Path, maps: Sequence[Path], profiles: Sequence[Path]) -> None:
+    """Merge counters before computing line coverage."""
     # A fresh directory excludes stale binaries, and namespacing avoids PID collisions.
     with tempfile.TemporaryDirectory(dir=root) as directory:
         for profile in profiles:

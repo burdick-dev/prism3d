@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import unittest
@@ -28,6 +29,42 @@ c++filt() { cat; }
 """
 
 
+class BenchmarkStep(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = TemporaryDirectory(prefix="catalog evidence ")
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name)
+        workflow = load(".github/workflows/repowise-evidence.yml")
+        self.script = step(workflow["jobs"]["evidence"], step_id="benchmark")["run"]
+
+    def benchmark(self, hyperfine_exit: int) -> int:
+        stand_in = r"""
+hyperfine() {
+  [ "$1 $2 $3 $4 $5 $6" = "--shell=none --warmup 3 --runs 20 --export-json" ] || return 9
+  [ "$8" = "target/release/filament-service check-catalog '$RUNNER_TEMP/catalog'" ] || return 9
+  [ "$HYPERFINE_EXIT" = 0 ] || return "$HYPERFINE_EXIT"
+  printf '{"results":[{"times":[0.25]}]}\n' > "$7"
+}
+"""
+        env = {
+            "PATH": os.environ["PATH"],
+            "RUNNER_TEMP": str(self.temp),
+            "GITHUB_OUTPUT": str(self.temp / "output"),
+            "HYPERFINE_EXIT": str(hyperfine_exit),
+        }
+        command = ["bash", "-e", "-o", "pipefail", "-c", f"{stand_in}\n{self.script}"]
+        return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, check=False).returncode
+
+    def test_a_successful_benchmark_exposes_the_saved_report(self) -> None:
+        self.assertEqual(self.benchmark(0), 0)
+        outputs = dict(line.split("=", 1) for line in (self.temp / "output").read_text().splitlines())
+        self.assertEqual(json.loads(Path(outputs["path"]).read_text()), {"results": [{"times": [0.25]}]})
+
+    def test_a_failed_benchmark_does_not_expose_a_report(self) -> None:
+        self.assertEqual(self.benchmark(7), 7)
+        self.assertFalse((self.temp / "output").exists())
+
+
 class ProfileStep(unittest.TestCase):
     def setUp(self) -> None:
         directory = TemporaryDirectory()
@@ -41,7 +78,7 @@ class ProfileStep(unittest.TestCase):
             "PATH": os.environ["PATH"],
             "RUNNER_TEMP": str(self.temp),
             "GITHUB_OUTPUT": str(self.temp / "output"),
-            "PROFILE_FORMAT": profile_format,
+            "MEASUREMENT": profile_format,
             "PERF_EXIT": str(perf_exit),
             "WITH_SOURCE": "yes" if with_source else "no",
         }

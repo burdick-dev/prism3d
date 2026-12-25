@@ -98,3 +98,11 @@ test("an image a page shows must be in its folder", () => {
   });
   expect(checkHelp(root)).toEqual([{ code: "missing-image", file: places, image: "images/shelf.png" }]);
 });
+
+test("a folder is not an image", () => {
+  const root = filament(["filament.places"], {
+    [places]: page("filament.places", '![A shelf](images/shelf.png "A shelf.")\n'),
+    "apps/filament/help/images/shelf.png/inside.txt": "x",
+  });
+  expect(checkHelp(root)).toEqual([{ code: "missing-image", file: places, image: "images/shelf.png" }]);
+});

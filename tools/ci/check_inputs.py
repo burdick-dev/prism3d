@@ -2,6 +2,11 @@
 
 import fnmatch
 
+from tools.ci.browser_apps import APP_PATHS
+
+# Named per app: a `*` there would also match a `help` folder deeper in an app's source.
+HELP_PAGES = tuple(f"apps/{app}/help/*" for app in APP_PATHS)
+
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
     "shell": (".agents/prepare", ".agents/setup", "*.sh"),
@@ -27,7 +32,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "package.json",
     ),
     "help": (
-        "apps/*/help/*",
+        *HELP_PAGES,
         "apps/*/web/manifest.json",
         "shared/web/check-help.ts",
         "shared/web/src/help/*",

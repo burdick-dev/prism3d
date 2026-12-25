@@ -57,10 +57,6 @@
   color: var(--muted);
 }
 
-.sections section + section {
-  margin-top: 1.5rem;
-}
-
 .sections details + details {
   margin-top: 0.375rem;
 }

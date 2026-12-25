@@ -32,7 +32,7 @@
   width: 20%;
 }
 
-.developers details:not(.phone-sections) summary {
+.developers article details summary {
   font: var(--type-body-strong);
   padding-block: 0.25rem;
 }

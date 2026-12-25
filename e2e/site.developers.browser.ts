@@ -40,10 +40,17 @@ for (const width of [1440, 390, 320]) {
     ]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     const nav = await navigation(page);
-    await nav.locator('[href="/developers/api/spoolman/findSpools/"]').press("Enter");
+    const token = nav.locator('a[href="/developers/api/filament/getToken/"]');
+    const spools = nav.locator('a[href="/developers/api/spoolman/findSpools/"]');
+    await expect(token).toBeVisible();
+    await expect(spools).toBeHidden();
+    await nav.locator("summary").filter({ hasText: "Spoolman-compatible API · Spool" }).press("Enter");
+    await expect(token).toBeVisible();
+    await spools.press("Enter");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
     await expect(page.getByRole("table", { name: "Responses" })).toBeVisible();
     if (width === 1440) {
+      await expect(token).toBeHidden();
       await expect(nav.locator("[aria-current]")).toBeInViewport({ ratio: 1 });
       await expect(nav.getByRole("searchbox")).toBeInViewport({ ratio: 1 });
     }
@@ -80,6 +87,28 @@ for (const width of [1440, 320]) {
 }
 
 for (const width of [1440, 390]) {
+  test(`at ${width}px Guides and Architecture can open independently`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/developers/guides/inventory/");
+    const nav = await navigation(page);
+    const guide = nav.locator('a[href="/developers/guides/inventory/"]');
+    const catalog = nav.locator('a[href="/developers/architecture/filament-catalog/"]');
+    await expect(guide).toHaveAttribute("aria-current", "page");
+    await expect(guide).toBeVisible();
+    await expect(catalog).toBeHidden();
+    await nav.getByText("Architecture", { exact: true }).press("Space");
+    await expect(catalog).toBeVisible();
+    await expect(guide).toBeVisible();
+    await nav.getByText("Guides", { exact: true }).click();
+    await expect(guide).toBeHidden();
+    await expect(nav.getByRole("searchbox")).toBeVisible();
+    await catalog.press("Enter");
+    await page.waitForURL("/developers/architecture/filament-catalog/");
+    const current = (await navigation(page)).locator("[aria-current]");
+    await expect(current).toHaveAttribute("href", "/developers/architecture/filament-catalog/");
+    await expect(current).toBeVisible();
+  });
+
   test(`at ${width}px a guide links to its operation and local search finds the quickstart`, async ({
     page,
     baseURL,

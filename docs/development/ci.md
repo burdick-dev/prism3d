@@ -736,24 +736,12 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
 
-Only the LLVM mappings and execution profiles travel to `rust-report`, which combines the selected
-lanes' counters before exporting LCOV. Both workflows resolve stable once per run and use
-`CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Both install the selected compiler in an isolated
-`RUSTUP_HOME`: `rust-cache` fingerprints every installed compiler, so a runner's unrelated default
-compiler must not change the key. Only Main's workspace PostgreSQL job writes the instrumented
-dependency cache; Main's SQLite and fallback jobs and PRs restore it.
-
-[Main's Rust jobs](../../tools/ci/coverage/main_rust.py) share the PR target inventory, instrumentation
-and LLVM merger but preserve Main's Cargo scopes. PostgreSQL runs `--workspace` with all five selectors
-set together. Splitting by PR owner would change Cargo feature unification: for example, the workspace
-enables Storage's registry feature while `filament-service` alone does not. SQLite runs Machines
-(`printer-service` and `prism3d` together), `filament-service`, Host's five packages, Projects and
-Production separately, setting only the corresponding owner's engine. The five passes reuse one
-Cargo target directory, not a shared owner database. They still need disposable PostgreSQL for peers.
-Both engine jobs use `cargo test --locked --tests` under `cargo llvm-cov show-env`. This matches
-the pinned cargo-llvm-cov 0.9.4 default; neither Main nor the PR coverage runs nightly-only
-doctest coverage. A third job instruments `-p test-support --test postgres --test rustfs` without
-job servers, so Main measures both local Testcontainers paths as well as the wrapped workspace.
+Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
+selected lanes' counters before exporting LCOV. [RWX](../../tools/ci/rwx_owners.py) runs all
+owners on Main with the same package scopes, features, engine selectors and pinned toolchain as
+the PR lanes. This is owner coverage, not an additional `cargo test --workspace` pass with
+workspace-wide feature unification. The `shared` lane exercises the local Testcontainers fallback.
+The optional Actions comparison uses its own compiler and does not restore a Main build cache.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
@@ -812,13 +800,10 @@ For normal development use `cargo test`. To reproduce a PR owner lane with `llvm
 
 `rust_owners run` and `test` use [one server](../../tools/ci/rust_postgres.py) per owner or
 peer job, across binaries and both engine passes. SQLite passes still need PostgreSQL for
-explicit peers; they do not change the engine used for the owner's own files. Main wraps
-the workspace in one job and the five SQLite passes together in another. Lint, map merging
-and publication need no server.
+explicit peers; they do not change the engine used for the owner's own files. Lint, map
+merging and publication need no server.
 The `shared` lane is the plain Cargo control: only the fixture test needs PostgreSQL there.
-Its parent owns one Testcontainer and lends it to its subprocesses, as in Main's fallback job.
-Under the workspace job that test borrows the enclosing server instead. The same owner commands
-run on RWX and Actions.
+Its parent owns one Testcontainer and lends it to its subprocesses.
 
 The disposable job server allows 256 connections. At 18 test threads the Filament → Machines
 peer lane reached 137 simultaneous clients across owner pools, background workers and listeners.
@@ -860,9 +845,8 @@ databases. A hard kill or lost Docker daemon can prevent teardown.
 
 The same [job lifetime and cancellation handling](../../tools/ci/rust_fixtures.py) owns one
 [pinned RustFS](../../crates/test-support/rustfs-image.txt) for Storage, Projects or the
-`projects-production` peer, including both Projects engine passes. Main uses one for the
-workspace and one just for the Projects pass of the SQLite job. The PR `shared` lane and
-Main's fallback job exercise Testcontainers instead. Lint and report generation start neither
+`projects-production` peer, including both Projects engine passes. The `shared` lane
+exercises Testcontainers instead. Lint and report generation start neither
 service. Storage registry tests still need both databases; the S3 transport alone needs no database.
 
 The wrapper publishes only a random loopback port and waits up to 45 seconds for HTTP 200
@@ -939,16 +923,30 @@ upload failure affects the independent comparison below, not the merge decision.
 
 ### Publication and comparison on Actions
 
-On pushes to `main`, [Main coverage](../../.github/workflows/main-coverage.yml) runs both test suites and publishes their reports to [Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d). A Repowise upload failure warns without failing CI.
+RWX is the only producer of Main coverage. The push runs each Rust and web owner separately,
+including the release harness, and assembles all flags in `main-coverage/owner-reports`.
+[Publish Main coverage](../../.github/workflows/main-coverage.yml) uses GitHub OIDC for
+[Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+It does not build the application or run tests. A Repowise upload failure warns without failing CI.
 
 Ordinary PRs do not upload to either service. Inspect `coverage-gate` and the `coverage`
 task's `owner-reports` artifact in RWX for measured PR results. A Main upload is not coverage
 for a PR head, and a Repowise estimate is not a measured result. If measured Repowise evidence
 is needed for a head, arrange a [PR comparison](#reproduce-a-comparison) before evaluating it.
 
-Main runs web (`test:release` and `test:elements`) alongside the three Rust jobs. **Collect coverage**
-requires both Bun reports, all six engine passes and the fallback control. It checks each pass's maps and profiles against
-the producer inventory, combines LLVM counters once, then packs every owner report into a 30-day artifact.
+**Setup:** restrict the `main-coverage` GitHub environment to pushes from branch `main` (no tags).
+Store `RWX_ACCESS_TOKEN` there as an environment secret, not a repository secret. Use an
+[RWX service account](https://www.rwx.com/docs/service-accounts) with only `run:read`, no
+inherited write grants. Rotate the token before expiry. Only the download step uses it;
+the download job cannot request an OIDC token and the upload job cannot read that environment.
+
+**Verify RWX Main coverage** [waits for the exact pushed SHA](../../tools/ci/coverage/from_rwx.py)
+in `.rwx/benchmark.yml`. It requires a successful GitHub push run on `main`, not a PR's first-parent
+baseline, CLI run or targeted task. It checks the commit, checksums and complete owner set before
+retaining just the LCOV files for 30 days. No fallback to an older commit or duplicate test run.
+If verification fails, check environment access and the linked RWX push. Recover the failed
+producer on that SHA first, then retry the failed Actions jobs.
+
 **Publish coverage** downloads and revalidates those reports for the exact push SHA and workflow run.
 After an upload or evaluation request fails, rerun the failed coverage job, not all jobs. Main reuses
 its packed reports. A publication rerun sends a fresh set of

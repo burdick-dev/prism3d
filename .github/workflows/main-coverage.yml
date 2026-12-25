@@ -1,4 +1,4 @@
-name: Main coverage
+name: Publish Main coverage
 on:
   push:
     branches: [main]
@@ -7,121 +7,32 @@ permissions:
   contents: read
 
 jobs:
-  # Keep the exact compiler for failed-job retries, including the LLVM merger.
-  toolchain:
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      version: ${{ steps.stable.outputs.version }}
-    steps:
-      - name: Resolve stable once for Rust coverage
-        id: stable
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          version=$(rustc +stable --version)
-          read -r _ release _ <<< "$version"
-          [[ "$release" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "version=$release" >> "$GITHUB_OUTPUT"
-
-  rust:
-    name: Rust (${{ matrix.engine }})
-    needs: toolchain
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [postgres, sqlite, fallback]
-    env:
-      ENGINE: ${{ matrix.engine }}
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust-coverage
-        with:
-          toolchain: ${{ needs.toolchain.outputs.version }}
-          with-ffmpeg: "true"
-      - name: Cache coverage build dependencies for pull requests
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: rust-coverage
-          workspaces: . -> target/llvm-cov-target
-          cache-bin: false
-          # Only the workspace build can seed the shared dependency cache.
-          save-if: ${{ matrix.engine == 'postgres' }}
-      - name: Collect Rust coverage
-        run: python3 -m tools.ci.coverage.main_rust "$ENGINE" "$RUNNER_TEMP/rust-inputs"
-      - name: Record space with binaries, profiles and maps present
-        run: |
-          df -h .
-          du -sh target/llvm-cov-target "$RUNNER_TEMP/rust-inputs"
-      - name: Keep LLVM profiles and coverage maps
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-inputs-${{ matrix.engine }}
-          path: ${{ runner.temp }}/rust-inputs
-          if-no-files-found: error
-          retention-days: 30
-          overwrite: true
-
-  web:
-    name: Web coverage
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-      - name: Install the Lit workspace, whose shared runtime the web app imports
-        run: bun install --frozen-lockfile
-      - name: Collect web coverage
-        run: bun run test:release --coverage --coverage-reporter=lcov --coverage-dir=coverage/release
-      - name: Collect Lit element coverage
-        run: bun run test:elements --coverage --coverage-reporter=lcov --coverage-dir=coverage/elements
-      - name: Keep both Bun reports
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: web-inputs
-          path: coverage
-          if-no-files-found: error
-          retention-days: 30
-          overwrite: true
-
+  # RWX already runs all owners on this push. Only this read-only job needs
+  # access to its artifacts; the OIDC publisher receives validated LCOV only.
   collect:
-    name: Collect coverage
-    needs: [toolchain, rust, web]
+    name: Verify RWX Main coverage
     runs-on: ubuntu-latest
+    environment: main-coverage
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-rust-coverage
-        with:
-          toolchain: ${{ needs.toolchain.outputs.version }}
-      - name: Fetch the disjoint Rust passes
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: rust-inputs-*
-          path: ${{ runner.temp }}/rust-inputs
-      - name: Combine Rust coverage
-        run: python3 -m tools.ci.coverage.main_rust report "$RUNNER_TEMP/rust-inputs"
-      - name: Fetch both Bun reports
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-inputs
-          path: coverage
-      - name: Prepare every owner report
-        run: >-
-          python3 -m tools.ci.coverage.reports pack --owners all --out "$RUNNER_TEMP/owner-coverage"
-          --rust lcov.info --web coverage/release/lcov.info --web coverage/elements/lcov.info
+      - name: Install RWX CLI 3.39.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/rwx-cloud/rwx/releases/download/v3.39.0/rwx-linux-x86_64 -o rwx
+          echo '2fac8e7137415b0a9ca504cba2014f17b4f395bb1b530f911fae7688b5773441  rwx' | sha256sum -c -
+          sudo install -m 0755 rwx /usr/local/bin/rwx
+      - name: Verify this push's RWX owner reports
+        env:
+          RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
+        run: python3 -B -m tools.ci.coverage.from_rwx
       - name: Keep validated Main coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: main-coverage-${{ github.sha }}
-          path: ${{ runner.temp }}/owner-coverage
+          path: ${{ runner.temp }}/baseline/reports
           if-no-files-found: error
           retention-days: 30
           overwrite: true
@@ -155,6 +66,8 @@ jobs:
     name: Verify Main file report
     needs: coverage
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

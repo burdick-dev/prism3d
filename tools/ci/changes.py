@@ -36,6 +36,8 @@ DOCUMENTATION = (
     ".github/CODEOWNERS",
     "*.md",
 )
+# A generated document is checked against its source, so a change to it is not skipped as prose.
+GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
@@ -261,6 +263,7 @@ def workspace_change(path: str) -> Selection | None:
     if path.startswith(
         (
             "tools/ci/",
+            "tools/design/",
             "tools/packaging/",
             "tools/profiling/",
             "tools/release/",
@@ -275,6 +278,7 @@ def workspace_change(path: str) -> Selection | None:
         "tools/process.py",
         "tools/workflows.py",
         "tools/repowise.py",
+        *GENERATED_DOCUMENTS,
         ".github/dependabot.yml",
         "justfile",
         "pyproject.toml",
@@ -387,7 +391,10 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
     selected = [
         path_selection(path, consumers)
         for path in paths
-        if path.startswith("site/") or matches(path, HELP_PAGES) or not matches(path, DOCUMENTATION)
+        if path.startswith("site/")
+        or path in GENERATED_DOCUMENTS
+        or matches(path, HELP_PAGES)
+        or not matches(path, DOCUMENTATION)
     ]
     service = frozenset().union(*(plan.service for plan in selected))
     web = frozenset().union(*(plan.web for plan in selected))

@@ -185,11 +185,11 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 
 ### Appearance
 
-[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. None of these checks exists yet; [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks them. Each is proven here:
+[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. Only the first check exists today; [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks the rest. Each is proven here:
 
 | Check | Proven by |
 | --- | --- |
-| The token stylesheet and `tokens.md` match the committed Figma export | The generator's tests and staleness check under `tools/` |
+| The token stylesheet and `tokens.md` match the committed [Figma export](../design/figma-export.md) | `python3 -m tools.design.tokens check`, and the generator's tests under `tools/design/` |
 | Element styles use tokens, not raw values | The [ratchet](ci.md#ratchet) |
 | A shared element matches its Figma component | A Playwright suite that mounts the element and compares computed styles with the committed spec |
 | A pull request's visual changes | The main-versus-branch render report and the review bot's verdict, which is advice and not a gate |

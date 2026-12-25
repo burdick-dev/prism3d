@@ -29,6 +29,7 @@ Two files predate this layout and stay where they are until the catalog build re
 | Area | Holds |
 | --- | --- |
 | `tools/ci/` | PR checks: affected-owner selection, the RWX planner, the optional `Repository` comparison, migration numbers, attribution, owner test runners, the [ratchet](#ratchet), and coverage under `tools/ci/coverage/` |
+| `tools/design/` | Generating the token stylesheet and `tokens.md` from the committed [Figma export](../design/figma-export.md), and checking that they are current |
 | `tools/e2e/` | Running a browser suite against its own disposable Compose sandbox |
 | `tools/packaging/` | Checks of the Compose and Helm packages under `deploy/` |
 | `tools/release/` | Staging the alpha downloads and publishing to GHCR |
@@ -116,7 +117,7 @@ The selector uses the following job names from the comparison workflow. RWX runs
 corresponding checks as tasks, not as a second Actions run:
 
 - `changes`: selects checks from the tested merge, before setting up any application toolchain. Checks migration numbers across the checkout when migration inputs or the validator change
-- `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, and the source [ratchet](#ratchet)
+- `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
 - `package`: only the applicable [package checks](#package-checks): Workshop or Filament Compose and Helm, Tailscale, the catalog override build, Projects Storage boundaries, and private SearXNG transport. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint, scoped Biome using the one root configuration, behavioral test tooling and type checking, the Filament and Spoolman API document checks, and ast-grep's named timeout and [data-owner query checks](owner-queries.md). Each step runs on its own inputs
 - `rust-lint`, `service` and `rust-report`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs; the report combines their selected LLVM coverage inputs
@@ -424,6 +425,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Help pages and images (`apps/*/help/`) or an app manifest | Run `bun run check:help` for the [docs contract](../adr/0030-help-and-published-docs.md) and cross-app links. Build the [owning publication](code-structure.md#publishing-help) with `bun run --cwd apps/<app>/web build`. |
 | GitHub Actions or Codecov configuration | Run actionlint and the affected tooling tests. Exercise tested-merge plans for one app, a contract and shared code. Check gate success, failure, cancellation, intentional skips and missing cells or reports. |
 | Dockerfile or Compose | Validate affected Compose configurations, build the affected targets and smoke-test the changed behavior. For caching, check [which builds rerun](#e2e-build-cache) and compare release binaries when they should be unchanged. |
+| The Figma export, a generated token file (`shared/web/foundation-tokens.css`, `shared/web/appearance-canvas.css`, `docs/design/tokens.md`) or `tools/design/` | Run `python3 -m tools.design.tokens check`. After a new [export](../design/figma-export.md), read the diff of the generated files. |
 | Tooling under `tools/` | Run `ruff check tools`, `ruff format --check tools`, `uvx mypy==2.5.0` and `python3 -B -m unittest discover -s tools -t . -p '*_test.py'`. For a shell script, run ShellCheck and the Python test that runs it. |
 | Rust or web code | Run affected tests and lint checks, plus type checking for web changes. Use the [service runner](#rust-owner-checks) or `python3 -m tools.ci.web_owners run OWNER OUTPUT` to reproduce an owner lane. Collect [LCOV](#coverage) for coverage-eligible code. |
 | Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |

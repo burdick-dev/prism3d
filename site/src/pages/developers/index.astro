@@ -1,8 +1,57 @@
 ---
+import { destinations } from "../../developers.ts";
 import Site from "../../layouts/Site.astro";
 ---
 <Site title="Developers">
-  <main class="landing" data-pagefind-body data-pagefind-meta="area:Developers">
-    <h1>Developers</h1>
+  <main data-pagefind-body data-pagefind-meta="area:Developers">
+    <p class="label">For integrators</p>
+    <h1>Build on Prism3D</h1>
+    <p>Connect your own tools to a Prism3D workshop through its API.</p>
+    <nav aria-label="Developers" data-pagefind-index-attrs="aria-label">
+      {destinations.map(({ title, href, description }) => (
+        <a href={href}>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </a>
+      ))}
+    </nav>
   </main>
 </Site>
+
+<style>
+  main {
+    flex: 1;
+    display: grid;
+    align-content: start;
+    gap: 1.75rem;
+    padding: 4.5rem max(1.25rem, (100% - 70rem) / 2);
+  }
+  h1, h2, p { margin: 0; }
+  h1 { font: 700 3rem / 3.375rem var(--font); }
+  p { color: var(--muted); }
+  h1 + p { font: 400 1.125rem / 1.6875rem var(--font); }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+  a {
+    padding: 1.375rem;
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+    background: var(--surface);
+  }
+  h2 {
+    font: var(--type-card-title);
+    margin-bottom: 0.5rem;
+  }
+  @media (width < 64rem) {
+    nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (width < 40rem) {
+    main { padding-block: 2.5rem; gap: 0.875rem; }
+    h1 { font: 700 2.125rem / 2.375rem var(--font); }
+    h1 + p { font: 400 1rem / 1.5rem var(--font); }
+    nav { grid-template-columns: 100%; gap: 0.75rem; }
+  }
+</style>

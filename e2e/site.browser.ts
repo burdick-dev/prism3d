@@ -169,7 +169,7 @@ test("a failed local index load can recover to no matches, then find developer p
   await expect(page.locator(".results a")).toHaveCount(0);
   await query.fill("developers");
   await query.press("Enter");
-  await expect(page.locator(".results a")).toHaveAttribute("href", "/developers/");
+  await expect(page.locator('.results a[href="/developers/"]')).toBeVisible();
 });
 
 test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {

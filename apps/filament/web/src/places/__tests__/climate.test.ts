@@ -137,7 +137,9 @@ test.each(["response", "network failure"])(
       return { status: 500 };
     });
     stream?.send("places", {});
-    await waitFor(() => expect(region("Shelf A").queryByRole("list", { name: "External climate" })).toBeNull());
+    await waitFor(() =>
+      expect(region("Shelf A").queryByRole("list", { name: "External climate" }) === null).toBe(true),
+    );
     api.route(bound, combined[bound]);
     stream?.send("places", {});
     expect(climateValues(await climate("Shelf A"))).toEqual(["41% RH", "Unavailable"]);

@@ -196,8 +196,11 @@ bun test site/__tests__
 ```
 
 RWX runs those checks via the `lint` steps in [Repository](../../.github/workflows/repo.yml)
-on [site inputs](../../tools/ci/check_inputs.py), including help, manifests, shared styles and
-the full release's sidebar order. Astro consumes the [shared converter](../adr/0030-help-and-published-docs.md)
+on [site inputs](../../tools/ci/check_inputs.py), including help, manifests, shared styles,
+the full release's sidebar order and both Filament OpenAPI documents. The developer
+reference builds one page per operation under `/developers/api/{api}/{operationId}/`.
+References must resolve within the document; the build never fetches schemas.
+Astro consumes the [shared converter](../adr/0030-help-and-published-docs.md)
 and checks the generated HTML for broken local destinations, fragments, images and links to
 repository files. It doesn't crawl the internet. Pagefind indexes only marked docs and
 developer bodies. Serve `site/dist/` as the origin root, including `pagefind/`; there is

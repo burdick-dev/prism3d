@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 const origin = "http://127.0.0.1:4191";
 
 export default defineConfig({
-  testMatch: "site.browser.ts",
+  testMatch: ["site.browser.ts", "site.developers.browser.ts"],
   forbidOnly: true,
   use: { baseURL: origin },
   webServer: {

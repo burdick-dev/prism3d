@@ -35,7 +35,7 @@ test("saved metadata remains visible when storage is not configured", async () =
   api.mount("projects-library", element);
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_storage_location");
   expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
-    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
+    "/help/projects/storage-locations",
   );
   expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe("/library/proj-1");
   expect(screen.queryByRole("link", { name: "Add to Library" })).toBeNull();

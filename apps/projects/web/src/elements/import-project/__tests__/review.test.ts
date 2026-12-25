@@ -165,10 +165,15 @@ test("an expired import offers the exact local return, but never local sign-in b
 });
 
 test("import without configured storage offers setup but no device or Inbox chooser", async () => {
-  open({ [`GET ${library}`]: { body: { storage_configured: false, projects: [] } } });
+  const ingressPath = "/api/hassio_ingress/fixture";
+  const api = projectsFixture(
+    { [`GET ${ingressPath}${library}`]: { body: { storage_configured: false, projects: [] } } },
+    { ingressPath },
+  );
+  api.mount("projects-import-project", element);
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("no_storage_location");
   expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
-    "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md",
+    `${ingressPath}/help/projects/storage-locations`,
   );
   expect(screen.queryByLabelText("Choose files")).toBeNull();
 });

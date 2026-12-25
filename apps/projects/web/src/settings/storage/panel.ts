@@ -1,7 +1,7 @@
 import { type BrowserRuntime, type ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, type LitElement, noChange, nothing, type ReactiveController } from "lit";
 import { ProjectsDialog } from "../dialog";
-import { banner, button, scopeBadge } from "../ui";
+import { banner, button, cardHelp, scopeBadge } from "../ui";
 import { accessDenied, type StorageLocation, type StorageSettings, storageSettings } from "./data";
 import { StorageEditor } from "./editor";
 import { storageDialogBody, storageDialogHeading } from "./manage";
@@ -80,7 +80,7 @@ export class StoragePanel implements ReactiveController {
     const value = this.resource.value;
     const data = displayData(value, this.editor.denied);
     return html`
-      <section class="settings-page-card projects-settings-storage" aria-labelledby=${this.heading}>
+      <section class="settings-page-card projects-settings-storage" aria-labelledby=${this.heading} id="storage-locations" tabindex="-1">
         <header>
           <div class="settings-page-heading-row">
             <h3 class="projects-settings-storage-heading" id=${this.heading} tabindex="-1">Storage locations</h3>
@@ -91,6 +91,7 @@ export class StoragePanel implements ReactiveController {
               ? html`<p class="projects-settings-storage-intro">Choose the default for new projects. A different default won’t move existing files.</p>`
               : nothing
           }
+          ${cardHelp("storage-locations")}
         </header>
         ${this.readStatus(value, data)}
         ${data ? this.renderAnswer(data) : nothing}

@@ -17,6 +17,40 @@ import {
 
 afterEach(cleanup);
 
+test("Member card help opens the Library articles without changing the search provider", async () => {
+  const { tagged, requests } = place();
+  const entries: unknown[] = [];
+  tagged.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entries.push(event.detail);
+  });
+  async function openHelp(name: string) {
+    const card = within(await screen.findByRole("region", { name }));
+    click("Learn more", card);
+  }
+  await openHelp("Search providers");
+  await openHelp("Discover communities");
+  await openHelp("Connected accounts");
+  await openHelp("Project configuration");
+  click("Manage", row("SearXNG"));
+  await openHelp("Built-in search (SearXNG)");
+  expect(entries).toEqual([
+    "projects.search-providers",
+    "projects.discover-communities",
+    "projects.connected-accounts",
+    "projects.project-configuration",
+    "projects.built-in-search",
+  ]);
+  expect(requests.filter(({ method }) => method !== "GET")).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Storage locations" })).toBeNull();
+});
+
+test("an installed built-in search bookmark opens its overview rather than an editable selection", async () => {
+  place({ hash: "#built-in-search" });
+  const overview = await screen.findByRole("region", { name: "Built-in search (SearXNG)" });
+  expect(overview.id).toBe("built-in-search");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
 test("Library can retry a failed owner request; the connected-accounts shortcut is still available", async () => {
   const view = place({
     ingressPath: "/ingress",

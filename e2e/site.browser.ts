@@ -263,6 +263,17 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
 });
 
 for (const width of [1440, 390]) {
+  test(`Library settings at ${width}px explain protected history and link to the revision map`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=retention");
+    const main = page.getByRole("main");
+    await main.locator('a[href="/docs/projects/project-configuration/#protected-history"]').press("Enter");
+    await expect(page.locator("h2:target")).toHaveId("protected-history");
+    await main.getByRole("article").locator('a[href="/docs/projects/revisions/#read-the-revision-map"]').click();
+    await expect(page.locator("h2:target")).toHaveId("read-the-revision-map");
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+  });
+
   test(`at ${width}px overlay settings search leads to the link recovery instructions`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/search/?q=OBS");

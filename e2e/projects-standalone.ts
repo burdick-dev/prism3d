@@ -35,6 +35,10 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page.getByRole("region", { name: "Library" }).getByRole("listitem").first()).toBeVisible();
   await expect(page.getByRole("main").getByRole("region")).toHaveCount(3);
   await expect(help).toHaveAttribute("aria-current", "page");
+  await page.getByRole("region", { name: "Library" }).locator('a[href="/help/projects/import"]').click();
+  await page.getByRole("article").locator('a[href="/help/projects/print-uploads"]').click();
+  await expect(page).toHaveURL("/help/projects/print-uploads");
+  await expect(page.getByRole("article")).toBeVisible();
   await nav.getByRole("link", { name: "Workspace", exact: true }).click();
   await expect(page).toHaveURL(workspace);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();

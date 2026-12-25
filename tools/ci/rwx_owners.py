@@ -15,6 +15,7 @@ PYTHON = ["tools/__init__.py", "tools/process.py", "tools/ci/__init__.py"]
 RUST_INPUTS = [
     *PYTHON,
     "tools/ci/rust_owners.py",
+    "tools/ci/rust_fixtures.py",
     "tools/ci/rust_postgres.py",
     "tools/ci/rust_results.py",
     "tools/ci/rwx_results.py",

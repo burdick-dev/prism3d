@@ -4,11 +4,13 @@ import argparse
 import json
 import sys
 from collections.abc import Iterator, Sequence
+from contextlib import ExitStack
 from pathlib import Path
 
 from tools.ci import rust_owners as rust
 from tools.ci.coverage.reports import entries
-from tools.ci.rust_postgres import fallback_control, job_postgres
+from tools.ci.rust_fixtures import fallback_control, job_rustfs
+from tools.ci.rust_postgres import job_postgres
 from tools.process import ToolError, exit_status, run_test
 
 # Keep the original Cargo feature resolution. In particular Filament's SQLite
@@ -37,8 +39,8 @@ def passes(engine: str) -> Iterator[tuple[str, list[str], list[rust.Target], dic
     ids = {package["name"]: package["id"] for package in packages}
     if engine == "fallback":
         # Exercise the real local lifetime without adding another server to the workspace job.
-        expected: list[rust.Target] = [(ids["test-support"], ("test",), "postgres")]
-        yield "fallback", ["-p", "test-support", "--test", "postgres"], expected, {}
+        expected: list[rust.Target] = [(ids["test-support"], ("test",), name) for name in ("postgres", "rustfs")]
+        yield "fallback", ["-p", "test-support", "--test", "postgres", "--test", "rustfs"], expected, {}
         return
     scopes = {"postgres": tuple(owners)} if engine == "postgres" else SQLITE
     for name, scope in scopes.items():
@@ -60,8 +62,11 @@ def collect(engine: str, root: Path) -> None:
             command = ["cargo", "test", "--locked", *flags]
             print(f"Main {name}: {settings}, {command}", flush=True)
             directory = root.resolve() / "passes" / name
-            with rust.instrumented_tests(command, expected, directory) as (env, binaries):
-                if status := run_test(command, env={**env, **settings, **fixture}):
+            with rust.instrumented_tests(command, expected, directory) as (env, binaries), ExitStack() as stack:
+                child = {**env, **settings, **fixture}
+                if name in {"postgres", "projects"}:
+                    child.update(stack.enter_context(job_rustfs({})))
+                if status := run_test(command, env=child):
                     raise ToolError(f"Main {name}: cargo exited {status}")
             profiles = {path.name for path in directory.glob("*.profraw")}
             entries(directory, profiles | {f"{index}.map" for index in range(len(binaries))})

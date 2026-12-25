@@ -67,7 +67,7 @@ Replace assertions that search or pin prose when you next change the test. Do no
 [ADR 0005](../adr/0005-testing-trophy.md) fixes the shape. Tests are wide at the integration layer.
 
 - Unit tests cover a decision that does not touch I/O, such as a weight calculation or a QR payload.
-- Integration tests run migrations and queries against a [disposable Postgres](ci.md#disposable-postgresql-for-rust-tests). Plain `cargo test` starts Testcontainers; the Rust job wrapper can supply the server instead. Object storage still uses Testcontainers. A missing Docker daemon fails the run. It is not a skip.
+- Integration tests run migrations and queries against a [disposable Postgres](ci.md#disposable-postgresql-for-rust-tests) and S3 operations against [disposable RustFS](ci.md#disposable-rustfs-for-rust-tests). Plain `cargo test` starts Testcontainers; the Rust job wrapper can supply either server instead. A missing Docker daemon fails the run. It is not a skip.
 - Printers, Home Assistant, ntfy, Obico, and the identity issuer use recorded fixtures and fakes. They do not get containers.
 - Browser scenarios run in the smallest setup that can reject the failure. The isolated app suite opens the real routes in Chromium; the bundled suite opens the Compose sandbox only when the assertion depends on release composition or more than one owner. Mock Service Worker handlers describe the external APIs and are served as an HTTP server the printer service calls. The screen's decisions remain the Bun unit tests. A record or protocol change is not blocked only because a browser scenario does not exist yet.
 
@@ -115,7 +115,12 @@ normal migrations and keep the returned fixture alive through all workers, resta
 not just until a URL or pool has been cloned. Never stop the shared server. Queries that inspect
 or terminate sessions by activity must limit them to the fixture's database.
 
-Projects Library fixtures also share a disposable RustFS server within a binary. Each gets a fresh bucket and a client on its own Tokio runtime. Use the fixture's bucket even when listing, corrupting or deleting objects. Testcontainers removes that server and its data when the last fixture using it drops.
+Storage and Projects fixtures borrow `test_support::RustfsServer::shared()` across binaries in
+a wrapped job, or across overlapping local fixtures. Create a fresh bucket and client on each
+fixture's Tokio runtime. Use only its bucket, even when listing, changing policy, corrupting or
+deleting objects. Keep the server handle alive through relays, service restarts and child processes.
+Never reset the server or sweep buckets. Tests needing destructive server control must use a
+separate disposable fixture, not this shared one.
 
 The Machines integration fixtures use `MACHINES_TEST_ENGINE=postgres` (the default)
 or `MACHINES_TEST_ENGINE=sqlite`. SQLite fixtures each own their migrated temporary
@@ -136,7 +141,7 @@ A review of a change looks at the tests before the prose. Reject the change when
 - A record or protocol change is blocked for lack of a browser test.
 - The Compose sandbox is treated as the integration database. `cargo test` uses the disposable Postgres from [ADR 0005](../adr/0005-testing-trophy.md).
 
-Do not ask for a Testcontainers harness beyond the shared Postgres one until object storage needs it. Do not treat a green unit test of a pure function as coverage of the database.
+Reuse the shared Postgres and RustFS fixtures. Do not treat a green unit test of a pure function as coverage of the database.
 
 In any test, also reject:
 

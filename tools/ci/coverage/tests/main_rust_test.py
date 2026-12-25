@@ -20,24 +20,28 @@ class MainRust(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.executions: list[tuple[list[str], dict[str, str]]] = []
         self.servers: list[str | None] = []
+        self.storage: list[str | None] = []
         self.packages = rust_owners.workspace_packages()
 
     def build(self, command: list[str], targets: Sequence[Target], env: dict[str, str]) -> dict[str, Target]:
         self.assertNotIn("PRISM3D_TEST_POSTGRES", env)
+        self.assertNotIn("PRISM3D_TEST_RUSTFS", env)
         # Independently enumerate the workspace's test=true inventory for the actual package flags.
+        named = {command[i + 1] for i, arg in enumerate(command) if arg == "--test"}
         expected = [
             (package["id"], tuple(target["kind"]), target["name"])
             for package in self.packages
             if "--workspace" in command or package["name"] in command
             for target in package["targets"]
             if target["test"]
-            if "--test" not in command or (target["kind"] == ["test"] and target["name"] == command[-1])
+            if not named or (target["kind"] == ["test"] and target["name"] in named)
         ]
         self.assertCountEqual(targets, expected)
         return {str(index): target for index, target in enumerate(expected)}
 
     def execute(self, command: list[str], *, env: dict[str, str]) -> int:
         self.servers.append(env.get("PRISM3D_TEST_POSTGRES"))
+        self.storage.append(env.get("PRISM3D_TEST_RUSTFS"))
         self.executions.append((command, {k: v for k, v in env.items() if k.endswith("_TEST_ENGINE")}))
         directory = Path(env["LLVM_PROFILE_FILE"]).parent
         (directory / "1.profraw").write_bytes(b"profile")
@@ -55,7 +59,12 @@ class MainRust(unittest.TestCase):
             patch.object(rust_owners, "build_tests", side_effect=self.build),
             patch.object(rust_owners, "export_maps", side_effect=self.export),
             patch.object(main_rust, "run_test", side_effect=self.execute),
-            patch("tools.ci.rust_postgres.output", return_value=""),
+            patch("tools.ci.rust_fixtures.output", return_value=""),
+            patch.object(
+                main_rust,
+                "job_rustfs",
+                side_effect=[nullcontext({"PRISM3D_TEST_RUSTFS": name}) for name in ("workspace", "projects")],
+            ),
             patch.object(
                 main_rust,
                 "job_postgres",
@@ -84,10 +93,11 @@ class MainRust(unittest.TestCase):
                 ([*cargo, *(arg for pkg in host for arg in ("-p", pkg))], {"HOST_TEST_ENGINE": "sqlite"}),
                 ([*cargo, "-p", "project-service"], {"PROJECTS_TEST_ENGINE": "sqlite"}),
                 ([*cargo, "-p", "production-service"], {"PRODUCTION_TEST_ENGINE": "sqlite"}),
-                (["cargo", "test", "--locked", "-p", "test-support", "--test", "postgres"], {}),
+                (["cargo", "test", "--locked", "-p", "test-support", "--test", "postgres", "--test", "rustfs"], {}),
             ],
         )
         self.assertEqual(self.servers, ["workspace", "peers", "peers", "peers", "peers", "peers", None])
+        self.assertEqual(self.storage, ["workspace", None, None, None, "projects", None, None])
         with patch.object(rust_owners, "run") as llvm:
             main_rust.report(self.root)
         self.assertEqual(llvm.call_args.args[0].count("--object"), len(list(self.root.rglob("*.map"))))

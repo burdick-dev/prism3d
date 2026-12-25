@@ -4,10 +4,7 @@ use project_service::Database;
 use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection};
-use testcontainers::core::wait::HttpWaitStrategy;
-use testcontainers::core::{IntoContainerPort, WaitFor};
-use testcontainers::runners::AsyncRunner;
-use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use test_support::RustfsServer;
 
 fn fixture() -> (tempfile::TempDir, PathBuf, BTreeMap<String, PathBuf>) {
     let temp = tempfile::tempdir().unwrap();
@@ -261,7 +258,7 @@ async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_releas
     let mount = tempfile::tempdir().unwrap();
     let slots = mount.path().canonicalize().unwrap();
     let address =
-        json!({"endpoint": bucket.endpoint, "region": "us-east-1", "bucket": bucket.name});
+        json!({"endpoint": bucket.server.endpoint, "region": "us-east-1", "bucket": bucket.name});
     let mut slot = address.clone();
     slot["maximum_bytes"] = json!(1_048_576);
     slot["bucket_replacement_excluded"] = json!(true);
@@ -291,8 +288,8 @@ async fn projects_settings_enrolls_a_mounted_s3_slot_and_reopens_it_after_releas
     enroll["action"] = json!("add_s3");
     enroll["revision"] = initial["revision"].clone();
     enroll["name"] = json!("Archive");
-    enroll["access_key_id"] = json!(bucket.access);
-    enroll["secret_access_key"] = json!(bucket.secret);
+    enroll["access_key_id"] = json!(bucket.server.access);
+    enroll["secret_access_key"] = json!(bucket.server.secret);
     let saved = storage_settings(client.put(&url).json(&enroll), &profile).await;
     let locations = saved["locations"].as_array().unwrap();
     assert_eq!(locations.len(), 2);
@@ -379,51 +376,25 @@ async fn serve(
 }
 
 struct DisposableBucket {
-    _container: ContainerAsync<GenericImage>,
-    endpoint: String,
+    server: std::sync::Arc<RustfsServer>,
     name: String,
-    access: String,
-    secret: String,
 }
 
 impl DisposableBucket {
     async fn start() -> Self {
-        let access = Uuid::new_v4().simple().to_string();
-        let secret = Uuid::new_v4().simple().to_string();
-        let container = GenericImage::new(
-            "rustfs/rustfs",
-            "1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
-        )
-        .with_exposed_port(9000.tcp())
-        .with_wait_for(WaitFor::http(
-            HttpWaitStrategy::new("/health/ready")
-                .with_port(9000.tcp())
-                .with_expected_status_code(200_u16),
-        ))
-        .with_env_var("RUSTFS_ACCESS_KEY", &access)
-        .with_env_var("RUSTFS_SECRET_KEY", &secret)
-        .start()
-        .await
-        .expect("start disposable RustFS");
-        let port = container.get_host_port_ipv4(9000).await.unwrap();
-        let endpoint = format!("http://127.0.0.1:{port}");
+        let server = RustfsServer::shared().await;
+        let credentials = Credentials::new(&server.access, &server.secret, None, None, "fixture");
         let client = aws_sdk_s3::Client::from_conf(
             aws_sdk_s3::Config::builder()
                 .behavior_version(BehaviorVersion::latest())
                 .region(Region::new("us-east-1"))
-                .credentials_provider(Credentials::new(&access, &secret, None, None, "fixture"))
-                .endpoint_url(&endpoint)
+                .credentials_provider(credentials)
+                .endpoint_url(&server.endpoint)
                 .force_path_style(true)
                 .build(),
         );
         let name = format!("projects-release-{}", Uuid::new_v4().simple());
         client.create_bucket().bucket(&name).send().await.unwrap();
-        Self {
-            _container: container,
-            endpoint,
-            name,
-            access,
-            secret,
-        }
+        Self { server, name }
     }
 }

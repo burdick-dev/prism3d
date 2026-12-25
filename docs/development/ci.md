@@ -605,8 +605,8 @@ Production separately, setting only the corresponding owner's engine. The five p
 Cargo target directory, not a shared owner database. They still need disposable PostgreSQL for peers.
 Both engine jobs use `cargo test --locked --tests` under `cargo llvm-cov show-env`. This matches
 the pinned cargo-llvm-cov 0.9.4 default; neither Main nor the PR coverage runs nightly-only
-doctest coverage. A third job instruments just `-p test-support --test postgres` without the job
-server, so Main measures the local Testcontainers path as well as the wrapped workspace.
+doctest coverage. A third job instruments `-p test-support --test postgres --test rustfs` without
+job servers, so Main measures both local Testcontainers paths as well as the wrapped workspace.
 
 For a direct Filament run, set `FILAMENT_TEST_ENGINE=sqlite` or `FILAMENT_TEST_ENGINE=postgres`
 and run `cargo test --locked -p filament-service`. The SQLite pass creates fresh owner files and
@@ -685,7 +685,7 @@ Run from the repository root with a local Docker engine:
 cargo test --locked -p test-support --test postgres
 python3 -B -m tools.ci.rust_postgres cargo test --locked -p test-support --test postgres
 python3 -B -m tools.ci.rust_owners run filament-machines
-PRISM3D_TEST_DOCKER=1 python3 -B -m unittest tools.ci.tests.rust_postgres_test
+PRISM3D_TEST_DOCKER=1 python3 -B -m unittest tools.ci.tests.rust_fixtures_test
 ```
 
 Use `rust_owners test filament-machines "$inputs"` with a fresh directory for the instrumented
@@ -708,6 +708,55 @@ and put one back if a connection races the drop. No live sessions are forcibly t
 on long runs without cloning migrated data. On success, failure, interrupt, hangup or termination
 the wrapper removes only its labeled container and anonymous volume, including any unclaimed
 databases. A hard kill or lost Docker daemon can prevent teardown.
+
+### Disposable RustFS for Rust tests
+
+The same [job lifetime and cancellation handling](../../tools/ci/rust_fixtures.py) owns one
+[pinned RustFS](../../crates/test-support/rustfs-image.txt) for Storage, Projects or the
+`projects-production` peer, including both Projects engine passes. Main uses one for the
+workspace and one just for the Projects pass of the SQLite job. The PR `shared` lane and
+Main's fallback job exercise Testcontainers instead. Lint and report generation start neither
+service. Storage registry tests still need both databases; the S3 transport alone needs no database.
+
+The wrapper publishes only a random loopback port and waits up to 45 seconds for HTTP 200
+from `/health/ready`. Never set `PRISM3D_TEST_RUSTFS` or its cleanup label yourself. Cargo
+receives a container ID and random label, not a storage URL or keys. Once per process,
+[`RustfsServer`](../../crates/test-support/src/rustfs.rs) checks Docker's running container,
+identity, image and port mapping and reads its generated test keys. A stale or incomplete
+setting fails the test. Plain Cargo instead starts a Testcontainer on demand; only overlapping
+fixtures in that process share it, and the last one dropping releases it.
+
+Storage's transport and `writes` targets and Projects' Library and release tests each create
+fresh UUID-named buckets and runtime-local clients. The generated credentials can access
+all buckets on this disposable server: names isolate data, **not permissions**. Keep policies,
+relays and mutations private to the fixture. None of these tests needs a server reset; the
+release restart is a service restart. Remaining buckets leave with the owner's container and
+anonymous volume, never through a server-wide sweep.
+
+Run from the repository root with Docker:
+
+```sh
+cargo test --locked -p test-support --test rustfs
+cargo test --locked -p prism3d-storage --test writes s3::processes::
+python3 -B -m tools.ci.rust_fixtures cargo test --locked -p prism3d-storage --lib s3::tests::
+python3 -B -m tools.ci.rust_fixtures cargo test --locked -p prism3d-storage --test writes s3::processes::
+RUST_TEST_THREADS=4 python3 -B -m tools.ci.rust_owners run storage
+RUST_TEST_THREADS=4 python3 -B -m tools.ci.rust_owners run projects
+RUST_TEST_THREADS=4 python3 -B -m tools.ci.rust_owners run projects-production
+```
+
+Count the RustFS startup lines and distinct container IDs per job, not per engine. To compare
+with unwrapped runs, observe Docker events on an otherwise idle engine in another terminal:
+
+```sh
+docker events --filter type=container --filter event=start --filter event=destroy \
+  --filter "image=$(cat crates/test-support/rustfs-image.txt)" --format '{{.Action}} {{.Actor.ID}}'
+```
+
+On `7a0800865` with four test threads, the local owner commands started three RustFS containers
+for Storage and seven for Projects (five on PostgreSQL and two on SQLite). Unwrapped counts
+depend on fixture overlap. Compare with the [hosted peer baseline](https://github.com/burdick-dev/prism3d/issues/783#issuecomment-8051982394)
+by scope: that experiment ran Library alone, not the full Projects owner.
 
 ## Coverage
 

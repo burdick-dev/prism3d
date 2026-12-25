@@ -511,7 +511,7 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
-  # This is the one GitHub Actions check Protect main should require from this workflow.
+  # Independent evaluation evidence. Protect main requires the RWX aggregate.
   repository:
     name: Repository
     needs: [changes, scripts, lint, package, rust-lint, service, rust-report, web-build, web-release, app-browser, e2e, coverage]

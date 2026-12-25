@@ -95,7 +95,13 @@ The server is grouped by domain, and each module has one job.
 
 `apps/printers/service` (`printer-service`) initializes the catalog and change feed, resumes the one session registry and owns the equipment routes and workers. Tests can start it with explicit identity, source configuration and provider ports and a disposable database, without a Host listener, Settings, or another app. The legacy Production fixture contributes a transfer continuation for authorization and durable receipts. Only the printer session can perform device I/O, and the released queue does not send any commands.
 
-The bundle still uses the existing shared Postgres schema. Until its owners have separate stores, the release's compatibility adapters keep the existing same-transaction grant and configuration fences. Host v1 admission is not such a fence, nor is a decision cached in a stream; the current identity must be rechecked. Filament and Printers read the configured source through Host v1 without the Settings screens. Existing Caddy routing and private listeners are unchanged.
+Each [installed data owner](module-boundary-inventory.md) has its own database
+and migrations, even when it runs in the same process as a peer. The release
+wires [versioned contracts](module-contracts.md) between owners, not shared
+tables or transactions. Filament and Printers read source configuration
+through Host without the Settings screens. Where a write requires a grant
+or configuration to remain valid through commit, hold it through the owning
+contract. Admission or a decision cached in a stream is not enough.
 
 | Module | Owns |
 | --- | --- |

@@ -32,7 +32,7 @@ def describe(plan: Selection) -> str:
 
 def preview(paths: Sequence[str]) -> None:
     consumers = published_uses(Path.cwd())
-    print("Local path selection only. Hosted CI uses the tested merge and may need extra coverage producers.")
+    print("Local path selection only. Hosted CI applies the same rules to the tested merge.")
     if not paths:
         paths = local_paths()
         print("Comparing the working tree with the merge base of origin/main.")

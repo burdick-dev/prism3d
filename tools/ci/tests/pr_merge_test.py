@@ -11,11 +11,13 @@ from unittest.mock import patch
 
 from tools.ci.changes import SERVICES, Selection
 from tools.ci.changes import main as select_suites
-from tools.ci.coverage.codecov import check
+from tools.ci.coverage.codecov import Upload, check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
-from tools.ci.coverage.tests.codecov_test import LATER, SINCE, commit_report
+from tools.ci.coverage.owners import read_owners
+from tools.ci.coverage.tests.codecov_test import LATER, SINCE, Clock, commit_report, upload_page
 from tools.ci.pr_merge import MergeCheckoutError
-from tools.process import ROOT, output, run
+from tools.ci.rwx import generate
+from tools.process import ROOT, ToolError, output, run
 from tools.workflows import load
 
 PATH = "apps/settings/web/src/view.ts"
@@ -79,13 +81,8 @@ class PullRequestMerge(unittest.TestCase):
     def test_suite_selection_ignores_base_only_changes_in_a_shallow_merge(self) -> None:
         missing = run(["git", "cat-file", "-e", self.env["BASE"]], cwd=self.checkout, capture=True, check=False)
         self.assertNotEqual(missing.returncode, 0)
-        with (
-            chdir(self.checkout),
-            patch.dict(os.environ, self.env),
-            patch("tools.ci.changes.base_has_owner_coverage", return_value=True) as baseline,
-        ):
+        with chdir(self.checkout), patch.dict(os.environ, self.env):
             self.assertEqual(select_suites([]), 0)
-        baseline.assert_called_once_with("owner/repo", self.base)
         self.assertEqual(
             self.read_outputs(),
             Selection(
@@ -96,7 +93,7 @@ class PullRequestMerge(unittest.TestCase):
             ).outputs(),
         )
 
-    def test_missing_owner_baseline_collects_full_coverage_without_widening_browser_selection(self) -> None:
+    def test_both_providers_collect_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
         path = "apps/printers/service/src/printers/history.rs"
         self.git("switch", "-qc", "printers", self.base)
         self.write_source(path)
@@ -105,32 +102,44 @@ class PullRequestMerge(unittest.TestCase):
         with (
             chdir(checkout),
             patch.dict(os.environ, env),
-            patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
+            patch("urllib.request.urlopen", side_effect=AssertionError("selection used the network")),
         ):
             self.assertEqual(select_suites([]), 0)
-        normal = {key: json.loads(value) for key, value in self.read_outputs().items()}
-        self.assertEqual(normal["service-owners"], ["printers"])
-        self.assertEqual(normal["rust-lanes"], ["filament-machines", "printers", "prism3d"])
-        self.assertEqual(normal["coverage-owners"], ["printers-service"])
-        self.assertEqual(normal["web-owners"], [])
-        with (
-            chdir(checkout),
-            patch.dict(os.environ, env),
-            patch("tools.ci.changes.base_has_owner_coverage", return_value=False),
-        ):
-            self.assertEqual(select_suites([]), 0)
-        plan = {key: json.loads(value) for key, value in self.read_outputs().items()}
-        self.assertEqual(
-            plan["service-owners"], ["filament", "host", "printers", "production", "projects", "shared", "storage"]
-        )
-        self.assertEqual(
-            plan["web-owners"], ["filament", "host", "printers", "production", "projects", "settings", "shared"]
-        )
-        self.assertIn("prism3d", plan["rust-lanes"])
-        self.assertNotIn("filament-machines", plan["rust-lanes"])  # Full Filament already provides its target.
+            actions = self.read_outputs()
+            Path(env["GITHUB_OUTPUT"]).unlink()
+            generate({**env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)})
+            self.assertEqual(self.read_outputs(), actions)
+        plan = {key: json.loads(value) for key, value in actions.items()}
+        self.assertEqual(plan["service-owners"], ["printers"])
+        self.assertEqual(plan["rust-lint"], ["printers", "prism3d"])
+        self.assertEqual(plan["rust-lanes"], ["filament-machines", "printers", "prism3d"])
+        self.assertEqual(plan["coverage-owners"], ["printers-service"])
+        self.assertEqual(plan["web-owners"], [])
         self.assertEqual(plan["browser-apps"], ["printers"])
         self.assertEqual(plan["composed-backends"], ["postgres"])
-        self.assertEqual(plan["checks"], normal["checks"])
+
+    def test_partial_publication_waits_for_all_flags_on_the_first_parent_not_the_event_base(self) -> None:
+        uploads = [Upload("uploaded", "merged", (flag,), f"321-1-{flag}") for flag in read_owners()]
+        clock = Clock()
+        base = f"https://api.codecov.io/api/v2/github/owner/repos/repo/commits/{self.base}/"
+
+        def fetch(url: str, token: str | None) -> object:
+            self.assertIsNone(token)
+            self.assertEqual(url, base + "uploads/?page_size=100")
+            return upload_page(*(uploads if clock.now >= 20 else uploads[:-1]))
+
+        with chdir(self.checkout), patch("tools.ci.coverage.codecov.wait_for", clock.wait):
+            check(["guard"], {**self.env, "COVERAGE_OWNERS": '["settings-web"]'}, fetch)
+        self.assertEqual(clock.now, 20)
+
+    def test_full_reports_need_no_carryforward_but_an_omitted_changed_owner_blocks_before_waiting(self) -> None:
+        def fetch(url: str, _token: str | None) -> object:
+            self.fail(f"Unexpected coverage request for {url}")
+
+        with chdir(self.checkout):
+            check(["guard"], {**self.env, "COVERAGE_OWNERS": "all"}, fetch)
+            with self.assertRaises(ToolError):
+                check(["guard"], {**self.env, "COVERAGE_OWNERS": '["projects-web"]'}, fetch)
 
     def write_source(self, path: str, text: str = "pub const CANDIDATE: u32 = 1;\n") -> None:
         changed = self.source / path
@@ -192,13 +201,8 @@ class PullRequestMerge(unittest.TestCase):
         self.git("switch", "-qc", "docs", self.base)
         self.write_source("docs/guides/filament-standalone.md", "# Filament deployment\n")
         checkout, env = self.merge_checkout("docs", self.commit("Edit the guide"))
-        with (
-            chdir(checkout),
-            patch.dict(os.environ, env),
-            patch("tools.ci.changes.base_has_owner_coverage") as baseline,
-        ):
+        with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
-        baseline.assert_not_called()
         self.assertEqual(self.read_outputs(), Selection().outputs())
 
     def test_rust_cache_action_with_docs_and_tooling_tests_only_needs_rust_producers(self) -> None:
@@ -207,13 +211,8 @@ class PullRequestMerge(unittest.TestCase):
         self.write_source("tools/ci/tests/workflow_test.py", "# Validate the action\n")
         self.write_source("docs/development/ci.md", "# Coverage setup\n")
         checkout, env = self.merge_checkout("rust-cache", self.commit("Isolate the Rust cache"))
-        with (
-            chdir(checkout),
-            patch.dict(os.environ, env),
-            patch("tools.ci.changes.base_has_owner_coverage", return_value=True) as baseline,
-        ):
+        with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
-        baseline.assert_called_once_with("owner/repo", self.base)
         expected = Selection(service=SERVICES, checks=frozenset({"python", "workflows"}))
         self.assertEqual(self.read_outputs(), expected.outputs())
 
@@ -229,11 +228,7 @@ class PullRequestMerge(unittest.TestCase):
         self.commit("Move a component to another owner")
         self.write_source("README.md", "# Final docs edit\n")
         checkout, env = self.merge_checkout("rename", self.commit("Only documentation in the last commit"))
-        with (
-            chdir(checkout),
-            patch.dict(os.environ, env),
-            patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
-        ):
+        with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
         self.assertEqual(json.loads(self.read_outputs()["web-owners"]), ["printers", "projects"])
 
@@ -257,11 +252,7 @@ class PullRequestMerge(unittest.TestCase):
                 self.write_source(path)
                 head = self.commit(f"Candidate {name}")
                 checkout, env = self.merge_checkout(name, head)
-                with (
-                    chdir(checkout),
-                    patch.dict(os.environ, env),
-                    patch("tools.ci.changes.base_has_owner_coverage", return_value=True),
-                ):
+                with chdir(checkout), patch.dict(os.environ, env):
                     self.assertEqual(select_suites([]), 0)
                 actual = self.read_outputs()
                 self.assertEqual(json.loads(actual["service-owners"]), services)

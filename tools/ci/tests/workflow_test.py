@@ -155,7 +155,7 @@ class RepositoryWorkflow(unittest.TestCase):
 
 class RustCoverageWorkflows(unittest.TestCase):
     def test_cache_jobs_share_the_setup_and_only_main_can_save(self) -> None:
-        main = load(".github/workflows/main-coverage.yml")["jobs"]["collect"]
+        main = load(".github/workflows/main-coverage.yml")["jobs"]["rust"]
         pr = load(".github/workflows/repo.yml")["jobs"]["service"]
         main_cache = step(main, name="Cache coverage build dependencies for pull requests")
         pr_cache = step(pr, name="Restore coverage dependencies built by main")
@@ -163,7 +163,10 @@ class RustCoverageWorkflows(unittest.TestCase):
             (setup,) = [item for item in job["steps"] if item.get("uses") == "./.github/actions/setup-rust-coverage"]
             self.assertLess(job["steps"].index(setup), job["steps"].index(cache))
         self.assertEqual(main_cache["uses"], pr_cache["uses"])
-        self.assertIs(main_cache["with"].get("save-if", True), True)
+        guard = re.fullmatch(r"\$\{\{ matrix.engine == '(\w+)' }}", main_cache["with"]["save-if"])
+        assert guard
+        writers = [engine for engine in main["strategy"]["matrix"]["engine"] if engine == guard[1]]
+        self.assertEqual(writers, ["postgres"])
         self.assertEqual(pr_cache["with"], {**main_cache["with"], "save-if": False})
 
     def test_toolchain_install_uses_a_runner_local_rustup_home(self) -> None:

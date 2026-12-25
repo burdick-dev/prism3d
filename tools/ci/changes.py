@@ -10,7 +10,6 @@ from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
 from tools.ci.check_inputs import CHECKS, LINT_CHECKS, PACKAGE_CHECKS, SCRIPT_CHECKS, checks_for
-from tools.ci.coverage.codecov import base_has_owner_coverage
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
 from tools.process import exit_status, output
@@ -66,7 +65,7 @@ class Selection:
     @property
     def rust_lint(self) -> frozenset[str]:
         # Host owns the bundle sources in Codecov; never replace its flag
-        # without the bundle's test maps, even on a coverage fallback.
+        # without the bundle's test maps.
         return self.service | ({COMPOSITION} if "host" in self.service else self.integration & {COMPOSITION})
 
     @property
@@ -301,10 +300,6 @@ def write_selection(env: Mapping[str, str]) -> Selection:
     command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
     changed = list(filter(None, output(command).split("\0")))
     selection = select(changed, published_uses(Path.cwd()))
-    flags = selection.coverage
-    if flags and flags != FULL.coverage and not base_has_owner_coverage(env["GITHUB_REPOSITORY"], merge.base_sha):
-        print(f"No complete owner coverage on tested base {merge.base_sha}; collecting all owner reports")
-        selection = replace(selection, service=SERVICES, web=WEB)
     with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
         for key, value in selection.outputs().items():
             outputs.write(f"{key}={value}\n")

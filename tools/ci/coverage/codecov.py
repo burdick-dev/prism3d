@@ -1,9 +1,10 @@
-"""Wait for Codecov to merge this attempt's reports, then for its verdict on the pull request.
+"""Query Codecov and GitHub for this attempt's uploads, the Main report or a pull request verdict.
 
 An accepted upload is only queued. `uploads` waits for this attempt's reports before CI asks
 Codecov to evaluate them, and `verdict` waits for the result before the pull request may merge.
 
     python3 -m tools.ci.coverage.codecov uploads
+    python3 -m tools.ci.coverage.codecov ready
     python3 -m tools.ci.coverage.codecov verdict
 """
 
@@ -43,8 +44,8 @@ CODECOV_BOT = 22429695
 
 POLL_SECONDS = 10.0
 SERVICE_WAIT_SECONDS = 180.0
-# An active Main run may still be building or testing; #733's base was about 12 minutes behind.
-ACTIVE_BASE_WAIT_SECONDS = 15 * 60.0
+# The workspace PostgreSQL pass alone took 23 minutes in Main run 51690549611.
+ACTIVE_BASE_WAIT_SECONDS = 30 * 60.0
 
 Fetch = Callable[[str, str | None], object | None]
 """Read a URL as JSON, with an optional bearer token. None means not there yet, so ask again."""
@@ -111,6 +112,8 @@ class Stage(Enum):
     """The evidence still needed before coverage may proceed."""
 
     UPLOADS = "owner uploads"
+    BASE_UPLOADS = "exact tested base owner uploads"
+    MAIN_REPORT = "complete Main file report"
     VERDICT = "fresh Codecov patch/project verdict"
     HEAD_REPORT = "exact head report"
     BASE_REPORT = "exact tested base file report"
@@ -153,6 +156,11 @@ class TimedOutError(ToolError):
 
     def __init__(self, context: str, pending: Pending | None, seconds: float) -> None:
         detail = f": {pending.stage.value} ({pending.detail})" if pending else ""
+        if pending and pending.stage in (Stage.BASE_UPLOADS, Stage.BASE_REPORT):
+            detail += (
+                ". Check Main coverage for this exact base; recover its failed jobs first, "
+                "then re-run failed PR jobs. Re-run all jobs if artifacts expired."
+            )
         super().__init__(f"{context}: timed out after {seconds:g}s{detail}")
         self.pending = pending
 
@@ -416,8 +424,7 @@ def commit_uploads(fetch: Fetch, commit: str) -> list[Upload] | None:
 
 def prior_run_flags(uploads: Sequence[Upload], attempt: str) -> set[str]:
     """Return measured flags from earlier attempts of this run on the same commit."""
-    # Re-running all jobs keeps the same tested merge, but can narrow selection
-    # after main seeds a baseline. A measured flag from an earlier attempt of
+    # Re-running all jobs keeps the same tested merge. A measured flag from an earlier attempt of
     # this run is also valid on this head; uploads from other runs are not.
     run_id, current_attempt = attempt.split("-")
     return {
@@ -452,14 +459,16 @@ def pending_uploads(
     return None
 
 
-def baseline_ready(fetch: Fetch, commits: str, base_sha: str, flags: Sequence[str]) -> bool:
-    """A partially selected run needs every owner on the exact tested base, not a nearby SHA."""
-    try:
-        data = commit_uploads(fetch, f"{commits}/{base_sha}/")
-    except ToolError:
-        # A failed lookup is not evidence that carryforward works. Select a full run instead.
-        return False
-    return data is not None and seeded(data, flags)
+def pending_baseline(fetch: Fetch, commits: str, base_sha: str, flags: Sequence[str]) -> Pending | None:
+    """Allow carryforward only from a complete owner set on the tested first parent."""
+    data = commit_uploads(fetch, f"{commits}/{base_sha}/")
+    if data is None:
+        return Pending(Stage.BASE_UPLOADS, f"{base_sha}: upload listing unavailable")
+    if has_legacy_coverage(data):
+        raise ToolError(f"Legacy Codecov rust/web flags on {base_sha}; update the PR against an owner-covered base")
+    if not seeded(data, flags):
+        return Pending(Stage.BASE_UPLOADS, f"{base_sha}: no single merged attempt for all {len(flags)} flags")
+    return None
 
 
 def commits_endpoint(repository: str) -> str:
@@ -469,9 +478,17 @@ def commits_endpoint(repository: str) -> str:
     return f"https://api.codecov.io/api/v2/github/{owner}/repos/{repo}/commits"
 
 
-def base_has_owner_coverage(repository: str, base_sha: str, fetch: Fetch = http_get) -> bool:
-    """Whether the selector can rely on carryforward instead of selecting the complete owner set."""
-    return baseline_ready(fetch, commits_endpoint(repository), base_sha, list(read_owners()))
+def pending_main_report(fetch: Fetch, commits: str, sha: str) -> Pending | None:
+    """After successful publication, observe file availability without sending another upload."""
+    report = parse_report(fetch(f"{commits}/{sha}/", None))
+    if report.commitid != sha or report.state != "complete" or not report.files:
+        return Pending(Stage.MAIN_REPORT, f"{sha} unavailable or not complete; retry this read-only job")
+    checked_totals(report.totals, sha)
+    for file in report.files:
+        if not file.name:
+            raise MissingFileReportError(sha)
+        checked_totals(file.totals, file.name)
+    return None
 
 
 def github_verdict(fetch: Fetch, github: str, token: str, since: str) -> bool:
@@ -553,7 +570,9 @@ def wait_for_results(
         wait(context, probe, SERVICE_WAIT_SECONDS)
         return
     except TimedOutError as error:
-        if error.pending is None or error.pending.stage is not Stage.BASE_REPORT or not (run := base_run()):
+        if error.pending is None or error.pending.stage not in (Stage.BASE_UPLOADS, Stage.BASE_REPORT):
+            raise
+        if not (run := base_run()):
             raise
     print(f"{context}: allowing up to {ACTIVE_BASE_WAIT_SECONDS:g}s more for active Main coverage: {run}", flush=True)
     wait(context, probe, ACTIVE_BASE_WAIT_SECONDS)
@@ -589,8 +608,12 @@ def guard_carryforward(commits: str, env: Mapping[str, str], fetch: Fetch) -> No
     require_changed_owners(pr_sources(merge, read_settings().ignore), selected)
     if len(selected) < len(configured):
         base_sha = merge.base_sha
-        if not baseline_ready(fetch, commits, base_sha, list(configured)):
-            raise ToolError(f"Missing complete Codecov owner baseline for {base_sha}; run coverage for all owners")
+        wait_for_results(
+            f"Codecov carryforward for {env['HEAD_SHA']} (base {base_sha}; run {_attempt_id(env)})",
+            lambda: pending_baseline(fetch, commits, base_sha, list(configured)),
+            lambda: active_main_run(fetch, env["GITHUB_REPOSITORY"], base_sha),
+            wait=wait_for,
+        )
 
 
 def require_changed_owners(changes: Sequence[Change], selected: Sequence[Owner]) -> None:
@@ -630,22 +653,25 @@ def _wait_for_verdict(commits: str, sha: str, env: Mapping[str, str], fetch: Fet
 
 
 def check(argv: Sequence[str], env: Mapping[str, str], fetch: Fetch = http_get) -> None:
-    """Verify this run's evidence or query whether partial coverage can be carried forward."""
+    """Verify this run's evidence before and after publication."""
     commits = commits_endpoint(env.get("GITHUB_REPOSITORY", ""))
     sha = env.get("HEAD_SHA")
     if not sha:
         raise ToolError("Missing Codecov commit SHA")
     if argv[:1] == ["uploads"]:
         _wait_for_uploads(f"{commits}/{sha}/", env, fetch)
+    elif argv[:1] == ["ready"]:
+        wait_for(
+            f"Codecov Main file report for {sha} (run {_attempt_id(env)})",
+            lambda: pending_main_report(fetch, commits, sha),
+            SERVICE_WAIT_SECONDS,
+        )
     elif argv[:1] == ["verdict"]:
         _wait_for_verdict(commits, sha, env, fetch)
     elif argv[:1] == ["guard"]:
         guard_carryforward(commits, env, fetch)
-    elif argv[:1] == ["baseline"]:
-        ready = baseline_ready(fetch, commits, tested_merge(env).base_sha, list(read_owners()))
-        print("true" if ready else "false")
     else:
-        raise ToolError("Expected baseline, guard, uploads, or verdict")
+        raise ToolError("Expected guard, uploads, ready, or verdict")
 
 
 def main(argv: Sequence[str]) -> int:

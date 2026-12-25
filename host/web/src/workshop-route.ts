@@ -1,15 +1,17 @@
 import type { Access } from "../../../shared/web/src/runtime";
+import { commonRoute } from "./app-path";
 
 interface WorkshopRoute {
   readonly owner: string;
   readonly tag: string;
-  readonly current: "Printers" | "Production" | "Settings";
+  readonly current: "Printers" | "Production" | "Settings" | "Help";
   readonly printerId?: string;
 }
 
 export function workshopRoute(path: string, access: Access): WorkshopRoute {
+  const common = commonRoute(path);
+  if (common) return common;
   if (path === "/production") return { owner: "production", tag: "production-page", current: "Production" };
-  if (path === "/settings") return { owner: "settings", tag: "settings-page", current: "Settings" };
   if (access.role === "admin") {
     if (path === "/timelapses") return { owner: "printers", tag: "printers-timelapses", current: "Printers" };
     const printerId = /^\/plate-check\/([\w-]+)$/.exec(path)?.[1];

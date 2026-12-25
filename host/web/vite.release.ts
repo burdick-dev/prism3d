@@ -82,7 +82,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
   let entries: { lit: string; runtime: string } | undefined;
   let primary: Bootstrap | undefined;
   const variants = new Map<string, Bootstrap>();
-  const settingsSurface = selection === "projects" ? "/projects/assets/" : "/assets/";
+  const hostSurface = selection === "projects" ? "/projects/assets/" : "/assets/";
   const composition: Plugin = {
     name: "prism3d-release-elements",
     config: (_, { command }) =>
@@ -97,7 +97,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           }
         : undefined,
     configureServer(server) {
-      const apps = releaseApps(releases[selection], settingsSurface);
+      const apps = releaseApps(releases[selection], hostSurface);
       serveAppBuilds(server, apps);
       const fsUrl = (path: string) => encodeURI(posix.join(server.config.base, "/@fs/", path.split(sep).join("/")));
       primary = bootstrap(
@@ -106,7 +106,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
     },
     buildStart() {
       if (this.environment.mode !== "build") return;
-      apps = releaseApps(selection === "workshop" ? releases.withWorkflow : releases[selection], settingsSurface);
+      apps = releaseApps(selection === "workshop" ? releases.withWorkflow : releases[selection], hostSurface);
       if (surface === "/filament/assets/") standaloneFilament = releaseApps(releases.filament, surface);
       entries = {
         lit: this.emitFile({ type: "chunk", id: sharedEntries.lit, name: "prism3d-lit", preserveSignature: "strict" }),

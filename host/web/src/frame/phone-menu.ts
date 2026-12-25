@@ -68,8 +68,11 @@ export class PhoneMenu implements ReactiveController {
     if (this.#viewport?.matches) return;
     const { activeElement, body } = this.frame.ownerDocument;
     // Desktop CSS can blur a phone-only control before matchMedia notices the new width.
-    const settings = this.#sidebar()?.querySelector(".sidebar-menu-settings");
-    if (activeElement === body || activeElement === this.#menuButton() || activeElement === settings) {
+    if (
+      activeElement === body ||
+      activeElement === this.#menuButton() ||
+      activeElement?.matches(".sidebar-menu-only")
+    ) {
       this.#sidebar()?.querySelector<HTMLButtonElement>(".sidebar-width-button")?.focus({ preventScroll: true });
     }
     this.reset();

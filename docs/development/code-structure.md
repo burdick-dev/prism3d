@@ -29,6 +29,7 @@ apps/
   projects/     service/   web/
   production/   service/   web/
   automations/             web/
+  help/                    web/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
 observations/   service/             workshop time series
@@ -36,7 +37,7 @@ storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
-- An app's server code and web code sit together under its folder. Settings has screens only.
+- An app's server code and web code sit together under its folder. Help and Settings have screens only.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
@@ -77,6 +78,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 | Filament pages, elements and Settings contributions | `apps/filament/web` | `@prism3d/filament` |
 | Projects pages, elements and Settings contributions | `apps/projects/web` | `@prism3d/projects` |
 | Production's published route | `apps/production/web` | `@prism3d/production` |
+| Bundled Help and its home screen | `apps/help/web` | `@prism3d/help` |
 | Settings layout, categories and common sections | `apps/settings/web` | `@prism3d/settings` |
 | Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |
 | Runtime, element loader, contracts and reusable controls and styles | `shared/web` | `@prism3d/shared` |

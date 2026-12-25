@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from tools.process import ToolError, output
+from tools.process import ToolError, output, run
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,13 @@ def parse_owners(value: object) -> dict[str, Owner]:
 def read_owners(path: Path = Path("codecov.yml")) -> dict[str, Owner]:
     """Use the same source ownership for Codecov and for the LCOV that is uploaded."""
     return parse_owners(json.loads(output(["yq", "-o=json", ".flags", path])))
+
+
+def owners_at(sha: str) -> dict[str, Owner]:
+    """A newly added owner has no suite or coverage on the merge's first parent."""
+    config = output(["git", "show", f"{sha}:codecov.yml"])
+    flags = run(["yq", "-o=json", ".flags", "-"], stdin=config, capture=True)
+    return parse_owners(json.loads(flags.stdout))
 
 
 def select(value: str, owners: Mapping[str, Owner]) -> list[Owner]:

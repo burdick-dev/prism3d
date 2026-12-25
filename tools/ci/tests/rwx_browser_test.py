@@ -105,6 +105,10 @@ class BrowserTasksTest(unittest.TestCase):
             },
         )
         self.assertEqual(tasks["printers-web"]["use"], ["web-dependencies"])
+        filters = tasks["printers-web"]["filter"]
+        assert isinstance(filters, list)
+        self.assertLessEqual({"apps/help/web", "apps/printers/web", "apps/settings/web"}, set(filters))
+        self.assertNotIn("apps/projects/web", filters)
         for engine in ("sqlite", "postgres"):
             task = tasks[f"printers-{engine}"]
             self.assertIs(task["cache"], False)
@@ -161,6 +165,7 @@ class BrowserTasksTest(unittest.TestCase):
                 ["e2e", "", "bunx", "playwright", "test", "-c", "bare-host.filament.config.ts", "--workers=2"],
                 [*contracts, "--project=filament-*"],
             ],
+            "help": [standalone],
             "printers": [standalone, [*contracts, "--project=printers-*"]],
             "production": [["repo", "production", *host], standalone],
             "projects": [standalone, [*contracts, "--project=projects-*"]],

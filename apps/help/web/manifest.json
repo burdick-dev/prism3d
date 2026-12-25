@@ -1,0 +1,8 @@
+{
+  "id": "help",
+  "routes": [{ "path": "/help", "element": "help-page" }, { "path": "/help/{app}/{page}", "element": "help-page" }],
+  "sidebar": [{ "path": "/help", "label": "Help" }],
+  "settingsSections": [],
+  "elements": [{ "tag": "help-page" }],
+  "uses": []
+}

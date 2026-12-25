@@ -2,7 +2,7 @@ import type { Prism3dFrame } from "../src/frame/frame";
 import "../src/frame/frame";
 import { type Access, readAccess } from "../../../shared/web/src/runtime/session";
 import type { SettingsRoute } from "../../../shared/web/src/settings";
-import { appHref, appPath, isIngress } from "../src/app-path";
+import { appHref, appPath, commonRoute, isIngress } from "../src/app-path";
 import { initializeRelease, placePublished, setReleaseSession } from "../src/release/document";
 import { displayProfile } from "../src/release/requests";
 import { readReleaseManifest } from "../src/release-manifest";
@@ -105,17 +105,23 @@ class ProjectsReleaseView {
   }
 
   async #place(access: Access) {
-    const settings = this.standalone && appPath() === "/settings";
+    const common = this.standalone ? commonRoute(appPath()) : null;
+    const name = common?.current ?? "Projects";
     const marker = document.createElement("p");
     marker.setAttribute("role", "status");
-    marker.textContent = settings ? "Loading settings…" : "Loading Projects…";
+    marker.textContent = `Loading ${name}…`;
     this.main.replaceChildren(marker);
     try {
-      if (settings) await this.#settings(access, marker);
-      else await this.#projects(marker);
+      if (!common) return await this.#projects(marker);
+      this.frame.current = common.current;
+      const page = await placePublished(common.owner, common.tag);
+      if (marker.parentNode !== this.main) return;
+      // The Settings manifest publishes this tag with the SettingsRoute input.
+      if (common.owner === "settings") this.#prepareSettings(page as SettingsRoute, access);
+      this.main.replaceChildren(page);
     } catch {
       marker.setAttribute("role", "alert");
-      marker.textContent = `${settings ? "Settings" : "Projects"} could not load. Reload the page to try again.`;
+      marker.textContent = `${name} could not load. Reload the page to try again.`;
     }
   }
 
@@ -130,10 +136,7 @@ class ProjectsReleaseView {
     this.main.replaceChildren(page);
   }
 
-  async #settings(access: Access, marker: Node) {
-    this.frame.current = "Settings";
-    const page = (await placePublished("settings", "settings-page")) as SettingsRoute;
-    if (marker.parentNode !== this.main) return;
+  #prepareSettings(page: SettingsRoute, access: Access) {
     page.settingsContext = {
       session: { epoch: 0, access },
       installed: readReleaseManifest(document).apps,
@@ -142,6 +145,5 @@ class ProjectsReleaseView {
       climate: false,
       invoiceAi: false,
     };
-    this.main.replaceChildren(page);
   }
 }

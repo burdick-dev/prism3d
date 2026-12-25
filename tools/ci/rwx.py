@@ -4,9 +4,11 @@ import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from tools.ci.changes import FULL, Selection, write_selection
+from tools.ci.coverage.owners import owners_at
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rwx_browser import browser_tasks
 from tools.ci.rwx_checks import check_tasks
@@ -37,6 +39,8 @@ def tasks_for(plan: Selection) -> list[Task]:
 
 def main_tasks(sha: str) -> list[Task]:
     """Warm the same content-keyed graph on push that PRs use for the exact first parent."""
+    web = frozenset(flag.removesuffix("-web") for flag in owners_at(sha) if flag.endswith("-web"))
+    plan = replace(FULL, web=web)
     source: Task = {
         "key": "main-source",
         "use": "selection",
@@ -47,9 +51,9 @@ def main_tasks(sha: str) -> list[Task]:
     return [
         source,
         web_dependencies(main=True),
-        *rust_tasks(FULL, main=True),
-        *web_tasks(FULL, main=True),
-        coverage_task(FULL, main=True),
+        *rust_tasks(plan, main=True),
+        *web_tasks(plan, main=True),
+        coverage_task(plan, main=True),
     ]
 
 

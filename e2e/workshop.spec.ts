@@ -117,7 +117,7 @@ test("a printer card remains usable when Filament cannot load and shows the spoo
   const name = "Spool publication U1";
   const { path } = await addSlotSpool(page, await addSlotPrinter(page, name));
   const { apps } = await releaseManifest(page);
-  expect(apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "production", "settings"]);
+  expect(apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "production", "help", "settings"]);
   const publication = new URL(await publishedUrl(page, "@prism3d/filament/spool"), page.url());
   expect(publication.origin).toBe(new URL(page.url()).origin);
 

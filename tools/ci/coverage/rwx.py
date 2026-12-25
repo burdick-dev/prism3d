@@ -19,7 +19,7 @@ from tools.ci.coverage.file_floors import (
     pr_sources,
     report_file_coverage,
 )
-from tools.ci.coverage.owners import Owner, read_owners, select
+from tools.ci.coverage.owners import Owner, owners_at, read_owners, select
 from tools.ci.coverage.reports import entries, validated
 from tools.ci.coverage.web_lcov import parse_lcov
 from tools.ci.pr_merge import MergeComparison, tested_merge
@@ -89,7 +89,7 @@ def file_reports(files: Mapping[str, Lines]) -> list[FileReport]:
     return [FileReport(path, Totals(sum(lines.values()), len(lines))) for path, lines in files.items()]
 
 
-def baseline(root: Path, sha: str, owners: Sequence[Owner], ignore: Sequence[str]) -> list[FileReport]:
+def baseline(root: Path, sha: str, ignore: Sequence[str]) -> list[FileReport]:
     """Verify the complete Main artifact against the merge, never against a moving branch tip."""
     entries(root, {"commit", "checksums", "reports"})
     for name in ("commit", "checksums"):
@@ -98,7 +98,7 @@ def baseline(root: Path, sha: str, owners: Sequence[Owner], ignore: Sequence[str
     commit = (root / "commit").read_bytes()
     if commit != f"{sha}\n".encode():
         raise ToolError(f"Expected Main coverage for first parent {sha}")
-    reports = validated(root / "reports", owners)
+    reports = validated(root / "reports", list(owners_at(sha).values()))
     # Derive paths from the validated owner set, never follow filenames supplied by the artifact.
     contents = {"commit": commit, **{f"reports/{owner.flag}.lcov": text.encode() for owner, text in reports.items()}}
     expected = "".join(f"{hashlib.sha256(data).hexdigest()}  {path}\n" for path, data in sorted(contents.items()))
@@ -132,7 +132,7 @@ def evaluate(env: Mapping[str, str]) -> None:
     if omitted or needs_baseline(changes, head):
         if not env.get("BASELINE_DIR"):
             raise ToolError(f"Missing RWX Main coverage artifact for {merge.base_sha}")
-        base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, list(configured.values()), settings.ignore)
+        base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, settings.ignore)
     report_file_coverage(file_coverage(changes, head, base), len(changes))
     patch_coverage(merge, changes, files, settings.patch_target)
     totals = total(head + carryforward(base, omitted))

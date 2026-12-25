@@ -4,6 +4,7 @@ import shlex
 
 from tools.ci.changes import APPS, Selection
 from tools.ci.rwx_owners import PYTHON
+from tools.e2e.hosted import PRINTERS_PUBLICATIONS
 from tools.e2e.rwx_images import composed_receipts, image_tasks, sandbox_task
 from tools.process import ToolError
 
@@ -39,7 +40,7 @@ def _app_task(app: str) -> dict[str, object]:
         commands.extend(["bun run --filter @prism3d/host build", _playwright(app, "bare-host.filament.config.ts")])
     if app == "settings":
         commands.append(_playwright(app, "contracts.config.ts", "--project=*-settings-stand-in"))
-    elif app != "production":
+    elif app in ("filament", "printers", "projects"):
         # The contribution tests mount the real Settings publication alongside the owner or stand-in.
         inputs.append("apps/settings/web")
         commands.append(_playwright(app, "contracts.config.ts", f"--project={app}-*"))
@@ -65,8 +66,7 @@ def _printers_web() -> dict[str, object]:
             "bun.lock",
             "apps/*/web/package.json",
             "**/node_modules",
-            "apps/printers/web",
-            "apps/settings/web",
+            *(f"apps/{app}/web" for app in PRINTERS_PUBLICATIONS),
             "host/web",
             "shared/web",
             *PYTHON,

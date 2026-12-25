@@ -4,7 +4,7 @@ import { setUpWorkshop, setupCode } from "./sign-in";
 
 test("the reduced Workshop omits Production and keeps the destinations it installed", async ({ page }) => {
   const projects = process.env["PRISM3D_E2E_PROJECTS_INSTALLED"] === "true";
-  const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "settings"];
+  const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "help", "settings"];
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());

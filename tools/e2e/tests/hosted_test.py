@@ -57,7 +57,7 @@ class HostedSandbox(unittest.TestCase):
             build.assert_not_called()
             test.assert_not_called()
 
-    def test_release_builds_both_needed_publications_and_propagates_failure(self) -> None:
+    def test_printers_only_builds_its_publications_and_propagates_failure(self) -> None:
         with patch.object(hosted, "run") as build:
             self.assertEqual(hosted.main(["printers-web"]), 0)
             self.assertEqual(
@@ -65,8 +65,9 @@ class HostedSandbox(unittest.TestCase):
                 [
                     ["bun", "run", "--cwd", "apps/printers/web", "build"],
                     ["bun", "run", "--cwd", "apps/settings/web", "build"],
+                    ["bun", "run", "--cwd", "apps/help/web", "build"],
                     ["bun", "run", "--filter", "@prism3d/host", "build:printers-only"],
                 ],
             )
-            build.side_effect = ToolError("publication failed")
+            build.side_effect = [None, None, ToolError("publication failed")]
             self.assertNotEqual(hosted.main(["printers-web"]), 0)

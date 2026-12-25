@@ -12,6 +12,13 @@ const filamentSettings: ReleaseManifest = {
       elements: [],
     },
     {
+      id: "help",
+      apiBase: "/api/help/",
+      sidebar: [{ path: "/help", label: "Help" }],
+      settingsSections: [],
+      elements: [],
+    },
+    {
       id: "settings",
       apiBase: "/api/settings/",
       sidebar: [{ path: "/settings", label: "Settings" }],
@@ -60,12 +67,17 @@ test("native frame keeps the route's light-DOM screen and hides destinations unt
   document.body.append(frame);
   await frame.updateComplete;
   expect(frame.querySelector("nav")).toBeNull();
+  expect(frame.querySelector("a[aria-label=Help]")).toBeNull();
   expect(frame.querySelector("button[aria-label=Menu]")).toBeNull();
   expect(frame.querySelector('[data-product="filament"]')).toBeTruthy();
   frame.setAttribute("access-role", "member");
   await frame.updateComplete;
   expect(destinations(frame)).toEqual(["/filament"]);
-  expect(destinations(frame, ".sidebar-footer")).toEqual(["https://github.com/burdick-dev/prism3d", "/settings"]);
+  expect(destinations(frame, ".sidebar-footer")).toEqual([
+    "/help",
+    "https://github.com/burdick-dev/prism3d",
+    "/settings",
+  ]);
   expect(frame.querySelector("nav [aria-current=page]")?.getAttribute("href")).toBe("/filament");
   expect(frame.lastElementChild).toBe(main);
   expect(main.firstElementChild).toBe(editor);
@@ -86,7 +98,11 @@ test("ingress keeps links under the document prefix and never offers local Guest
   const menu = button(frame, "Menu");
   menu.click();
   await frame.updateComplete;
-  expect(destinations(frame)).toEqual(["/api/hassio_ingress/test/filament", "/api/hassio_ingress/test/settings"]);
+  expect(destinations(frame)).toEqual([
+    "/api/hassio_ingress/test/filament",
+    "/api/hassio_ingress/test/settings",
+    "/api/hassio_ingress/test/help",
+  ]);
   expect(menu.getAttribute("aria-expanded")).toBe("true");
   frame.accessRole = null;
   await frame.updateComplete;
@@ -96,6 +112,7 @@ test("ingress keeps links under the document prefix and never offers local Guest
   expect(button(frame, "Menu").getAttribute("aria-expanded")).toBe("false");
   expect(destinations(frame)).toEqual(["/api/hassio_ingress/test/filament"]);
   expect(frame.querySelector("a[aria-label=Settings]")).toBeNull();
+  expect(frame.querySelector("a[aria-label=Help]")?.getAttribute("href")).toBe("/api/hassio_ingress/test/help");
 });
 
 test("reconnecting a frame closes an open menu without removing the route's content", async () => {
@@ -125,6 +142,7 @@ test("an absent document manifest never falls back to a list of protected destin
   document.body.append(frame);
   await frame.updateComplete;
   expect(destinations(frame)).toEqual([]);
+  expect(frame.querySelector("a[aria-label=Help]")).toBeNull();
   expect(frame.querySelector("a[aria-label=Settings]")).toBeNull();
 });
 

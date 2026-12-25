@@ -62,7 +62,11 @@ test("Workshop and Filament use the owning publications; each document can load 
   const workshop = await readDocument("workshop");
   const filament = await readDocument("filament", "/filament/");
   const projects = await readDocument("projects", "/projects/");
-  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "settings"]);
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "help", "settings"]);
+  expect(readAppBuild("help").manifest.routes).toEqual([
+    { path: "/help", element: "help-page" },
+    { path: "/help/{app}/{page}", element: "help-page" },
+  ]);
   expect(filament.manifest).toEqual(workshop.manifest);
   for (const [document, mount] of [
     [workshop, "/"],
@@ -76,6 +80,7 @@ test("Workshop and Filament use the owning publications; each document can load 
   }
   for (const [app, document, mount] of [
     ["printers", workshop, "/"],
+    ["help", workshop, "/"],
     ["settings", workshop, "/"],
     ["filament", filament, "/filament/"],
     ["projects", projects, "/projects/"],
@@ -92,21 +97,24 @@ test("Workshop and Filament use the owning publications; each document can load 
 test("standalone Filament shares its inventory entry and omits unrelated apps and publications", async () => {
   const standalone = await readDocument("filament", "/filament/", "standalone.html");
   const bundle = await readDocument("filament", "/filament/");
-  expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "settings"]);
+  expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
   expect(standalone.manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/filament",
+    "/help",
     "/settings",
   ]);
   expect(Object.keys(standalone.importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
     ...readAppBuild("filament").manifest.elements.map(({ module }) => module),
+    "@prism3d/help/page",
     "@prism3d/settings/page",
   ]);
   expect(standalone.importMap.imports["@prism3d/filament/inventory"]).toBe(
     "/filament/assets/apps/filament/elements/filament-inventory.js",
   );
   expectOwnerAssets(standalone, "filament", "/filament/");
+  expectOwnerAssets(standalone, "help", "/filament/");
   expectOwnerAssets(standalone, "settings", "/filament/");
   expect(standalone.entry).toBe(bundle.entry);
 });
@@ -137,6 +145,7 @@ test("only workflow-enabled documents map the same built Production publication"
     "filament",
     "projects",
     "production",
+    "help",
     "settings",
   ]);
   for (const [root, mount] of [
@@ -158,17 +167,18 @@ test("only workflow-enabled documents map the same built Production publication"
 test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {
   const workshop = await readDocument("workshop", "/", "without-projects.html");
   const filament = await readDocument("filament", "/filament/", "without-projects.html");
-  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "settings"]);
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "help", "settings"]);
   expect(filament.manifest).toEqual(workshop.manifest);
 });
 
 test("standalone Projects retains its Library and Workspace destinations without other workshop apps", async () => {
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
-  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "settings"]);
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/library",
     "/workspace",
+    "/help",
     "/settings",
   ]);
   expect(Object.keys(importMap.imports)).toEqual([
@@ -183,16 +193,18 @@ test("standalone Projects retains its Library and Workspace destinations without
     "@prism3d/projects/print-uploads",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
+    "@prism3d/help/page",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(standalone, "projects", "/projects/");
+  expectOwnerAssets(standalone, "help", "/projects/");
   expectOwnerAssets(standalone, "settings", "/projects/");
 });
 
 test("the alternate Workshop artifact has no Filament registration or assets", async () => {
   const workshop = await readDocument("printers-only");
   const { root, importMap, manifest } = workshop;
-  expect(manifest.apps.map(({ id }) => id)).toEqual(["printers", "settings"]);
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["printers", "help", "settings"]);
   const { manifest: printers } = readAppBuild("printers");
   expect(printers.routes).toEqual([
     { path: "/", element: "printers-workshop" },
@@ -204,9 +216,11 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
     "lit",
     "@prism3d/shared/runtime",
     ...printers.elements.map(({ module }) => module),
+    "@prism3d/help/page",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(workshop, "printers", "/");
+  expectOwnerAssets(workshop, "help", "/");
   expectOwnerAssets(workshop, "settings", "/");
   expect(existsSync(resolve(root, "assets/apps/filament"))).toBe(false);
 });

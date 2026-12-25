@@ -170,8 +170,9 @@ test("desktop Settings sits below About and reappears selected after expanding t
   const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
   const expand = sidebar.getByRole("button", { name: "Expand sidebar" });
   await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/production"]);
-  await expect(sidebar.getByText("Documentation Soon")).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: /documentation/i })).toHaveCount(0);
+  const help = sidebar.getByRole("link", { name: "Help", exact: true });
+  await expect(help).toHaveAttribute("href", "/help");
+  expect((await bounds(help)).y).toBeLessThan((await bounds(about)).y);
   expect((await bounds(about)).y).toBeLessThan((await bounds(settings)).y);
   expect((await bounds(settings)).y).toBeLessThan((await bounds(collapse)).y);
   await expect(settings).toHaveCSS("min-height", "44px");
@@ -181,6 +182,7 @@ test("desktop Settings sits below About and reappears selected after expanding t
   await collapse.press("Enter");
   await expect(expand).toBeFocused();
   await expect(settings).toHaveCount(0);
+  await expect(help).toHaveCount(0);
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expand.press("Enter");
@@ -195,7 +197,7 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   const report = page.getByRole("link", { name: /^Report an issue/ });
   const license = page.getByRole("link", { name: /^License, AGPL-3.0-or-later/ });
   const panel = page.getByRole("region", { name: "About Prism3D" });
-  const documentation = page.getByText("Documentation Soon");
+  const help = page.getByRole("link", { name: "Help", exact: true });
   const close = page.getByRole("button", { name: "Close", exact: true });
   const github = page.getByRole("link", { name: "Prism3D on GitHub" });
   const settings = page.getByRole("link", { name: "Settings" });
@@ -205,7 +207,7 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   await about.press("Enter");
   await expect(about).toBeFocused();
   await expect(about).toBeInViewport({ ratio: 1 });
-  expect((await bounds(panel)).y).toBeLessThan((await bounds(documentation)).y);
+  expect((await bounds(panel)).y).toBeLessThan((await bounds(help)).y);
   await expect(report).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d/issues/new/choose");
   await expect(report).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
@@ -232,7 +234,7 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   const close = page.getByRole("button", { name: "Close", exact: true });
   await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeHidden();
   await expect(page.getByRole("button", { name: "About Prism3D" })).toBeHidden();
-  await expect(page.getByText("Documentation Soon")).toBeHidden();
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toBeHidden();
   await expect(page.getByRole("link", { name: "Prism3D on GitHub" })).toBeHidden();
   const before = await bounds(menu);
   await page.getByRole("article").last().scrollIntoViewIfNeeded();
@@ -246,9 +248,9 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(close).toBeFocused();
   await expect
     .poll(() => destinations(nav))
-    .toEqual(["/", "/filament", "/library", "/workspace", "/production", "/settings"]);
+    .toEqual(["/", "/filament", "/library", "/workspace", "/production", "/settings", "/help"]);
   // The open menu spells each destination out, not only its icon.
-  for (const name of ["Printers", "Filament", "Library", "Workspace", "Production", "Settings"]) {
+  for (const name of ["Printers", "Filament", "Library", "Workspace", "Production", "Settings", "Help"]) {
     await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
   }
   await expect(nav.getByRole("link", { name: "Printers" })).toHaveAttribute("aria-current", "page");
@@ -268,6 +270,8 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
 
   await menu.press("Enter");
   await nav.getByRole("link", { name: "Settings" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Help" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(nav).toBeHidden();
   const main = page.getByRole("main");

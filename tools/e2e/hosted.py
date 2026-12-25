@@ -13,6 +13,7 @@ OWNER_SANDBOXES = {"printers": "printers", "filament": "standalone", "projects":
 STANDALONE = frozenset(OWNER_SANDBOXES)
 OWNER_ENGINES = ("sqlite", "postgres")
 PRINTERS_DIST = ROOT / "host/web/dist-release/printers-only"
+PRINTERS_PUBLICATIONS = ("printers", "settings", "help")
 
 
 def sandbox_args(cell: str) -> list[str]:
@@ -31,7 +32,7 @@ def sandbox_args(cell: str) -> list[str]:
 
 def printers_web() -> None:
     """Build only the publications used by the Printers-only release."""
-    for app in ("printers", "settings"):
+    for app in PRINTERS_PUBLICATIONS:
         run(["bun", "run", "--cwd", f"apps/{app}/web", "build"], cwd=ROOT)
     run(["bun", "run", "--filter", "@prism3d/host", "build:printers-only"], cwd=ROOT)
 

@@ -1,0 +1,70 @@
+help-page {
+  display: grid;
+  max-width: 45rem;
+  gap: 1.125rem;
+}
+
+@media (width >= 900px) {
+  help-page {
+    margin-block-start: -0.25rem;
+  }
+}
+
+help-page > .help-page-title {
+  margin: 0;
+  font: var(--type-page-title);
+}
+
+help-page > .help-page-version {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+help-page > .help-page-empty {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+help-page .help-page-book {
+  box-sizing: content-box;
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0.8125rem;
+  margin-bottom: 0.75rem;
+  border-radius: 50%;
+  background: var(--sunken);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+help-page .help-page-heading {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+help-page .help-page-message {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+@media (width < 900px) {
+  help-page {
+    gap: 1rem;
+  }
+
+  help-page > .help-page-version {
+    display: none;
+  }
+
+  help-page > .help-page-empty {
+    padding: 1.25rem;
+  }
+}

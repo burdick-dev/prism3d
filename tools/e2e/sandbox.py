@@ -274,7 +274,7 @@ def check(name: str, arguments: Sequence[str]) -> None:
         if len(arguments) < 2:
             raise ToolError(USAGE)
         engine, arguments = arguments[1], arguments[2:]
-    uses_image = name in ("standalone", "ingress")
+    uses_image = name in ("standalone", "ingress") and not os.environ.get(COMPOSED_IMAGE_PROJECT)
     sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None, engine)
     if name == "printers":
         distribution = os.environ.get("PRISM3D_E2E_PRINTERS_DIST")

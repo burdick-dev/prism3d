@@ -92,6 +92,6 @@ def browser_tasks(plan: Selection) -> list[dict[str, object]]:
         },
         *(_app_task(app) for app in sorted(plan.browser)),
         *([_printers_web()] if "printers" in plan.standalone else []),
-        *(image_tasks(projects=bool(plan.composed)) if plan.sandboxes else []),
+        *(image_tasks(plan.sandboxes) if plan.sandboxes else []),
         *(sandbox_task(suite) for suite in plan.sandboxes),
     ]

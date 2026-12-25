@@ -166,7 +166,15 @@ class RepositoryWorkflow(unittest.TestCase):
                 run(["bash", "-e", "-c", record["run"]], env=env)
             self.assertEqual(
                 {p.name: p.read_text().strip() for p in Path(directory).iterdir()},
-                {"printers-postgres": "merge", "printers-sqlite": "merge", "composed-postgres": "merge"},
+                {
+                    "filament-sqlite": "merge",
+                    "filament-postgres": "merge",
+                    "printers-sqlite": "merge",
+                    "printers-postgres": "merge",
+                    "projects-sqlite": "merge",
+                    "projects-postgres": "merge",
+                    "composed-postgres": "merge",
+                },
             )
 
 

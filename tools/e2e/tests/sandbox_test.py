@@ -46,7 +46,7 @@ class Files(unittest.TestCase):
                 self.assertEqual(suite.files, ("compose.yaml", overlay, "e2e/compose.yaml"))
                 self.assertEqual((suite.config, suite.setup_code), (base.config, base.setup_code))
 
-    def test_owner_engines_share_the_scenarios_but_not_the_project_or_database(self) -> None:
+    def test_printers_engines_share_the_scenarios_but_not_the_project_or_database(self) -> None:
         with patch.dict("os.environ", {"PRISM3D_E2E_ENGINE": "postgres"}):
             default = Sandbox("printers", None)
             sqlite = Sandbox("printers", None, "sqlite")
@@ -61,6 +61,31 @@ class Files(unittest.TestCase):
             self.assertEqual(sandbox.suite.config, "owner.config.ts")
             self.assertEqual(sandbox.suite.setup_code, ("PRINTERS_SETUP_CODE", "prism3d"))
             self.assertEqual(sandbox.suite.prebuilt_services, ("prism3d", "workshop-schema", "mocks"))
+
+    def test_standalone_overlays_and_image_tags_preserve_existing_local_suites(self) -> None:
+        for name, overlay, services, config in (
+            ("standalone", "deploy/compose/filament.postgres.yaml", ["filament"], "standalone.config.ts"),
+            ("projects", "e2e/projects-postgres.yaml", ["identity-host", "projects"], "projects-standalone.config.ts"),
+        ):
+            for engine in ("sqlite", "postgres"):
+                source = "prism3d-e2e-images-987-1"
+                with (
+                    self.subTest(owner=name, engine=engine),
+                    patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
+                    patch("tools.e2e.sandbox.run") as run,
+                ):
+                    sandbox = Sandbox(name, None, engine)
+                    self.assertEqual(sandbox.suite.config, config)
+                    self.assertEqual(sandbox.env["PRISM3D_E2E_ENGINE"], engine)
+                    self.assertEqual(
+                        sandbox.suite.files, SUITES[name].files + ((overlay,) if engine == "postgres" else ())
+                    )
+                    self.assertTrue((ROOT / overlay).is_file())
+                    sandbox.build()
+                    self.assertEqual(
+                        [call.args[0] for call in run.call_args_list],
+                        [["docker", "tag", "--", f"{source}-{s}", f"{sandbox.project}-{s}"] for s in services],
+                    )
 
 
 class Ports(unittest.TestCase):
@@ -202,7 +227,7 @@ class Arguments(unittest.TestCase):
         )
 
     def test_unsupported_engines_start_nothing(self) -> None:
-        for argv in (["printers", "--engine"], ["printers", "--engine", "mixed"], ["projects", "--engine", "postgres"]):
+        for argv in (["printers", "--engine"], ["printers", "--engine", "mixed"], ["ingress", "--engine", "postgres"]):
             with (
                 self.subTest(argv=argv),
                 patch.dict("os.environ", {"PRISM3D_E2E_PRINTERS_DIST": "/dist"}, clear=True),

@@ -27,7 +27,6 @@ class BrowserApps(unittest.TestCase):
             ("projects", "apps/projects/service/src/discover/provider.rs"),
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
-            ("projects", "e2e/projects-downloads.owner.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
         ):
             with self.subTest(path=path):

@@ -212,9 +212,16 @@ async function createAndReopenSpool(page: Page) {
 test("standalone Filament Help lists its installed groups and links out to Printers without contacting the site", async ({
   page,
 }) => {
-  await page.goto("/help");
+  await page.goto("/filament");
   const check = await onlyAppOrigin(page);
-  await page.reload();
+  const about = page.getByRole("button", { name: "About Filament" });
+  await about.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Prism3D on GitHub" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/help");
   const main = page.getByRole("main");
   for (const name of ["General", "Filament", "Settings"]) {
     await expect(main.getByRole("region", { name }).getByRole("link").first()).toBeVisible();

@@ -182,13 +182,13 @@ export class Prism3dFrame extends LitElement {
     return html`
       <div class="sidebar-footer">
         <div class="sidebar-help">
-          ${navigation?.help ? this.#link(navigation.help) : nothing}
           ${sidebarAbout(`prism3d-about-${this.#id}`, product === "filament", this.build, this.aboutOpen, this.#toggleAbout, this.#closeAbout)}
           <a class="sidebar-github" href=${repository} target="_blank" rel="noreferrer" aria-label=${label} data-sidebar-tooltip="github"
             @pointerenter=${tips.enter} @pointerleave=${tips.leave} @focus=${tips.focus}
             @blur=${tips.blur} @pointerdown=${tips.pointerDown}>
             ${github}${tips.label("github", label)}
           </a>
+          ${navigation?.help ? this.#link(navigation.help) : nothing}
         </div>
         ${navigation?.settings ? this.#link(navigation.settings) : nothing}
       </div>`;

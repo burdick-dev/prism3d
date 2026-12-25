@@ -4,8 +4,8 @@
   grid-template-areas:
     "panel panel"
     "divider divider"
-    "help help"
-    "about github";
+    "about github"
+    "help help";
 }
 
 .sidebar-help::before {
@@ -17,6 +17,7 @@
 
 .sidebar-help > .sidebar-link {
   grid-area: help;
+  margin-block-start: 0.125rem;
   gap: 0.5rem;
   min-height: 2.5rem;
   color: var(--ink);

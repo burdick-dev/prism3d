@@ -13,6 +13,7 @@ for (const width of [1356, 390]) {
     await search.press("Enter");
     await expect(page).toHaveURL("/help/help/workshop");
     await expect(page.getByRole("article").getByRole("heading", { level: 2 }).first()).toBeVisible();
+    await expect(page.getByRole("searchbox")).toHaveCount(width === 390 ? 0 : 1);
     await expect(page.getByRole("navigation", { name: "Help contents" })).toHaveCount(width === 390 ? 0 : 1);
     await page.getByRole("link", { name: /General$/ }).click();
     await expect(page).toHaveURL("/help#group-help");
@@ -24,6 +25,23 @@ for (const width of [1356, 390]) {
     await expect(page.getByRole("region", { name: "General" })).toBeVisible();
   });
 }
+
+test("a missing phone bookmark has one local search box and an explicit link to public docs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await page.goto("/help/absent/old");
+  await expect(page.getByRole("link", { name: "Docs on prism3d.app ↗" })).toHaveAttribute(
+    "href",
+    "https://prism3d.app/docs/",
+  );
+  const box = page.getByRole("searchbox");
+  await box.fill("sidebar");
+  await expect(page.getByRole("link", { name: "Find your way around Prism3D · General" })).toHaveAttribute(
+    "href",
+    "/help/help/workshop",
+  );
+  await expect(box).toBeFocused();
+});
 
 test("the isolated Help publication loads only its own General index", async ({ page, baseURL }) => {
   const indexes: string[] = [];

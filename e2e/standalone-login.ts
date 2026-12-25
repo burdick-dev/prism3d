@@ -1,5 +1,6 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { guestDrying, manualDrying } from "./assisted-drying";
+import { onlyAppOrigin } from "./help-network";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { remainingWeight } from "./spool-reading";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
@@ -207,6 +208,24 @@ async function createAndReopenSpool(page: Page) {
   await expect(reading).toBeVisible();
   await expect(reading).toHaveAttribute("value", "750");
 }
+
+test("standalone Filament Help lists its installed groups and links out to Printers without contacting the site", async ({
+  page,
+}) => {
+  await page.goto("/help");
+  const check = await onlyAppOrigin(page);
+  await page.reload();
+  const main = page.getByRole("main");
+  for (const name of ["General", "Filament", "Settings"]) {
+    await expect(main.getByRole("region", { name }).getByRole("link").first()).toBeVisible();
+  }
+  await expect(main.getByRole("region")).toHaveCount(3);
+  await main.getByRole("region", { name: "Filament" }).getByRole("link", { name: "Find a spool" }).click();
+  const exit = main.getByRole("article").getByRole("link");
+  await expect(exit).toHaveAttribute("target", "_blank");
+  await expect(exit).toHaveAttribute("href", "https://prism3d.app/docs/printers/fleet/#search-by-name-or-model");
+  check();
+});
 
 // Setup consumes the deployment's only code. Exercise the entire transition on one disposable installation.
 test("standalone Filament enforces Guest, Admin and Member access across sign-in changes", async ({

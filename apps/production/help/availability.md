@@ -3,9 +3,9 @@ id: production.availability
 title: What is available in Production?
 ---
 
-Production does not yet offer controls to queue, slice or start a print. Seeing the Production screen does not mean a printer is waiting for a job.
+**Production** is coming soon. The page has no controls yet. You don’t need to set anything up there to follow a print.
 
 ## Check a running print
 
-Open **Printers** to check the status of a job you started from your printer or desktop slicer.
-If you have several printers, [find the printer in the fleet](help:printers.fleet).
+If you started a job from a printer or desktop slicer, open **Printers** and select **Cards**.
+Find the printer by name, then [check the job’s progress and temperatures](help:printers.monitor).

@@ -158,6 +158,19 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test(`at ${width}px Production search leads to the running print guide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=production");
+    await page.getByRole("main").locator('a[href^="/docs/production/availability/"]').click();
+    const article = page.getByRole("article");
+    await expect(article.getByRole("link")).toHaveAttribute("href", "/docs/printers/monitor/");
+    await article.getByRole("link").click();
+    await expect(page).toHaveURL("/docs/printers/monitor/");
+    await expect(article.getByRole("figure")).toBeVisible();
+  });
+}
+
 test("the printer reference leads to setup and a readable job card on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/docs/printers/supported/");

@@ -65,7 +65,7 @@ def raw_type(value: str) -> bool:
 
 def handwritten_styles(path: str, text: str) -> Iterator[Declaration]:
     """The token generator owns the foundation sheet and only --bg on the canvas."""
-    if not WEB_STYLE.fullmatch(path) or FIXTURE.search(path) or path == STYLESHEET.as_posix():
+    if path == STYLESHEET.as_posix():
         return
     if path.endswith(".css"):
         for declaration in declarations(text):
@@ -79,6 +79,8 @@ def handwritten_styles(path: str, text: str) -> Iterator[Declaration]:
 def style_counts(path: str, text: str) -> Counter[str]:
     """Count each raw color and each fixed type declaration separately."""
     counts: Counter[str] = Counter()
+    if not WEB_STYLE.fullmatch(path) or FIXTURE.search(path):
+        return counts
     for declaration in handwritten_styles(path, text):
         name = declaration.property.lower()
         if declaration.exception != RAW_COLOR:

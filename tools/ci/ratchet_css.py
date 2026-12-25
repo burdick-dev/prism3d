@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 COMMENT = r"/\*.*?\*/"
 STRING = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
@@ -10,35 +10,41 @@ TS_TOKEN = re.compile(rf"{COMMENT}|//[^\n]*|{STRING}|(?P<template>(?P<css>\bcss\
 TEMPLATE_PART = re.compile(r"((?:\\.|[^\\`$]|\$(?!\{))*)(`|\$\{)", re.DOTALL)
 
 
+@dataclass
+class Template:
+    is_css: bool
+    parts: list[str] = field(default_factory=list)
+
+
+def _template(token: re.Match[str], braces: list[Template | None]) -> Template | None:
+    # A closing brace resumes the suspended template for ${...}, but not an ordinary JS block.
+    if token["template"]:
+        return Template(bool(token["css"]))
+    if token.group() == "{":
+        braces.append(None)
+    if token.group() == "}" and braces:
+        return braces.pop()
+    return None
+
+
 def lit_styles(text: str) -> Iterator[str]:
     """Keep static CSS, not JS expressions, strings, comments or unrelated template text."""
-    # A closing brace resumes the suspended template for ${...}, but not an ordinary JS block.
-    braces: list[tuple[bool, list[str]] | None] = []
+    braces: list[Template | None] = []
     pos = 0
     while token := TS_TOKEN.search(text, pos):
         pos = token.end()
-        if token.group() == "{":
-            braces.append(None)
-            continue
-        if token["template"]:
-            is_css = bool(token["css"])
-            parts: list[str] = []
-        elif token.group() == "}" and braces:
-            suspended = braces.pop()
-            if suspended is None:
-                continue
-            is_css, parts = suspended
-        else:
+        template = _template(token, braces)
+        if template is None:
             continue
         part = TEMPLATE_PART.match(text, pos)
         if not part:
             return
-        parts.append(part[1])
+        template.parts.append(part[1])
         pos = part.end()
         if part[2] == "${":
-            braces.append((is_css, parts))
-        elif is_css:
-            yield " ".join(parts)
+            braces.append(template)
+        elif template.is_css:
+            yield " ".join(template.parts)
 
 
 @dataclass(frozen=True)

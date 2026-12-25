@@ -1,5 +1,8 @@
 set positional-arguments
 
+projects_stack := "docker compose -p prism3d-projects -f e2e/projects-standalone.yaml"
+printers_stack := 'PRISM3D_E2E_PORT="${PRISM3D_E2E_PORT:-18086}" PRISM3D_E2E_MOCKS_PORT="${PRISM3D_E2E_MOCKS_PORT:-19090}" PRISM3D_E2E_PRINTERS_DIST="${PRISM3D_E2E_PRINTERS_DIST:-$PWD/host/web/dist-release/printers-only}" docker compose -p prism3d-printers -f compose.yaml -f e2e/compose.yaml -f deploy/compose/no-projects.yaml -f e2e/workshop-without-filament.compose.yaml'
+
 # List commands without installing dependencies or starting services.
 default:
     @just --list
@@ -29,6 +32,23 @@ filament-up *args:
 # Stop standalone Filament and keep its data, or pass -v to remove the data too.
 filament-down *args:
     FILAMENT_STANDALONE_SESSION_KEY=unused docker compose -f compose.filament.yaml down "$@"
+
+# Start the Projects test fixture at http://localhost:18085: Projects with a sign-in host and test storage.
+projects-up *args:
+    PROJECTS_E2E_SESSION_KEY="${PROJECTS_E2E_SESSION_KEY:-$(openssl rand -base64 32)}" {{ projects_stack }} up --build -d --wait "$@"
+
+# Stop the Projects fixture and keep its data, or pass -v to remove the data too.
+projects-down *args:
+    PROJECTS_E2E_SESSION_KEY=unused {{ projects_stack }} down "$@"
+
+# Start the Printers-only test sandbox at http://localhost:18086, with its mock printer and sign-in provider.
+printers-up *args:
+    python3 -m tools.e2e.hosted printers-web
+    {{ printers_stack }} up --build -d --wait "$@"
+
+# Stop the Printers sandbox and keep its data, or pass -v to remove the data too.
+printers-down *args:
+    {{ printers_stack }} down "$@"
 
 # Serve a release with Vite against the service on port 8080: workshop, filament or projects.
 dev release="workshop":

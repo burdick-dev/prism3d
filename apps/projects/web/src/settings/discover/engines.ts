@@ -1,6 +1,6 @@
 import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
-import { banner, button, settingsId } from "../ui";
+import { banner, button, cardHelp, settingsId } from "../ui";
 import { type Engines, engineCatalog, saveEngines, testEngines } from "./api";
 import type { DiscoverEditor } from "./editor";
 import {
@@ -53,6 +53,7 @@ export class BuiltInSearch {
 
   follow(hash: string) {
     if (this.mode === "list" && hash === "#searxng-engines") this.go("picker");
+    if (this.mode === "list" && hash === "#built-in-search") this.open();
   }
 
   sync(visible: boolean) {
@@ -87,12 +88,11 @@ export class BuiltInSearch {
     </fieldset>`;
   }
 
-  renderPanel(installed: boolean, staleSettings: boolean) {
-    if (!installed || this.data === null || this.mode === "list") return nothing;
-    return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.id}>
-      <h3 class="projects-settings-card-title" id=${this.id} tabindex="-1">
-        ${this.mode === "overview" ? "Built-in search (SearXNG)" : "Choose search engines"}
-      </h3>
+  renderPanel(staleSettings: boolean) {
+    const title = this.mode === "overview" ? "Built-in search (SearXNG)" : "Choose search engines";
+    return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.id} id="built-in-search" tabindex="-1">
+      <h3 class="projects-settings-card-title" id=${this.id} tabindex="-1">${title}</h3>
+      ${cardHelp("built-in-search")}
       ${this.mode === "overview" ? this.overview(staleSettings) : this.picker(staleSettings)}
     </section>`;
   }

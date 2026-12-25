@@ -37,4 +37,4 @@ Already have one 3MF and its listing address? Use **Discover → Import 3MF**, s
 
 If confirmation is lost, use **Check receipt** when offered. This checks whether the save went through without uploading again. Use **Retry import** for the same selection rather than starting over. If you left the page, [look in Library](help:projects.find-project) first.
 
-If **Add to Library** is missing or no destination is available, ask an Admin to check **Settings → Library → Storage locations**.
+If **Add to Library** is missing or no destination is available, ask an Admin to [check the storage locations](help:projects.storage-locations).

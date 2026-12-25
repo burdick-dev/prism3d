@@ -1,5 +1,7 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { helpHref } from "../../../../../shared/web/src/help/addresses";
+import { settingsHelp } from "../../manifest.json";
 import { coverPath, type Project } from "./library";
 import { DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink } from "./navigation";
 import { projectsOwner } from "./owner";
@@ -8,6 +10,11 @@ import { discoveryPreview } from "./web-url";
 
 export const banner = (content: unknown, code?: string, ownedClass = "project-banner") =>
   html`<p class=${`banner ${ownedClass}`} role="alert" data-error=${code ?? nothing}>${content}</p>`;
+
+export function storageSetup(page: Document) {
+  return html`Ask an Admin to check Settings → Library → Storage locations to enable imports.
+    <a href=${helpHref(settingsHelp["storage-locations"], undefined, page)}>Set up Library</a>`;
+}
 
 export const pageHeader = (title: string, action: unknown = nothing) =>
   html`<header class="heading project-page-heading"><h1>${title}</h1>${action}</header>`;

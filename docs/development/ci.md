@@ -433,8 +433,8 @@ Changes confined to workflows, scripts or container builds do not require full l
 
 ### Local shortcuts
 
-Run `just` from anywhere in the checkout to list commands. If you use mise, you can run
-`mise exec just@1.59.0 -- just` without changing your global tools. The shortcuts call the same
+Run `just` from anywhere in the checkout to list commands. If you use mise, the root `mise.toml`
+selects the pinned version without changing your global tools. The shortcuts call the same
 tools as the direct commands below; they do not pick a PR's checks or publish results.
 
 ```sh
@@ -457,17 +457,29 @@ just logs prism3d      # Follow its logs; the setup code for the first Admin is 
 just down              # Stop it and keep its data; just down -v removes the data
 just filament-up       # Standalone Filament in the background, at http://localhost:18080
 just filament-down     # Stop it; -v removes the data
+just projects-up       # Projects test fixture in the background, at http://localhost:18085
+just projects-down     # Stop it; -v removes the data
+just printers-up       # Printers-only test sandbox in the background, at http://localhost:18086
+just printers-down     # Stop it; -v removes the data
 just dev               # Vite for the workshop release, against the service on port 8080
 just dev filament      # The same for Filament (port 5174) or projects (port 5175)
 just site              # prism3d.app with live reload, without search
 just site-preview      # The built site with search
 ```
 
-`up`, `down`, `logs` and the `filament-` recipes pass further arguments to Docker Compose, and
+`up`, `down`, `logs` and the `filament-`, `projects-` and `printers-` recipes pass further arguments to Docker Compose, and
 the `site` recipes pass them to Astro, e.g. `just site --port 4400`. Set `COMPOSE_PROJECT_NAME`
 when another checkout's workshop is running. `filament-up` generates a session key unless
 `FILAMENT_STANDALONE_SESSION_KEY` is set, so each start signs everyone out. `dev` rebuilds the app
 publications first; run it again after changing an element.
+
+Projects and Printers have no Compose file of their own, so their recipes start the stacks the
+browser suites use, under the fixed project names `prism3d-projects` and `prism3d-printers`.
+Neither is an installation. `projects-up` runs Projects beside a sign-in host, with the test Inbox
+and a storage root that is emptied on restart. `printers-up` builds the Printers-only web release,
+then runs the workshop without Filament or Projects, with the mock Moonraker printer and the
+Sandbox sign-in provider on port 19090. Set `PROJECTS_E2E_PORT`, `PRISM3D_E2E_PORT` or
+`PRISM3D_E2E_MOCKS_PORT` to move a port, and keep it set for the matching `-down`.
 
 `just plan` uses the local `origin/main` merge base and includes uncommitted work and non-ignored
 new files. Fetch `origin/main` first if needed. To try specific inputs instead, pass paths relative

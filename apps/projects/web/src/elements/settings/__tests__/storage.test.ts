@@ -72,12 +72,18 @@ test.each([
 });
 
 test("an empty workshop with no eligible roots or encryption offers no Add action", async () => {
-  mountStorage(() => Response.json({ ...settings, roots: [], can_add_s3: false, locations: [] }));
+  const { tag } = mountStorage(() => Response.json({ ...settings, roots: [], can_add_s3: false, locations: [] }));
   const storage = await storageRegion();
   await waitFor(() => expect(Boolean(storage.queryByRole("status", { name: "Loading storage settings" }))).toBe(false));
   expect(storage.queryByRole("group")).toBeNull();
   expect(storage.queryByRole("button", { name: "Add location" })).toBeNull();
   expect(storage.queryByRole("alert")).toBeNull();
+  let entry: unknown;
+  tag.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entry = event.detail;
+  });
+  storage.getByRole("button", { name: "Learn more" }).click();
+  expect(entry).toBe("projects.storage-locations");
 });
 
 test("switching sessions aborts an old read and does not reveal its locations", async () => {

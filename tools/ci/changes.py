@@ -277,6 +277,7 @@ def workspace_change(path: str) -> Selection | None:
         "tools/repowise.py",
         ".github/dependabot.yml",
         "justfile",
+        "mise.toml",
         "pyproject.toml",
         ".editorconfig",
         ".gitattributes",

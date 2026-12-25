@@ -20,6 +20,20 @@ test("Workshop Help searches real indexes and follows a Filament link to the ins
   check();
 });
 
+test("Workshop Help can read the printer card screenshot from the installed Printers publication", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/help");
+  await page.getByRole("searchbox").fill("Moonraker");
+  await page.getByRole("link", { name: "Connect a printer · Printers" }).click();
+  const article = page.getByRole("article");
+  await article.locator('a[href="/help/printers/monitor"]').click();
+  const card = article.getByRole("figure").getByRole("img");
+  await expect(card).toBeVisible();
+  await card.evaluate((image: HTMLImageElement) => image.decode());
+  check();
+});
+
 test("Settings keeps the real Help panel across categories and replaces it only on Learn more", async ({ page }) => {
   await page.setViewportSize({ width: 1356, height: 900 });
   await signIn(page);

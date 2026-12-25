@@ -34,34 +34,18 @@ The composed suite does not replace those checks or enable hosted E2E on its own
 
 ## Hosted build and run
 
-On a disposable Linux runner with the repository's pinned Bun and Docker Buildx, install
-the Chromium system dependencies and print the build plan for the tested checkout:
+On GitHub Actions, the [image jobs](../docs/development/ci.md#e2e-build-cache) resolve Compose
+and run Bake before the sandbox starts. The combined job downloads the Workshop and Projects
+archives by ID from that run. Workshop includes the schema and mocks. The Projects image is
+shared with standalone Projects when selected, but its standalone identity fixture is not
+needed here. A combined-only run does not build standalone Filament.
 
-```sh
-bun install --cwd e2e --frozen-lockfile
-(cd e2e && bunx playwright install-deps chromium)
-
-export PRISM3D_E2E_COMPOSED_IMAGE_PROJECT="prism3d-e2e-images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-postgres"
-docker compose --env-file /dev/null -p "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT" \
-  -f compose.yaml -f deploy/compose/postgres.yaml -f e2e/compose.yaml \
-  build --print > "$RUNNER_TEMP/composed.json"
-```
-
-Set `PRISM3D_E2E_COMPOSED_IMAGE_PROJECT` as job-level `env` so it also reaches the run step.
-Use the existing pinned `docker/bake-action` with `source: .`,
-`files: ${{ runner.temp }}/composed.json`, `targets: default`, `load: true`, and
-`set: "*.cache-from=type=gha,scope=e2e-rust"`. Do not restore previously published images.
-The `main`-only `rust-cache` job writes the cache; pull requests only import layers
-and build from source on a miss. `prism3d` and
-`workshop-schema` share the same binary build target. The other build targets are
-`projects` and the protocol mocks; this lane does not build standalone Filament.
-
-After Bake, run `python3 -m tools.e2e.sandbox composed-postgres`. The runner gives the exact-candidate
-images its own tags, starts on its own ports with `--no-build`, and removes its own containers,
-tags and volumes on exit. The build tags belong to the disposable hosted runner. Without
-the build project environment variable, the runner builds directly from the checkout.
-Record build (including cache transfer), setup, Playwright and teardown times separately;
-selecting fewer tests does not remove the image build cost on a cold runner.
+The consumer verifies the downloads and resolves the tested checkout's Compose targets again.
+It sets `PRISM3D_E2E_COMPOSED_IMAGE_PROJECT` for the restored tags and runs
+`python3 -m tools.e2e.hosted test composed-postgres`. The sandbox starts with `--no-build`
+and removes its own containers, tags and volumes on exit. Leave that variable unset for the
+local commands above. When comparing timings, include archive upload, download and load,
+not just Bake and Playwright.
 
 The required [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
 caches rather than the Actions cache. Both providers run the same sandbox against fresh state.

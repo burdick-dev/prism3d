@@ -9,11 +9,12 @@ from tools.ci.web_lint import PATHS
 Task = dict[str, object]
 RUNNER = {"cpus": 4, "memory": "16gb"}
 PYTHON = ["tools/__init__.py", "tools/process.py", "tools/ci/__init__.py"]
+OWNER_INPUTS = [*PYTHON, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]
 
 # The Rust runner validates Cargo metadata for all packages, including peer tests.
 # Projects also compiles the shared inbox fixture into its test binary.
 RUST_INPUTS = [
-    *PYTHON,
+    *OWNER_INPUTS,
     "tools/ci/rust_owners.py",
     "tools/ci/rust_fixtures.py",
     "tools/ci/rust_postgres.py",
@@ -32,7 +33,7 @@ RUST_INPUTS = [
     "e2e/fixtures/inbox",
 ]
 WEB_INPUTS = [
-    *PYTHON,
+    *OWNER_INPUTS,
     "tools/ci/web_owners.py",
     "tools/ci/rwx_results.py",
     "package.json",
@@ -83,6 +84,8 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
         tasks.append(
             {
                 "key": f"{prefix}rust-{lane}",
+                # The shared lane explicitly tests the local fallback's floating PostgreSQL tag.
+                **({"cache": False} if lane == "shared" else {}),
                 "use": ["main-source", "rust-tools"] if main else ["selection", "rust-tools", "captain"],
                 "docker": True,
                 "runner": RUNNER,

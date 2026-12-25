@@ -10,6 +10,7 @@ from tools.ci.changes import FULL, Selection, write_selection
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rwx_browser import browser_tasks
 from tools.ci.rwx_checks import check_tasks
+from tools.ci.rwx_evidence import bind_inputs
 from tools.ci.rwx_owners import Task, coverage_gate, coverage_task, rust_tasks, web_dependencies, web_tasks
 from tools.process import ToolError, exit_status, output
 
@@ -81,6 +82,8 @@ def generate(env: Mapping[str, str]) -> None:
     else:
         plan = write_selection(env)
         tasks = tasks_for(plan)
+        # Bind only tested-merge producers, before adding installers and first-parent tasks.
+        bind_inputs(tasks)
         if setup(tasks)["web"]:
             tasks.append(web_dependencies(main=False))
         if plan.coverage:

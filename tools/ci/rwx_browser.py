@@ -46,6 +46,8 @@ def _app_task(app: str) -> dict[str, object]:
     return {
         "key": f"browser-{app}",
         "use": ["web-dependencies", "e2e-dependencies", "captain"],
+        # Chromium's host packages come from mutable APT repositories.
+        "cache": False,
         "filter": inputs,
         "env": {"PRISM3D_BROWSER_APP": app},
         "run": "\n".join(commands),

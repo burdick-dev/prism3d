@@ -49,7 +49,8 @@ def ready_port(container: str, password: str, cluster: str) -> int:
 
 def postgres_image(cluster: str) -> list[str]:
     return [
-        "postgres:17-alpine",
+        # Cacheable owner tests must not silently change servers when the tag moves.
+        "postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
         "-c",
         f"cluster_name={cluster}",
         # Parallel Filament fixtures alone saturate the default 100 slots with their

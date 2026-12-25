@@ -11,6 +11,7 @@ from tools.ci.coverage.owners import read_owners
 from tools.ci.coverage.reports import validated
 from tools.ci.rust_owners import RUST_LANES
 from tools.ci.rwx import generate, setup, tasks_for
+from tools.ci.rwx_evidence import bind_inputs, check, fingerprint
 from tools.ci.rwx_owners import coverage_task
 from tools.process import ROOT, run
 
@@ -75,7 +76,7 @@ class PrimaryPlan(unittest.TestCase):
                     filters = task["filter"]
                     assert isinstance(filters, list)
                     self.assertIn("tools/ci/rwx_results.py", filters)
-                    self.assertNotIn("cache", task)
+                    self.assertEqual(task.get("cache", True), key != "rust-shared" and not key.startswith("browser-"))
                     if key.startswith("rust-"):
                         self.assertIn("tools/ci/rust_results.py", filters)
 
@@ -112,7 +113,12 @@ class PrimaryPlan(unittest.TestCase):
             self.assertFalse((root / "reports").exists())
 
     def test_coverage_rechecks_restored_web_inputs_and_rejects_a_missing_report(self) -> None:
-        task = coverage_task(Selection(web=frozenset({"printers"})))
+        tasks = tasks_for(Selection(web=frozenset({"printers"})))
+        entry = "100644 blob ab\tbun.lock"
+        keys = {str(t["key"]): fingerprint(t, [entry]) for t in tasks if str(t["key"]).startswith("web-")}
+        with patch("tools.ci.rwx_evidence.output", return_value=entry + "\0"):
+            bind_inputs(tasks)
+        task = next(t for t in tasks if t["key"] == "coverage")
         self.assertIs(task["cache"], False)
         script = ["bash", "-eu", "-c", str(task["run"])]
         settings = task["env"]
@@ -125,6 +131,7 @@ class PrimaryPlan(unittest.TestCase):
                 source = root / key / name
                 source.mkdir(parents=True)
                 (source / "lcov.info").write_text(f"SF:apps/printers/web/src/{name}.ts\nDA:1,1\nend_of_record\n")
+                check("record", keys[key.lower().replace("_", "-")], source.parent)
                 env[key] = str(source.parent)
             for complete in (True, False):
                 checkout = root / str(complete)

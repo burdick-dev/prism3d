@@ -150,7 +150,16 @@ class RepositoryWorkflow(unittest.TestCase):
 
     def test_real_sandboxes_run_independently_and_each_records_its_own_merge_receipt(self) -> None:
         job = self.jobs["e2e"]
-        self.assertEqual(job["needs"], "changes")
+        images = self.jobs["images"]
+        self.assertEqual(images["needs"], "changes")
+        self.assertIs(images["strategy"]["fail-fast"], False)
+        self.assertCountEqual(job["needs"], ["changes", "images"])
+        self.assertIn("images", self.jobs["repository"]["needs"])
+        self.assertNotIn("images", self.jobs["coverage"]["needs"])
+        fetch = step(job, name="Fetch only this run's selected images")["with"]
+        self.assertEqual(fetch["digest-mismatch"], "error")
+        self.assertNotIn("github-token", fetch)
+        self.assertNotIn("run-id", fetch)
         self.assertIn("e2e", self.jobs["repository"]["needs"])
         self.assertIs(job["strategy"]["fail-fast"], False)
         self.assertFalse(job.get("continue-on-error", False))

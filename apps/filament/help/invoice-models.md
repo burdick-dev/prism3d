@@ -3,7 +3,7 @@ id: filament.invoice-models
 title: Connect an AI provider for invoices
 ---
 
-You can add spools manually without AI. Filament tries its built-in readers first for Bambu Lab and Prusa invoices. For a photo or a document those readers don't recognize, a Member or Admin can choose a model for their own profile.
+You can [add spools manually](help:filament.add-spool) without AI. Filament tries its built-in readers first for Bambu Lab and Prusa invoices. For a photo or a document those readers don't recognize, a Member or Admin can choose a model for their own profile.
 
 > [!WARNING]
 > Choosing a file can send purchase details, including names and addresses, to a provider before you see the review. A backup model can receive the same information automatically, even at another provider. Check both providers' data policies and costs first. If you can't share the document, enter the spools manually.
@@ -21,10 +21,10 @@ Keys and sign-ins are personal. Only an Admin can add or manage a [shared local 
 ## Check the model before importing
 
 1. Find the saved connection under **AI providers**. Open **Settings → Filament → Model for reading invoices** (**Invoice reading** in standalone Filament).
-2. Choose **Choose a model**. Check the provider and select a model that accepts your document type. Verify the selection under **Preferred model**. Listing models doesn't prove one can read an image or a scanned PDF.
+2. Open **Choose a model**. Check the provider and select a model that accepts your document type. Verify the selection under **Preferred model**. Listing models doesn't prove one can read an image or a scanned PDF.
 3. Optionally choose **Add a backup model** and select a different model. A failed request can trigger the backup, but a successful reading that found no purchase or items doesn't.
 4. In **Filament → Add a spool → Add from invoice**, choose one document you're willing to share. Prism3D can send text extracted from a PDF or email, the photo, or a scanned PDF itself to a provider that accepts PDFs. Prism3D doesn't save or log the original file.
-5. Look for **Read with AI** or a vendor reader marked **No AI** in the purchase review. Check quantities, materials and prices against the original before accepting anything.
+5. Look for **Read with AI** or a vendor reader marked **No AI** in the purchase review. Check quantities, materials and prices against the original before accepting anything. If you import the rolls as **On order**, [receive them](help:filament.add-spool#receive-an-order) when they arrive.
 
 ## If a connection or reading fails
 

@@ -20,10 +20,26 @@ test("MyMiniFactory setup opens the installed Projects section inside Settings",
 test("Workshop Help links Home Assistant setup to Filament's installed Spoolman instructions", async ({ page }) => {
   await signIn(page);
   const check = await onlyAppOrigin(page);
-  await page.goto("/help/settings/home-assistant-devices");
+  const article = page.getByRole("article");
+  await page.goto("/help/filament/places");
+  await article.locator('a[href="/help/settings/home-assistant-devices#match-a-reading-to-a-place"]').click();
+  await expect(article.locator("#match-a-reading-to-a-place")).toBeInViewport();
   const address = "/help/filament/spoolman-clients#home-assistant";
-  await page.getByRole("article").locator(`a[href="${address}"]`).click();
+  await article.locator(`a[href="${address}"]`).click();
   await expect(page).toHaveURL(address);
-  await expect(page.getByRole("article").locator("#home-assistant")).toBeInViewport();
+  await expect(article.locator("#home-assistant")).toBeInViewport();
+  check();
+});
+
+test("a phone can follow invoice privacy guidance to the installed AI provider settings help", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/help/filament/add-spool");
+  const article = page.getByRole("article");
+  await article.locator('a[href="/help/filament/invoice-models"]').click();
+  await expect(article.getByRole("note")).toBeVisible();
+  await article.locator('a[href="/help/settings/ai-providers#who-can-use-a-connection"]').click();
+  await expect(article.locator("#who-can-use-a-connection")).toBeInViewport();
   check();
 });

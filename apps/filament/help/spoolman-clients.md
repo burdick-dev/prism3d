@@ -18,6 +18,8 @@ There are two addresses. **Allow the computer running the client** in Prism3D. *
 
 Don't append `/api` or `/api/v1`. All three clients do that for you. Don't supply a Prism3D password or an API key. A browser can't test the connection: even **Open Spoolman** in a client isn't a link to **My spools**.
 
+If the client uses [Tailscale Serve](help:help.tailscale#let-a-spoolman-client-through), set up proxy trust before testing.
+
 ## Moonraker
 
 Use only one source for filament use. If Prism3D already records the printer's jobs and filament use, as on a Snapmaker U1, leave Moonraker's Spoolman reporting off or the job can count twice.
@@ -40,11 +42,11 @@ If the list works but usage doesn't update, check that the proxy passes WebSocke
 2. In the Spoolman sidebar, choose **Refresh**, then **Select spool** or **Change Spool** for each tool. Match the loaded spool. Check the material and remaining weight beside that tool.
 3. If the connection fails, check the address from the OctoPrint host. For a certificate error, give the plugin the trusted certificate chain rather than turning verification off. Save and refresh again.
 
-The plugin reports use when a job pauses or ends. A timeout can cause a retry even if Prism3D already deducted the filament. Check the spool's history before recording any more use. If the weight is wrong, a Member or Admin can weigh the spool and save the corrected reading under **Weight**.
+The plugin reports use when a job pauses or ends. A timeout can cause a retry even if Prism3D already deducted the filament. Check the spool's history before recording any more use. If the weight is wrong, a Member or Admin can [weigh the spool and correct it](help:filament.weight#update-the-weight).
 
 ## Home Assistant
 
-To show inventory in Home Assistant, allow the **Home Assistant host**. This is separate from connecting Prism3D to Home Assistant for sensor readings.
+To show inventory in Home Assistant, allow the **Home Assistant host**. This is separate from [bringing sensor readings into Prism3D](help:settings.home-assistant-devices).
 
 1. Install the **Spoolman** custom integration by Disane87 through HACS and restart Home Assistant. In **Settings → Devices & services**, choose **Add integration → Spoolman**. For an existing connection, open its options instead.
 2. Enter the full address, including `https://` or `http://`, in **Spoolman URL** and submit. Leave the Klipper URL blank.

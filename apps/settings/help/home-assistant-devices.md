@@ -17,7 +17,7 @@ If you see only a [connection status](help:settings.home-assistant#check-the-sta
 
 ## Match a reading to a place
 
-1. Make sure the destination already exists in **Places**. Under **Home Assistant → Sensors**, choose **Add sensor**, then **Place sensor** if there's a choice.
+1. Check that the destination exists in **Places** or [add a storage place](help:filament.places#add-a-storage-place). Under **Home Assistant → Sensors**, choose **Add sensor**, then **Place sensor** if there's a choice.
 2. Search for the device and check its area. Choose the place under **Link to place**. Pick the matching readings by name, value and unit.
 3. Choose **Add sensor** to save. Compare the reading in **Places** with Home Assistant. An unavailable measurement is not zero.
 

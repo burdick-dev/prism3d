@@ -6,6 +6,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
     "shell": (".agents/prepare", ".agents/setup", "*.sh"),
     "python": (
+        ".agents/setup",
         "tools/*",
         "justfile",
         "pyproject.toml",

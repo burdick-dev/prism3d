@@ -323,8 +323,10 @@ or start services. For coverage evidence, follow [local preflight](#local-prefli
 Use these broader checks when needed, not as a mandatory sequence for every push:
 
 ```sh
-sh -n .agents/prepare .agents/setup
-.agents/setup
+sh -n .agents/prepare
+sh -n .agents/setup
+cargo --version
+rustc --version
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test

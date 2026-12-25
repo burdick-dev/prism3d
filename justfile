@@ -6,7 +6,8 @@ default:
 
 # Check the Rust toolchain and install locked web dependencies.
 setup:
-    .agents/setup
+    cargo --version
+    rustc --version
     bun install --frozen-lockfile
 
 # Preview CI for your branch and local edits, or pass repo-relative paths.

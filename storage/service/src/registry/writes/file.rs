@@ -11,11 +11,9 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use super::uncertain;
+use crate::registry::capacity::HEADROOM;
 use crate::regular_file;
 
-// Leave some space for metadata and unrelated writes on a shared volume.
-const HEADROOM: u64 = 64 * 1024 * 1024;
-pub(super) const MIN_CHARGE: i64 = 4096;
 const CHUNK: usize = 16 * 1024;
 
 pub(super) type Stamp = [u8; 32];
@@ -30,23 +28,18 @@ pub(super) struct Evidence {
     pub stamp: Stamp,
 }
 
-pub(super) async fn available(root: File) -> Result<i64, StorageError> {
-    blocking(move || capacity(&root)).await
+pub(super) fn capacity(dir: &File) -> Result<u64, StorageError> {
+    Ok(free_bytes(dir)?.saturating_sub(HEADROOM))
 }
 
-pub(super) fn capacity(dir: &File) -> Result<i64, StorageError> {
+pub(in crate::registry) fn free_bytes(dir: &File) -> Result<u64, StorageError> {
     let stat = fs::fstatvfs(dir).map_err(io_error)?;
     if stat.f_flag.contains(StatVfsMountFlags::RDONLY) || stat.f_frsize == 0 {
         return Err(StorageError::Unavailable);
     }
-    let free = stat
-        .f_bavail
+    stat.f_bavail
         .checked_mul(stat.f_frsize)
-        .ok_or(StorageError::Unavailable)?;
-    let Ok(available) = i64::try_from(free.saturating_sub(HEADROOM)) else {
-        return Err(StorageError::Unavailable);
-    };
-    Ok(available)
+        .ok_or(StorageError::Unavailable)
 }
 
 pub(super) async fn stage(
@@ -205,7 +198,7 @@ pub(super) fn stamp(metadata: &Metadata) -> Stamp {
     evidence
 }
 
-pub(super) async fn blocking<T: Send + 'static>(
+pub(in crate::registry) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, StorageError> + Send + 'static,
 ) -> Result<T, StorageError> {
     tokio::task::spawn_blocking(work).await.map_err(uncertain)?

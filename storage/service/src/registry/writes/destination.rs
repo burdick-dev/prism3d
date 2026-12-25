@@ -6,7 +6,6 @@ use prism3d_contracts::storage::objects_v1::{
 };
 
 use crate::registry::buckets::{RemoteBucket, ScratchCharge};
-use crate::registry::store::Budget;
 use crate::registry::{LocalRegistry, destination_error};
 
 use super::{LocalObjects, file, remote};
@@ -68,20 +67,6 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
 }
 
 impl Destination {
-    pub(super) async fn budget(self, bytes: u64) -> Result<Budget, StorageError> {
-        match self {
-            Self::Local(root) => Ok(Budget::Local {
-                available: file::available(root).await?,
-            }),
-            Self::Bucket(remote, _) => {
-                crate::s3::checked_put_length(bytes)?;
-                Ok(Budget::Bucket {
-                    maximum: remote.maximum,
-                })
-            }
-        }
-    }
-
     pub(super) async fn stage(
         self,
         reference: ObjectRef,

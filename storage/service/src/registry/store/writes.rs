@@ -5,13 +5,13 @@ use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store};
+use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store, capacity};
+use crate::registry::capacity::{Budget, MIN_CHARGE};
 use crate::registry::writes::uncertain;
 
 mod publication;
 
 const WRITES: &str = "storage_writes";
-const BUDGET: &str = "storage_write_budget";
 const WRITE_COLUMNS: [&str; 8] = [
     "owner_id",
     "write_id",
@@ -40,9 +40,10 @@ pub(in crate::registry) enum Disposition {
     Abandoned = 2,
 }
 
-pub(in crate::registry) enum Budget {
-    Local { available: i64 },
-    Bucket { maximum: i64 },
+pub(in crate::registry) enum Reservation {
+    Accepted,
+    Existing,
+    Resample,
 }
 
 #[derive(FromRow)]
@@ -122,16 +123,15 @@ impl Store {
         })
     }
 
-    /// Insert the intent and charge it in one transaction. The budget row
-    /// serializes charges even when the locations or owners differ.
+    /// Guard the local capacity sample, charge the location and bind the ID
+    /// in one transaction. Never charge an exact retry twice.
     pub(in crate::registry) async fn reserve(
         &self,
         owner: OwnerId,
         request: WriteRequest,
         bytes: i64,
-        charge: i64,
         budget: Budget,
-    ) -> Result<bool, StorageError> {
+    ) -> Result<Reservation, StorageError> {
         let mut insert = Query::insert();
         insert
             .into_table(WRITES)
@@ -151,7 +151,8 @@ impl Store {
                     .do_nothing()
                     .to_owned(),
             );
-        let debit = debit(budget, request.location, charge);
+        let charge = std::cmp::max(bytes, MIN_CHARGE);
+        let debit = capacity::debit(request.location, charge, budget.limit);
 
         with_pool!(self, insert, |pool, sql, args, builder| {
             let mut tx = pool.begin().await.map_err(uncertain)?;
@@ -160,7 +161,20 @@ impl Store {
                 .await
                 .map_err(uncertain)?;
             if row.rows_affected() == 0 {
-                return Ok(false);
+                return Ok(Reservation::Existing);
+            }
+            if let Some(local) = budget.local {
+                let (sql, args) = capacity::advance(local.revision)?.build_sqlx(builder());
+                let updated = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(uncertain)?;
+                if updated.rows_affected() == 0 {
+                    return Ok(Reservation::Resample);
+                }
+                if charge > local.available {
+                    return Err(StorageError::Capacity);
+                }
             }
             let (sql, args) = debit.build_sqlx(builder());
             let budget = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
@@ -171,7 +185,7 @@ impl Store {
                 return Err(StorageError::Capacity);
             }
             tx.commit().await.map_err(uncertain)?;
-            Ok(true)
+            Ok(Reservation::Accepted)
         })
     }
 
@@ -192,12 +206,38 @@ impl Store {
             .and_where(Expr::col("object_id").eq(write.object_id))
             .and_where(Disposition::Pending.predicate())
             .and_where(Expr::col("state").is_in(from.iter().map(|state| *state as i16)));
-        with_pool!(self, update, |pool, sql, args| {
-            sqlx::query_with(sql, args)
-                .execute(pool)
+        // Only a completed stage moves capacity out of the pending total.
+        // Keep the other single-statement transitions in autocommit mode.
+        if to != State::Staged {
+            return with_pool!(self, update, |pool, sql, args| {
+                sqlx::query_with(sql, args)
+                    .execute(pool)
+                    .await
+                    .map(|row| row.rows_affected() == 1)
+                    .map_err(uncertain)
+            });
+        }
+        let allocated =
+            capacity::allocated(write.location(), std::cmp::max(write.bytes, MIN_CHARGE));
+        with_pool!(self, update, |pool, sql, args, builder| {
+            let mut tx = pool.begin().await.map_err(uncertain)?;
+            let row = sqlx::query_with(sql, args)
+                .execute(&mut *tx)
                 .await
-                .map(|result| result.rows_affected() == 1)
-                .map_err(uncertain)
+                .map_err(uncertain)?;
+            if row.rows_affected() == 0 {
+                return Ok(false);
+            }
+            let (sql, args) = allocated.build_sqlx(builder());
+            let updated = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                .execute(&mut *tx)
+                .await
+                .map_err(uncertain)?;
+            if updated.rows_affected() != 1 {
+                return Err(StorageError::Uncertain);
+            }
+            tx.commit().await.map_err(uncertain)?;
+            Ok(true)
         })
     }
 }
@@ -206,22 +246,4 @@ impl Disposition {
     fn predicate(self) -> Expr {
         Expr::col("disposition").eq(self as i16)
     }
-}
-
-fn debit(budget: Budget, location: LocationId, charge: i64) -> sea_query::UpdateStatement {
-    let mut update = Query::update();
-    let (table, column, limit) = match budget {
-        Budget::Local { available } => (BUDGET, "reserved_bytes", available),
-        Budget::Bucket { maximum } => {
-            update
-                .and_where(Expr::col("id").eq(Uuid::from(location)))
-                .and_where(Expr::col("bucket_ready").eq(true));
-            (super::LOCATIONS, "bucket_charged_bytes", maximum)
-        }
-    };
-    update
-        .table(table)
-        .value(column, Expr::col(column).add(charge))
-        .and_where(Expr::col(column).lte(limit - charge));
-    update
 }

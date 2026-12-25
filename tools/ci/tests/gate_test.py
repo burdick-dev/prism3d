@@ -133,12 +133,14 @@ class Gate(unittest.TestCase):
                     Unexpected("printers-postgres", "missing", "receipt"),
                     Unexpected("composed-postgres", "missing", "receipt"),
                     Unexpected("composed-sqlite", "missing", "receipt"),
+                    Unexpected("screenshots", "missing", "receipt"),
                     Unexpected("composed-mixed", "unexpected", "no receipt"),
                     Unexpected("browser-printers", "invalid", "receipt for tested merge"),
                 ],
             )
             (root / "composed-mixed").rename(root / "composed-postgres")
             (root / "composed-sqlite").write_text("tested-merge\n")
+            (root / "screenshots").write_text("tested-merge\n")
             (root / "browser-printers").write_text("tested-merge\n")
             (root / "filament-sqlite").write_text("tested-merge\n")
             (root / "printers-postgres").write_text("stale\n")

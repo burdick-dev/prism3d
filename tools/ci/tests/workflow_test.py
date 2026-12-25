@@ -219,6 +219,7 @@ class RepositoryWorkflow(unittest.TestCase):
                     "projects-postgres": "merge",
                     "composed-sqlite": "merge",
                     "composed-postgres": "merge",
+                    "screenshots": "merge",
                 },
             )
 

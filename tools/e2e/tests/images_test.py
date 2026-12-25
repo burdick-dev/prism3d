@@ -48,6 +48,7 @@ class ActionsImages(unittest.TestCase):
             ("filament-sqlite", ["filament"]),
             ("composed-sqlite", ["projects", "workshop"]),
             ("composed-postgres", ["projects", "workshop"]),
+            ("screenshots", ["projects", "workshop"]),
         ):
             self.assertEqual(images.groups([cell]), expected)
         self.assertEqual(images.groups([]), [])
@@ -58,7 +59,7 @@ class ActionsImages(unittest.TestCase):
         self.assertCountEqual(
             [t["target"] for t in builds["target"].values()], ["prism3d", "prism3d-usb", "workshop-schema", "mocks"]
         )
-        self.assertEqual(self.compose.call_count, 3)
+        self.assertEqual(self.compose.call_count, 4)
         self.assertEqual(len(images.build_plan("projects", FULL.sandboxes)["target"]), 1)
 
     def test_compose_changes_or_another_merge_or_run_cannot_select_the_previous_tag(self) -> None:

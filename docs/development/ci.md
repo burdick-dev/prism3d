@@ -132,7 +132,7 @@ corresponding checks as tasks, not as a second Actions run:
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `images`: build the [selected sandbox images](#e2e-build-cache) after selection, in parallel with owner checks.
-- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after the image matrix succeeds. The [wider release suites](#temporary-local-only-e2e) remain local
+- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. [Documentation screenshots](#documentation-screenshots) use their own fresh SQLite Workshop. Each selected suite and engine starts in its own job after the image matrix succeeds. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
@@ -227,19 +227,40 @@ Rebuild without the variable before running `bun test site/__tests__`: those tes
 check the default output and build the beta separately. The switch changes the
 product page and navigation, not what is available to install.
 
-Refresh just the product screenshots with `sh e2e/run.sh --config site.capture.config.ts`.
-The bundled Playwright suite seeds two simulated printers and three spools in its own
-empty workshop. Inspect all twelve PNGs under `e2e/test-results/product/` before copying
-them to `site/src/assets/product/` with their names unchanged. Use the full Printers
-overview and the captured printer and spool cards, never a design frame. No capture
-is needed for a job without a screen.
-
 Keep the Install tabs at **coming soon** until the beta ships installable files. At that
 point, import the release's packaged Compose file and start instructions in the Astro page
 with `?raw` and pass each import to `ReleaseCode.astro` as `content`, with a `title` such
 as `compose.yaml` or `Terminal`. Add the actual input paths to the selector. A missing file
 fails the build. Don't use a source checkout's development Compose configuration, invent
 commands, or substitute a GitHub file link.
+
+### Documentation screenshots
+
+From the repository root, run `sh e2e/run-screenshots.sh --write` to refresh the product
+page and bundled Help together. Review the changed PNGs before committing them. Omit
+`--write` to check without updating anything. Both commands leave the fresh captures in
+`e2e/test-results/screenshots/`. Use Bun, Python and Docker Compose as for the other
+[browser sandboxes](#browser-sandboxes). Docker must support Linux amd64 containers
+(emulation on ARM). The [browser image](../../e2e/screenshots.yaml) pins Chromium and its
+fonts; update it with the Playwright version in `e2e/package.json`.
+
+The [capture suite](../../e2e/site.capture.ts) starts with an empty workshop and the
+sandbox identity provider. Never point it at an existing installation. It uses no live
+printer, account or project. The product images are the Printers overview, Atlas job
+card and Workshop Matte spool group in light and dark, from 1066 × 800 desk and
+390 × 800 phone viewports. Cards are cropped to their content. The clock and displayed
+spool codes are fixed. Don't illustrate a screen that doesn't exist.
+
+The [destination list](../../tools/e2e/screenshots.py) also publishes the same light
+desk job card in Printers Help, the branched revision map in Projects Help and the PDF
+label controls in Filament Help. The label's real preview is checked first. Only its
+printed bitmap uses a [renderer fixture](../../e2e/site.capture.label.ts) with an example
+QR destination, never a random spool code or the sandbox's temporary port.
+
+CI runs `screenshots` alongside the composed Workshop checks and when a capture input
+or published PNG changes. A missing or different published file produces a warning
+listing the paths to review, not a visual regression failure. A failed browser run or
+incomplete capture set is an error. Only a complete local `--write` run replaces assets.
 
 ### Curate public release notes
 
@@ -376,7 +397,8 @@ task. There is no separate uploader on a cache hit. Attribute results on a hit t
   Release artifacts and selected tooling tests also emit JUnit. Repeated table titles in the same
   file get declaration-order row suffixes; changing row order can change their history.
 - Each Playwright invocation has its own suite and temporary JSON, including isolated apps, bare
-  host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair and both `composed-sqlite` and `composed-postgres`.
+  host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair, `composed-sqlite`,
+  `composed-postgres` and `screenshots`.
   The normal console output, failure evidence
   and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
 - RWX uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
@@ -553,13 +575,13 @@ file serves the Mock Service Worker handlers. It is not a substitute for
 
 ### Browser sandboxes
 
-`e2e/run.sh`, `run-standalone.sh`, `run-projects-standalone.sh` and `run-ingress.sh` call [`tools/e2e/sandbox.py`](../../tools/e2e/sandbox.py). Any number of checkouts can run them at once beside a running workshop:
+`e2e/run.sh`, `run-screenshots.sh`, `run-standalone.sh`, `run-projects-standalone.sh` and `run-ingress.sh` call [`tools/e2e/sandbox.py`](../../tools/e2e/sandbox.py). Any number of checkouts can run them at once beside a running workshop:
 
 - Images build in parallel. The sandboxes then take turns, because browser tests time out when two suites run together. A waiting run says so, for up to 30 minutes, and has no containers yet.
 - Each run has a new Compose project, `prism3d-e2e-<suite>-<random>`, and unused loopback ports, chosen after the images are built.
 - Each run installs the locked `e2e/` dependencies and Chromium, builds this checkout's images, and removes its containers, volumes, networks and images at the end, also after a failure or an interrupt. The build cache stays, so an unchanged layer is not rebuilt. `kill -9` skips the cleanup: remove that project by name.
 - When a sandbox does not start, the run prints its state and recent logs before removing it.
-- Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories.
+- Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories. The [screenshot wrapper](#documentation-screenshots) always runs the whole capture set in its pinned browser container and accepts only `--write` locally.
 
 For the real Printers suite, build the Printers and Settings publications and the Printers-only Host
 once. Run the same Playwright cases twice with separate disposable databases and the USB test pattern:

@@ -19,6 +19,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from tools.e2e import screenshots
 from tools.packaging.checks import exit_on_signals
 from tools.process import ROOT, ToolError, exit_status, run
 
@@ -73,6 +74,18 @@ COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 REDUCED = replace(COMPOSED, config="reduced-release.config.ts", setup_code=None)
 SUITES = {
     "bundled": BUNDLED,
+    "screenshots": replace(
+        BUNDLED,
+        files=(*BUNDLED.files, "e2e/screenshots.yaml"),
+        ports=(*BUNDLED.ports, "PRISM3D_CAPTURE_PORT"),
+        environment={
+            **BUNDLED.environment,
+            "PW_TEST_CONNECT_WS_ENDPOINT": "ws://127.0.0.1:{PRISM3D_CAPTURE_PORT}/",
+            "PW_TEST_CONNECT_EXPOSE_NETWORK": "<loopback>",
+        },
+        prebuilt_services=COMPOSED.prebuilt_services,
+        config="site.capture.config.ts",
+    ),
     "composed": COMPOSED,
     "composed-postgres": COMPOSED_POSTGRES,
     "composed-mixed": COMPOSED_MIXED,
@@ -325,8 +338,15 @@ def check(name: str, arguments: Sequence[str]) -> None:
             raise ToolError("Set PRISM3D_E2E_PRINTERS_DIST to the built Printers-only web output")
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
-    run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
-    run_sandbox(sandbox, arguments)
+    if name != "screenshots":
+        run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
+        run_sandbox(sandbox, arguments)
+        return
+    write = list(arguments) == ["--write"]
+    if arguments and not write and list(arguments) != ["--reporter=line,json"]:
+        raise ToolError("Usage: sh e2e/run-screenshots.sh [--write]")
+    run_sandbox(sandbox, [] if write else arguments)
+    screenshots.finish(ROOT, write=write)
 
 
 def main(argv: Sequence[str]) -> int:

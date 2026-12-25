@@ -78,6 +78,8 @@ class Selection:
         """Each real owner must finish the same suite on both engines, independently of the bundle."""
         return [
             *(f"composed-{backend}" for backend in self.composed),
+            # The workshop and capture suites share image builds, never their seeded state.
+            *(["screenshots"] if self.composed or "screenshots" in self.checks else []),
             *(f"{owner}-{engine}" for owner in sorted(self.standalone) for engine in OWNER_ENGINES),
         ]
 
@@ -323,6 +325,8 @@ def sandbox_change(path: str) -> Selection | None:
     for owner, inputs in OWNER_INPUTS.items():
         if matches(path, inputs):
             return Selection(standalone=frozenset({owner}))
+    if "screenshots" in checks_for(path):
+        return Selection()
     if matches(path, ("e2e/composed*.ts",)):
         return Selection(composed=COMPOSED_BACKENDS)
     if path in ("e2e/owner-database.ts", "e2e/owner-passkey.ts"):

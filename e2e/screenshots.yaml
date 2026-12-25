@@ -1,0 +1,19 @@
+# Pin the browser, fonts and architecture even on non-Linux or ARM development machines.
+# Playwright forwards localhost to the disposable workshop's published ports.
+services:
+  chromium:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+    platform: linux/amd64
+    init: true
+    shm_size: 1gb
+    volumes:
+      - ./e2e/node_modules:/suite/node_modules:ro
+    working_dir: /suite
+    command: ["node", "node_modules/playwright/cli.js", "run-server", "--host", "0.0.0.0", "--port", "3000"]
+    ports:
+      - "127.0.0.1:${PRISM3D_CAPTURE_PORT:?Choose an unused loopback port}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 5s
+      retries: 20

@@ -35,7 +35,7 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(browser_tasks(Selection(web=frozenset({"host"}))), [])
 
     def test_composed_only_uses_the_full_checkout_and_disposable_sandbox_without_web_or_rust(self) -> None:
-        setup, *builds, sqlite, workshop, gate = browser_tasks(select(["e2e/composed.browser.ts"], {}))
+        setup, *builds, sqlite, workshop, screenshots, gate = browser_tasks(select(["e2e/composed.browser.ts"], {}))
         self.assertEqual(setup["key"], "e2e-dependencies")
         self.assertEqual(setup["use"], ["selection", "bun"])
         self.assertEqual(setup["filter"], ["e2e/package.json", "e2e/bun.lock"])
@@ -83,6 +83,9 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(sqlite["key"], "composed-sqlite")
         self.assertEqual(sqlite["use"], inputs)
         self.assertIs(sqlite["cache"], False)
+        self.assertEqual(screenshots["key"], "screenshots")
+        self.assertEqual(screenshots["use"], inputs)
+        self.assertIs(screenshots["cache"], False)
         self.assertEqual(gate["key"], "workshop-receipts")
         self.assertIs(gate["cache"], False)
 

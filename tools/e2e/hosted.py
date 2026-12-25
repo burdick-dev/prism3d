@@ -18,6 +18,8 @@ PRINTERS_PUBLICATIONS = ("printers", "settings", "help")
 
 def sandbox_args(cell: str) -> list[str]:
     """The build is engine-independent for an owner; the runtime overlay is not."""
+    if cell == "screenshots":
+        return [cell]
     name, _, engine = cell.rpartition("-")
     if name == "composed" and engine in COMPOSED_SANDBOXES:
         return [COMPOSED_SANDBOXES[engine]]

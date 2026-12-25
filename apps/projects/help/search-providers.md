@@ -10,7 +10,7 @@ In **Settings → Library → Search providers**, Members and Admins can set up 
 - For **SearXNG**, choose **Manage** and [select your search engines](help:projects.built-in-search). You don’t need a personal key.
 - For a hosted provider, choose **Add**, enter your own API key and choose **Test and save**. The key is not shown again. Searches go to the selected provider and may incur charges.
 
-If hosted setup is unavailable, ask the operator to enable it or use SearXNG if installed. You can still [import a file from your device](help:projects.import) without search.
+If hosted setup is unavailable, ask the operator to [enable search](help:projects.model-communities#enable-search-as-an-operator) or use SearXNG if installed. You can still [import a file from your device](help:projects.import) without search.
 
 ## Set your default
 

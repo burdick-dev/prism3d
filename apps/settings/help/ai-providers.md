@@ -14,7 +14,7 @@ Choose **Add a provider** and select the provider. Check the address and who can
 
 ## Choose a model
 
-After connecting, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). Choose a model you trust with the contents of purchase documents. A shared service does not make your choice the default for other people.
+After connecting, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). [Check your preferred and backup models](help:filament.invoice-models#check-the-model-before-importing) before sharing purchase documents. A shared service does not make your choice the default for other people.
 
 ## Change or remove a provider
 

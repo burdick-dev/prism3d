@@ -11,6 +11,8 @@ Open **Filament → Places → Add a place**. Enter a name and choose **Shelf**,
 
 **Holding** is already there for stock with no assigned place. You do not need to create it.
 
+An Admin can [link Home Assistant readings](help:settings.home-assistant-devices#match-a-reading-to-a-place) to a shelf, cabinet or dryer.
+
 ## Move a spool
 
 1. [Find the spool](help:filament.find-spool) and choose **Move** under **Where it is**.

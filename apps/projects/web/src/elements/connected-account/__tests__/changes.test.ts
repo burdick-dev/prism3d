@@ -59,8 +59,9 @@ test.each([connected, expired])("a disabled integration allows only confirmed lo
   const disconnect = await ui.findByRole("button", { name: "Disconnect" });
   expect(ui.getAllByRole("button")).toEqual([disconnect]);
   const confirmation = await dialog("Disconnect");
-  expect(confirmation.getByText(/account verification/i)).toBeTruthy();
-  expect(confirmation.getByText(/revoke.*MyMiniFactory/i)).toBeTruthy();
+  const warning = confirmation.getByRole("note");
+  expect(warning.dataset["consequence"]).toBe("local-disconnect");
+  expect(warning.textContent?.trim().length).toBeGreaterThan(0);
   fireEvent(ui.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   await waitFor(() => expect(ui.queryByRole("dialog")).toBeNull());
   expect(doc.activeElement).toBe(disconnect);
@@ -69,9 +70,9 @@ test.each([connected, expired])("a disabled integration allows only confirmed lo
   route("disconnect", { status: 204 });
   route("read", { body: { ...empty, enabled: false } });
   fireEvent.click(again.getByRole("button", { name: "Disconnect" }));
-  await row().findByText(/Disconnected in Prism3D/);
-  expect(row().getByText(/Setup required on the workshop server/)).toBeTruthy();
-  expect(row().queryByRole("button")).toBeNull();
+  const guide = await row().findByRole("button", { name: "Open the setup guide" });
+  expect(row().getAllByRole("button")).toEqual([guide]);
+  expect(row().getByRole("status").textContent?.trim().length).toBeGreaterThan(0);
   expect(writes().map(revision)).toEqual([{ revision: saved.revision }]);
 });
 

@@ -6,7 +6,9 @@
     "filament.weight",
     "filament.labels",
     "filament.places",
-    "filament.drying"
+    "filament.drying",
+    "filament.spoolman-clients",
+    "filament.invoice-models"
   ],
   "routes": [
     { "path": "/filament", "element": "filament-inventory" },

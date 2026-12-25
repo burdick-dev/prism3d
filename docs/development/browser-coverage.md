@@ -176,10 +176,10 @@ navigation and real cross-app file handoffs in the [release suite](#crossings-th
 
 | Behavior | Existing release evidence to preserve |
 | --- | --- |
-| A deployment lists exactly the installed apps; omitted apps are not contacted. | `navigation.spec.ts` in the full bundle and `reduced-release.ts` and `workshop-without-filament.ts` in the reduced builds. |
+| A deployment lists exactly the installed apps; omitted apps are not contacted. | The [composed suite](../../e2e/composed.md) runs the full Workshop and both `reduced-release.ts` profiles on each engine. Keep `navigation.spec.ts` and `workshop-without-filament.ts` for wider release coverage. |
 | Navigation across apps preserves access and framing on desktop and phone. | `navigation.spec.ts` and the navigation part of `workshop.spec.ts`: destinations, selected location, focus, collapse/expand, keyboard and scroll. |
 | One Host session opens all admitted apps; one grant change takes effect everywhere. | `passkeys.spec.ts`, `people.spec.ts`, real admission cases in `projects.spec.ts` and `filament.spec.ts`, and the single-runtime and admission assertions in `release-routing.spec.ts`. |
-| Printers displays and follows a real Filament spool. | The spool cases in `workshop.spec.ts`: native update after a real Filament write, link to the corresponding spool, local failed publication, reload recovery. `printers/filament-placement.browser.ts` proves the consumer with a stand-in but cannot replace this crossing. |
+| Printers displays and follows a real Filament spool. | `composed.browser.ts` follows the live weight change and reopens the same placement and spool after a Workshop restart. `workshop.spec.ts` also covers a failed publication and reload recovery. `printers/filament-placement.browser.ts` proves the consumer with a stand-in but cannot replace this crossing. |
 | An owner contributes its settings and does not break other installed owners when down. | `settings.spec.ts`, `reduced-release.ts`, and `release-routing.spec.ts`; retain the user-facing distinctions between service unavailable and not installed. |
 
 The remaining bundled specs use these boundaries:

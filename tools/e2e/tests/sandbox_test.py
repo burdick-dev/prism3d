@@ -199,6 +199,86 @@ class Turns(unittest.TestCase):
                 take_turn(second, port, wait=0)
 
 
+class WorkshopProfiles(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.dict("os.environ", {"PRISM3D_SESSION_KEY": "outside"}, clear=True))
+        self.enterContext(patch("tools.e2e.sandbox.exit_on_signals"))
+        self.enterContext(patch("tools.e2e.sandbox.signal.signal"))
+        self.enterContext(patch("tools.e2e.sandbox.take_turn"))
+        self.enterContext(
+            patch("tools.e2e.sandbox.unused_ports", side_effect=[[41001, 41002], [42001, 42002], [43001, 43002]])
+        )
+        self.run_tool = self.enterContext(patch("tools.e2e.sandbox.run"))
+        self.run_tool.return_value = CompletedProcess([], 0, stdout="Setup code: AAA-BBB")
+        self.builds = self.enterContext(patch.object(Sandbox, "build_inputs"))
+        self.full = dict.fromkeys(SUITES["composed"].prebuilt_services, "same-build")
+        self.reduced = dict.fromkeys(SUITES["without-projects"].prebuilt_services, "same-build")
+        self.builds.side_effect = [self.full, self.reduced, self.full]
+
+    def test_reduced_profiles_share_candidate_images_but_not_runtime_state(self) -> None:
+        self.assertEqual(main(["composed-postgres"]), 0)
+        calls = self.run_tool.call_args_list
+        starts = [call for call in calls if "up" in call.args[0]]
+        self.assertEqual(len(starts), 3)
+        keys = {call.kwargs["env"]["PRISM3D_SESSION_KEY"] for call in starts}
+        self.assertEqual(len(keys), 3)
+        self.assertNotIn("outside", keys)
+        full, absent, retained = [call.kwargs["env"]["COMPOSE_PROJECT_NAME"] for call in starts]
+        self.assertEqual(len({full, absent, retained}), 3)
+        for start, overlays in zip(
+            starts,
+            [
+                ["e2e/compose.yaml"],
+                ["e2e/compose.yaml", "deploy/compose/no-projects.yaml"],
+                ["deploy/compose/no-workflow.yaml", "e2e/compose.yaml"],
+            ],
+            strict=True,
+        ):
+            command = start.args[0]
+            files = [command[i + 1] for i, value in enumerate(command) if value == "-f"]
+            self.assertEqual(files, ["compose.yaml", "deploy/compose/postgres.yaml", *overlays])
+            self.assertIn("--no-build", command)
+        tags = [call.args[0][-2:] for call in calls if "tag" in call.args[0]]
+        self.assertCountEqual(
+            tags,
+            [
+                [f"{full}-{service}", f"{project}-{service}"]
+                for project in (absent, retained)
+                for service in ("prism3d", "workshop-schema", "mocks", "projects")
+                if project != absent or service != "projects"
+            ],
+        )
+        (test,) = [call for call in calls if "test" in call.args[0]]
+        env = test.kwargs["env"]
+        self.assertNotIn("PRISM3D_SESSION_KEY", env)
+        self.assertEqual(env["PRISM3D_E2E_WITHOUT_PROJECTS_PROJECT"], absent)
+        self.assertEqual(env["PRISM3D_E2E_WITHOUT_PROJECTS_PORT"], "42001")
+        self.assertEqual(env["PRISM3D_E2E_WITHOUT_WORKFLOW_PROJECT"], retained)
+        self.assertEqual(env["PRISM3D_E2E_WITHOUT_WORKFLOW_PORT"], "43001")
+
+    def test_failed_reduced_start_removes_every_project_and_skips_playwright(self) -> None:
+        with patch.object(Sandbox, "start", side_effect=[None, None, ToolError("start failed")]):
+            self.assertEqual(main(["composed"]), 1)
+        commands = [call.args[0] for call in self.run_tool.call_args_list]
+        self.assertFalse(any("test" in command for command in commands))
+        removed = [command[command.index("-p") + 1] for command in commands if "down" in command]
+        self.assertEqual(
+            [name.rsplit("-", 1)[0] for name in removed],
+            ["prism3d-e2e-without-workflow", "prism3d-e2e-without-projects", "prism3d-e2e-composed"],
+        )
+
+    def test_different_build_cannot_borrow_workshop_images(self) -> None:
+        self.builds.side_effect = [self.full, {**self.reduced, "prism3d": "other-build"}]
+        self.assertEqual(main(["composed"]), 1)
+        commands = [call.args[0] for call in self.run_tool.call_args_list]
+        self.assertFalse(any("tag" in command or "test" in command for command in commands))
+        self.assertEqual(sum("down" in command for command in commands), 1)
+
+    def test_interaction_benchmark_uses_only_the_full_project(self) -> None:
+        self.assertEqual(main(["composed", "--config", "interaction.config.ts"]), 0)
+        self.assertEqual(sum("up" in call.args[0] for call in self.run_tool.call_args_list), 1)
+
+
 class Arguments(unittest.TestCase):
     def test_playwright_failure_still_removes_the_selected_engine(self) -> None:
         def fail_test(command: list[str], **_kwargs: object) -> CompletedProcess[str]:

@@ -1,9 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { reducedSandbox } from "./composed-sandbox";
+import { verifyWorkshopDatabases } from "./owner-database";
 import { releaseManifest } from "./release-document";
 import { setUpWorkshop, setupCode } from "./sign-in";
 
-test("the reduced Workshop omits Production and keeps the destinations it installed", async ({ page }) => {
-  const projects = process.env["PRISM3D_E2E_PROJECTS_INSTALLED"] === "true";
+test("the reduced Workshop omits Production and keeps the destinations it installed", async ({
+  page,
+  baseURL,
+}, info) => {
+  const sandbox = reducedSandbox(info.project.name);
+  expect(baseURL).toBe(sandbox.baseURL);
+  const projects = sandbox.profile === "without-workflow";
   const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "help", "settings"];
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
@@ -16,13 +23,15 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
       omittedRequests.push(pathname);
     }
   });
-  await setUpWorkshop(page, setupCode());
+  await setUpWorkshop(page, setupCode(sandbox.project));
+  verifyWorkshopDatabases(sandbox.profile);
   const nav = page.getByRole("navigation", { name: "Main" });
   async function expectSelection() {
     await expect(nav.getByRole("link", { name: "Production", exact: true })).toHaveCount(0);
     expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(expectedApps);
-    const map = await page.locator('script[type="importmap"]').textContent();
-    expect(map).not.toContain("@prism3d/production/");
+    const map = JSON.parse((await page.locator('script[type="importmap"]').textContent()) ?? "{}");
+    const omitted = projects ? ["production"] : ["production", "projects"];
+    expect(Object.keys(map.imports).filter((key) => omitted.includes(key.split("/")[1] ?? ""))).toEqual([]);
   }
   await expectSelection();
   await nav.getByRole("link", { name: "Filament" }).click();
@@ -38,8 +47,10 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     const categories = page.getByRole("navigation", { name: "Settings categories" });
     await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
     await expect(categories.getByRole("link", { name: "Library" })).toHaveCount(0);
-    expect((await page.request.get("/library")).status()).toBe(404);
+    expect((await page.request.get("/library", { maxRedirects: 0 })).status()).toBe(404);
+    expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);
   expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
+  expect((await page.request.get("/api/production/queue", { maxRedirects: 0 })).status()).toBe(404);
 });

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect } from "@playwright/test";
-import { composedSandbox } from "./composed-sandbox";
+import { composedSandbox, reducedSandbox } from "./composed-sandbox";
 import { ownerSandbox } from "./owner-session";
 import { required } from "./required";
 
@@ -143,7 +143,7 @@ const workshop = [
   [storage, "storage_locations"],
 ] as const;
 
-function checkLayout(project: string, postgresStores: Set<Store>) {
+function checkLayout(project: string, installed: Store[], postgresStores: Set<Store>) {
   const services = docker([
     "ps",
     "--all",
@@ -155,32 +155,37 @@ function checkLayout(project: string, postgresStores: Set<Store>) {
   expect(services.filter((service) => service.includes("postgres")).sort()).toEqual(
     [...postgresStores].map((store) => store.service).sort(),
   );
-  // Inspect names only: the containers also have unrelated private settings.
-  const names = '{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}';
+  expect(services.includes("projects")).toBe(installed.includes(projects));
   for (const service of ["workshop-schema", "prism3d", "projects"]) {
-    const id = container(project, service);
-    const keys = docker(["inspect", "--format", names, id]).split("\n");
+    if (service === "projects" && !installed.includes(projects)) continue;
     const volume = service === "projects" ? "projects_storage" : "prism3d_database";
-    const stores = workshop.map(([store]) => store).filter((store) => store.volume === volume);
-    const remote = stores.filter((store) => postgresStores.has(store));
-    const urls = remote.map(({ database }) =>
-      database === "prism3d" || database === "projects"
-        ? "DATABASE_URL"
-        : `PRISM3D_${database.toUpperCase()}_DATABASE_URL`,
-    );
-    expect(keys.filter((key) => key.endsWith("DATABASE_URL")).sort(), service).toEqual(urls.sort());
-    if (service === "workshop-schema") continue;
-    // Production closes its migration connection. Check for a fallback file rather
-    // than relying on a pool keeping an idle connection open.
-    const path = service === "projects" ? "/var/lib/project-storage" : "/var/lib/prism3d/database";
-    const files = docker(["exec", id, "ls", "-1", path]).split("\n");
-    expect(files.filter((file) => file.endsWith(".sqlite3")).sort(), service).toEqual(
-      stores
-        .filter((store) => !postgresStores.has(store))
-        .map((store) => store.file)
-        .sort(),
-    );
+    const stores = installed.filter((store) => store.volume === volume);
+    checkService(container(project, service), service, stores, postgresStores);
   }
+}
+
+function checkService(id: string, service: string, stores: Store[], postgresStores: Set<Store>) {
+  // Only omission profiles may explicitly clear Production's URL. Never print environment values.
+  const names = stores.some((store) => store.database === "production")
+    ? '{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}'
+    : '{{range .Config.Env}}{{if ne . "PRISM3D_PRODUCTION_DATABASE_URL="}}{{println (index (split . "=") 0)}}{{end}}{{end}}';
+  const keys = docker(["inspect", "--format", names, id]).split("\n");
+  const remote = stores.filter((store) => postgresStores.has(store));
+  const urls = remote.map(({ database }) =>
+    database === "prism3d" || database === "projects"
+      ? "DATABASE_URL"
+      : `PRISM3D_${database.toUpperCase()}_DATABASE_URL`,
+  );
+  expect(keys.filter((key) => key.endsWith("DATABASE_URL")).sort(), service).toEqual(urls.sort());
+  if (service === "workshop-schema") return;
+  // Production closes its migration connection. Check for a fallback file rather
+  // than relying on a pool keeping an idle connection open.
+  const path = service === "projects" ? "/var/lib/project-storage" : "/var/lib/prism3d/database";
+  const files = docker(["exec", id, "ls", "-1", path]).split("\n");
+  const local = stores.filter((store) => !postgresStores.has(store));
+  expect(files.filter((file) => file.endsWith(".sqlite3")).sort(), service).toEqual(
+    local.map((store) => store.file).sort(),
+  );
 }
 
 function verifyStore(project: string, store: Store, table: string, engine: "sqlite" | "postgres") {
@@ -196,15 +201,48 @@ function verifyStore(project: string, store: Store, table: string, engine: "sqli
   console.log(`Verified ${label}`);
 }
 
+function installedStores(profile?: string) {
+  return workshop.filter(([store]) => {
+    if (store.database === "production") return profile === undefined;
+    if (store === projects || store === storage) return profile !== "without-projects";
+    return true;
+  });
+}
+
 /** Check each native store, not just a health endpoint or the migration container's exit code. */
-export function verifyWorkshopDatabases() {
-  const { project, backend } = composedSandbox();
-  const postgresStores = new Set<Store>();
-  for (const [store] of workshop) {
-    if (backend === "postgres" || (backend === "mixed" && store === storage)) postgresStores.add(store);
-  }
-  checkLayout(project, postgresStores);
-  for (const [store, table] of workshop) {
+export function verifyWorkshopDatabases(profile?: string) {
+  const { project, backend } = profile === undefined ? composedSandbox() : reducedSandbox(profile);
+  const selected = installedStores(profile);
+  const stores = selected.map(([store]) => store);
+  const postgresStores = new Set<Store>(
+    stores.filter((store) => backend === "postgres" || (backend === "mixed" && store === storage)),
+  );
+  checkLayout(project, stores, postgresStores);
+  for (const [store, table] of selected) {
     verifyStore(project, store, table, postgresStores.has(store) ? "postgres" : "sqlite");
+  }
+}
+
+/** Only restart an application from this disposable full Workshop, never a database. */
+export async function restartWorkshopOwner(service: "prism3d" | "projects") {
+  const { project, baseURL } = composedSandbox();
+  const port = docker(["port", container(project, "proxy"), "8080/tcp"]);
+  expect(port).toBe(`127.0.0.1:${new URL(baseURL).port}`);
+  const id = container(project, service);
+  const started = () => docker(["inspect", "--format", "{{.State.StartedAt}}", id]);
+  const before = started();
+  // The mock issuer and printer share the Host network namespace. Rejoin it on startup.
+  const mocks = service === "prism3d" ? container(project, "mocks") : undefined;
+  if (mocks) docker(["stop", "--time", "2", mocks]);
+  docker(["restart", "--time", "5", id]);
+  if (mocks) docker(["start", mocks]);
+  expect(started(), `${service} process start`).not.toBe(before);
+  for (const target of mocks ? [id, mocks] : [id]) {
+    await expect
+      .poll(() => docker(["inspect", "--format", "{{.State.Health.Status}}", target]), {
+        message: `Wait for ${service} and its fixtures after restart`,
+        timeout: 30_000,
+      })
+      .toBe("healthy");
   }
 }

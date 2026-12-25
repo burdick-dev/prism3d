@@ -83,7 +83,8 @@ export async function openSlotDetails(page: Page, name = slotPrinter) {
 
 /** The packaged Printers consumer renders a real Filament publication without reloading. */
 export async function expectLiveSlotSpool(page: Page) {
-  const { code, path } = await addSlotSpool(page, await addSlotPrinter(page));
+  const printer = await addSlotPrinter(page);
+  const { code, path } = await addSlotSpool(page, printer);
 
   // Watch the browser's real stream without routing or replacing any requests.
   const changedSpools = new Set<string>();
@@ -133,4 +134,5 @@ export async function expectLiveSlotSpool(page: Page) {
   await expect(inventory).toHaveAttribute("href", "/filament");
   await expect(inventory).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace");
+  return { printer, code, path };
 }

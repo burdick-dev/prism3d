@@ -189,57 +189,126 @@ impl Store {
         })
     }
 
-    pub(in crate::registry) async fn transition(
+    pub(in crate::registry) async fn claim_stage(
+        &self,
+        write: &Write,
+    ) -> Result<bool, StorageError> {
+        self.transition(write, &[State::Reserved], State::Staging)
+            .await
+    }
+
+    pub(in crate::registry) async fn verify_stage(
+        &self,
+        write: &Write,
+    ) -> Result<bool, StorageError> {
+        self.transition(write, &[State::Staged, State::Verified], State::Verified)
+            .await
+    }
+
+    // Claim and verification leave both the stamp and accounting unchanged.
+    // Only settle() can finish a claim or abandon the write.
+    async fn transition(
         &self,
         write: &Write,
         from: &[State],
         to: State,
-        stamp: Option<&[u8]>,
     ) -> Result<bool, StorageError> {
         let mut update = Query::update();
         update
             .table(WRITES)
             .value("state", to as i16)
-            .value("stamp", stamp.map(<[u8]>::to_vec))
-            .and_where(Expr::col("owner_id").eq(write.owner_id))
-            .and_where(Expr::col("write_id").eq(write.write_id))
-            .and_where(Expr::col("object_id").eq(write.object_id))
+            .and_where(exact(write))
             .and_where(Disposition::Pending.predicate())
             .and_where(Expr::col("state").is_in(from.iter().map(|state| *state as i16)));
-        // Only a completed stage moves capacity out of the pending total.
-        // Keep the other single-statement transitions in autocommit mode.
-        if to != State::Staged {
-            return with_pool!(self, update, |pool, sql, args| {
-                sqlx::query_with(sql, args)
-                    .execute(pool)
-                    .await
-                    .map(|row| row.rows_affected() == 1)
-                    .map_err(uncertain)
-            });
+        if let Some(stamp) = &write.stamp {
+            update.and_where(Expr::col("stamp").eq(stamp.clone()));
         }
-        let allocated =
-            capacity::allocated(write.location(), std::cmp::max(write.bytes, MIN_CHARGE));
-        with_pool!(self, update, |pool, sql, args, builder| {
-            let mut tx = pool.begin().await.map_err(uncertain)?;
-            let row = sqlx::query_with(sql, args)
-                .execute(&mut *tx)
+        with_pool!(self, update, |pool, sql, args| {
+            sqlx::query_with(sql, args)
+                .execute(pool)
                 .await
-                .map_err(uncertain)?;
-            if row.rows_affected() == 0 {
-                return Ok(false);
-            }
-            let (sql, args) = allocated.build_sqlx(builder());
-            let updated = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
-                .execute(&mut *tx)
-                .await
-                .map_err(uncertain)?;
-            if updated.rows_affected() != 1 {
-                return Err(StorageError::Uncertain);
-            }
-            tx.commit().await.map_err(uncertain)?;
-            Ok(true)
+                .map(|row| row.rows_affected() == 1)
+                .map_err(uncertain)
         })
     }
+
+    /// Staging and abandonment can finish in either order. Only the update
+    /// that first establishes both Abandoned and Reserved refunds the charge.
+    /// Use the locked row, not the caller's earlier observation of the write.
+    pub(in crate::registry) async fn settle(
+        &self,
+        write: &Write,
+        decision: Decision<'_>,
+    ) -> Result<bool, StorageError> {
+        let mut update = Query::update();
+        update.table(WRITES).and_where(exact(write));
+        match decision {
+            Decision::Abandon => {
+                update
+                    .value("disposition", Disposition::Abandoned as i16)
+                    .and_where(Disposition::Pending.predicate());
+            }
+            Decision::Complete(stamp) => {
+                // A late result still settles accounting, but can never
+                // reverse an abandonment or grant publication authority.
+                update
+                    .value("state", State::Staged as i16)
+                    .value("stamp", stamp.to_vec())
+                    .and_where(Expr::col("state").eq(State::Staging as i16));
+            }
+            Decision::Discard => {
+                update
+                    .value("state", State::Reserved as i16)
+                    .and_where(Expr::col("state").eq(State::Staging as i16));
+            }
+        }
+        update.returning(Query::returning().columns(["state", "disposition"]));
+        with_pool!(self, update, |pool, sql, args, builder| {
+            let mut tx = pool.begin().await.map_err(uncertain)?;
+            let row: Option<(State, Disposition)> = sqlx::query_as_with(sql, args)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(uncertain)?;
+            let Some((state, disposition)) = row else {
+                return Ok(false);
+            };
+            let charge = std::cmp::max(write.bytes, MIN_CHARGE);
+            let adjustment = if state == State::Reserved && disposition == Disposition::Abandoned {
+                Some(capacity::unused(write.location(), charge))
+            } else if matches!(decision, Decision::Complete(_)) {
+                Some(capacity::allocated(write.location(), charge))
+            } else {
+                None
+            };
+            if let Some(adjustment) = adjustment {
+                let (sql, args) = adjustment.build_sqlx(builder());
+                let updated = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(uncertain)?;
+                if updated.rows_affected() != 1 {
+                    return Err(StorageError::Uncertain);
+                }
+            }
+            tx.commit().await.map_err(uncertain)?;
+            Ok(matches!(decision, Decision::Abandon) || disposition == Disposition::Pending)
+        })
+    }
+}
+
+pub(in crate::registry) enum Decision<'a> {
+    Abandon,
+    Complete(&'a [u8; 32]),
+    Discard,
+}
+
+fn exact(write: &Write) -> Expr {
+    Expr::col("owner_id")
+        .eq(write.owner_id)
+        .and(Expr::col("write_id").eq(write.write_id))
+        .and(Expr::col("object_id").eq(write.object_id))
+        .and(Expr::col("location_id").eq(write.location_id))
+        .and(Expr::col("bytes").eq(write.bytes))
 }
 
 impl Disposition {

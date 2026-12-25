@@ -83,7 +83,7 @@ mod buckets;
 mod capacity;
 mod writes;
 pub(super) use capacity::Usage;
-pub(super) use writes::{Disposition, Reservation, State, Write};
+pub(super) use writes::{Decision, Disposition, Reservation, State, Write};
 
 impl Store {
     pub(super) async fn installation(&self) -> Result<Installation, RegistryError> {

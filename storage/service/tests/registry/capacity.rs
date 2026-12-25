@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
-// Exercise the actual v6 tables and SQLx history on each engine. A released
-// publication and a possibly unfinished upload both still occupy their quota.
+// Exercise the actual v6 tables and SQLx history on each engine. Only an
+// abandoned reservation without a possible candidate can be credited.
 macro_rules! check_upgrade {
     ($pool:expr, $history:literal) => {{
         let pool = $pool;
@@ -20,6 +20,8 @@ macro_rules! check_upgrade {
         .unwrap();
         for (bytes, state, disposition, release) in [
             (0_i64, 0_i16, 0_i16, None),
+            (10, 0, 2, None),
+            (8000, 0, 2, None),
             (5000, 1, 2, None),
             (6000, 2, 0, None),
             (7000, 3, 1, Some(Uuid::new_v4())),
@@ -44,6 +46,14 @@ macro_rules! check_upgrade {
             .await
             .unwrap();
         }
+        migrations.run_to(7, pool).await.unwrap();
+        let before: (i64, i64) =
+            sqlx::query_as("select charged_bytes, pending_bytes from storage_locations")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(before, (34_192, 21_192));
+        migrations.run(pool).await.unwrap();
         migrations.run(pool).await.unwrap();
         let totals: (i64, i64) =
             sqlx::query_as("select charged_bytes, pending_bytes from storage_locations")

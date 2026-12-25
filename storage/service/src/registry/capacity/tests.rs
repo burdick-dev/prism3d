@@ -3,7 +3,7 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use super::*;
-use crate::registry::store::{Reservation, State};
+use crate::registry::store::{Decision, Reservation};
 
 #[test]
 fn only_verified_independent_volumes_escape_the_pending_charge() {
@@ -129,9 +129,73 @@ async fn an_unconfirmed_abandonment_keeps_the_reservation_until_an_exact_retry()
         .execute(&pool)
         .await
         .unwrap();
+    // Even if the decision can now be recorded, losing the accounting
+    // update must roll it back so the same request can settle later.
+    sqlx::query(
+        "create trigger skip_credit before update of charged_bytes on storage_locations
+         begin select raise(ignore); end",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        objects.abandon(&grant, intent.id).await,
+        Err(StorageError::Uncertain)
+    );
+    assert_eq!(
+        objects.write_status(&grant, intent.id).await,
+        Ok(WriteStatus::Reserved)
+    );
+    sqlx::query("drop trigger skip_credit")
+        .execute(&pool)
+        .await
+        .unwrap();
     objects.abandon(&grant, intent.id).await.unwrap();
     assert_eq!(
         objects.reserve(&grant, intent).await,
+        Ok(WriteStatus::Abandoned)
+    );
+    assert_eq!(
+        objects.reserve(&grant, other).await,
+        Ok(WriteStatus::Reserved)
+    );
+}
+
+#[tokio::test]
+async fn a_stale_abandonment_cannot_refund_a_stage_that_already_claimed_the_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap();
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let registry = LocalRegistry::sqlite(pool, [("disk".into(), path)].into())
+        .await
+        .unwrap();
+    let location = registry.register("disk", "Local").await.unwrap().id;
+    let owner = Uuid::new_v4().into();
+    let (grant, access) = bind_owner(owner);
+    let objects = registry.objects(access);
+    let intent = WriteRequest {
+        id: Uuid::new_v4().into(),
+        location,
+        content: Content {
+            bytes: 8192,
+            sha256: [0; 32],
+        },
+    };
+    objects.reserve(&grant, intent).await.unwrap();
+    let store = &registry.store;
+    let observed = store.write(owner, intent.id).await.unwrap().unwrap();
+    assert!(store.claim_stage(&observed).await.unwrap());
+    // Abandon saw Reserved before the stage claimed the row.
+    assert!(store.settle(&observed, Decision::Abandon).await.unwrap());
+    let binding = store.binding(location).await.unwrap();
+    let (usage, _) = registry.local_space(&binding).await.unwrap();
+    assert_eq!((usage.charged_bytes, usage.pending_bytes), (8192, 8192));
+    // The late discard resolves the reservation but cannot restore publication.
+    assert!(!store.settle(&observed, Decision::Discard).await.unwrap());
+    let (usage, _) = registry.local_space(&binding).await.unwrap();
+    assert_eq!((usage.charged_bytes, usage.pending_bytes), (0, 0));
+    assert_eq!(
+        objects.write_status(&grant, intent.id).await,
         Ok(WriteStatus::Abandoned)
     );
 }
@@ -162,21 +226,14 @@ async fn a_missing_pending_charge_cannot_leave_a_completed_stage_receipt() {
     );
     let store = &registry.store;
     let write = store.write(owner, intent.id).await.unwrap().unwrap();
-    assert!(
-        store
-            .transition(&write, &[State::Reserved], State::Staging, None)
-            .await
-            .unwrap()
-    );
+    assert!(store.claim_stage(&write).await.unwrap());
     // Simulate accounting that no longer agrees with the still-open claim.
     sqlx::query("update storage_locations set pending_bytes = 0")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(
-        store
-            .transition(&write, &[State::Staging], State::Staged, Some(&[1; 32]))
-            .await,
+        store.settle(&write, Decision::Complete(&[1; 32])).await,
         Err(StorageError::Uncertain)
     );
     assert_eq!(

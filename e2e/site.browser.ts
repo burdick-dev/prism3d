@@ -2,6 +2,38 @@ import { expect, test } from "@playwright/test";
 
 const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
 
+for (const width of [1440, 864, 390, 320]) {
+  test(`at ${width}px supported printers have equal cards and local logos`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Supported printers" }) });
+    const cards = section.getByRole("article");
+    await expect(cards).toHaveCount(3);
+    const boxes = await cards.evaluateAll((items) =>
+      items.map((item) => {
+        const { width, height } = item.getBoundingClientRect();
+        return [Math.round(width), Math.round(height)];
+      }),
+    );
+    expect(boxes[1]).toEqual(boxes[0]);
+    expect(boxes[2]).toEqual(boxes[0]);
+    for (const name of ["Bambu Lab", "Klipper", "Prusa"]) {
+      const card = cards.filter({ has: page.getByRole("heading", { name, exact: true }) });
+      const logo = card.locator("img");
+      await expect(logo).toHaveAttribute("alt", "");
+      await expect(logo).toBeVisible();
+      expect(
+        await logo.evaluate(async (image: HTMLImageElement) => {
+          await image.decode();
+          return new URL(image.currentSrc).origin;
+        }),
+      ).toBe(baseURL);
+    }
+    await section.screenshot({ path: info.outputPath("printers.png") });
+  });
+}
+
 for (const width of [1440, 390, 320]) {
   test(`the product at ${width}px keeps screenshots and markers visible and links to the model list`, async ({
     page,

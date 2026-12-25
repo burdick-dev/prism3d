@@ -1,11 +1,20 @@
 ---
 import { docsPath } from "../../../shared/web/src/help/addresses.ts";
+import bambuLab from "../assets/brands/bambu-lab.svg?url";
+import klipper from "../assets/brands/klipper.svg?url";
+import prusa from "../assets/brands/prusa.svg?url";
 import { install } from "../catalog.ts";
 import ComingSoon from "../components/ComingSoon.astro";
 import ProductScreen from "../components/ProductScreen.astro";
 import Site from "../layouts/Site.astro";
 import { apps, beta, jobs } from "../product.ts";
 import "../styles/product.css";
+
+const printers = [
+  { name: "Bambu Lab", logo: bambuLab },
+  { name: "Klipper", logo: klipper, connection: "Moonraker" },
+  { name: "Prusa", logo: prusa, connection: "PrusaLink" },
+];
 ---
 <Site title="Product">
   <main class="product">
@@ -58,10 +67,16 @@ import "../styles/product.css";
 
     <section>
       <h2>Supported printers</h2>
-      <div class="tiles">
-        <article><h3>Bambu Lab</h3></article>
-        <article><h3>Klipper</h3><p>Through Moonraker</p></article>
-        <article><h3>Prusa</h3><p>Through PrusaLink</p></article>
+      <div class="tiles printer-brands">
+        {printers.map(({ name, logo, connection }) => (
+          <article>
+            <img src={logo} alt="" width="72" height="52" />
+            <div>
+              <h3>{name}</h3>
+              {connection && <p>Through {connection}</p>}
+            </div>
+          </article>
+        ))}
       </div>
       <a class="models" href={docsPath("printers.supported")}>Models and what has been tested <span aria-hidden="true">→</span></a>
     </section>

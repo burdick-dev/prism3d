@@ -12,20 +12,12 @@ const groups = developers ? developerNavigation : navigation;
 ---
 <nav aria-label="Documentation" class="sections">
   <Search />
-  {groups.map(({ label, pages }) => {
-    const links = pages.map(({ title, href }) => (
-      <a href={href} aria-current={href === current ? "page" : undefined}>{title}</a>
-    ));
-    return developers ? (
-      <section>
-        <h2 class="label">{label}</h2>
-        {links}
-      </section>
-    ) : (
-      <details open={pages.some(({ href }) => href === current)}>
-        <summary class="label">{label}</summary>
-        {links}
-      </details>
-    );
-  })}
+  {groups.map(({ label, pages }) => (
+    <details open={pages.some(({ href }) => href === current)}>
+      <summary class="label">{label}</summary>
+      {pages.map(({ title, href }) => (
+        <a href={href} aria-current={href === current ? "page" : undefined}>{title}</a>
+      ))}
+    </details>
+  ))}
 </nav>

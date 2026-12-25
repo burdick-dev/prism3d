@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
-import { openDiscoverSettings } from "./projects-settings";
+import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { required } from "./required";
 import { signIn } from "./sign-in";
 
@@ -83,13 +83,7 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
   await expect(page.getByText("Tavily", { exact: true })).toBeVisible();
 
-  const add = page.getByRole("button", { name: "Add community", exact: true });
-  const form = page.locator("form").filter({ has: add });
-  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Model club");
-  await form.getByRole("textbox", { name: "Domain", exact: true }).fill("models.example");
-  await add.click();
-  const remove = page.getByRole("button", { name: "Remove Model club" });
-  await expect(remove).toBeVisible();
+  const remove = await addDiscoverCommunity(page, "Model club", "models.example");
   await remove.click();
   await expect(remove).toHaveCount(0);
   await expect(page.getByText("Community removed.", { exact: true })).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectProductionPlaceholder } from "./production-placeholder";
 import { publishedUrl } from "./release-document";
 import { signIn } from "./sign-in";
 
@@ -69,10 +70,7 @@ test("the workflow-enabled Workshop mounts the same Production publication from 
   const load = page.waitForResponse((response) => new URL(response.url()).pathname === url);
   await destination.click();
   expect((await load).ok()).toBe(true);
-  const production = page.locator("production-page");
-  await expect(production.getByRole("heading", { name: "Production", exact: true })).toBeVisible();
-  await expect(production.getByRole("heading", { name: "Production is on its way" })).toBeVisible();
-  await expect(production.locator("button, a, input")).toHaveCount(0);
+  const production = await expectProductionPlaceholder(page);
   await expect(destination).toHaveAttribute("aria-current", "page");
   expect(api).toEqual([]);
 

@@ -71,7 +71,8 @@ class Changes(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).sandboxes, WORKSHOP)
-        self.assertEqual(self.plan("e2e/owner-database.ts").sandboxes, FULL.sandboxes)
+        for path in ("e2e/owner-database.ts", "e2e/owner-passkey.ts"):
+            self.assertEqual(self.plan(path).sandboxes, FULL.sandboxes)
         self.assertEqual(self.plan("e2e/apps/printers/fleet.browser.ts", "tools/ci/rust_owners.py").sandboxes, [])
 
     def test_each_owner_has_its_own_engine_pair_and_only_runtime_changes_add_the_workshop(self) -> None:

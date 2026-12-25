@@ -6,12 +6,13 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tools.ci.changes import Selection, write_selection
+from tools.ci.changes import FULL, Selection, write_selection
+from tools.ci.pr_merge import tested_merge
 from tools.ci.rwx_browser import browser_tasks
 from tools.ci.rwx_checks import check_tasks
 from tools.ci.rwx_evidence import bind_inputs
-from tools.ci.rwx_owners import Task, coverage_gate, coverage_task, rust_tasks, web_tasks
-from tools.process import ToolError, exit_status
+from tools.ci.rwx_owners import Task, coverage_gate, coverage_task, rust_tasks, web_dependencies, web_tasks
+from tools.process import ToolError, exit_status, output
 
 
 def tasks_for(plan: Selection) -> list[Task]:
@@ -32,6 +33,24 @@ def tasks_for(plan: Selection) -> list[Task]:
     if plan.coverage:
         tasks.extend([coverage_task(plan), coverage_gate(plan)])
     return tasks
+
+
+def main_tasks(sha: str) -> list[Task]:
+    """Warm the same content-keyed graph on push that PRs use for the exact first parent."""
+    source: Task = {
+        "key": "main-source",
+        "use": "selection",
+        "cache": False,
+        "env": {"MAIN_SHA": sha},
+        "run": 'git checkout --detach "$MAIN_SHA"\ntest "$(git rev-parse HEAD)" = "$MAIN_SHA"',
+    }
+    return [
+        source,
+        web_dependencies(main=True),
+        *rust_tasks(FULL, main=True),
+        *web_tasks(FULL, main=True),
+        coverage_task(FULL, main=True),
+    ]
 
 
 def setup(tasks: Sequence[Task]) -> dict[str, bool]:
@@ -55,8 +74,20 @@ def setup(tasks: Sequence[Task]) -> dict[str, bool]:
 
 
 def generate(env: Mapping[str, str]) -> None:
-    tasks = tasks_for(write_selection(env))
-    bind_inputs(tasks)
+    if env.get("PR_NUMBER") == "main":
+        sha = output(["git", "rev-parse", "HEAD"]).strip()
+        if sha != env["HEAD_SHA"]:
+            raise ToolError(f"Main checkout {sha} does not match the push")
+        tasks = main_tasks(sha)
+    else:
+        plan = write_selection(env)
+        tasks = tasks_for(plan)
+        # Bind only tested-merge producers, before adding installers and first-parent tasks.
+        bind_inputs(tasks)
+        if setup(tasks)["web"]:
+            tasks.append(web_dependencies(main=False))
+        if plan.coverage:
+            tasks.extend(main_tasks(tested_merge(env).base_sha))
     for name, required in setup(tasks).items():
         (Path(env["RWX_VALUES"]) / name).write_text("yes" if required else "no")
     if tasks:

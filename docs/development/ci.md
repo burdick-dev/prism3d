@@ -181,10 +181,11 @@ Suite selection and whole-file coverage compare the first parent of GitHub's PR 
 
 [`benchmark.yml`](../../.rwx/benchmark.yml) runs alongside Actions on same-repository PRs to `main`.
 `RWX: Prism3D` is the whole-run status, including the uncached [coverage gate](#coverage)
-when the plan selects owners. There is no push, fork, deployment or release trigger.
+when the plan selects owners. A push to `main` runs `RWX: Prism3D Main coverage` to prepare
+the [coverage baseline](#required-on-rwx). There is no fork, deployment or release trigger.
 Forks therefore cannot satisfy the RWX requirement. Changing the check name requires a coordinated
 update to the `Protect main` ruleset; keep it bound to RWX Integration, not any status of that name.
-New commits supersede older runs of the same PR, not other PRs.
+New commits supersede older runs of the same PR, not other PRs or Main baselines.
 
 RWX fetches the public `refs/pull/<number>/merge` at depth two. The **head** in the event must be
 the merge's second parent. The [same selector](../../tools/ci/changes.py) as Actions compares the
@@ -800,11 +801,11 @@ by scope: that experiment ran Library alone, not the full Projects owner.
 
 ### Required on RWX
 
-The uncached [coverage-gate](../../tools/ci/coverage/rwx.py) reads only this run's validated
-`coverage` task's `owner-reports` artifact and the verified two-parent checkout. It applies
-the ignore rules and targets in `codecov.yml`. A full selection with no relative file floors
-needs no external report. A missing selected report, a changed production file without coverage,
-invalid counts, or a threshold failure fails the RWX run.
+The uncached [coverage-gate](../../tools/ci/coverage/rwx.py) uses the verified two-parent
+checkout and this run's `owner-reports` artifacts from `coverage` (tested merge) and
+`main-coverage` (first parent). It applies the ignore rules and targets in `codecov.yml`.
+A missing selected report, a changed production file without coverage, invalid counts,
+or a threshold failure fails the RWX run.
 
 - Patch: at least 95% of measured lines added or changed in production files against the merge's
   first parent. Compare renamed files to their original blobs. No changed executable lines means
@@ -814,12 +815,19 @@ invalid counts, or a threshold failure fails the RWX run.
 - [Whole-file floors](#whole-file-coverage): use the same thresholds and rename handling as Actions.
   If a previous measurement is needed, use only the exact tested base.
 
-For an omitted owner or a relative floor, RWX verifies one complete set of Main uploads and a
-complete, consistent file report for that first parent via the public Codecov API. The bounded
-wait can extend only while the matching Main workflow is active. Recover the exact Main run first
-if its publication failed. Re-run the gate on the same tested tree or update the PR against a
-measured base. Never substitute the latest available report. Docs-only changes select neither
-coverage task.
+On a push, `main-source` checks out the pushed SHA. On a coverage PR, the same jobs run in
+parallel with the selected PR owners, starting from the merge's first parent in a separate
+workspace. RWX reuses successful `main-rust-*` and `main-web-*` tasks by their filtered source,
+commands, tools and dependencies. A cold cache rebuilds those measurements on RWX. No lookup
+of a previous run, upload credential or Actions/Codecov wait is needed. Baseline tests don't
+report duplicate Captain results. Docs-only PRs run neither coverage graph.
+
+`main-coverage` packs all owners afresh, with the checked-out commit and SHA-256 checksums.
+For carryforward or a relative floor the gate checks that SHA, every owner and every checksum
+before reading the measurements. These checks detect inconsistent artifacts, not malicious PR
+code. If a baseline isn't ready, inspect the `main-*` jobs in the **same RWX run**. Retry failed
+producers or assembly on the same tree. Never substitute the latest available report. An Actions
+upload failure affects the independent comparison below, not the merge decision.
 
 ### Publication and comparison on Actions
 
@@ -906,11 +914,11 @@ Both RWX and the independent `Repository` check evaluate each changed production
 | From 90% to below 95% | Keep at least its previous coverage |
 | At least 95% | 95% |
 
-[The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the Codecov baseline report. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+[The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the baseline (RWX LCOV or, on Actions, the Codecov report). Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
 
 The check covers Rust sources under `crates/*/src`, `host/service/src`, `storage/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check. The Actions summary lists failing files, actual coverage and the required minimum.
 
-For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, look up its `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/` using the PR base commit. Compare exact ratios, not rounded percentages. CI waits for the matching completed report when needed; a timeout is not a pass.
+For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, compare with the exact base's `main-coverage` artifact (`reports/<owner>.lcov`). For the independent Actions comparison, look up `hits` and `lines` in `report.files` at `https://api.codecov.io/api/v2/github/burdick-dev/repos/prism3d/commits/<base-sha>/`. Compare exact ratios, not rounded percentages.
 
 ## Runtime evidence
 

@@ -853,11 +853,38 @@ For local preflight, compare the whole file's covered and executable lines in LC
 
 ## Runtime evidence
 
-[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) is manual-only while upload acceptance is being verified. Choose **Actions → Repowise runtime evidence → Run workflow** on `main`. The default `benchmark` measurement uses Hyperfine to time the release build of `filament-service check-catalog` after three warmups, with 20 measured runs. It reports end-to-end wall time, including process startup, without relying on `perf` to resolve source locations. It does not rank individual functions. Restore the `push` trigger for `main` after a manual upload succeeds. This pause does not affect Rust or web coverage uploads.
+[Repowise runtime evidence](../../.github/workflows/repowise-evidence.yml) runs on pushes to `main` and manually. The default `benchmark` measurement uses Hyperfine to time the release build of `filament-service check-catalog` after three warmups, with 20 measured runs. It reports end-to-end wall time, including process startup, without relying on `perf` to resolve source locations. It does not rank individual functions.
 
 To collect function-level CPU evidence instead, choose `collapsed` or `speedscope`. Each mode profiles ten runs and requires resolved Filament source locations. Speedscope re-encodes the same folded stacks, preserving sample weights and source positions. All modes use the same pinned catalog and command as the image build to measure opening and validating the catalog, not serving HTTP requests or running the test suite. No database or workshop connection is needed.
 
 The workflow saves the measurement as a GitHub Actions artifact before sending it to Repowise in its explicit format using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun on `main` after service recovers. If it persists, send Repowise support the run URL, status, request ID if available, and measurement format. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+
+### SQLite interaction benchmarks
+
+[SQLite interaction benchmarks](../../.github/workflows/interaction-evidence.yml) runs nightly at 05:23 UTC and manually on `main`. Each job uses a fresh [browser sandbox](#browser-sandboxes), not a live workshop. The three app jobs use the real owner releases. The fourth runs the packaged Workshop. Only the performance runs are SQLite-only; backend correctness checks are unchanged.
+
+| Sandbox | Start | Visible result in Chromium |
+| --- | --- | --- |
+| Printers | Click Pause on a simulated printing U1 | The fleet card offers Resume. The fixture must also report paused before the test resumes it. |
+| Filament | Submit one stock import in a second tab | My Spools shows the new link without a reload. |
+| Projects | Click Save project for the same fixture 3MF with a new title | The Library detail shows the saved title. The test also checks the save response and revision. |
+| Workshop | Submit a weight change from a second tab | The Printers slot shows the new Filament weight without a reload. |
+
+After three warmups each job keeps 20 rounds. Browser timestamps measure to the frame after the result has had a paint opportunity. The raw `benchmark-samples.json` also records when the result first appeared in layout and, for two-tab updates, when the writer received response headers. These are elapsed times from the same start, not additive stages. Sign-in, fixture setup and Playwright assertion retries are not timed. Compare a series with itself across runs, not against another scenario or a different machine. These timings are not CPU profiles or distributed traces.
+
+Each `interaction-<app>` artifact includes the raw samples and the Repowise summary. Only a complete set of four distinct series is uploaded, as one `Prism3D SQLite interactions` workload. To reproduce locally, run from the root (use different `--output` paths to keep results from multiple runs):
+
+```sh
+bun install --frozen-lockfile
+python3 -m tools.e2e.hosted printers-web
+export PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only"
+python3 -m tools.e2e.sandbox printers --engine sqlite --config interaction.config.ts --output test-results/printers-interactions
+sh e2e/run-standalone.sh --engine sqlite --config interaction.config.ts --output test-results/filament-interactions
+sh e2e/run-projects-standalone.sh --engine sqlite --config interaction.config.ts --output test-results/projects-interactions
+python3 -m tools.e2e.sandbox composed --config interaction.config.ts --output test-results/workshop-interactions
+```
+
+### My Spools browser search
 
 Run [My Spools browser benchmark](../../.github/workflows/web-benchmark.yml) manually on `main` to measure search in Chromium against the built app. The disposable workshop uses a separate port (`18080`) and seeds 400 spools through the API. The browser measures from the search input event to a paint opportunity after the 80 matching results are rendered. Sign-in, seeding, the first page load and inventory request, and resetting the search are outside the timer. My Spools filters the loaded inventory locally, so the result is browser interaction latency, not API latency.
 

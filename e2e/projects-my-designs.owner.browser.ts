@@ -103,13 +103,17 @@ test("Library handoff returns to the saved revision after a later save and check
   await page.setViewportSize({ width: 390, height: 844 });
   await addLink.click();
   await click("File revision");
-  await page.getByRole("combobox", { name: "File revision" }).selectOption({ index: 1 });
+  const [revision] = await page.getByRole("combobox", { name: "File revision" }).selectOption({ index: 1 });
+  if (!revision) throw new Error("Missing revision ID for the selected file");
+  const path = new URL(project).pathname;
+  const target = `${path}#revision-${revision}`;
   await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
   await page.getByLabel("Design title").fill("Check first fit");
   await page.getByLabel("Private note").fill("Keep this size");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await click("Add to My Designs");
-  await expect(page.getByRole("heading", { name: "Linked to My Designs" })).toBeVisible();
+  const open = page.getByRole("link", { name: "Open project" });
+  await expect(open).toHaveAttribute("href", target);
   await click("My Designs");
   await page.goto(project);
   await click("Save revision from reference.3mf, revision 1");
@@ -120,19 +124,28 @@ test("Library handoff returns to the saved revision after a later save and check
     buffer: original,
   });
   await dialog.getByRole("button", { name: "Save revision", exact: true }).click();
-  await expect(page.getByText(/Revision 2 · From revision 1/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "second.3mf, revision 2", exact: true })).toBeVisible();
+  const api = `/api/projects${path}`;
+  const history = await page.request.get(`${api}/files`);
+  expect(history.status()).toBe(200);
+  expect(await history.json()).toMatchObject({
+    files: [{ revisions: [{ id: revision }, { parent_revision_id: revision }] }],
+  });
   await page.goto(workspace);
   const card = page.getByRole("article", { name: "Check first fit" });
+  await expect(card).toBeVisible();
+  await page.reload();
   await card.getByRole("button", { name: "Resume" }).click();
-  const open = page.getByRole("link", { name: "Open project" });
   await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
+  await expect(open).toHaveAttribute("href", target);
   await open.click();
+  await expect(page).toHaveURL(target);
   await expect(page.getByRole("group", { name: "reference.3mf, revision 1", exact: true })).toBeFocused();
   await page.goBack();
   await expect(open).toBeFocused();
   await click("Back to My Designs");
   // Simulate membership loss between visits; do not reuse the prior project or file labels.
-  await page.route(`**/api/projects/library/${project.split("/").pop()}`, (route) => route.fulfill({ status: 404 }));
+  await page.route(api, (route) => route.fulfill({ status: 404 }));
   await card.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByText("Reference unavailable")).toBeVisible();
   await expect(open).toHaveCount(0);

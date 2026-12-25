@@ -8,7 +8,8 @@ from tools.e2e import sandbox
 from tools.process import ROOT, ToolError, exit_status, run
 
 COMPOSED_BACKENDS = ("postgres",)
-STANDALONE = frozenset({"printers"})
+OWNER_SANDBOXES = {"printers": "printers", "filament": "standalone", "projects": "projects"}
+STANDALONE = frozenset(OWNER_SANDBOXES)
 OWNER_ENGINES = ("sqlite", "postgres")
 PRINTERS_DIST = ROOT / "host/web/dist-release/printers-only"
 
@@ -18,8 +19,12 @@ def sandbox_args(cell: str) -> list[str]:
     name, _, engine = cell.rpartition("-")
     if name == "composed" and engine in COMPOSED_BACKENDS:
         return [cell]
-    if name in STANDALONE and engine in OWNER_ENGINES:
-        return [name, "--engine", engine]
+    if name in OWNER_SANDBOXES and engine in OWNER_ENGINES:
+        suite = OWNER_SANDBOXES[name]
+        args = [suite, "--engine", engine]
+        if sandbox.SUITES[suite].config != "owner.config.ts":
+            args.extend(["--config", "owner.config.ts"])
+        return args
     raise ToolError(f"Unknown hosted sandbox: {cell}")
 
 
@@ -36,6 +41,8 @@ def bake(name: str) -> None:
     files = [arg for path in suite.files for arg in ("-f", path)]
     # Compose interpolates even runtime-only bindings during build --print.
     env = dict(os.environ) | sandbox.published(suite, range(1, len(suite.ports) + 1))
+    # Never read a real session key into the build plan. Sandbox generates fresh keys at runtime.
+    env.update(dict.fromkeys(suite.secrets, "build-only"))
     compose = ["docker", "compose", "--env-file", "/dev/null", "-p", env[sandbox.COMPOSED_IMAGE_PROJECT]]
     run([*compose, *files, "build", "--print"], cwd=ROOT, env=env)
 

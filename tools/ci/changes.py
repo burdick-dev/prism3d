@@ -149,6 +149,8 @@ def service_change(path: str, owner: str) -> Selection:
 def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
+    if path.startswith("crates/filament/tests/fixtures/invoices/"):
+        return Selection(service=app, browser=app, standalone=app)
     if path.startswith("e2e/"):
         if owner in STANDALONE and path.endswith("owner.browser.ts"):
             return Selection(standalone=app)
@@ -206,6 +208,8 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=SERVICES, web=WEB)
     if path.startswith("tools/e2e/"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
+    if path == "host/service/examples/projects_host.rs":
+        return Selection(service=frozenset({"host"}), standalone=frozenset({"projects"}))
     if path.startswith("crates/prism3d/"):
         return service_change(path, "host")
     if path.startswith(("host/service/", "crates/ai/", "crates/home-assistant/", "crates/identity/")):
@@ -238,35 +242,10 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
     if matches(path, ("biome.json", "tools/ci/biome/*")):
         return Selection()
-    if matches(
-        path,
-        (
-            "Dockerfile",
-            ".dockerignore",
-            "docker/*",
-            "scripts/*",
-            "deploy/container/*",
-            "compose.yaml",
-            "deploy/compose/postgres.yaml",
-            "deploy/compose/no-projects.yaml",
-        ),
-    ):
+    if path in ("Dockerfile", ".dockerignore"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
-    if matches(path, ("compose.filament.yaml", "deploy/compose/filament.*.yaml", "deploy/charts/*")):
-        return Selection() if checks_for(path) & PACKAGE_CHECKS else None
-    if path.startswith("deploy/compose/"):
-        return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
-    if matches(path, ("e2e/owner-*.ts", "e2e/owner.config.ts")):
-        return Selection(standalone=STANDALONE)
-    if path in (
-        "e2e/printers-protocol.ts",
-        "e2e/printers-postgres.yaml",
-        "e2e/workshop-without-filament.compose.yaml",
-        "e2e/camera-test.compose.yaml",
-    ):
-        return Selection(standalone=frozenset({"printers"}))
-    if path.startswith("e2e/"):
-        return Selection(browser=APPS, composed=COMPOSED_BACKENDS, standalone=shared_sandboxes(path))
+    if path.startswith(("deploy/", "docker/", "scripts/", "e2e/", "compose.")):
+        return sandbox_change(path)
     if path.startswith(
         (
             "tools/ci/",
@@ -295,20 +274,73 @@ def workspace_change(path: str) -> Selection | None:
     return None
 
 
-def shared_sandboxes(path: str) -> frozenset[str]:
-    """Inputs shared by the installed owner suites and the Workshop browser tests."""
-    shared = (
-        "e2e/server/*",
-        "e2e/compose.yaml",
-        "e2e/package.json",
-        "e2e/bun.lock",
-        "e2e/tsconfig.json",
-        "e2e/sign-in.ts",
-        "e2e/required.ts",
-        "e2e/release-document.ts",
-        "e2e/chromium-for-setup.ts",
-    )
-    return STANDALONE if matches(path, shared) else frozenset()
+OWNER_INPUTS = {
+    "filament": (
+        "compose.filament.yaml",
+        "deploy/compose/filament.postgres.yaml",
+        "deploy/charts/filament/Caddyfile",
+        "e2e/run-standalone.sh",
+        "e2e/standalone.yaml",
+        "e2e/filament-inventory.ts",
+        "e2e/invoice-*.ts",
+        "e2e/label-files.ts",
+    ),
+    "printers": (
+        "e2e/printers-protocol.ts",
+        "e2e/printers-postgres.yaml",
+        "e2e/workshop-without-filament.compose.yaml",
+        "e2e/camera-test.compose.yaml",
+    ),
+    "projects": (
+        "e2e/run-projects-standalone.sh",
+        "e2e/projects-standalone.yaml",
+        "e2e/projects-standalone.Caddyfile",
+        "e2e/projects-postgres.yaml",
+        "e2e/projects-owner-files.ts",
+    ),
+}
+
+
+def sandbox_change(path: str) -> Selection | None:
+    """Keep owner-only fixtures separate from the inputs also consumed by the Workshop."""
+    for owner, inputs in OWNER_INPUTS.items():
+        if matches(path, inputs):
+            return Selection(standalone=frozenset({owner}))
+    if matches(path, ("e2e/owner-*.ts", "e2e/owner.config.ts")):
+        return Selection(standalone=STANDALONE)
+    if matches(path, ("compose.yaml", "scripts/*", "deploy/container/*", "deploy/compose/no-projects.yaml")):
+        return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers"}))
+    if path == "deploy/compose/postgres.yaml":
+        return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers", "projects"}))
+    if path.startswith("docker/"):
+        return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers", "filament"}))
+    if matches(path, ("deploy/compose/filament.*.yaml", "deploy/charts/*")):
+        return Selection() if checks_for(path) & PACKAGE_CHECKS else None
+    if path.startswith("deploy/compose/"):
+        return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE_CHECKS else None
+    if not path.startswith("e2e/"):
+        return None
+    shared = Selection(browser=APPS, composed=COMPOSED_BACKENDS)
+    if matches(path, ("e2e/server/*", "e2e/compose.yaml")):
+        return replace(shared, standalone=frozenset({"printers"}))
+    if matches(path, ("e2e/home-assistant/*", "e2e/spool-reading.ts")):
+        return replace(shared, standalone=frozenset({"filament"}))
+    if path.startswith("e2e/fixtures/inbox/"):
+        return replace(shared, standalone=frozenset({"projects"}))
+    if matches(
+        path,
+        (
+            "e2e/package.json",
+            "e2e/bun.lock",
+            "e2e/tsconfig.json",
+            "e2e/sign-in.ts",
+            "e2e/required.ts",
+            "e2e/release-document.ts",
+            "e2e/chromium-for-setup.ts",
+        ),
+    ):
+        return replace(shared, standalone=STANDALONE)
+    return shared
 
 
 def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
@@ -320,8 +352,13 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     standalone = plan.standalone
     if plan.composed and not path.startswith("crates/test-support/"):
         standalone |= (plan.service | plan.web) & STANDALONE
-        if path.startswith(("host/service/", "crates/prism3d/", "crates/host-db/", "crates/identity/")):
+        if path.startswith("crates/prism3d/"):
+            standalone |= {"printers"}
+        if path.startswith(("host/service/", "crates/host-db/", "crates/identity/", "shared/http/")):
             standalone |= STANDALONE
+    if path.startswith("crates/test-support/src/"):
+        # The identity fixture is a Host example, so Cargo also builds test-support.
+        standalone |= {"projects"}
     return replace(plan, checks=plan.checks | checks_for(path), standalone=standalone)
 
 

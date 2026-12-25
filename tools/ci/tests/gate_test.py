@@ -115,10 +115,12 @@ class Gate(unittest.TestCase):
             (root / "browser-filament").write_text("tested-merge\n")
             (root / "browser-printers").write_text("stale-sha\n")
             (root / "printers-sqlite").write_text("tested-merge\n")
+            (root / "filament-postgres").write_text("tested-merge\n")
             (root / "composed-sqlite").write_text("tested-merge\n")
             self.assertCountEqual(
                 receipts(plan, root, "tested-merge"),
                 [
+                    Unexpected("filament-sqlite", "missing", "receipt"),
                     Unexpected("printers-postgres", "missing", "receipt"),
                     Unexpected("composed-postgres", "missing", "receipt"),
                     Unexpected("composed-sqlite", "unexpected", "no receipt"),
@@ -127,6 +129,7 @@ class Gate(unittest.TestCase):
             )
             (root / "composed-sqlite").rename(root / "composed-postgres")
             (root / "browser-printers").write_text("tested-merge\n")
+            (root / "filament-sqlite").write_text("tested-merge\n")
             (root / "printers-postgres").write_text("stale\n")
             self.assertEqual(
                 receipts(plan, root, "tested-merge"),

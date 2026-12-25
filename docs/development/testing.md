@@ -82,8 +82,9 @@ disposable owner as well; a fixture cannot attest to the server's behavior.
 Use the standalone owner sandbox for browser scenarios whose assertions require production storage or media.
 It starts the owner and its platform dependencies, with a verified test profile and no peer app service. Use these
 runs to preserve assertions on stored state, exact bytes, actual media or a real owner event. The lightweight hosted
-app jobs intentionally do not start these packages. The separate [Printers owner
-checks](browser-coverage.md#real-printers-owner) run the same scenarios with SQLite and PostgreSQL.
+app jobs intentionally do not start these packages. The separate [owner checks](ci.md#browser-sandboxes)
+run each selected app's real scenarios with SQLite and PostgreSQL. Verify the owner's persisted data
+on the requested backend; checking just the Host, a catalog, or a reachable server is insufficient.
 
 Reject an isolated browser test that replaces the app under test, calls through the release proxy, mounts the
 shell or a peer app, uses a live external service, or treats a private API fixture as conformance. Settings can

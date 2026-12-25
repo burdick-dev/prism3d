@@ -50,17 +50,21 @@ COPY --parents --exclude=apps/projects/service/tests --exclude=crates/contracts/
     apps/projects/service crates/contracts storage/service ./
 RUN cargo build --release --locked -p project-service
 
+# The Projects identity fixture needs the Host's development dependencies, not
+# the Workshop binary. test-support embeds the Machines PostgreSQL migrations.
+FROM rust-source AS projects-fixture-rust
+COPY --parents --exclude=crates/*/tests --exclude=host/service/tests \
+    crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts crates/test-support \
+    host/service shared/http shared/home-assistant apps/printers/service/migrations/postgres ./
+RUN cargo build --release --locked -p prism3d-host --example projects_host
+
 # Match the runtime COPY instructions below. --link makes each executable an
 # independent layer that a fresh builder can reuse without unpacking Cargo.
 FROM scratch AS rust-cache
 COPY --link --from=printer-rust /src/target/release/prism3d /usr/local/bin/
 COPY --link --from=filament-rust /src/target/release/filament-service /usr/local/bin/
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
-
-FROM printer-rust AS projects-fixture-rust
-# Cargo examples also compile the Host's development dependencies.
-COPY --parents --exclude=crates/test-support/tests crates/test-support ./
-RUN cargo build --release --locked -p prism3d-host --example projects_host
+COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_host /usr/local/bin/projects-host
 
 FROM oven/bun:1 AS web
 WORKDIR /src

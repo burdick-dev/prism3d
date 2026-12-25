@@ -19,6 +19,10 @@ class HostedSandbox(unittest.TestCase):
             ("composed-postgres", ["composed-postgres"]),
             ("printers-sqlite", ["printers", "--engine", "sqlite"]),
             ("printers-postgres", ["printers", "--engine", "postgres"]),
+            ("filament-sqlite", ["standalone", "--engine", "sqlite", "--config", "owner.config.ts"]),
+            ("filament-postgres", ["standalone", "--engine", "postgres", "--config", "owner.config.ts"]),
+            ("projects-sqlite", ["projects", "--engine", "sqlite", "--config", "owner.config.ts"]),
+            ("projects-postgres", ["projects", "--engine", "postgres", "--config", "owner.config.ts"]),
         ):
             with self.subTest(cell=cell), patch.object(hosted, "run") as build, patch.object(sandbox, "main") as test:
                 self.assertEqual(hosted.main(["bake", cell]), 0)
@@ -28,7 +32,10 @@ class HostedSandbox(unittest.TestCase):
                     ["docker", "compose", "--env-file", "/dev/null", "-p", PROJECT, *files, "build", "--print"],
                 )
                 env = build.call_args.kwargs["env"]
-                self.assertEqual(env["PRISM3D_E2E_PORT"], "1")
+                suite = sandbox.SUITES[args[0]]
+                self.assertEqual(env[suite.ports[0]], "1")
+                for key in suite.secrets:
+                    self.assertEqual(env[key], "build-only")
                 if args[0] == "printers":
                     self.assertEqual(
                         env["PRISM3D_E2E_PRINTERS_DIST"], str(ROOT / "host/web/dist-release/printers-only")

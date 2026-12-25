@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { openCatalogSpoolForm, saveCatalogSpool } from "./filament-inventory";
 import { bambuOrderEmail } from "./invoice-files";
 import { expectLabelDownload, expectLabelPreview, expectPrintPdf } from "./label-files";
+import { filament, ownerRows } from "./owner-database";
 import { test } from "./owner-session";
 import { required } from "./required";
 import { remainingWeight } from "./spool-reading";
@@ -31,6 +32,13 @@ async function read(page: Page, path: string) {
   const answer = await page.request.get(path);
   await expect(answer).toBeOK();
   return fields(await answer.json());
+}
+
+async function stockCounts(page: Page) {
+  const counts = fields((await read(page, spools))["counts"]);
+  const { spools: total, drying } = counts;
+  if (typeof total !== "number" || typeof drying !== "number") throw new Error("Missing inventory counts");
+  return { total, drying };
 }
 
 async function createCatalogSpool(page: Page) {
@@ -89,6 +97,11 @@ test("a spool saved from the catalog is in Holding and reopens from stock and it
   await expect(page.getByRole("region", { name: "Purchase details" }).getByText(lot, { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Where it is" }).getByText("Holding", { exact: true })).toBeVisible();
   expect(await read(page, `${spools}/${code}`)).toMatchObject({ code, lot, seller: "Bambu Lab", place: null });
+  // The packaged SQLite catalog is present on both engines. Match the new purchase in writable inventory.
+  expect(ownerRows(filament, () => "select code, lot, seller, place_id from spools where lot is not null")).toEqual(
+    expect.arrayContaining([{ code, lot, seller: "Bambu Lab", place_id: null }]),
+  );
+  console.log(`Verified Host and Filament inventory on ${process.env["PRISM3D_E2E_ENGINE"]}`);
 
   await page.getByRole("link", { name: "← My spools" }).click();
   await page.getByRole("searchbox", { name: "Find a spool" }).fill(code.toLowerCase());
@@ -187,21 +200,23 @@ test("a spool moves between a shelf, a dryer and Holding, and returns to its sav
   await page.goto("/filament/places");
   await addPlace(page, shelf, "Shelf");
   await addPlace(page, dryer, "Dryer");
+  const before = await stockCounts(page);
   const code = await createCatalogSpool(page);
 
   const where = page.getByRole("region", { name: "Where it is" });
   const destinations = [
-    { name: shelf, choice: `${shelf} Shelf` },
-    { name: dryer, choice: `${dryer} Dryer` },
-    { name: "Holding", choice: "Holding" },
+    { name: shelf, choice: `${shelf} Shelf`, drying: before.drying },
+    { name: dryer, choice: `${dryer} Dryer`, drying: before.drying + 1 },
+    { name: "Holding", choice: "Holding", drying: before.drying },
   ];
-  for (const { name, choice } of destinations) {
+  for (const { name, choice, drying } of destinations) {
     await where.getByRole("button", { name: "Move" }).click();
     const move = page.getByRole("dialog", { name: /^Move spool / });
     await move.getByRole("radio", { name: choice, exact: true }).check();
     await move.getByRole("button", { name: "Move", exact: true }).click();
     await expect(move).toBeHidden();
     await expect(where.getByText(name, { exact: true })).toBeVisible();
+    expect(await stockCounts(page)).toEqual({ total: before.total + 1, drying });
   }
   await page.reload();
   await expect(where.getByText("Holding", { exact: true })).toBeVisible();
@@ -209,9 +224,10 @@ test("a spool moves between a shelf, a dryer and Holding, and returns to its sav
   await expect(where.getByText(shelf, { exact: true })).toBeVisible();
   await page.goto("/filament/places");
   await expect(page.getByRole("region", { name: shelf }).getByRole("link", { name: `· ${code}` })).toBeVisible();
+  expect(await stockCounts(page)).toEqual({ total: before.total + 1, drying: before.drying });
 });
 
-test("an NFC tag persists on one spool, is refused on another, and can be removed", async ({ page }) => {
+test("a duplicate NFC tag is refused until the first spool releases it", async ({ page }) => {
   const tag = "04:E2:E5:60:00:01";
   const first = await createCatalogSpool(page);
   const second = await createCatalogSpool(page);
@@ -240,6 +256,10 @@ test("an NFC tag persists on one spool, is refused on another, and can be remove
   await tags.getByRole("button", { name: `Remove NFC tag ${tag}` }).click();
   await expect(tags.getByText(tag, { exact: true })).toBeHidden();
   expect((await read(page, `${spools}/${first}`))["tags"]).toEqual([]);
+  expect((await addTag(second)).status()).toBe(200);
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(tags.getByText(tag, { exact: true })).toBeVisible();
 });
 
 test("a drying record defaults to the spool's dryer and its correction persists in history", async ({ page }) => {
@@ -308,20 +328,18 @@ test("a drying record defaults to the spool's dryer and its correction persists 
   );
 });
 
-test("a spool imported in one tab appears through the real Filament change stream in another", async ({
-  page,
-  context,
-}) => {
-  const stream = page.waitForResponse(`**${api}/events`);
+test("a reloaded inventory counts a second tab's live import exactly once", async ({ page, context }) => {
+  const before = await stockCounts(page);
+  const loaded = page
+    .getByRole("searchbox", { name: "Find a spool" })
+    .or(page.getByRole("region", { name: "Start your filament inventory" }));
   await page.goto("/filament/spools");
-  const connected = await stream;
+  await expect(loaded).toBeVisible();
+  const [connected] = await Promise.all([page.waitForResponse(`**${api}/events`), page.reload()]);
   expect(connected.status()).toBe(200);
   expect(connected.headers()["content-type"]).toBe("text/event-stream");
   const color = "Stream sample";
   const link = page.getByRole("link", { name: color, exact: true });
-  const loaded = page
-    .getByRole("searchbox", { name: "Find a spool" })
-    .or(page.getByRole("region", { name: "Start your filament inventory" }));
   await expect(loaded).toBeVisible();
   await expect(link).toHaveCount(0);
   const other = await context.newPage();
@@ -345,6 +363,12 @@ test("a spool imported in one tab appears through the real Filament change strea
     );
     expect(status).toBe(201);
     await expect(link).toBeVisible();
+    const total = page.getByRole("button", { name: `Spools · ${before.total + 1}`, exact: true });
+    await expect(total).toBeVisible();
+    await page.reload();
+    await expect(link).toBeVisible();
+    await expect(total).toBeVisible();
+    expect(await stockCounts(page)).toEqual({ total: before.total + 1, drying: before.drying });
   } finally {
     await other.close();
   }
@@ -403,15 +427,13 @@ test("receiving one of two ordered spools puts only that spool in Holding", asyn
   await expect(
     page.getByRole("region", { name: `${first} is now in stock` }).getByText("Holding", { exact: true }),
   ).toBeVisible();
-  const showingPlaces = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === `${api}/places` && response.request().method() === "GET",
-  );
-  await page.goto("/filament/places");
-  const places = await showingPlaces;
+  // The receive screen can still be refreshing Places when navigation cancels its read.
+  const places = await page.request.get(`${api}/places`);
   expect(places.status()).toBe(200);
-  expect(await places.json()).toMatchObject({
-    not_placed: expect.arrayContaining([expect.objectContaining({ code: first })]),
-  });
+  const { not_placed } = fields(await places.json());
+  expect(not_placed).toEqual(expect.arrayContaining([expect.objectContaining({ code: first })]));
+  expect(not_placed).not.toEqual(expect.arrayContaining([expect.objectContaining({ code: second })]));
+  await page.goto("/filament/places");
   const holding = page.getByRole("region", { name: "Holding" });
   await expect(holding.locator(`a[href="/filament/spools/${first}"]`)).toBeVisible();
 

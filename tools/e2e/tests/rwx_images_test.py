@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.ci.changes import Selection
+from tools.ci.changes import FULL, Selection
 from tools.ci.rwx_browser import browser_tasks
 from tools.e2e.rwx_images import STAGES, assembly_cli, image_tasks, sandbox_task
 from tools.process import run
@@ -62,11 +62,14 @@ class ImageBuilds(unittest.TestCase):
         self.assertLessEqual(
             {"Cargo.lock", "rust-toolchain.toml", "apps/*/service/Cargo.toml"}, set(STAGES["rust-source"])
         )
-        for service in ("printer-rust", "project-rust"):
+        for service in ("printer-rust", "project-rust", "filament-rust", "projects-fixture-rust"):
             self.assertLessEqual(set(STAGES["rust-source"]), set(STAGES[service]))
             self.assertNotIn("apps/*/service", STAGES[service])
         self.assertIn("apps/projects/service", STAGES["project-rust"])
         self.assertNotIn("apps/projects/service", STAGES["printer-rust"])
+        self.assertIn("apps/filament/service", STAGES["filament-rust"])
+        self.assertIn("apps/printers/service/migrations/postgres", STAGES["projects-fixture-rust"])
+        self.assertNotIn("apps/printers/service", STAGES["projects-fixture-rust"])
         self.assertIn("apps/*/web", STAGES["web"])
         self.assertEqual(STAGES["mocks"], ["e2e/server"])
         for inputs in STAGES.values():
@@ -82,7 +85,7 @@ class ImageBuilds(unittest.TestCase):
         self.assertFalse(os.access(plugin, os.X_OK))
 
     def test_builder_keys_hash_the_raw_manifest_and_fail_on_a_registry_error(self) -> None:
-        bases = next(task for task in image_tasks() if task["key"] == "image-bases")
+        bases = next(task for task in image_tasks(FULL.sandboxes) if task["key"] == "image-bases")
         # Use the image name as a different stand-in manifest for each base.
         inspect = 'docker() { test "$4" = --raw || return 1; printf %s "$5"; }\n'
         env = {**os.environ, "RWX_VALUES": str(self.root)}
@@ -93,12 +96,12 @@ class ImageBuilds(unittest.TestCase):
         self.assertNotEqual(run(["bash", "-c", fail + str(bases["run"])], env=env, check=False).returncode, 0)
 
     def test_only_binaries_depend_on_the_shared_cargo_build(self) -> None:
-        tasks = {t["key"]: t for t in image_tasks()}
+        tasks = {t["key"]: t for t in image_tasks(FULL.sandboxes)}
         self.assertIs(tasks["image-bases"]["cache"], False)
         for stage in STAGES:
             with self.subTest(stage=stage):
                 task = tasks[f"image-{stage}"]
-                binary = stage in {"printer-rust", "project-rust"}
+                binary = stage in {"printer-rust", "project-rust", "filament-rust", "projects-fixture-rust"}
                 self.assertEqual(task["use"], "image-rust-source" if binary else "selection")
                 self.assertIs(task["docker"], True)
                 self.assertEqual(
@@ -128,14 +131,17 @@ class ImageBuilds(unittest.TestCase):
         self.assertIn("--load", bake)
         self.assertCountEqual(
             [arg for arg in bake if arg.startswith("--set=")],
-            [f"--set=*.cache-from+=type=local,src={self.root}/{stage}" for stage in STAGES if stage != "rust-source"],
+            [
+                f"--set=*.cache-from+=type=local,src={self.root}/{stage}"
+                for stage in ("printer-rust", "project-rust", "web", "mocks")
+            ],
         )
         reporter = ["python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite]
         self.assertEqual(commands[-1], [*reporter, "python3", "-B", "-m", "tools.e2e.hosted", "test", suite, project])
         self.assertEqual(cleanup, ["docker", "buildx", "rm", "disposable-builder"])
 
     def test_each_engine_reports_under_its_own_captain_suite(self) -> None:
-        for suite in ("printers-sqlite", "printers-postgres"):
+        for suite in FULL.sandboxes:
             with self.subTest(suite=suite):
                 commands = self.commands(sandbox_task(suite))
                 reporter = ["python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite]

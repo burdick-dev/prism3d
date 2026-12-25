@@ -17,6 +17,7 @@
   - Reply on each thread and resolve it. Answer architecture findings in one PR comment.
 - Several checkouts share this machine's Docker engine. Run browser suites with [`e2e/run*.sh`](docs/development/ci.md#browser-sandboxes), which are safe to start in parallel, wait for their turn and clean up after themselves. Do not write another harness, reuse a fixed project name, or stop, prune or remove containers, images, volumes or networks your run did not create.
 - If you must start Compose yourself, use a new `-p` name and unused ports, and always finish with `docker compose -p <name> <the same -f files> down -v --rmi local`. Leftover images keep the shared build cache from being trimmed.
+- The `just` recipes that start a stack (`up`, `filament-up`, `projects-up` and `printers-up`) use fixed project names and ports for a person's own checkout ([local shortcuts](docs/development/ci.md#local-shortcuts)). Do not run them from an agent thread.
 
 ## Clean up when you finish
 

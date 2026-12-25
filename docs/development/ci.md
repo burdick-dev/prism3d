@@ -208,6 +208,10 @@ developer bodies. Serve `site/dist/` as the origin root, including `pagefind/`; 
 no server process, client framework or external search service. `site/src/` isn't an app
 coverage owner. Run the [browser tests](testing.md#which-suite-proves-it) on the same output.
 
+While editing, `just site` (`bun run --cwd site dev`) serves the pages with live reload. Search
+needs the Pagefind index, which only a build writes: `just site-preview` builds the site and
+serves `site/dist/` with search.
+
 The product page builds **before the beta** by default. To check the launch layout,
 run `PRISM3D_SITE_STAGE=beta bun run build:site` and
 `(cd e2e && PRISM3D_SITE_STAGE=beta bunx playwright test -c site.config.ts)`.

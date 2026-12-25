@@ -420,28 +420,36 @@ async fn a_machines_delete_holds_its_host_grant_until_the_write_finishes() {
     let grace = login(&app, &mut key).await;
     let printer = registered_printer(&db.pool).await;
     let mut gate = db.pool.begin().await.unwrap();
-    if db.pool.postgres().is_some() {
+    let blocker = if db.pool.postgres().is_some() {
         let lock = Query::select()
             .column("id")
+            .expr(Expr::cust("pg_backend_pid()"))
             .from("printers")
             .and_where(Expr::col("id").eq(printer))
             .lock(LockType::Update)
             .take();
-        let locked: Uuid =
-            printer_service::query_tx!(&mut gate, lock, query_scalar_with, fetch_one).unwrap();
+        let (locked, pid): (Uuid, i32) =
+            printer_service::query_tx!(&mut gate, lock, query_as_with, fetch_one).unwrap();
         assert_eq!(locked, printer);
-    }
+        Some(pid)
+    } else {
+        None
+    };
 
     let mut deletion = tokio::spawn(delete_printer(app.clone(), grace.clone(), printer));
-    tokio::select! {
+    let grant = tokio::select! {
         result = &mut deletion => panic!("deletion finished before Machines unlocked: {result:?}"),
-        () = wait_for_delete_fence(&db, profile) => {}
-    }
-    let demotion = tokio::spawn({
+        pid = wait_for_delete_fence(&db, blocker) => pid,
+    };
+    let mut demotion = tokio::spawn({
         let host = app.host.clone();
         async move { permissions::change(&host, &headers(&ada), profile, 1, Grant::Member(None)).await }
     });
-    wait_for_lock(&db.host_pool).await;
+    tokio::select! {
+        result = &mut deletion => panic!("deletion finished with Machines locked: {result:?}"),
+        result = &mut demotion => panic!("demotion finished with Machines locked: {result:?}"),
+        () = wait_for_lock(&db.host_pool, grant) => {}
+    }
     gate.commit().await.unwrap();
 
     assert_eq!(deletion.await.unwrap(), StatusCode::NO_CONTENT);
@@ -460,14 +468,15 @@ async fn a_machines_delete_waiting_on_its_host_credential_is_refused_after_revoc
     let profile = id(&preview(&app, &ada, StatusCode::OK).await);
     let printer = registered_printer(&db.pool).await;
     let mut gate = db.host_pool.begin().await.unwrap();
-    sqlx::query("select id from passkeys where profile_id=$1 for update")
-        .bind(profile)
-        .fetch_one(&mut *gate)
-        .await
-        .unwrap();
+    let blocker =
+        sqlx::query_scalar("select pg_backend_pid() from passkeys where profile_id=$1 for update")
+            .bind(profile)
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
 
     let deletion = tokio::spawn(delete_printer(app, ada, printer));
-    wait_for_lock(&db.host_pool).await;
+    wait_for_lock(&db.host_pool, blocker).await;
     sqlx::query("delete from passkeys where profile_id=$1")
         .bind(profile)
         .execute(&mut *gate)
@@ -517,41 +526,44 @@ async fn printer_is_registered(pool: &Pool, printer: Uuid) -> bool {
     .unwrap()
 }
 
-async fn wait_for_delete_fence(db: &common::Database, profile: Uuid) {
-    if let Some(pg) = db.pool.postgres() {
-        wait_for_lock(pg).await;
-        return;
+async fn wait_for_delete_fence(db: &common::Database, blocker: Option<i32>) -> i32 {
+    if let Some(pid) = blocker {
+        wait_for_lock(db.pool.postgres().unwrap(), pid).await;
     }
 
-    // SQLite exposes no writer-wait list. While the fixture owns the writer slot,
-    // observe the deletion's Host grant before issuing the competing demotion.
+    // Admission also briefly locks the profile. Only the write fence holds both
+    // profile and passkey locks in one transaction while waiting on Machines.
+    // This is observable on Host even when Machines uses SQLite.
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            match sqlx::query_scalar::<_, Uuid>(
-                "select id from profiles where id=$1 for update nowait",
+            if let Some(pid) = sqlx::query_scalar(
+                "select a.pid from pg_stat_activity a join pg_locks l on l.pid=a.pid
+                 where a.datname=current_database() and a.state='idle in transaction'
+                   and l.granted and l.mode='RowShareLock'
+                   and l.relation in ('profiles'::regclass, 'passkeys'::regclass)
+                 group by a.pid having count(distinct l.relation)=2",
             )
-            .bind(profile)
-            .fetch_one(&db.host_pool)
+            .fetch_optional(&db.host_pool)
             .await
+            .unwrap()
             {
-                Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => {
-                    break;
-                }
-                result => assert_eq!(result.unwrap(), profile),
+                return pid;
             }
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("deletion holds its Host grant while Machines is locked");
+    .expect("deletion holds its Host grant while Machines is locked")
 }
 
-async fn wait_for_lock(pool: &PgPool) {
+async fn wait_for_lock(pool: &PgPool, blocker: i32) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while !sqlx::query_scalar::<_, bool>(
             "select exists(select from pg_stat_activity
-             where datname=current_database() and wait_event_type='Lock')",
+             where datname=current_database() and wait_event_type='Lock'
+               and $1 = any(pg_blocking_pids(pid)))",
         )
+        .bind(blocker)
         .fetch_one(pool)
         .await
         .unwrap()

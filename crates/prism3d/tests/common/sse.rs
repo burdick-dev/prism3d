@@ -12,17 +12,24 @@ pub struct Stream {
 
 impl Stream {
     pub async fn open(app: &App) -> Self {
+        Self::open_with_cookie(app, None).await
+    }
+
+    /// Open a second session without replacing the fixture's default cookie.
+    pub async fn open_with_cookie(app: &App, cookie: Option<&str>) -> Self {
         tokio::time::timeout(Duration::from_secs(10), async {
-            let response = reqwest::get(format!("{}/api/printers/events", app.url))
-                .await
-                .expect("stream");
+            let mut request = super::client().get(format!("{}/api/printers/events", app.url));
+            if let Some(cookie) = cookie {
+                request = request.header("cookie", cookie);
+            }
+            let response = request.send().await.expect("stream");
             assert_eq!(response.status(), 200);
             assert_eq!(response.headers()["content-type"], "text/event-stream");
             let mut stream = Self {
                 response,
                 buffered: Vec::new(),
             };
-            assert_eq!(stream.next_block().await, ": open\n\n");
+            assert_eq!(stream.next_block().await.as_deref(), Some(": open\n\n"));
             stream
         })
         .await
@@ -39,24 +46,32 @@ impl Stream {
     /// Looks for one matching event under the caller's timeout.
     pub(super) async fn find(&mut self, kind: &str, matches: impl Fn(&Value) -> bool) -> Value {
         loop {
-            if let Some(data) = event_data(&self.next_block().await, kind).filter(&matches) {
+            let block = self.next_block().await.expect("the stream stays open");
+            if let Some(data) = event_data(&block, kind).filter(&matches) {
                 return data;
             }
         }
     }
 
-    async fn next_block(&mut self) -> String {
+    /// Check every payload, including events buffered with the opening comment.
+    pub async fn until_closed(mut self, check: impl Fn(&Value)) {
+        while let Some(block) = self.next_block().await {
+            for payload in payloads(&block) {
+                check(&payload);
+            }
+        }
+    }
+
+    async fn next_block(&mut self) -> Option<String> {
         loop {
             if let Some(end) = self.buffered.windows(2).position(|pair| pair == b"\n\n") {
                 let block = self.buffered.drain(..end + 2).collect();
-                return String::from_utf8(block).expect("text");
+                return Some(String::from_utf8(block).expect("text"));
             }
-            let chunk = self
-                .response
-                .chunk()
-                .await
-                .expect("chunk")
-                .expect("the stream stays open");
+            let Some(chunk) = self.response.chunk().await.expect("chunk") else {
+                assert!(self.buffered.is_empty(), "incomplete event at EOF");
+                return None;
+            };
             self.buffered.extend_from_slice(&chunk);
         }
     }
@@ -70,6 +85,12 @@ fn event_data(block: &str, kind: &str) -> Option<Value> {
     if name != kind {
         return None;
     }
-    let data = block.lines().find_map(|line| line.strip_prefix("data: "))?;
-    Some(serde_json::from_str(data).expect("event payload JSON"))
+    payloads(block).next()
+}
+
+fn payloads(block: &str) -> impl Iterator<Item = Value> {
+    block
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).expect("event payload JSON"))
 }

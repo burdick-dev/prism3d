@@ -237,13 +237,16 @@ async fn a_held_version_blocks_rotation_until_drop_and_rejects_stale_versions() 
             (Transaction::Postgres(tx), "55P03")
         }
         Pool::Sqlite(pool) => {
-            // Deliberately defer the reservation to the UPDATE so the
-            // competing write itself reports SQLITE_BUSY.
-            let mut tx = pool.begin().await.unwrap();
-            sqlx::query("pragma busy_timeout = 0")
-                .execute(&mut *tx)
-                .await
-                .unwrap();
+            // A zero busy timeout survives rollback. Keep it off the Host pool,
+            // where a stale-version check can race a preceding hold's rollback.
+            let options = (*pool.connect_options())
+                .clone()
+                .busy_timeout(Duration::ZERO);
+            let probe = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_lazy_with(options);
+            // Defer the reservation so the UPDATE itself reports SQLITE_BUSY.
+            let tx = probe.begin().await.unwrap();
             (Transaction::Sqlite(tx, Default::default()), "5")
         }
     };
@@ -274,10 +277,10 @@ async fn a_held_version_blocks_rotation_until_drop_and_rejects_stale_versions() 
         Ok(Some(version(CURRENT.0, ROTATED)))
     );
     for stale in [expected, version(Uuid::from_u128(4), ROTATED)] {
-        assert!(matches!(
-            adapter.hold_source(&grant, stale).await,
+        assert_eq!(
+            adapter.hold_source(&grant, stale).await.map(drop),
             Err(SourceError::Changed)
-        ));
+        );
     }
 }
 

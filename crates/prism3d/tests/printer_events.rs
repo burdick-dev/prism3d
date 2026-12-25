@@ -13,6 +13,7 @@ use common::database;
 use common::sse::Stream;
 use serde_json::Value;
 use serde_json::json;
+use uuid::Uuid;
 
 /// A Moonraker standing by, with its nozzle and bed cold.
 fn moonraker() -> axum::Router {
@@ -115,6 +116,120 @@ async fn a_printer_added_is_sent_as_the_list_shows_it() {
     let printer = stream.next_where("printer", names(&id)).await;
     assert_eq!(printer["name"], "Voron");
     assert_eq!(printer["address"], format!("http://{address}"));
+}
+
+const FIRST: Uuid = Uuid::from_u128(1);
+const SECOND: Uuid = Uuid::from_u128(2);
+
+/// Seed before serving, without resuming sessions: only API writes can change these cards.
+async fn finished_printers(db: &common::Database) -> common::App {
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into printers (id, name, address, status, job_state) values
+             ($1, 'First', 'http://127.0.0.1:9', 'connected', 'complete'),
+             ($2, 'Second', 'http://127.0.0.1:10', 'connected', 'complete')"
+        )
+        .bind(FIRST)
+        .bind(SECOND),
+        execute
+    )
+    .unwrap();
+    common::serve(db).await
+}
+
+async fn clear_plate(app: &common::App, id: Uuid) {
+    let response = common::client()
+        .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
+        .json(&json!({"ended_at": null}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+}
+
+async fn expect_cleared(stream: &mut Stream, id: Uuid) {
+    let (kind, card) = stream.next_event().await;
+    assert_eq!(kind, "printer");
+    assert_eq!(card["id"], json!(id));
+    assert_eq!(card["plate_cleared"], true);
+}
+
+async fn remove(app: &common::App, id: Uuid) -> reqwest::StatusCode {
+    common::client()
+        .delete(format!("{}/api/printers/{id}", app.url))
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
+/// A leaked event could arrive on either side of the second printer's update in one batch.
+/// Wait for that update before committing its removal, then check both events unfiltered.
+async fn only_the_second_printer_changes(app: &common::App, stream: &mut Stream) {
+    clear_plate(app, SECOND).await;
+    expect_cleared(stream, SECOND).await;
+
+    assert_eq!(remove(app, SECOND).await, 204);
+    assert_eq!(
+        stream.next_event().await,
+        ("removed".into(), json!({"id": SECOND}))
+    );
+}
+
+#[tokio::test]
+async fn a_printer_removal_is_announced_only_when_its_commit_succeeds() {
+    let db = database().await;
+    let app = finished_printers(&db).await;
+    let mut stream = Stream::open(&app).await;
+
+    // A deferred reference rejects the commit after the printer has been deleted.
+    machines_sql!(
+        &db.pool,
+        sqlx::query(
+            "create table held_printer (
+                id uuid references printers(id) deferrable initially deferred
+            )"
+        ),
+        execute
+    )
+    .unwrap();
+    machines_sql!(
+        &db.pool,
+        sqlx::query("insert into held_printer values ($1)").bind(FIRST),
+        execute
+    )
+    .unwrap();
+    assert_eq!(remove(&app, FIRST).await, 500);
+    only_the_second_printer_changes(&app, &mut stream).await;
+
+    let saved: Vec<Value> = reqwest::get(format!("{}/api/printers", app.url))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0]["id"], json!(FIRST));
+
+    machines_sql!(&db.pool, sqlx::query("delete from held_printer"), execute).unwrap();
+    assert_eq!(remove(&app, FIRST).await, 204);
+    assert_eq!(
+        stream.next_event().await,
+        ("removed".into(), json!({"id": FIRST}))
+    );
+}
+
+#[tokio::test]
+async fn clearing_an_already_clear_plate_does_not_resend_the_printer() {
+    let db = database().await;
+    let app = finished_printers(&db).await;
+    let mut stream = Stream::open(&app).await;
+    clear_plate(&app, FIRST).await;
+    expect_cleared(&mut stream, FIRST).await;
+
+    clear_plate(&app, FIRST).await;
+    only_the_second_printer_changes(&app, &mut stream).await;
 }
 
 #[tokio::test]

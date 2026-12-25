@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use super::App;
 
+const EVENT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// An open `GET /api/printers/events`, read an event at a time.
 pub struct Stream {
     response: reqwest::Response,
@@ -38,7 +40,7 @@ impl Stream {
 
     /// The next event of `kind` whose data `matches`, within 10 seconds.
     pub async fn next_where(&mut self, kind: &str, matches: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(Duration::from_secs(10), self.find(kind, matches))
+        tokio::time::timeout(EVENT_TIMEOUT, self.find(kind, matches))
             .await
             .unwrap_or_else(|_| panic!("a {kind} event within 10 seconds"))
     }
@@ -49,6 +51,21 @@ impl Stream {
             let block = self.next_block().await.expect("the stream stays open");
             if let Some(data) = event_data(&block, kind).filter(&matches) {
                 return data;
+            }
+        }
+    }
+
+    /// Skip comments only: an unexpected event must not disappear while waiting for a change.
+    pub async fn next_event(&mut self) -> (String, Value) {
+        let deadline = tokio::time::Instant::now() + EVENT_TIMEOUT;
+        loop {
+            let block = tokio::time::timeout_at(deadline, self.next_block())
+                .await
+                .expect("an event within 10 seconds")
+                .expect("the stream stays open");
+            if let Some(name) = event_name(&block) {
+                let data = payloads(&block).next().expect("event data");
+                return (name.to_owned(), data);
             }
         }
     }
@@ -77,12 +94,13 @@ impl Stream {
     }
 }
 
+fn event_name(block: &str) -> Option<&str> {
+    block.lines().find_map(|line| line.strip_prefix("event: "))
+}
+
 /// Only decode the payload of the requested event; other events and comments are irrelevant.
 fn event_data(block: &str, kind: &str) -> Option<Value> {
-    let name = block
-        .lines()
-        .find_map(|line| line.strip_prefix("event: "))?;
-    if name != kind {
+    if event_name(block)? != kind {
         return None;
     }
     payloads(block).next()

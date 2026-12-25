@@ -307,6 +307,54 @@ async fn a_change_rolled_back_is_never_announced() {
 }
 
 #[tokio::test]
+async fn a_shelf_removal_is_announced_only_when_its_commit_succeeds() {
+    let service = support::standalone().await;
+    let mut stream = Stream::open(&service).await;
+    let places = |code: &str| ("places".to_string(), json!({"ids": [code]}));
+    let shelf = add_shelf(&service, "Shelf A").await;
+    let path = format!("/api/filament/places/{shelf}");
+    assert_eq!(stream.next().await, places(&shelf));
+
+    // Let the DELETE succeed, but refuse its COMMIT on this fixture only.
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query(
+            "create table held_shelf (
+                code text references places(code) deferrable initially deferred
+            )"
+        ),
+        execute
+    )
+    .unwrap();
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("insert into held_shelf values ($1)").bind(&shelf),
+        execute
+    )
+    .unwrap();
+    let (status, failure) = service.send(reqwest::Method::DELETE, &path, None).await;
+    assert_eq!(status, 500, "{failure}");
+    assert_eq!(service.get(&path).await["place"]["code"], shelf);
+
+    // Another committed place closes the window, even if both codes were batched.
+    let other = add_shelf(&service, "Shelf B").await;
+    assert_eq!(stream.next().await, places(&other));
+
+    crate::owner_sql!(
+        &service.pool,
+        sqlx::query("delete from held_shelf"),
+        execute
+    )
+    .unwrap();
+    assert_eq!(
+        service.send(reqwest::Method::DELETE, &path, None).await.0,
+        204
+    );
+    assert_eq!(stream.next().await, places(&shelf));
+    assert_eq!(service.fetch(&path).await.status(), 404);
+}
+
+#[tokio::test]
 async fn postgres_listener_loss_tells_every_stream_to_read_again() {
     let service = service().await;
     // Only Postgres uses LISTEN on a dedicated server connection.

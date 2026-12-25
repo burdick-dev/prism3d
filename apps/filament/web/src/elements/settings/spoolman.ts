@@ -89,7 +89,7 @@ export class SpoolmanCard extends Card {
     const intro = this.context?.standaloneFilament
       ? "For Moonraker, OctoPrint and other tools that expect a Spoolman server. Anyone at an allowed address can change inventory. Allow specific hosts, not an entire network."
       : "Moonraker, OctoPrint and Home Assistant can use your spools as if this were a Spoolman server. They can't sign in, so only the addresses listed here can reach it, and a browser never can.";
-    return card("Spoolman-compatible API", "Workshop", this.body(), intro);
+    return card("spoolman-access", "Spoolman-compatible API", "Workshop", this.body(), intro);
   }
 
   private body() {

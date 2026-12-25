@@ -59,13 +59,13 @@ export class InvoiceCard extends Card {
 
   render() {
     if (!this.available) return nothing;
-    const title = this.context?.standaloneFilament ? "Invoice reading" : "Model for reading invoices";
     const error = this.readError();
     const signedOut =
       (error instanceof Refusal && error.status === 401 && !this.context?.ingressPath) ||
       this.choices.value?.status === "signed-out";
     return card(
-      title,
+      "invoice-reading",
+      this.context?.standaloneFilament ? "Invoice reading" : "Model for reading invoices",
       signedOut ? null : "Your profile",
       signedOut ? this.signedOut() : this.body(error),
       undefined,

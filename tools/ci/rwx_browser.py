@@ -4,7 +4,7 @@ import shlex
 
 from tools.ci.changes import APPS, Selection
 from tools.ci.rwx_owners import PYTHON
-from tools.e2e.rwx_images import image_tasks, sandbox_task
+from tools.e2e.rwx_images import composed_receipts, image_tasks, sandbox_task
 from tools.process import ToolError
 
 
@@ -96,4 +96,5 @@ def browser_tasks(plan: Selection) -> list[dict[str, object]]:
         *([_printers_web()] if "printers" in plan.standalone else []),
         *(image_tasks(plan.sandboxes) if plan.sandboxes else []),
         *(sandbox_task(suite) for suite in plan.sandboxes),
+        *([composed_receipts()] if plan.composed else []),
     ]

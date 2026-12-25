@@ -4,7 +4,7 @@ This guide is how a test is written and how a reviewer judges one. A passing tes
 
 How to run the suites, what CI checks and the coverage floors are in [CI and tooling](ci.md).
 
-The affected-owner CI runs the small [composed Workshop check](../../e2e/composed.md) for changes that cross owners. Run affected [wider local E2E scenarios](ci.md#temporary-local-only-e2e) locally and record the candidate, commands and results in the PR. CI selection changes where E2E runs, not what the suites must prove.
+The affected-owner CI runs the [composed Workshop check](../../e2e/composed.md) on SQLite and PostgreSQL for app implementation and cross-owner changes. Run affected [wider local E2E scenarios](ci.md#temporary-local-only-e2e) locally and record the candidate, commands and results in the PR. CI selection changes where E2E runs, not what the suites must prove.
 
 ## Which suite proves it
 

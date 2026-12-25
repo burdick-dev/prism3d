@@ -3,7 +3,7 @@
 import shlex
 from collections.abc import Sequence
 
-from tools.e2e.hosted import sandbox_args
+from tools.e2e.hosted import COMPOSED_BACKENDS, sandbox_args
 from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, SUITES
 
 # Keep the caches outside both the checkout and the Docker build contexts.
@@ -187,6 +187,9 @@ def sandbox_task(suite: str) -> dict[str, object]:
     if sandbox_args(suite)[0] == "printers":
         uses.append("printers-web")
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
+    receipt = []
+    if suite.startswith("composed-"):
+        receipt = ["sha=$(git rev-parse HEAD)", f'printf "%s" "{suite}:$sha" > "$RWX_VALUES/receipt"']
     return {
         "key": suite,
         "use": uses,
@@ -205,6 +208,26 @@ def sandbox_task(suite: str) -> dict[str, object]:
                 f'export {COMPOSED_IMAGE_PROJECT}="prism3d-e2e-images-$RWX_TASK_ID"',
                 f"python3 -B -m tools.e2e.hosted bake {suite} | docker buildx bake --file - --load {caches} default",
                 f"python3 -B -m tools.ci.rwx_results Playwright {suite} python3 -B -m tools.e2e.hosted test {suite}",
+                *receipt,
             ]
         ),
+    }
+
+
+def composed_receipts() -> dict[str, object]:
+    """Require both fresh results on the selection checkout, independent of the emitted cells."""
+    env = {}
+    commands = ["set -eu", "sha=$(git rev-parse HEAD)"]
+    for engine in COMPOSED_BACKENDS:
+        suite = f"composed-{engine}"
+        key = engine.upper()
+        env[key] = "${{ tasks." + suite + ".values.receipt }}"
+        commands.append(f'test "${key}" = "{suite}:$sha" || {{ echo "Invalid {suite} receipt for $sha"; exit 1; }}')
+    return {
+        "key": "workshop-receipts",
+        "use": "selection",
+        "cache": False,
+        "env": env,
+        "run": "\n".join(commands),
+        "outputs": {"filesystem": False},
     }

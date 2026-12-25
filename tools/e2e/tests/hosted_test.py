@@ -16,6 +16,7 @@ class HostedSandbox(unittest.TestCase):
 
     def test_bake_and_playwright_use_the_same_sandbox_and_engine(self) -> None:
         for cell, args in (
+            ("composed-sqlite", ["composed"]),
             ("composed-postgres", ["composed-postgres"]),
             ("printers-sqlite", ["printers", "--engine", "sqlite"]),
             ("printers-postgres", ["printers", "--engine", "postgres"]),
@@ -48,7 +49,7 @@ class HostedSandbox(unittest.TestCase):
 
     def test_cannot_substitute_a_local_suite_or_silently_rebuild_without_image_tags(self) -> None:
         with patch.object(sandbox, "main") as test, patch.object(hosted, "run") as build:
-            for cell in ("printers", "printers-mixed", "settings-postgres", "composed-sqlite"):
+            for cell in ("printers", "printers-mixed", "settings-postgres", "composed", "composed-mixed"):
                 self.assertNotEqual(hosted.main(["test", cell]), 0)
             del os.environ[sandbox.COMPOSED_IMAGE_PROJECT]
             for action in ("test", "bake"):

@@ -1,0 +1,94 @@
+---
+import "../../../../../../shared/web/help-article.css";
+import ApiText from "../../../../components/ApiText.astro";
+import Schema from "../../../../components/Schema.astro";
+import { authentication, endpoints } from "../../../../developers.ts";
+import { examples } from "../../../../examples.ts";
+import DocsShell from "../../../../layouts/DocsShell.astro";
+import type { Endpoint } from "../../../../openapi.ts";
+import "../../../../styles/reference.css";
+
+export function getStaticPaths() {
+  return endpoints.map((entry) => ({
+    params: { api: entry.api, operation: entry.operationId },
+    props: { entry },
+  }));
+}
+interface Props { readonly entry: Endpoint }
+const { entry } = Astro.props;
+const label = `API reference › ${entry.label}`;
+---
+<DocsShell title={entry.title} label={label} href={entry.href}>
+  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`}>
+    <h1>{entry.title}</h1>
+    <p class="method"><span>{entry.method}</span> <code>{entry.path}</code></p>
+    {entry.description?.trim().split("\n\n").map((paragraph) => <p><ApiText text={paragraph} /></p>)}
+    {entry.scopes.map(({ name, description, tokenUrl }) => (
+      <p>OAuth 2.0 · <a href={authentication.href}><code>{name}</code></a> · {description}
+        <br />Client credentials: <code>{tokenUrl}</code>
+      </p>
+    ))}
+    {entry.parameters.length > 0 && (
+      <Fragment>
+        <h2 id="parameters">Parameters</h2>
+        <table aria-labelledby="parameters">
+          <thead><tr><th>Name</th><th>In</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            {entry.parameters.map(({ name, in: location, required, description, schema }) => (
+              <tr>
+                <td>{name}</td>
+                <td>{location}</td>
+                <td>{[schema["enum"] ?? schema["type"]].flat().join(" | ")}</td>
+                <td>
+                  {required && <strong>Required. </strong>}
+                  {description && <ApiText text={description} />}
+                  {schema["default"] !== undefined && <> Default: <code>{String(schema["default"])}</code>.</>}
+                  {schema["format"] && <> Format: <code>{String(schema["format"])}</code>.</>}
+                  {schema["minimum"] !== undefined && <> Minimum: <code>{String(schema["minimum"])}</code>.</>}
+                  {schema["maximum"] !== undefined && <> Maximum: <code>{String(schema["maximum"])}</code>.</>}
+                  {schema["pattern"] && <Schema label={name} type={location} schema={schema} />}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Fragment>
+    )}
+    {entry.requestBody && (
+      <Fragment>
+        <h2 id="request">Request body{entry.requestBody.required && " · required"}</h2>
+        {Object.entries(entry.requestBody.content).map(([type, media]) => (
+          <Schema label="Request" type={type} schema={media.schema} />
+        ))}
+      </Fragment>
+    )}
+    <h2 id="responses">Responses</h2>
+    <table aria-labelledby="responses">
+      <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+      <tbody>
+        {Object.entries(entry.responses).map(([status, response]) => (
+          <tr>
+            <td>{status}</td>
+            <td>
+              <ApiText text={response.description} />
+              {Object.entries(response.headers).map(([name, header]) => (
+                <p><code>{name}</code>: <ApiText text={header.description} /></p>
+              ))}
+              {Object.entries(response.content).map(([type, media]) => (
+                <Schema label={status} type={type} schema={media.schema} />
+              ))}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </article>
+  <aside slot="contents" class="examples help-article" aria-label="Examples">
+    {examples(entry).map(({ label, text }) => (
+      <figure>
+        <figcaption class="label">{label}</figcaption>
+        <pre><code>{text}</code></pre>
+      </figure>
+    ))}
+  </aside>
+</DocsShell>

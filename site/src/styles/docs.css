@@ -4,6 +4,23 @@
   grid-template-columns: 17.5rem minmax(0, 1fr) 15rem;
 }
 
+.developers pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.developers .sections {
+  max-height: 100dvh;
+  overflow-y: auto;
+  position: sticky;
+  top: 0;
+}
+
+.developers .phone-sections .sections {
+  position: static;
+  max-height: 55dvh;
+}
+
 .sections {
   padding: 1.5rem 1rem;
   border-right: 1px solid var(--line);

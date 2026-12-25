@@ -1,0 +1,87 @@
+import { expect, type Page, test } from "@playwright/test";
+
+async function navigation(page: Page) {
+  const disclosure = page.locator(".phone-sections > summary");
+  if (await disclosure.isVisible()) await disclosure.press("Enter");
+  return page.getByRole("navigation", { name: "Documentation" });
+}
+
+for (const width of [1440, 390, 320]) {
+  test(`at ${width}px the developer cards lead to keyboard-accessible APIs and schemas`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/developers/");
+    const cards = page.getByRole("navigation", { name: "Developers" }).getByRole("link");
+    await expect(cards).toHaveCount(3);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await cards.evaluateAll((links) => new Set(links.map((a) => a.getBoundingClientRect().x)).size)).toBe(
+      width === 1440 ? 3 : 1,
+    );
+    await page.screenshot({ path: info.outputPath("developers.png") });
+    await cards.filter({ has: page.getByRole("heading", { name: "API reference" }) }).press("Enter");
+    await expect(page).toHaveURL("/developers/api/filament/getToken/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const examples = page.getByRole("complementary", { name: "Examples" });
+    const request = examples.locator("pre").first();
+    await expect(request).toBeVisible();
+    const left = await page.getByRole("main").boundingBox();
+    const right = await request.boundingBox();
+    if (!left || !right) throw new Error("Missing endpoint or request panel");
+    if (width === 1440) expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+    else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+    await page.screenshot({ path: info.outputPath("token.png") });
+    const schema = page.getByRole("main").locator("details").first();
+    await schema.locator("summary").press("Enter");
+    await expect(schema.locator("pre")).toBeVisible();
+    expect(JSON.parse((await schema.locator("pre").textContent()) ?? "null").required).toEqual([
+      "grant_type",
+      "client_id",
+      "client_secret",
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const nav = await navigation(page);
+    await nav.locator('[href="/developers/api/spoolman/findSpools/"]').press("Enter");
+    await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Responses" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("spoolman.png") });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`at ${width}px a guide links to its operation and local search finds the quickstart`, async ({
+    page,
+    baseURL,
+  }) => {
+    const origins = new Set<string>();
+    page.on("request", (request) => origins.add(new URL(request.url()).origin));
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/developers/");
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: "Integration guides" }).press("Enter");
+    await main.getByRole("link", { name: "read inventory" }).press("Enter");
+    await main.getByRole("link", { name: "List spools" }).press("Enter");
+    await expect(page).toHaveURL("/developers/api/filament/listSpools/");
+    const query = (await navigation(page)).getByRole("searchbox");
+    await query.fill("docker compose");
+    await query.press("Enter");
+    await main.locator('a[href^="/developers/contribute/"]').press("Enter");
+    await expect(main.locator("pre").first()).toBeVisible();
+    await expect(main.getByRole("article").getByRole("link")).toHaveAttribute(
+      "href",
+      "https://github.com/burdick-dev/prism3d",
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect([...origins]).toEqual([baseURL]);
+    await page.goto("/developers/");
+    await main.getByRole("link", { name: "How to contribute" }).press("Enter");
+    await expect(page).toHaveURL("/developers/contribute/");
+  });
+}
+
+test("local search opens the matching operation section without expanding a hidden schema", async ({ page }) => {
+  await page.goto("/docs/search/?q=allow_archived");
+  const match = page.getByRole("main").locator('a[href="/developers/api/spoolman/findSpools/#parameters"]');
+  await match.press("Enter");
+  await expect(page.locator("h2:target")).toHaveId("parameters");
+  await expect(page.getByRole("cell", { name: "allow_archived", exact: true })).toBeVisible();
+});

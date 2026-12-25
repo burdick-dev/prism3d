@@ -1,5 +1,6 @@
 ---
 import { groups } from "../catalog.ts";
+import { destinations } from "../developers.ts";
 import Brand from "./Brand.astro";
 ---
 <footer class="site-footer">
@@ -17,7 +18,7 @@ import Brand from "./Brand.astro";
   </section>
   <section>
     <h2 class="label">Developers</h2>
-    <a href="/developers/">Developers</a>
+    {destinations.map(({ title, href }) => <a href={href}>{title}</a>)}
   </section>
   <section>
     <h2 class="label">Project</h2>

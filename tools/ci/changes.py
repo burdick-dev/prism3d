@@ -289,7 +289,6 @@ OWNER_INPUTS = {
         "e2e/projects-standalone.Caddyfile",
         "e2e/projects-postgres.yaml",
         "e2e/projects-owner-files.ts",
-        "e2e/projects-passkey.ts",
     ),
 }
 

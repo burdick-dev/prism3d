@@ -40,7 +40,6 @@ help-page .help-page-trail {
 }
 
 help-page .help-page-title-link,
-help-page .help-page-step,
 help-page .help-page-back,
 help-page .help-page-topic {
   display: flex;
@@ -57,7 +56,6 @@ help-page .help-page-title-link::after {
   color: var(--muted);
 }
 
-help-page .help-page-step:hover,
 help-page .help-page-crumb:hover,
 help-page .help-page-title-link:hover {
   text-decoration: underline;
@@ -94,18 +92,6 @@ help-page .help-page-not-found {
 help-page .help-page-docs {
   font: var(--type-body-strong);
   color: var(--ink);
-}
-
-help-page .help-page-neighbors {
-  display: flex;
-  gap: 1rem;
-  border-block-start: 1px solid var(--line);
-  padding-block-start: 0.5rem;
-}
-
-help-page .help-page-step[rel="next"] {
-  margin-inline-start: auto;
-  text-align: end;
 }
 
 @media (width < 900px) {

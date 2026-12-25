@@ -108,7 +108,7 @@ function fragment(body: string) {
   return { body: new Blob([body], { type: "text/html" }) };
 }
 
-test("a bookmark renders converter content, neighboring pages and ingress-aware section links", async () => {
+test("a bookmark keeps contents and ingress-aware section links without a previous or next footer", async () => {
   document.documentElement.dataset["filamentHost"] = "home-assistant";
   document.documentElement.dataset["ingressPath"] = "/ingress";
   window.history.replaceState(null, "", "/ingress/help/filament/spools#storage");
@@ -172,11 +172,13 @@ echo example
     ["https://prism3d.app/films/setup/", "_blank"],
     ["https://example.org/guide", "_blank"],
   ]);
-  const steps = within(view.getByRole("navigation", { name: "Adjacent pages" }));
-  expect(steps.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-    "/ingress/help/help/start",
-    "/ingress/help/filament/places",
-  ]);
+  expect(view.getAllByRole("navigation")).toHaveLength(1);
+  expect(
+    view
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("rel"))
+      .filter((rel) => rel === "prev" || rel === "next"),
+  ).toEqual([]);
   const contents = within(view.getByRole("navigation", { name: "Help contents" }));
   expect(contents.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/ingress/help/filament/spools");
 });

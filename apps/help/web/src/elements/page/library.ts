@@ -132,21 +132,9 @@ class HelpLibrary extends LitElement {
         page
           ? html`<help-article-view .runtime=${this.runtime} .page=${page}
           .source=${group.source} .section=${fragment()}></help-article-view>
-        ${card ? html`<a class="help-page-docs" href=${appHref(`/settings#${card}`)}>Open Settings →</a>` : nothing}
-        ${this.#neighbors(page.id)}`
+        ${card ? html`<a class="help-page-docs" href=${appHref(`/settings#${card}`)}>Open Settings →</a>` : nothing}`
           : group.state()
       }`;
-  }
-
-  #neighbors(id: string) {
-    const pages = this.#groups.flatMap((group) => group.pages);
-    const index = pages.findIndex((page) => page.id === id);
-    const previous = pages[index - 1];
-    const next = pages[index + 1];
-    return html`<nav class="help-page-neighbors" aria-label="Adjacent pages">
-      ${previous ? html`<a class="help-page-step" rel="prev" href=${helpHref(previous.id)}>← ${previous.title}</a>` : nothing}
-      ${next ? html`<a class="help-page-step" rel="next" href=${helpHref(next.id)}>${next.title} →</a>` : nothing}
-    </nav>`;
   }
 }
 

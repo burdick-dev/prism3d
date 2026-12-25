@@ -1,4 +1,4 @@
-# RWX enforces these targets on PR LCOV. Actions publishes an independent comparison:
+# RWX enforces these targets on PR LCOV. Actions publishes on Main:
 #   project: total coverage must be at least 95%.
 #   patch:   at least 95% of the lines a pull request adds or changes must be covered.
 # Both paths check individual changed files in tools/ci/coverage/file_floors.py
@@ -7,7 +7,7 @@
 # Partial uploads wait for every flag on the exact tested base. CI requests a verdict only
 # after Codecov has processed this attempt's uploads. Do not carry the old rust/web flags
 # alongside the owner flags: overlapping coverage can mask an owner's misses.
-# Playwright produces no coverage and is checked separately by Repository.
+# Playwright produces no coverage and runs separately on RWX.
 codecov:
   # Repository waits for Codecov. Don't make Codecov wait for Repository.
   require_ci_to_pass: false

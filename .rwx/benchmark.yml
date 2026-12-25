@@ -1,4 +1,4 @@
-# Required PR aggregate and Main coverage. Actions independently publishes comparison reports.
+# Required PR aggregate and Main coverage. Actions publishes Main reports separately.
 on:
   cli:
     init:

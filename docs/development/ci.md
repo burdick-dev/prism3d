@@ -132,6 +132,7 @@ Use `python3 -m tools.ci.local_plan` to preview PR tasks without installers or t
 - `rust-lint` and `rust-<lane>`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs. `coverage` combines their selected LLVM coverage inputs.
 - `web-<owner>` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `browser-<app>`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
+- `visual-report`: [compare web changes](#visual-changes) with the exact main commit the pull request was tested against
 - `image-*`: build the [selected sandbox images](#rwx-image-builds) after selection, in parallel with owner checks.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
@@ -331,7 +332,7 @@ On each tested merge, [owner evidence](../../tools/ci/rwx_evidence.py) binds the
 definition to the Git paths, modes and blob IDs covered by its input filters. This includes the
 toolchain definition, lockfiles, test runner and fixture definitions. Engine passes share one
 Rust task; changes to those passes invalidate the whole task. The job PostgreSQL and RustFS images
-are digest-pinned. The shared fallback tests and Chromium jobs run fresh because their PostgreSQL
+are digest-pinned. The shared fallback tests and Chromium test suites run fresh because their PostgreSQL
 tag or system packages can move. RWX also keys the inherited tool and dependency files.
 
 Only a successful owner command records its input fingerprint and the SHA-256 of each raw output.
@@ -626,8 +627,32 @@ The JSON beside each PNG records computed styles and bounding boxes in CSS pixel
 element ID. A missing mapped element has `null` properties. Changing the list of targets
 in a scenario changes both sides of the comparison.
 
-This command renders both trees locally every time. CI selection, caching main by commit and
-artifact upload are still part of [#886](https://github.com/burdick-dev/prism3d/issues/886).
+The local command renders both trees every time. On a pull request, [RWX](#rwx-primary-check)
+selects the comparison for changes under `apps/*/web`, `host/web`, `shared/web` or to the root
+`package.json` or `bun.lock`. It skips docs, unit tests and declarations. A change to a service,
+an app's help pages, `site/`, browser scenarios or CI tooling alone doesn't select it, even if
+the same change selects web owners or the full test matrix.
+
+1. `visual-source` exports the tested merge's first parent, not a moving branch or the event base.
+2. `visual-base` builds and renders that export. Its [RWX cache key](https://www.rwx.com/docs/caching)
+   includes the base SHA, exported web files, Bun and Node installation, capture code, fixtures
+   and Playwright lockfile. Ordinary candidate app edits don't invalidate it. It caches Chromium
+   and its system packages **with** the captures so both renders use the same environment. It
+   doesn't export a writable tool cache or need a secret.
+3. `visual-report` inherits that container filesystem, verifies the base SHA and always renders
+   the tested merge afresh. The task must produce the report, not an empty diff. It has no verdict.
+
+Follow **RWX: Prism3D** on the PR head to the run. With an authenticated RWX CLI and its run ID:
+
+```sh
+rwx artifacts download "$RUN_ID" --task selection merge --output merge.txt
+rwx artifacts download "$RUN_ID" --task visual-report visual-report --auto-extract --output visual-report
+```
+
+Check the `merge` tuple (tested merge, base, PR head) against the head under review and
+`visual-report/report.json`'s `base`. Use only that run's directory artifact, subject to normal RWX
+retention. A missing or expired artifact isn't an empty report. The `selection` artifact records
+`visual=false` when no render was requested. Treat PR output as untrusted data.
 
 ### Package checks
 

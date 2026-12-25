@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from tools.e2e.sandbox import E2E, take_turn
 from tools.e2e.visual_report import write_report
@@ -18,10 +18,8 @@ SCREENS = {"printers": "fleet", "filament": "my-spools"}
 INSTALL = ["bun", "install", "--frozen-lockfile"]
 
 
-def export_main(sha: str, directory: Path) -> Path:
+def archive_main(sha: str, archive: Path) -> None:
     """Keep main's workspace, lockfile and generated assets away from the candidate's."""
-    source = directory / "main"
-    archive = directory / "main.zip"
     paths = [
         "apps/*/web/*",
         "apps/*/help/*",
@@ -33,9 +31,15 @@ def export_main(sha: str, directory: Path) -> Path:
         "bun.lock",
     ]
     run(["git", "archive", "--format=zip", "--output", archive, sha, "--", *paths], cwd=ROOT)
+
+
+def unpack_main(sha: str, archive: Path, source: Path) -> None:
     with ZipFile(archive) as workspace:
+        # git archive records the commit ID in the ZIP comment.
+        if workspace.comment != sha.encode():
+            raise ToolError(f"{archive} does not contain main at {sha}")
         workspace.extractall(source)
-    return source
+    run(INSTALL, cwd=source)
 
 
 def render(source: Path, captures: Path) -> None:
@@ -59,10 +63,11 @@ def compare() -> None:
     sha = output(["git", "rev-parse", "--verify", "origin/main^{commit}"], cwd=ROOT).strip()
     with TemporaryDirectory(prefix="prism3d-visual-") as scratch, socket.socket() as place:
         work = Path(scratch)
-        main = export_main(sha, work)
+        main = work / "main"
+        archive_main(sha, work / "main.zip")
+        unpack_main(sha, work / "main.zip", main)
         # The candidate scenarios also import web fixtures when driving main.
         run(INSTALL, cwd=ROOT)
-        run(INSTALL, cwd=main)
         run(INSTALL, cwd=E2E)
         run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
         take_turn(place)
@@ -76,13 +81,40 @@ def compare() -> None:
         print(report / "report.json")
 
 
+def hosted(stage: str) -> None:
+    """Only the base task can be restored. Check its identity before comparing a fresh merge."""
+    exit_on_signals()
+    sha = os.environ.get("MAIN_SHA")
+    if not sha:
+        raise ToolError("Missing tested merge's first parent (MAIN_SHA)")
+    work = ROOT / "target/visual"
+    archive = work / "main.zip"
+    before = work / "before"
+    if stage == "export":
+        work.mkdir(parents=True)
+        archive_main(sha, archive)
+        return
+    with socket.socket() as place, TemporaryDirectory() as directory:
+        take_turn(place)
+        if stage == "base":
+            source = Path(directory) / "main"
+            unpack_main(sha, archive, source)
+            render(source, before)
+            (before / "commit").write_text(sha)
+            return
+        if (before / "commit").read_text() != sha:
+            raise ToolError(f"Expected visual captures from main at {sha}")
+        render(ROOT, work / "after")
+        write_report(work, work / "report", sha, SCREENS.values())
+
+
 def main(argv: Sequence[str]) -> int:
-    if argv:
-        print("Usage: python3 -m tools.e2e.visual", file=sys.stderr)
+    if argv and (len(argv) != 1 or argv[0] not in ("export", "base", "report")):
+        print("Usage: python3 -m tools.e2e.visual [export|base|report]", file=sys.stderr)
         return 2
     try:
-        return exit_status(compare)
-    except OSError as error:
+        return exit_status(lambda: hosted(argv[0]) if argv else compare())
+    except (OSError, BadZipFile) as error:
         print(f"Cannot render visual report: {error}", file=sys.stderr)
         return 1
 

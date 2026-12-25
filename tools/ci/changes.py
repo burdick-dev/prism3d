@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import CHECKS, HELP_PAGES, checks_for
+from tools.ci.check_inputs import CHECKS, HELP_PAGES, VISUAL_INPUTS, WEB_TESTS, checks_for
 from tools.ci.check_steps import JOBS, PACKAGE
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
@@ -64,6 +64,7 @@ class Selection:
     integration: frozenset[str] = frozenset()
     checks: frozenset[str] = frozenset()
     standalone: frozenset[str] = frozenset()
+    visual: bool = False
 
     @property
     def sandboxes(self) -> list[str]:
@@ -109,6 +110,7 @@ class Selection:
             "rust-lint": sorted(self.rust_lint),
             "checks": sorted(self.checks),
             "tool-jobs": sorted(self.tool_jobs),
+            "visual": self.visual,
         }
         return {key: json.dumps(value, separators=(",", ":")) for key, value in values.items()}
 
@@ -388,6 +390,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
         frozenset().union(*(plan.integration for plan in selected)),
         frozenset().union(*(plan.checks for plan in selected)),
         frozenset().union(*(plan.standalone for plan in selected)),
+        visual=any(matches(path, VISUAL_INPUTS) and not matches(path, (*WEB_TESTS, *DOCUMENTATION)) for path in paths),
     )
 
 

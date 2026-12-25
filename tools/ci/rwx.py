@@ -17,8 +17,8 @@ from tools.ci.rwx_owners import Task, coverage_gate, coverage_task, rust_tasks, 
 from tools.process import ToolError, exit_status, output
 
 
-def tasks_for(plan: Selection) -> list[Task]:
-    tasks = [*check_tasks(plan), *rust_tasks(plan), *web_tasks(plan), *browser_tasks(plan)]
+def tasks_for(plan: Selection, base: str = "origin/main") -> list[Task]:
+    tasks = [*check_tasks(plan), *rust_tasks(plan), *web_tasks(plan), *browser_tasks(plan, base)]
     # Match git/clone's metadata-only cache policy without changing the public tested-merge checkout.
     for task in tasks:
         uses = task["use"]
@@ -85,13 +85,14 @@ def generate(env: Mapping[str, str]) -> None:
         tasks = main_tasks(sha)
     else:
         plan = write_selection(env)
-        tasks = tasks_for(plan)
+        base = tested_merge(env).base_sha if plan.coverage else ""
+        tasks = tasks_for(plan, base)
         # Bind only tested-merge producers, before adding installers and first-parent tasks.
         bind_inputs(tasks)
         if setup(tasks)["web"]:
             tasks.append(web_dependencies(main=False))
-        if plan.coverage:
-            tasks.extend(main_tasks(tested_merge(env).base_sha))
+        if base:
+            tasks.extend(main_tasks(base))
     for name, required in setup(tasks).items():
         (Path(env["RWX_VALUES"]) / name).write_text("yes" if required else "no")
     if tasks:

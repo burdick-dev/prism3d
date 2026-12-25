@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 
 from tools.ci.browser_apps import published_uses
 from tools.ci.changes import APPS, FULL, SERVICES, WEB, Selection, select
@@ -23,10 +24,10 @@ class Changes(unittest.TestCase):
         self.assertEqual(docs, Selection(checks=frozenset({"docs"})))
         self.assertEqual(docs.tool_jobs, frozenset())
         self.assertEqual(self.plan("LICENSE", ".github/CODEOWNERS"), Selection())
+        self.assertEqual(self.plan("apps/new-app/web/index.ts"), replace(FULL, visual=True))
         for paths in (
             (),
             ("new-build-input.toml",),
-            ("apps/new-app/web/index.ts",),
             ("crates/contracts/src/future-port.rs",),
             ("deploy/compose/future.yaml",),
         ):

@@ -1,6 +1,8 @@
 import { html, LitElement, nothing } from "lit";
 import { readAppearance, saveAppearance } from "../../../../../../shared/web/src/appearance";
+import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import { type Category, categories, categoryHref } from "./address";
 import "../../sections/ai-providers/section";
 import "../../sections/home-assistant/section";
@@ -109,21 +111,23 @@ class SettingsAppearance extends LitElement {
     const theme = `${this.headingId}-theme`;
     const help = `${this.headingId}-help`;
     return html`
-      <section class="settings-card settings-page-card appearance-settings" aria-labelledby=${this.headingId}>
+      <section class="settings-card settings-page-card appearance-settings" id="appearance" tabindex="-1" aria-labelledby=${this.headingId}>
         <header class="settings-page-card-head">
           <div class="settings-page-heading-row">
             <h2 id=${this.headingId} class="settings-page-card-title">Appearance</h2>
             <span class="settings-page-scope">This browser</span>
           </div>
+          ${learnMore(settingsHelp.appearance)}
         </header>
         <div class="settings-page-appearance">
           <p class="settings-page-sr-only" id=${theme}>Theme</p>
           <div role="radiogroup" aria-labelledby=${theme} aria-describedby=${help} class="settings-page-appearance-picker">
             ${themes.map(({ label, value, icon }) => this.option(theme, label, value, icon))}
           </div>
-          <p class="settings-page-appearance-help" id=${help}>
-            System follows your device. This choice is saved in this browser.
-          </p>
+          <div class="settings-page-appearance-help">
+            <p id=${help}>System follows your device. This choice is saved in this browser.</p>
+            ${settingHelp("Theme", "Choose a light or dark theme, or follow this device’s setting. Only this browser changes.", settingsHelp.theme)}
+          </div>
         </div>
       </section>
     `;

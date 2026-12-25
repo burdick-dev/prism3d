@@ -21,6 +21,8 @@ export interface AppManifest {
   readonly uses: readonly string[];
   /** Help IDs of the app's pages, in the order Help and the site list them (ADR 0030). */
   readonly help?: readonly string[];
+  /** Card bookmarks and individual settings name a published page or a headed section. */
+  readonly settingsHelp?: Readonly<Record<string, string>>;
 }
 
 export interface PublishedApp extends AppManifest {
@@ -83,8 +85,10 @@ function list<T>(value: unknown, item: (value: unknown) => value is T): value is
 
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, routes, sidebar, settingsSections, elements, uses, help = [] } = value;
+  const { id, routes, sidebar, settingsSections, elements, uses, help = [], settingsHelp = {} } = value;
   return (
+    object(settingsHelp) &&
+    Object.entries(settingsHelp).every(([name, target]) => slug.test(name) && text(target)) &&
     text(id) &&
     list(routes, route) &&
     list(sidebar, destination) &&

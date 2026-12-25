@@ -118,6 +118,7 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
     "@prism3d/shared/runtime",
     ...readAppBuild("filament").manifest.elements.map(({ module }) => module),
     "@prism3d/help/page",
+    "@prism3d/help/panel",
     "@prism3d/settings/page",
   ]);
   expect(standalone.importMap.imports["@prism3d/filament/inventory"]).toBe(
@@ -204,6 +205,7 @@ test("standalone Projects retains its Library and Workspace destinations without
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/help/page",
+    "@prism3d/help/panel",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(standalone, "projects", "/projects/");
@@ -227,6 +229,7 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
     "@prism3d/shared/runtime",
     ...printers.elements.map(({ module }) => module),
     "@prism3d/help/page",
+    "@prism3d/help/panel",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(workshop, "printers", "/");

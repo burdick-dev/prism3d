@@ -20,6 +20,7 @@ import {
 } from "./address";
 import { observeColumns } from "./columns";
 import { categoryUnavailable, general, settingsHeader } from "./general";
+import { VisitHelp } from "./help";
 import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
 
 export type VisitContext = SettingsContext & { readonly session: SettingsSession };
@@ -41,6 +42,7 @@ export class SettingsVisit extends LitElement {
   private stopReveal: (() => void) | undefined;
   private restoreLink = false;
   private openedSettings = false;
+  readonly #help = new VisitHelp(this);
 
   protected override createRenderRoot() {
     return this;
@@ -80,10 +82,10 @@ export class SettingsVisit extends LitElement {
     const active = enabled.has(this.address.category) ? this.address.category : "general";
     const overlay = active === "printers" && this.overlaysAllowed && this.address.overlays;
     this.openedSettings ||= !overlay;
-    return html`<div class="settings-page-surface" @click=${(event: MouseEvent) => followSettingsLink(event, this.navigate)}>
+    return html`<div class="settings-page-visit"><div class="settings-page-surface" @click=${(event: MouseEvent) => followSettingsLink(event, this.navigate)}>
       ${this.openedSettings ? this.categoryPanes(enabled, active, overlay) : nothing}
       ${this.overlaysAllowed ? this.overlayPane(overlay) : nothing}
-    </div>`;
+    </div>${this.#help.render()}</div>`;
   }
 
   private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {

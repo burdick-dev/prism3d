@@ -184,6 +184,7 @@ echo example
 test.each([
   '<a data-external href="javascript:alert(1)">X</a>',
   '<p onclick="alert(1)">X</p>',
+  '<p is="my-widget">X</p>',
   '<img src="https://example.org/x.png">',
   '<iframe src="https://example.org/"></iframe>',
   '<a data-help="help.start" data-section="../bad">X</a>',

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { FetchApi } from "@prism3d/shared/runtime";
-import { fireEvent, waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
 import { SettingsSignIn } from "../sign-in";
 import { cleanup, place, screen, settings, signInReturn, status } from "./fixture";
@@ -91,9 +91,11 @@ test("deployment-configured OIDC and OAuth providers are shown without local edi
     ),
   );
   await screen.findByRole("switch", requireSignIn);
-  expect(screen.getByText("Example Workshop")).toBeInstanceOf(HTMLElement);
-  expect(screen.getByText("Example Forge")).toBeInstanceOf(HTMLElement);
-  expect(screen.queryAllByRole("button")).toEqual([]);
+  for (const name of ["Example Workshop", "Example Forge"]) {
+    const provider = within(screen.getByRole("article", { name }));
+    expect(provider.getByText(name)).toBeInstanceOf(HTMLElement);
+    expect(provider.queryAllByRole("button")).toHaveLength(0);
+  }
 });
 
 test("a conflict leaves the switch off and enabled for another try", async () => {

@@ -1,4 +1,5 @@
 @import "./help-article.css";
+@import "./help-controls.css";
 
 :root {
   font-family: var(--font);

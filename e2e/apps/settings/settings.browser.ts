@@ -2,6 +2,28 @@ import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 import { openSettings } from "./fixture";
 
+test("description popovers are mutually exclusive and dismiss without operating a setting", async ({ page }) => {
+  const unexpected = await openSettings(page, "admin");
+  const theme = page.getByRole("button", { name: "Help for Theme" });
+  const signIn = page.getByRole("button", { name: "Help for Require sign-in" });
+  const tip = page.getByRole("tooltip");
+  await theme.press("Enter");
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await expect(tip).toHaveAttribute("id", (await theme.getAttribute("aria-describedby")) ?? "");
+  await signIn.click();
+  await expect(tip).toHaveCount(1);
+  await expect(tip).toHaveAttribute("id", (await signIn.getAttribute("aria-describedby")) ?? "");
+  await page.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await theme.click();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await page.getByRole("heading", { name: "Appearance" }).click();
+  await expect(tip).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+  expect(unexpected).toEqual([]);
+});
+
 test("the published Settings app lists only General without installed contributors", async ({ page }) => {
   const unexpected = await openSettings(page);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["settings"]);

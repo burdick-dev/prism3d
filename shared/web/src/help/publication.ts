@@ -10,6 +10,7 @@ export function helpPageFile(id: string) {
 
 /** Release-relative metadata. Only the owning build supplies the article text. */
 export interface HelpPublication {
+  readonly settingsHelp?: Readonly<Record<string, string>>;
   readonly index: string;
   readonly ids: readonly string[];
   readonly label: string;

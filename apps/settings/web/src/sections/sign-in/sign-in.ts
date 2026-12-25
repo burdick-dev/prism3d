@@ -1,6 +1,8 @@
 import { type Mutation, type Resource, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { settingsHelp } from "../../../manifest.json";
 import {
   host,
   json,
@@ -151,7 +153,7 @@ export class SettingsSignIn extends LocalSettingsSection {
     const value = this.policy.value;
     const read = visiblePolicy(value);
     return html`
-      <section class="settings-page-card">
+      <section class="settings-page-card" id="sign-in" tabindex="-1" aria-label="Sign-in">
         <header class="section-head settings-page-card-head">
           <div class="settings-page-heading-row"><h2 class="settings-page-card-title">Sign-in</h2><span class="settings-page-scope">Workshop</span></div>
           <p>${
@@ -159,6 +161,7 @@ export class SettingsSignIn extends LocalSettingsSection {
               ? "With sign-in off, anyone who can reach Filament can view inventory. Guests cannot change stock."
               : "With sign-in off, anyone who can reach this workshop can view printers, cameras, history and filament inventory. Guests cannot operate equipment or change stock."
           }</p>
+          ${learnMore(settingsHelp["sign-in"])}
         </header>
         ${readWarning(value)}
         ${toggleNotice(this.notice)}
@@ -171,12 +174,16 @@ export class SettingsSignIn extends LocalSettingsSection {
     return html`<div class="providers settings-page-sign-in-rows">
       <article class="provider settings-page-sign-in-row">
         <div><p class="provider-name">Require sign-in</p><p>${requireText(read, standalone)}</p></div>
+        ${settingHelp("Require sign-in", "When this is on, everyone must sign in before viewing the workshop.", settingsHelp["sign-in"])}
         <button type="button" class="switch" role="switch" aria-label="Require sign-in"
           aria-checked=${read.required ? "true" : "false"} ?disabled=${this.busy || !canToggle(read)}
           @click=${() => void this.toggle(read)}></button>
       </article>
       ${read.providers.map(
-        ({ name, protocol }) => html`<article class="provider settings-page-sign-in-row settings-page-sign-in-divider">
+        ({
+          name,
+          protocol,
+        }) => html`<article class="provider settings-page-sign-in-row settings-page-sign-in-divider" aria-label=${name}>
         <div><p class="provider-name">${name}</p><p>${protocol === "oidc" ? "OIDC" : "OAuth"} · from the deployment's configuration</p></div>
       </article>`,
       )}

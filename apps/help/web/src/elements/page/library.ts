@@ -114,6 +114,7 @@ class HelpLibrary extends LitElement {
 
   #article(group: Group) {
     const page = group.pages.find(({ id }) => id === this.current);
+    const card = Object.entries(group.source.settingsHelp ?? {}).find(([, target]) => target === page?.id)?.[0];
     const home = appHref("/help");
     const back = `${home}#group-${group.id}`;
     return html`<a class="help-page-back" href=${back}>‹ ${group.source.label}</a>
@@ -125,6 +126,7 @@ class HelpLibrary extends LitElement {
         page
           ? html`<help-article-view .runtime=${this.runtime} .page=${page}
           .source=${group.source} .section=${fragment()}></help-article-view>
+        ${card ? html`<a class="help-page-docs" href=${appHref(`/settings#${card}`)}>Open Settings →</a>` : nothing}
         ${this.#neighbors(page.id)}`
           : group.state()
       }`;

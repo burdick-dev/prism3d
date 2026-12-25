@@ -68,13 +68,19 @@ function readPage(scan: Scan, app: string, path: string, files: ReadonlySet<stri
   addPage(scan, source);
 }
 
-function scanApp(scan: Scan, folder: string, help: readonly string[]) {
+function scanApp(scan: Scan, folder: string, declaration: AppManifest | null) {
   const files = new Set(helpFiles(join(folder, "help")));
   for (const path of files) {
     if (path.endsWith(".md")) readPage(scan, basename(folder), path, files);
   }
   const manifest = relative(scan.root, join(folder, "web", "manifest.json"));
-  for (const id of help) scan.listed.set(id, manifest);
+  for (const id of declaration?.help ?? []) scan.listed.set(id, manifest);
+  // Screen entry points belong to the declaring app, so its isolated build can check them too.
+  for (const target of Object.values(declaration?.settingsHelp ?? {})) {
+    const [id = "", ...fragment] = target.split("#");
+    if (!declaration?.help?.includes(id)) scan.problems.push({ code: "missing-page", file: manifest, line: 1, id });
+    else checkLink(scan, manifest, { id, section: fragment.length ? fragment.join("#") : null, line: 1 });
+  }
 }
 
 function checkListing(scan: Scan) {
@@ -115,7 +121,7 @@ class HelpError extends Error {
 /** An isolated build can resolve only its own links. Return pages in manifest order. */
 export function readAppHelp(folder: string, manifest: AppManifest) {
   const scan = newScan(folder);
-  scanApp(scan, folder, manifest.help ?? []);
+  scanApp(scan, folder, manifest);
   const pages = checkListing(scan);
   checkLinks(scan, manifest.id);
   if (scan.problems.length) throw new HelpError(scan.problems);
@@ -130,7 +136,7 @@ export function checkHelp(root: string): HelpProblem[] {
     const folder = join(root, "apps", name);
     const path = join(folder, "web", "manifest.json");
     const manifest = existsSync(path) ? readAppManifest(JSON.parse(readFileSync(path, "utf8"))) : null;
-    scanApp(scan, folder, manifest?.help ?? []);
+    scanApp(scan, folder, manifest);
   }
   checkListing(scan);
   checkLinks(scan);

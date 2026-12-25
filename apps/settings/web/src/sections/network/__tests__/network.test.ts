@@ -106,10 +106,16 @@ test("an unreadable proxy list never offers edit controls", async () => {
 });
 
 test("keeps the Network card when one bundled endpoint is missing", async () => {
-  mount(settings(async (url) => (url === tailPath ? noToken() : status(404))));
+  const section = mount(settings(async (url) => (url === tailPath ? noToken() : status(404))));
   await screen.findByRole("button", { name: "Add a token" });
   expect(screen.getByRole("region", { name: "Network" })).toBeInstanceOf(HTMLElement);
   expect(screen.queryByRole("region", { name: "Trusted proxies" })).toBeNull();
+  let entry: unknown;
+  section.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entry = event.detail;
+  });
+  await click("Tailscale guide");
+  expect(entry).toBe("help.tailscale");
 });
 
 test("reports Network unavailable when both optional endpoints are absent", async () => {

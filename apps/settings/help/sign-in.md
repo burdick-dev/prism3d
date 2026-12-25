@@ -11,6 +11,6 @@ Anyone who can reach the workshop can view shared information, including cameras
 
 ## Before you require sign-in
 
-Check that you can sign in with a passkey or a configured provider. If you cannot turn the switch on, open the workshop at an HTTPS address with a domain name or at `localhost` so you can use passkeys.
+Check that you can sign in with a passkey or a [configured provider](help:help.sign-in-providers). If you cannot turn the switch on, open the workshop at [an HTTPS address with a domain name](help:help.https-address) or at `localhost` so you can use passkeys.
 
 [Invite people](help:settings.people) who need access. Turning the switch on does not create profiles for them.

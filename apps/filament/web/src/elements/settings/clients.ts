@@ -85,8 +85,8 @@ export class ClientCard extends Card {
     const standalone = this.context?.standaloneFilament;
     const intro = standalone
       ? "Give each integration its own credentials and only the permissions it needs."
-      : "Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs to the workshop: anyone here can revoke it.";
-    return card("Filament API clients", "Workshop", this.body(), intro);
+      : "Programs such as Home Assistant or a scale reach your spools with a client's id and secret. A client belongs to the workshop. Only Admins can revoke it.";
+    return card("api-clients", "Filament API clients", "Workshop", this.body(), intro);
   }
 
   private signInFirst() {

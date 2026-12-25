@@ -62,4 +62,4 @@ Reload **Spoolman-compatible API** and look for the **last request** beside the 
 - If traffic passes through another reverse proxy, ask the Admin to check [Trusted proxies](help:settings.network#trusted-proxies) under **Settings → General → Network**. Trust only a proxy you control that forwards the real client address. Never allow the proxy or `127.0.0.1` in place of the client. If Docker Desktop or rootless Docker hides the caller, use a network setup that preserves individual addresses, such as Docker Engine on Linux.
 - If other spools appear, check whether yours is used up or missing a **Diameter** or **Density**. Both measurements are needed to convert length to weight. Correct the spool in Prism3D and refresh the list.
 
-To stop access, **Remove** the address and confirm. Prism3D refuses the next request and closes an existing connection within a minute.
+To stop access, [remove the address](help:filament.spoolman-access#check-or-remove-an-entry) and confirm. Prism3D refuses the next request and closes an existing connection within a minute.

@@ -6,6 +6,7 @@ test("description popovers are mutually exclusive and dismiss without operating 
   const unexpected = await openSettings(page, "admin");
   const theme = page.getByRole("button", { name: "Help for Theme" });
   const signIn = page.getByRole("button", { name: "Help for Require sign-in" });
+  await expect(page.getByRole("button", { name: "Set up HTTPS" })).toHaveCount(0);
   const tip = page.getByRole("tooltip");
   await theme.press("Enter");
   await expect(tip).toBeInViewport({ ratio: 1 });

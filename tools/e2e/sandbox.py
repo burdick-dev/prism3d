@@ -223,16 +223,16 @@ class Sandbox:
         return run(command, cwd=ROOT, env=self.env, capture=capture, check=check).stdout or ""
 
     def build(self) -> None:
-        if self.image:
-            # CI has already built this exact target for the bundled scenarios.
-            run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
-        elif self.suite.prebuilt_services and (source := self.env.get(COMPOSED_IMAGE_PROJECT)):
+        if self.suite.prebuilt_services and (source := self.env.get(COMPOSED_IMAGE_PROJECT)):
             # Hosted Bake loaded exact-candidate images under its own Compose project.
             # Give this run its own tags so cleanup never removes the source tags.
             if not re.fullmatch(r"prism3d-e2e-images-[a-z0-9-]+", source):
                 raise ToolError(f"{COMPOSED_IMAGE_PROJECT} must name a prism3d-e2e-images-* build project")
             for service in self.suite.prebuilt_services:
                 run(["docker", "tag", "--", f"{source}-{service}", f"{self.project}-{service}"], env=self.env)
+        elif self.image:
+            # A local standalone or ingress run can reuse its own Filament build.
+            run(["docker", "tag", "--", self.image, f"{self.project}-filament"], env=self.env)
         else:
             self.compose("build")
 
@@ -274,7 +274,7 @@ def check(name: str, arguments: Sequence[str]) -> None:
         if len(arguments) < 2:
             raise ToolError(USAGE)
         engine, arguments = arguments[1], arguments[2:]
-    uses_image = name in ("standalone", "ingress") and not os.environ.get(COMPOSED_IMAGE_PROJECT)
+    uses_image = name in ("standalone", "ingress")
     sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None, engine)
     if name == "printers":
         distribution = os.environ.get("PRISM3D_E2E_PRINTERS_DIST")

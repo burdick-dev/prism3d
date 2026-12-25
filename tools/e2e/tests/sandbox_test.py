@@ -74,7 +74,7 @@ class Files(unittest.TestCase):
                     patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
                     patch("tools.e2e.sandbox.run") as run,
                 ):
-                    sandbox = Sandbox(name, None, engine)
+                    sandbox = Sandbox(name, "other-filament-build" if name == "standalone" else None, engine)
                     self.assertEqual(sandbox.suite.config, config)
                     self.assertEqual(sandbox.env["PRISM3D_E2E_ENGINE"], engine)
                     self.assertEqual(

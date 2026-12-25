@@ -1,8 +1,7 @@
 //! What the workshop's open pages hear of printers (ADR 0020): each printer as it now is, when it
 //! changes, and the printers whose graphs have a new sample.
 //!
-//! PostgreSQL announces committed changes on `printer_changes`; SQLite
-//! readers follow a bounded journal written by equivalent owner triggers.
+//! Both engines keep a bounded journal of committed IDs for the owner process.
 //! A session announces new in-memory pictures directly. Both paths gather
 //! IDs, read each changed printer once, and broadcast to open streams.
 
@@ -11,23 +10,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{Catalog, database::Pool};
-use sqlx::PgPool;
-use sqlx::postgres::PgListener;
-use sqlx::postgres::PgPoolOptions;
 use tokio::sync::broadcast;
-use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::Sessions;
 use super::store;
 use super::view::PrinterView;
 
-mod local;
+mod journal;
 
-const CHANNEL: &str = "printer_changes";
 /// How long notices are gathered before they are sent: a poll can write a printer and its job.
 const GATHER: Duration = Duration::from_millis(100);
-/// How long to wait before listening again after it failed.
+/// How long to wait before retrying an unavailable journal.
 const RETRY: Duration = Duration::from_secs(5);
 
 /// What one stream is sent.
@@ -78,7 +72,7 @@ impl Default for Changes {
     }
 }
 
-/// What the watcher reads a changed printer from, and listens on.
+/// The owner state needed to render a changed printer.
 struct Source {
     pool: Pool,
     filaments: Arc<Catalog>,
@@ -86,7 +80,7 @@ struct Source {
 }
 
 impl Changes {
-    /// Subscribe before accepting streams so startup cannot miss a change.
+    /// Start at the last committed position before accepting streams or resuming sessions.
     pub async fn start(
         pool: Pool,
         filaments: Arc<Catalog>,
@@ -99,26 +93,8 @@ impl Changes {
             filaments,
             sessions,
         };
-        let watch = match &source.pool {
-            Pool::Postgres(pool) => {
-                // Don't hold one of the app pool's connections for LISTEN.
-                let listening = PgPoolOptions::new()
-                    .max_connections(1)
-                    .connect_lazy_with((*pool.connect_options()).clone());
-                let listener = listen(&listening).await?;
-                tokio::spawn(watch_postgres(
-                    source,
-                    changes.clone(),
-                    listening,
-                    listener,
-                    nudges,
-                ))
-            }
-            Pool::Sqlite(_) => {
-                let cursor = local::last_position(&source.pool).await?;
-                tokio::spawn(local::watch(source, changes.clone(), cursor, nudges))
-            }
-        };
+        let cursor = journal::last_position(&source.pool).await?;
+        let watch = tokio::spawn(journal::watch(source, changes.clone(), cursor, nudges));
         changes.task = Some(Arc::new(RelayTask(watch)));
         Ok(changes)
     }
@@ -133,72 +109,13 @@ impl Changes {
     }
 }
 
-/// A connection listening on `printer_changes`. It does not reconnect by itself, so a lost
-/// connection is always seen, and followed by `reset`.
-async fn listen(pool: &PgPool) -> Result<PgListener, sqlx::Error> {
-    let mut listener = PgListener::connect_with(pool).await?;
-    listener.eager_reconnect(false);
-    listener.listen(CHANNEL).await?;
-    Ok(listener)
-}
-
-async fn listen_again(pool: &PgPool) -> PgListener {
-    loop {
-        match listen(pool).await {
-            Ok(listener) => return listener,
-            Err(error) => {
-                tracing::warn!(%error, "the printer stream could not listen; trying again");
-                tokio::time::sleep(RETRY).await;
-            }
-        }
-    }
-}
-
-async fn watch_postgres(
-    source: Source,
-    changes: Changes,
-    listening: PgPool,
-    mut listener: PgListener,
-    mut nudges: broadcast::Receiver<Uuid>,
-) {
-    loop {
-        tokio::select! {
-            () = source.pool.close_event() => return,
-            () = relay(&source, &changes, &mut listener, &mut nudges) => {}
-        }
-        tracing::warn!("the printer stream's listener lost its connection; listening again");
-        listener = tokio::select! {
-            () = source.pool.close_event() => return,
-            listener = listen_again(&listening) => listener,
-        };
-        changes.send(Message::Reset);
-    }
-}
-
 /// One thing heard.
 #[derive(Debug, PartialEq, Eq)]
 enum Heard {
     Printer(Uuid),
     Sampled(Uuid),
-    /// Something was missed: more nudges came than were kept.
+    /// A gap in the journal or a lagged picture subscription.
     Missed,
-    /// A notice this version does not know.
-    Other,
-    /// The connection was lost.
-    Lost,
-}
-
-impl Heard {
-    fn from_notice(payload: &str) -> Self {
-        let Some((kind, id)) = payload.split_once(':') else {
-            return Self::Other;
-        };
-        match (kind, Uuid::parse_str(id)) {
-            ("printer", Ok(id)) => Self::Printer(id),
-            ("sampled", Ok(id)) => Self::Sampled(id),
-            _ => Self::Other,
-        }
-    }
 }
 
 /// What was heard in one gathering.
@@ -219,51 +136,6 @@ impl Heap {
                 self.sampled.insert(id);
             }
             Heard::Missed => self.missed = true,
-            Heard::Other | Heard::Lost => {}
-        }
-    }
-}
-
-/// The next thing heard from Postgres or from a session.
-async fn hear(listener: &mut PgListener, nudges: &mut broadcast::Receiver<Uuid>) -> Heard {
-    tokio::select! {
-        notice = listener.try_recv() => match notice {
-            Ok(Some(notice)) => Heard::from_notice(notice.payload()),
-            _ => Heard::Lost,
-        },
-        nudge = nudges.recv() => match nudge {
-            Ok(id) => Heard::Printer(id),
-            Err(_) => Heard::Missed,
-        },
-    }
-}
-
-/// Sends what is heard on, gathered, until the connection is lost.
-async fn relay(
-    source: &Source,
-    changes: &Changes,
-    listener: &mut PgListener,
-    nudges: &mut broadcast::Receiver<Uuid>,
-) {
-    loop {
-        let first = hear(listener, nudges).await;
-        if first == Heard::Lost {
-            return;
-        }
-        let mut heap = Heap::default();
-        heap.add(first);
-        let until = Instant::now() + GATHER;
-        let mut lost = false;
-        while let Ok(heard) = tokio::time::timeout_at(until, hear(listener, nudges)).await {
-            if heard == Heard::Lost {
-                lost = true;
-                break;
-            }
-            heap.add(heard);
-        }
-        changes.send(source.message(heap).await);
-        if lost {
-            return;
         }
     }
 }
@@ -350,29 +222,12 @@ mod tests {
     }
 
     #[test]
-    fn a_notice_names_a_printer_or_its_new_sample() {
-        let id = Uuid::from_u128(7);
-        assert_eq!(
-            Heard::from_notice(&format!("printer:{id}")),
-            Heard::Printer(id)
-        );
-        assert_eq!(
-            Heard::from_notice(&format!("sampled:{id}")),
-            Heard::Sampled(id)
-        );
-        assert_eq!(Heard::from_notice("printer:not-an-id"), Heard::Other);
-        assert_eq!(Heard::from_notice("spools:K7Q2M"), Heard::Other);
-        assert_eq!(Heard::from_notice("nonsense"), Heard::Other);
-    }
-
-    #[test]
     fn a_printer_heard_twice_is_read_once() {
         let id = Uuid::from_u128(7);
         let mut heap = Heap::default();
         heap.add(Heard::Printer(id));
         heap.add(Heard::Sampled(id));
         heap.add(Heard::Printer(id));
-        heap.add(Heard::Other);
         assert_eq!(heap.printers.len(), 1);
         assert_eq!(heap.sampled.len(), 1);
         assert!(!heap.missed);

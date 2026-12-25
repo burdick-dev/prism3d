@@ -1,6 +1,6 @@
 //! The workshop's change stream (ADR 0020): each changed printer is sent as the list shows it, a
-//! removed one as removed, a new sample by its printer, and a listener that lost its connection
-//! tells every stream to read everything again.
+//! removed one as removed, a new sample by its printer, and a gap or journal outage tells
+//! every stream to read everything again.
 
 #[path = "common/mod.rs"]
 mod anonymous;
@@ -395,39 +395,41 @@ async fn a_change_source_that_becomes_unavailable_tells_every_stream_to_read_aga
     let db = database().await;
     let app = common::serve(&db).await;
     let mut stream = Stream::open(&app).await;
-
-    match &db.pool {
-        printer_service::database::Pool::Postgres(pool) => {
-            let ended: i64 = sqlx::query_scalar(
-                "select count(pg_terminate_backend(pid)) from pg_stat_activity \
-                 where datname = current_database() \
-                 and query ilike 'listen%printer_changes%' and pid <> pg_backend_pid()",
-            )
-            .fetch_one(pool)
-            .await
-            .expect("terminate");
-            assert_eq!(ended, 1);
-        }
-        printer_service::database::Pool::Sqlite(pool) => {
-            sqlx::query("alter table printer_change_outbox rename to unavailable_outbox")
-                .execute(pool)
-                .await
-                .unwrap();
-        }
+    let mut second = Stream::open(&app).await;
+    if let Some(pool) = db.pool.postgres() {
+        let listeners: i64 = sqlx::query_scalar(
+            "select count(*) from pg_stat_activity where datname = current_database()
+             and pid <> pg_backend_pid() and query ilike 'listen%'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(listeners, 0);
     }
-
-    stream.next_where("reset", |_| true).await;
-    if let Some(pool) = db.pool.sqlite() {
-        sqlx::query("alter table unavailable_outbox rename to printer_change_outbox")
-            .execute(pool)
-            .await
-            .unwrap();
-        // Re-baseline before the next insert; recovery is also announced as a reset.
-        stream.next_where("reset", |_| true).await;
-        let address = common::serve_fake(moonraker()).await;
-        let id = add(&app, &address).await;
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table printer_change_outbox rename to unavailable_outbox"),
+        execute
+    )
+    .unwrap();
+    for reader in [&mut stream, &mut second] {
+        assert_eq!(reader.next_event().await, ("reset".into(), json!({})));
+    }
+    machines_sql!(
+        &db.pool,
+        sqlx::query("alter table unavailable_outbox rename to printer_change_outbox"),
+        execute
+    )
+    .unwrap();
+    // Wait for both readers to see the new baseline before making another change.
+    for reader in [&mut stream, &mut second] {
+        assert_eq!(reader.next_event().await, ("reset".into(), json!({})));
+    }
+    let address = common::serve_fake(moonraker()).await;
+    let id = add(&app, &address).await;
+    for reader in [&mut stream, &mut second] {
         assert_eq!(
-            stream.next_where("printer", names(&id)).await["name"],
+            reader.next_where("printer", names(&id)).await["name"],
             "Voron"
         );
     }

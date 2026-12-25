@@ -136,6 +136,11 @@ Semgrep Guardian scans each file an agent writes, but with a smaller rule set th
 
 Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vulnerable `glob` 7. The root `package.json` overrides the plugin to version 28, which supports Spectral's Rollup 2 without `glob`. Remove the override when the bundler no longer needs it and check both rulesets with `bun run api:lint`.
 
+Astro's SVG optimizer uses `svgo` 4 and `css-select` 6, which requests `domutils` 3.
+The root override pins `domutils` 4.1.2 for CVE-2026-145164 and CVE-2026-145165.
+Remove it when `bun why domutils` shows only patched versions (4.1.0 or newer) without
+the override. Check `bun audit`, `bun run build:site` and `bun test site/__tests__`.
+
 When explicitly called, `Repository` is the final GitHub Actions comparison check. It runs even if a dependency fails and checks every job against the change filter. A failure, cancellation or unexpected skip blocks it. When adding a job, include it in `repository.needs` and account for any intentional skips. CodeRabbit, Semgrep and Repowise checks are independent. Do not weaken any checks to land a change.
 
 Run `python3 -m tools.ci.migration_numbers` from the repository root to check the full checkout, including migrations already on `main` after you update your branch. [Filament](../../apps/filament/service/migrations/README.md) keeps matching versions across two independent engine histories. If two files in one history collide, renumber only the new, unshipped migration. This check does not replace the database tests.

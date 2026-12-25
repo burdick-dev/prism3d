@@ -16,6 +16,32 @@ function build(root: string) {
 }
 
 test(
+  "Astro can inline SVG styles through the patched selector dependencies",
+  () => {
+    // SVG optimization loads SVGO lazily, so a site with only a favicon URL won't exercise it.
+    const root = repository({
+      "astro.config.mjs": `import { defineConfig, svgoOptimizer } from "astro/config";
+        export default defineConfig({ experimental: { svgOptimizer: svgoOptimizer({ plugins: ["inlineStyles"] }) } });`,
+      "src/pages/index.astro": `---
+import Icon from "../icon.svg";
+---
+<Icon />`,
+      "src/icon.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+        <style>g > .label { fill: red }</style>
+        <g><circle class="label" r="3"/><circle r="2"/></g>
+      </svg>`,
+    });
+    symlinkSync(join(import.meta.dirname, "../node_modules"), join(root, "node_modules"));
+    const result = build(root);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const template = document.createElement("template");
+    template.innerHTML = readFileSync(join(root, "dist/index.html"), "utf8");
+    expect(Array.from(template.content.querySelectorAll("circle"), (circle) => circle.style.fill)).toEqual(["red", ""]);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
+
+test(
   "Astro rejects a missing site section and publishes only images referenced by the permanent ID",
   () => {
     const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

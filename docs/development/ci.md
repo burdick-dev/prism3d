@@ -430,6 +430,26 @@ just e2e composed      # Disposable Workshop browser suite
 just tools             # Python tooling tests
 ```
 
+These start the apps from this checkout. They run in the foreground unless noted; stop them with Ctrl-C.
+
+```sh
+just up                # Throwaway workshop in the background, at http://localhost:8080
+just logs prism3d      # Follow its logs; the setup code for the first Admin is here
+just down              # Stop it and keep its data; just down -v removes the data
+just filament-up       # Standalone Filament in the background, at http://localhost:18080
+just filament-down     # Stop it; -v removes the data
+just dev               # Vite for the workshop release, against the service on port 8080
+just dev filament      # The same for Filament (port 5174) or projects (port 5175)
+just site              # prism3d.app with live reload, without search
+just site-preview      # The built site with search
+```
+
+`up`, `down`, `logs` and the `filament-` recipes pass further arguments to Docker Compose, and
+the `site` recipes pass them to Astro, e.g. `just site --port 4400`. Set `COMPOSE_PROJECT_NAME`
+when another checkout's workshop is running. `filament-up` generates a session key unless
+`FILAMENT_STANDALONE_SESSION_KEY` is set, so each start signs everyone out. `dev` rebuilds the app
+publications first; run it again after changing an element.
+
 `just plan` uses the local `origin/main` merge base and includes uncommitted work and non-ignored
 new files. Fetch `origin/main` first if needed. To try specific inputs instead, pass paths relative
 to the repository root, e.g. `just plan tools/ci/tests/workflow_test.py docs/README.md`.

@@ -60,6 +60,8 @@ for (const width of [1440, 320]) {
     const main = page.getByRole("main");
     const catalog = "/developers/architecture/filament-catalog/";
     await main.locator('a[href="/developers/architecture/"]').press("Enter");
+    // Enter can commit navigation before the stylesheet that wraps the request example loads.
+    await page.waitForURL("/developers/architecture/");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await main.locator(`a[href="${catalog}"]`).press("Enter");
     await expect(page).toHaveURL(catalog);

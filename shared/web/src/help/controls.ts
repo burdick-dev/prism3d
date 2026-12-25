@@ -3,7 +3,7 @@ import { html, nothing } from "lit";
 let nextQuestion = 0;
 
 /** Only activation requests a panel. Focus, including a keyboard pass through a dense list, never does. */
-export function learnMore(entry: string) {
+export function learnMore(entry: string, label = "Learn more") {
   return html`<button type="button" class="help-learn" @click=${(event: MouseEvent) => {
     const trigger = event.currentTarget;
     if (!(trigger instanceof HTMLElement)) return;
@@ -11,7 +11,7 @@ export function learnMore(entry: string) {
     const returnTo = popover?.previousElementSibling ?? trigger;
     popover?.hidePopover();
     returnTo.dispatchEvent(new CustomEvent("learn-more", { bubbles: true, detail: entry }));
-  }}>Learn more</button>`;
+  }}>${label}</button>`;
 }
 
 /** The native auto popover handles click, tap, keyboard, light dismissal and mutual exclusion.

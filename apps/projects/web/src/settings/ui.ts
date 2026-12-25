@@ -2,8 +2,8 @@ import { html, nothing } from "lit";
 import { learnMore } from "../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../manifest.json";
 
-export function cardHelp(bookmark: keyof typeof settingsHelp) {
-  return learnMore(settingsHelp[bookmark]);
+export function cardHelp(bookmark: keyof typeof settingsHelp, label?: string) {
+  return learnMore(settingsHelp[bookmark], label);
 }
 
 type ButtonOptions = {

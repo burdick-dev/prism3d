@@ -77,6 +77,13 @@ test("SearXNG uses saved engine preferences without mixing results across change
   const settings = await context.newPage();
   await settings.goto("/settings?category=projects");
   await settings.getByRole("group", { name: "SearXNG" }).getByRole("button", { name: "Manage" }).click();
+  const overview = settings.getByRole("region", { name: "Built-in search (SearXNG)" });
+  await overview.getByRole("button", { name: "Learn more" }).press("Enter");
+  const panel = settings.getByRole("dialog", { name: "Help" });
+  await panel.getByRole("link", { name: "Open in Help" }).click();
+  await expect(settings).toHaveURL("/help/projects/built-in-search");
+  await settings.getByRole("link", { name: "Open Settings →" }).click();
+  await expect(overview).toBeFocused();
   await settings.getByRole("button", { name: "Change engines", exact: true }).click();
   await pickEngine(settings, "Mwmbl", "DuckDuckGo");
   await page.getByRole("button", { name: "Load more" }).click();

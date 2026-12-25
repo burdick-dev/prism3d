@@ -1,4 +1,6 @@
 import { html, nothing } from "lit";
+import { settingHelp } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import { options, picker } from "./controls";
 import { captures, displays, isChoice, limits, type Policy, retentions, validNumber } from "./policy";
 
@@ -86,6 +88,7 @@ export function fields(policy: Policy, panelId: string, disabled: boolean, edit:
           ? "Keep all revisions for 24 hours, then the last per UTC day for 30 days, then the last per UTC month. "
           : nothing
       }Retention is a preview only. Nothing is deleted. Pin a revision to protect it.
+      ${settingHelp("Protected history", "The retention preview keeps originals, pinned revisions and the files they depend on. It never deletes a revision.", settingsHelp["protected-history"])}
     </p>
   `;
 }

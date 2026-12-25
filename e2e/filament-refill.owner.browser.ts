@@ -1,0 +1,30 @@
+import { expect } from "@playwright/test";
+import { openCatalogSpoolForm, saveCatalogSpool } from "./filament-inventory";
+import { test } from "./owner-session";
+import { remainingWeight } from "./spool-reading";
+
+test("weighing a refill on a reusable spool subtracts the empty weight once", async ({ page }) => {
+  await openCatalogSpoolForm(page);
+  await page.getByRole("button", { name: "Refill", exact: true }).click();
+  await page.getByLabel("Starting weight").fill("1000");
+  await saveCatalogSpool(page);
+  const weight = page.getByRole("region", { name: "Weight", exact: true });
+  const left = remainingWeight(weight);
+  await expect(left).toHaveAttribute("value", "1000");
+  await page.getByRole("button", { name: "Put on a reusable spool" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Add a reusable spool type" }).click();
+  await dialog.getByLabel("Name").fill("Blue reel");
+  await dialog.getByLabel("Empty weight").fill("200");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog.getByRole("radio", { name: /Blue reel/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Put on spool" }).click();
+  const scale = weight.getByLabel("Scale reading, with the spool");
+  await expect(scale).toBeVisible();
+  await expect(left).toHaveAttribute("value", "1000");
+  await scale.fill("840");
+  await weight.getByRole("button", { name: "Save" }).click();
+  await expect(left).toHaveAttribute("value", "640");
+  await page.reload();
+  await expect(left).toHaveAttribute("value", "640");
+});

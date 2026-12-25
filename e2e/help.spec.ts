@@ -29,7 +29,7 @@ test("Workshop Help searches real indexes and follows a Filament link to the ins
   await page.getByRole("link", { name: "Find a spool · Filament" }).click();
   await expect(page).toHaveURL("/help/filament/find-spool");
   const article = page.getByRole("article", { name: "Find a spool" });
-  const link = article.getByRole("link");
+  const link = article.locator('a[data-help="printers.fleet"]');
   await expect(link).toHaveAttribute("href", "/help/printers/fleet#search-by-name-or-model");
   await link.click();
   await expect(page).toHaveURL("/help/printers/fleet#search-by-name-or-model");

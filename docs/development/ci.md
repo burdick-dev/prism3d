@@ -622,6 +622,43 @@ Run `cargo test --locked -p filament-service --lib --test locations --test appli
 
 Use the same command with `assisted` instead of `automatic` for manual timing, targets, measured temperature, duplicate prevention and reconciliation with detection. The standalone browser scenario checks a timer without Home Assistant; the App scenario attaches power readings to an existing plan and a plan to a detected run. Neither uses live equipment.
 
+### Visual changes
+
+Run `git fetch origin main` and `sh e2e/run-visual.sh` from the root. The command compares
+that `origin/main` commit with the working tree, including uncommitted web edits. It prints
+the path to `target/visual-<random>/report.json`. Keep that directory together and out of Git.
+There is no baseline to approve. A difference is a successful result; a failed build or
+incomplete capture is not.
+
+The [runner](../../tools/e2e/visual.py) exports main to a temporary directory and builds each
+tree with its own frozen Bun lockfile. It takes the [browser sandbox](#browser-sandboxes) turn
+and runs the same Playwright scenarios and Chromium against both isolated app hosts. There is
+no Compose stack or live workshop. The page uses a fixed UTC clock, bundled Figtree, reduced
+motion and disabled animations. The fixtures have no cameras or updating event streams.
+
+| Screen | Seed and element mapping |
+| --- | --- |
+| `fleet` | [Printers](../../e2e/apps/printers/visual.capture.ts): Atlas printing at 62%, Luna idle, printer name and search |
+| `my-spools` | [Filament](../../e2e/apps/filament/visual.capture.ts): three spools, the Polymaker group and title, mounted and running-low rows |
+
+Each screen has two profiles: `desktop-light` (1066 × 800) and `phone-dark` (390 × 800).
+These are full-page captures without release navigation. Settings, Projects, Help and dialogs
+are not covered.
+
+`report.json` version 1 has `base` (the main commit) and `changes` (empty when nothing
+changed). Each changed screen and profile has `before` and `after` PNG paths relative to the
+report directory, `imageChanged` and `properties`. The [comparison](../../tools/e2e/visual_report.py)
+checks PNG bytes from the same lossless encoder and compares measurements independently.
+An image-only change has no properties; a layout change need not move a painted pixel.
+Each property change names the element, property, both values, a description and `sources`.
+These source paths point to the mapped template and styles, not a transitive dependency graph.
+The JSON beside each PNG records computed styles and bounding boxes in CSS pixels by stable
+element ID. A missing mapped element has `null` properties. Changing the list of targets
+in a scenario changes both sides of the comparison.
+
+This command renders both trees locally every time. CI selection, caching main by commit and
+artifact upload are still part of [#886](https://github.com/burdick-dev/prism3d/issues/886).
+
 ### Package checks
 
 From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.

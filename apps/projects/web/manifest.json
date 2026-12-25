@@ -5,8 +5,23 @@
     "projects.import",
     "projects.revisions",
     "projects.my-designs",
-    "projects.print-uploads"
+    "projects.print-uploads",
+    "projects.storage-locations",
+    "projects.search-providers",
+    "projects.built-in-search",
+    "projects.discover-communities",
+    "projects.connected-accounts",
+    "projects.project-configuration"
   ],
+  "settingsHelp": {
+    "storage-locations": "projects.storage-locations",
+    "search-providers": "projects.search-providers",
+    "built-in-search": "projects.built-in-search",
+    "discover-communities": "projects.discover-communities",
+    "library-accounts": "projects.connected-accounts",
+    "project-configuration": "projects.project-configuration",
+    "protected-history": "projects.project-configuration#protected-history"
+  },
   "routes": [
     { "path": "/library", "element": "projects-page" },
     { "path": "/library/discover", "element": "projects-page" },

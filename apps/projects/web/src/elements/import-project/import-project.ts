@@ -16,6 +16,7 @@ import {
   WORKSPACE,
 } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
+import { storageSetup } from "../../screen/ui";
 import "./import-project.css";
 
 class ImportProject extends LitElement {
@@ -144,8 +145,7 @@ class ImportProject extends LitElement {
       ${
         library?.storage_configured === false
           ? html`<p class=${`banner ${intakeClass("alert")}`} role="alert" data-error="no_storage_location">
-        Add a storage location in Settings → Library to enable imports.
-        <a href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md" target="_blank" rel="noreferrer">Set up Library</a>
+        ${storageSetup(this.ownerDocument)}
       </p>`
           : nothing
       }

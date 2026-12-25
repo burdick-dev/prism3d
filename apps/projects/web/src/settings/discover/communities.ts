@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { banner, button, field, scopeBadge } from "../ui";
+import { banner, button, cardHelp, field, scopeBadge } from "../ui";
 import type { Community, DiscoverSettings } from "./api";
 import type { DiscoverEditor } from "./editor";
 
@@ -23,12 +23,14 @@ export class Communities {
     const personal = settings.communities.filter(({ custom }) => custom);
     const builtIn = settings.communities.filter(({ custom }) => !custom);
     const disabled = stale || this.editor.busy;
-    return html`<section class="settings-page-card projects-settings-community">
+    return html`<section class="settings-page-card projects-settings-community" aria-label="Discover communities"
+      id="discover-communities" tabindex="-1">
       <header class="projects-settings-community-header">
         <div class="settings-page-heading-row">
           <h3 class="projects-settings-card-title">Discover communities</h3>${scopeBadge("Your profile")}
         </div>
         <p class="projects-settings-community-detail">Add a public model site to your Discover filters. Your choices don’t change anyone else’s.</p>
+        ${cardHelp("discover-communities")}
       </header>
       ${
         builtIn.length

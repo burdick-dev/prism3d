@@ -1,6 +1,6 @@
 import { type BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
-import { banner, button, scopeBadge, settingsId } from "../ui";
+import { banner, button, cardHelp, scopeBadge, settingsId } from "../ui";
 import { DiscoverError, type DiscoverSettings, discoverSettings, type SearchProvider } from "./api";
 import { Communities } from "./communities";
 import { DefaultProvider } from "./default-provider";
@@ -135,12 +135,12 @@ export class DiscoverPanel {
   }
 
   private providers(settings: DiscoverSettings, stale: boolean) {
-    if (this.installed && this.builtIn.hasPanel) return this.builtIn.renderPanel(true, stale);
+    if (this.installed && this.builtIn.hasPanel) return this.builtIn.renderPanel(stale);
     const hosted = settings.providers.filter(({ id }) => id !== "searxng");
     const vault = settings.credentials_available;
     const builtIn = this.installed && this.builtIn.data !== null;
     const rows = html`${this.builtIn.renderRow(builtIn)}${this.hostedRows(hosted, vault, builtIn, stale)}`;
-    return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.providersTitle}>
+    return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.providersTitle} id="search-providers" tabindex="-1">
       <div class="settings-page-heading-row"><h3 class="projects-settings-card-title" id=${this.providersTitle}>Search providers</h3>
         ${scopeBadge("Your profile")}</div>
       <p class="quiet">${
@@ -148,6 +148,7 @@ export class DiscoverPanel {
           ? "Discover searches with one provider at a time. Only you can use your hosted connections."
           : "Without built-in search, Discover needs at least one hosted provider."
       }</p>
+      ${cardHelp("search-providers")}
       ${this.defaults.render(settings, builtIn ? this.builtIn.installedCatalog : null, rows, stale)}
       ${this.hosted.renderDialog(hosted, vault, stale)}
     </section>`;

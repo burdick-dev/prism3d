@@ -4,7 +4,7 @@ import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { DiscoverPanel } from "../../settings/discover/panel";
 import { RevisionPolicies } from "../../settings/revisions/panel";
 import { StoragePanel } from "../../settings/storage/panel";
-import { scopeBadge, settingsId } from "../../settings/ui";
+import { cardHelp, scopeBadge, settingsId } from "../../settings/ui";
 import "./settings.css";
 import "./discover.css";
 import "../../settings/revisions/revisions.css";
@@ -96,13 +96,14 @@ class ProjectsSettings extends LitElement {
   }
 
   private projectConfiguration(admin: boolean) {
-    return html`<div class="settings-page-card projects-configuration-card">
+    return html`<section class="settings-page-card projects-configuration-card" id="project-configuration" tabindex="-1" aria-label="Project configuration">
       <header class="section-head">
         <div class="settings-page-heading-row"><h2>Project configuration</h2>${admin ? scopeBadge("Workshop") : nothing}</div>
         ${admin ? nothing : html`<p>Changes apply to the selected project, not just your profile.</p>`}
+        ${cardHelp("project-configuration")}
       </header>
       ${this.revisions.render(admin ? this.storage.locations : [])}
-    </div>`;
+    </section>`;
   }
 
   private shortcut(settings: SectionContext) {
@@ -113,12 +114,14 @@ class ProjectsSettings extends LitElement {
       event.preventDefault();
       settings.navigate(href);
     };
-    return html`<section class="settings-page-card projects-settings-accounts-shortcut" aria-labelledby=${this.shortcutTitle}>
+    return html`<section class="settings-page-card projects-settings-accounts-shortcut" aria-labelledby=${this.shortcutTitle}
+      id="library-accounts" tabindex="-1">
       <header class="section-head">
         <div class="settings-page-heading-row">
           <h2 id=${this.shortcutTitle}>Connected accounts</h2>${scopeBadge("Your profile")}
         </div>
         <p>Manage your printer and model site accounts in General.</p>
+        ${cardHelp("library-accounts")}
       </header>
       <a class="projects-settings-shortcut-link" href=${href} @click=${open}>Manage connected accounts</a>
     </section>`;

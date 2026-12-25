@@ -3,7 +3,7 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
 import { DISCOVER, projectLink, type ReturnPoint, restoreReturnFocus, signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
-import { banner, importLink } from "../../screen/ui";
+import { banner, importLink, storageSetup } from "../../screen/ui";
 import { savedProjects } from "./rows";
 import "./library.css";
 
@@ -104,7 +104,7 @@ class ProjectsLibrary extends LitElement {
   }
 
   #contents({ projects, storage_configured: canImport }: Library) {
-    return html`${canImport === false ? noStorage() : nothing}
+    return html`${canImport === false ? libraryBanner(storageSetup(this.ownerDocument), "no_storage_location") : nothing}
       ${projects.length ? this.#list(projects) : emptyLibrary(canImport)}`;
   }
 
@@ -138,15 +138,6 @@ function readFailure(value: ResourceController<Library>["value"]) {
 
 function libraryBanner(content: unknown, code?: string) {
   return banner(content, code, "projects-library-banner");
-}
-
-function noStorage() {
-  return libraryBanner(
-    html`Add a storage location in Settings → Library to enable imports.
-    <a href="https://github.com/burdick-dev/prism3d/blob/main/docs/guides/projects-library.md"
-      target="_blank" rel="noreferrer">Set up Library</a>`,
-    "no_storage_location",
-  );
 }
 
 function emptyLibrary(canImport: boolean) {

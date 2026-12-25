@@ -103,7 +103,7 @@ for (const width of [1440, 390]) {
   test(`a locked-out Admin can find recovery and check the sign-in address in Docs at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/help/workshop/");
-    if (width === 390) await page.locator("summary").click();
+    if (width === 390) await page.locator(".phone-sections > summary").click();
     const query = page.getByRole("searchbox");
     await query.fill("recover-admin");
     await query.press("Enter");
@@ -171,6 +171,38 @@ test("the phone menu contains focus, keeps theme changes open and restores focus
 });
 
 for (const width of [1440, 390]) {
+  test(`at ${width}px Docs groups toggle independently and open on the current page`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/install/filament/");
+    const menu = page.locator(".phone-sections > summary");
+    if (width === 390) await menu.press("Enter");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    const install = nav.locator('a[href="/docs/install/"]');
+    const connect = nav.locator('a[href="/docs/printers/connect/"]');
+    await expect(install).toHaveAttribute("aria-current", "page");
+    await expect(install).toBeVisible();
+    await expect(connect).toBeHidden();
+    await page.screenshot({ path: info.outputPath("install-navigation.png") });
+
+    const general = nav.getByText("General", { exact: true });
+    await nav.getByText("Printers", { exact: true }).click();
+    await expect(connect).toBeVisible();
+    await expect(install).toBeVisible();
+    await general.press("Space");
+    await expect(install).toBeHidden();
+    await expect(nav.getByRole("searchbox")).toBeVisible();
+    await general.press("Enter");
+    await expect(install).toBeVisible();
+    await expect(install).toHaveAttribute("aria-current", "page");
+
+    await connect.press("Enter");
+    await expect(page).toHaveURL("/docs/printers/connect/");
+    if (width === 390) await menu.press("Enter");
+    await expect(connect).toHaveAttribute("aria-current", "page");
+    await expect(connect).toBeVisible();
+    await expect(install).toBeHidden();
+  });
+
   test(`at ${width}px keyboard search opens the matching section without a remote service`, async ({
     page,
     baseURL,
@@ -181,7 +213,7 @@ for (const width of [1440, 390]) {
     await page.goto("/docs/help/workshop/");
     if (width === 390) {
       await expect(page.getByRole("searchbox")).toBeHidden();
-      await page.locator("summary").press("Enter");
+      await page.locator(".phone-sections > summary").press("Enter");
     }
     await expect(page.getByRole("navigation", { name: "Documentation" })).toBeVisible();
     const query = page.getByRole("searchbox");
@@ -243,7 +275,7 @@ for (const width of [1440, 390]) {
   test(`Projects search at ${width}px leads from a revision map to a personal reference`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/projects/find-project/");
-    if (width === 390) await page.locator("summary").press("Enter");
+    if (width === 390) await page.locator(".phone-sections > summary").press("Enter");
     const search = page.getByRole("searchbox");
     await search.fill("branched");
     await search.press("Enter");

@@ -7,16 +7,25 @@ interface Props {
   readonly current: string;
   readonly developers: boolean;
 }
-const groups = Astro.props.developers ? developerNavigation : navigation;
+const { current, developers } = Astro.props;
+const groups = developers ? developerNavigation : navigation;
 ---
 <nav aria-label="Documentation" class="sections">
   <Search />
-  {groups.map(({ label, pages }) => (
-    <section>
-      <h2 class="label">{label}</h2>
-      {pages.map(({ title, href }) => (
-        <a href={href} aria-current={href === Astro.props.current ? "page" : undefined}>{title}</a>
-      ))}
-    </section>
-  ))}
+  {groups.map(({ label, pages }) => {
+    const links = pages.map(({ title, href }) => (
+      <a href={href} aria-current={href === current ? "page" : undefined}>{title}</a>
+    ));
+    return developers ? (
+      <section>
+        <h2 class="label">{label}</h2>
+        {links}
+      </section>
+    ) : (
+      <details open={pages.some(({ href }) => href === current)}>
+        <summary class="label">{label}</summary>
+        {links}
+      </details>
+    );
+  })}
 </nav>

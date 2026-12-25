@@ -78,8 +78,11 @@ test("each static article marks the current page in section navigation without a
     template.innerHTML = readFileSync(file, "utf8");
     const doc = template.content;
     expect(doc.querySelector(".help-article h1")?.textContent).toBe(page.title);
-    expect(doc.querySelector(".docs > .sections a[aria-current=page]")?.getAttribute("href")).toBe(page.href);
-    expect(doc.querySelector(".phone-sections a[aria-current=page]")?.getAttribute("href")).toBe(page.href);
+    for (const menu of [".docs > .sections", ".phone-sections .sections"]) {
+      const open = doc.querySelectorAll(`${menu} details[open]`);
+      expect(open.length).toBe(1);
+      expect(open[0]?.querySelector("a[aria-current=page]")?.getAttribute("href")).toBe(page.href);
+    }
     expect(doc.querySelector("main > nav")).toBeNull();
     expect(Array.from(doc.querySelectorAll(".contents a"), (link) => link.getAttribute("href"))).toEqual(
       page.sections.map(({ anchor }) => `#${anchor}`),

@@ -61,6 +61,41 @@
   margin-top: 1.5rem;
 }
 
+.sections summary,
+.phone-sections > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.625rem;
+  padding-block: 0.75rem;
+}
+
+.sections summary:hover {
+  color: var(--ink);
+}
+
+.sections summary::after,
+.phone-sections > summary::after {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.375rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.sections details[open] > summary::after,
+.phone-sections[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.sections summary::-webkit-details-marker,
+.phone-sections > summary::-webkit-details-marker {
+  display: none;
+}
+
 .sections a {
   display: block;
   padding: 0.4375rem 0.625rem;
@@ -112,35 +147,15 @@
   }
 
   .sections,
-  .phone-sections summary {
+  .phone-sections > summary {
     border: 1px solid var(--line);
     border-radius: 0.625rem;
     background: var(--surface);
   }
 
-  .phone-sections summary {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+  .phone-sections > summary {
     padding: 0.625rem 0.75rem;
     font: var(--type-body-strong);
-  }
-
-  .phone-sections summary::after {
-    content: "";
-    width: 0.5rem;
-    height: 0.5rem;
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
-  }
-
-  .phone-sections[open] summary::after {
-    transform: rotate(225deg);
-  }
-
-  .phone-sections summary::-webkit-details-marker {
-    display: none;
   }
 
   .docs > .sections,

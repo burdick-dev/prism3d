@@ -10,7 +10,7 @@ use super::*;
 
 const FIVE_GIB: u64 = 5 * 1024 * 1024 * 1024;
 const OPAQUE_BYTES: u64 = 64 * 1024 * 1024 + 1;
-const FULL_BUCKET: &[u8] = &[0x35; TEST_BUDGET as usize];
+const FULL_BUCKET: &[u8] = &[0x35; 8192];
 
 async fn registry(
     fixture: &Fixture,
@@ -101,6 +101,10 @@ async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
             length: 1,
         };
         let mut reader = objects.open_range(&grant, reference, range).await.unwrap();
+        let (issuer, audience) = bind_caller_audience();
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let host = Host(audience);
+        let admin = registry.admin(&host);
         let release = ReleaseRequest {
             id: Uuid::new_v4().into(),
             reference,
@@ -110,6 +114,12 @@ async fn release_retries_do_not_refund_bucket_space_while_a_reader_is_open() {
         let next = request(location, BYTES);
         for _ in 0..2 {
             objects.release(&grant, release).await.unwrap();
+            let report = admin.capacity(&caller, location).await.unwrap();
+            assert_eq!(report.quota_bytes, Some(TEST_BUDGET));
+            assert_eq!(report.charged_bytes, TEST_BUDGET);
+            assert_eq!(report.pending_bytes, 0);
+            assert_eq!(report.local, None);
+            assert_eq!(report.available_bytes(), 0);
             assert_eq!(
                 peer.reserve(&other, next).await,
                 Err(StorageError::Capacity)

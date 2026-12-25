@@ -1,5 +1,7 @@
 #![cfg(all(feature = "registry", any(target_os = "linux", target_os = "macos")))]
 
+#[path = "registry/capacity.rs"]
+mod capacity;
 mod common;
 #[path = "registry/enrollment.rs"]
 mod enrollment;

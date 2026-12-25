@@ -26,7 +26,7 @@ pub(super) async fn open(
 fn allocate(bytes: u64) -> Result<File, StorageError> {
     let spool = tempfile::tempfile().map_err(spool_io)?;
     let _allocation = ALLOCATION.lock().map_err(uncertain)?;
-    let available = u64::try_from(file::capacity(&spool)?).map_err(uncertain)?;
+    let available = file::capacity(&spool)?;
     if bytes > available {
         return Err(StorageError::Capacity);
     }

@@ -80,8 +80,10 @@ macro_rules! with_pool {
 }
 
 mod buckets;
+mod capacity;
 mod writes;
-pub(super) use writes::{Budget, Disposition, State, Write};
+pub(super) use capacity::Usage;
+pub(super) use writes::{Disposition, Reservation, State, Write};
 
 impl Store {
     pub(super) async fn installation(&self) -> Result<Installation, RegistryError> {

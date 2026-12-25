@@ -1,5 +1,6 @@
 import socket
 import unittest
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from tools.e2e.sandbox import (
@@ -44,6 +45,22 @@ class Files(unittest.TestCase):
                 suite = SUITES[name]
                 self.assertEqual(suite.files, ("compose.yaml", overlay, "e2e/compose.yaml"))
                 self.assertEqual((suite.config, suite.setup_code), (base.config, base.setup_code))
+
+    def test_owner_engines_share_the_scenarios_but_not_the_project_or_database(self) -> None:
+        with patch.dict("os.environ", {"PRISM3D_E2E_ENGINE": "postgres"}):
+            default = Sandbox("printers", None)
+            sqlite = Sandbox("printers", None, "sqlite")
+            postgres = Sandbox("printers", None, "postgres")
+        self.assertEqual(default.suite, sqlite.suite)
+        self.assertNotEqual(sqlite.project, postgres.project)
+        self.assertEqual(sqlite.suite.files, SUITES["printers"].files)
+        self.assertEqual(postgres.suite.files, (*sqlite.suite.files, "e2e/printers-postgres.yaml"))
+        self.assertTrue((ROOT / postgres.suite.files[-1]).is_file())
+        for engine, sandbox in (("sqlite", sqlite), ("postgres", postgres)):
+            self.assertEqual(sandbox.env["PRISM3D_E2E_ENGINE"], engine)
+            self.assertEqual(sandbox.suite.config, "owner.config.ts")
+            self.assertEqual(sandbox.suite.setup_code, ("PRINTERS_SETUP_CODE", "prism3d"))
+            self.assertEqual(sandbox.suite.prebuilt_services, ("prism3d", "workshop-schema", "mocks"))
 
 
 class Ports(unittest.TestCase):
@@ -158,6 +175,43 @@ class Turns(unittest.TestCase):
 
 
 class Arguments(unittest.TestCase):
+    def test_playwright_failure_still_removes_the_selected_engine(self) -> None:
+        def fail_test(command: list[str], **_kwargs: object) -> CompletedProcess[str]:
+            if command[:3] == ["bunx", "playwright", "test"]:
+                raise ToolError("test failure")
+            return CompletedProcess(command, 0, stdout="")
+
+        with (
+            patch.dict("os.environ", {"PRISM3D_E2E_PRINTERS_DIST": "/dist"}, clear=True),
+            patch("tools.e2e.sandbox.Path.is_file", return_value=True),
+            patch("tools.e2e.sandbox.exit_on_signals"),
+            patch("tools.e2e.sandbox.signal.signal"),
+            patch("tools.e2e.sandbox.take_turn"),
+            patch("tools.e2e.sandbox.Sandbox.start"),
+            patch("tools.e2e.sandbox.run", side_effect=fail_test) as run,
+        ):
+            self.assertEqual(main(["printers", "--engine", "postgres", "--reporter=line,json"]), 1)
+
+        build, test, cleanup = run.call_args_list[2:]
+        self.assertEqual(build.args[0][-3:], ["-f", "e2e/printers-postgres.yaml", "build"])
+        self.assertEqual(test.args[0], ["bunx", "playwright", "test", "-c", "owner.config.ts", "--reporter=line,json"])
+        self.assertEqual(test.kwargs["env"]["PRISM3D_E2E_ENGINE"], "postgres")
+        self.assertEqual(
+            cleanup.args[0],
+            [*build.args[0][:-1], "down", "--volumes", "--rmi", "local", "--remove-orphans", "--timeout", "2"],
+        )
+
+    def test_unsupported_engines_start_nothing(self) -> None:
+        for argv in (["printers", "--engine"], ["printers", "--engine", "mixed"], ["projects", "--engine", "postgres"]):
+            with (
+                self.subTest(argv=argv),
+                patch.dict("os.environ", {"PRISM3D_E2E_PRINTERS_DIST": "/dist"}, clear=True),
+                patch("tools.e2e.sandbox.Path.is_file", return_value=True),
+                patch("tools.e2e.sandbox.run") as run,
+            ):
+                self.assertEqual(main(argv), 1)
+                run.assert_not_called()
+
     def test_an_unknown_suite_starts_nothing(self) -> None:
         for argv in ([], ["workshop"]):
             with self.subTest(argv=argv):

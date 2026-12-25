@@ -9,7 +9,7 @@ The four deployed browser apps have owner suites.
 | --- | --- | --- |
 | Every app runs alone | Chromium runs the shipped `filament-inventory`, `printers-workshop`, `projects-page`, and `settings-page` through the built manifest and native loader. The other app builds are not served. Printers explicitly opts into a separately built Filament element for its two peer cases. | The fast lanes supply private HTTP fixtures. They don't test owner database writes or deployment admission. |
 | Owner and stand-in run the same checks | `contracts.config.ts` runs the same stock/link/native-event, printer identity/disclosure, and Settings contribution assertions on the real and stand-in publications. The opt-in packaged mode binds the stock and printer contracts to the actual owner HTTP and SSE. | Settings contribution cases verify availability and composition with HTTP fixtures. They don't prove provider callbacks, real writes, or stored changes. |
-| Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | Prove the matrix on the published head and record hosted timings. The packaged E2E job and cache stay paused under [#573](https://github.com/burdick-dev/prism3d/issues/573). |
+| Per-app CI with consumer fan-out | `tools/ci/browser_apps.py` uses the tested merge diff and manifest `uses`. Selector and `Repository` tests cover owner-only, contract, shared, empty, failure, cancellation and unexpected skip. | The [real Printers owner](#real-printers-owner) is separate from the bare app checks and the [small composed suite](../../e2e/composed.md). |
 | Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
 | Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
 
@@ -35,7 +35,7 @@ are under `e2e/apps/` unless otherwise noted.
 | `bambu-setup.spec.ts` (both cases removed) | `printers/bambu-setup.browser.ts`: phone monitoring mode, no manual action when off, explicit keyboard confirmation when unverified, saved control mode, numeric progress, Pause state and no equipment command. | Both versions use the same private HTTP boundary. |
 | `discover-masonry.spec.ts` (removed) | `projects/discover.browser.ts`: 1440/960/390 px mixed heights, 64px thumbnail, exact 16px gap, shortest-column placement, append without moving cards, keyboard order, details and Escape focus. | None. |
 | `workshop.spec.ts` | `printers/fleet-layout.browser.ts` replaces one-line clipped printer/file labels and full titles, desktop toolbar and count/sort geometry and phone wrap. The standalone `printers-*.owner.browser.ts` suites preserve persistence for create/edit/remove, actual device commands against the protocol fixture, heater actions and real Observations history, card packing, and producer delivery from a second authenticated tab. | Phone and desktop framing and scroll, one release sign-in, saving appearance in Settings and carrying it across apps, and live Filament placement. |
-| `fleet-display.spec.ts` (four disclosure cases and pageshow moved) | `printers/fleet-display.browser.ts`: independent disclosures on phone/desktop, saved default on visit, visit-local toggle, focus, filter persistence and pageshow reset after an externally changed default. | Settings-to-Printers preference save through two real screens and navigation; the HTTP persistence is fixtured. |
+| `fleet-display.spec.ts` (removed) | `printers/fleet-display.browser.ts`: independent disclosures on phone/desktop, saved default on visit, visit-local toggle, focus, filter persistence and pageshow reset after an externally changed default. `e2e/printers-preferences.owner.browser.ts` preserves the two real screens, scoped write, focus and reload against real persistence instead of intercepted HTTP. | None. |
 | `camera-fleet.spec.ts`; `plate-check.spec.ts`; `snapmaker-u1.spec.ts` (removed) | `printers/camera-fleet.browser.ts`: limit, rotation, deterministic age, float/replace/dock, geometry, focus, repacking and phone full screen. `printers/printer-readings.browser.ts`: advisory before layer one, warning only and no overflow, firmware, reported nozzle diameters/missing size, configured mode, focus and no write. `printers-plate-check.owner.browser.ts` preserves actual synthetic USB capture, persisted calibration and reference creation, enable/reload, comparison and reference deletion. | None. |
 | `buddy-camera.spec.ts`; `external-camera.spec.ts`; `prusa-fleet.spec.ts`; `prusa-links.spec.ts`; `prusa-snapshot.spec.ts` (all 15 cases moved) | Matching `printers/*.browser.ts`: on-demand/closed Buddy3D socket while offline and no device access, JPEG/MJPEG choice and same-origin relay, private fleet read-only telemetry and edit/remove, priority/retry/opt-out for stills, Prusa source provenance/staleness, explicit sharing, and fallback/recovery. | These already used private HTTP and WebSocket fixtures. |
 | `moonraker-camera.spec.ts`; `usb-camera.spec.ts`; `timelapses.spec.ts` | Matching `printers/*.browser.ts`: sparse MJPEG frame/recovery on one socket, Moonraker relay fallback/rotation/preview/selection at both widths, explicit USB choice and missing-device restore, opt-in capture preference and explicit Bambu file review. `printers-timelapses.owner.browser.ts` checks actual layers, inspection, rotation, FFmpeg render, player/media and range bytes. | Retain actual synthetic USB capture and frame rate, Settings-issued overlay grant and revocation in a signed-out browser. |
@@ -51,11 +51,51 @@ are under `e2e/apps/` unless otherwise noted.
 | `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks private link text and native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
 | `my-designs.spec.ts`; `projects-print-uploads.spec.ts` (moved to standalone Projects) | Workspace/Uploads isolated tests check exact revision, Back focus, access refusal and phone recovery. `projects-my-designs.owner.browser.ts` and `projects-print-uploads.owner.browser.ts` also keep the stored item/revision/snapshot lifecycle and actual retained uploaded bytes, discard, recovery and pin. | The separate profile-switch case in `passkeys.spec.ts` still crosses Host identity and My Designs. |
 | `default-search-provider.spec.ts`; `searxng-engines.spec.ts`; `community-accounts.spec.ts` | Not moved. | Settings writes visible to Discover, saved engines affecting provider results, and same-tab account authorization and disconnect. |
-| `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, role-scoped sign-in controls, rejected write/retry/reload, keyboard theme selection, scheme/foreground/background, reload retention and phone system fallback. It also keeps the AI provider removal dialog open during the one fixtured DELETE (Escape and outside click) and checks the empty provider list after removal. | Keep installed-owner card packing and keyboard navigation, Host sign-in return, Back/Forward and focus between General and the real Projects storage contribution, Projects failure isolation with shell links intact, persisted Printers recording policy, and Home Assistant dryer binding across Host and Filament. Keep the saved canvas surviving real app navigation and loading before modules. |
+| `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, role-scoped sign-in controls, rejected write/retry/reload, keyboard theme selection, scheme/foreground/background, reload retention and phone system fallback. It also keeps the AI provider removal dialog open during the one fixtured DELETE (Escape and outside click) and checks the empty provider list after removal. `e2e/printers-preferences.owner.browser.ts` preserves the Admin recording threshold save, reload and restoration. | Keep installed-owner card packing and keyboard navigation, Host sign-in return, Back/Forward and focus between General and the real Projects storage contribution, Projects failure isolation with shell links intact, and Home Assistant dryer binding across Host and Filament. Keep the saved canvas surviving real app navigation and loading before modules. |
 
 The saved Brave-key and Prusa lookup cases run only on the owner side of the existing Settings contribution
 fixture. The shared contract cases still run against both owner and stand-in publications; the stand-ins do not
 implement the real owners' credential workflows.
+
+### Real Printers owner
+
+[#771](https://github.com/burdick-dev/prism3d/issues/771) uses the existing
+[owner configuration](../../e2e/owner.config.ts), not the bare-host HTTP fixtures. From the repository root:
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd apps/printers/web build
+bun run --cwd apps/settings/web build
+bun run --filter @prism3d/host build:printers-only
+export PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only"
+python3 -m tools.e2e.sandbox printers --engine sqlite
+python3 -m tools.e2e.sandbox printers --engine postgres
+```
+
+Both commands run the same files in Chromium. Each gets its own ports, schema job, databases, keys and
+Compose project. The Workshop process registers Host (identity and shell) and Machines (Printers), with
+the Settings publication and Caddy proxy. Only the sandbox issuer, simulated Moonraker and moving USB
+test pattern supply external input. No Filament, Projects, Production, search, Home Assistant or physical
+camera is needed. This is a reduced test configuration, not a new distribution.
+
+SQLite (also the default) uses two files and no PostgreSQL service or connection URL. The
+[PostgreSQL overlay](../../e2e/printers-postgres.yaml) supplies just the two private owner databases.
+[Setup](../../e2e/owner-session.config.ts) matches the signed-in Admin's profile and the recording
+policy's fresh revision to native rows in the requested engine. The [reader](../../e2e/owner-database.ts)
+uses `psql` in the disposable database containers or a one-shot, network-disabled Bun reader with
+the SQLite volume mounted read-only. It never tries the other backend. No database or session is reused.
+
+| Behavior | Real browser proof |
+| --- | --- |
+| Connection and status | [Printer setup](../../e2e/printers-owner.browser.ts): rejected key saves nothing, correction connects, the running job returns after reload. Retain the U1 readings, phone labels, edit with saved key, canceled removal and confirmed removal. |
+| Control authorization | [Controls](../../e2e/printers-controls.owner.browser.ts): a separate Guest can monitor but has no Pause control; a direct pause is refused (401) and the simulated printer stays printing. The Admin pauses that same job, resumes, changes the light, dismisses then confirms Stop and clears the plate. The heater panel keeps real sampled history and temperature refusal. |
+| Fleet delivery and layout | [Fleet](../../e2e/printers-fleet.owner.browser.ts): responsive packing and a second authenticated tab's printer arrives by SSE without a list refresh. |
+| Saved view and recording threshold | [Preferences](../../e2e/printers-preferences.owner.browser.ts): check real profile-scoped save, chooser focus, details through Add/Cancel, a visit-only toggle and reset on reload. Workshop recording policy survives a stale revision conflict and reload; a current revision restores the default. |
+| Saved camera references | [Plate check](../../e2e/printers-plate-check.owner.browser.ts): require inspection, calibrate, enable and reload, compare on desktop and phone, then remove and verify reset after reload. |
+| Physical print and media | [Timelapses](../../e2e/printers-timelapses.owner.browser.ts): a captured layer alone does not qualify. Positive simulated flow records the job. Verify the [physical history view](README.md#print-history-recording-policy) and its link to the original clip, range bytes, decoded rotated video after reload and a separate rendered copy without another print. There is no physical-history HTTP list; the heater graph and gallery alone cannot prove it. |
+
+This checks browser reload, not a process restart. Keep actual Filament spool updates, release navigation,
+multi-owner Settings composition, shared admission and overlay revocation in the bundled suite.
 
 ### Real Filament owner
 
@@ -88,14 +128,14 @@ The remaining bundled specs use these boundaries:
 | `community-accounts.spec.ts`, `default-search-provider.spec.ts`, `searxng-engines.spec.ts` | Settings credential consent/revocation or saved provider/engine preferences applied by Projects and Discover. |
 | `filament-api.spec.ts`, `spoolman.spec.ts` | Settings-to-Filament client lifecycle, Workshop gateway issuance and refusal after revocation without a Workshop session, trusted caller address provenance, and Host network policy. Detailed client-token semantics are tested in standalone Filament. |
 | `filament.spec.ts` | Host admission and bookmarks, real Machines/Filament refusal of stale and missing slot reviews without saving a spool or tag, and the missing AI provider link into Settings. The linking case keeps the dialog open while the real write is pending. |
-| `fleet-display.spec.ts`, `prusa-accounts.spec.ts` | Settings-to-fleet preferences, Library-to-General account link, Host consent return to two destinations, and the fleet's use of the Host account and printer enrollment contracts. |
+| `prusa-accounts.spec.ts` | Library-to-General account link, Host consent return to two destinations, and the fleet's use of the Host account and printer enrollment contracts. |
 | `navigation.spec.ts`, `workshop.spec.ts` | Release shell, installed links, app navigation, preference propagation and the actual Filament spool publication on a printer. |
 | `passkeys.spec.ts`, `people.spec.ts`, `projects.spec.ts`, `release-routing.spec.ts` | Host identity and session revocation, admission and exact return destinations, invite/setup/device transitions, and shared Lit release assets. |
-| `settings.spec.ts` | Host admission/return and Home Assistant source changes against a real Filament dryer; release Settings composition and history across installed contributions; Projects service outage without losing General or the shell's Library/Workspace routes; real recording-policy save and reload through Printers. |
+| `settings.spec.ts` | Host admission/return and Home Assistant source changes against a real Filament dryer; release Settings composition and history across installed contributions; Projects service outage without losing General or the shell's Library/Workspace routes. |
 | `streaming-overlays.spec.ts`, `usb-camera.spec.ts` | Settings configures the Printers overlay; a signed-out browser sees only the token-scoped projection and loses the actual relay on revocation. The release also provides the transparent canvas before modules are loaded. |
 
 In-process Machines material/placement and Host AI contracts are not private browser HTTP projections. Filament's
 slot cases that read real `printer_positions` still need the Machines/Filament bundle; the isolated route's API
-fixture does not verify that owner crossing. The local owner suites use the same official random-port runner as
+fixture does not verify that owner crossing. The owner suites use the same official random-port runner as
 packaged E2E, but install only a single owner plus platform dependencies. In standalone Projects, this includes
 the disposable trusted Host and private local Storage, not Printers or Filament.

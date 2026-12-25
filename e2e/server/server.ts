@@ -25,6 +25,7 @@ const nonces = new Map<string, string>();
  */
 const printers: Record<string, { job: string; light: boolean; file?: string; fans?: Record<string, number> }> = {
   [printerToken]: { job: "printing", light: false },
+  "controls-fixture": { job: "printing", light: false },
   "idle-token": { job: "standby", light: false },
   "layer-fixture": { job: "standby", light: false, file: "Vase.gcode" },
   "long-job-token": {
@@ -166,6 +167,8 @@ const handlers = [
             state: printer.job,
             filename: printer.file ?? "bracket.gcode",
             print_duration: 600,
+            // Layer one has progress and a frame but no physical print yet.
+            filament_used: printer === printers["layer-fixture"] && layer >= 2 ? 12 : undefined,
             info: { current_layer: printer === printers["layer-fixture"] ? layer : null },
           },
           virtual_sdcard: { progress: 0.4 },

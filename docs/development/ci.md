@@ -117,7 +117,7 @@ The checks are:
 - `rust-lint`, `service` and `rust-report`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
-- `e2e`: [one small composed Workshop suite](../../e2e/composed.md), against the real package with SQLite Machines and Projects and PostgreSQL peers. It builds its own images and starts after selection, in parallel with owner checks. `Repository` waits for both. The [wider release suites](#temporary-local-only-e2e) remain local
+- `e2e`: [real Printers](browser-coverage.md#real-printers-owner) on SQLite and PostgreSQL, and the [composed Workshop](../../e2e/composed.md) on PostgreSQL. Each selected suite and engine starts in its own job after selection, in parallel with owner checks. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
@@ -140,16 +140,17 @@ Independent policy workflows are not part of this selector. Selection uses both 
 
 | Tested-merge input | Evidence selected |
 | --- | --- |
-| Private Printers service implementation | Printers' `printer-service` checks, the separate `prism3d` Rust harness, and Filament's targeted Machines peer test. Existing Printers Chromium and composed Workshop checks also run. No independent Filament or Projects checks. |
+| Private Printers service implementation | Printers' `printer-service` checks, the separate `prism3d` Rust harness, and Filament's targeted Machines peer test. Also run isolated Printers Chromium, both Printers owner engines and the composed Workshop. No independent Filament or Projects checks. |
 | Rust owner test only | Its owner lane, not a browser or new peer lane. Bundle tests use the `prism3d` harness. |
-| Private app web implementation | That app's Biome paths, web tests/build and existing Chromium; keep the composed release and Workshop checks. Settings and Production retain their existing isolated browser evidence, not new standalone service E2E lanes. |
+| Private app web implementation | That app's Biome paths, web tests/build and existing Chromium; keep the composed release and Workshop checks. Printers changes also run both real Printers jobs. Settings and Production retain their existing isolated browser evidence, not new standalone service E2E lanes. |
+| Printers `*.owner.browser.ts` or owner-only overlay | Both real Printers engines, not the composed Workshop or the bare app browsers. A fixture-only edit in `e2e/apps/printers/` still selects just the isolated browser. |
 | Versioned in-process port or published browser manifest | The contract tests and the owner/readers from [`browser_apps.py`](../../tools/ci/browser_apps.py), or the web/browser owners derived from publication `uses`. Also run the applicable combined checks. |
 | Storage, Host or shared build input | Keep direct runtime consumers (e.g. Storage links into Filament and Projects). Shared language inputs such as `Cargo.lock`, `shared/web`, or `bun.lock` fan out within that language plus composition. |
 | API docs/adapter, migration, shell, tooling or package inputs | Select the applicable steps from [`check_inputs.py`](../../tools/ci/check_inputs.py). For example, `deploy/compose/filament.settings.yaml` selects the Filament package check; prose in its guide does not. |
 | Rust runner or Rust coverage setup | All Rust owners, including the combined Rust harness, and coverage. No browser, package or web jobs. |
 | Web owner runner, Lit build checks or web LCOV tooling | Web owners, the shared release build and coverage. No Rust, browser or package jobs. |
 | Shared coverage tooling, publishing action, Main coverage workflow or `codecov.yml` | Both languages' coverage producers and coverage, without browsers or packages. |
-| `tools/e2e/sandbox.py` | The composed browser job, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
+| `tools/e2e/sandbox.py` | Both real Printers engines and the composed Workshop, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
 | Repository workflow, selector or gate | Exercise all jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
 
 Selections combine across the whole PR. The applicable tooling checks still run in each case.
@@ -164,8 +165,9 @@ protected-input tests against real Production; the executable also contains non-
 owner is already selected, its independent lane provides the same executable without a duplicate run.
 
 The gate accepts only intended skips. A matrix result alone is not evidence that all its cells ran:
-selected Rust lanes and web owners must supply coverage inputs, and each selected browser app and Workshop
-backend must supply a completion receipt for the tested merge SHA. Missing evidence fails `Repository`,
+selected Rust lanes and web owners must supply coverage inputs, and each selected browser app and
+sandbox/engine pair must supply a completion receipt for the tested merge SHA. The gate derives the
+required pairs from the selected owners, not just the jobs that ran. Missing evidence fails `Repository`,
 even if GitHub reports an aggregate matrix result of success. Browser runs do not supply coverage.
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
@@ -222,7 +224,8 @@ task. There is no separate uploader on a cache hit. Attribute results on a hit t
   Release artifacts and selected tooling tests also emit JUnit. Repeated table titles in the same
   file get declaration-order row suffixes; changing row order can change their history.
 - Each Playwright invocation has its own suite and temporary JSON, including isolated apps, bare
-  host, conformance projects and the composed sandbox. The normal console output, failure evidence
+  host, conformance projects, `printers-sqlite`, `printers-postgres` and `composed-postgres`.
+  The normal console output, failure evidence
   and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
 - The shadow uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
   including the same discovery root and pattern. There are no pytest or Vitest lanes.
@@ -349,6 +352,21 @@ file serves the Mock Service Worker handlers. It is not a substitute for
 - When a sandbox does not start, the run prints its state and recent logs before removing it.
 - Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories.
 
+For the real Printers suite, build the Printers and Settings publications and the Printers-only Host
+once. Run the same Playwright cases twice with separate disposable databases and the USB test pattern:
+
+```sh
+bun install --frozen-lockfile
+python3 -m tools.e2e.hosted printers-web
+export PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only"
+python3 -m tools.e2e.sandbox printers --engine sqlite
+python3 -m tools.e2e.sandbox printers --engine postgres
+```
+
+The default is SQLite. The PostgreSQL overlay starts only the Host and Machines database servers.
+Neither engine requires a physical camera, printer, Filament service or Projects service.
+See the [behavior checklist](browser-coverage.md#real-printers-owner) for what these jobs prove.
+
 Run `sh e2e/run-standalone.sh` from the repository root to check standalone Filament. It uses a separate Compose project and key, with one database for Host and another for Filament, then removes the sandbox. The standalone scenario uses a virtual passkey to set up the first Admin, require sign-in, invite a Member and revoke access. It also checks desktop and phone navigation, Guest and Member restrictions, Settings deep links, draft retention and the absence of requests to uninstalled services. The [test overlay](../../e2e/standalone.yaml) adds a private OpenAI-compatible fixture: the first model fails and the backup returns an invented purchase. Provider setup, model choices, review and import use the real service. Never use personal credentials or a live model in these tests.
 
 Run `sh e2e/run-ingress.sh` for the [Home Assistant App boundary](workshop-permissions.md#home-assistant-app). This uses the same separate Host and Filament databases as standalone, plus the invoice reader and a [Supervisor fixture](../../e2e/supervisor.mjs) on a private Docker network with the documented ingress peer. Keep `172.30.32.0/28` and `localhost:18081` free. Never run this on a Home Assistant host. The fixture supplies a session cookie, replaces identity headers, serves `/info` and answers Core WebSocket commands. It can expire a session or change the Core user without refreshing the forwarded group. The browser exercises the actual Filament service, not an intercepted permissions API. This does not install or publish an App. `cargo test --locked -p filament-service --test application ingress::` also checks direct access, private AI and machine routes.
@@ -402,7 +420,7 @@ With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --t
 
 The Printers service lane and the main coverage job install FFmpeg and FFprobe before running Rust tests. Include both tools when measuring coverage locally for the timelapse worker or native imports.
 
-Run `printers-timelapses.owner.browser.ts` in the [local Printers owner sandbox](#temporary-local-only-e2e) for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
+Run `printers-timelapses.owner.browser.ts` in the [Printers owner sandbox](#browser-sandboxes) for a four-layer mock print, real FFmpeg, the rotated MP4, a byte range and an edited copy. The isolated `e2e/apps/printers/timelapses.browser.ts` scenarios cover desktop and phone settings and explicit review of ambiguous files. No physical printer, USB device or private account is required.
 
 ## Streaming overlay checks
 
@@ -422,7 +440,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI. The existing lane checks real cross-owner behavior in the disposable all-PostgreSQL package. The SQLite and mixed composed runs, full bundled suite, standalone owner suites, Supervisor ingress and package persistence checks are local. The isolated `app-browser` matrix does not build or start packages.
+The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI on PostgreSQL, alongside the selected [Printers owner jobs](#browser-sandboxes). The SQLite and mixed composed runs, full bundled suite, Filament and Projects owner suites, Supervisor ingress and package persistence checks are local. The isolated `app-browser` matrix does not build or start packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -483,12 +501,6 @@ matrix. They reuse the regular runner's verified sandbox setup and cleanup:
 ```sh
 sh e2e/run-standalone.sh --config owner.config.ts
 sh e2e/run-projects-standalone.sh --config owner.config.ts
-
-bun install --frozen-lockfile
-bun run --cwd apps/printers/web build
-bun run --cwd apps/settings/web build
-bun run --filter @prism3d/host build:printers-only
-PRISM3D_E2E_PRINTERS_DIST="$PWD/host/web/dist-release/printers-only" python3 -m tools.e2e.sandbox printers
 ```
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not evidence that any of the wider local suites ran.
@@ -524,17 +536,19 @@ To compare CI timings, record the image build, combined sandbox and browser setu
 
 ### RWX image builds
 
-When composed E2E is selected, [RWX](../../tools/e2e/rwx_images.py) prepares local BuildKit caches
+When a real sandbox is selected, [RWX](../../tools/e2e/rwx_images.py) prepares local BuildKit caches
 from the same Dockerfiles as Compose. `image-rust-source` builds dependencies from the workspace
 manifests and lockfile. `image-printer-rust` and `image-project-rust` import that cache and build
 the two release binaries in parallel. `image-web` and `image-mocks` start independently. These
 tasks depend on the resolved Rust or Bun base image digest, not the PR SHA, browser fixtures or
 unit test results. Keep their input filters aligned with Dockerfile `COPY` instructions.
+The Printers jobs omit `image-project-rust` and share one `printers-web` output for the
+Printers-only mount. Neither job waits for Projects, even when the composed suite also runs.
 
 `image-cli` supplies checksum-verified Compose and Buildx plugins for the final assembly because the
-runner's stock Compose lacks `build --print`. Only those tools and the exported BuildKit cache
-directories pass from the build jobs. `composed-postgres` always runs Compose `build --print`
-and Bake on the full checkout. BuildKit checks the current inputs and can
+runner's stock Compose lacks `build --print`. Each engine runs Compose `build --print`
+and Bake on the full checkout via [the same sandbox selection as Actions](../../tools/e2e/hosted.py).
+BuildKit checks the current inputs and can
 rebuild on a miss, including when the Dockerfile starts using a file absent from a filter. The
 resulting tags belong to that task. The sandbox uses the same prebuilt-image handoff as Actions,
 starts fresh databases and runs Playwright again. No Docker daemon, workshop volumes, credentials

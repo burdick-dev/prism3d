@@ -37,7 +37,7 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(browser_tasks(Selection(web=frozenset({"host"}))), [])
 
     def test_composed_only_uses_the_full_checkout_and_disposable_sandbox_without_web_or_rust(self) -> None:
-        setup, *builds, workshop = browser_tasks(select(["tools/e2e/sandbox.py"], {}))
+        setup, *builds, workshop = browser_tasks(Selection(composed=("postgres",)))
         self.assertEqual(setup["key"], "e2e-dependencies")
         self.assertEqual(setup["use"], ["selection", "bun"])
         self.assertEqual(setup["filter"], ["e2e/package.json", "e2e/bun.lock"])
@@ -73,6 +73,43 @@ class BrowserTasksTest(unittest.TestCase):
         self.assertEqual(workshop["outputs"], {"filesystem": False})
         self.assertEqual(workshop["timeout"], "60m")
         self.assertIn(workshop["key"], SUITES)
+
+    def test_printers_only_builds_one_release_for_both_engines_and_omits_projects(self) -> None:
+        plan = select(["e2e/printers-controls.owner.browser.ts"], {})
+        tasks = {task["key"]: task for task in browser_tasks(plan)}
+        self.assertEqual(
+            set(tasks),
+            {
+                "e2e-dependencies",
+                "image-cli",
+                "image-bases",
+                "image-rust-source",
+                "image-printer-rust",
+                "image-web",
+                "image-mocks",
+                "printers-web",
+                "printers-sqlite",
+                "printers-postgres",
+            },
+        )
+        self.assertEqual(tasks["printers-web"]["use"], ["web-dependencies"])
+        for engine in ("sqlite", "postgres"):
+            task = tasks[f"printers-{engine}"]
+            self.assertIs(task["cache"], False)
+            uses = task["use"]
+            assert isinstance(uses, list)
+            self.assertCountEqual(
+                uses,
+                [
+                    "e2e-dependencies",
+                    "captain",
+                    "image-cli",
+                    "image-printer-rust",
+                    "image-web",
+                    "image-mocks",
+                    "printers-web",
+                ],
+            )
 
     def test_each_selected_app_builds_its_publication_and_runs_its_browser_projects(self) -> None:
         standalone = ["e2e", "", "bunx", "playwright", "test", "-c", "apps.config.ts", "--workers=2"]

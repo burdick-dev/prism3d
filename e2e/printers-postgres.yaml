@@ -1,0 +1,35 @@
+# Test infrastructure only. Reuse the two installed owners' private databases,
+# not the full Workshop overlay (which would also start the other apps' stores).
+services:
+  postgres:
+    extends:
+      file: deploy/compose/postgres.yaml
+      service: postgres
+  machines-postgres:
+    extends:
+      file: deploy/compose/postgres.yaml
+      service: machines-postgres
+  workshop-schema:
+    network_mode: !reset null
+    networks: &databases [database, machines_database]
+    environment: &urls
+      DATABASE_URL: postgres://prism3d@postgres/prism3d
+      PRISM3D_MACHINES_DATABASE_URL: postgres://machines@machines-postgres/machines
+    depends_on:
+      postgres:
+        condition: service_healthy
+      machines-postgres:
+        condition: service_healthy
+  prism3d:
+    networks: *databases
+    environment: *urls
+
+volumes:
+  postgres_data:
+  machines_data:
+
+networks:
+  database:
+    internal: true
+  machines_database:
+    internal: true

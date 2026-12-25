@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.ci.changes import APPS, COMPOSED_BACKENDS, INTEGRATIONS, SERVICES, TOOL_JOBS, WEB, Selection
+from tools.ci.changes import APPS, INTEGRATIONS, SERVICES, TOOL_JOBS, WEB, Selection
 from tools.ci.check_inputs import CHECKS
 from tools.ci.rust_owners import LINT_PACKAGES, RUST_LANES
+from tools.e2e.hosted import COMPOSED_BACKENDS, STANDALONE
 
 JOBS = frozenset(
     {
@@ -55,7 +56,7 @@ def intended_skips(plan: Selection) -> frozenset[str]:
             "web-build": plan.web,
             "web-release": plan.web,
             "app-browser": plan.browser,
-            "e2e": plan.composed,
+            "e2e": plan.sandboxes,
             "coverage": plan.coverage,
         }.items()
         if not selected
@@ -88,8 +89,10 @@ def selection(jobs: Mapping[str, Any]) -> Selection:
         tuple(sorted(backends)),
         owners(flags, "rust-integration", INTEGRATIONS),
         owners(flags, "checks", CHECKS),
+        owners(flags, "standalone-owners", STANDALONE),
     )
     expected = {
+        "e2e-suites": (frozenset(plan.sandboxes), frozenset(plan.sandboxes)),
         "coverage-owners": (frozenset(plan.coverage), frozenset(plan.coverage)),
         "rust-lanes": (RUST_LANES, plan.rust_lanes),
         "rust-lint": (frozenset(LINT_PACKAGES), plan.rust_lint),
@@ -118,7 +121,7 @@ def unexpected(jobs: Mapping[str, Any], plan: Selection) -> list[Unexpected]:
 
 def receipts(plan: Selection, directory: Path, sha: str) -> list[Unexpected]:
     """Verify each selected browser/backend cell finished on the tested SHA."""
-    expected = {*(f"browser-{app}" for app in plan.browser), *(f"composed-{backend}" for backend in plan.composed)}
+    expected = {*(f"browser-{app}" for app in plan.browser), *plan.sandboxes}
     actual = {path.name: path for path in directory.iterdir()} if directory.is_dir() else {}
     problems = [Unexpected(name, "missing", "receipt") for name in sorted(expected - actual.keys())]
     problems.extend(Unexpected(name, "unexpected", "no receipt") for name in sorted(actual.keys() - expected))

@@ -117,6 +117,8 @@ class PullRequestMerge(unittest.TestCase):
         self.assertEqual(plan["web-owners"], [])
         self.assertEqual(plan["browser-apps"], ["printers"])
         self.assertEqual(plan["composed-backends"], ["postgres"])
+        self.assertEqual(plan["standalone-owners"], ["printers"])
+        self.assertCountEqual(plan["e2e-suites"], ["printers-sqlite", "printers-postgres", "composed-postgres"])
 
     def test_partial_publication_waits_for_all_flags_on_the_first_parent_not_the_event_base(self) -> None:
         uploads = [Upload("uploaded", "merged", (flag,), f"321-1-{flag}") for flag in read_owners()]

@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
+import { host, machines, ownerRows } from "./owner-database";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
 import { setUpWorkshop } from "./sign-in";
@@ -33,6 +34,22 @@ async function createAdmin(page: Page, code: string) {
   }, code);
 }
 
+// Match this run's new profile and the Machines migration's random revision
+// to native rows. A healthy but unused database cannot satisfy either check.
+async function verifyPrintersStores(page: Page, profile: unknown) {
+  const policy = await page.request.get("/api/printers/recording-policy");
+  expect(policy.status()).toBe(200);
+  const { revision } = await policy.json();
+  if (typeof profile !== "string" || typeof revision !== "string") throw new Error("Missing owner identifiers");
+  expect(ownerRows(host, (uuid) => `select ${uuid("id")} as id, workshop_role from profiles`)).toEqual([
+    { id: profile.replaceAll("-", ""), workshop_role: "admin" },
+  ]);
+  expect(ownerRows(machines, (uuid) => `select ${uuid("revision")} as revision from print_recording_policy`)).toEqual([
+    { revision: revision.replaceAll("-", "") },
+  ]);
+  console.log(`Verified Host and Machines on ${process.env["PRISM3D_E2E_ENGINE"]}`);
+}
+
 export default async function setupOwner() {
   const { owner, baseURL, code } = ownerSandbox();
   const browser = await chromiumForSetup();
@@ -53,8 +70,10 @@ export default async function setupOwner() {
     }
     const session = await page.request.get("/api/session/permissions");
     expect(session.status()).toBe(200);
-    expect(await session.json()).toMatchObject({ role: "admin" });
+    const access = await session.json();
+    expect(access).toMatchObject({ role: "admin" });
     expect((await releaseManifest(page)).apps.map(({ id }) => id).sort()).toEqual([owner, "settings"]);
+    if (owner === "printers") await verifyPrintersStores(page, access.profile);
     process.env[ownerState] = JSON.stringify(await page.context().storageState());
   } finally {
     await browser.close();

@@ -27,6 +27,7 @@ class Gate(unittest.TestCase):
             (["tools/ci/web_owners.py"], WEB | {"scripts", "lint", "coverage"}),
             (["tools/ci/coverage/reports.py"], SERVICE | WEB | {"scripts", "lint", "coverage"}),
             (["tools/e2e/sandbox.py"], {"scripts", "e2e"}),
+            (["e2e/printers-owner.browser.ts"], {"scripts", "lint", "e2e"}),
             (["tools/e2e/tests/sandbox_test.py"], {"scripts"}),
             (["apps/settings/web/src/page.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
             (
@@ -84,6 +85,8 @@ class Gate(unittest.TestCase):
             ("service-owners", '["printers",null]'),
             ("coverage-owners", '["printers-service"]'),
             ("composed-backends", '["sqlite"]'),
+            ("standalone-owners", '["settings"]'),
+            ("e2e-suites", '["printers-postgres"]'),
             ("rust-lanes", '["prism3d"]'),
             ("rust-integration", '["printers"]'),
             ("checks", '["all"]'),
@@ -103,14 +106,20 @@ class Gate(unittest.TestCase):
 
     def test_a_green_matrix_is_not_evidence_for_a_missing_owner_or_wrong_backend(self) -> None:
         plan = select(["crates/contracts/src/machines/usage_v1.rs"], {})
+        jobs = results(plan, JOBS)
+        jobs["changes"]["outputs"]["e2e-suites"] = '["printers-sqlite","composed-postgres"]'
+        with self.assertRaises(InvalidChangesError):
+            selection(jobs)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "browser-filament").write_text("tested-merge\n")
             (root / "browser-printers").write_text("stale-sha\n")
+            (root / "printers-sqlite").write_text("tested-merge\n")
             (root / "composed-sqlite").write_text("tested-merge\n")
             self.assertCountEqual(
                 receipts(plan, root, "tested-merge"),
                 [
+                    Unexpected("printers-postgres", "missing", "receipt"),
                     Unexpected("composed-postgres", "missing", "receipt"),
                     Unexpected("composed-sqlite", "unexpected", "no receipt"),
                     Unexpected("browser-printers", "invalid", "receipt for tested merge"),
@@ -118,4 +127,10 @@ class Gate(unittest.TestCase):
             )
             (root / "composed-sqlite").rename(root / "composed-postgres")
             (root / "browser-printers").write_text("tested-merge\n")
+            (root / "printers-postgres").write_text("stale\n")
+            self.assertEqual(
+                receipts(plan, root, "tested-merge"),
+                [Unexpected("printers-postgres", "invalid", "receipt for tested merge")],
+            )
+            (root / "printers-postgres").write_text("tested-merge\n")
             self.assertEqual(receipts(plan, root, "tested-merge"), [])

@@ -113,9 +113,9 @@ class RepositoryWorkflow(unittest.TestCase):
     def test_the_workflow_build_project_reaches_the_sandbox_without_rebuilding(self) -> None:
         project = self.jobs["e2e"]["env"][COMPOSED_IMAGE_PROJECT]
         project = project.replace("${{ github.run_id }}", "123").replace("${{ github.run_attempt }}", "2")
-        project = project.replace("${{ matrix.backend }}", "postgres")
+        project = project.replace("${{ matrix.suite }}", "composed-postgres")
         with patch.dict(os.environ, {COMPOSED_IMAGE_PROJECT: project}), patch("tools.e2e.sandbox.run") as run:
-            sandbox = Sandbox("composed", None)
+            sandbox = Sandbox("composed-postgres", None)
             sandbox.build()
             self.assertCountEqual(
                 [call.args[0] for call in run.call_args_list],
@@ -148,9 +148,26 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertFalse(job.get("continue-on-error", False))
         self.assertNotIn("if", step(job, name="Run the selected standalone browser suite"))
 
-    def test_composed_browser_starts_after_selection_and_repository_waits_for_it(self) -> None:
-        self.assertEqual(self.jobs["e2e"]["needs"], "changes")
+    def test_real_sandboxes_run_independently_and_each_records_its_own_merge_receipt(self) -> None:
+        job = self.jobs["e2e"]
+        self.assertEqual(job["needs"], "changes")
         self.assertIn("e2e", self.jobs["repository"]["needs"])
+        self.assertIs(job["strategy"]["fail-fast"], False)
+        self.assertFalse(job.get("continue-on-error", False))
+        self.assertNotIn("if", step(job, name="Run the selected disposable sandbox"))
+        matrix = job["strategy"]["matrix"]["suite"]
+        key = re.fullmatch(r"\$\{\{ fromJSON\(needs\.changes\.outputs\.([\w-]+)\) }}", matrix)
+        assert key
+        suites = json.loads(FULL.outputs()[key[1]])
+        record = step(job, name="Record the completed sandbox")
+        with TemporaryDirectory() as directory:
+            for suite in suites:
+                env = {**os.environ, "GITHUB_SHA": "merge", "RUNNER_TEMP": directory, "SUITE": suite}
+                run(["bash", "-e", "-c", record["run"]], env=env)
+            self.assertEqual(
+                {p.name: p.read_text().strip() for p in Path(directory).iterdir()},
+                {"printers-postgres": "merge", "printers-sqlite": "merge", "composed-postgres": "merge"},
+            )
 
 
 class RustCoverageWorkflows(unittest.TestCase):

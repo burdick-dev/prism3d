@@ -47,7 +47,7 @@ class ShadowPlan(unittest.TestCase):
                 self.assertEqual(keys & {"scripts", "package", "lint"}, plan.tool_jobs)
                 self.assertEqual("migrations" in keys, "migrations" in plan.checks)
                 self.assertTrue({f"browser-{name}" for name in plan.browser} <= keys)
-                self.assertTrue({f"composed-{backend}" for backend in plan.composed} <= keys)
+                self.assertTrue(set(plan.sandboxes) <= keys)
                 self.assertEqual(setup(tasks)["instrument"], bool(plan.rust_lanes))
 
     def test_web_scope_and_installation_do_not_depend_on_unrelated_jobs(self) -> None:
@@ -66,7 +66,7 @@ class ShadowPlan(unittest.TestCase):
         for task in tasks_for(FULL):
             key = str(task["key"])
             with self.subTest(key=key):
-                producer = key in {"scripts", "lint"} or (
+                producer = key in {"scripts", "lint", *FULL.sandboxes} or (
                     key.startswith(("rust-", "web-", "browser-", "composed-")) and key != "rust-lint"
                 )
                 self.assertEqual(setup([task])["captain"], producer)

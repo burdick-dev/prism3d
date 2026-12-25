@@ -130,14 +130,51 @@ test("the reference keeps identical operation IDs separate and resolves inherite
   expect(spoolman.querySelector("article li code")).toBeNull();
 });
 
+test("the inline request preserves form encoding and keeps its schema separate from the response", () => {
+  const token = page("api/filament/getToken");
+  const request = token.querySelector('pre[aria-label="Request example · application/x-www-form-urlencoded"]');
+  const [headers, body] = request?.textContent.split("\n\n") ?? [];
+  expect(headers?.split("\n")).toEqual([
+    "POST /api/filament/v1/token",
+    "Content-Type: application/x-www-form-urlencoded",
+  ]);
+  expect(new URLSearchParams(body).get("grant_type")).toBe("client_credentials");
+  const response = token.querySelector("#response-200 pre");
+  expect(JSON.parse(response?.textContent ?? "null").token_type).toBe("Bearer");
+});
+
+test("Spoolman keeps every named example under the matching request or error", () => {
+  const use = page("api/spoolman/useSpool");
+  const requests = Array.from(use.querySelectorAll("#request-panel pre"), (node) => node.textContent);
+  expect(requests.slice(0, -1).map((text) => JSON.parse(text.split("\n\n")[1] ?? "null"))).toEqual([
+    { use_length: 1250.4 },
+    { use_weight: 5.3 },
+  ]);
+  const error = use.querySelector("#response-400");
+  expect(Array.from(error?.querySelectorAll("summary") ?? [], (node) => node.textContent.trim())).toEqual([
+    "Example · both",
+    "Example · neither",
+    "Example · nothing",
+    "Schema",
+  ]);
+  expect(error?.querySelector("details[open]")).toBeNull();
+  expect(JSON.parse(error?.querySelector("pre")?.textContent ?? "null").message).toContain("use_weight");
+});
+
 test("the label operation carries every format, its default and the binary response types", () => {
   const label = page("api/filament/drawSpoolLabel");
   const format = label.querySelector("tbody tr:nth-child(2)");
   expect(format?.querySelector("td:nth-child(3)")?.textContent).toBe("png | svg | pdf");
   expect(format?.querySelector("td:last-child code")?.textContent).toBe("png");
-  expect(
-    Array.from(label.querySelectorAll("table:last-of-type tbody tr:first-child summary code"), (el) => el.textContent),
-  ).toEqual(["image/png", "image/svg+xml", "application/pdf"]);
+  const binary = label.querySelector("#response-200");
+  expect(Array.from(binary?.querySelectorAll("pre") ?? [], (el) => el.getAttribute("aria-label"))).toEqual([
+    "200 schema · image/png",
+    "200 schema · image/svg+xml",
+    "200 schema · application/pdf",
+  ]);
+  const empty = page("api/filament/deleteSpool").querySelector("#response-204");
+  expect(empty?.textContent).toContain("204");
+  expect(empty?.querySelector("pre")).toBeNull();
 });
 
 test("a contributor can run and stop the source checkout without navigating to repository files", () => {

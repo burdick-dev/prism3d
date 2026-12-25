@@ -18,22 +18,18 @@ for (const width of [1440, 390, 320]) {
     );
     await page.screenshot({ path: info.outputPath("developers.png") });
     await cards.filter({ has: page.getByRole("heading", { name: "API reference" }) }).press("Enter");
-    // Wait for the reference stylesheet before measuring the two columns.
     await page.waitForURL("/developers/api/filament/getToken/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    const examples = page.getByRole("complementary", { name: "Examples" });
-    const request = examples.locator("pre").first();
+    const main = page.getByRole("main");
+    const request = main.locator('pre[aria-label^="Request example"]');
     await expect(request).toBeVisible();
-    const left = await page.getByRole("main").boundingBox();
-    const right = await request.boundingBox();
-    if (!left || !right) throw new Error("Missing endpoint or request panel");
-    if (width === 1440) expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
-    else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+    await expect(main.getByRole("link", { name: "Parameters" })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("token.png") });
-    const schema = page.getByRole("main").locator("details").first();
-    await schema.locator("summary").press("Enter");
-    await expect(schema.locator("pre")).toBeVisible();
-    expect(JSON.parse((await schema.locator("pre").textContent()) ?? "null").required).toEqual([
+    const schema = main.locator('pre[aria-label^="Request schema"]');
+    await expect(schema).toBeHidden();
+    await main.locator('summary[aria-label^="Request schema"]').press("Enter");
+    await expect(schema).toBeVisible();
+    expect(JSON.parse((await schema.textContent()) ?? "null").required).toEqual([
       "grant_type",
       "client_id",
       "client_secret",
@@ -47,14 +43,62 @@ for (const width of [1440, 390, 320]) {
     await nav.locator("summary").filter({ hasText: "Spoolman-compatible API · Spool" }).press("Enter");
     await expect(token).toBeVisible();
     await spools.press("Enter");
+    await page.waitForURL("/developers/api/spoolman/findSpools/");
+    await main.getByRole("link", { name: "Parameters" }).press("Enter");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
-    await expect(page.getByRole("table", { name: "Responses" })).toBeVisible();
+    await expect(main.getByRole("region", { name: "Response 200" })).toContainText("x-total-count");
     if (width === 1440) {
       await expect(token).toBeHidden();
       await expect(nav.locator("[aria-current]")).toBeInViewport({ ratio: 1 });
       await expect(nav.getByRole("searchbox")).toBeInViewport({ ratio: 1 });
     }
     await page.screenshot({ path: info.outputPath("spoolman.png") });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+for (const width of [1440, 390, 320]) {
+  test(`at ${width}px API examples can be compared with their own schemas`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/developers/api/filament/listSpools/");
+    const main = page.getByRole("main");
+    const request = main.locator('pre[aria-label="Request example"]');
+    await expect(request).toHaveText("GET /api/filament/v1/spools\nAuthorization: Bearer <token>");
+    await expect(main.getByRole("table", { name: "Parameters" })).toBeHidden();
+    const success = main.getByRole("region", { name: "Response 200" });
+    const example = success.locator('pre[aria-label^="200 example"]');
+    const schema = success.locator('pre[aria-label^="200 schema"]');
+    await expect(example).toBeVisible();
+    await expect(schema).toBeHidden();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: info.outputPath("overview.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+    await main.locator("summary:has(#request)").press("Space");
+    await expect(request).toBeHidden();
+    await success.locator('summary[aria-label^="200 schema"]').press("Enter");
+    await expect(schema).toBeVisible();
+    const left = await example.boundingBox();
+    const right = await schema.boundingBox();
+    if (!left || !right) throw new Error("Missing example or schema");
+    if (width === 1440) expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+    else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+    await success.screenshot({ path: info.outputPath("comparison.png") });
+    const error = main.getByRole("region", { name: "Response 403" });
+    await expect(error).toContainText("WWW-Authenticate");
+    const status = error.getByText("403", { exact: true });
+    expect(
+      await status.evaluate((chip) => chip.clientHeight < 2 * Number.parseFloat(getComputedStyle(chip).lineHeight)),
+    ).toBe(true);
+    await expect(error.locator("pre:visible")).toHaveCount(0);
+    await error.locator('summary[aria-label^="403 example"]').press("Space");
+    await expect(error.locator("pre:visible")).toHaveCount(1);
+    await expect(example).toBeVisible();
+    await expect(schema).toBeVisible();
+    await main.locator("summary:has(#responses)").press("Enter");
+    await expect(success).toBeHidden();
+    await main.getByRole("link", { name: "Responses" }).press("Enter");
+    await expect(schema).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
@@ -77,6 +121,8 @@ for (const width of [1440, 320]) {
     await page.screenshot({ path: info.outputPath("filament-catalog.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await main.locator('a[href="/developers/api/filament/searchCatalog/"]').press("Enter");
+    await page.waitForURL("/developers/api/filament/searchCatalog/");
+    await main.locator("summary:has(#parameters)").press("Space");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
     const query = (await navigation(page)).getByRole("searchbox");
     await query.fill("errata");
@@ -143,5 +189,7 @@ test("local search opens the matching operation without expanding a hidden schem
   await page.goto("/docs/search/?q=allow_archived");
   const match = page.getByRole("main").locator('a[href^="/developers/api/spoolman/findSpools/"]');
   await match.press("Enter");
+  await expect(page).toHaveURL("/developers/api/spoolman/findSpools/#parameters");
   await expect(page.getByRole("cell", { name: "allow_archived", exact: true })).toBeVisible();
+  await expect(page.locator('pre[aria-label*="schema"]:visible')).toHaveCount(0);
 });

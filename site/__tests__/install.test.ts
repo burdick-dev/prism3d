@@ -48,7 +48,7 @@ test(
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     const template = document.createElement("template");
     template.innerHTML = readFileSync(join(site, "dist/developers/api/spoolman/findSpools/index.html"), "utf8");
-    const response = template.content.querySelector("aside figure:nth-child(2) code");
+    const response = template.content.querySelector('#response-200 pre[aria-label="200 example · application/json"]');
     expect(JSON.parse(response?.textContent ?? "null")).toMatchObject([{ remaining_weight: 712 }]);
   },
   BUILD_PAIR_TIMEOUT_MS,

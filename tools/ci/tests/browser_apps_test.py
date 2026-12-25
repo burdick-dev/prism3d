@@ -21,7 +21,6 @@ class BrowserApps(unittest.TestCase):
             ("filament", "e2e/bare-host.filament.browser.ts"),
             ("filament", "e2e/bare-host.filament.config.ts"),
             ("help", "apps/help/web/src/elements/page/page.ts"),
-            ("help", "apps/help/web/manifest.json"),
             ("help", "e2e/apps/help/home.browser.ts"),
             ("printers", "apps/printers/service/src/printers/history.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
@@ -45,6 +44,7 @@ class BrowserApps(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(browser_apps([path], self.consumers), ["filament", "printers", "settings"])
                 self.assertEqual(browser_apps([path], {"filament": {"projects"}}), ["filament", "projects"])
+        self.assertEqual(browser_apps(["apps/help/web/manifest.json"], self.consumers), ["help", "settings"])
         self.assertEqual(
             browser_apps(["e2e/contracts/projects-settings.browser.ts"], self.consumers), ["projects", "settings"]
         )

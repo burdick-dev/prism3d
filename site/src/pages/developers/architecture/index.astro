@@ -1,0 +1,71 @@
+---
+import { architecture, authentication, compatibility, endpoint, filamentCatalog, inventory } from "../../../developers.ts";
+import Docs from "../../../layouts/Docs.astro";
+
+const search = endpoint("filament", "searchCatalog");
+const sections = [
+  { anchor: "request", title: "Follow a catalog request" },
+  { anchor: "ownership", title: "Who owns the data?" },
+  { anchor: "clients", title: "Two APIs, one inventory" },
+  { anchor: "releases", title: "Workshop or standalone?" },
+];
+---
+<Docs page={{ ...architecture, label: "Architecture", sections }}>
+  <p>Two workshops running the same Prism3D image can give different answers to the same
+    catalog search. They share a list of products, but each counts the spools on its own shelves.</p>
+
+  <h2 id="request">Follow a catalog request</h2>
+  <p>Suppose your slicer needs to list the PLA a workshop has in stock.
+    Use <a href={authentication.href}>client credentials</a> with <code>catalog:read</code> rather
+    than the inventory guide’s <code>spools:read</code>.
+    Send <a href={search.href}>a catalog search</a> to the workshop, not to prism3d.app.</p>
+  <pre><code>{`${search.method} ${search.path}?material=PLA&owned=true HTTP/1.1
+Host: workshop.example
+Authorization: Bearer ACCESS_TOKEN`}</code></pre>
+  <ol>
+    <li><strong>Workshop.</strong> The workshop routes the request to Filament. Filament checks
+      the bearer token and the scope before it looks up any stock.</li>
+    <li><strong>Inventory.</strong> Filament counts in-stock spools by catalog color ID in its
+      own database. Two spools of one color contribute two to the count.</li>
+    <li><strong>Catalog.</strong> Filament matches those counts to products in its local,
+      read-only catalog. The filter selects filaments the workshop owns.</li>
+    <li><strong>Response.</strong> Each filament in <code>items</code> has an <code>owned</code> total.
+      Check each color’s own count before offering that color. Follow <code>next</code> for another page.</li>
+  </ol>
+  <p>Cache stock per workshop, not just by product ID. To find individual spools, including
+    custom ones without catalog IDs, <a href={inventory.href}>read the inventory</a> instead.</p>
+
+  <h2 id="ownership">Who owns the data?</h2>
+  <p>The web shell brings the installed apps together at one address. It doesn’t give them
+    a shared inventory database. Each part of the workshop makes decisions about its own records.</p>
+  <ul>
+    <li><strong>Host:</strong> signs people in and manages profiles and permissions.
+      A person’s browser session isn’t a credential for your client.</li>
+    <li><strong>Printers:</strong> communicates with machines and records what they report.
+      A printer slot is a location on a machine, not the identity of a spool.</li>
+    <li><strong>Filament:</strong> owns spool identities, places, amounts and drying history.
+      Only Filament changes inventory, even when a printer reports the usage.</li>
+    <li><strong>Projects:</strong> manages files, revisions and who may use them.
+      Access to a spool doesn’t grant access to a project file.</li>
+  </ul>
+  <p>This separation lets a workshop run inventory without a printer. It also means a client
+    can’t infer which spool supplied yesterday’s print from the slot it sees today.</p>
+
+  <h2 id="clients">Two APIs, one inventory</h2>
+  <p>Build new clients against <code>/api/filament/v1</code>. The web app can change its own
+    requests when a screen changes without forcing your client to change with it.</p>
+  <p>The <a href={compatibility.href}>Spoolman-compatible API</a> translates existing clients’
+    requests into operations on the same inventory. It checks the client’s network address
+    rather than an OAuth scope. A Spoolman integer ID and a Prism3D spool code can identify
+    the same physical spool, but they aren’t interchangeable. Don’t report the same usage
+    through both APIs.</p>
+
+  <h2 id="releases">Workshop or standalone?</h2>
+  <p>Filament by Prism3D uses the same inventory logic and public routes as Filament in
+    the full workshop. It doesn’t need a printer connection to track a spool. Two separate
+    installations don’t discover each other or synchronize their databases. Point your
+    client at the installation that holds the spools.</p>
+  <p>Both releases bundle a <a href={filamentCatalog.href}>filament catalog</a>.
+    Follow a density value from a maker’s data sheet to a spool to see why a workshop can
+    keep its own measurement even after the maker corrects the sheet.</p>
+</Docs>

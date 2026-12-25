@@ -1,0 +1,36 @@
+---
+import { contribute } from "../../developers.ts";
+import Docs from "../../layouts/Docs.astro";
+
+const sections = [
+  { anchor: "compose", title: "Run from source" },
+  { anchor: "pull-request", title: "Propose a change" },
+];
+---
+<Docs page={{ ...contribute, label: "Project", sections }}>
+  <p>Before the beta, run a local checkout for development. This isn’t a released installation.
+    You need Git, Docker with Compose v2.24.4 or later, and a free port 8080.</p>
+  <h2 id="compose">Run from source</h2>
+  <p>Clone the <a href="https://github.com/burdick-dev/prism3d">Prism3D repository</a> in a fresh directory.
+    If you already run Compose projects, set <code>COMPOSE_PROJECT_NAME</code> to a unique name before
+    starting and keep it set through shutdown.</p>
+  <pre><code>{`git clone https://github.com/burdick-dev/prism3d.git
+cd prism3d
+docker compose up --build -d --wait
+docker compose ps`}</code></pre>
+  <p>The first build downloads dependencies and compiles the services. Check that the proxy and
+    Prism3D are healthy, then open <code>http://localhost:8080</code>. To create the first Admin,
+    use the latest setup code from <code>docker compose logs prism3d</code> and register a passkey.
+    Keep the code private and use localhost, not the numeric IP.</p>
+  <p>Stop the stack from the same directory. This keeps its local data for next time.</p>
+  <pre><code>docker compose down</code></pre>
+  <h2 id="pull-request">Propose a change</h2>
+  <ol>
+    <li>Open an issue before changing behavior. A typo or formatting fix doesn’t need one.</li>
+    <li>Fork the repository, branch from the latest <code>main</code> and make a focused change.
+      Add a test that fails without the fix, run the affected checks and update the relevant docs.</li>
+    <li>Push your branch to your fork. Open a pull request against <code>main</code> in
+      the Prism3D repository, link the issue and say what you checked. Leave out secrets and workshop data.
+      Address review feedback and pass the required checks before a maintainer merges it.</li>
+  </ol>
+</Docs>

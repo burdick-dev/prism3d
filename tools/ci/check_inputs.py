@@ -43,6 +43,8 @@ INPUTS: dict[str, tuple[str, ...]] = {
     "site": (
         "site/*",
         "e2e/site.*.ts",
+        "apps/filament/service/api/v1.yaml",
+        "apps/filament/service/api/spoolman/spoolman.yaml",
         *HELP_PAGES,
         "apps/*/web/manifest.json",
         "host/web/releases.ts",

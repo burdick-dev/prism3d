@@ -145,10 +145,17 @@ Host still owns identity and source grants; acquire those holds before the
 Machines writer when a command or edit requires both.
 
 Readings, job history, camera and timelapse metadata and bytes stay in Machines.
-The fleet stream follows a bounded SQLite journal of committed IDs and emits
-`reset` when its cursor falls behind or the journal becomes unavailable.
-PostgreSQL still uses `LISTEN` on `printer_changes`. Neither mechanism replaces
-the existing durable material, usage and recorded-print stream positions.
+The [fleet relay](../../apps/printers/service/src/printers/changes/journal.rs)
+follows the most recent 1,024 committed changes on both engines. Readers do
+not delete notices. SQLite's single writer orders them. [PostgreSQL](../../apps/printers/service/migrations/postgres/0002_change_journal.sql)
+assigns positions in a deferred trigger: writers can edit different machines
+in parallel, then briefly serialize on a transactional counter at commit.
+A sequence alone could leave holes on rollback or let a later commit hide an
+earlier writer's change. No PostgreSQL listener is required.
+
+The relay sends `reset` on a gap, on journal failure and after it establishes
+a fresh baseline. The browser cursor never replaces the durable material,
+usage or recorded-print stream positions.
 
 ### Production on SQLite
 

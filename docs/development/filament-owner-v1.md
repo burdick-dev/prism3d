@@ -44,7 +44,7 @@ Commit detector state, review/output participation and the validated input curso
 
 ## Channel disposition and proof boundary
 
-`printer_positions`, `job_usage` and `ams_drying` become bounded post-commit wake-ups plus Machines owner reads. `printer_moves` and `print_usage` have no non-test inter-owner subscriber in the [boundary inventory](module-boundary-inventory.md#postgres-notifications): drop their raw payloads, not the resulting Filament records. `filament_changes` remains private browser invalidation; drop Machines SQL writing directly to it, and have Filament refresh from authoritative input before updating its views. The [Printers Lit slot inventory](../../apps/printers/web/src/elements/filament/slot-inventory.ts) watches the Filament browser stream, but is not a Machines service subscriber. Browser composition remains screen-private and doesn't make slot assignment a public HTTP API.
+`printer_positions`, `job_usage` and `ams_drying` become bounded post-commit wake-ups plus Machines owner reads. `printer_moves` and `print_usage` have no non-test inter-owner subscriber in the [boundary inventory](module-boundary-inventory.md#postgres-notifications): drop their raw payloads, not the resulting Filament records. Filament refreshes from authoritative input and queues its own private browser invalidations instead of using the `filament_changes` channel. The [Printers Lit slot inventory](../../apps/printers/web/src/elements/filament/slot-inventory.ts) watches the Filament browser stream, but is not a Machines service subscriber. Browser composition remains screen-private and doesn't make slot assignment a public HTTP API.
 
 The former shared bootstrap constrained `printers.place_id` and
 `job_events.spool_id` against Filament tables. The

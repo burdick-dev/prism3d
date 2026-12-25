@@ -1,6 +1,6 @@
-use crate::database::{Engine, Pool, RowsAffected, Transaction, query_pool, query_tx};
+use crate::database::{Pool, RowsAffected, Transaction, query_pool, query_tx};
 use prism3d_contracts::host::configuration_v1::SourceId;
-use sea_query::{Condition, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Order, Query};
+use sea_query::{Condition, Expr, ExprTrait, JoinType, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
 use super::{Binding, Device};
@@ -230,27 +230,5 @@ pub(super) async fn remove(
 
 /// Deliver the existing browser notice only if the binding commits.
 pub(super) async fn notify_place_changed(tx: &mut Transaction<'_>, code: &str) -> sqlx::Result<()> {
-    let notice = format!("places:{code}");
-    match tx.engine() {
-        Engine::Postgres => query_tx!(
-            tx,
-            Query::select().expr(
-                Func::cust("pg_notify")
-                    .args([Expr::val(crate::changes::CHANNEL), Expr::val(notice)])
-            ),
-            query_with,
-            execute
-        ),
-        Engine::Sqlite => query_tx!(
-            tx,
-            Query::insert()
-                .into_table("filament_notices")
-                .columns(["notice"])
-                .values_panic([Expr::val(notice)])
-                .on_conflict(OnConflict::column("notice").do_nothing().to_owned()),
-            query_with,
-            execute
-        ),
-    }
-    .map(|_| ())
+    crate::changes::queue_places(tx, Some(code)).await
 }

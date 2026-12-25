@@ -83,7 +83,7 @@ def selection(jobs: Mapping[str, Any]) -> Selection:
     """A missing or malformed selection is not an intentional skip."""
     flags = jobs.get("changes", {}).get("outputs") or {}
     backends = owners(flags, "composed-backends", frozenset(COMPOSED_BACKENDS))
-    if backends and backends != frozenset(COMPOSED_BACKENDS):
+    if backends not in (frozenset(), frozenset(COMPOSED_BACKENDS)):
         raise InvalidChangesError
     plan = Selection(
         owners(flags, "service-owners", SERVICES),

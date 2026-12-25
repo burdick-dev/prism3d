@@ -183,6 +183,19 @@ function checkLayout(project: string, postgresStores: Set<Store>) {
   }
 }
 
+function verifyStore(project: string, store: Store, table: string, engine: "sqlite" | "postgres") {
+  const label = `${store.database} on ${engine}`;
+  const query = `select count(*) as applied, (select count(*) from ${table}) as row_count,
+    (select count(*) from _sqlx_migrations where not success) as failed
+    from _sqlx_migrations where success`;
+  const read = engine === "postgres" ? postgres : sqlite;
+  const rows = JSON.parse(read(project, store, query));
+  expect(rows, label).toEqual([{ applied: expect.any(Number), row_count: expect.any(Number), failed: 0 }]);
+  expect(rows[0].applied, label).toBeGreaterThan(0);
+  if (table === "profiles") expect(rows[0].row_count, label).toBeGreaterThan(0);
+  console.log(`Verified ${label}`);
+}
+
 /** Check each native store, not just a health endpoint or the migration container's exit code. */
 export function verifyWorkshopDatabases() {
   const { project, backend } = composedSandbox();
@@ -192,16 +205,6 @@ export function verifyWorkshopDatabases() {
   }
   checkLayout(project, postgresStores);
   for (const [store, table] of workshop) {
-    const usePostgres = postgresStores.has(store);
-    const engine = usePostgres ? "postgres" : "sqlite";
-    const label = `${store.database} on ${engine}`;
-    const query = `select count(*) as applied, (select count(*) from ${table}) as row_count,
-      (select count(*) from _sqlx_migrations where not success) as failed
-      from _sqlx_migrations where success`;
-    const rows = JSON.parse((usePostgres ? postgres : sqlite)(project, store, query));
-    expect(rows, label).toEqual([{ applied: expect.any(Number), row_count: expect.any(Number), failed: 0 }]);
-    expect(rows[0].applied, label).toBeGreaterThan(0);
-    if (table === "profiles") expect(rows[0].row_count, label).toBeGreaterThan(0);
-    console.log(`Verified ${label}`);
+    verifyStore(project, store, table, postgresStores.has(store) ? "postgres" : "sqlite");
   }
 }

@@ -189,7 +189,7 @@ def sandbox_task(suite: str) -> dict[str, object]:
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
     receipt = []
     if suite.startswith("composed-"):
-        receipt = ["sha=$(git rev-parse HEAD)", f'echo "{suite}:$sha" > "$RWX_VALUES/receipt"']
+        receipt = ["sha=$(git rev-parse HEAD)", f'printf "%s" "{suite}:$sha" > "$RWX_VALUES/receipt"']
     return {
         "key": suite,
         "use": uses,

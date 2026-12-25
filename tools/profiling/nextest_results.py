@@ -55,11 +55,13 @@ def cargo_list(log: str, plan: Inventory, root: Path) -> set[Identity]:
     return set(cases)
 
 
-def verify_discovery(test: list[str], plan: Inventory, env: dict[str, str], root: Path = Path.cwd()) -> None:
+def verify_discovery(test: list[str], plan: Inventory, env: dict[str, str], root: Path) -> None:
     # Merge descriptors to keep executable headers in order, including empty suites.
     for flags in ([], ["--ignored"]):
         command = [*test, "--", "--list", *flags]
-        listing = subprocess.run(command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        listing = subprocess.run(
+            command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
         expected = {key for key, status in plan.expected.items() if not flags or status == "ignored"}
         if listing.returncode or cargo_list(listing.stdout, plan, root) != expected:
             raise ToolError("Cargo discovery differs from Nextest")

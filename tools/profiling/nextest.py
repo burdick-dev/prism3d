@@ -104,7 +104,7 @@ def build(lane: str, env: dict[str, str], maps: Path) -> Build:
     plan = inventory(output(["cargo", "nextest", "list", "--locked", *flags, "--message-format", "json"], env=env))
     if plan.binaries.keys() != {Path(path).resolve() for path, target in binaries.items() if target}:
         raise ToolError("Nextest binary inventory differs from verified Cargo targets")
-    verify_discovery(test, plan, env)
+    verify_discovery(test, plan, env, Path.cwd())
     record(EVIDENCE, list_tests=time.monotonic() - start, binaries=len(targets), discovered=len(plan.expected))
     (EVIDENCE / "plan.json").write_text(json.dumps(sorted((*key, status) for key, status in plan.expected.items())))
     return Build(lane, flags, plan, maps, env)
@@ -141,6 +141,14 @@ def execute(build: Build, runner: str, mode: str, directory: Path, root: Path) -
     if sample.code:
         sites = diagnostics(log, set(output(["git", "ls-files", "*.rs"]).splitlines()))
         record(directory, failures=sites or [{"category": "runner-or-process"}])
+    matched = report_cases(build, runner, directory, log)
+    coverage(build, directory, root)
+    if not sample.valid_lifecycle:
+        raise ToolError("invalid Docker lifecycle")
+    return sample.code == 0 and matched
+
+
+def report_cases(build: Build, runner: str, directory: Path, log: str) -> bool:
     expected = build.plan.expected.copy()
     if runner == "cargo":
         actual = cargo_results(log, build.plan, Path.cwd())
@@ -162,10 +170,7 @@ def execute(build: Build, runner: str, mode: str, directory: Path, root: Path) -
         extra=len(actual.keys() - expected.keys()),
         seconds_in_cases=sum(durations.values()),
     )
-    coverage(build, directory, root)
-    if not sample.valid_lifecycle:
-        raise ToolError("invalid Docker lifecycle")
-    return sample.code == 0 and actual == expected
+    return actual == expected
 
 
 def compare(build: Build, engine: str) -> bool:
@@ -188,6 +193,27 @@ def compare(build: Build, engine: str) -> bool:
     return passed
 
 
+def doctests(env: dict[str, str]) -> bool:
+    start = time.monotonic()
+    docs = run(["cargo", "test", "--locked", "--doc", "-p", "prism3d-contracts"], env=env, capture=True, check=False)
+    record(
+        EVIDENCE,
+        separate_doctests=time.monotonic() - start,
+        code=docs.returncode,
+        passed=sum(line.endswith(" ... ok") for line in docs.stdout.splitlines()),
+    )
+    return docs.returncode == 0
+
+
+def interrupted(error: Exception) -> int:
+    # Compiler diagnostics and failed test output are not evidence artifacts.
+    trace = error.__traceback__
+    while trace and trace.tb_next:
+        trace = trace.tb_next
+    print("Experiment interrupted:", type(error).__name__, trace.tb_lineno if trace else None, file=sys.stderr)
+    return 1
+
+
 def main(argv: Sequence[str]) -> int:
     lane, engine = argv
     owner = owners.PEER_TESTS[lane][0] if lane in owners.PEER_TESTS else lane
@@ -200,25 +226,10 @@ def main(argv: Sequence[str]) -> int:
         with TemporaryDirectory(dir=TARGET) as maps:
             passed = compare(build(lane, env, Path(maps)), engine)
         if lane == "shared":
-            start = time.monotonic()
-            docs = run(
-                ["cargo", "test", "--locked", "--doc", "-p", "prism3d-contracts"], env=env, capture=True, check=False
-            )
-            record(
-                EVIDENCE,
-                separate_doctests=time.monotonic() - start,
-                code=docs.returncode,
-                passed=sum(line.endswith(" ... ok") for line in docs.stdout.splitlines()),
-            )
-            passed = passed and docs.returncode == 0
+            passed = doctests(env) and passed
         return 0 if passed else 1
     except (ToolError, KeyError, ValueError, OSError, ET.ParseError) as error:
-        # Compiler diagnostics and failed test output are not evidence artifacts.
-        trace = error.__traceback__
-        while trace and trace.tb_next:
-            trace = trace.tb_next
-        print("Experiment interrupted:", type(error).__name__, trace.tb_lineno if trace else None, file=sys.stderr)
-        return 1
+        return interrupted(error)
 
 
 if __name__ == "__main__":

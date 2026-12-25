@@ -1,0 +1,22 @@
+---
+import Search from "../../components/Search.astro";
+import DocsShell from "../../layouts/DocsShell.astro";
+import "../../styles/search.css";
+---
+<DocsShell title="Search results" label="Search" href="">
+  <Search />
+  <section class="results" aria-live="polite">
+    <h1>Search</h1>
+    <noscript>Enable JavaScript to search the docs.</noscript>
+  </section>
+</DocsShell>
+
+<script>
+  import { showResults } from "../../search.ts";
+  const results = document.querySelector<HTMLElement>(".results");
+  const query = new URLSearchParams(location.search).get("q")?.trim();
+  if (query && results) {
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[name="q"]')) input.value = query;
+    void showResults(query, results);
+  }
+</script>

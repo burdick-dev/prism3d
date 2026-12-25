@@ -258,18 +258,34 @@ class Changes(unittest.TestCase):
                 with self.subTest(app=app, file=file):
                     self.assertEqual(
                         self.plan(f"apps/{app}/help/{file}", "docs/README.md"),
-                        Selection(web=frozenset({app}), checks=frozenset({"help"})),
+                        Selection(web=frozenset({app}), checks=frozenset({"help", "site"})),
                     )
         self.assertEqual(
             self.plan("apps/filament/help/places.md", "apps/help/help/workshop.md"),
-            Selection(web=frozenset({"filament", "help"}), checks=frozenset({"help"})),
+            Selection(web=frozenset({"filament", "help"}), checks=frozenset({"help", "site"})),
         )
 
     def test_help_check_reads_manifests_but_not_private_sources_named_help(self) -> None:
-        self.assertEqual(self.plan("apps/filament/web/manifest.json").checks, {"help"})
+        self.assertEqual(self.plan("apps/filament/web/manifest.json").checks, {"help", "site"})
         source = self.plan("apps/filament/web/src/help/page.ts")
         self.assertEqual(source.web, {"filament"})
         self.assertNotIn("help", source.checks)
+
+    def test_site_pages_check_without_app_builds_and_follow_shared_inputs(self) -> None:
+        self.assertEqual(
+            self.plan("e2e/site.browser.ts"),
+            Selection(checks=frozenset({"source", "browser-tooling", "site"})),
+        )
+        for page in ("site/src/pages/index.astro", "site/src/content/guide.md", "site/package.json"):
+            self.assertEqual(self.plan(page), Selection(checks=frozenset({"site"})))
+        for path in (
+            "host/web/releases.ts",
+            "shared/web/src/help/convert.ts",
+            "shared/web/src/appearance.ts",
+            "shared/web/tokens.css",
+            "bun.lock",
+        ):
+            self.assertIn("site", self.plan(path).checks)
 
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (

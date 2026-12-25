@@ -40,6 +40,7 @@ WEB_INPUTS = [
     "bun.lock",
     "apps/*/web/package.json",
     "host/web/package.json",
+    "site/package.json",
     "**/node_modules",
     "shared/web",
 ]
@@ -63,6 +64,7 @@ def web_dependencies(*, main: bool) -> Task:
             "apps/*/web/package.json",
             "host/web/package.json",
             "shared/web/package.json",
+            "site/package.json",
         ],
         "run": "bun install --frozen-lockfile",
     }

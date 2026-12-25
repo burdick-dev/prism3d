@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Document, Window } from "happy-dom";
+import { isHelpIndex } from "../../../shared/web/src/help/publication.ts";
 import { readAppBuild } from "../app-build.ts";
 import type { releaseDocument } from "../release-document.ts";
 import { releaseManifestId } from "../src/release-manifest.ts";
@@ -48,8 +49,9 @@ function expectOwnerAssets(document: BuiltDocument, owner: string, mount: string
   const app = document.manifest.apps.find(({ id }) => id === owner);
   expect(app?.settingsSections).toEqual(manifest.settingsSections);
   expect(app?.help?.index).toBe(`${mount}${output}help/index.json`);
-  const index = JSON.parse(readFileSync(resolve(document.root, output, "help/index.json"), "utf8"));
-  expect(index.map(({ id }: { id: string }) => id)).toEqual(app?.help?.ids);
+  const index: unknown = JSON.parse(readFileSync(resolve(document.root, output, "help/index.json"), "utf8"));
+  if (!app?.help || !isHelpIndex(index, app.help.ids)) throw new Error(`Invalid help index for ${owner}`);
+  expect(app.help.ids).toEqual(manifest.help ?? []);
   expect(index.length).toBeGreaterThan(0);
   for (const { id, title, text } of index) {
     expect(title.trim().length).toBeGreaterThan(0);

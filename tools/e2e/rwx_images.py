@@ -88,7 +88,16 @@ STAGES = {
         "!crates/contracts/tests",
         "!storage/service/tests",
     ],
-    "web": [*BUILD, "package.json", "bun.lock", "apps/*/web", "apps/*/help", "host/web", "shared/web"],
+    "web": [
+        *BUILD,
+        "package.json",
+        "bun.lock",
+        "apps/*/web",
+        "apps/*/help",
+        "host/web",
+        "shared/web",
+        "site/package.json",
+    ],
     "mocks": ["e2e/server"],
 }
 

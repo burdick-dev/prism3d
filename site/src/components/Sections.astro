@@ -1,0 +1,19 @@
+---
+import { navigation } from "../catalog.ts";
+import Search from "./Search.astro";
+
+interface Props {
+  readonly current: string;
+}
+---
+<nav aria-label="Documentation" class="sections">
+  <Search />
+  {navigation.map(({ label, pages }) => (
+    <section>
+      <h2 class="label">{label}</h2>
+      {pages.map(({ title, href }) => (
+        <a href={href} aria-current={href === Astro.props.current ? "page" : undefined}>{title}</a>
+      ))}
+    </section>
+  ))}
+</nav>

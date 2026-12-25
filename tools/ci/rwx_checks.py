@@ -32,7 +32,7 @@ def check_task(plan: Selection, job: str) -> dict[str, object]:
         env["WEB_OWNERS"] = outputs["web-owners"]
         if plan.web or plan.checks & (LINT_CHECKS - {"workflows"}):
             task["use"] = "web-dependencies"
-        if plan.checks & {"browser-tooling", "catalog-script", "api", "biome-config"}:
+        if plan.checks & {"browser-tooling", "catalog-script", "api", "biome-config", "site"}:
             task["use"] = ["web-dependencies", "captain"]
         if "api" in plan.checks:
             env["HEAD_SHA"] = "${{ init.head-sha }}"

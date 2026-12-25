@@ -48,7 +48,7 @@ CLIPPY_RULES = frozenset(
 )
 
 # The longest a source file may be. Tests are exempt.
-WEB_ROOTS = ("apps/*/web", "host/web", "shared/web")
+WEB_ROOTS = ("apps/*/web", "host/web", "shared/web", "site")
 WEB_LIMITS = ((".ts", 250), (".tsx", 250), (".css", 300))
 WEB_LINE_LIMITS = tuple((f"{root}/*{extension}", lines) for root in WEB_ROOTS for extension, lines in WEB_LIMITS)
 RUST_ROOTS = ("crates/*", "host/service", "storage/service", "apps/*/service", "shared/*")

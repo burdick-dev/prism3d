@@ -1,0 +1,46 @@
+.docs:has(.results) {
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+}
+
+.docs main:has(.results) {
+  max-width: 72.5rem;
+}
+
+main > form[role="search"] {
+  display: none;
+}
+
+.results h1 {
+  font: var(--type-page-title);
+  margin: 0 0 1.125rem;
+}
+
+.results a {
+  display: block;
+  padding-block: 1rem;
+}
+
+.results a + a {
+  border-top: 1px solid var(--line);
+}
+
+.results small {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.results h2 {
+  font: var(--type-reading-small);
+  margin: 0.25rem 0;
+}
+
+.results p {
+  margin: 0;
+  color: var(--muted);
+}
+
+@media (width < 64rem) {
+  main > form[role="search"] {
+    display: block;
+  }
+}

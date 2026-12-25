@@ -18,6 +18,8 @@ def lint_paths(owners: Sequence[str], checks: Sequence[str]) -> tuple[str, ...]:
     if "biome-config" in checks:
         return (".",)
     paths = {PATHS[owner] for owner in owners}
+    if "site" in checks:
+        paths.add("site")
     if "browser-tooling" in checks:
         paths.add("e2e")
     if "catalog-script" in checks:

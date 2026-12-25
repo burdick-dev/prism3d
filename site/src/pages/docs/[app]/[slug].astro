@@ -1,0 +1,19 @@
+---
+import { articles } from "../../../catalog.ts";
+import Docs from "../../../layouts/Docs.astro";
+
+export function getStaticPaths() {
+  return articles.map((page) => {
+    const [app, slug] = page.id.split(".");
+    return { params: { app, slug }, props: { page } };
+  });
+}
+
+interface Props {
+  readonly page: (typeof articles)[number];
+}
+const { page } = Astro.props;
+---
+<Docs page={page}>
+  <Fragment set:html={page.html} />
+</Docs>

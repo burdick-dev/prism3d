@@ -1,0 +1,29 @@
+---
+import "../../../shared/web/help-article.css";
+import type { HelpSection } from "../../../shared/web/src/help/page.ts";
+import DocsShell from "./DocsShell.astro";
+
+interface Props {
+  readonly page: {
+    readonly title: string;
+    readonly label: string;
+    readonly href: string;
+    readonly sections: readonly HelpSection[];
+  };
+}
+const { page } = Astro.props;
+---
+<DocsShell title={page.title} label={page.label} href={page.href}>
+  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Docs › ${page.label}`}>
+    <h1>{page.title}</h1>
+    <slot />
+  </article>
+  <Fragment slot="contents">
+    {page.sections.length > 0 && (
+      <nav class="contents" aria-label="On this page">
+        <h2 class="label">On this page</h2>
+        {page.sections.map(({ anchor, title }) => <a href={`#${anchor}`}>{title}</a>)}
+      </nav>
+    )}
+  </Fragment>
+</DocsShell>

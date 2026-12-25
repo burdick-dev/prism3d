@@ -5,12 +5,15 @@
   "workspaces": [
     "apps/*/web",
     "host/web",
-    "shared/web"
+    "shared/web",
+    "site"
   ],
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
     "build": "bun run --filter @prism3d/host build:release",
+    "build:site": "bun run --cwd site build",
+    "check:site": "bun run --cwd site check",
     "build:bare": "bun run check:elements && bun run --filter @prism3d/filament build && bun run --filter @prism3d/host build",
     "build:elements": "bun run --filter './apps/*/web' build",
     "dev": "bun run --filter @prism3d/host dev",
@@ -38,6 +41,7 @@
     "typescript": "5.9.3"
   },
   "overrides": {
-    "@rollup/plugin-commonjs": "28.0.9"
+    "@rollup/plugin-commonjs": "28.0.9",
+    "domutils": "4.1.2"
   }
 }

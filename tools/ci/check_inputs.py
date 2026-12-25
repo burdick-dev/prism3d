@@ -40,6 +40,26 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "bun.lock",
         "package.json",
     ),
+    "site": (
+        "site/*",
+        "e2e/site.*.ts",
+        *HELP_PAGES,
+        "apps/*/web/manifest.json",
+        "host/web/releases.ts",
+        "host/web/app-build.ts",
+        "shared/web/*.css",
+        "shared/web/favicon.svg",
+        "shared/web/src/brand-mark.ts",
+        "shared/web/src/appearance.ts",
+        "shared/web/__tests__/help/fixtures.ts",
+        "shared/web/__tests__/setup.ts",
+        "shared/web/src/help/*",
+        "shared/web/src/manifest.ts",
+        "shared/web/tsconfig.json",
+        "shared/web/package.json",
+        "bun.lock",
+        "package.json",
+    ),
     "api": (
         "apps/filament/service/api/*",
         "apps/filament/service/src/public_api*",
@@ -110,7 +130,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
 }
 SCRIPT_CHECKS = frozenset({"python", "shell", "source"})
 LINT_CHECKS = frozenset(
-    {"workflows", "queries", "timeouts", "api", "help", "biome-config", "browser-tooling", "catalog-script"}
+    {"workflows", "queries", "timeouts", "api", "help", "site", "biome-config", "browser-tooling", "catalog-script"}
 )
 PACKAGE_CHECKS = frozenset(
     {"catalog", "workshop-package", "filament-package", "tailscale-package", "project-storage", "project-search"}

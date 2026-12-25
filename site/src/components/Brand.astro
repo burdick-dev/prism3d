@@ -1,0 +1,11 @@
+---
+import { nozzle, spectrum } from "../../../shared/web/src/brand-mark.ts";
+---
+<a class="brand" href="/">
+  <svg viewBox="0 0 48 49" fill="none" aria-hidden="true" width="48" height="49">
+    {spectrum.map(([color, path]) => <path d={path} style={`fill: var(--spectrum-${color})`} />)}
+    <path d={nozzle} fill="currentColor" />
+    <rect x="18.225" width="11.55" height="6.3" rx="1.68" fill="currentColor" />
+  </svg>
+  Prism3D
+</a>

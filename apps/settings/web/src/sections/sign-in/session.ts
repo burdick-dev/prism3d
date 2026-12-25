@@ -1,5 +1,6 @@
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
-import { LitElement } from "lit";
+import { LitElement, nothing } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext, SettingsSession } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
 
@@ -31,6 +32,12 @@ export abstract class LocalSettingsSection extends LitElement {
 
   protected isCurrent(lease: SectionSession | undefined) {
     return Boolean(this.isConnected && lease && lease.session === this.sectionSession()?.session);
+  }
+
+  /** General guides belong to Help, so resolve them from its installed publication, not Settings' card map. */
+  protected guide(id: string, label: string) {
+    const help = this.sectionSession()?.runtime.installed.find((app) => app.id === "help")?.help;
+    return help?.ids.includes(id) ? learnMore(id, label) : nothing;
   }
 }
 

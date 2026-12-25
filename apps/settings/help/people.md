@@ -20,6 +20,8 @@ If you lose access, open **Adding a device?** on the sign-in page. Enter the rec
 > [!WARNING]
 > Using a recovery code replaces all your passkeys and signs you out of other sessions. To keep your existing passkeys, use **Add a device** instead.
 
+If no Admin can sign in, ask the person running the installation to [recover Admin access](help:help.regain-access#when-no-admin-can-sign-in).
+
 ## Invite a Member
 
 Choose **Create invite code**. Give the code privately to one person. On the sign-in page, they choose **Have an invite code?** to join. The code works once before the expiry shown. Choose **Withdraw** to cancel an unused invitation.

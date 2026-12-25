@@ -33,6 +33,11 @@ export function settings(
     installed: [
       { id: "host", apiBase: "/api/" },
       { id: "filament", apiBase: "/api/filament/" },
+      {
+        id: "help",
+        apiBase: "/api/help/",
+        help: { label: "General", index: "/general/index.json", ids: ["help.https-address", "help.tailscale"] },
+      },
     ],
     fetch,
   });

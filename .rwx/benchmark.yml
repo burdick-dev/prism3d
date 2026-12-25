@@ -1,10 +1,19 @@
-# Required PR aggregate. GitHub Actions independently publishes comparison reports.
+# Required PR aggregate and Main coverage. Actions independently publishes comparison reports.
 on:
   cli:
     init:
       pr-number: "manual"
       head-branch: ${{ event.git.branch }}
   github:
+    push:
+      if: ${{ event.git.branch == 'main' }}
+      status-checks:
+        name: Prism3D Main coverage
+      init:
+        pr-number: main
+        merge-sha: ${{ event.git.sha }}
+        head-sha: ${{ event.git.sha }}
+        head-branch: main
     pull_request:
       if: ${{ event.github.pull_request.pull_request.head.repo.full_name == 'burdick-dev/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
       status-checks:
@@ -17,7 +26,7 @@ on:
 
 concurrency-pools:
   - id: burdick-dev/prism3d:pr-${{ init.pr-number }}
-    if: ${{ init.pr-number != 'manual' }}
+    if: ${{ init.pr-number != 'manual' && init.pr-number != 'main' }}
     capacity: 1
     on-overflow: cancel-running
 
@@ -34,21 +43,21 @@ tasks:
       echo '6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  /tmp/yq' | sha256sum -c -
       sudo install /tmp/yq /usr/local/bin/yq
 
-  # GitHub's event SHA is the head, not the merge. The selector verifies HEAD^2.
+  # Verify the PR head as HEAD^2, or the Main push SHA as HEAD.
   - key: selection
     use: prerequisites
     cache: false
     env:
       MERGE_REF: ${{ init.merge-sha }}
       HEAD_SHA: ${{ init.head-sha }}
-      GITHUB_REPOSITORY: burdick-dev/prism3d
+      PR_NUMBER: ${{ init.pr-number }}
     run: |
       git init -q
       git fetch --depth=2 --no-tags -- https://github.com/burdick-dev/prism3d.git "$MERGE_REF"
       git checkout --detach FETCH_HEAD
       GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$RWX_ARTIFACTS/selection" python3 -B -m tools.ci.rwx
       git show -s --format='%H %P' HEAD > "$RWX_ARTIFACTS/merge"
-      git show -s --format='%s' HEAD^2 > "$RWX_VALUES/head-subject"
+      git show -s --format='%s' "$HEAD_SHA" > "$RWX_VALUES/head-subject"
 
   - key: captain
     if: ${{ tasks.selection.values.captain == 'yes' }}
@@ -70,17 +79,6 @@ tasks:
       unzip -q /tmp/bun.zip -d /tmp
       sudo install /tmp/bun-linux-x64/bun /usr/local/bin/bun
       sudo ln -s bun /usr/local/bin/bunx
-
-  - key: web-dependencies
-    use: [selection, bun]
-    if: ${{ tasks.selection.values.web == 'yes' }}
-    filter:
-      - package.json
-      - bun.lock
-      - apps/*/web/package.json
-      - host/web/package.json
-      - shared/web/package.json
-    run: bun install --frozen-lockfile
 
   - key: rust
     if: ${{ tasks.selection.values.rust == 'yes' }}

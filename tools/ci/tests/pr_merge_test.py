@@ -160,7 +160,7 @@ class PullRequestMerge(unittest.TestCase):
     def test_rwx_checks_the_requested_merge_and_exports_only_selected_lanes(self) -> None:
         workflow = load(".rwx/benchmark.yml")
         self.assertEqual(set(workflow["on"]), {"cli", "github"})
-        self.assertEqual(set(workflow["on"]["github"]), {"pull_request"})
+        self.assertEqual(set(workflow["on"]["github"]), {"pull_request", "push"})
         tasks = {task["key"]: task for task in workflow["tasks"]}
         self.assertIs(tasks["selection"]["cache"], False)
         self.git("switch", "-qc", "pilot", self.base)
@@ -198,6 +198,30 @@ class PullRequestMerge(unittest.TestCase):
         self.assertIn('checks=["python"]', (artifacts / "selection").read_text().splitlines())
         wrong_head = run(script, cwd=checkout, env={**settings, "HEAD_SHA": self.base}, capture=True, check=False)
         self.assertNotEqual(wrong_head.returncode, 0)
+
+    def test_pr_and_main_use_identical_baseline_jobs_on_the_real_first_parent(self) -> None:
+        settings = {**self.env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)}
+        checks = self.root / "checks.yml"
+        with chdir(self.checkout):
+            generate(settings)
+            pr = {task["key"]: task for task in json.loads(checks.read_text())}
+            self.assertEqual(pr["coverage"]["use"], ["selection"])
+            self.assertEqual(pr["main-coverage"]["use"], ["main-source", "rust-tools"])
+            self.assertEqual(pr["main-web-dependencies"]["use"], ["main-source", "bun"])
+            self.assertEqual(pr["main-rust-host"]["use"], ["main-source", "rust-tools"])
+            self.assertEqual(pr["main-web-settings"]["use"], ["main-web-dependencies"])
+            self.assertEqual((self.root / "instrument").read_text(), "yes")
+            source = pr["main-source"]
+            run(["bash", "-ec", source["run"]], env={**os.environ, **settings, **source["env"]}, capture=True)
+            self.assertEqual(output(["git", "rev-parse", "HEAD"]).strip(), self.base)
+            self.assertEqual(Path(PATH).read_text(), "export const count = 1;\n")
+            push = {**settings, "PR_NUMBER": "main"}
+            with self.assertRaises(ToolError):
+                generate(push)
+            generate({**push, "HEAD_SHA": self.base, "GITHUB_SHA": self.base})
+            main = {task["key"]: task for task in json.loads(checks.read_text())}
+            self.assertEqual(main, {key: task for key, task in pr.items() if key.startswith("main-")})
+            self.assertEqual(len([key for key in main if key.startswith("main-rust-")]), len(SERVICES) + 1)
 
     def test_docs_only_writes_empty_check_lists_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)

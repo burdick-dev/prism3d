@@ -1,8 +1,50 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
 
-for (const width of [1440, 390, 320]) {
+async function expectFourCards(cards: Locator, columns: number) {
+  await expect(cards).toHaveCount(4);
+  const positions = await cards.evaluateAll((items) => items.map((card) => card.getBoundingClientRect().x));
+  expect(new Set(positions).size).toBe(columns);
+}
+
+for (const width of [1440, 864, 390, 320]) {
+  test(`at ${width}px supported printers have equal cards and local logos`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Supported printers" }) });
+    const cards = section.getByRole("article");
+    await expect(cards).toHaveCount(3);
+    const boxes = await cards.evaluateAll((items) =>
+      items.map((item) => {
+        const { width, height } = item.getBoundingClientRect();
+        return [Math.round(width), Math.round(height)];
+      }),
+    );
+    expect(boxes[1]).toEqual(boxes[0]);
+    expect(boxes[2]).toEqual(boxes[0]);
+    for (const name of ["Bambu Lab", "Klipper", "Prusa"]) {
+      const card = cards.filter({ has: page.getByRole("heading", { name, exact: true }) });
+      const logo = card.locator("img");
+      await expect(logo).toHaveAttribute("alt", "");
+      await expect(logo).toBeVisible();
+      expect(
+        await logo.evaluate(async (image: HTMLImageElement) => {
+          await image.decode();
+          return new URL(image.currentSrc).origin;
+        }),
+      ).toBe(baseURL);
+    }
+    await section.screenshot({ path: info.outputPath("printers.png") });
+  });
+}
+
+for (const [width, jobColumns, appColumns, capture] of [
+  [1440, 4, 2, "desk"],
+  [390, 1, 1, "phone"],
+  [320, 1, 1, "phone"],
+] as const) {
   test(`the product at ${width}px keeps screenshots and markers visible and links to the model list`, async ({
     page,
   }, info) => {
@@ -11,11 +53,11 @@ for (const width of [1440, 390, 320]) {
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
     const main = page.getByRole("main");
-    const jobs = main.locator(".jobs article");
-    const columns = await jobs.evaluateAll(
-      (cards) => new Set(cards.map((card) => card.getBoundingClientRect().x)).size,
-    );
-    expect(columns).toBe(width === 1440 ? 4 : 1);
+    await expectFourCards(main.locator(".jobs article"), jobColumns);
+    await expectFourCards(main.locator(".apps article"), appColumns);
+    await expect(main.locator("p#settings")).toBeVisible();
+    await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
+    await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
     await expect(main.locator(".empty")).toHaveCount(2);
     await expect(main.locator(".empty img")).toHaveCount(0);
     const markers = main.locator(".coming-soon");
@@ -36,7 +78,7 @@ for (const width of [1440, 390, 320]) {
           await img.decode();
           return new URL(img.currentSrc).pathname.split("/").at(-1)?.split(".")[0];
         });
-        expect(asset).toBe(`${screen}-${width === 1440 ? "desk" : "phone"}-${colorScheme}`);
+        expect(asset).toBe(`${screen}-${capture}-${colorScheme}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.screenshot({ path: info.outputPath(`${colorScheme}.png`), fullPage: true });
@@ -96,7 +138,7 @@ for (const width of [1440, 390]) {
   test(`a locked-out Admin can find recovery and check the sign-in address in Docs at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/help/workshop/");
-    if (width === 390) await page.locator("summary").click();
+    if (width === 390) await page.locator(".phone-sections > summary").click();
     const query = page.getByRole("searchbox");
     await query.fill("recover-admin");
     await query.press("Enter");
@@ -164,6 +206,38 @@ test("the phone menu contains focus, keeps theme changes open and restores focus
 });
 
 for (const width of [1440, 390]) {
+  test(`at ${width}px Docs groups toggle independently and open on the current page`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/install/filament/");
+    const menu = page.locator(".phone-sections > summary");
+    if (width === 390) await menu.press("Enter");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    const install = nav.locator('a[href="/docs/install/"]');
+    const connect = nav.locator('a[href="/docs/printers/connect/"]');
+    await expect(install).toHaveAttribute("aria-current", "page");
+    await expect(install).toBeVisible();
+    await expect(connect).toBeHidden();
+    await page.screenshot({ path: info.outputPath("install-navigation.png") });
+
+    const general = nav.getByText("General", { exact: true });
+    await nav.getByText("Printers", { exact: true }).click();
+    await expect(connect).toBeVisible();
+    await expect(install).toBeVisible();
+    await general.press("Space");
+    await expect(install).toBeHidden();
+    await expect(nav.getByRole("searchbox")).toBeVisible();
+    await general.press("Enter");
+    await expect(install).toBeVisible();
+    await expect(install).toHaveAttribute("aria-current", "page");
+
+    await connect.press("Enter");
+    await expect(page).toHaveURL("/docs/printers/connect/");
+    if (width === 390) await menu.press("Enter");
+    await expect(connect).toHaveAttribute("aria-current", "page");
+    await expect(connect).toBeVisible();
+    await expect(install).toBeHidden();
+  });
+
   test(`at ${width}px keyboard search opens the matching section without a remote service`, async ({
     page,
     baseURL,
@@ -174,7 +248,7 @@ for (const width of [1440, 390]) {
     await page.goto("/docs/help/workshop/");
     if (width === 390) {
       await expect(page.getByRole("searchbox")).toBeHidden();
-      await page.locator("summary").press("Enter");
+      await page.locator(".phone-sections > summary").press("Enter");
     }
     await expect(page.getByRole("navigation", { name: "Documentation" })).toBeVisible();
     const query = page.getByRole("searchbox");
@@ -236,7 +310,7 @@ for (const width of [1440, 390]) {
   test(`Projects search at ${width}px leads from a revision map to a personal reference`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/projects/find-project/");
-    if (width === 390) await page.locator("summary").press("Enter");
+    if (width === 390) await page.locator(".phone-sections > summary").press("Enter");
     const search = page.getByRole("searchbox");
     await search.fill("branched");
     await search.press("Enter");

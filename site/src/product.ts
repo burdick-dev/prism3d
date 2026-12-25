@@ -34,33 +34,33 @@ export const jobs = [
 
 export const apps = [
   {
-    id: "printers",
-    title: "Printers",
-    description: "Connect printers, see what they are doing, keep temperature history.",
-    available: beta,
-  },
-  {
     id: "filament",
-    title: "Filament",
+    title: "Filament by Prism3D",
     description: "Spools, labels, drying and where everything is stored.",
     available: beta,
   },
   {
+    id: "printers",
+    title: "Printers by Prism3D",
+    description: "Connect printers, see what they are doing, keep temperature history.",
+    available: beta,
+  },
+  {
     id: "projects",
-    title: "Projects",
+    title: "Projects by Prism3D",
     description: "Files, revisions and what was printed from them.",
     available: beta,
   },
   {
-    id: "settings",
-    title: "Settings",
-    description: "One place for every setting, per person and per workshop.",
+    id: "prism3d",
+    title: "Prism3D",
+    description: "The whole workshop in one app: printers, filament and projects together.",
     available: beta,
-  },
-  {
-    id: "production",
-    title: "Production",
-    description: "A shared queue for prepared plates.",
-    available: false,
+    feature: {
+      id: "production",
+      title: "Production",
+      description: "A shared queue for prepared plates.",
+      available: false,
+    },
   },
 ];

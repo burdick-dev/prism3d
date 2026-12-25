@@ -98,7 +98,7 @@ class Resources(unittest.TestCase):
                 patch.object(resources, "fallback_control", return_value=nullcontext({"control": "both"})),
                 patch.object(resources, "pressure", return_value=0),
                 patch.object(resources, "supervise", return_value=128),
-                patch.object(resources.subprocess, "Popen") as child,
+                patch("tools.profiling.nextest_resources.subprocess.Popen") as child,
             ):
                 child.return_value.__enter__.return_value.returncode = 101
                 sample, _ = resources.run_sample(["cargo"], {}, shared, rustfs, Mock())

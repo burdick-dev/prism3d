@@ -10,7 +10,7 @@ export type LinkTarget =
 
 // A file in this repository is never a page's content. The repository itself and its issues are fine.
 const repositoryFile =
-  /^https?:\/\/(?:(?:www\.)?github\.com\/burdick-dev\/prism3d\/(?:blob|raw|tree)\/|raw\.githubusercontent\.com\/burdick-dev\/prism3d\/)/i;
+  /^https?:\/\/(?:(?:www\.)?github\.com(?::443)?\/burdick-dev\/prism3d\/(?:blob|raw|tree)\/|raw\.githubusercontent\.com(?::443)?\/burdick-dev\/prism3d\/)/i;
 const sitePath = /^[a-z0-9-]+(?:\/[a-z0-9-]+)*(?:#[\p{L}\p{N}-]+)?$/u;
 
 function helpTarget(address: string, line: number): LinkTarget {
@@ -26,7 +26,7 @@ export function linkTarget(url: string, line: number): LinkTarget {
     return sitePath.test(path) ? { kind: "site", path } : { kind: "unknown" };
   }
   if (repositoryFile.test(url)) return { kind: "repository" };
-  return /^https?:\/\//.test(url) ? { kind: "external" } : { kind: "unknown" };
+  return /^https?:\/\//i.test(url) ? { kind: "external" } : { kind: "unknown" };
 }
 
 /** Leave a help or site link without an address, so the app or the site supplies one. */

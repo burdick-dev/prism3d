@@ -266,6 +266,9 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.service, set())
                 self.assertEqual(result.browser, set())
         self.assertEqual(self.plan("apps/filament/web/manifest.json").checks, {"help"})
+        source = self.plan("apps/filament/web/src/help/page.ts")
+        self.assertEqual(source.web, {"filament"})
+        self.assertNotIn("help", source.checks)
 
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:
         for path, checks in (

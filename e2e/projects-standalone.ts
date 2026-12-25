@@ -1,36 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { enroll } from "./projects-passkey";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 
 const library = "/library";
 const workspace = "/workspace";
 const settings = "/settings?category=projects";
-
-async function setup(page: Page, code: string) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
-  await page.getByRole("button", { name: "Set up with a passkey" }).evaluate((button: HTMLButtonElement, value) => {
-    const field = button.form?.elements.namedItem("code");
-    if (!(field instanceof HTMLInputElement)) throw new Error("Missing enrollment code");
-    field.value = value;
-    try {
-      button.click();
-    } finally {
-      field.value = "";
-    }
-  }, code);
-}
 
 test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
   page,
@@ -43,7 +18,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
 
   await page.goto(`${library}?from=saved-link`);
   expect(new URL(page.url()).searchParams.get("next")).toBe(`${library}?from=saved-link`);
-  await setup(page, code);
+  await enroll(page, "Set up", "Ada", code);
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await expectDefaultLocalLibrary(page);

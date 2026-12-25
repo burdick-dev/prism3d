@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page } from "@playwright/test";
+import { ownerRows, storage } from "./owner-database";
 import { ownerSandbox, test } from "./owner-session";
 import {
   addRepresentation,
@@ -13,6 +14,12 @@ import {
 import { required } from "./required";
 
 const settings = "/settings?category=projects";
+
+function verifyStorageLocation(id: string) {
+  const locations = ownerRows(storage, (uuid) => `select ${uuid("id")} as id, name from storage_locations`);
+  expect(locations).toContainEqual({ id: id.replaceAll("-", ""), name: "Design Archive" });
+  console.log(`Verified managed Storage on ${process.env["PRISM3D_E2E_ENGINE"]}`);
+}
 
 /** The id of the project whose page is open in this sandbox. */
 function projectIdOf(page: Page) {
@@ -179,6 +186,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
     .poll(async () => (await target.locator("option:checked").textContent())?.split(" · ")[0])
     .toBe("Design Archive");
   const archiveId = await target.inputValue();
+  verifyStorageLocation(archiveId);
 
   await page.goto(detail);
   await expect(page.getByText("Workshop Library", { exact: true })).toBeVisible();

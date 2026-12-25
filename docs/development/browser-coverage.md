@@ -111,6 +111,41 @@ The following assertions moved from `e2e/filament.spec.ts` to `e2e/filament-owne
 | Changes in a second tab | A real import publishes across an already connected Filament SSE stream, without reloading the first tab. This is not proxy admission evidence. |
 | Invoice review and receiving | The browser uploads the fixture email to the real parser and opens its four-line review without changing stock counts. Receiving one of two persisted on-order spools leaves only the other on order; the real Places response includes the received spool and Holding links to it. Exact upload bytes are also checked in the isolated invoice suite. |
 
+### Real Projects owner
+
+Run [#773](https://github.com/burdick-dev/prism3d/issues/773) from the repository root. Both commands
+select the same [owner tests](../../e2e/owner.config.ts) in Chromium, each in a fresh sandbox:
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd e2e --frozen-lockfile
+sh e2e/run-projects-standalone.sh --engine sqlite --config owner.config.ts
+sh e2e/run-projects-standalone.sh --engine postgres --config owner.config.ts
+```
+
+The [sandbox](../../e2e/projects-standalone.yaml) runs Projects with managed local Storage, a trusted
+identity Host, the Settings publication and Caddy. It supplies a read-only Inbox and a disposable test
+drive. Discover listings and search results are fixtures; no live provider, Printers, Filament or
+Production service is needed. Bare-host HTTP fixtures cannot prove authorization or persistence.
+
+The [native reader](../../e2e/owner-database.ts) checks three stores independently. It reads only
+the requested engine: SQLite files mounted read-only or [private PostgreSQL servers](../../e2e/projects-postgres.yaml)
+started by the sandbox. [Setup](../../e2e/owner-session.config.ts) checks the new Admin in Host. The access test
+matches the fresh project, file, revision and parent IDs against Projects history. The storage test
+matches the newly registered drive's ID and name against the Storage catalog.
+
+| Behavior | Real browser proof |
+| --- | --- |
+| Membership and revision retry | [Access](../../e2e/projects-access.owner.browser.ts): a Member imports a private 3MF. The workshop Admin sees no project and gets 404 for both the original and an edit. The same edit succeeds for the Member; replay returns the same file and revision IDs. Both download links return their exact, distinct archives after reload. |
+| Import and recovery | [Import](../../e2e/projects-import.owner.browser.ts): correct a rejected Inbox title without losing the selection. Recover a lost save or receipt without duplicating the project. Check the rebuilt 3MF parts separately from the original ZIP bytes. |
+| Grouped and local files | [Grouped intake](../../e2e/projects-grouped-import.owner.browser.ts) keeps same-name ZIP members, credit and bytes separate, recovers a committed receipt and copies an earlier revision. [Local intake](../../e2e/projects-local.owner.browser.ts) checks STEP and Inbox originals, source IDs and private evidence exclusion. |
+| History and storage | [Import](../../e2e/projects-import.owner.browser.ts) checks branch parents, exact downloads, recorded inputs, previews and snapshot export/restore. [Storage](../../e2e/projects-storage.owner.browser.ts) changes the default, moves the same project, downloads it after reload and captures manual and automatic external edits. |
+| Saved references | [My Designs](../../e2e/projects-my-designs.owner.browser.ts) reopens the selected revision by ID after a later save and reload, checks focus and Back, and reopens model and snapshot selections. Its simulated loss of access checks stale details, not server authorization. |
+| Private print uploads | [Uploads](../../e2e/projects-print-uploads.owner.browser.ts) discards a sliced upload, reloads on a phone, recovers it and checks the pinned state and retention reason. |
+
+This proves browser reload, not process restart. Keep bundled sign-in, profile switching, Settings
+navigation and real cross-app file handoffs in the [release suite](#crossings-that-need-a-release).
+
 ## Crossings that need a release
 
 | Behavior | Existing release evidence to preserve |

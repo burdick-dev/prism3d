@@ -1,6 +1,23 @@
 import { expect, test } from "@playwright/test";
 import { onlyAppOrigin } from "./help-network";
+import { expectProductionPlaceholder } from "./production-placeholder";
 import { signIn } from "./sign-in";
+
+test("Production has no controls and its Help points to the installed print monitor guide", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  const sidebar = page.getByRole("complementary");
+  await sidebar.getByRole("link", { name: "Production", exact: true }).click();
+  await expectProductionPlaceholder(page);
+  await sidebar.getByRole("link", { name: "Help", exact: true }).click();
+  await page.getByRole("region", { name: "Production" }).locator('a[href="/help/production/availability"]').click();
+  const article = page.getByRole("article");
+  await expect(article.getByRole("link")).toHaveAttribute("href", "/help/printers/monitor");
+  await article.getByRole("link").click();
+  await expect(page).toHaveURL("/help/printers/monitor");
+  await expect(article.getByRole("figure")).toBeVisible();
+  check();
+});
 
 test("Workshop Help searches real indexes and follows a Filament link to the installed Printers page", async ({
   page,

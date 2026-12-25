@@ -47,11 +47,13 @@ impl Queue {
             .expect("read retired database queue")
             .expect("invalid PRISM3D_TEST_POSTGRES directory");
         if let Some(old) = retired {
+            let start = std::time::Instant::now();
             let result = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "drop database if exists {old}"
             )))
             .execute(admin)
             .await;
+            crate::elapsed("drop", start);
             if let Err(sqlx::Error::Database(error)) = &result
                 && self.requeue_if_busy(&old, error.code().as_deref())
             {

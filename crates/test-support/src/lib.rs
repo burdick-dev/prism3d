@@ -107,6 +107,40 @@ fn cluster(password: &str) -> String {
 /// # Panics
 /// Fails the test if the disposable server cannot be started or verified.
 pub async fn postgres() -> Postgres {
+    allocate(None).await
+}
+
+/// Only the opt-in #790 disposable runner prepares these three closed sources.
+#[derive(Debug, Clone, Copy)]
+pub enum Baseline {
+    Host,
+    Machines,
+    Filament,
+}
+
+/// Keep real application startup, including its SQLx history check, on both arms.
+pub async fn inventory_fixture() -> Postgres {
+    allocate(candidate(Baseline::Filament)).await
+}
+
+fn candidate(owner: Baseline) -> Option<Baseline> {
+    std::env::var_os("P790_CLONE").map(|_| owner)
+}
+
+fn elapsed(event: &str, start: std::time::Instant) {
+    use std::io::Write;
+    // Separate descriptor from the case/result stream; no SQL, identifiers or URLs.
+    if std::env::var_os("P790_LANE").is_some() {
+        writeln!(
+            std::io::stderr().lock(),
+            "p790 {event} {}",
+            start.elapsed().as_micros()
+        )
+        .expect("write benchmark timing");
+    }
+}
+
+async fn allocate(source: Option<Baseline>) -> Postgres {
     // SQLx honours PGHOSTADDR even when the URL already names a host.
     assert!(
         std::env::var_os("PGHOSTADDR").is_none(),
@@ -128,10 +162,22 @@ pub async fn postgres() -> Postgres {
     if let Some(queue) = queue {
         queue.reclaim(&mut connection).await;
     }
-    sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
+    let (event, statement) = match source {
+        Some(owner) => {
+            assert!(queue.is_some(), "templates require a disposable job server");
+            (
+                "clone",
+                format!("create database {name} template bench_{owner:?}"),
+            )
+        }
+        None => ("create", format!("create database {name}")),
+    };
+    let start = std::time::Instant::now();
+    sqlx::query(sqlx::AssertSqlSafe(statement))
         .execute(&mut *connection)
         .await
         .expect("create isolated test database");
+    elapsed(event, start);
     let retire = queue.map(|queue| queue.retire_on_drop(&name));
     drop(connection);
     admin.close().await;
@@ -199,11 +245,16 @@ async fn start_server() -> Server {
 
 /// A disposable Machines database for tests without a Machines dependency.
 pub async fn machines_database() -> Postgres {
+    if let Some(owner) = candidate(Baseline::Machines) {
+        return allocate(Some(owner)).await;
+    }
     let postgres = postgres().await;
+    let start = std::time::Instant::now();
     sqlx::migrate!("../../apps/printers/service/migrations/postgres")
         .run(&postgres.pool)
         .await
         .expect("Machines migrations");
+    elapsed("machines_migrate", start);
     postgres
 }
 

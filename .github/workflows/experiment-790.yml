@@ -1,0 +1,82 @@
+name: "Experiment 790 (do not merge)"
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+    paths: [.github/workflows/experiment-790.yml, tools/profiling/templates.py]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-790-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  paired:
+    if: >-
+      github.repository == 'burdick-dev/prism3d' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'experiment/790-templates'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [printers, host_identity]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+      RUST_TEST_THREADS: "4"
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-coverage
+        with:
+          toolchain: 1.101.0
+      - name: Record candidate, resources and dependencies
+        run: |
+          git rev-parse HEAD
+          nproc
+          free -m
+          df -h .
+          rustc -Vv
+          cargo -V
+          cargo llvm-cov --version
+          python3 -V
+          docker version
+      - name: Pre-pull outside the sample
+        run: |
+          docker pull postgres:17-alpine
+          docker run --rm postgres:17-alpine postgres --version
+      - name: Compare fresh and cloned private databases in both orders
+        run: python3 -B -m tools.profiling.templates "$LANE"
+      - name: Retain only numeric observations, case identities and LCOV
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-790-${{ matrix.lane }}
+          path: target/evidence
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check isolation, schema, upgrade and generated identities independently
+        if: matrix.lane == 'host_identity'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          python3 -B -m tools.ci.rust_postgres cargo test --locked -p test-support --test postgres --test templates -- --show-output
+      - name: Keep empty start, refusal, restart and recovery on fresh fixtures
+        if: matrix.lane == 'printers'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+          FILAMENT_TEST_ENGINE: postgres
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          python3 -B -m tools.ci.rust_postgres cargo test --locked -p filament-service --test application -- migrations:: it_migrates_into it_refuses_to_start_when_a_migration_fails bundled_startup_refuses_to_adopt

@@ -7,11 +7,16 @@ use crate::{Postgres, postgres};
 
 /// A disposable native PostgreSQL Host for peer fixtures not selecting a Host engine.
 pub async fn host_database() -> Postgres {
+    if let Some(owner) = crate::candidate(crate::Baseline::Host) {
+        return crate::allocate(Some(owner)).await;
+    }
     let postgres = postgres().await;
+    let start = std::time::Instant::now();
     sqlx::migrate!("../../host/service/migrations/postgres")
         .run(&postgres.pool)
         .await
         .expect("Host PostgreSQL migrations");
+    crate::elapsed("host_migrate", start);
     postgres
 }
 

@@ -47,7 +47,7 @@ impl OwnerDatabase {
     pub async fn fresh() -> Self {
         let selected = selected_engine();
         let storage = match selected {
-            Engine::Postgres => Storage::Postgres(test_support::postgres().await),
+            Engine::Postgres => Storage::Postgres(test_support::inventory_fixture().await),
             Engine::Sqlite => {
                 Storage::Sqlite(tempfile::tempdir().expect("disposable SQLite directory"))
             }

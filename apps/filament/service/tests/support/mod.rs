@@ -110,6 +110,24 @@ async fn started(database: OwnerDatabase, settings: Settings) -> Service {
     );
     let workshop = workshop::Workshop::new(&host.pool, machines);
     let server = workshop.start(&settings).await;
+    if std::env::var_os("P790_LANE").is_some()
+        && let Database::Postgres(pool) = &database.pool
+    {
+        // A clone inherits this field; it is not a new DDL execution.
+        let nanos: i64 = sqlx::query_scalar(
+            "select execution_time from _sqlx_migrations where version=1 and success",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        use std::io::Write;
+        writeln!(
+            std::io::stderr().lock(),
+            "p790 inventory_sqlx {}",
+            nanos / 1000
+        )
+        .unwrap();
+    }
     serving(
         database,
         host,

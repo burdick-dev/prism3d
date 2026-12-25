@@ -201,23 +201,23 @@ function verifyStore(project: string, store: Store, table: string, engine: "sqli
   console.log(`Verified ${label}`);
 }
 
-/** Check each native store, not just a health endpoint or the migration container's exit code. */
-export function verifyWorkshopDatabases(profile?: string) {
-  const { project, backend } = profile === undefined ? composedSandbox() : reducedSandbox(profile);
-  const selected = workshop.filter(([store]) => {
+function installedStores(profile?: string) {
+  return workshop.filter(([store]) => {
     if (store.database === "production") return profile === undefined;
     if (store === projects || store === storage) return profile !== "without-projects";
     return true;
   });
-  const postgresStores = new Set<Store>();
-  for (const [store] of selected) {
-    if (backend === "postgres" || (backend === "mixed" && store === storage)) postgresStores.add(store);
-  }
-  checkLayout(
-    project,
-    selected.map(([store]) => store),
-    postgresStores,
+}
+
+/** Check each native store, not just a health endpoint or the migration container's exit code. */
+export function verifyWorkshopDatabases(profile?: string) {
+  const { project, backend } = profile === undefined ? composedSandbox() : reducedSandbox(profile);
+  const selected = installedStores(profile);
+  const stores = selected.map(([store]) => store);
+  const postgresStores = new Set<Store>(
+    stores.filter((store) => backend === "postgres" || (backend === "mixed" && store === storage)),
   );
+  checkLayout(project, stores, postgresStores);
   for (const [store, table] of selected) {
     verifyStore(project, store, table, postgresStores.has(store) ? "postgres" : "sqlite");
   }

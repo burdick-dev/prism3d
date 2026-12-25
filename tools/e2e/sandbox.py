@@ -298,6 +298,19 @@ def start_reduced(workshop: Sandbox, cleanup: ExitStack) -> None:
         workshop.env[f"{prefix}_PORT"] = reduced.env["PRISM3D_E2E_PORT"]
 
 
+def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
+    print(f"Sandbox {sandbox.project}", flush=True)
+    # The place outlives the sandbox: the next run may start only once this one's network is gone.
+    with socket.socket() as place, ExitStack() as cleanup:
+        cleanup.callback(sandbox.remove)
+        sandbox.build()
+        take_turn(place)
+        sandbox.start()
+        if sandbox.suite.config == COMPOSED.config and "--config" not in arguments:
+            start_reduced(sandbox, cleanup)
+        sandbox.test(arguments)
+
+
 def check(name: str, arguments: Sequence[str]) -> None:
     engine = None
     if arguments and arguments[0] == "--engine":
@@ -313,16 +326,7 @@ def check(name: str, arguments: Sequence[str]) -> None:
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
     run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
-    print(f"Sandbox {sandbox.project}", flush=True)
-    # The place outlives the sandbox: the next run may start only once this one's network is gone.
-    with socket.socket() as place, ExitStack() as cleanup:
-        cleanup.callback(sandbox.remove)
-        sandbox.build()
-        take_turn(place)
-        sandbox.start()
-        if sandbox.suite.config == COMPOSED.config and "--config" not in arguments:
-            start_reduced(sandbox, cleanup)
-        sandbox.test(arguments)
+    run_sandbox(sandbox, arguments)
 
 
 def main(argv: Sequence[str]) -> int:

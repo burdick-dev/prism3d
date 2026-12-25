@@ -1,5 +1,5 @@
 ---
-import { groups } from "../catalog.ts";
+import { navigation } from "../catalog.ts";
 import Search from "./Search.astro";
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
 ---
 <nav aria-label="Documentation" class="sections">
   <Search />
-  {groups.map(({ label, pages }) => (
+  {navigation.map(({ label, pages }) => (
     <section>
       <h2 class="label">{label}</h2>
       {pages.map(({ title, href }) => (

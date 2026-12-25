@@ -1,0 +1,22 @@
+.products {
+  display: flex;
+  gap: clamp(0.5rem, 3vw, 1.75rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.help-article .products a {
+  padding-block: 0.75rem;
+  text-decoration: none;
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+.help-article .products a[aria-current] {
+  border-bottom: 2px solid var(--ink);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.products + p {
+  color: var(--muted);
+}

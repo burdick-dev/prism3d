@@ -84,3 +84,16 @@ test("a failed local index load can recover to no matches, then find developer p
   await query.press("Enter");
   await expect(page.locator(".results a")).toHaveAttribute("href", "/developers/");
 });
+
+test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/docs/install/");
+  const tabs = page.getByRole("navigation", { name: "Install product" });
+  for (const path of ["/docs/install/filament/", "/docs/install/projects/", "/docs/install/"]) {
+    await tabs.locator(`a[href="${path}"]`).press("Enter");
+    await expect(page).toHaveURL(path);
+    await expect(tabs.locator("[aria-current]")).toHaveAttribute("href", path);
+    await expect(page.locator("article pre, article a[href*='github.com']")).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
+  }
+});

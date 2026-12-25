@@ -1,0 +1,51 @@
+---
+interface Props {
+  readonly title: string;
+  /** Import the packaged file with ?raw. A missing include fails the build. */
+  readonly content: string;
+}
+const { title, content } = Astro.props;
+---
+<figure class="release-code">
+  <figcaption>
+    {title}
+    <button type="button" aria-live="polite">Copy</button>
+  </figcaption>
+  <pre><code>{content}</code></pre>
+</figure>
+
+<script>
+  import { copyCode } from "../copy.ts";
+  for (const block of document.querySelectorAll<HTMLElement>(".release-code")) {
+    const button = block.querySelector("button");
+    const code = block.querySelector("code");
+    if (button && code) button.addEventListener("click", () => copyCode(button, code.textContent, navigator.clipboard));
+  }
+</script>
+
+<style>
+  .release-code {
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    border-radius: 0.625rem;
+  }
+
+  .release-code figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.875rem;
+    margin: 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font: var(--type-secondary);
+  }
+
+  .release-code button {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    padding: 0.25rem 0.625rem;
+  }
+</style>

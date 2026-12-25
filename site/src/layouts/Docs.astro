@@ -1,7 +1,7 @@
 ---
 import "../../../shared/web/help-article.css";
 import type { HelpSection } from "../../../shared/web/src/help/page.ts";
-import { articles } from "../catalog.ts";
+import { readingOrder } from "../catalog.ts";
 import DocsShell from "./DocsShell.astro";
 
 interface Props {
@@ -13,9 +13,9 @@ interface Props {
   };
 }
 const { page } = Astro.props;
-const index = articles.findIndex(({ href }) => href === page.href);
-const previous = articles[index - 1];
-const next = articles[index + 1];
+const index = readingOrder.findIndex(({ href }) => href === page.href);
+const previous = readingOrder[index - 1];
+const next = readingOrder[index + 1];
 ---
 <DocsShell title={page.title} label={page.label} href={page.href}>
   <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Docs › ${page.label}`}>

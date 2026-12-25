@@ -14,6 +14,16 @@
   overflow-y: auto;
   position: sticky;
   top: 0;
+  scroll-padding-top: 5rem;
+}
+
+.developers > .sections form {
+  position: sticky;
+  top: -1.5rem;
+  z-index: 1;
+  margin-block: -1.5rem 0;
+  padding-block: 1.5rem 1.125rem;
+  background: var(--surface);
 }
 
 .developers .phone-sections .sections {

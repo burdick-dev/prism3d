@@ -22,7 +22,9 @@ const label = `API reference › ${entry.label}`;
   <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`}>
     <h1>{entry.title}</h1>
     <p class="method"><span>{entry.method}</span> <code>{entry.path}</code></p>
-    {entry.description?.trim().split("\n\n").map((paragraph) => <p><ApiText text={paragraph} /></p>)}
+    {entry.description?.trim().split("\n\n").map((paragraph) => paragraph.startsWith("- ") ? (
+      <ul>{paragraph.slice(2).split("\n- ").map((item) => <li><ApiText text={item} /></li>)}</ul>
+    ) : <p><ApiText text={paragraph} /></p>)}
     {entry.grants.map(({ scopes, tokenUrl }) => (
       <Fragment>
         <p><a href={authentication.href}>OAuth 2.0 client credentials</a> · <code>{tokenUrl}</code></p>
@@ -95,3 +97,12 @@ const label = `API reference › ${entry.label}`;
     ))}
   </aside>
 </DocsShell>
+
+<script>
+  // Opening a deep operation must not reset the long reference list to the first API.
+  const sections = document.querySelector<HTMLElement>(".developers > .sections");
+  const current = sections?.querySelector<HTMLElement>("[aria-current]");
+  if (sections && current && current.offsetTop + current.offsetHeight > sections.clientHeight) {
+    sections.scrollTop = current.offsetTop - sections.clientHeight / 2;
+  }
+</script>

@@ -42,6 +42,10 @@ for (const width of [1440, 390, 320]) {
     await nav.locator('[href="/developers/api/spoolman/findSpools/"]').press("Enter");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
     await expect(page.getByRole("table", { name: "Responses" })).toBeVisible();
+    if (width === 1440) {
+      await expect(nav.locator("[aria-current]")).toBeInViewport({ ratio: 1 });
+      await expect(nav.getByRole("searchbox")).toBeInViewport({ ratio: 1 });
+    }
     await page.screenshot({ path: info.outputPath("spoolman.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });

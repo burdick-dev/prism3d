@@ -1,21 +1,9 @@
 import { buffer } from "node:stream/consumers";
 import { expect, type Page } from "@playwright/test";
 import { ownerRows, projects } from "./owner-database";
-import { enroll } from "./owner-passkey";
+import { joinWorkshop } from "./owner-passkey";
 import { ownerSandbox, restrictToOwner, test } from "./owner-session";
 import { clipFile, download, importClip } from "./projects-owner-files";
-
-async function joinWorkshop(admin: Page, member: Page) {
-  const invite = await admin.request.post("/api/people/invites");
-  expect(invite.status()).toBe(201);
-  const code: unknown = (await invite.json()).code;
-  if (typeof code !== "string") throw new Error("Missing workshop invite");
-  await member.goto("/library");
-  await member.getByText("Have an invite code?").click();
-  await enroll(member, "Join", "Grace", code);
-  await expect(member).toHaveURL("/library");
-  expect(await (await member.request.get("/api/session/permissions")).json()).toMatchObject({ role: "member" });
-}
 
 interface OriginalLink {
   readonly href: string;
@@ -62,7 +50,7 @@ test("a Member can revise a private import and retry; a workshop Admin cannot re
   const member = await browser.newPage({ baseURL: ownerSandbox().baseURL, storageState: { cookies: [], origins: [] } });
   try {
     await restrictToOwner(member.context());
-    await joinWorkshop(page, member);
+    await joinWorkshop(page, member, "Grace", "/library");
     const first = await importClip(member, "fit.3mf", "Private jig");
     const original = await originalLink(member);
     const second = await revisePrivateFile(page, member, original);

@@ -310,7 +310,7 @@ def sandbox_change(path: str) -> Selection | None:
             return Selection(standalone=frozenset({owner}))
     if matches(path, ("e2e/composed*.ts",)):
         return Selection(composed=COMPOSED_BACKENDS)
-    if path == "e2e/owner-database.ts":
+    if path in ("e2e/owner-database.ts", "e2e/owner-passkey.ts"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if matches(path, ("e2e/owner-*.ts", "e2e/owner.config.ts")):
         return Selection(standalone=STANDALONE)

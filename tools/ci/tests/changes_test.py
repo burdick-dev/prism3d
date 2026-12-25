@@ -291,6 +291,7 @@ class Changes(unittest.TestCase):
         for path, checks in (
             (".agents/setup", {"shell", "python"}),
             ("justfile", {"python"}),
+            ("mise.toml", set()),
             ("tools/ci/attribution.py", {"python"}),
             (".github/workflows/attribution.yml", {"python", "workflows"}),
             ("biome.json", {"biome-config"}),

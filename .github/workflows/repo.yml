@@ -1,12 +1,13 @@
 name: Repository
 
-# Checks a pull request before it merges. Coverage on main is collected by main-coverage.yml.
+# Comparison only. RWX reads the scripts, lint and package steps from this file.
+# Calling this workflow requires a pull_request context, not a branch dispatch.
 on:
-  pull_request:
+  workflow_call:
 
-# A newer commit replaces only this workflow's run for the same pull request.
+# Do not reuse the caller's concurrency group.
 concurrency:
-  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  group: repository-comparison-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:

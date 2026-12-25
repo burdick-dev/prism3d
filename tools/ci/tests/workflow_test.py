@@ -15,7 +15,7 @@ from tools.ci.rust_owners import OWNER_PACKAGES
 from tools.ci.tests.gate_test import results
 from tools.ci.web_owners import OWNERS
 from tools.e2e.sandbox import COMPOSED_IMAGE_PROJECT, Sandbox
-from tools.process import run
+from tools.process import ROOT, run
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
@@ -35,7 +35,20 @@ def contains_check(condition: str, outputs: dict[str, str]) -> bool:
 
 class RepositoryWorkflow(unittest.TestCase):
     def setUp(self) -> None:
-        self.jobs: dict[str, Any] = load(".github/workflows/repo.yml")["jobs"]
+        self.workflow = load(".github/workflows/repo.yml")
+        self.jobs: dict[str, Any] = self.workflow["jobs"]
+
+    def test_repository_is_reusable_only_and_policy_checks_and_main_publication_stay_automatic(self) -> None:
+        self.assertEqual(set(self.workflow["on"]), {"workflow_call"})
+        for path in (ROOT / ".github/workflows").glob("*.y*ml"):
+            workflow = load(str(path.relative_to(ROOT)))
+            callers = [job.get("uses") for job in workflow["jobs"].values()]
+            self.assertNotIn("./.github/workflows/repo.yml", callers, path.name)
+        for name in ("attribution", "semgrep"):
+            self.assertIn("pull_request", load(f".github/workflows/{name}.yml")["on"])
+        main = load(".github/workflows/main-coverage.yml")
+        self.assertEqual(main["on"], {"push": {"branches": ["main"]}})
+        self.assertIn("pull_request", load(".rwx/benchmark.yml")["on"]["github"])
 
     def test_the_gate_always_runs_and_waits_for_every_other_job_including_new_ones(self) -> None:
         gate = self.jobs["repository"]

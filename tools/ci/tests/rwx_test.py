@@ -64,6 +64,27 @@ class PrimaryPlan(unittest.TestCase):
         self.assertNotIn("apps/projects/web", filters)
         self.assertNotIn(".git", filters)
 
+    def test_rust_lint_commands_load_with_only_their_filtered_python_inputs(self) -> None:
+        task = next(task for task in tasks_for(FULL) if task["key"] == "rust-lint")
+        filters = task["filter"]
+        assert isinstance(filters, list)
+        with tempfile.TemporaryDirectory() as directory:
+            for pattern in filters:
+                for source in ROOT.glob(pattern):
+                    if source.suffix == ".py":
+                        destination = Path(directory) / source.relative_to(ROOT)
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        copy(source, destination)
+            for command in str(task["run"]).splitlines():
+                result = run(
+                    [*command.split(), "--help"],
+                    cwd=Path(directory),
+                    env={"PATH": os.environ["PATH"]},
+                    capture=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_workspace_installs_and_consumers_include_the_site_manifest_but_not_its_pages(self) -> None:
         tasks = {task["key"]: task for task in tasks_for(FULL)}
         consumers = [tasks[key] for key in ("web-release", "web-help", "image-web", "browser-help", "printers-web")]

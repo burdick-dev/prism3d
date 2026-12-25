@@ -51,6 +51,8 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "shared/web/favicon.svg",
         "shared/web/src/brand-mark.ts",
         "shared/web/src/appearance.ts",
+        "shared/web/__tests__/help/fixtures.ts",
+        "shared/web/__tests__/setup.ts",
         "shared/web/src/help/*",
         "shared/web/src/manifest.ts",
         "shared/web/tsconfig.json",

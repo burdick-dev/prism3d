@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { repository } from "../../shared/web/__tests__/help/fixtures.ts";
+import { appManifest, page, repository } from "../../shared/web/__tests__/help/fixtures.ts";
 import "../../shared/web/__tests__/setup.ts";
 import { copyCode } from "../src/copy.ts";
+
+// Each failure/recovery test starts two complete Astro builds, possibly on a cold CI runner.
+const BUILD_PAIR_TIMEOUT_MS = 60_000;
 
 function build(root: string) {
   return Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build"], {
@@ -12,33 +15,69 @@ function build(root: string) {
   });
 }
 
-test("a missing release include fails Astro; both restored files appear as literal, copyable text", () => {
-  const compose = 'name: "fixture & <example>"\n';
-  const commands = "printf '%s' '<fixture>'\n";
-  const site = join(import.meta.dirname, "..");
-  const root = repository({
-    "src/components/ReleaseCode.astro": readFileSync(join(site, "src/components/ReleaseCode.astro")),
-    "src/copy.ts": readFileSync(join(site, "src/copy.ts")),
-    "src/pages/index.astro": `---
+test(
+  "Astro rejects a missing site section and publishes only images referenced by the permanent ID",
+  () => {
+    const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const root = repository({
+      "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.start"] }),
+      "apps/help/help/moved/page.md": page(
+        "help.start",
+        '![Spool](images/spool.png "Spool")\n\n[Video](site:video#play)',
+      ),
+      "apps/help/help/moved/images/spool.png": image,
+      "apps/help/help/moved/images/other.png": image,
+      "site/src/pages/video.astro": "<h1>Video</h1>",
+    });
+    const source = join(import.meta.dirname, "..");
+    const site = join(root, "site");
+    cpSync(join(source, "src"), join(site, "src"), { recursive: true });
+    cpSync(join(source, "astro.config.ts"), join(site, "astro.config.ts"));
+    symlinkSync(join(source, "node_modules"), join(site, "node_modules"));
+    for (const folder of ["shared", "host"]) symlinkSync(join(source, "..", folder), join(root, folder));
+
+    expect(build(site).exitCode).toBe(1);
+    writeFileSync(join(site, "src/pages/video.astro"), '<h1 id="play">Video</h1>');
+    const result = build(site);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const images = join(site, "dist/docs/help/start/images");
+    expect(new Uint8Array(readFileSync(join(images, "spool.png")))).toEqual(image);
+    expect(existsSync(join(images, "other.png"))).toBe(false);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
+
+test(
+  "a missing release include fails Astro; both restored files appear as literal, copyable text",
+  () => {
+    const compose = 'name: "fixture & <example>"\n';
+    const commands = "printf '%s' '<fixture>'\n";
+    const site = join(import.meta.dirname, "..");
+    const root = repository({
+      "src/components/ReleaseCode.astro": readFileSync(join(site, "src/components/ReleaseCode.astro")),
+      "src/copy.ts": readFileSync(join(site, "src/copy.ts")),
+      "src/pages/index.astro": `---
 import ReleaseCode from "../components/ReleaseCode.astro";
 import compose from "../../compose.yaml?raw";
 import commands from "../../start.txt?raw";
 ---
 <ReleaseCode title="compose.yaml" content={compose} />
 <ReleaseCode title="Terminal" content={commands} />`,
-    "compose.yaml": compose,
-  });
-  symlinkSync(join(site, "node_modules"), join(root, "node_modules"));
-  expect(build(root).exitCode).toBe(1);
-  writeFileSync(join(root, "start.txt"), commands);
-  const result = build(root);
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  const template = document.createElement("template");
-  template.innerHTML = readFileSync(join(root, "dist/index.html"), "utf8");
-  const blocks = template.content.querySelectorAll("figure");
-  expect(Array.from(blocks, (block) => block.querySelector("code")?.textContent)).toEqual([compose, commands]);
-  expect(template.content.querySelectorAll("figcaption button").length).toBe(2);
-});
+      "compose.yaml": compose,
+    });
+    symlinkSync(join(site, "node_modules"), join(root, "node_modules"));
+    expect(build(root).exitCode).toBe(1);
+    writeFileSync(join(root, "start.txt"), commands);
+    const result = build(root);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const template = document.createElement("template");
+    template.innerHTML = readFileSync(join(root, "dist/index.html"), "utf8");
+    const blocks = template.content.querySelectorAll("figure");
+    expect(Array.from(blocks, (block) => block.querySelector("code")?.textContent)).toEqual([compose, commands]);
+    expect(template.content.querySelectorAll("figcaption button").length).toBe(2);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
 
 test("Copy distinguishes unavailable, refused and successful clipboard writes and permits retry", async () => {
   const button = document.createElement("button");

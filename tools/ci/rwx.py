@@ -15,6 +15,19 @@ from tools.process import ToolError, exit_status
 
 def tasks_for(plan: Selection) -> list[Task]:
     tasks = [*check_tasks(plan), *rust_tasks(plan), *web_tasks(plan), *browser_tasks(plan)]
+    # Match git/clone's metadata-only cache policy without changing the public tested-merge checkout.
+    for task in tasks:
+        uses = task["use"]
+        if isinstance(uses, list) and "captain" in uses:
+            env = task.setdefault("env", {})
+            assert isinstance(env, dict)
+            env.update(
+                {
+                    "REPORT_SHA": {"value": "${{ init.head-sha }}", "cache-key": "excluded"},
+                    "REPORT_BRANCH": {"value": "${{ init.head-branch }}", "cache-key": "excluded"},
+                    "REPORT_SUBJECT": {"value": "${{ tasks.selection.values.head-subject }}", "cache-key": "excluded"},
+                }
+            )
     if plan.coverage:
         tasks.append(coverage_task(plan))
     return tasks
@@ -32,6 +45,7 @@ def setup(tasks: Sequence[Task]) -> dict[str, bool]:
         else:
             raise ToolError(f"Invalid RWX dependencies for {task['key']}")
     return {
+        "captain": "captain" in dependencies,
         "bun": bool(dependencies & {"bun", "web-dependencies"}),
         "web": "web-dependencies" in dependencies,
         "rust": bool(dependencies & {"rust", "rust-tools"}),

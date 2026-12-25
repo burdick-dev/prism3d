@@ -195,6 +195,59 @@ them. It never publishes to Codecov or Repowise. Only Actions enforces coverage 
 checks merge-specific completion receipts. No RWX artifact is accepted by the GitHub gate.
 The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
 
+### Captain results
+
+Only the advisory RWX test tasks install Captain (`rwx/install-captain 1.2.0`, CLI `v2.9.2`).
+[RWX supplies authentication](https://www.rwx.com/docs/captain/ci-platforms/rwx); do not add a token,
+vault or Actions secret. Captain uploads from RWX are included under standard pricing. The test
+tasks still cost runner time, including installation, parsing and upload.
+The public fetch does not run `git/clone`. The reporter supplies its `RWX_GIT_*` metadata from
+the verified PR head (not the merge SHA), event branch and public repository. As with `git/clone`,
+these labels do not affect cache keys. Use the same branch as the pushed head for a CLI comparison.
+
+The [reporter](../../tools/ci/rwx_results.py) runs **after** each selected invocation, even on a
+test failure. `captain run` checks a completed file, never runs a test. It writes one
+`prism3d-<suite>.json` to [RWX test results](https://www.rwx.com/docs/test-results) and sends that
+suite to Captain. Each invocation gets its own task link, even when multiple engines run in the same
+task. There is no separate uploader on a cache hit. Attribute results on a hit to
+`CacheHitFromTaskID`, not the new run. The uncached coverage comparison never reads or sends tests.
+
+- Stable `cargo test` keeps Cargo's flags, engine passes and LLVM inputs. The
+  [adapter](../../tools/ci/rust_results.py) matches `Running` headers to verified executables,
+  checks each libtest summary (including ignored tests) and writes RWX v1, not nightly JSON.
+  Identity includes lane, engine, package, target kind, target and full test name, never the build
+  hash. `default` means the lane has no engine switch. Binary timings stay in the log. Stable
+  libtest does not expose per-test timings, so durations are **null**, not a measured zero.
+- Bun owner, release and release-document tests use the validated temporary JUnit before cleanup.
+  Release artifacts and selected tooling tests also emit JUnit. Repeated table titles in the same
+  file get declaration-order row suffixes; changing row order can change their history.
+- Each Playwright invocation has its own suite and temporary JSON, including isolated apps, bare
+  host, conformance projects and the composed sandbox. The normal console output, failure evidence
+  and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
+- The shadow uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
+  including the same discovery root and pattern. There are no pytest or Vitest lanes.
+
+Only identity, relative file, project, outcome and measured duration go into the new report. Keep
+test names public: never put credentials or private data in them. Do not upload raw XML, JSON,
+captured output, failure text, session state or attachments. Missing, malformed or ambiguous results
+and upload errors warn without replacing the test status. Existing checks such as Bun file selection
+and LCOV validation still fail normally. No retries, quarantine or partitioning are configured.
+
+To reproduce locally with Captain `v2.9.2` on `PATH`, **outside RWX**, add `--captain` to a
+`rust_owners test` or `web_owners run` command. For example:
+
+```sh
+python3 -B -m tools.ci.web_owners release target/local-release --captain
+python3 -B -m tools.ci.rwx_results unittest unittest-discover python3 -B -m unittest discover -s tools -t . -p '*_test.py'
+```
+
+Local runs use `captain parse results` only. Compare the reported test count and identity SHA-256
+with the corresponding executing task's log, and `TestCount` in `rwx results RUN_ID --json`.
+The digest covers sorted project, file and name triples, not timing or outcome. To roll back all
+reporting, revert the integration PR. No provider or required check settings need to change.
+If a test producer is green but has zero results, inspect the Captain warning on its original
+execution (Production may have no Bun tests). A cache hit cannot repair a missing report.
+
 ### Reproduce a comparison
 
 `rwx lint --warnings-as-errors .rwx/benchmark.yml` checks the definition without starting a run.

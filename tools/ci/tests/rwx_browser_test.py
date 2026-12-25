@@ -56,7 +56,15 @@ class BrowserTasksTest(unittest.TestCase):
         assert isinstance(inputs, list)
         self.assertCountEqual(
             inputs,
-            ["e2e-dependencies", "image-cli", "image-printer-rust", "image-project-rust", "image-web", "image-mocks"],
+            [
+                "e2e-dependencies",
+                "captain",
+                "image-cli",
+                "image-printer-rust",
+                "image-project-rust",
+                "image-web",
+                "image-mocks",
+            ],
         )
         self.assertNotIn("filter", workshop)
         self.assertNotIn("env", workshop)
@@ -89,10 +97,18 @@ class BrowserTasksTest(unittest.TestCase):
         )
         for app, task in zip(expected, tasks, strict=True):
             with self.subTest(app=app):
-                self.assertEqual(task["use"], ["web-dependencies", "e2e-dependencies"])
+                self.assertEqual(task["use"], ["web-dependencies", "e2e-dependencies", "captain"])
                 self.assertEqual(task["env"], {"PRISM3D_BROWSER_APP": app})
                 build = ["repo", "", "bun", "run", "--cwd", f"apps/{app}/web", "build"]
-                self.assertEqual(commands(task), [build, *expected[app]])
+                actual = commands(task)
+                suites = []
+                for index, invocation in enumerate(actual):
+                    if invocation[2] == "python3":
+                        self.assertEqual(invocation[3:7], ["-B", "-m", "tools.ci.rwx_results", "Playwright"])
+                        suites.append(invocation[7])
+                        actual[index] = ["e2e", "", *invocation[8:]]
+                self.assertEqual(len(set(suites)), len(suites))
+                self.assertEqual(actual, [build, *expected[app]])
 
     def test_filament_browser_alone_includes_shared_inputs_settings_and_invoice_fixtures(self) -> None:
         _, task = browser_tasks(select(["e2e/apps/filament/invoice.browser.ts"], {}))

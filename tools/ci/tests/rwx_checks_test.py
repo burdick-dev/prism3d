@@ -28,14 +28,14 @@ class CheckTasks(unittest.TestCase):
         full = check_tasks(FULL)
         self.assertCountEqual([t["key"] for t in full], ["scripts", "package", "lint", "migrations"])
         self.assertCountEqual([t["key"] for t in full if t.get("docker")], ["lint", "package", "scripts"])
-        self.assertEqual([t["key"] for t in full if t["use"] == "web-dependencies"], ["lint"])
+        self.assertEqual([t["key"] for t in full if t["use"] == ["web-dependencies", "captain"]], ["lint"])
         workflow = tasks(select([".github/workflows/attribution.yml"], {}))["lint"]
         self.assertEqual((workflow["use"], workflow["docker"]), ("selection", True))
         self.assertNotIn("HEAD_SHA", workflow["env"])
 
     def test_api_lint_without_web_owners_keeps_the_checkout_and_expected_pr_head(self) -> None:
         lint = tasks(select(["apps/filament/service/api/v1.yaml"], {}))["lint"]
-        self.assertEqual(lint["use"], "web-dependencies")
+        self.assertEqual(lint["use"], ["web-dependencies", "captain"])
         self.assertIs(lint["docker"], False)
         self.assertNotIn("filter", lint)
         self.assertEqual(json.loads(lint["env"]["WEB_OWNERS"]), [])
@@ -96,7 +96,19 @@ class CheckExecution(unittest.TestCase):
             self.execute(lint),
             [
                 (str(ROOT), "bunx", "--no-install", "biome", "ci", "--error-on-warnings", "e2e"),
-                (str(ROOT), "bun", "test", "e2e/benchmarks", "e2e/apps/__tests__"),
+                (
+                    str(ROOT),
+                    "python3",
+                    "-B",
+                    "-m",
+                    "tools.ci.rwx_results",
+                    "Bun",
+                    "bun-e2e-benchmarks",
+                    "bun",
+                    "test",
+                    "e2e/benchmarks",
+                    "e2e/apps/__tests__",
+                ),
                 (str(ROOT / "e2e"), "bun", "install", "--frozen-lockfile"),
                 (str(ROOT / "e2e"), "bunx", "tsc", "--noEmit", "-p", "."),
             ],
@@ -104,14 +116,33 @@ class CheckExecution(unittest.TestCase):
 
     def test_python_installs_pipx_and_stops_on_a_lint_failure(self) -> None:
         scripts = tasks(select(["tools/ci/rwx_checks.py"], {}))["scripts"]
-        self.assertEqual(scripts["use"], ["selection", "rust"])
+        self.assertEqual(scripts["use"], ["selection", "rust", "captain"])
         failed = self.execute(scripts, fail="pipx")
         self.assertEqual(failed[1][1:], ("sudo", "apt-get", "install", "-y", "--no-install-recommends", "pipx"))
         self.assertIn(("tar", "-xzf", "helm-v3.19.4-linux-amd64.tar.gz", "linux-amd64/helm"), [c[1:] for c in failed])
         self.assertEqual(failed[-1][1], "pipx")
         self.assertEqual(
             self.execute(scripts)[-1],
-            (str(ROOT), "python3", "-B", "-m", "unittest", "discover", "-s", "tools", "-t", ".", "-p", "*_test.py"),
+            (
+                str(ROOT),
+                "python3",
+                "-B",
+                "-m",
+                "tools.ci.rwx_results",
+                "unittest",
+                "unittest-discover",
+                "python3",
+                "-B",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tools",
+                "-t",
+                ".",
+                "-p",
+                "*_test.py",
+            ),
         )
 
     def test_source_ratchet_does_not_need_the_python_test_dependencies(self) -> None:

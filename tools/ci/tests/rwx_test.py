@@ -22,7 +22,7 @@ class ShadowPlan(unittest.TestCase):
             generate({"RWX_VALUES": directory, "RWX_DYNAMIC_TASKS": directory})
             self.assertEqual(
                 {p.name: p.read_text() for p in Path(directory).iterdir()},
-                {"web": "no", "rust": "no", "bun": "no", "instrument": "no"},
+                {"web": "no", "rust": "no", "bun": "no", "instrument": "no", "captain": "no"},
             )
 
     def test_generated_jobs_follow_owner_selection_including_peers(self) -> None:
@@ -53,14 +53,41 @@ class ShadowPlan(unittest.TestCase):
     def test_web_scope_and_installation_do_not_depend_on_unrelated_jobs(self) -> None:
         plan = Selection(web=frozenset({"printers"}))
         tasks = tasks_for(plan)
-        self.assertEqual(setup(tasks), {"bun": True, "web": True, "rust": False, "instrument": False})
+        self.assertEqual(setup(tasks), {"bun": True, "web": True, "rust": False, "instrument": False, "captain": True})
         web = next(task for task in tasks if task["key"] == "web-printers")
-        self.assertEqual(web["use"], "web-dependencies")
+        self.assertEqual(web["use"], ["web-dependencies", "captain"])
         filters = web["filter"]
         assert isinstance(filters, list)
         self.assertTrue({"bun.lock", "shared/web", "apps/printers/web", "tools/ci/web_owners.py"} <= set(filters))
         self.assertNotIn("apps/projects/web", filters)
         self.assertNotIn(".git", filters)
+
+    def test_only_test_producers_have_captain_and_filtered_producers_include_the_adapter(self) -> None:
+        for task in tasks_for(FULL):
+            key = str(task["key"])
+            with self.subTest(key=key):
+                producer = key in {"scripts", "lint"} or (
+                    key.startswith(("rust-", "web-", "browser-", "composed-")) and key != "rust-lint"
+                )
+                self.assertEqual(setup([task])["captain"], producer)
+                if producer and "filter" in task:
+                    filters = task["filter"]
+                    assert isinstance(filters, list)
+                    self.assertIn("tools/ci/rwx_results.py", filters)
+                    self.assertNotIn("cache", task)
+                    if key.startswith("rust-"):
+                        self.assertIn("tools/ci/rust_results.py", filters)
+
+    def test_git_labels_are_uncached_metadata_only_on_reporting_tasks(self) -> None:
+        for task in tasks_for(FULL):
+            with self.subTest(key=task["key"]):
+                env = task.get("env", {})
+                assert isinstance(env, dict)
+                metadata = {k for k in env if k.startswith("REPORT_")}
+                expected = {"REPORT_SHA", "REPORT_BRANCH", "REPORT_SUBJECT"} if setup([task])["captain"] else set()
+                self.assertEqual(metadata, expected)
+                for name in metadata:
+                    self.assertEqual(env[name]["cache-key"], "excluded")
 
     def test_missing_peer_coverage_cannot_be_replaced_by_the_owner_artifact(self) -> None:
         plan = select(["apps/printers/service/src/printers/history.rs"], {})

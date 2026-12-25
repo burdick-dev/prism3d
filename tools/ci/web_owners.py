@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.parsers import expat
 
+from tools.ci.rwx_results import report_file
 from tools.process import ROOT, ToolError, exit_status, run
 
 ELEMENT_PRELOAD = "shared/web/__tests__/setup.ts"
@@ -23,6 +24,10 @@ class Suite:
     preload: str
     build: tuple[str, ...] = ()
     allow_empty: bool = False
+
+    @property
+    def key(self) -> str:
+        return f"web-{self.name.replace(' ', '-')}"
 
 
 def app_suite(name: str, *, allow_empty: bool = False) -> Suite:
@@ -122,7 +127,7 @@ def _verify_test_run(files: Sequence[str], report: Path) -> None:
         raise ToolError(f"Bun ran no tests in {len(files)} selected files")
 
 
-def _collect_coverage(suite: Suite, root: Path) -> bytes:
+def _collect_coverage(suite: Suite, root: Path, captain: bool) -> bytes:
     files = test_files(suite, root)
     if not files:
         print(f"{suite.name}: no component tests yet; contributing an empty LCOV input")
@@ -130,17 +135,26 @@ def _collect_coverage(suite: Suite, root: Path) -> bytes:
     # Collect in a fresh directory so a successful exit cannot reuse coverage from a previous run.
     with tempfile.TemporaryDirectory(prefix="prism3d-web-") as directory:
         output = Path(directory)
-        run(bun_test_command(suite, files, output), cwd=root)
-        _verify_test_run(files, output / "junit.xml")
+        junit = output / "junit.xml"
+        try:
+            run(bun_test_command(suite, files, output), cwd=root)
+        except ToolError:
+            # Keep the original failure, even if a failed run produced no usable JUnit.
+            if captain:
+                report_file("Bun", suite.key, junit, verify=lambda: _verify_test_run(files, junit))
+            raise
+        _verify_test_run(files, junit)
+        if captain:
+            report_file("Bun", suite.key, junit)
         report = output / "lcov.info"
         if not report.is_file() or not (content := report.read_bytes()):
             raise ToolError("Bun produced no LCOV input")
         return content
 
 
-def _run_suite(suite: Suite, root: Path) -> bytes:
+def _run_suite(suite: Suite, root: Path, captain: bool) -> bytes:
     try:
-        coverage = _collect_coverage(suite, root)
+        coverage = _collect_coverage(suite, root, captain)
         if suite.build:
             run(suite.build, cwd=root)
         return coverage
@@ -148,9 +162,9 @@ def _run_suite(suite: Suite, root: Path) -> bytes:
         raise ToolError(f"{suite.name}: {error}") from error
 
 
-def run_suites(suites: Sequence[Suite], coverage_dir: Path, root: Path = ROOT) -> None:
+def run_suites(suites: Sequence[Suite], coverage_dir: Path, root: Path = ROOT, *, captain: bool = False) -> None:
     """Write an input only after every test suite and any owner build succeeds."""
-    coverage = b"\n".join(_run_suite(suite, root) for suite in suites)
+    coverage = b"\n".join(_run_suite(suite, root, captain) for suite in suites)
     try:
         directory = root / coverage_dir
         directory.mkdir(parents=True, exist_ok=True)
@@ -161,11 +175,14 @@ def run_suites(suites: Sequence[Suite], coverage_dir: Path, root: Path = ROOT) -
 
 def main(argv: Sequence[str]) -> int:
     """Run from the repository root; relative output directories are rooted there."""
+    captain = bool(argv and argv[-1] == "--captain")
+    if captain:
+        argv = argv[:-1]
     if len(argv) == 3 and argv[0] == "run" and argv[1] in OWNERS:
-        return exit_status(lambda: run_suites((OWNERS[argv[1]],), Path(argv[2])))
+        return exit_status(lambda: run_suites((OWNERS[argv[1]],), Path(argv[2]), captain=captain))
     if len(argv) == 2 and argv[0] == "release":
         # The document test uses the element fixture, not the Workshop's release fixture.
-        return exit_status(lambda: run_suites((RELEASE, RELEASE_DOCUMENT), Path(argv[1])))
+        return exit_status(lambda: run_suites((RELEASE, RELEASE_DOCUMENT), Path(argv[1]), captain=captain))
     usage = "python3 -m tools.ci.web_owners"
     print(f"Usage: {usage} run {{{','.join(OWNERS)}}} COVERAGE_DIR | {usage} release COVERAGE_DIR", file=sys.stderr)
     return 2

@@ -32,6 +32,8 @@ def check_task(plan: Selection, job: str) -> dict[str, object]:
         env["WEB_OWNERS"] = outputs["web-owners"]
         if plan.web or plan.checks & (LINT_CHECKS - {"workflows"}):
             task["use"] = "web-dependencies"
+        if plan.checks & {"browser-tooling", "catalog-script", "api", "biome-config"}:
+            task["use"] = ["web-dependencies", "captain"]
         if "api" in plan.checks:
             env["HEAD_SHA"] = "${{ init.head-sha }}"
         task["docker"] = "workflows" in plan.checks
@@ -39,7 +41,7 @@ def check_task(plan: Selection, job: str) -> dict[str, object]:
         task["docker"] = True
     elif "python" in plan.checks:
         # Python tests inspect real Cargo metadata and package charts and Compose downloads.
-        task["use"] = ["selection", "rust"]
+        task["use"] = ["selection", "rust", "captain"]
         task["docker"] = True
     return task
 
@@ -70,7 +72,7 @@ def selected(condition: str, checks: set[str], *, web: bool) -> bool:
 def prepare(job: str, checks: set[str], temp: Path, env: dict[str, str]) -> None:
     """Supply missing runner tools. The workflow handles ShellCheck and the pinned oasdiff itself."""
     python_tests = job == "scripts" and "python" in checks
-    if python_tests:
+    if python_tests or (job == "lint" and checks & {"api", "biome-config"}):
         run(["sudo", "apt-get", "update"])
         run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "pipx"])
     if python_tests or (job == "package" and checks & {"workshop-package", "filament-package", "project-storage"}):
@@ -92,6 +94,18 @@ def selected_steps(job: str, checks: set[str], web: bool) -> list[dict[str, str]
     ]
 
 
+def reported(script: str) -> str:
+    """Decorate only test invocations in already-selected Repository steps, keeping their arguments."""
+
+    def decorate(match: re.Match[str]) -> str:
+        command, first = match.groups()
+        framework = "Bun" if command == "bun test" else "unittest"
+        key = re.sub("[^a-z0-9]+", "-", first.lower())
+        return f"python3 -B -m tools.ci.rwx_results {framework} {framework.lower()}-{key} {command} {first}"
+
+    return re.sub(r"^(bun test|python3 -B -m unittest) ([\w./-]+)", decorate, script, flags=re.MULTILINE)
+
+
 def run_job(job: str) -> None:
     """Run each selected step in its own shell, keeping the workflow's pins and working directories."""
     if "CHECKS" not in os.environ or (job == "lint" and "WEB_OWNERS" not in os.environ):
@@ -106,7 +120,8 @@ def run_job(job: str) -> None:
         prepare(job, checks, Path(temp), env)
         for step in chosen:
             print(step["name"], flush=True)
-            run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=ROOT / step.get("working-directory", "."), env=env)
+            command = ["bash", "-eo", "pipefail", "-c", reported(step["run"])]
+            run(command, cwd=ROOT / step.get("working-directory", "."), env=env)
 
 
 def main(argv: Sequence[str]) -> int:

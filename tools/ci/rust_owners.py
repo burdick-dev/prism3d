@@ -13,7 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from tools.process import ToolError, output, run
+from tools.ci import rwx_results
+from tools.ci.rust_results import rust_results
+from tools.process import ToolError, output, run, tee
 
 OWNER_PACKAGES = {
     "printers": ("printer-service",),
@@ -146,12 +148,12 @@ def scope(owner: str) -> list[str]:
     return flags
 
 
-def test_scope(lane: str) -> tuple[list[str], str]:
+def test_scope(lane: str) -> list[str]:
     """A peer job selects the actual linked test executable, not the peer's owner checks."""
     if lane in PEER_TESTS:
-        owner, package_name, test = PEER_TESTS[lane]
-        return ["-p", package_name, "--test", test], owner
-    return [*scope(lane), "--tests"], lane
+        _, package_name, test = PEER_TESTS[lane]
+        return ["-p", package_name, "--test", test]
+    return [*scope(lane), "--tests"]
 
 
 def verify(expected: Sequence[Target], actual: Sequence[Target]) -> None:
@@ -161,7 +163,7 @@ def verify(expected: Sequence[Target], actual: Sequence[Target]) -> None:
         raise TargetMismatchError(planned - built, built - planned)
 
 
-def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[str, str]) -> list[str]:
+def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[str, str]) -> dict[str, Target | None]:
     """Use Cargo's artifact list, not a scan of the cache or a build-layout convention."""
     build = output([*command, "--no-run", "--message-format=json-render-diagnostics"], env=env)
     artifacts = [
@@ -169,36 +171,48 @@ def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[st
         for line in build.splitlines()
         if (message := json.loads(line))["reason"] == "compiler-artifact" and message.get("executable")
     ]
-    verify(
-        expected,
-        [target_key(message["package_id"], message["target"]) for message in artifacts if message["profile"]["test"]],
-    )
+    tests = [message for message in artifacts if message["profile"]["test"]]
+    verified = [target_key(message["package_id"], message["target"]) for message in tests]
+    verify(expected, verified)
     # Integration tests can spawn non-test binaries through CARGO_BIN_EXE_*.
-    return [message["executable"] for message in artifacts]
+    binaries: dict[str, Target | None] = {message["executable"]: None for message in artifacts}
+    binaries.update({message["executable"]: target for message, target in zip(tests, verified, strict=True)})
+    return binaries
 
 
-def run_tests(owner: str, command: list[str], env: dict[str, str]) -> None:
+def run_tests(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None = None) -> None:
     """Use the same database passes for local and instrumented test runs."""
-    if setting := OWNER_ENGINE_SETTINGS.get(owner):
-        for engine in DATABASE_ENGINES:
+    owner = PEER_TESTS[lane][0] if lane in PEER_TESTS else lane
+    setting = OWNER_ENGINE_SETTINGS.get(owner)
+    for engine in DATABASE_ENGINES if setting else ("default",):
+        if setting:
             print(f"Testing the {owner} owner on {engine}", flush=True)
-            run(command, env={**env, setting: engine})
-    else:
-        run(command, env=env)
+            env = {**env, setting: engine}
+        if labels is None:
+            run(command, env=env)
+        else:
+            report_pass(f"rust-{lane}-{engine}", command, env, labels)
 
 
-def test_owner(owner: str, root: Path | None) -> None:
+def report_pass(suite: str, command: list[str], env: dict[str, str], labels: dict[str, str]) -> None:
+    status, lines = tee(command, {**env, "CARGO_TERM_COLOR": "never"})
+    rwx_results.report(suite, lambda: rust_results(suite, labels, lines, success=status == 0))
+    if status:
+        raise ToolError(f"cargo exited {status}")
+
+
+def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
     """Run one lane, collecting coverage only when given an artifact directory."""
-    targets = plan(workspace_packages())[owner]
+    packages = workspace_packages()
+    targets = plan(packages)[owner]
     if not targets:
         raise PlanError(f"no Cargo test targets for {owner}")
     # --tests selects targets with test=true inside these packages, not named
     # integration tests across the workspace, and keeps Cargo's test runtime setup.
-    flags, engine_owner = test_scope(owner)
-    command = ["cargo", "test", "--locked", *flags]
+    command = ["cargo", "test", "--locked", *test_scope(owner)]
     print(shlex.join(command), flush=True)
     if root is None:
-        run_tests(engine_owner, command, dict(os.environ))
+        run_tests(owner, command, dict(os.environ))
         return
 
     # Match main's cache layout, but never pick up profiles from a previous run.
@@ -212,10 +226,18 @@ def test_owner(owner: str, root: Path | None) -> None:
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)
-    run_tests(engine_owner, command, env)
+    labels = None
+    if captain:
+        names = {package["id"]: package["name"] for package in packages}
+        labels = {
+            Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
+            for path, target in binaries.items()
+            if target
+        }
+    run_tests(owner, command, env, labels)
     libdir = output(["rustc", "--print", "target-libdir"]).strip()
     cov = Path(libdir).parent / "bin/llvm-cov"
-    export_maps(cov, binaries, directory)
+    export_maps(cov, list(binaries), directory)
 
 
 def lint_owners(owners: Sequence[str]) -> None:
@@ -289,6 +311,7 @@ def main(argv: Sequence[str]) -> int:
     test = actions.add_parser("test", help="Run tests and save CI coverage inputs")
     test.add_argument("owner", choices=sorted(RUST_LANES))
     test.add_argument("directory", type=Path)
+    test.add_argument("--captain", action="store_true")
     lint = actions.add_parser("lint")
     lint.add_argument("owners", choices=LINT_PACKAGES, nargs="+")
     merge = actions.add_parser("report")
@@ -301,7 +324,7 @@ def main(argv: Sequence[str]) -> int:
         elif args.action == "lint":
             lint_owners(args.owners)
         else:
-            test_owner(args.owner, args.directory)
+            test_owner(args.owner, args.directory, captain=args.action == "test" and args.captain)
     except (ToolError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

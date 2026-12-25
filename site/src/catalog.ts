@@ -19,4 +19,4 @@ export const navigation = [
   { label: install.label, pages: first ? [first, install, ...rest] : [install] },
   ...groups.filter(({ app }) => app !== "help"),
 ];
-export const readingOrder = navigation.flatMap(({ pages }) => pages);
+export const docsHome = first ?? install;

@@ -69,21 +69,6 @@
   margin-top: 0.625rem;
 }
 
-.pager {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  border-top: 1px solid var(--line);
-  padding-top: 1.125rem;
-  margin-top: 1.125rem;
-  font: var(--type-body-strong);
-}
-
-.pager [rel="next"] {
-  margin-left: auto;
-  text-align: right;
-}
-
 @media (width < 64rem) {
   .docs {
     display: block;

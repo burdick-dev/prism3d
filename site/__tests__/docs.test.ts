@@ -59,7 +59,7 @@ test("section text stays part of the address, never additional markup", () => {
   expect(doc.links[0]?.getAttribute("href")).toBe("/docs/printers/add/#caf%C3%A9%22%26more");
 });
 
-test("every published article has its own static route, section links, current page and adjacent navigation", () => {
+test("each static article marks the current page in section navigation without a previous or next row", () => {
   const groups = readDocs(join(import.meta.dirname, "../.."));
   const pages = groups.flatMap(({ pages }) => pages);
   expect(pages.length).toBeGreaterThan(1);
@@ -69,11 +69,9 @@ test("every published article has its own static route, section links, current p
     template.innerHTML = readFileSync(file, "utf8");
     const doc = template.content;
     expect(doc.querySelector(".help-article h1")?.textContent).toBe(page.title);
-    const links = Array.from(doc.querySelectorAll(".docs > .sections a"));
-    const current = links.findIndex((link) => link.getAttribute("aria-current") === "page");
-    expect(links[current]?.getAttribute("href")).toBe(page.href);
-    expect(doc.querySelector("[rel=prev]")?.getAttribute("href")).toBe(links[current - 1]?.getAttribute("href"));
-    expect(doc.querySelector("[rel=next]")?.getAttribute("href")).toBe(links[current + 1]?.getAttribute("href"));
+    expect(doc.querySelector(".docs > .sections a[aria-current=page]")?.getAttribute("href")).toBe(page.href);
+    expect(doc.querySelector(".phone-sections a[aria-current=page]")?.getAttribute("href")).toBe(page.href);
+    expect(doc.querySelector("main > nav")).toBeNull();
     expect(Array.from(doc.querySelectorAll(".contents a"), (link) => link.getAttribute("href"))).toEqual(
       page.sections.map(({ anchor }) => `#${anchor}`),
     );

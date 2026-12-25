@@ -1,7 +1,5 @@
 ---
-import { readingOrder } from "../../catalog.ts";
+import { docsHome } from "../../catalog.ts";
 
-const [page] = readingOrder;
-if (!page) throw new Error("No published docs");
-return Astro.redirect(page.href, 302);
+return Astro.redirect(docsHome.href, 302);
 ---

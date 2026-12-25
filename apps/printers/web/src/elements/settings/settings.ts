@@ -115,7 +115,7 @@ class PrintersSettings extends SettingsElement {
     const current = answer(read);
     const failed = read?.status === "failed" || this.edits.state("fleet").verify;
     return cards.card(
-      "Fleet display",
+      "fleet-display",
       "Your profile",
       id,
       failed
@@ -168,7 +168,7 @@ class PrintersSettings extends SettingsElement {
     const id = `${this.uid}-camera`;
     const failed = read?.status === "failed" || this.edits.state("camera").verify;
     return cards.card(
-      "Cameras view",
+      "cameras-view",
       "Your profile",
       id,
       failed
@@ -206,7 +206,7 @@ class PrintersSettings extends SettingsElement {
     const failed = read?.status === "failed" || this.edits.state("policy").verify;
     const busy = failed || !!this.edits.state("policy").pending;
     return cards.card(
-      "Print history",
+      "print-history",
       "Workshop",
       id,
       html`

@@ -139,7 +139,7 @@ export class LinkPanel implements ReactiveController {
 
   tokenPanel(printers: readonly OverlayPrinter[]) {
     const dialog = this.dialog?.kind === "revoke" ? this.revocationDialog(this.dialog, printers) : nothing;
-    return html`<section class="settings-card settings-page-card overlay-tokens printers-streaming-overlays-tokens">
+    return html`<section id="overlay-tokens" tabindex="-1" aria-label="Overlay tokens" class="settings-card settings-page-card overlay-tokens printers-streaming-overlays-tokens">
       ${tokenList(
         printers,
         this.tokens.value,

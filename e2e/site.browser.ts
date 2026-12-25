@@ -223,6 +223,17 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
 });
 
 for (const width of [1440, 390]) {
+  test(`at ${width}px overlay settings search leads to the link recovery instructions`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=OBS");
+    await page.getByRole("main").locator('a[href^="/docs/printers/streaming-overlays/"]').first().press("Enter");
+    const article = page.getByRole("article");
+    await article.locator('a[href="/docs/printers/overlay-browser-source/"]').press("Enter");
+    await article.locator('a[href="/docs/printers/overlay-tokens/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/printers/overlay-tokens/");
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+  });
+
   test(`Settings search at ${width}px reaches the network card and its sign-in guidance`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/search/?q=proxies");

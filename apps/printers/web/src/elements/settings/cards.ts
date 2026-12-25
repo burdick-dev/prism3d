@@ -1,5 +1,6 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { settingHelp } from "../../../../../../shared/web/src/help/controls";
+import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import {
   type CameraPreferences,
   cameraFeedLimits,
@@ -51,7 +52,7 @@ export function syncSelects(root: HTMLElement) {
 }
 
 const help =
-  "The view a new visit to Printers starts in. Cards, Compact and Cameras are always available on Printers, and switching there never changes this default.";
+  "Choose the layout for your next visit to Printers. Switching views in the fleet won’t change this default.";
 
 export function fleetDialog(
   id: string,
@@ -96,15 +97,22 @@ export function fleetControls(id: string, current: FleetPreference, pending: boo
   <p class="hint fleet-default-help printers-settings-help" id=${`${id}-help`}>${help}</p>`;
 }
 
+const cardTitles = {
+  "fleet-display": "Fleet display",
+  "cameras-view": "Cameras view",
+  "print-history": "Print history",
+};
+
 export function card(
-  title: string,
+  bookmark: keyof typeof cardTitles,
   scope: "Your profile" | "Workshop",
   id: string,
   content: Content,
   css = "printer-settings",
 ) {
-  return html`<section class=${`settings-card settings-page-card ${css}`} aria-labelledby=${id}>
-    ${settingsHeading(title, scope, id)}
+  return html`<section class=${`settings-card settings-page-card ${css}`} aria-labelledby=${id} id=${bookmark} tabindex="-1">
+    ${settingsHeading(cardTitles[bookmark], scope, id)}
+    ${learnMore(settingsHelp[bookmark])}
     ${content}
   </section>`;
 }
@@ -176,8 +184,9 @@ export function policyControls(id: string, current: Policy, busy: boolean, chang
 }
 
 export function overlayShortcut(href: string, navigate: (href: string) => void) {
-  return html`<section class="settings-card settings-page-card">
+  return html`<section class="settings-card settings-page-card" aria-label="Streaming overlays" id="streaming-overlays" tabindex="-1">
     ${settingsHeading("Streaming overlays", "Workshop", undefined, "Share one printer’s camera and selected details with OBS.")}
+    ${learnMore(settingsHelp["streaming-overlays"])}
     <a class="streaming-settings-link printers-settings-link" href=${href} @click=${(e: MouseEvent) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();

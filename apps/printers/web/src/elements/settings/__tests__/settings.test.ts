@@ -24,6 +24,30 @@ const cameras = {
   profile_scope: "profile-one",
 };
 
+test("each Printers card requests its own Help page without opening a settings editor", async () => {
+  const view = mount({
+    [`GET ${display}`]: () => Response.json(layout),
+    [`GET ${camera}`]: () => Response.json(cameras),
+    [`GET ${history}`]: () => Response.json({ threshold: "first_flow", revision }),
+  });
+  await view.screen.findByRole("combobox", thresholdControl);
+  const entries: unknown[] = [];
+  view.element.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entries.push(event.detail);
+  });
+  for (const name of ["Fleet display", "Cameras view", "Streaming overlays", "Print history"]) {
+    const card = within(view.screen.getByRole("region", { name }));
+    fireEvent.click(card.getByRole("button", { name: "Learn more" }));
+  }
+  expect(entries).toEqual([
+    "printers.fleet-display",
+    "printers.cameras-view",
+    "printers.streaming-overlays",
+    "printers.print-history",
+  ]);
+  expect(view.screen.queryByRole("dialog")).toBeNull();
+});
+
 test("keeps the default-view draft across categories, restores focus and only writes a changed layout", async () => {
   let saved = layout;
   const view = mount({
@@ -40,7 +64,6 @@ test("keeps the default-view draft across categories, restores focus and only wr
   const tip = view.document.getElementById(description);
   expect(tip?.getAttribute("role")).toBe("tooltip");
   expect(tip?.textContent?.trim().length).toBeGreaterThan("Default view".length);
-  expect(view.screen.queryByRole("button", { name: "Learn more" })).toBeNull();
   fireEvent.click(trigger);
   let dialog = await view.screen.findByRole("dialog", { name: "Default view" });
   view.element.settings = { ...view.settings, visible: false };

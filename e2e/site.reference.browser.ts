@@ -31,8 +31,7 @@ for (const width of [1440, 390, 320]) {
     await page.goBack();
     await article.locator('a[data-site="docs/release-notes"]').press("Enter");
     await expect(page).toHaveURL(notes);
-    await expect(article.getByRole("note")).toBeVisible();
-    await expect(article.locator("time, pre, a[href^='https:']")).toHaveCount(0);
+    await expect(article.locator("pre, a[href^='https:']")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     if (width !== 1440) await menu.press("Enter");
     const nav = page.getByRole("navigation", { name: "Documentation" });

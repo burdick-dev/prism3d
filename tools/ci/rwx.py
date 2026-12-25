@@ -1,4 +1,4 @@
-"""Emit the required RWX checks for the same tested merge as Repository."""
+"""Emit the required RWX checks for the tested PR merge or Main push."""
 
 import json
 import os

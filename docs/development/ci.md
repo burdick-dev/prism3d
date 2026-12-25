@@ -495,7 +495,7 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | --- | --- |
 | Real cross-app Workshop composition | `python3 -m tools.e2e.sandbox composed` and `python3 -m tools.e2e.sandbox composed-postgres` |
 | Bundled workshop browser behavior | `sh e2e/run.sh` |
-| Production route in a reduced Workshop | `python3 -m tools.e2e.sandbox without-projects` and `python3 -m tools.e2e.sandbox without-workflow` |
+| Focused SQLite checks for the two reduced profiles included in each composed run | `python3 -m tools.e2e.sandbox without-projects` and `python3 -m tools.e2e.sandbox without-workflow` |
 | Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
 | Home Assistant App ingress | `sh e2e/run-ingress.sh` |
 | Fresh package install, restart or restore | `python3 -m tools.packaging.recovery` |
@@ -539,8 +539,11 @@ PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not evidence that any of the wider local suites ran.
 
-Hosted Workshop jobs run in parallel, verify all six native stores and require both engines
-to finish the same scenarios. RWX checks both completion values against the selection checkout;
+Hosted Workshop jobs run in parallel and require both engines to finish the same scenarios.
+Each job verifies the full six-store Workshop, including spool and Discover settings after
+application restarts. It runs the same reduced-release checks without Projects (three stores)
+and without the workflow (five stores) in separate projects using the matched image builds.
+RWX checks both completion values against the selection checkout;
 Actions checks the per-engine receipts against its tested merge. A mixed-engine package is not
 a substitute for either lane. Owner suites keep their own disposable databases.
 

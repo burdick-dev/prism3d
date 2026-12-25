@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { composedState } from "./composed-setup.config";
+import { restartWorkshopOwner } from "./owner-database";
 import { joinWorkshop } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectProductionPlaceholder } from "./production-placeholder";
@@ -8,7 +9,9 @@ import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings"
 import { releaseManifest } from "./release-document";
 import { required } from "./required";
 import { destinations } from "./shell-navigation";
-import { expectLiveSlotSpool } from "./workshop-spool";
+import { signIn } from "./sign-in";
+import { remainingWeight } from "./spool-reading";
+import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
 const admitted = test.extend<{ visitor: Page }>({
   async storageState({ baseURL }, use) {
@@ -65,9 +68,33 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
   }
 });
 
-admitted("Printers follows the real Filament spool and receives its live weight update", async ({ page }) => {
-  await expectLiveSlotSpool(page);
-});
+admitted(
+  "Printers receives a live Filament weight update and reopens the same spool after restart",
+  async ({ page, visitor }) => {
+    const { printer, code, path } = await expectLiveSlotSpool(page);
+    await page.goto("about:blank");
+    await restartWorkshopOwner("prism3d");
+    // A new browser cannot satisfy these checks with the original page's cached slot or session.
+    await signIn(visitor);
+    const printers = await visitor.request.get("/api/printers");
+    expect(printers.status()).toBe(200);
+    expect(await printers.json()).toContainEqual(expect.objectContaining({ id: printer, name: slotPrinter }));
+    const slot = await openSlotDetails(visitor);
+    await expect(remainingWeight(slot)).toHaveAttribute("value", "642.5");
+    const link = slot.getByRole("link", { name: "Open spool →", exact: true });
+    await expect(link).toHaveAttribute("href", path);
+    const placement = await visitor.request.get("/api/filament/printer-slot", {
+      params: { printer, holder: "external:1" },
+    });
+    expect(placement.status()).toBe(200);
+    expect(await placement.json()).toMatchObject({ placed: { code } });
+    await link.click();
+    await expect(visitor).toHaveURL(path);
+    const spool = await visitor.request.get(`/api${path}`);
+    expect(spool.status()).toBe(200);
+    expect(await spool.json()).toMatchObject({ remaining_grams: 642.5 });
+  },
+);
 
 admitted("Host source settings link a real Filament dryer and reject a stale source", async ({ page }) => {
   await withDryer(page, "bundled", (binding) => replaceSource(page, binding));
@@ -120,7 +147,7 @@ admitted(
 );
 
 admitted(
-  "Library Settings saves a Member's private community without granting Storage administration",
+  "Library Settings restores a Member's private community after Projects restarts without granting Storage administration",
   async ({ page: admin, visitor: member }) => {
     await joinWorkshop(admin, member, "Ari", "/settings?category=projects");
     await expect(member.getByRole("heading", { name: "Discover communities" })).toBeVisible();
@@ -128,7 +155,10 @@ admitted(
     expect((await member.request.get("/api/projects/storage/settings")).status()).toBe(403);
     const community = { name: "Model club", domain: "models.example", custom: true };
     const remove = await addDiscoverCommunity(member, community.name, community.domain);
-    await member.reload();
+    await member.goto("about:blank");
+    await restartWorkshopOwner("projects");
+    await member.goto("/library/discover");
+    await openDiscoverSettings(member);
     await expect(remove).toBeVisible();
     const path = "/api/projects/discover/settings";
     expect(await readSettings(member, path)).toMatchObject({ communities: expect.arrayContaining([community]) });

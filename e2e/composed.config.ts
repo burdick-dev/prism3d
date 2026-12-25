@@ -1,11 +1,18 @@
 import { defineConfig } from "@playwright/test";
-import { composedSandbox } from "./composed-sandbox";
+import { composedSandbox, reducedSandbox, reductions } from "./composed-sandbox";
 
 export default defineConfig({
-  testMatch: "composed.browser.ts",
+  projects: [
+    { name: "workshop", testMatch: "composed.browser.ts", use: { baseURL: composedSandbox().baseURL } },
+    ...reductions.map((name) => ({
+      name,
+      testMatch: "reduced-release.ts",
+      use: { baseURL: reducedSandbox(name).baseURL },
+    })),
+  ],
   globalSetup: "./composed-setup.config.ts",
   workers: 1,
   forbidOnly: true,
   timeout: 60_000,
-  use: { baseURL: composedSandbox().baseURL, browserName: "chromium", trace: "off" },
+  use: { browserName: "chromium", trace: "off" },
 });

@@ -33,7 +33,7 @@ Chosen option: **a shell by route, with each area as an isolated app**. Build th
 - An **app** owns its pages and elements, source folder, build, tests and manifest. The manifest lists routes, sidebar destinations, Settings sections, published elements and the other apps it can use. Each [app in the release model](0010-running-services.md#the-apps), including [Automations](0010-running-services.md#user-defined-automations), builds and runs tests alone. No app imports another app's code. Only published elements and APIs cross that boundary.
 - A **release** is the host plus a [chosen set of apps](0006-helm-and-compose.md). The host is not an app. It supplies sign-in, the session, shared configuration, the runtime and the shell. The shell draws the frame and sidebar from the installed apps' manifests and the person's grants. It owns no workshop screens.
 
-Every release includes Settings. It owns the common sections and shows the sections installed apps contribute. Apps read shared configuration through the runtime and app-specific configuration through the [owning service's API](0011-settings.md), never from Settings. They work without the Settings screens.
+Every release includes Settings. It owns the common sections and shows the sections installed apps contribute. Apps read shared configuration through the runtime and app-specific configuration through the [owning service's API](0011-settings.md), never from Settings. They work without the Settings screens. Every release also includes Help, which shows the help pages installed apps contribute ([ADR 0030](0030-help-and-published-docs.md)).
 
 For development and tests a bare host supplies only the runtime and configuration. It runs one app without the shell or any other app. That is not a release.
 

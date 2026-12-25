@@ -1,6 +1,6 @@
 {
   "id": "help",
-  "help": ["help.workshop"],
+  "help": ["help.workshop", "help.troubleshooting"],
   "routes": [{ "path": "/help", "element": "help-page" }, { "path": "/help/{app}/{page}", "element": "help-page" }],
   "sidebar": [{ "path": "/help", "label": "Help" }],
   "settingsSections": [],

@@ -1,0 +1,40 @@
+---
+id: help.troubleshooting
+title: Troubleshooting and reporting a problem
+---
+
+If you lost the connection after sending a printer command, check the machine itself before doing anything else. Don’t send the command again just because the screen hasn’t changed.
+
+## I saved a spool but can’t find it
+
+Before adding another spool, check **My spools** rather than **Catalog**. If you still have the spool page open, note its code and [search your inventory](help:filament.find-spool) for that code. Two rolls of the same color can have different codes.
+
+## A printer has disappeared
+
+1. In **Printers**, enter part of its name or model in **Find a printer**. Search looks beyond the current group and status.
+2. If the card appears, clear the search and choose **All printers**. Turn off **Hide offline** to keep offline machines in view.
+3. If the printer is [offline](help:printers.fleet#check-an-offline-printer), treat its readings as old. Check the printer’s display rather than starting a test print.
+
+## Moonraker refused the API key
+
+A refused key in **Add printer** leaves the form open without adding a card. As an Admin, check the address against the intended printer before entering a key. Check the connection type in [Supported printers](help:printers.supported), which also lists the models tested with simulators.
+
+Correct the **API key** in the form and choose **Connect**. Look for the card under the name you entered. If you lost the connection while saving, search the fleet before [adding the printer](help:printers.connect) again.
+
+## Help won’t load
+
+If one group of pages fails to load, choose **Try again** in that group. When its titles return, open the page you need. If a bookmark points to a missing page instead, search for the topic in Help.
+
+Help in the app matches the installed version. The [public release notes](site:docs/release-notes) may describe a different version.
+
+## Report a problem
+
+If the problem persists, prepare a public report. Use these two fields in the **Bug** form:
+
+- **What happened**: Give the shortest steps that led to the problem, what you expected and what happened instead. Include which checks helped or failed. For a printer, give the model and connection type, not its name or serial number.
+- **Where**: Give the build or commit if known, or describe the deployment, such as Docker Compose. Include the affected app and browser.
+
+> [!WARNING]
+> Keep access codes, keys, tokens, passwords, private addresses and personal details out of the report. Don’t attach workshop data, raw logs or unredacted screenshots.
+
+Open the [GitHub issue chooser](https://github.com/burdick-dev/prism3d/issues/new/choose) and select **Bug**.

@@ -17,6 +17,8 @@ function build(root: string) {
 
 function siteFixture(files: Readonly<Record<string, string | Uint8Array>>) {
   const root = repository({
+    "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.troubleshooting"] }),
+    "apps/help/help/troubleshooting.md": page("help.troubleshooting"),
     "apps/printers/web/manifest.json": JSON.stringify({ ...appManifest("printers"), help: ["printers.supported"] }),
     "apps/printers/help/supported.md": page("printers.supported"),
     ...files,
@@ -83,7 +85,10 @@ test(
   () => {
     const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     const site = siteFixture({
-      "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.start"] }),
+      "apps/help/web/manifest.json": JSON.stringify({
+        ...appManifest("help"),
+        help: ["help.start", "help.troubleshooting"],
+      }),
       "apps/help/help/moved/page.md": page(
         "help.start",
         '![Spool](images/spool.png "Spool")\n\n[Video](site:video#play)',
@@ -99,6 +104,29 @@ test(
     const images = join(site, "dist/docs/help/start/images");
     expect(new Uint8Array(readFileSync(join(images, "spool.png")))).toEqual(image);
     expect(existsSync(join(images, "other.png"))).toBe(false);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
+
+test(
+  "the release page refuses alpha material and renders reviewed dates and changes without publishing source tags",
+  () => {
+    const site = siteFixture({});
+    const file = join(site, "src/release-notes.json");
+    const content = { date: "2000-01-01", changes: ["A & B", "<example>"] };
+    writeFileSync(file, JSON.stringify([{ ...content, tag: "fixture-alpha" }]));
+    expect(build(site).exitCode).toBe(1);
+    const tag = "private-fixture-tag";
+    writeFileSync(file, JSON.stringify([{ ...content, tag }]));
+    const result = build(site);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const template = document.createElement("template");
+    template.innerHTML = readFileSync(join(site, "dist/docs/release-notes/index.html"), "utf8");
+    const article = template.content.querySelector("article[data-pagefind-body]");
+    expect(article?.querySelector("[role=note]")).toBeNull();
+    expect(article?.querySelector("time")?.getAttribute("datetime")).toBe(content.date);
+    expect(Array.from(article?.querySelectorAll("li") ?? [], (li) => li.textContent)).toEqual(content.changes);
+    expect(article?.textContent).not.toContain(tag);
   },
   BUILD_PAIR_TIMEOUT_MS,
 );

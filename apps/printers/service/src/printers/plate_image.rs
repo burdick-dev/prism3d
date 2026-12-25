@@ -36,17 +36,11 @@ struct Job {
 }
 
 impl Fetched {
-    /// The job whose image `update` calls for, until it is fetched or asked for `TRIES` times. A
-    /// printer with no job, or no job name, has no image; one that cannot be reached keeps the
-    /// last. A new job drops the last job's image.
-    pub(super) fn wanted(
-        &mut self,
-        images: &Pictures,
-        printer: Uuid,
-        update: &PrinterStatus,
-    ) -> Option<String> {
+    /// Retire the old image as soon as a poll shows another job or none.
+    /// An unreachable printer keeps its last job and image.
+    pub(super) fn observe(&mut self, images: &Pictures, printer: Uuid, update: &PrinterStatus) {
         if update.state == "unavailable" {
-            return None;
+            return;
         }
         let job = update
             .job_name
@@ -57,7 +51,7 @@ impl Fetched {
         let Some(job) = job else {
             self.job = None;
             images.forget(printer);
-            return None;
+            return;
         };
         let seen = Job {
             id: update.job_id.clone(),
@@ -85,11 +79,16 @@ impl Fetched {
                 images.forget(printer);
             }
         }
-        if self.tries >= TRIES {
+    }
+
+    /// Only a saved, reachable poll can spend a fetch attempt.
+    pub(super) fn start(&mut self, update: &PrinterStatus) -> Option<String> {
+        if update.state == "unavailable" || self.tries >= TRIES {
             return None;
         }
+        let job = self.job.as_ref()?;
         self.tries += 1;
-        Some(job.to_string())
+        Some(job.name.clone())
     }
 
     /// The image arrived, so the job is not asked about again.
@@ -144,6 +143,18 @@ mod tests {
         Image::new(Bytes::from_static(PNG)).unwrap()
     }
 
+    impl Fetched {
+        fn wanted(
+            &mut self,
+            images: &Pictures,
+            printer: Uuid,
+            update: &PrinterStatus,
+        ) -> Option<String> {
+            self.observe(images, printer, update);
+            self.start(update)
+        }
+    }
+
     #[test]
     fn a_job_is_fetched_until_its_image_arrives_and_an_idle_printer_has_none() {
         let images = Pictures::default();
@@ -182,6 +193,28 @@ mod tests {
             fetched.wanted(&images, printer, &next).as_deref(),
             Some("lid.gcode")
         );
+    }
+
+    #[test]
+    fn unsaved_and_unreachable_polls_preserve_the_fetch_budget() {
+        let images = Pictures::default();
+        let printer = Uuid::nil();
+        let mut fetched = Fetched::default();
+        let printing = status(Some("printing"), Some("bracket.gcode"));
+        for _ in 0..TRIES {
+            fetched.observe(&images, printer, &printing);
+            assert_eq!(
+                fetched.wanted(&images, printer, &PrinterStatus::unavailable()),
+                None
+            );
+        }
+        for _ in 0..TRIES {
+            assert_eq!(
+                fetched.wanted(&images, printer, &printing).as_deref(),
+                Some("bracket.gcode")
+            );
+        }
+        assert_eq!(fetched.wanted(&images, printer, &printing), None);
     }
 
     #[test]

@@ -47,3 +47,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0027 Keep AI accounts personal and share credential-free local models](0027-one-ai-provider.md)
 - [0028 Observe and guide drying without operating the dryer](0028-drying-sessions.md)
 - [0029 Share managed file storage without sharing ownership of records](0029-managed-storage.md)
+- [0030 Write help once, and show it in the app and on prism3d.app](0030-help-and-published-docs.md)

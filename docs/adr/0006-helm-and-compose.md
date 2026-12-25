@@ -32,10 +32,10 @@ A release is the host plus a chosen set of apps ([ADR 0010](0010-running-service
 
 | Release | Apps | For |
 |---|---|---|
-| **Printers by Prism3D** | Printers, Settings | Watching and controlling every printer, with cameras and history, while desktop slicers send the jobs |
-| **Filament by Prism3D** | Filament, Settings | A spool inventory |
-| **Projects by Prism3D** | Projects, Settings | Files kept together across their life, from CAD source to sliced file, with discovery and import |
-| **Prism3D** | Printers, Filament, Projects, Production, Automations, Settings | The full workshop |
+| **Printers by Prism3D** | Printers, Settings, Help | Watching and controlling every printer, with cameras and history, while desktop slicers send the jobs |
+| **Filament by Prism3D** | Filament, Settings, Help | A spool inventory |
+| **Projects by Prism3D** | Projects, Settings, Help | Files kept together across their life, from CAD source to sliced file, with discovery and import |
+| **Prism3D** | Printers, Filament, Projects, Production, Automations, Settings, Help | The full workshop |
 
 [Automations](0010-running-services.md#user-defined-automations) ships in Milestone 1. Its availability in the three standalone releases is still to be specified under [#585](https://github.com/burdick-dev/prism3d/issues/585). Built-in behavior such as automatic drying in standalone Filament does not depend on the editor.
 

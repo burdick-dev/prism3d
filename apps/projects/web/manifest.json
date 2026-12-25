@@ -5,8 +5,13 @@
     "projects.import",
     "projects.revisions",
     "projects.my-designs",
-    "projects.print-uploads"
+    "projects.print-uploads",
+    "projects.model-communities"
   ],
+  "settingsHelp": {
+    "search-setup": "projects.model-communities#enable-search-as-an-operator",
+    "myminifactory-setup": "projects.model-communities#enable-myminifactory-as-an-operator"
+  },
   "routes": [
     { "path": "/library", "element": "projects-page" },
     { "path": "/library/discover", "element": "projects-page" },

@@ -12,7 +12,7 @@ Open **Settings → Library → Search providers**. Choose one way to search:
 - **Built-in search:** Under **SearXNG**, choose **Manage → Choose engines**. Select at least one engine, **Save**, then **Test connection**. Look for **Ready**. No personal key is needed. If an engine has been removed, use **Change engines** and save a new selection.
 - **Hosted search:** Choose **Add** beside **Brave Search** or **Tavily**, enter your personal API key for that service and choose **Test and save**. Use **Manage → Test connection** to recheck it. If your workshop offers **Serper**, check that you're eligible for its business service before connecting. Tests, searches and additional pages may use credits.
 
-In **Library → Discover**, select the provider, keep one site selected under **Search in**, and search for a public term such as `spool holder`. Check the provider shown with the results. Changing the provider doesn't send the query. Press **Search** to try another one.
+In **Library → Discover**, select the provider under **Search with**, keep one site selected under **Search in**, and search for a public term such as `spool holder`. Check the provider shown with the results. Changing the provider doesn't send the query. Press **Search** to try another one.
 
 > [!NOTE]
 > Built-in search isn't offline. The engines you selected receive the submitted search and site filters. With hosted search, your chosen provider receives them instead. Previews may load from Brave's image proxy. Don't include private project details in a search.
@@ -21,7 +21,7 @@ In **Library → Discover**, select the provider, keep one site selected under *
 
 MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space are search filters. The workshop's list may differ. Add a public domain under **Settings → Library → Discover communities** to include it for your profile. A filter doesn't connect an account.
 
-Choose **Open on site** to sign in on the original site, review the license and download the file you want. Return to Discover to import the completed download. Never give Prism3D the site's password, verification code, cookies or access token. A [Prusa Connect connection](help:printers.connect#use-prusa-connect) is for printers, not a Printables library sync.
+Choose **Open on site** to review the listing and license. To [bring a community download into Library](help:projects.import#bring-in-a-community-download), choose **Import this model** in Discover and download the files yourself on the original site. Never give Prism3D the site's password, verification code, cookies or access token. A [Prusa Connect connection](help:printers.connect#use-prusa-connect) is for printers, not a Printables library sync.
 
 ## Verify MyMiniFactory
 

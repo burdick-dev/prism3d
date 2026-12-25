@@ -130,6 +130,9 @@ export async function adminSettings(page: Page) {
   await page.reload();
   await expect(filament).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", { name: "Add an address" })).toBeVisible();
+  await page.goto("/settings#cameras-view");
+  await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await expect(categories.getByRole("link", { name: "Printers" })).toHaveCount(0);
 }
 
 export async function memberSettings(page: Page) {

@@ -1,5 +1,7 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing, type TemplateResult } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import type { Lifetime, OverlayPrinter, OverlayToken } from "../../settings/overlay-api";
 import { type OverlayOptions, outputSize } from "../../settings/overlay-options";
 import { answer, banner, settingsHeading } from "../../settings/view";
@@ -108,9 +110,10 @@ export function creationForm({ draft, details, status, disabled, change, cancel,
 export type IssuedLink = { url: string; description: string };
 
 export function browserSource(link: IssuedLink, notice: string, copy: () => void, done: () => void) {
-  return html`<section class="settings-card settings-page-card overlay-link printers-streaming-overlays-stack">
+  return html`<section class="settings-card settings-page-card overlay-link printers-streaming-overlays-stack" aria-label="Browser source">
     <h2 class="settings-page-card-title" tabindex="-1" data-issued-heading>Browser source</h2>
     <p class="quiet">Copy this URL into OBS now. It’s shown only once. Anyone with this link can view it.</p>
+    ${learnMore(settingsHelp["overlay-browser-source"])}
     <p>${link.description}</p>
     <input class="printers-streaming-overlays-input" data-obs-url aria-label="OBS URL" readonly autocomplete="off"
       .value=${link.url} @focus=${(event: Event) => {
@@ -144,6 +147,7 @@ export function tokenList(
   const tokens = answer(read);
   return html`
     ${settingsHeading("Overlay tokens", undefined, undefined, "Read-only links · one printer per link")}
+    ${learnMore(settingsHelp["overlay-tokens"])}
     ${
       read?.status === "failed"
         ? html`

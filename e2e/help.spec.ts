@@ -29,7 +29,7 @@ test("Workshop Help searches real indexes and follows a Filament link to the ins
   await page.getByRole("link", { name: "Find a spool · Filament" }).click();
   await expect(page).toHaveURL("/help/filament/find-spool");
   const article = page.getByRole("article", { name: "Find a spool" });
-  const link = article.getByRole("link");
+  const link = article.locator('a[data-help="printers.fleet"]');
   await expect(link).toHaveAttribute("href", "/help/printers/fleet#search-by-name-or-model");
   await link.click();
   await expect(page).toHaveURL("/help/printers/fleet#search-by-name-or-model");
@@ -69,7 +69,9 @@ test("Settings keeps the real Help panel across categories and replaces it only 
   const question = page.getByRole("button", { name: "Help for Default view" });
   await question.press("Enter");
   await expect(page.getByRole("tooltip")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Learn more" })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Fleet display" }).getByRole("button", { name: "Learn more" }),
+  ).toHaveCount(1);
   await expect(article).toBeVisible();
   await categories.getByRole("link", { name: "General" }).click();
   const policy = page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Learn more" });
@@ -135,5 +137,23 @@ test("General cards open the installed Settings articles and Help returns to Net
   await open.click();
   await page.getByRole("link", { name: "Open Settings →" }).press("Enter");
   await expect(page.getByRole("region", { name: "Network" })).toBeFocused();
+  check();
+});
+
+test("a printer card opens its own Help and the bookmark returns to that installed category", async ({ page }) => {
+  await signIn(page);
+  const check = await onlyAppOrigin(page);
+  await page.goto("/settings?category=printers");
+  const cameras = page.getByRole("region", { name: "Cameras view" });
+  await cameras.getByRole("button", { name: "Learn more" }).press("Enter");
+  const panel = page.getByRole("dialog", { name: "Help" });
+  await expect(panel.getByRole("article")).toBeVisible();
+  await panel.getByRole("link", { name: "Open in Help" }).click();
+  await expect(page).toHaveURL("/help/printers/cameras-view");
+  await page.getByRole("link", { name: "Open Settings →" }).press("Enter");
+  await expect(cameras).toBeFocused();
+  await expect(
+    page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Printers" }),
+  ).toHaveAttribute("aria-current", "page");
   check();
 });

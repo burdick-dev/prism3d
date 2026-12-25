@@ -48,6 +48,34 @@ for (const width of [390, 1356]) {
   });
 }
 
+test("phone Help returns to the overlay source without enabling its preview", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await builder(page);
+  const source = page.getByRole("region", { name: "Source", exact: true });
+  await source.getByRole("button", { name: "Learn more" }).press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Help" });
+  await expect(sheet.getByRole("article")).toBeVisible();
+  await sheet.getByRole("link", { name: "Open in Help" }).click();
+  await expect(page).toHaveURL("/help/printers/overlay-source");
+  await page.getByRole("link", { name: "Open Settings →" }).click();
+  await expect(source).toBeFocused();
+  await expect(page.getByRole("button", { name: "Show preview" })).toBeVisible();
+});
+
+test("Open Settings from the one-time browser source article lands on token management", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/help/printers/overlay-browser-source");
+  await page.getByRole("link", { name: "Open Settings →" }).click();
+  const tokens = page.getByRole("region", { name: "Overlay tokens" });
+  await expect(tokens).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "OBS URL" })).toHaveCount(0);
+  await tokens.getByRole("button", { name: "Learn more" }).click();
+  await expect(page.getByRole("dialog", { name: "Help" }).getByRole("link", { name: "Open in Help" })).toHaveAttribute(
+    "href",
+    "/help/printers/overlay-tokens",
+  );
+});
+
 test("a transparent portrait source never asks for workshop access, even with a modified URL", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => {

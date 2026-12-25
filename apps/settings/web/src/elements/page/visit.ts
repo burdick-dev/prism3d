@@ -5,6 +5,7 @@ import type {
   SettingsSession,
   SignInPolicy,
 } from "../../../../../../shared/web/src/settings";
+import { settingsRuntime } from "../../settings-runtime";
 import {
   type Category,
   categoryOfFocus,
@@ -29,7 +30,7 @@ export type VisitContext = SettingsContext & { readonly session: SettingsSession
 export class SettingsVisit extends LitElement {
   static override properties = { context: { attribute: false } };
   declare context: VisitContext;
-  private address = readSettingsAddress(new URL(window.location.href));
+  declare private address: ReturnType<typeof readSettingsAddress>;
   private returnUrl = new URL(window.location.href);
   private policy: SignInPolicy = "loading";
   private available = new Map<string, boolean>();
@@ -50,6 +51,7 @@ export class SettingsVisit extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.address = readSettingsAddress(new URL(window.location.href), settingsRuntime(this).installed);
     this.listeners = new AbortController();
     const { signal } = this.listeners;
     const view = this.ownerDocument.defaultView;
@@ -139,10 +141,8 @@ export class SettingsVisit extends LitElement {
   }
 
   private get overlaysAllowed() {
-    return (
-      this.context.session.access.role === "admin" &&
-      contributes(this.context, "printers", "printers-streaming-overlays")
-    );
+    const admin = this.context.session.access.role === "admin";
+    return admin && contributes(this.context, "printers", "printers-streaming-overlays");
   }
 
   private admitted({ id, section }: OwnerCategory) {
@@ -175,7 +175,7 @@ export class SettingsVisit extends LitElement {
       ...this.context,
       visible,
       policy: this.context.ingressPath ? "required" : this.policy,
-      returnUrl: this.returnUrl,
+      returnUrl: section === "overlays" ? new URL(window.location.href) : this.returnUrl,
       reportAvailable: (available) => this.reportAvailable(section, available),
       reportPolicy: this.reportPolicy,
       navigate: this.navigate,
@@ -218,7 +218,7 @@ export class SettingsVisit extends LitElement {
   private onHistory = () => {
     const view = this.ownerDocument.defaultView;
     if (!view) return;
-    const next = readSettingsAddress(new URL(view.location.href));
+    const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
     this.restoreLink =
       !next.target && (next.category !== this.address.category || next.overlays !== this.address.overlays);
     this.address = next;

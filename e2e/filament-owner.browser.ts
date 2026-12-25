@@ -119,7 +119,7 @@ test("a spool saved from the catalog is in Holding and reopens from stock and it
 
 // The owner integration tests scan the QR pixels. This checks the actual browser files and
 // follows the same short-link contract to the saved spool.
-test("spool and catalog labels draw as PNGs and the spool label downloads as PNG and PDF", async ({ page }) => {
+test("spool and catalog labels draw as PNGs and the spool label downloads as PNG and PDF", async ({ page }, info) => {
   const { colorPage } = await openCatalogSpoolForm(page);
   const code = await saveCatalogSpool(page);
   const spool = page.url();
@@ -130,6 +130,8 @@ test("spool and catalog labels draw as PNGs and the spool label downloads as PNG
   await expectLabelDownload(download, `${filename}.png`, "image/png");
   await card.getByRole("combobox", { name: "File type" }).selectOption({ label: "PDF" });
   await expectLabelDownload(download, `${filename}.pdf`, "application/pdf");
+  await page.evaluate(() => document.fonts.ready);
+  await card.screenshot({ path: info.outputPath("library-label.png") });
 
   await page.goto(colorPage);
   await expectLabelPreview(page.getByRole("img", { name: "Catalog label preview" }));

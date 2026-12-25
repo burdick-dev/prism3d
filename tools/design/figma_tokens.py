@@ -115,19 +115,33 @@ def _text_style(style: Mapping[str, Any]) -> TextStyle | Problem:
     )
 
 
-def _name_problems(names: list[str], *, grouped: bool) -> list[Problem]:
-    problems = [Problem(Kind.NAME, name) for name in names if not NAME.fullmatch(name) or ("/" in name and not grouped)]
+def _flat(name: str) -> str:
+    """The name as a custom property spells it: `status/printing` and `status-printing` are one."""
+    return name.replace("/", "-")
+
+
+def _misnamed(names: list[str], *, grouped: bool) -> list[Problem]:
+    return [Problem(Kind.NAME, name) for name in names if not NAME.fullmatch(name) or ("/" in name and not grouped)]
+
+
+def _duplicates(names: list[str]) -> list[Problem]:
     groups = {name.partition("/")[0] for name in names if "/" in name}
-    seen: set[str] = set()
-    for name in names:
-        # `status/printing` and `status-printing` are one custom property.
-        flat = name.replace("/", "-")
-        if flat in seen or name in groups:
-            problems.append(Problem(Kind.DUPLICATE, name))
-        if grouped and (flat == "font" or flat.startswith("type-")):
-            problems.append(Problem(Kind.RESERVED, name))
-        seen.add(flat)
-    return problems
+    earlier = [{_flat(other) for other in names[:index]} for index in range(len(names))]
+    return [
+        Problem(Kind.DUPLICATE, name)
+        for name, seen in zip(names, earlier, strict=True)
+        if _flat(name) in seen or name in groups
+    ]
+
+
+def _reserved(names: list[str]) -> list[Problem]:
+    return [Problem(Kind.RESERVED, name) for name in names if _flat(name) == "font" or _flat(name).startswith("type-")]
+
+
+def _name_problems(names: list[str], *, grouped: bool) -> list[Problem]:
+    """Colors may have one group and must not take a type token's property. Text styles have no group."""
+    reserved = _reserved(names) if grouped else []
+    return [*_misnamed(names, grouped=grouped), *_duplicates(names), *reserved]
 
 
 def from_export(export: object) -> tuple[Tokens, list[Problem]]:

@@ -85,7 +85,8 @@ class VisualReport(unittest.TestCase):
         )
 
     def test_unreadable_records_do_not_count_as_empty_renders(self) -> None:
-        for record in ({}, {"card": {"properties": [], "sources": []}}, {"card": {"properties": None}}):
+        malformed: list[object] = [{}, {"card": {"properties": [], "sources": []}}, {"card": {"properties": None}}]
+        for record in malformed:
             with self.subTest(record=record), self.assertRaises(ToolError):
                 self.phone.with_suffix(".json").write_text(json.dumps(record))
                 self.changes()

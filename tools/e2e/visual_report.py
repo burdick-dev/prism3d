@@ -23,44 +23,48 @@ class Difference:
     sources: list[str]
 
 
+def valid_properties(properties: object) -> bool:
+    # A missing target has no properties. An empty object would silently hide a lost measurement.
+    if properties is None:
+        return True
+    return isinstance(properties, dict) and bool(properties) and all(isinstance(v, str) for v in properties.values())
+
+
+def read_element(entry: object, name: str, file: Path) -> Element:
+    if not isinstance(entry, dict):
+        raise ToolError(f"Invalid element {name} in {file}")
+    element = Element(**entry)
+    if not valid_properties(element.properties):
+        raise ToolError(f"Invalid properties for {name} in {file}")
+    if not isinstance(element.sources, list) or not all(isinstance(s, str) for s in element.sources):
+        raise ToolError(f"Invalid sources for {name} in {file}")
+    return element
+
+
 def read_elements(file: Path) -> dict[str, Element]:
     record = json.loads(file.read_text())
     if not isinstance(record, dict) or not record:
         raise ToolError(f"Empty structural record: {file}")
-    result = {}
-    for name, entry in record.items():
-        element = Element(**entry)
-        properties = element.properties
-        if properties is not None and (
-            not isinstance(properties, dict)
-            or not properties
-            or not all(isinstance(v, str) for v in properties.values())
-        ):
-            raise ToolError(f"Invalid properties for {name} in {file}")
-        if not isinstance(element.sources, list) or not all(isinstance(s, str) for s in element.sources):
-            raise ToolError(f"Invalid sources for {name} in {file}")
-        result[name] = element
-    return result
+    return {name: read_element(entry, name, file) for name, entry in record.items()}
+
+
+def element_changes(name: str, before: Element, after: Element) -> list[Difference]:
+    left, right = before.properties, after.properties
+    if left == right:
+        return []
+    if left is None or right is None:
+        return [Difference(name, "present", str(left is not None), str(right is not None), before.sources)]
+    if left.keys() != right.keys():
+        raise ToolError(f"The two renders measured different properties for {name}")
+    return [
+        Difference(name, key, value, right[key], before.sources) for key, value in left.items() if value != right[key]
+    ]
 
 
 def differences(before: dict[str, Element], after: dict[str, Element]) -> list[Difference]:
     if before.keys() != after.keys():
         raise ToolError("The two renders used different element mappings")
-    result = []
-    for name, element in before.items():
-        left, right = element.properties, after[name].properties
-        if left is None or right is None:
-            if left != right:
-                result.append(
-                    Difference(name, "present", str(left is not None), str(right is not None), element.sources)
-                )
-            continue
-        if left.keys() != right.keys():
-            raise ToolError(f"The two renders measured different properties for {name}")
-        for key, value in left.items():
-            if value != right[key]:
-                result.append(Difference(name, key, value, right[key], element.sources))
-    return result
+    return [change for name, element in before.items() for change in element_changes(name, element, after[name])]
 
 
 def compare_screen(work: Path, report: Path, screen: str, profile: str) -> dict[str, object] | None:

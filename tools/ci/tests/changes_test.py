@@ -5,7 +5,8 @@ from tools.ci.changes import APPS, FULL, SERVICES, WEB, Selection, select
 from tools.ci.check_inputs import CHECKS, INPUTS
 from tools.process import ROOT
 
-POSTGRES = ("postgres",)
+ENGINES = ("sqlite", "postgres")
+WORKSHOP = ["composed-sqlite", "composed-postgres"]
 
 
 class Changes(unittest.TestCase):
@@ -38,8 +39,8 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.coverage, ["printers-service"])
         self.assertEqual(result.web, set())
         self.assertEqual(result.browser, {"printers"})
-        self.assertEqual(result.composed, POSTGRES)
-        self.assertEqual(result.sandboxes, ["composed-postgres", "printers-sqlite", "printers-postgres"])
+        self.assertEqual(result.composed, ENGINES)
+        self.assertEqual(result.sandboxes, [*WORKSHOP, "printers-sqlite", "printers-postgres"])
         self.assertEqual(result.checks, {"source", "queries"})
         self.assertEqual(result.tool_jobs, {"scripts", "lint"})
 
@@ -61,14 +62,16 @@ class Changes(unittest.TestCase):
             "e2e/server/server.ts",
         ):
             with self.subTest(path=path):
-                self.assertEqual(self.plan(path).sandboxes, ["composed-postgres", *pair])
+                self.assertEqual(self.plan(path).sandboxes, [*WORKSHOP, *pair])
         for path in (
             "apps/settings/web/src/main.ts",
             "apps/production/service/src/main.rs",
             "e2e/composed.browser.ts",
+            "e2e/composed-sandbox.ts",
         ):
             with self.subTest(path=path):
-                self.assertEqual(self.plan(path).sandboxes, ["composed-postgres"])
+                self.assertEqual(self.plan(path).sandboxes, WORKSHOP)
+        self.assertEqual(self.plan("e2e/owner-database.ts").sandboxes, FULL.sandboxes)
         self.assertEqual(self.plan("e2e/apps/printers/fleet.browser.ts", "tools/ci/rust_owners.py").sandboxes, [])
 
     def test_each_owner_has_its_own_engine_pair_and_only_runtime_changes_add_the_workshop(self) -> None:
@@ -78,7 +81,7 @@ class Changes(unittest.TestCase):
                 with self.subTest(path=path):
                     plan = self.plan(path)
                     self.assertEqual(plan.browser, {app})
-                    self.assertEqual(plan.sandboxes, ["composed-postgres", *pair])
+                    self.assertEqual(plan.sandboxes, [*WORKSHOP, *pair])
             plan = self.plan(f"e2e/{app}-downloads.owner.browser.ts")
             self.assertEqual(plan.sandboxes, pair)
             self.assertFalse(plan.browser | plan.web | plan.service)
@@ -131,7 +134,7 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.rust_lanes, set())
                 self.assertEqual(result.web, {app})
                 self.assertEqual(result.browser, {app})
-                self.assertEqual(result.composed, POSTGRES)
+                self.assertEqual(result.composed, ENGINES)
                 self.assertEqual(result.coverage, [f"{app}-web"])
 
     def test_browser_cases_do_not_request_application_coverage(self) -> None:
@@ -155,7 +158,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.rust_lanes, {"host", "prism3d"})
         self.assertEqual(result.coverage, ["host-service"])
         self.assertEqual(result.browser, set())
-        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.composed, ENGINES)
         self.assertEqual(self.plan("crates/filament/src/import/mod.rs").service, {"filament", "host"})
 
     def test_in_process_contract_selects_declared_readers_and_shared_contract_tests(self) -> None:
@@ -164,7 +167,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.rust_lanes, {"printers", "projects", "shared", "prism3d"})
         self.assertEqual(result.browser, {"printers", "projects"})
         self.assertEqual(result.web, {"printers", "projects"})
-        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.composed, ENGINES)
 
     def test_storage_runtime_inputs_keep_both_linked_app_consumers(self) -> None:
         storage = self.plan("storage/service/migrations/sqlite/0005_local_enrollments.sql")
@@ -176,7 +179,7 @@ class Changes(unittest.TestCase):
         result = self.plan("apps/filament/web/manifest.json")
         self.assertEqual(result.web, {"filament", "printers", "settings"})
         self.assertEqual(result.browser, result.web)
-        self.assertEqual(result.composed, POSTGRES)
+        self.assertEqual(result.composed, ENGINES)
         self.assertEqual(result.service, set())
 
     def test_shared_and_workspace_inputs_select_their_language_consumers(self) -> None:
@@ -185,13 +188,13 @@ class Changes(unittest.TestCase):
                 result = self.plan(path)
                 self.assertEqual(result.service, SERVICES)
                 self.assertEqual(result.web, set())
-                self.assertEqual(result.composed, POSTGRES)
+                self.assertEqual(result.composed, ENGINES)
         for path in ("shared/http/src/lib.rs", "shared/home-assistant/src/client.rs"):
             with self.subTest(path=path):
                 result = self.plan(path)
                 self.assertEqual(result.service, {"shared", "host", "printers", "filament"})
                 self.assertEqual(result.web, set())
-                self.assertEqual(result.composed, POSTGRES)
+                self.assertEqual(result.composed, ENGINES)
         for path in ("bun.lock", "shared/web/src/runtime/index.ts", "host/web/projects/entry.ts"):
             with self.subTest(path=path):
                 result = self.plan(path)
@@ -233,7 +236,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(
             self.plan("tools/e2e/sandbox.py"),
             Selection(
-                composed=POSTGRES,
+                composed=ENGINES,
                 checks=frozenset({"python"}),
                 standalone=frozenset({"printers", "filament", "projects"}),
             ),
@@ -244,7 +247,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(plan.rust_lanes, SERVICES | {"prism3d"})
         self.assertEqual(plan.web, {"printers"})
         self.assertEqual(plan.browser, {"printers"})
-        self.assertEqual(plan.composed, POSTGRES)
+        self.assertEqual(plan.composed, ENGINES)
         self.assertEqual(plan.checks, {"python", "source"})
 
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:

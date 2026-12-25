@@ -9,11 +9,12 @@ from unittest.mock import patch
 
 from tools.ci.changes import FULL, Selection
 from tools.ci.rwx_browser import browser_tasks
-from tools.e2e.rwx_images import STAGES, assembly_cli, image_tasks, sandbox_task
+from tools.e2e.rwx_images import STAGES, assembly_cli, composed_receipts, image_tasks, sandbox_task
 from tools.process import run
 
 STAND_INS = """
 record() { printf '%s\\n' "$(printf '%s\\t' "$@")" >> "$LOG"; }
+git() { test "$*" = "rev-parse HEAD" && echo tested-merge; }
 docker() {
     record docker "$@"
     case "$1 $2" in
@@ -31,6 +32,7 @@ sudo() { mkdir -p "${@: -1}"; }
 python3() {
     record python3 "$@" "$PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
     if [[ $4 = bake ]]; then echo plan; fi
+    if [[ $4 = Playwright && $FAIL = test ]]; then return 1; fi
 }
 """
 
@@ -46,7 +48,14 @@ class ImageBuilds(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=self.root) as home:
             result = run(
                 ["bash", "-c", STAND_INS + str(task["run"])],
-                env={**os.environ, "HOME": home, "LOG": str(log), "RWX_TASK_ID": "123", "FAIL": fail},
+                env={
+                    **os.environ,
+                    "HOME": home,
+                    "LOG": str(log),
+                    "RWX_TASK_ID": "123",
+                    "RWX_VALUES": str(self.root),
+                    "FAIL": fail,
+                },
                 cwd=self.root,
                 capture=True,
                 check=False,
@@ -154,3 +163,26 @@ class ImageBuilds(unittest.TestCase):
         commands = self.commands(sandbox_task("composed-postgres"), fail="bake")
         self.assertEqual([cmd[4] for cmd in commands if cmd[0] == "python3"], ["bake"])
         self.assertEqual(commands[-1], ["docker", "buildx", "rm", "disposable-builder"])
+
+    def test_only_both_successful_composed_runs_can_pass_the_same_merge(self) -> None:
+        receipt = self.root / "receipt"
+        values = {}
+        for engine in ("sqlite", "postgres"):
+            task = sandbox_task(f"composed-{engine}")
+            self.commands(task, fail="test")
+            self.assertFalse(receipt.exists())
+            self.commands(task)
+            values[engine.upper()] = receipt.read_text().strip()
+            receipt.unlink()
+        gate = composed_receipts()
+        self.assertEqual(
+            gate["env"], {key: "${{ tasks.composed-" + key.lower() + ".values.receipt }}" for key in values}
+        )
+        for sqlite in ("", "composed-sqlite:stale", values["POSTGRES"], values["SQLITE"]):
+            result = run(
+                ["bash", "-c", STAND_INS + str(gate["run"])],
+                env={**values, "SQLITE": sqlite},
+                capture=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode == 0, sqlite == values["SQLITE"])

@@ -121,7 +121,7 @@ The checks are:
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
 - `images`: build the [selected sandbox images](#e2e-build-cache) after selection, in parallel with owner checks.
-- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects on SQLite and PostgreSQL, and the [composed Workshop](../../e2e/composed.md) on PostgreSQL. Each selected suite and engine starts in its own job after the image matrix succeeds. The [wider release suites](#temporary-local-only-e2e) remain local
+- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after the image matrix succeeds. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
@@ -245,7 +245,7 @@ task. There is no separate uploader on a cache hit. Attribute results on a hit t
   Release artifacts and selected tooling tests also emit JUnit. Repeated table titles in the same
   file get declaration-order row suffixes; changing row order can change their history.
 - Each Playwright invocation has its own suite and temporary JSON, including isolated apps, bare
-  host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair and `composed-postgres`.
+  host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair and both `composed-sqlite` and `composed-postgres`.
   The normal console output, failure evidence
   and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
 - RWX uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
@@ -482,7 +482,7 @@ This does not validate camera firmware, the Linux UVC driver or permissions. For
 
 ## Temporary local-only E2E
 
-The selected [composed Workshop check](../../e2e/composed.md) runs in hosted CI on PostgreSQL, alongside the selected [owner jobs](#browser-sandboxes). The SQLite and mixed composed runs, full bundled suite, standalone login and release scenarios, Supervisor ingress and package persistence checks are local. The isolated `app-browser` matrix does not build or start packages.
+The selected [composed Workshop checks](../../e2e/composed.md) run in hosted CI on SQLite and PostgreSQL, alongside the selected [owner jobs](#browser-sandboxes). The mixed composed run, full bundled suite, standalone login and release scenarios, Supervisor ingress and package persistence checks are local. The isolated `app-browser` matrix does not build or start packages.
 
 Run the suites affected by your PR against the exact candidate commit. From the repository root, use a disposable checkout with no workshop configuration or credentials. The sandboxes [find free ports themselves](#browser-sandboxes); only ingress needs 18081. Use Docker Compose, Bun and the [package check prerequisites](#package-checks). For standalone, ingress or bare-host runs, install the browser dependencies first; use `bunx playwright install --with-deps chromium` on Linux if system browser dependencies are missing.
 
@@ -492,7 +492,7 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 
 | Affected surface | Command from the repository root |
 | --- | --- |
-| Real cross-app Workshop composition | `python3 -m tools.e2e.sandbox composed` |
+| Real cross-app Workshop composition | `python3 -m tools.e2e.sandbox composed` and `python3 -m tools.e2e.sandbox composed-postgres` |
 | Bundled workshop browser behavior | `sh e2e/run.sh` |
 | Production route in a reduced Workshop | `python3 -m tools.e2e.sandbox without-projects` and `python3 -m tools.e2e.sandbox without-workflow` |
 | Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
@@ -538,11 +538,10 @@ PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
 
 Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green hosted `Repository` check is not evidence that any of the wider local suites ran.
 
-[#536](https://github.com/burdick-dev/prism3d/issues/536) will select both `composed`
-(default SQLite) and `composed-postgres` automatically in parallel, verify which engines they
-use and require both to finish the same scenarios. Individual local runs do not implement
-that gate, and a mixed-engine package is not a substitute for either lane. Owner suites that
-support both engines still run with their own disposable databases.
+Hosted Workshop jobs run in parallel, verify all six native stores and require both engines
+to finish the same scenarios. RWX checks both completion values against the selection checkout;
+Actions checks the per-engine receipts against its tested merge. A mixed-engine package is not
+a substitute for either lane. Owner suites keep their own disposable databases.
 
 ## E2E build cache
 
@@ -665,8 +664,8 @@ For a direct Projects run, set `PROJECTS_TEST_ENGINE=sqlite` or `PROJECTS_TEST_E
 and run `cargo test --locked -p project-service`. The Projects executable uses a separate
 managed Storage catalog regardless of its owner engine. `e2e/run-projects-standalone.sh`
 uses local SQLite for Projects but the existing PostgreSQL-backed Host fixture for sign-in.
-The composed Workshop browser sandbox selects SQLite for Projects and Machines. Neither
-fixture demonstrates an all-SQLite Workshop.
+Use `python3 -m tools.e2e.sandbox composed` for an all-SQLite Workshop and
+`python3 -m tools.e2e.sandbox composed-postgres` for separate PostgreSQL owner databases.
 
 For a direct Production run, set `PRODUCTION_TEST_ENGINE=sqlite` or
 `PRODUCTION_TEST_ENGINE=postgres` and run `cargo test --locked -p production-service`.

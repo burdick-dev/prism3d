@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect } from "@playwright/test";
+import { composedSandbox } from "./composed-sandbox";
 import { ownerSandbox } from "./owner-session";
 import { required } from "./required";
 
@@ -128,4 +129,79 @@ export function ownerRows(store: Store, query: (uuid: (column: string) => string
     return JSON.parse(postgres(project, store, sql));
   }
   throw new Error("Select sqlite or postgres in the owner sandbox");
+}
+
+const workshop = [
+  [hosts.printers, "profiles"],
+  [machines, "printers"],
+  [{ ...filament, volume: "prism3d_database", service: "filament-postgres" }, "spools"],
+  [
+    { volume: "prism3d_database", file: "production.sqlite3", service: "production-postgres", database: "production" },
+    "submissions",
+  ],
+  [projects, "projects"],
+  [storage, "storage_locations"],
+] as const;
+
+function checkLayout(project: string, postgresStores: Set<Store>) {
+  const services = docker([
+    "ps",
+    "--all",
+    "--filter",
+    `label=com.docker.compose.project=${project}`,
+    "--format",
+    '{{.Label "com.docker.compose.service"}}',
+  ]).split("\n");
+  expect(services.filter((service) => service.includes("postgres")).sort()).toEqual(
+    [...postgresStores].map((store) => store.service).sort(),
+  );
+  // Inspect names only: the containers also have unrelated private settings.
+  const names = '{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}';
+  for (const service of ["workshop-schema", "prism3d", "projects"]) {
+    const id = container(project, service);
+    const keys = docker(["inspect", "--format", names, id]).split("\n");
+    const volume = service === "projects" ? "projects_storage" : "prism3d_database";
+    const stores = workshop.map(([store]) => store).filter((store) => store.volume === volume);
+    const remote = stores.filter((store) => postgresStores.has(store));
+    const urls = remote.map(({ database }) =>
+      database === "prism3d" || database === "projects"
+        ? "DATABASE_URL"
+        : `PRISM3D_${database.toUpperCase()}_DATABASE_URL`,
+    );
+    expect(keys.filter((key) => key.endsWith("DATABASE_URL")).sort(), service).toEqual(urls.sort());
+    if (service === "workshop-schema") continue;
+    // Production closes its migration connection. Check for a fallback file rather
+    // than relying on a pool keeping an idle connection open.
+    const path = service === "projects" ? "/var/lib/project-storage" : "/var/lib/prism3d/database";
+    const files = docker(["exec", id, "ls", "-1", path]).split("\n");
+    expect(files.filter((file) => file.endsWith(".sqlite3")).sort(), service).toEqual(
+      stores
+        .filter((store) => !postgresStores.has(store))
+        .map((store) => store.file)
+        .sort(),
+    );
+  }
+}
+
+/** Check each native store, not just a health endpoint or the migration container's exit code. */
+export function verifyWorkshopDatabases() {
+  const { project, backend } = composedSandbox();
+  const postgresStores = new Set<Store>();
+  for (const [store] of workshop) {
+    if (backend === "postgres" || (backend === "mixed" && store === storage)) postgresStores.add(store);
+  }
+  checkLayout(project, postgresStores);
+  for (const [store, table] of workshop) {
+    const usePostgres = postgresStores.has(store);
+    const engine = usePostgres ? "postgres" : "sqlite";
+    const label = `${store.database} on ${engine}`;
+    const query = `select count(*) as applied, (select count(*) from ${table}) as row_count,
+      (select count(*) from _sqlx_migrations where not success) as failed
+      from _sqlx_migrations where success`;
+    const rows = JSON.parse((usePostgres ? postgres : sqlite)(project, store, query));
+    expect(rows, label).toEqual([{ applied: expect.any(Number), row_count: expect.any(Number), failed: 0 }]);
+    expect(rows[0].applied, label).toBeGreaterThan(0);
+    if (table === "profiles") expect(rows[0].row_count, label).toBeGreaterThan(0);
+    console.log(`Verified ${label}`);
+  }
 }

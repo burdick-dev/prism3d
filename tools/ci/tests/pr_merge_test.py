@@ -88,7 +88,7 @@ class PullRequestMerge(unittest.TestCase):
             Selection(
                 web=frozenset({"settings"}),
                 browser=frozenset({"settings"}),
-                composed=("postgres",),
+                composed=("sqlite", "postgres"),
                 checks=frozenset({"source"}),
             ).outputs(),
         )
@@ -116,9 +116,11 @@ class PullRequestMerge(unittest.TestCase):
         self.assertEqual(plan["coverage-owners"], ["printers-service"])
         self.assertEqual(plan["web-owners"], [])
         self.assertEqual(plan["browser-apps"], ["printers"])
-        self.assertEqual(plan["composed-backends"], ["postgres"])
+        self.assertEqual(plan["composed-backends"], ["sqlite", "postgres"])
         self.assertEqual(plan["standalone-owners"], ["printers"])
-        self.assertCountEqual(plan["e2e-suites"], ["printers-sqlite", "printers-postgres", "composed-postgres"])
+        self.assertCountEqual(
+            plan["e2e-suites"], ["printers-sqlite", "printers-postgres", "composed-sqlite", "composed-postgres"]
+        )
 
     def test_partial_publication_waits_for_all_flags_on_the_first_parent_not_the_event_base(self) -> None:
         uploads = [Upload("uploaded", "merged", (flag,), f"321-1-{flag}") for flag in read_owners()]
@@ -283,7 +285,7 @@ class PullRequestMerge(unittest.TestCase):
                 actual = self.read_outputs()
                 self.assertEqual(json.loads(actual["service-owners"]), services)
                 self.assertEqual(json.loads(actual["browser-apps"]), browsers)
-                self.assertEqual(json.loads(actual["composed-backends"]), ["postgres"])
+                self.assertEqual(json.loads(actual["composed-backends"]), ["sqlite", "postgres"])
 
     def test_whole_file_floor_enforces_the_actual_merge_baseline_on_only_the_pr_files(self) -> None:
         head = self.env["HEAD_SHA"]

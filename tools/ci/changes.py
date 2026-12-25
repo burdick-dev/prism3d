@@ -308,6 +308,10 @@ def sandbox_change(path: str) -> Selection | None:
     for owner, inputs in OWNER_INPUTS.items():
         if matches(path, inputs):
             return Selection(standalone=frozenset({owner}))
+    if matches(path, ("e2e/composed*.ts",)):
+        return Selection(composed=COMPOSED_BACKENDS)
+    if path == "e2e/owner-database.ts":
+        return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if matches(path, ("e2e/owner-*.ts", "e2e/owner.config.ts")):
         return Selection(standalone=STANDALONE)
     if matches(path, ("compose.yaml", "scripts/*", "deploy/container/*", "deploy/compose/no-projects.yaml")):

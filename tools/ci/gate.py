@@ -89,7 +89,7 @@ def selection(jobs: Mapping[str, Any]) -> Selection:
         owners(flags, "service-owners", SERVICES),
         owners(flags, "web-owners", WEB),
         owners(flags, "browser-apps", APPS),
-        tuple(sorted(backends)),
+        COMPOSED_BACKENDS if backends else (),
         owners(flags, "rust-integration", INTEGRATIONS),
         owners(flags, "checks", CHECKS),
         owners(flags, "standalone-owners", STANDALONE),

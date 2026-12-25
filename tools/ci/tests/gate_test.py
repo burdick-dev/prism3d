@@ -88,6 +88,7 @@ class Gate(unittest.TestCase):
             ("service-owners", '["printers",null]'),
             ("coverage-owners", '["printers-service"]'),
             ("composed-backends", '["sqlite"]'),
+            ("composed-backends", '["postgres"]'),
             ("standalone-owners", '["settings"]'),
             ("e2e-suites", '["printers-postgres"]'),
             ("image-groups", '["unknown"]'),
@@ -124,18 +125,20 @@ class Gate(unittest.TestCase):
             (root / "browser-printers").write_text("stale-sha\n")
             (root / "printers-sqlite").write_text("tested-merge\n")
             (root / "filament-postgres").write_text("tested-merge\n")
-            (root / "composed-sqlite").write_text("tested-merge\n")
+            (root / "composed-mixed").write_text("tested-merge\n")
             self.assertCountEqual(
                 receipts(plan, root, "tested-merge"),
                 [
                     Unexpected("filament-sqlite", "missing", "receipt"),
                     Unexpected("printers-postgres", "missing", "receipt"),
                     Unexpected("composed-postgres", "missing", "receipt"),
-                    Unexpected("composed-sqlite", "unexpected", "no receipt"),
+                    Unexpected("composed-sqlite", "missing", "receipt"),
+                    Unexpected("composed-mixed", "unexpected", "no receipt"),
                     Unexpected("browser-printers", "invalid", "receipt for tested merge"),
                 ],
             )
-            (root / "composed-sqlite").rename(root / "composed-postgres")
+            (root / "composed-mixed").rename(root / "composed-postgres")
+            (root / "composed-sqlite").write_text("tested-merge\n")
             (root / "browser-printers").write_text("tested-merge\n")
             (root / "filament-sqlite").write_text("tested-merge\n")
             (root / "printers-postgres").write_text("stale\n")

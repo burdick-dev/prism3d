@@ -7,7 +7,8 @@ from collections.abc import Sequence
 from tools.e2e import sandbox
 from tools.process import ROOT, ToolError, exit_status, run
 
-COMPOSED_BACKENDS = ("postgres",)
+COMPOSED_SANDBOXES = {"sqlite": "composed", "postgres": "composed-postgres"}
+COMPOSED_BACKENDS = tuple(COMPOSED_SANDBOXES)
 OWNER_SANDBOXES = {"printers": "printers", "filament": "standalone", "projects": "projects"}
 STANDALONE = frozenset(OWNER_SANDBOXES)
 OWNER_ENGINES = ("sqlite", "postgres")
@@ -17,8 +18,8 @@ PRINTERS_DIST = ROOT / "host/web/dist-release/printers-only"
 def sandbox_args(cell: str) -> list[str]:
     """The build is engine-independent for an owner; the runtime overlay is not."""
     name, _, engine = cell.rpartition("-")
-    if name == "composed" and engine in COMPOSED_BACKENDS:
-        return [cell]
+    if name == "composed" and engine in COMPOSED_SANDBOXES:
+        return [COMPOSED_SANDBOXES[engine]]
     if name in OWNER_SANDBOXES and engine in OWNER_ENGINES:
         suite = OWNER_SANDBOXES[name]
         args = [suite, "--engine", engine]

@@ -37,7 +37,7 @@ Chosen option: "Compare properties against a committed Figma export, and review 
 
 **Shared components.** The component spec holds, for each shared component and variant, its fills and strokes by variable, text styles, padding, gap, radius and fixed sizes. A mapping pairs each one with a [Lit element](0008-frontend-composition.md#the-element-contract) and the attributes or properties that put it in that state. A Playwright suite mounts each mapped element in each state and compares its computed styles with the spec:
 
-- Colors and type must resolve to the same token.
+- Colors and type must come from the same token. Two tokens can share a value, as `--danger` and `--status-failed` do, so the suite gives every token a distinct value while it compares.
 - Spacing and radius must match exactly.
 - A fixed size may differ by a pixel or two.
 - A size that hugs or fills is not compared.

@@ -20,16 +20,18 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'experiment/783-nextest'
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        lane: [prism3d, filament, projects-production, filament-machines]
-        engine: [postgres, sqlite]
+        # Only the lane blocked before execution by the disposable reporting probe.
+        # Preserve all eight database samples (including the failed Cargo result).
         include:
           - lane: shared
             engine: default
     env:
+      # The setup action otherwise forces ANSI into Cargo's executable headings.
+      CARGO_TERM_COLOR: never
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
       CARGO_BUILD_JOBS: "4"
       LANE: ${{ matrix.lane }}

@@ -170,34 +170,49 @@ even if GitHub reports an aggregate matrix result of success. Browser runs do no
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. Both jobs check out that commit at depth two and require its second parent to match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
 
-## Manual RWX comparison
+## RWX shadow checks
 
-[`benchmark.yml`](../../.rwx/benchmark.yml) is an opt-in sample for
-[#767](https://github.com/burdick-dev/prism3d/issues/767), not a second PR gate. It has no push or
-pull request trigger. `rwx lint --warnings-as-errors .rwx/benchmark.yml` checks its configuration
-without starting a run.
+[`benchmark.yml`](../../.rwx/benchmark.yml) runs alongside Actions on same-repository PRs to `main`.
+`RWX: Prism3D shadow` is advisory. It is not required by branch protection and cannot replace
+`Repository`, attribution, or Semgrep. There is no push, fork, deployment or release trigger.
+New commits supersede older runs of the same PR, not other PRs.
+
+RWX fetches the public `refs/pull/<number>/merge` at depth two. The **head** in the event must be
+the merge's second parent. The [same selector](../../tools/ci/changes.py) as Actions compares the
+merge to its first parent, including the exact-base coverage fallback. A missing or stale merge
+fails selection rather than testing the branch tip. Compare the `merge` artifact (merge, base, head)
+and `selection` with the Actions checkout and plan before comparing timings. The two providers can
+see different merge commits if `main` advances between checkouts.
+
+The uncached [planner](../../tools/ci/rwx.py) emits only selected jobs. A docs-only PR runs no
+application installer or test. Owner tests, lint, tooling, packages and browsers run independently
+where their prerequisites permit. Web tasks include the shared runtime, manifests, lockfile and
+owner files. Rust tasks still include **all Rust workspace sources** for Cargo target discovery,
+plus external fixtures. Thus a Rust edit can invalidate more than one selected Rust task. RWX's
+content cache can reuse successful tasks across commits; no task exports a writable tool cache to
+Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner reports and validates
+them. It never publishes to Codecov or Repowise. Only Actions enforces coverage thresholds and
+checks merge-specific completion receipts. No RWX artifact is accepted by the GitHub gate.
+
+### Reproduce a comparison
+
+`rwx lint --warnings-as-errors .rwx/benchmark.yml` checks the definition without starting a run.
+The selected checkout must contain the RWX planner. For a manual comparison, use the **tested
+merge SHA** from the Actions checkout and the **PR head SHA** from that same run.
 
 Only run a reviewed, trusted candidate with approval for the RWX organization and compute cost.
 Use a clean, pushed checkout: `rwx run` can upload local changes, including untracked files.
-Use the **tested merge SHA** from the Actions checkout and the **PR head SHA** from that same run.
-Do not substitute the current branch tip for the tested merge.
 
 ```sh
 rwx run .rwx/benchmark.yml --init merge-sha="$MERGE_SHA" --init head-sha="$HEAD_SHA"
 ```
 
-Selection runs fresh on a depth-two checkout of the public repository. Verify the `merge` artifact
-(merge, base, head) and `selection` against Actions before comparing timings. A stale or unfetchable
-merge is not a benchmark. The pilot only runs the selected **Printers** web and Rust jobs, not the
-entire plan. The web job uses the owner tests and publication build. The Docker-enabled Rust job
-runs the instrumented owner tests on both engines. It deliberately includes all Rust workspace
-sources for Cargo target discovery. Check the pinned compiler and Bun versions against Actions.
-
-Compare cold and warm runs, a review edit, an unrelated base update and a real dependency change.
-Record which tasks actually ran, dependency versus test-result hits, time to first task, wall time,
-runner size and billed compute. Check that docs-only changes select neither owner job. Keep the
-web LCOV and Rust coverage inputs as comparison artifacts only. They are not published or used
-to satisfy `Repository`.
+Check the pinned RWX compiler and Bun versions against Actions. Compare cold and warm runs, a
+review edit, an unrelated base update and a real dependency change. Record which tasks actually ran,
+dependency versus test-result hits, time to first task, wall time, runner size and billed compute.
+Use `rwx results RUN_ID --json` and `CacheHitFromTaskID` to distinguish a hit from skipped work.
+Cached tasks may report the original execution's duration. To stop the comparison, remove the
+`on.github` trigger and the PR concurrency pool; no Actions changes are necessary.
 
 ## Local preflight
 

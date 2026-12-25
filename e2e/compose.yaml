@@ -26,11 +26,14 @@ services:
       default:
         aliases: [home-assistant]
     environment:
-      PRISM3D_PROVIDERS_FILE: /etc/prism3d/providers.toml
+      PRISM3D_PROVIDERS_FILE: /etc/prism3d-sandbox-providers.toml
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:
       - source: providers
-        target: /etc/prism3d/providers.toml
+        # Use an existing directory and give only the Workshop UID read access.
+        target: /etc/prism3d-sandbox-providers.toml
+        uid: "10001"
+        mode: 0400
   mocks:
     build: ./e2e/server
     command: ["bun", "--preload", "/fixtures/home-assistant/manual.mjs", "server.ts"]

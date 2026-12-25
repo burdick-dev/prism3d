@@ -1,0 +1,111 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from shutil import copy
+from unittest.mock import patch
+
+from tools.ci.changes import FULL, Selection, select
+from tools.ci.coverage.owners import read_owners
+from tools.ci.coverage.reports import validated
+from tools.ci.rust_owners import RUST_LANES
+from tools.ci.rwx import generate, setup, tasks_for
+from tools.ci.rwx_owners import coverage_task
+from tools.process import ROOT, run
+
+
+class ShadowPlan(unittest.TestCase):
+    def test_docs_do_not_generate_tasks_or_start_installers(self) -> None:
+        plan = select(["docs/development/ci.md"], {})
+        with tempfile.TemporaryDirectory() as directory, patch("tools.ci.rwx.write_selection", return_value=plan):
+            generate({"RWX_VALUES": directory, "RWX_DYNAMIC_TASKS": directory})
+            self.assertEqual(
+                {p.name: p.read_text() for p in Path(directory).iterdir()},
+                {"web": "no", "rust": "no", "bun": "no", "instrument": "no"},
+            )
+
+    def test_generated_jobs_follow_owner_selection_including_peers(self) -> None:
+        for plan in (
+            FULL,
+            select(["apps/printers/service/src/printers/history.rs"], {}),
+            select(["apps/production/service/src/lib.rs"], {}),
+            select(["apps/filament/web/src/inventory.ts"], {}),
+            select(["crates/contracts/src/machines/print_records_v1.rs"], {}),
+            select(["tools/ci/tests/workflow_test.py"], {}),
+            select(["tools/e2e/sandbox.py"], {}),
+        ):
+            with self.subTest(plan=plan):
+                tasks = tasks_for(plan)
+                keys = {t["key"] for t in tasks}
+                self.assertEqual(len(keys), len(tasks))
+                self.assertEqual({f"rust-{lane}" for lane in plan.rust_lanes}, keys & {f"rust-{n}" for n in RUST_LANES})
+                self.assertEqual({f"web-{owner}" for owner in plan.web}, keys & {f"web-{n}" for n in FULL.web})
+                self.assertEqual("web-release" in keys, bool(plan.web))
+                self.assertEqual("rust-lint" in keys, bool(plan.rust_lint))
+                self.assertEqual("coverage" in keys, bool(plan.coverage))
+                self.assertEqual(keys & {"scripts", "package", "lint"}, plan.tool_jobs)
+                self.assertEqual("migrations" in keys, "migrations" in plan.checks)
+                self.assertTrue({f"browser-{name}" for name in plan.browser} <= keys)
+                self.assertTrue({f"composed-{backend}" for backend in plan.composed} <= keys)
+                self.assertEqual(setup(tasks)["instrument"], bool(plan.rust_lanes))
+
+    def test_web_scope_and_installation_do_not_depend_on_unrelated_jobs(self) -> None:
+        plan = Selection(web=frozenset({"printers"}))
+        tasks = tasks_for(plan)
+        self.assertEqual(setup(tasks), {"bun": True, "web": True, "rust": False, "instrument": False})
+        web = next(task for task in tasks if task["key"] == "web-printers")
+        self.assertEqual(web["use"], "web-dependencies")
+        filters = web["filter"]
+        assert isinstance(filters, list)
+        self.assertTrue({"bun.lock", "shared/web", "apps/printers/web", "tools/ci/web_owners.py"} <= set(filters))
+        self.assertNotIn("apps/projects/web", filters)
+        self.assertNotIn(".git", filters)
+
+    def test_missing_peer_coverage_cannot_be_replaced_by_the_owner_artifact(self) -> None:
+        plan = select(["apps/printers/service/src/printers/history.rs"], {})
+        task = coverage_task(plan)
+        settings = task["env"]
+        assert isinstance(settings, dict)
+        self.assertEqual(
+            {key for key in settings if key.startswith("RUST_")},
+            {"RUST_PRINTERS", "RUST_PRISM3D", "RUST_FILAMENT_MACHINES"},
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = {**os.environ, **settings, "PYTHONPATH": str(ROOT)}
+            for lane in ("printers", "prism3d"):
+                artifact = root / f"artifact-{lane}"
+                (artifact / lane).mkdir(parents=True)
+                env[f"RUST_{lane.upper()}"] = str(artifact)
+            env["RUST_FILAMENT_MACHINES"] = env["RUST_PRINTERS"]
+            result = run(["bash", "-eu", "-c", str(task["run"])], cwd=root, env=env, check=False, capture=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / "reports").exists())
+
+    def test_coverage_rechecks_restored_web_inputs_and_rejects_a_missing_report(self) -> None:
+        task = coverage_task(Selection(web=frozenset({"printers"})))
+        self.assertIs(task["cache"], False)
+        script = ["bash", "-eu", "-c", str(task["run"])]
+        settings = task["env"]
+        assert isinstance(settings, dict)
+        self.assertEqual(json.loads(settings["COVERAGE_OWNERS"]), ["printers-web"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = {**os.environ, **settings, "PYTHONPATH": str(ROOT)}
+            for key, name in (("WEB_PRINTERS", "printers-web"), ("WEB_RELEASE", "release")):
+                source = root / key / name
+                source.mkdir(parents=True)
+                (source / "lcov.info").write_text(f"SF:apps/printers/web/src/{name}.ts\nDA:1,1\nend_of_record\n")
+                env[key] = str(source.parent)
+            for complete in (True, False):
+                checkout = root / str(complete)
+                checkout.mkdir()
+                copy(ROOT / "codecov.yml", checkout)
+                if not complete:
+                    (root / "WEB_RELEASE/release/lcov.info").unlink()
+                result = run(script, env=env, cwd=checkout, capture=True, check=False)
+                self.assertEqual(result.returncode == 0, complete, result.stderr)
+                if complete:
+                    owner = read_owners(checkout / "codecov.yml")["printers-web"]
+                    self.assertEqual(set(validated(checkout / "reports", [owner])), {owner})

@@ -1,9 +1,10 @@
 use super::*;
 use crate::plate_camera::Camera;
+use common::sse::Stream;
 use std::time::Duration;
 use uuid::Uuid;
 
-async fn preparing(scene: usize) -> (common::Database, App, Printer, Arc<Camera>, Uuid) {
+async fn ready_to_prepare(scene: usize) -> (common::Database, App, Printer, Arc<Camera>, Uuid) {
     let printer = Printer::printing(true);
     printer
         .set_print([("gcode_state", json!("IDLE")), ("hms", json!([]))])
@@ -32,7 +33,6 @@ async fn preparing(scene: usize) -> (common::Database, App, Printer, Arc<Camera>
             ("subtask_id", json!("first")),
         ])
         .await;
-    app.state.printer.resume().await.unwrap();
     (db, app, printer, camera, id)
 }
 
@@ -60,7 +60,8 @@ async fn admin_view(app: &App, expected: &str) -> Value {
 
 #[tokio::test]
 async fn an_observed_preparation_issues_one_advisory_without_controlling_the_printer() {
-    let (db, app, printer, camera, id) = preparing(1).await;
+    let (db, app, printer, camera, id) = ready_to_prepare(1).await;
+    app.state.printer.resume().await.unwrap();
     let view = admin_view(&app, "change").await;
     assert_eq!(view["details"]["preparing"], "Heating the bed");
     assert_eq!(view["plate_cleared"], false);
@@ -106,45 +107,78 @@ async fn an_observed_preparation_issues_one_advisory_without_controlling_the_pri
 }
 
 #[tokio::test]
-async fn an_open_stream_does_not_send_a_new_verdict_after_admin_access_is_lost() {
-    let (db, app, _, camera, _) = preparing(3).await;
+async fn an_open_stream_does_not_send_checking_after_admin_access_is_lost() {
+    let (db, app, _, camera, _) = ready_to_prepare(3).await;
+    let mut control = Stream::open(&app).await;
+    let revoked = demoted_stream(&db, &app).await;
+    app.state.printer.resume().await.unwrap();
     tokio::time::timeout(Duration::from_secs(6), camera.waiting.notified())
         .await
         .unwrap();
-    let mut stream = reqwest::get(format!("{}/api/printers/events", app.url))
+    tokio::join!(
+        assert_no_advisory(revoked),
+        control.next_where("printer", |p| p["preparation_result"] == "checking"),
+    );
+    camera.release.notify_one();
+    control
+        .next_where("printer", |p| p["preparation_result"] == "match")
+        .await;
+}
+
+#[tokio::test]
+async fn an_open_stream_does_not_send_a_new_verdict_after_admin_access_is_lost() {
+    let (db, app, _, camera, id) = ready_to_prepare(3).await;
+    app.state.printer.resume().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(6), camera.waiting.notified())
         .await
         .unwrap();
-    assert_eq!(stream.status(), 200);
-    assert!(stream.chunk().await.unwrap().is_some());
-    sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
+    // The camera task runs independently. Stop periodic observations and start
+    // a relay after the checking commit so it cannot have queued that event.
+    app.state.printer.sessions().stop(id);
+    let reader = common::serve(&db).await;
+    assert_eq!(admin_view(&reader, "checking").await["id"], id.to_string());
+    let mut control = Stream::open(&reader).await;
+    let revoked = demoted_stream(&db, &reader).await;
+    camera.release.notify_one();
+    tokio::join!(
+        assert_no_advisory(revoked),
+        control.next_where("printer", |p| p["preparation_result"] == "match"),
+    );
+}
+
+async fn demoted_stream(db: &common::Database, app: &App) -> Stream {
+    let profile = common::add_profile(&db.host_pool, "Second Admin").await;
+    sqlx::query("update profiles set workshop_role='admin' where id=$1")
+        .bind(profile)
         .execute(&db.host_pool)
         .await
         .unwrap();
-    camera.release.notify_one();
-    let mut sent = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while let Some(chunk) = stream.chunk().await.unwrap() {
-            sent.extend_from_slice(&chunk);
-        }
-    })
+    let cookie = common::profile_cookie(&db.host_pool, common::test_provider().id, profile).await;
+    let stream = Stream::open_with_cookie(app, Some(&cookie)).await;
+    let changed = sqlx::query(
+        "update profiles set workshop_role='member' where id=$1 and workshop_role='admin'",
+    )
+    .bind(profile)
+    .execute(&db.host_pool)
     .await
     .unwrap();
-    for printer in event_payloads(std::str::from_utf8(&sent).unwrap()) {
-        assert_eq!(printer.get("preparation_result"), None, "{printer}");
-    }
+    assert_eq!(changed.rows_affected(), 1);
+    stream
 }
 
-/// The JSON payload of every event in what a stream sent.
-fn event_payloads(sent: &str) -> Vec<Value> {
-    sent.lines()
-        .filter_map(|line| line.strip_prefix("data: "))
-        .map(|data| serde_json::from_str(data).expect("event payload JSON"))
-        .collect()
+async fn assert_no_advisory(stream: Stream) {
+    let closed = stream.until_closed(|printer| {
+        assert_eq!(printer.get("preparation_result"), None);
+    });
+    tokio::time::timeout(Duration::from_secs(5), closed)
+        .await
+        .expect("the stream closes before the periodic grant check");
 }
 
 #[tokio::test]
 async fn disabling_during_capture_discards_the_late_preparation_result() {
-    let (db, app, printer, camera, id) = preparing(3).await;
+    let (db, app, printer, camera, id) = ready_to_prepare(3).await;
+    app.state.printer.resume().await.unwrap();
     tokio::time::timeout(Duration::from_secs(6), camera.waiting.notified())
         .await
         .unwrap();

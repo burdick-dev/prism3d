@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { extname, join, posix, relative, resolve, sep } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
+import { publicationType } from "./app-build.ts";
 import { releaseDocument } from "./release-document.ts";
 import { type AssetSurface, releaseApps, releases } from "./releases.ts";
 import { releaseManifestId } from "./src/release-manifest.ts";
@@ -42,13 +43,6 @@ function substituteBootstrap(html: string, built: Bootstrap, selected: Bootstrap
   return html.replace(importMap, () => selectedMap).replace(manifest, () => selectedManifest);
 }
 
-const mime = new Map([
-  [".js", "text/javascript"],
-  [".mjs", "text/javascript"],
-  [".css", "text/css"],
-  [".wasm", "application/wasm"],
-]);
-
 function serveAppBuilds(server: ViteDevServer, apps: ReturnType<typeof releaseApps>) {
   // Serve the published app files unchanged. Vite must not rewrite their bare imports.
   const files = new Map(
@@ -61,7 +55,7 @@ function serveAppBuilds(server: ViteDevServer, apps: ReturnType<typeof releaseAp
     const [url] = request.url?.split("?") ?? [];
     const file = url && files.get(url);
     if (!file) return next();
-    response.setHeader("Content-Type", mime.get(extname(file)) ?? "application/octet-stream");
+    response.setHeader("Content-Type", publicationType(file));
     response.setHeader("Cache-Control", "no-store");
     response.end(request.method === "HEAD" ? undefined : readFileSync(file));
   });

@@ -4,6 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tools.ci.lit_build import (
     CONFIG,
@@ -25,6 +26,28 @@ FAIL = ("python3", "-c", "raise SystemExit(1)")
 
 
 class Gates(unittest.TestCase):
+    def test_disposable_build_keeps_help_beside_the_app_without_copying_build_output(self) -> None:
+        with TemporaryDirectory() as directory, patch("tools.ci.lit_build.WORKSPACE", ()):
+            source = Path(directory) / "source"
+            fixture = Path(directory) / "fixture"
+            app = source / "apps/filament"
+            (app / "web/dist").mkdir(parents=True)
+            (app / "web/manifest.json").write_text('{"id":"filament","help":["filament.places"]}')
+            (app / "help/places/dist").mkdir(parents=True)
+            page = b"![Shelf](dist/shelf.png)"
+            (app / "help/places/guide.md").write_bytes(page)
+            (app / "help/places/dist/shelf.png").write_bytes(b"\x89PNG")
+            (app / "service").mkdir()
+
+            copy_workspace(source, fixture)
+
+            copied = fixture / "apps/filament"
+            self.assertEqual({path.name for path in copied.iterdir()}, {"web", "help"})
+            self.assertFalse((copied / "web/dist").exists())
+            self.assertEqual(json.loads((copied / "web/manifest.json").read_text())["help"], ["filament.places"])
+            self.assertEqual((copied / "help/places/guide.md").read_bytes(), page)
+            self.assertEqual((copied / "help/places/dist/shelf.png").read_bytes(), b"\x89PNG")
+
     def test_the_copied_workspace_keeps_the_biome_config_and_its_local_plugins(self) -> None:
         with TemporaryDirectory() as directory:
             fixture = Path(directory)

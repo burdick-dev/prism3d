@@ -252,19 +252,20 @@ class Changes(unittest.TestCase):
         self.assertEqual(plan.composed, ENGINES)
         self.assertEqual(plan.checks, {"python", "source"})
 
-    def test_help_pages_are_checked_although_they_are_markdown(self) -> None:
-        for paths in (
-            ("apps/filament/help/places.md",),
-            ("apps/filament/help/images/shelf.png",),
-            ("apps/filament/help/places.md", "docs/README.md"),
-        ):
-            with self.subTest(paths=paths):
-                result = self.plan(*paths)
-                self.assertEqual(result.checks, {"help"})
-                self.assertEqual(result.tool_jobs, {"lint"})
-                self.assertEqual(result.web, set())
-                self.assertEqual(result.service, set())
-                self.assertEqual(result.browser, set())
+    def test_help_pages_and_images_check_links_and_build_only_their_own_publications(self) -> None:
+        for app in APPS:
+            for file in ("places.md", "inventory/images/shelf.png"):
+                with self.subTest(app=app, file=file):
+                    self.assertEqual(
+                        self.plan(f"apps/{app}/help/{file}", "docs/README.md"),
+                        Selection(web=frozenset({app}), checks=frozenset({"help"})),
+                    )
+        self.assertEqual(
+            self.plan("apps/filament/help/places.md", "apps/help/help/workshop.md"),
+            Selection(web=frozenset({"filament", "help"}), checks=frozenset({"help"})),
+        )
+
+    def test_help_check_reads_manifests_but_not_private_sources_named_help(self) -> None:
         self.assertEqual(self.plan("apps/filament/web/manifest.json").checks, {"help"})
         source = self.plan("apps/filament/web/src/help/page.ts")
         self.assertEqual(source.web, {"filament"})

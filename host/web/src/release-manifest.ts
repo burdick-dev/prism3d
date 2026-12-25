@@ -1,8 +1,8 @@
 import type { ElementPublication } from "../../../shared/web/src/element-loader.ts";
 import type { Destination } from "../../../shared/web/src/manifest.ts";
-import type { InstalledApi } from "../../../shared/web/src/runtime/addresses.ts";
+import type { InstalledApp } from "../../../shared/web/src/runtime";
 
-export interface ReleaseApp extends InstalledApi {
+export interface ReleaseApp extends InstalledApp {
   readonly sidebar: readonly Destination[];
   readonly elements: readonly ElementPublication[];
   readonly settingsSections: readonly string[];

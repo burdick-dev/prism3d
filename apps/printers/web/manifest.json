@@ -1,5 +1,6 @@
 {
   "id": "printers",
+  "help": ["printers.fleet"],
   "routes": [
     { "path": "/", "element": "printers-workshop" },
     { "path": "/timelapses", "element": "printers-timelapses" },

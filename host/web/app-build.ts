@@ -1,6 +1,24 @@
 import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { extname, resolve } from "node:path";
+import { helpIndexFile, helpPageFile } from "../../shared/web/src/help/publication.ts";
 import { isAppId, readAppManifest, readPublishedApp } from "../../shared/web/src/manifest.ts";
+
+const mime = new Map([
+  [".js", "text/javascript"],
+  [".mjs", "text/javascript"],
+  [".css", "text/css"],
+  [".wasm", "application/wasm"],
+  [".json", "application/json"],
+  [".html", "text/html; charset=utf-8"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".svg", "image/svg+xml"],
+]);
+
+export function publicationType(path: string) {
+  return mime.get(extname(path).toLowerCase()) ?? "application/octet-stream";
+}
 
 function appDirectory(id: string) {
   if (!isAppId(id)) throw new Error(`Invalid app ID: ${id}`);
@@ -29,11 +47,13 @@ export function readAppBuild(id: string) {
     throw new Error(`Missing ${path}; run bun run --cwd apps/${id}/web build from the repository root`);
   }
   const manifest = readManifest(id, path);
-  for (const { script, stylesheet } of manifest.elements) {
-    for (const asset of [script, stylesheet]) {
-      if (!statSync(resolve(artifacts, asset), { throwIfNoEntry: false })?.isFile()) {
-        throw new Error(`Missing published asset for ${id}: ${asset}`);
-      }
+  const assets = manifest.elements.flatMap(({ script, stylesheet }) => [script, stylesheet]);
+  if (manifest.help?.length) {
+    assets.push(helpIndexFile, ...manifest.help.map(helpPageFile));
+  }
+  for (const asset of assets) {
+    if (!statSync(resolve(artifacts, asset), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Missing published asset for ${id}: ${asset}`);
     }
   }
   return { artifacts, manifest };

@@ -141,6 +141,24 @@ The bare host reads the chosen app's **built** manifest. It uses an import map, 
 
 Use `createRenderRoot()` to return the element itself instead of Lit's default shadow root. The bare host registers published tags with the browser's shadow feature disabled, so it rejects both open and closed roots at placement. This is a browser check, not a TypeScript lint or a sandbox for app code.
 
+### Publishing Help
+
+Write a page in `apps/<app>/help/`, beside `web/`. Give it a permanent ID and title as in
+[the docs contract](../adr/0030-help-and-published-docs.md#a-page). Add the ID to `help` in the app's
+`web/manifest.json` in reading order. Use `help:` IDs for links, not filenames. Put images beside the
+page or in a subfolder. Only referenced images ship.
+
+Run `bun run check:help` from the root to check links across apps. `bun run --cwd apps/help/web build`
+builds General; replace `help` with the owning app for other groups. The build needs only that app's
+pages. It emits `dist/help/index.json` in manifest order (`id`, `title`, `text`), and
+`dist/help/<full.id>/index.html` with the page's images relative to it. The HTML is a fragment, not
+a second app. The browser never parses Markdown.
+
+The release supplies the local index URL and ordered IDs alongside each installed app's elements.
+Use the published URL as supplied: the release host has already applied any ingress prefix.
+Help observes each index independently through the document runtime. A failed read doesn't change
+which apps are installed or prevent another group from loading.
+
 ### Composing Settings
 
 `settings-page` is the `/settings` route. The host supplies verified access, the ingress path, its existing capability flags, and the installed apps' `settingsSections` declarations through [`SettingsContext`](../../shared/web/src/settings.ts). Those declarations name published tags in the owning app's manifest. The document runtime places each contribution through its publication. Do not import the owning app or probe an endpoint to decide whether it is installed.

@@ -3,7 +3,7 @@
 import json
 import shlex
 
-from tools.ci.changes import Selection
+from tools.ci.changes import APPS, Selection
 from tools.ci.web_lint import PATHS
 
 Task = dict[str, object]
@@ -43,6 +43,13 @@ WEB_INPUTS = [
     "**/node_modules",
     "shared/web",
 ]
+
+
+def web_sources(owner: str) -> tuple[str, ...]:
+    """An app's Vite build reads both its web workspace and the sibling help tree."""
+    if owner in APPS:
+        return PATHS[owner], f"apps/{owner}/help"
+    return (PATHS[owner],)
 
 
 def web_dependencies(*, main: bool) -> Task:
@@ -129,7 +136,7 @@ def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "key": f"{prefix}web-{owner}",
                 "use": dependencies,
                 "runner": RUNNER,
-                "filter": sorted({*WEB_INPUTS, PATHS[owner]}),
+                "filter": sorted({*WEB_INPUTS, *web_sources(owner)}),
                 "outputs": {"filesystem": False},
                 "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web"{report}',
             }
@@ -144,6 +151,7 @@ def web_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
             "filter": [
                 *WEB_INPUTS,
                 "apps/*/web",
+                "apps/*/help",
                 "host/web",
                 ".gitignore",
                 "biome.json",

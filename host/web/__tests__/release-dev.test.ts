@@ -37,6 +37,9 @@ for (const [mode, mount, owner, assets] of [
       expect(publication.status).toBe(200);
       expect(publication.headers.get("content-type")).toBe("text/javascript");
       expect(Buffer.from(await publication.arrayBuffer())).toEqual(readFileSync(resolve(artifacts, element.script)));
+      const help = await fetch(`${origin}${assets}apps/${owner}/help/index.json`);
+      expect(help.headers.get("content-type")).toBe("application/json");
+      expect(await help.json()).toEqual(JSON.parse(readFileSync(resolve(artifacts, "help/index.json"), "utf8")));
     } finally {
       await server.close();
       await window.close();

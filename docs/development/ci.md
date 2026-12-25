@@ -668,15 +668,17 @@ times for both engines. The last command exercises overlapping jobs, failed setu
 children and cancellation on Docker; ordinary tooling tests use a stand-in.
 
 Never set `PRISM3D_TEST_POSTGRES` yourself. The wrapper rejects an inherited setting, strips
-database URLs and libpq overrides, and passes a random loopback port, one-time password and
-private directory only to the test command. The fixture checks the directory marker and the
+database URLs and libpq overrides, and passes a random loopback port and one-time password
+only to the test command. Both sides derive one private directory under the temporary root
+from the job identity and port. The fixture rejects links and checks the directory and the
 server identity before issuing database DDL. A stale or invalid setting fails instead of selecting
 a different server. Without the wrapper, Cargo uses the existing process-local Testcontainers
 lifetime. Neither mode uses the Compose stack.
 
 The job directory holds no credentials or database contents. A dropped fixture leaves an empty
 marker. The next fixture can claim one marker, even from another process, to drop that database
-before creating a fresh one. No live sessions are forcibly terminated. This bounds accumulation
+before creating a fresh one. A listener or pool may still be disconnecting: skip busy markers
+and put one back if a connection races the drop. No live sessions are forcibly terminated. This bounds accumulation
 on long runs without cloning migrated data. On success, failure, interrupt, hangup or termination
 the wrapper removes only its labeled container and anonymous volume, including any unclaimed
 databases. A hard kill or lost Docker daemon can prevent teardown.

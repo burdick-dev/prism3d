@@ -8,7 +8,6 @@ mod retired;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -45,7 +44,7 @@ struct Server {
 }
 
 enum Owner {
-    Job(PathBuf),
+    Job(retired::Queue),
     Fixtures {
         _container: Box<ContainerAsync<GenericImage>>,
     },
@@ -54,19 +53,15 @@ enum Owner {
 impl Server {
     // A URL (including an application's DATABASE_URL) is never a fixture setting.
     fn job(setting: &str) -> Option<Self> {
-        let mut fields = setting.splitn(3, ':');
-        let port = fields.next()?.parse::<u16>().ok()?;
-        let password = fields.next()?;
-        let retired = PathBuf::from(fields.next()?);
-        (port != 0
-            && retired.is_absolute()
-            && password.len() == 32
-            && password.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| Self {
-            owner: Owner::Job(retired),
-            port,
-            password: password.to_owned(),
-        })
+        let (port, password) = setting.split_once(':')?;
+        let port = port.parse::<u16>().ok()?;
+        (port != 0 && password.len() == 32 && password.bytes().all(|b| b.is_ascii_hexdigit())).then(
+            || Self {
+                owner: Owner::Job(retired::Queue::new(password, port)),
+                port,
+                password: password.to_owned(),
+            },
+        )
     }
 
     fn database_url(&self, database: &str) -> String {
@@ -76,7 +71,7 @@ impl Server {
         )
     }
 
-    async fn admin(&self) -> (PgPool, Option<&Path>) {
+    async fn admin(&self) -> (PgPool, Option<&retired::Queue>) {
         let endpoint = self.database_url("postgres");
         match &self.owner {
             Owner::Fixtures { .. } => {
@@ -85,19 +80,13 @@ impl Server {
                     .expect("connect to disposable Postgres");
                 (pool, None)
             }
-            Owner::Job(directory) => {
+            Owner::Job(queue) => {
                 // Check the private job directory *before* contacting even a loopback port.
-                let marker = directory.join(format!("{}-{}", cluster(&self.password), self.port));
-                assert!(
-                    tokio::task::spawn_blocking(move || marker.is_file())
-                        .await
-                        .expect("check job marker"),
-                    "missing or stale PRISM3D_TEST_POSTGRES"
-                );
+                queue.verify().await;
                 let pool = PgPool::connect(&endpoint)
                     .await
                     .expect("connect to PRISM3D_TEST_POSTGRES");
-                (pool, Some(directory))
+                (pool, Some(queue))
             }
         }
     }
@@ -134,14 +123,14 @@ pub async fn postgres() -> Postgres {
     );
     // Only locally generated hex, never a caller-supplied identifier.
     let name = format!("test_{}", one_time_password());
-    if let Some(directory) = queue {
-        retired::reclaim(directory, &mut connection).await;
+    if let Some(queue) = queue {
+        queue.reclaim(&mut connection).await;
     }
     sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
         .execute(&mut *connection)
         .await
         .expect("create isolated test database");
-    let retire = queue.map(|directory| retired::Database(directory.join(&name)));
+    let retire = queue.map(|queue| queue.retire_on_drop(&name));
     drop(connection);
     admin.close().await;
     let url = server.database_url(&name);
@@ -252,12 +241,13 @@ mod tests {
         let password = "0123456789abcdef0123456789abcdef";
         for value in [
             String::new(),
-            "postgres://postgres@localhost/workshop".into(),
-            format!("5432:{password}"),
-            format!("0:{password}:/tmp"),
+            "postgres://localhost/workshop".into(),
+            "5432:".into(),
+            format!("0:{password}"),
+            format!("5432:{password}:/tmp"),
             format!("65432:{password}:relative"),
-            "5432:abc:/tmp".into(),
-            "5432:0123456789abcdef0123456789abcde@:/tmp".into(),
+            "5432:abc".into(),
+            "5432:0123456789abcdef0123456789abcde@".into(),
         ] {
             assert!(Server::job(&value).is_none());
         }

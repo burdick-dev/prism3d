@@ -11,7 +11,11 @@ use tokio::sync::oneshot;
 #[tokio::test]
 async fn concurrent_runtimes_and_processes_share_only_the_server() {
     if let Some(path) = std::env::var_os("PRISM3D_FIXTURE_PROBE") {
-        child(Path::new(&path)).await;
+        if path.is_empty() {
+            retirement_waits_for_the_last_reader().await;
+        } else {
+            child(Path::new(&path)).await;
+        }
         return;
     }
     let (ready, started) = oneshot::channel();
@@ -80,21 +84,79 @@ fn probe_processes(url: &str, port: u16, cluster: &str, server: &str) -> String 
     // Borrow the parent's server, including on Main. Give the probes a private retirement
     // queue so other binaries cannot race to claim their markers.
     let password = url.split_once('@').unwrap().0.rsplit(':').next().unwrap();
-    let job = format!("{port}:{password}:{}", directory.path().display());
+    let job = format!("{port}:{password}");
     let marker = directory.path().join(format!("{cluster}-{port}"));
-    std::fs::File::create_new(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
     let witness = directory.path().join("witness");
     let mut command = Command::new(std::env::current_exe().unwrap());
-    command.env(JOB, job).env("PRISM3D_FIXTURE_PROBE", &witness);
+    command
+        .env("TMPDIR", directory.path())
+        .env(JOB, job)
+        .env("PRISM3D_FIXTURE_PROBE", &witness);
     let first = probe(&mut command, &witness, server);
     let next = probe(&mut command, &witness, server);
     assert_ne!(next, first);
 
-    std::fs::remove_file(marker).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    command.env("TMPDIR", other.path());
     rejected_without_leaking_secret(&mut command, password);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&marker, other.path().join(format!("{cluster}-{port}")))
+            .unwrap();
+        rejected_without_leaking_secret(&mut command, password);
+    }
+    let busy = tempfile::tempdir().unwrap();
+    std::fs::create_dir(busy.path().join(format!("{cluster}-{port}"))).unwrap();
+    let result = command
+        .env("TMPDIR", busy.path())
+        .env("PRISM3D_FIXTURE_PROBE", "")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "busy database child: {}",
+        result.status
+    );
     let invalid = "not-a-fixture-secret";
     rejected_without_leaking_secret(command.env(JOB, invalid), invalid);
     first
+}
+
+async fn retirement_waits_for_the_last_reader() {
+    let original = postgres().await;
+    seed(&original.pool, "committed").await;
+    let reader = PgPool::connect(&original.url).await.unwrap();
+    let database = name(&reader).await;
+    original.pool.close().await;
+    drop(original);
+    let sibling = postgres().await;
+    assert_eq!(value(&reader).await, "committed");
+    reader.close().await;
+    // The server can still be closing the backend after SQLx has closed its socket.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, bool>(
+            "select exists(select from pg_stat_activity where datname=$1)",
+        )
+        .bind(&database)
+        .fetch_one(&sibling.pool)
+        .await
+        .unwrap()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the released reader disconnected");
+    let next = postgres().await;
+    assert_ne!(name(&next.pool).await, database);
+    let remains: bool =
+        sqlx::query_scalar("select exists(select from pg_database where datname=$1)")
+            .bind(database)
+            .fetch_one(&sibling.pool)
+            .await
+            .unwrap();
+    assert!(!remains);
 }
 
 fn rejected_without_leaking_secret(command: &mut Command, secret: &str) {

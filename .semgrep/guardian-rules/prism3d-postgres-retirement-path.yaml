@@ -1,0 +1,15 @@
+rules:
+  - id: prism3d-postgres-retirement-path
+    message: >-
+      Semgrep CI flags directory reads from raw path arguments
+      (rust.actix.path-traversal.tainted-path.tainted-path). Derive the
+      retirement directory from the job identity under the temporary root.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - "crates/test-support/src/**"
+    patterns:
+      - pattern-inside: |
+          fn $F(..., $PATH: &Path, ...) -> $RET { ... }
+      - pattern: std::fs::read_dir($PATH)

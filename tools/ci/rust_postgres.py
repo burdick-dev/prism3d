@@ -3,6 +3,7 @@
 import hashlib
 import os
 import secrets
+import shutil
 import signal
 import sys
 import tempfile
@@ -127,12 +128,18 @@ def job_postgres(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
     password = secrets.token_hex(16)
     cluster = "prism3d_" + hashlib.sha256(password.encode()).hexdigest()[:32]
     started = time.monotonic()
-    with owned_container() as nonce, tempfile.TemporaryDirectory(prefix="prism3d-postgres-") as queue:
+    with owned_container() as nonce:
         container = start_server(password, cluster, nonce)
         port = ready_port(container, password, cluster)
-        (Path(queue) / f"{cluster}-{port}").touch(exist_ok=False)
-        print(f"Started 1 disposable PostgreSQL server in {time.monotonic() - started:.2f}s", flush=True)
-        yield {**child, SETTING: f"{port}:{password}:{queue}"}
+        # Derive the same single leaf in Rust. Never accept an arbitrary queue path.
+        root = tempfile.gettempdir()
+        queue = Path(root) / f"{cluster}-{port}"
+        queue.mkdir(mode=0o700)
+        try:
+            print(f"Started 1 disposable PostgreSQL server in {time.monotonic() - started:.2f}s", flush=True)
+            yield {**child, "TMPDIR": root, SETTING: f"{port}:{password}"}
+        finally:
+            shutil.rmtree(queue)
 
 
 def main(argv: Sequence[str]) -> int:

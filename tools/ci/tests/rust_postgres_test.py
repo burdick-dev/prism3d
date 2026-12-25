@@ -1,5 +1,6 @@
 """Exercise the job lifecycle with a Docker stand-in or a real disposable local daemon."""
 
+import hashlib
 import os
 import signal
 import socket
@@ -84,22 +85,27 @@ class Lifecycle(unittest.TestCase):
             key for key in self.containers if run(["docker", "inspect", key], capture=True, check=False).returncode == 0
         }
 
+    def connection(self, env: dict[str, str]) -> tuple[str, str, Path]:
+        port, password = env[pg.SETTING].split(":")
+        digest = hashlib.sha256(password.encode()).hexdigest()[:32]
+        return port, password, Path(env["TMPDIR"]) / f"prism3d_{digest}-{port}"
+
     def test_overlapping_jobs_have_distinct_servers_and_teardown_only_their_own(self) -> None:
         log = StringIO()
         with redirect_stdout(log), pg.job_postgres({}) as first:
-            port, password, directory = first[pg.SETTING].split(":", 2)
+            port, password, directory = self.connection(first)
             original = self.active()
             self.assertEqual(len(original), 1)
             with pg.job_postgres({}) as second:
-                other_port, other_password, other_dir = second[pg.SETTING].split(":", 2)
+                other_port, other_password, other_dir = self.connection(second)
                 self.assertEqual(len(self.active()), 2)
                 self.assertNotEqual(port, other_port)
                 self.assertNotEqual(password, other_password)
                 self.assertNotEqual(directory, other_dir)
             self.assertEqual(self.active(), original)
-            self.assertFalse(Path(other_dir).exists())
-            self.assertTrue(Path(directory).is_dir())
-        self.assertFalse(Path(directory).exists())
+            self.assertFalse(other_dir.exists())
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertFalse(directory.exists())
         self.assertEqual(self.active(), set())
         for secret in (password, other_password):
             self.assertNotIn(secret, log.getvalue())

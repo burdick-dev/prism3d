@@ -1,5 +1,6 @@
 ---
 import { install, products } from "../../../catalog.ts";
+import ComingSoon from "../../../components/ComingSoon.astro";
 import Docs from "../../../layouts/Docs.astro";
 import "../../../styles/install.css";
 
@@ -19,6 +20,10 @@ export function getStaticPaths() {
     ))}
   </nav>
   <p>Installation for {Astro.props.name} is coming soon with the beta.</p>
+  <section id="home-assistant">
+    <h2>Home Assistant App <ComingSoon /></h2>
+    <p>Inside Home Assistant.</p>
+  </section>
 </Docs>
 
 <script>

@@ -47,6 +47,8 @@ test(
     const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     const root = repository({
       "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.start"] }),
+      "apps/printers/web/manifest.json": JSON.stringify({ ...appManifest("printers"), help: ["printers.supported"] }),
+      "apps/printers/help/supported.md": page("printers.supported"),
       "apps/help/help/moved/page.md": page(
         "help.start",
         '![Spool](images/spool.png "Spool")\n\n[Video](site:video#play)',
@@ -69,6 +71,29 @@ test(
     const images = join(site, "dist/docs/help/start/images");
     expect(new Uint8Array(readFileSync(join(images, "spool.png")))).toEqual(image);
     expect(existsSync(join(images, "other.png"))).toBe(false);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
+
+test(
+  "a missing phone capture blocks the product build until the real screenshot is restored",
+  () => {
+    const source = join(import.meta.dirname, "..");
+    const root = repository({
+      "src/components/ProductScreen.astro": readFileSync(join(source, "src/components/ProductScreen.astro")),
+      "src/pages/index.astro": `---
+import ProductScreen from "../components/ProductScreen.astro";
+---
+<ProductScreen screen="printers" />`,
+    });
+    symlinkSync(join(source, "node_modules"), join(root, "node_modules"));
+    const assets = "src/assets/product";
+    const missing = "printers-phone-dark.png";
+    cpSync(join(source, assets), join(root, assets), { recursive: true, filter: (path) => !path.endsWith(missing) });
+    expect(build(root).exitCode).toBe(1);
+    cpSync(join(source, assets, missing), join(root, assets, missing));
+    const result = build(root);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
   },
   BUILD_PAIR_TIMEOUT_MS,
 );

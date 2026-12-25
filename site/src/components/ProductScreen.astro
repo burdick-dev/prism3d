@@ -1,0 +1,60 @@
+---
+const descriptions = {
+  printers: "The Printers overview showing one printer printing and one idle.",
+  detail: "A printer card showing job progress and temperature readings.",
+  spools: "My spools showing filament colors and remaining weights.",
+};
+interface Props {
+  readonly screen: keyof typeof descriptions;
+}
+const { screen } = Astro.props;
+const captures = import.meta.glob<string>("../assets/product/*.png", { eager: true, query: "?url", import: "default" });
+function capture(size: "phone" | "desk", scheme: string) {
+  const name = `${screen}-${size}-${scheme}.png`;
+  const url = captures[`../assets/product/${name}`];
+  if (!url) throw new Error(`Missing product screenshot: ${name}`);
+  return url;
+}
+---
+<div class="screen">
+  {["light", "dark"].map((scheme) => (
+    <picture data-scheme={scheme}>
+      <source media="(width < 40rem)" srcset={capture("phone", scheme)} />
+      <img src={capture("desk", scheme)} alt={descriptions[screen]} loading="lazy" />
+    </picture>
+  ))}
+</div>
+
+<style>
+  .screen {
+    position: relative;
+  }
+
+  picture {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Follow the site's explicit theme as well as the system preference. */
+  :global(html:not([data-color-scheme="dark"])) [data-scheme="dark"],
+  :global(html[data-color-scheme="dark"]) [data-scheme="light"] {
+    display: none;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+
+  :global(#print) img {
+    object-position: 50% 35%;
+  }
+
+  :global(#manage) img {
+    object-fit: contain;
+    object-position: center;
+  }
+</style>

@@ -1,5 +1,7 @@
 ---
 import { githubMark } from "../../../shared/web/src/brand-mark.ts";
+import { install } from "../catalog.ts";
+import { beta } from "../product.ts";
 
 const areas = [
   { name: "Product", href: "/" },
@@ -26,6 +28,7 @@ const { pathname } = Astro.url;
       ))}
     </fieldset>
   </div>
+  {beta && <a class="action" href={install.href}>Install</a>}
 </nav>
 
 <script>

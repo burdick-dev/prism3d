@@ -1,0 +1,226 @@
+.product section {
+  --spacing: 1.75rem;
+  padding: 4.5rem max(1.25rem, (100% - 70rem) / 2);
+}
+
+.product :where(h1, h2, h3, p) {
+  margin: 0;
+}
+
+.product h1 {
+  font: 700 clamp(2.125rem, 4.5vw, 3.375rem) / 1.111 var(--font);
+}
+
+.product h2 {
+  font: 700 2.125rem / 2.5rem var(--font);
+}
+
+.product h3,
+.points h2 {
+  font: var(--type-card-title);
+}
+
+.product p {
+  color: var(--muted);
+}
+
+.product .band {
+  background: var(--sunken);
+}
+
+.hero,
+#install {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3.5rem;
+}
+
+.hero {
+  align-items: center;
+  font: 400 1.125rem / 1.6875rem var(--font);
+}
+
+.hero > div:first-child,
+#install > div {
+  display: grid;
+  justify-items: start;
+  gap: 1.25rem;
+}
+
+.hero .actions,
+.product h3,
+#install h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.hero .action + .action {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.product .screen {
+  width: 100%;
+  aspect-ratio: 533 / 400;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+}
+
+.product .tiles,
+.points {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.product .tiles {
+  margin-top: var(--spacing);
+}
+
+.tiles article {
+  display: grid;
+  gap: 0.375rem;
+  padding: 1.125rem;
+  border-radius: 0.875rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.product .jobs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.jobs article {
+  gap: 0.75rem;
+  padding: 1.375rem;
+}
+
+.jobs h3 {
+  font: var(--type-headline);
+}
+
+.jobs article:not(:has(.coming-soon)) p {
+  color: var(--ink);
+}
+
+.jobs .screen {
+  aspect-ratio: 219 / 170;
+}
+
+.tiles article:has(.coming-soon),
+.jobs .empty {
+  background: transparent;
+  border: 1px dashed var(--muted);
+}
+
+.jobs .empty {
+  display: grid;
+  place-items: center;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+.product .apps {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.apps article {
+  grid-column: span 2;
+}
+
+.apps article:nth-last-child(-n + 2) {
+  grid-column: span 3;
+}
+
+.models {
+  display: inline-block;
+  margin-top: var(--spacing);
+  text-decoration: underline;
+  text-underline-offset: 0.125rem;
+  font: var(--type-body-strong);
+}
+
+.points {
+  gap: 2.5rem;
+  border-top: 1px solid var(--line);
+  padding-top: var(--spacing);
+}
+
+.points p {
+  margin-top: 0.375rem;
+}
+
+#install > div {
+  gap: 0.625rem;
+}
+
+#install > p {
+  font: var(--type-secondary);
+}
+
+@media (width < 65rem) {
+  .product .jobs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width < 54rem) {
+  .product section {
+    --spacing: 1.25rem;
+    padding-block: 2.5rem;
+  }
+
+  .hero,
+  #install,
+  .points {
+    grid-template-columns: 100%;
+    gap: 1.25rem;
+  }
+
+  .hero {
+    font: 400 1rem / 1.5rem var(--font);
+    gap: 1.5rem;
+  }
+
+  .hero > div:first-child {
+    gap: 0.875rem;
+  }
+
+  .product h1 {
+    font: 700 2.125rem / 2.375rem var(--font);
+  }
+
+  .product section > h2,
+  #install h2 {
+    font: 700 1.625rem / 2.4375rem var(--font);
+  }
+
+  .product .tiles:not(.jobs) {
+    grid-template-columns: 100%;
+    gap: 0.75rem;
+  }
+
+  .apps article:nth-child(n) {
+    grid-column: auto;
+  }
+}
+
+@media (width < 40rem) {
+  .product .jobs {
+    grid-template-columns: 100%;
+  }
+
+  .hero .screen {
+    aspect-ratio: 350 / 220;
+  }
+
+  .jobs .screen {
+    aspect-ratio: 304 / 150;
+  }
+}

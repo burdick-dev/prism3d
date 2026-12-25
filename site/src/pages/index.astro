@@ -1,9 +1,81 @@
 ---
+import { docsPath } from "../../../shared/web/src/help/addresses.ts";
+import { install } from "../catalog.ts";
+import ComingSoon from "../components/ComingSoon.astro";
+import ProductScreen from "../components/ProductScreen.astro";
 import Site from "../layouts/Site.astro";
+import { apps, beta, jobs } from "../product.ts";
+import "../styles/product.css";
 ---
 <Site title="Product">
-  <main class="landing">
-    <h1>Prism3D</h1>
-    <a href="/docs/">Read the docs</a>
+  <main class="product">
+    <section class="hero">
+      <div>
+        <p class="label">{!beta && "Coming soon · "}Open source · Self‑hosted</p>
+        <h1>Print, slice, model and manage in one workshop app.</h1>
+        <p>{beta
+          ? "Prism3D runs on your own hardware and looks after your printers, filament and projects together."
+          : "Prism3D is being built in the open and is not ready to install yet. The docs show how it works so far."}</p>
+        <div class="actions">
+          {beta && <a class="action" href={install.href}>Install Prism3D</a>}
+          <a class="action" href="/docs/">Read the docs</a>
+        </div>
+      </div>
+      <ProductScreen screen="printers" />
+    </section>
+
+    <section>
+      <h2>One product, four jobs</h2>
+      <div class="tiles jobs">
+        {jobs.map(({ id, title, description, available, screen }) => (
+          <article id={id}>
+            <h3>{title} {!available && <ComingSoon />}</h3>
+            <p>{description}</p>
+            {screen ? <ProductScreen screen={screen} /> : <div class="screen empty">No screenshot yet</div>}
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>The apps</h2>
+      <div class="tiles apps">
+        {apps.map(({ id, title, description, available }) => (
+          <article id={id}>
+            <h3>{title} {!available && <ComingSoon />}</h3>
+            <p>{description}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section>
+      <h2>Supported printers</h2>
+      <div class="tiles">
+        <article><h3>Bambu Lab</h3></article>
+        <article><h3>Klipper</h3><p>Through Moonraker</p></article>
+        <article><h3>Prusa</h3><p>Through PrusaLink</p></article>
+      </div>
+      <a class="models" href={docsPath("printers.supported")}>Models and what has been tested <span aria-hidden="true">→</span></a>
+    </section>
+
+    <section aria-label="Local first">
+      <div class="points">
+        <div><h2>Runs on your hardware</h2><p>Install it on a small computer or server in the workshop.</p></div>
+        <div><h2>Your files stay with you</h2><p>Projects, prints and history are stored where you choose.</p></div>
+        <div><h2>Open source</h2><p>AGPL-3.0. Read the code, change it, share your changes.</p></div>
+      </div>
+    </section>
+
+    <section id="install" class="band">
+      <div>
+        <h2>Install Prism3D {!beta && <ComingSoon />}</h2>
+        <p>{beta
+          ? "The install guide covers the full workshop and the single apps."
+          : "Install guides for Docker Compose and Kubernetes will be here with the beta."}</p>
+        {beta && <a class="action" href={install.href}>Open the install guide</a>}
+      </div>
+      <p>{beta && "Beta. "}There is no hosted demo.</p>
+    </section>
   </main>
 </Site>

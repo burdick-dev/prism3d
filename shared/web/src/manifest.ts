@@ -83,19 +83,25 @@ function list<T>(value: unknown, item: (value: unknown) => value is T): value is
   return Array.isArray(value) && value.every(item);
 }
 
+function helpDeclarations({ help = [], settingsHelp = {} }: Record<string, unknown>) {
+  return (
+    list(help, text) &&
+    object(settingsHelp) &&
+    Object.entries(settingsHelp).every(([name, target]) => slug.test(name) && text(target))
+  );
+}
+
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, routes, sidebar, settingsSections, elements, uses, help = [], settingsHelp = {} } = value;
+  const { id, routes, sidebar, settingsSections, elements, uses } = value;
   return (
-    object(settingsHelp) &&
-    Object.entries(settingsHelp).every(([name, target]) => slug.test(name) && text(target)) &&
     text(id) &&
     list(routes, route) &&
     list(sidebar, destination) &&
     list(settingsSections, text) &&
     list(elements, element) &&
     list(uses, text) &&
-    list(help, text)
+    helpDeclarations(value)
   );
 }
 

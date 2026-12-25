@@ -24,19 +24,28 @@ function markExit(link: HTMLAnchorElement, address: string, box: boolean) {
 }
 
 /** Installation is a manifest fact, not inferred from which indexes have answered. */
+function resolveHelp(link: HTMLAnchorElement, apps: readonly InstalledApp[], id: string) {
+  const section = link.getAttribute("data-section");
+  if (!helpId.test(id)) throw new Error("Invalid Help page");
+  if (section !== null && !/^[\p{L}\p{N}-]+$/u.test(section)) throw new Error("Invalid section");
+  if (apps.some((app) => app.help?.ids.includes(id))) link.href = helpHref(id, section);
+  else markExit(link, siteOrigin + docsPath(id, section), false);
+}
+
+function resolveSite(link: HTMLAnchorElement, site: string) {
+  if (linkTarget(`site:${site}`, 0).kind !== "site") throw new Error("Invalid site link");
+  const parent = link.parentElement;
+  markExit(link, siteOrigin + sitePath(site), parent?.localName === "p" && parent.childNodes.length === 1);
+}
+
 export function resolveLink(link: HTMLAnchorElement, apps: readonly InstalledApp[]) {
   const id = link.getAttribute("data-help");
-  const section = link.getAttribute("data-section");
   const site = link.getAttribute("data-site");
+  if (id !== null) return resolveHelp(link, apps, id);
+  if (site !== null) return resolveSite(link, site);
   const external = link.getAttribute("href");
-  if (id && helpId.test(id)) {
-    if (section !== null && !/^[\p{L}\p{N}-]+$/u.test(section)) throw new Error("Invalid section");
-    if (apps.some((app) => app.help?.ids.includes(id))) link.href = helpHref(id, section);
-    else markExit(link, siteOrigin + docsPath(id, section), false);
-  } else if (site && linkTarget(`site:${site}`, 0).kind === "site") {
-    const parent = link.parentElement;
-    markExit(link, siteOrigin + sitePath(site), parent?.localName === "p" && parent.childNodes.length === 1);
-  } else if (external && link.hasAttribute("data-external") && linkTarget(external, 0).kind === "external") {
-    markExit(link, external, false);
-  } else throw new Error("Invalid Help link");
+  if (!external || !link.hasAttribute("data-external") || linkTarget(external, 0).kind !== "external") {
+    throw new Error("Invalid Help link");
+  }
+  markExit(link, external, false);
 }

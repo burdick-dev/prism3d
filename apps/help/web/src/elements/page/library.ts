@@ -50,7 +50,7 @@ class HelpLibrary extends LitElement {
   };
 
   protected override render() {
-    const group = this.#groups.find(({ source }) => this.current && source.ids.includes(this.current));
+    const group = this.#groups.find(({ source }) => source.ids.includes(this.current ?? ""));
     const query = this.#query.trim();
     const missing = this.current && !group;
     return html`
@@ -63,8 +63,14 @@ class HelpLibrary extends LitElement {
       </div>
       <div class="help-page-main">
         ${missing ? this.#missing(query) : nothing}
-        ${query ? results(this.#groups, query) : group ? this.#article(group) : missing ? nothing : this.#home()}
+        ${this.#content(query, group)}
       </div>`;
+  }
+
+  #content(query: string, group: Group | undefined) {
+    if (query) return results(this.#groups, query);
+    if (group) return this.#article(group);
+    return this.current ? nothing : this.#home();
   }
 
   #home() {

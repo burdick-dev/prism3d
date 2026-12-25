@@ -37,7 +37,10 @@ class Article extends LitElement {
     const body = answer?.status === "ready" ? answer.data : undefined;
     if (this.#displayed === body) return;
     this.#release();
-    if (!body || !this.isConnected) return;
+    if (body && this.isConnected) this.#display(body);
+  }
+
+  #display(body: ArticleBody) {
     this.#displayed = body;
     this.#content = document.importNode(body.content, true);
     this.#images = body.images.map((blob) => URL.createObjectURL(blob));

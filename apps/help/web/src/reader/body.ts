@@ -55,8 +55,8 @@ function checkedBody(html: string, apps: readonly InstalledApp[]) {
     }
     if (tag === "code") node.removeAttribute("class");
     if (tag === "aside") node.setAttribute("role", "note");
-    if (node instanceof HTMLAnchorElement) resolveLink(node, apps);
   }
+  for (const link of fragment.querySelectorAll("a")) resolveLink(link, apps);
   return fragment;
 }
 

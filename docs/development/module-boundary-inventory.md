@@ -10,20 +10,31 @@ The fresh layout below does not import those tables.
 | [Machines](../../apps/printers/service/migrations/) | Equipment sessions, physical job facts, recording policy, cameras, timelapses and machine-side settings. The [physical print feed](module-contracts.md#machines-recorded-prints-v1) publishes qualifications only. No former Production tables or observed-print matcher. |
 | [Filament](../../apps/filament/service/migrations/postgres/0001_filament.sql) | Stock, places, label codes, dryer inputs and resulting drying history. The same baseline is used in the bundle, standalone and Supervisor ingress. Installations without Machines start no Machines subscribers; see the [material and usage boundary](machines-filament-cutover.md). |
 | [Projects](../../apps/projects/service/migrations/README.md) | Files, revisions, membership, Discover, My Designs and hold records. Host profile IDs and execution references are external IDs, not foreign keys to peer stores. The private compatibility socket still belongs to Projects. |
-| [Production](../../apps/production/service/migrations/0001_queue.sql) | Inactive opt-in queue and preparation scaffolding. The packaged [queue read](production-queue.md) consults Host access, does not use legacy placement or dispatch records, and accepts no writes. |
+| [Production](../../apps/production/service/migrations/) | Inactive opt-in queue and preparation scaffolding. The packaged [queue read](production-queue.md) consults Host access, does not use legacy placement or dispatch records, and accepts no writes. |
+| [Storage](../../storage/service/README.md) | Managed locations and objects. Projects uses the [Storage contract](storage-objects-v1.md), not the registry's SQLite file or PostgreSQL database. |
 
-The packages do not yet register the separate Observations or Storage owners.
-Sampled printer measurements stay in Machines and the climate projection stays
-in Filament. Projects' current bytes and storage settings are unchanged.
+The packages do not yet register Observations. Sampled printer measurements
+stay in Machines and the climate projection stays in Filament.
 Settings does not own a database.
 
 ## Postgres notifications
 
-`printer_changes` and `filament_changes` still drive their owners' browser
-streams. They are not module-to-module delivery. The bundle uses scoped
-in-process wakes and recovers through owner-local [replay and projection
-contracts](machines-filament-cutover.md). Changes to same-owner notification
-transport remain [#540](https://github.com/burdick-dev/prism3d/issues/540).
+Only the writing owner listens to its PostgreSQL channel. On both engines
+the [browser streams](../adr/0020-server-data-and-change-stream.md#the-change-stream)
+announce committed changes, never rolled-back writes. An event can cover
+several changes. If the relay misses updates, `reset` tells browsers to read
+again; it cannot advance a backend reader's checkpoint.
+
+| Owner | Transactional sources | Browser delivery |
+| --- | --- | --- |
+| [Filament](../../apps/filament/service/src/changes.rs) | Stock and related tags, events and prints; places, dryer settings, sessions, temperatures and drying history; reusable spool types. Besides triggers, [climate binding edits](../../apps/filament/service/src/place_climate/store.rs) name the place and [printer display reconciliation](../../apps/filament/service/src/printer_places/store.rs) can invalidate all places. | PostgreSQL `filament_changes` or a SQLite `filament_notices` drain. Events carry codes or a whole kind, never the underlying records. The normal API authorizes the subsequent read. |
+| [Machines](../../apps/printers/service/src/printers/changes.rs) | Printer and job changes, excluding unchanged updates. Inserting or deleting readings announces `sampled` for the affected printers. | PostgreSQL `printer_changes` or the bounded SQLite `printer_change_outbox`. [Each stream](../../apps/printers/service/src/printers/events.rs) receives the caller's list view, a removed ID or sampled IDs. [Picture changes](../../apps/printers/service/src/printers/pictures.rs) wake the relay from memory, without a database write. |
+
+Neither channel carries commands or module-to-module delivery. The bundle uses
+scoped in-process wakes and [owner replay and projection contracts](machines-filament-cutover.md).
+For example, [inventory recovery](../../crates/prism3d/src/filament_mount.rs)
+checks Filament's revision to invalidate inventory-backed views; Machines
+does not listen to `filament_changes`.
 
 ## Home Assistant
 

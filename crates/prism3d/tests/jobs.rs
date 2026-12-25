@@ -1,11 +1,12 @@
 //! A print a desktop slicer started, recorded as a job with its events (#7), against a fake
 //! Moonraker whose print the test moves along.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::Query;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use common::App;
@@ -53,6 +54,10 @@ fn set(
 }
 
 async fn fake_moonraker(printer: Printer) -> String {
+    // One session polls this printer. Keep history on the same report as
+    // print_stats even if the test advances the printer between requests.
+    let history = Arc::new(Mutex::new(Print::default()));
+    let snapshot = history.clone();
     let router = axum::Router::new()
         .route(
             "/server/info",
@@ -62,8 +67,11 @@ async fn fake_moonraker(printer: Printer) -> String {
         )
         .route(
             "/printer/objects/query",
-            get(|State(printer): State<Printer>| async move {
+            get(move |Query(objects): Query<HashMap<String, String>>| async move {
                 let print = printer.lock().unwrap().clone();
+                if objects.contains_key("print_stats") {
+                    *snapshot.lock().unwrap() = print.clone();
+                }
                 let Some(state) = print.state else {
                     return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
                 };
@@ -77,8 +85,8 @@ async fn fake_moonraker(printer: Printer) -> String {
         )
         .route(
             "/server/history/list",
-            get(|State(printer): State<Printer>| async move {
-                let print = printer.lock().unwrap().clone();
+            get(move || async move {
+                let print = history.lock().unwrap().clone();
                 let running = matches!(print.state, Some("printing" | "paused"));
                 let newest = match (print.lag, print.job_id) {
                     (Some(earlier), _) => Some((earlier, "completed")),
@@ -91,8 +99,7 @@ async fn fake_moonraker(printer: Printer) -> String {
                     .collect();
                 axum::Json(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
             }),
-        )
-        .with_state(printer);
+        );
     common::serve_fake(router).await
 }
 

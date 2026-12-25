@@ -42,6 +42,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "site": (
         "site/*",
+        "e2e/site.*.ts",
         *HELP_PAGES,
         "apps/*/web/manifest.json",
         "host/web/releases.ts",
@@ -49,6 +50,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "shared/web/*.css",
         "shared/web/favicon.svg",
         "shared/web/src/brand-mark.ts",
+        "shared/web/src/appearance.ts",
         "shared/web/src/help/*",
         "shared/web/src/manifest.ts",
         "shared/web/tsconfig.json",

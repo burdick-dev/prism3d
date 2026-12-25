@@ -1,11 +1,13 @@
 ---
 import { groups } from "../catalog.ts";
+import Search from "./Search.astro";
 
 interface Props {
   readonly current: string;
 }
 ---
 <nav aria-label="Documentation" class="sections">
+  <Search />
   {groups.map(({ label, pages }) => (
     <section>
       <h2 class="label">{label}</h2>

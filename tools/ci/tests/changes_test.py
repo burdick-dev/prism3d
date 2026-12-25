@@ -272,9 +272,19 @@ class Changes(unittest.TestCase):
         self.assertNotIn("help", source.checks)
 
     def test_site_pages_check_without_app_builds_and_follow_shared_inputs(self) -> None:
+        self.assertEqual(
+            self.plan("e2e/site.browser.ts"),
+            Selection(checks=frozenset({"source", "browser-tooling", "site"})),
+        )
         for page in ("site/src/pages/index.astro", "site/src/content/guide.md", "site/package.json"):
             self.assertEqual(self.plan(page), Selection(checks=frozenset({"site"})))
-        for path in ("host/web/releases.ts", "shared/web/src/help/convert.ts", "shared/web/tokens.css", "bun.lock"):
+        for path in (
+            "host/web/releases.ts",
+            "shared/web/src/help/convert.ts",
+            "shared/web/src/appearance.ts",
+            "shared/web/tokens.css",
+            "bun.lock",
+        ):
             self.assertIn("site", self.plan(path).checks)
 
     def test_only_matching_tooling_and_package_inputs_select_their_work(self) -> None:

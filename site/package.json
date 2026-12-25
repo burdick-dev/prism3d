@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build && pagefind --site dist",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check"
   },
   "devDependencies": {
@@ -11,6 +11,7 @@
     "@fontsource-variable/figtree": "5.3.1",
     "@prism3d/shared": "workspace:*",
     "astro": "7.5.3",
+    "pagefind": "1.6.0",
     "parse5": "8.1.1",
     "typescript": "5.9.3"
   }

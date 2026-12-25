@@ -49,6 +49,16 @@ test("converter links get real addresses without interpreting examples in code",
   expect(doc.querySelector("code")?.textContent).toBe('<a data-site="help">');
 });
 
+test("section text stays part of the address, never additional markup", () => {
+  const root = repository({
+    "apps/help/web/manifest.json": manifest("help", "help.start"),
+    "apps/help/help/start.md": page("help.start", "[Printer](help:printers.add#café&quot;&amp;more)"),
+  });
+  const [group] = readDocs(root);
+  const doc = new DOMParser().parseFromString(group?.pages[0]?.html ?? "", "text/html");
+  expect(doc.links[0]?.getAttribute("href")).toBe("/docs/printers/add/#caf%C3%A9%22%26more");
+});
+
 test("every published article has its own static route, section links, current page and adjacent navigation", () => {
   const groups = readDocs(join(import.meta.dirname, "../.."));
   const pages = groups.flatMap(({ pages }) => pages);

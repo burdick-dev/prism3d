@@ -1,21 +1,34 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { type DefaultTreeAdapterTypes, parseFragment } from "parse5";
 import { releases } from "../../host/web/releases.ts";
 import { docsPath, sitePath } from "../../shared/web/src/help/addresses.ts";
 import { readAppHelp } from "../../shared/web/src/help/repository.ts";
 import { readAppManifest } from "../../shared/web/src/manifest.ts";
 
-// These are the converter's addressless anchors, not author HTML. Keep the
-// rest of the fragment (including escaped code samples) byte-for-byte.
-export function resolveLinks(html: string) {
-  return html.replace(/<a [^>]*>/g, (tag) => {
-    const help = / data-help="([^"]+)"/.exec(tag)?.[1];
-    const site = / data-site="([^"]+)"/.exec(tag)?.[1];
-    const section = / data-section="([^"]+)"/.exec(tag)?.[1];
-    const href = help ? docsPath(help, section) : site ? sitePath(site) : null;
-    if (!href) return tag;
-    return `<a href="${href}"${tag.slice(2)}`;
-  });
+function* anchors(node: DefaultTreeAdapterTypes.Node): Generator<DefaultTreeAdapterTypes.Element> {
+  if ("tagName" in node && node.tagName === "a") yield node;
+  if ("childNodes" in node) for (const child of node.childNodes) yield* anchors(child);
+}
+
+// Only locate the converter's addressless anchors. Don't re-serialize the
+// article: headings, code and escaped examples belong to the converter.
+function resolveLinks(html: string) {
+  if (!html.includes("<a ")) return html;
+  let result = "";
+  let offset = 0;
+  for (const node of anchors(parseFragment(html, { sourceCodeLocationInfo: true }))) {
+    const attr = (name: string) => node.attrs.find((item) => item.name === name)?.value;
+    const help = attr("data-help");
+    const site = attr("data-site");
+    const href = help ? docsPath(help, attr("data-section")) : site ? sitePath(site) : null;
+    if (!href) continue;
+    const tag = node.sourceCodeLocation?.startTag;
+    if (!tag) throw new Error(`Missing link location for ${href}`);
+    result += `${html.slice(offset, tag.endOffset - 1)} href="${encodeURI(href).replaceAll("&", "%26")}"`;
+    offset = tag.endOffset - 1;
+  }
+  return result + html.slice(offset);
 }
 
 function group(folder: string, app: string) {

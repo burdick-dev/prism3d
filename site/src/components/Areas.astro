@@ -1,0 +1,47 @@
+---
+import { githubMark } from "../../../shared/web/src/brand-mark.ts";
+
+const areas = [
+  { name: "Product", href: "/" },
+  { name: "Docs", href: "/docs/" },
+  { name: "Developers", href: "/developers/" },
+];
+const { pathname } = Astro.url;
+---
+<nav aria-label="Main" class="areas">
+  {areas.map(({ name, href }) => (
+    <a href={href} aria-current={
+      pathname === href ? "page" : href !== "/" && pathname.startsWith(href) ? "location" : undefined
+    }>{name}</a>
+  ))}
+  <div class="site-options">
+    <a href="https://github.com/burdick-dev/prism3d" class="github" aria-label="GitHub" title="GitHub">
+      <svg viewBox="0 0 16 16" aria-hidden="true" width="19" height="19" fill="currentColor">
+        <path d={githubMark} />
+      </svg>
+    </a>
+    <fieldset class="theme" aria-label="Theme">
+      {["Light", "Dark", "System"].map((name) => (
+        <button type="button" data-theme={name.toLowerCase()} aria-pressed={name === "System"}>{name}</button>
+      ))}
+    </fieldset>
+  </div>
+</nav>
+
+<script>
+  import { readAppearance, saveAppearance, startAppearance } from "../../../shared/web/src/appearance.ts";
+
+  startAppearance();
+  const buttons = document.querySelectorAll<HTMLButtonElement>("[data-theme]");
+  function markTheme() {
+    const current = readAppearance();
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset["theme"] === current));
+  }
+  markTheme();
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      saveAppearance(button.dataset["theme"] ?? "system");
+      markTheme();
+    });
+  }
+</script>

@@ -252,7 +252,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
-    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*")):
+    if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts")):
         return Selection()
     if path in ("Dockerfile", ".dockerignore"):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)

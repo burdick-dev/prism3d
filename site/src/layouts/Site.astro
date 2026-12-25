@@ -3,18 +3,31 @@ import "@fontsource-variable/figtree";
 import "@prism3d/shared/tokens.css";
 import "../styles/site.css";
 import favicon from "../../../shared/web/favicon.svg?url";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import { appearanceKey, asAppearance, colorScheme, darkPreference, storedAppearance } from "../../../shared/web/src/appearance.ts";
 
 interface Props {
   readonly title: string;
 }
+// Resolve the canvas before first paint using the same standalone helpers as the Host.
+const initialScheme = `document.documentElement.dataset.colorScheme = (${colorScheme})(
+  (${asAppearance})((${storedAppearance})(${JSON.stringify(appearanceKey)})),
+  matchMedia(${JSON.stringify(darkPreference)}).matches
+);`;
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline set:html={initialScheme} />
     <link rel="icon" type="image/svg+xml" href={favicon} />
     <title>{Astro.props.title} · Prism3D</title>
   </head>
-  <body><slot /></body>
+  <body>
+    <Header />
+    <slot />
+    <Footer />
+  </body>
 </html>

@@ -1,10 +1,8 @@
 ---
 import "../../../shared/web/help-article.css";
-import "../styles/docs.css";
 import type { HelpSection } from "../../../shared/web/src/help/page.ts";
 import { articles } from "../catalog.ts";
-import Sections from "../components/Sections.astro";
-import Site from "./Site.astro";
+import DocsShell from "./DocsShell.astro";
 
 interface Props {
   readonly page: {
@@ -19,29 +17,21 @@ const index = articles.findIndex(({ href }) => href === page.href);
 const previous = articles[index - 1];
 const next = articles[index + 1];
 ---
-<Site title={page.title}>
-  <div class="docs">
-    <Sections current={page.href} />
-    <details class="phone-sections">
-      <summary><span>{page.label} › {page.title}</span></summary>
-      <Sections current={page.href} />
-    </details>
-    <main>
-      <div class="crumbs"><a href="/docs/">Docs</a> › {page.label}</div>
-      <article class="help-article" data-pagefind-body>
-        <h1>{page.title}</h1>
-        <slot />
-      </article>
-      <nav class="pager" aria-label="Previous and next">
-        {previous && <a rel="prev" href={previous.href}>← {previous.title}</a>}
-        {next && <a rel="next" href={next.href}>{next.title} →</a>}
-      </nav>
-    </main>
+<DocsShell title={page.title} label={page.label} href={page.href}>
+  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Docs › ${page.label}`}>
+    <h1>{page.title}</h1>
+    <slot />
+  </article>
+  <nav class="pager" aria-label="Previous and next">
+    {previous && <a rel="prev" href={previous.href}>← {previous.title}</a>}
+    {next && <a rel="next" href={next.href}>{next.title} →</a>}
+  </nav>
+  <Fragment slot="contents">
     {page.sections.length > 0 && (
       <nav class="contents" aria-label="On this page">
         <h2 class="label">On this page</h2>
         {page.sections.map(({ anchor, title }) => <a href={`#${anchor}`}>{title}</a>)}
       </nav>
     )}
-  </div>
-</Site>
+  </Fragment>
+</DocsShell>

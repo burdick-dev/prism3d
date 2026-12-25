@@ -15,7 +15,7 @@ CAPTURE_ONLY = (
 )
 
 # Unlike a validator, a render is not a full-plan fallback. Only the actual web diff requests it.
-VISUAL_INPUTS = ("apps/*/web/*", "host/web/*", "shared/web/*", "bun.lock", "package.json")
+VISUAL_INPUTS = ("host/web/*", "shared/web/*", "bun.lock", "package.json")
 WEB_TESTS = ("*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx", "*.d.ts")
 
 INPUTS: dict[str, tuple[str, ...]] = {

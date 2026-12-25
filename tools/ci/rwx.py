@@ -77,6 +77,19 @@ def setup(tasks: Sequence[Task]) -> dict[str, bool]:
     }
 
 
+def pr_tasks(env: Mapping[str, str]) -> list[Task]:
+    plan = write_selection(env)
+    base = tested_merge(env).base_sha if plan.coverage else ""
+    tasks = tasks_for(plan, base)
+    # Bind only tested-merge producers, before adding installers and first-parent tasks.
+    bind_inputs(tasks)
+    if setup(tasks)["web"]:
+        tasks.append(web_dependencies(main=False))
+    if base:
+        tasks.extend(main_tasks(base))
+    return tasks
+
+
 def generate(env: Mapping[str, str]) -> None:
     if env.get("PR_NUMBER") == "main":
         sha = output(["git", "rev-parse", "HEAD"]).strip()
@@ -84,15 +97,7 @@ def generate(env: Mapping[str, str]) -> None:
             raise ToolError(f"Main checkout {sha} does not match the push")
         tasks = main_tasks(sha)
     else:
-        plan = write_selection(env)
-        base = tested_merge(env).base_sha if plan.coverage else ""
-        tasks = tasks_for(plan, base)
-        # Bind only tested-merge producers, before adding installers and first-parent tasks.
-        bind_inputs(tasks)
-        if setup(tasks)["web"]:
-            tasks.append(web_dependencies(main=False))
-        if base:
-            tasks.extend(main_tasks(base))
+        tasks = pr_tasks(env)
     for name, required in setup(tasks).items():
         (Path(env["RWX_VALUES"]) / name).write_text("yes" if required else "no")
     if tasks:

@@ -364,6 +364,18 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     return replace(plan, checks=plan.checks | checks_for(path), standalone=standalone)
 
 
+def visual_change(path: str) -> bool:
+    """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
+    if matches(path, (*WEB_TESTS, *DOCUMENTATION)):
+        return False
+    # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
+    match path.split("/", 3):
+        case ["apps", _, "web", _]:
+            return True
+        case _:
+            return matches(path, VISUAL_INPUTS)
+
+
 def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selection:
     """Select from the tested tree delta; docs skip app jobs and an empty diff runs all."""
     paths = list(filter(None, changed))
@@ -392,7 +404,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
         frozenset().union(*(plan.integration for plan in selected)),
         frozenset().union(*(plan.checks for plan in selected)),
         frozenset().union(*(plan.standalone for plan in selected)),
-        visual=any(matches(path, VISUAL_INPUTS) and not matches(path, (*WEB_TESTS, *DOCUMENTATION)) for path in paths),
+        visual=any(map(visual_change, paths)),
     )
 
 

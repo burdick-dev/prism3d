@@ -43,6 +43,7 @@ class VisualSelection(unittest.TestCase):
             ["tools/ci/check_inputs.py"],
             ["apps/printers/web/src/__tests__/card.ts", "shared/web/appearance.test.ts"],
             ["host/web/env.d.ts", "apps/printers/web/README.md"],
+            ["apps/printers/service/src/web/router.rs"],
             ["apps/printers/help/fleet.md", "e2e/apps/printers/visual.capture.ts"],
             ["crates/contracts/src/machines/usage_v1.rs", "site/src/pages/index.astro"],
         ):

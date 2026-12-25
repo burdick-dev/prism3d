@@ -1,0 +1,35 @@
+---
+import { docsPath } from "../../../../shared/web/src/help/addresses.ts";
+import { releaseNotes } from "../../catalog.ts";
+import Docs from "../../layouts/Docs.astro";
+import entries from "../../release-notes.json";
+
+interface Note {
+  readonly tag: string;
+  readonly date: string;
+  readonly changes: readonly string[];
+}
+
+// Keep the tag for reviewers, not as a public name for the beta.
+const notes: readonly Note[] = entries;
+for (const { tag, date, changes } of notes) {
+  const published = new Date(date);
+  const validDate = Number.isFinite(published.getTime()) && published.toISOString().slice(0, 10) === date;
+  const publicText = changes.length > 0 && changes.every(change => change.trim() && !/\balpha\b|https?:\/\//i.test(change));
+  if (!tag.trim() || /alpha/i.test(tag) || !validDate || !publicText) {
+    throw new Error(`Expected public release notes for ${tag}`);
+  }
+}
+---
+<Docs page={releaseNotes}>
+  {notes.length === 0 && <p role="note">There are no beta release notes yet.</p>}
+  <p>For instructions that match your installation, open <strong>Help</strong> in the app.
+    The public docs can change independently of your installation.</p>
+  <p><a href={docsPath("help.troubleshooting")}>Troubleshoot or report a problem</a></p>
+  {notes.map(({ date, changes }) => (
+    <section>
+      <h2><time datetime={date}>{date}</time></h2>
+      <ul>{changes.map(change => <li>{change}</li>)}</ul>
+    </section>
+  ))}
+</Docs>

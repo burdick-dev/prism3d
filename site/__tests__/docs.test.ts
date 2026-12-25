@@ -4,6 +4,15 @@ import { join } from "node:path";
 import { appManifest, page, repository } from "../../shared/web/__tests__/help/fixtures.ts";
 import "../../shared/web/__tests__/setup.ts";
 import { readDocs } from "../src/docs.ts";
+import notes from "../src/release-notes.json";
+
+test("public notes show an empty state only while there is no curated release", () => {
+  const template = document.createElement("template");
+  template.innerHTML = readFileSync(join(import.meta.dirname, "../dist/docs/release-notes/index.html"), "utf8");
+  const article = template.content.querySelector("article[data-pagefind-body]");
+  expect(article?.querySelectorAll("[role=note]").length).toBe(notes.length === 0 ? 1 : 0);
+  expect(article?.querySelectorAll("time").length).toBe(notes.length);
+});
 
 function manifest(app: string, ...help: string[]) {
   return JSON.stringify({ ...appManifest(app), help, sidebar: [{ path: `/${app}`, label: app.toUpperCase() }] });

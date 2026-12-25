@@ -8,6 +8,8 @@ from tools.e2e.hosted import PRINTERS_PUBLICATIONS
 from tools.e2e.rwx_images import composed_receipts, image_tasks, sandbox_task
 from tools.process import ToolError
 
+CHROMIUM = "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium"
+
 
 def _playwright(app: str, config: str, *options: str) -> str:
     suite = f"browser-{app}-{config.removesuffix('.config.ts').replace('.', '-')}"
@@ -81,7 +83,50 @@ def _printers_web() -> dict[str, object]:
     }
 
 
-def browser_tasks(plan: Selection) -> list[dict[str, object]]:
+def visual_tasks(base: str) -> list[dict[str, object]]:
+    """Cache main's pixels together with the Chromium and font installation that produced them."""
+    return [
+        {
+            # Keep the merge's .git out of the render cache key, not out of the export.
+            "key": "visual-source",
+            "use": "selection",
+            "cache": False,
+            "env": {"MAIN_SHA": base},
+            "run": "sh e2e/run-visual.sh export",
+            "outputs": {"filesystem": {"filter": ["target/visual/main.zip"]}},
+        },
+        {
+            "key": "visual-base",
+            "use": ["visual-source", "bun"],
+            "env": {"MAIN_SHA": base},
+            "filter": [
+                "target/visual/main.zip",
+                *PYTHON,
+                "tools/e2e/*.py",
+                "tools/packaging/__init__.py",
+                "tools/packaging/checks.py",
+                "e2e",
+                "apps/filament/web/src/*/__tests__/fixtures.ts",
+            ],
+            # Inherit the browser and its system dependencies, never just images from another environment.
+            "run": f"({CHROMIUM})\nsh e2e/run-visual.sh base",
+            "outputs": {"filesystem": {"filter": ["target/visual/before", "e2e/node_modules"]}},
+        },
+        {
+            "key": "visual-report",
+            "use": ["web-dependencies", "visual-base"],
+            "cache": False,
+            "env": {"MAIN_SHA": base},
+            "run": "sh e2e/run-visual.sh report",
+            "outputs": {
+                "filesystem": False,
+                "artifacts": [{"key": "visual-report", "path": "target/visual/report"}],
+            },
+        },
+    ]
+
+
+def browser_tasks(plan: Selection, base: str = "origin/main") -> list[dict[str, object]]:
     """Share Chromium setup without making Compose wait for the web workspace."""
     if not plan.browser and not plan.sandboxes:
         return []
@@ -92,8 +137,9 @@ def browser_tasks(plan: Selection) -> list[dict[str, object]]:
             "filter": ["e2e/package.json", "e2e/bun.lock"],
             # Playwright also installs system packages from mutable APT repositories.
             "cache": False,
-            "run": "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium",
+            "run": CHROMIUM,
         },
+        *(visual_tasks(base) if plan.visual else []),
         *(_app_task(app) for app in sorted(plan.browser)),
         *([_printers_web()] if "printers" in plan.standalone else []),
         *(image_tasks(plan.sandboxes) if plan.sandboxes else []),

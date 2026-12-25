@@ -14,6 +14,10 @@ CAPTURE_ONLY = (
     "e2e/fixtures/library-label.png",
 )
 
+# Unlike a validator, a render is not a full-plan fallback. Only the actual web diff requests it.
+VISUAL_INPUTS = ("host/web/*", "shared/web/*", "bun.lock", "package.json")
+WEB_TESTS = ("*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx", "*.d.ts")
+
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
     "shell": (".agents/prepare", ".agents/setup", "*.sh"),

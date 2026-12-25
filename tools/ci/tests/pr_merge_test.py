@@ -90,6 +90,7 @@ class PullRequestMerge(unittest.TestCase):
                 browser=frozenset({"settings"}),
                 composed=("sqlite", "postgres"),
                 checks=frozenset({"source"}),
+                visual=True,
             ).outputs(),
         )
 
@@ -211,6 +212,8 @@ class PullRequestMerge(unittest.TestCase):
             self.assertEqual(pr["main-web-settings"]["use"], ["main-web-dependencies"])
             self.assertEqual(pr["main-web-help"]["use"], ["main-web-dependencies"])
             self.assertIn("WEB_HELP", pr["main-coverage"]["env"])
+            for key in ("visual-source", "visual-base", "visual-report"):
+                self.assertEqual(pr[key]["env"], {"MAIN_SHA": self.base})
             self.assertEqual((self.root / "instrument").read_text(), "yes")
             source = pr["main-source"]
             run(["bash", "-ec", source["run"]], env={**os.environ, **settings, **source["env"]}, capture=True)
@@ -221,6 +224,7 @@ class PullRequestMerge(unittest.TestCase):
                 generate(push)
             generate({**push, "HEAD_SHA": self.base, "GITHUB_SHA": self.base})
             main = {task["key"]: task for task in json.loads(checks.read_text())}
+            self.assertNotIn("visual-report", main)
             self.assertEqual(main, {key: task for key, task in pr.items() if key.startswith("main-")})
             self.assertEqual(len([key for key in main if key.startswith("main-rust-")]), len(SERVICES) + 1)
 

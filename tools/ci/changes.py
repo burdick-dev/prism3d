@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import CAPTURE_ONLY, CHECKS, HELP_PAGES, checks_for
+from tools.ci.check_inputs import CAPTURE_ONLY, CHECKS, HELP_PAGES, VISUAL_INPUTS, WEB_TESTS, checks_for
 from tools.ci.check_steps import JOBS, PACKAGE
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
@@ -64,6 +64,7 @@ class Selection:
     integration: frozenset[str] = frozenset()
     checks: frozenset[str] = frozenset()
     standalone: frozenset[str] = frozenset()
+    visual: bool = False
 
     @property
     def sandboxes(self) -> list[str]:
@@ -111,6 +112,7 @@ class Selection:
             "rust-lint": sorted(self.rust_lint),
             "checks": sorted(self.checks),
             "tool-jobs": sorted(self.tool_jobs),
+            "visual": self.visual,
         }
         return {key: json.dumps(value, separators=(",", ":")) for key, value in values.items()}
 
@@ -362,6 +364,18 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     return replace(plan, checks=plan.checks | checks_for(path), standalone=standalone)
 
 
+def visual_change(path: str) -> bool:
+    """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
+    if matches(path, (*WEB_TESTS, *DOCUMENTATION)):
+        return False
+    # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
+    match path.split("/", 3):
+        case ["apps", _, "web", _]:
+            return True
+        case _:
+            return matches(path, VISUAL_INPUTS)
+
+
 def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selection:
     """Select from the tested tree delta; docs skip app jobs and an empty diff runs all."""
     paths = list(filter(None, changed))
@@ -390,6 +404,7 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
         frozenset().union(*(plan.integration for plan in selected)),
         frozenset().union(*(plan.checks for plan in selected)),
         frozenset().union(*(plan.standalone for plan in selected)),
+        visual=any(map(visual_change, paths)),
     )
 
 

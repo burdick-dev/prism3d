@@ -1,11 +1,16 @@
 .products {
   display: flex;
   gap: clamp(0.5rem, 3vw, 1.75rem);
+  overflow-x: auto;
+  padding-inline: 0.125rem;
+  scroll-padding-inline: 0.125rem;
   border-bottom: 1px solid var(--line);
 }
 
 .help-article .products a {
+  white-space: nowrap;
   padding-block: 0.75rem;
+  outline-offset: -2px;
   text-decoration: none;
   font: var(--type-body);
   color: var(--muted);

@@ -20,3 +20,15 @@ export function getStaticPaths() {
   </nav>
   <p>Installation for {Astro.props.name} is coming soon with the beta.</p>
 </Docs>
+
+<script>
+  // A browser can leave a partially visible tab clipped when it receives focus.
+  const tabs = document.querySelector<HTMLElement>(".products");
+  if (tabs) {
+    const reveal = (link: Element | null) => link?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal(tabs.querySelector("[aria-current]"));
+    tabs.addEventListener("focusin", ({ target }) => {
+      if (target instanceof HTMLAnchorElement) reveal(target);
+    });
+  }
+</script>

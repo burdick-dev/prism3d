@@ -5,6 +5,16 @@ test("the desktop header remembers overrides, follows System live and marks the 
   await page.goto("/");
   const root = page.locator("html");
   const header = page.getByRole("banner");
+  await page.setViewportSize({ width: 1060, height: 900 });
+  await page.evaluate(() => document.fonts.ready);
+  const system = header.getByRole("button", { name: "System" });
+  expect(
+    await system.evaluate((button) => {
+      const label = document.createRange();
+      label.selectNodeContents(button);
+      return label.getClientRects().length;
+    }),
+  ).toBe(1);
   await expect(header.locator("[aria-current]")).toHaveAttribute("href", "/");
   await expect(header.getByRole("link", { name: "GitHub" })).toHaveAttribute(
     "href",
@@ -96,4 +106,16 @@ test("all three phone Install tabs open distinct pages without offering unreleas
     await expect(page.locator("article pre, article a[href*='github.com']")).toHaveCount(0);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
   }
+});
+
+test("Install keeps narrow product labels intact and scrolls only the tab row", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/docs/install/");
+  const tabs = page.getByRole("navigation", { name: "Install product" });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await tabs.evaluate((row) => row.scrollWidth > row.clientWidth)).toBe(true);
+  const projects = tabs.getByRole("link", { name: "Projects by Prism3D" });
+  await projects.focus();
+  await expect(projects).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

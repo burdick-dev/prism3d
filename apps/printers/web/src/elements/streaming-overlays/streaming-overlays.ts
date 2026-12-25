@@ -56,9 +56,16 @@ class PrintersStreamingOverlays extends SettingsElement {
     if ((changed.has("settings") && this.sessionChanged(changed.get("settings"))) || (!active && this.subscribed)) {
       this.reset();
     }
+    if (active && changed.has("settings")) this.followBookmark(changed.get("settings")?.returnUrl.hash);
     this.watchFleet(active);
     this.links.watch(active && this.tab === "tokens");
     this.updatePreviewSource();
+  }
+
+  private followBookmark(previous: string | undefined) {
+    const hash = this.settings?.returnUrl.hash;
+    if (this.subscribed && hash === previous) return;
+    this.pickTab(hash === "#overlay-tokens" || hash === "#overlay-browser-source" ? "tokens" : "builder");
   }
 
   private watchFleet(active: boolean) {

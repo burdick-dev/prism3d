@@ -42,6 +42,56 @@ async function draftLink(view: ReturnType<typeof mount>, label: string) {
   return { dialog, form, issue };
 }
 
+test("overlay card Help uses article IDs, never the one-time browser URL", async () => {
+  const view = mount({
+    [fleetRoute]: fleet,
+    [`POST ${path}`]: created,
+    [`GET ${path}`]: () => Response.json({ tokens: [saved] }),
+  });
+  const entries: unknown[] = [];
+  view.element.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entries.push(event.detail);
+  });
+  const { form } = await draftLink(view, "Studio");
+  fireEvent.submit(form);
+  await view.screen.findByRole("textbox", { name: "OBS URL" });
+  for (const name of ["Source", "Shared details", "Appearance", "Preview", "Browser source"]) {
+    const card = within(view.screen.getByRole("region", { name }));
+    fireEvent.click(card.getByRole("button", { name: "Learn more" }));
+  }
+  fireEvent.click(view.screen.getByRole("tab", { name: "Overlay tokens" }));
+  const tokens = within(await view.screen.findByRole("region", { name: "Overlay tokens" }));
+  fireEvent.click(tokens.getByRole("button", { name: "Learn more" }));
+  expect(entries).toEqual([
+    "printers.overlay-source",
+    "printers.overlay-details",
+    "printers.overlay-appearance",
+    "printers.overlay-preview",
+    "printers.overlay-browser-source",
+    "printers.overlay-tokens",
+  ]);
+});
+
+test.each(["overlay-tokens", "overlay-browser-source"])(
+  "the %s bookmark opens revocation, not link creation",
+  async (hash) => {
+    const view = mount(
+      { [fleetRoute]: fleet, [`GET ${path}`]: () => Response.json({ tokens: [saved] }) },
+      { returnUrl: new URL(`https://fixture.invalid/settings#${hash}`) },
+    );
+    await view.screen.findByRole("button", { name: "Revoke Broadcast" });
+    expect(view.screen.getByRole("tab", { name: "Overlay tokens" }).getAttribute("aria-selected")).toBe("true");
+    expect(view.screen.queryByRole("textbox", { name: "OBS URL" })).toBeNull();
+    expect(view.sent(`POST ${path}`)).toEqual([]);
+    view.element.settings = {
+      ...view.settings,
+      returnUrl: new URL("https://fixture.invalid/settings#overlay-preview"),
+    };
+    await view.screen.findByRole("region", { name: "Preview" });
+    expect(view.screen.getByRole("tab", { name: "Overlay builder" }).getAttribute("aria-selected")).toBe("true");
+  },
+);
+
 test("an inactive screen or a member does not start an admin's fleet or token requests", async () => {
   const view = mount({ [fleetRoute]: fleet }, { visible: false });
   await view.element.updateComplete;

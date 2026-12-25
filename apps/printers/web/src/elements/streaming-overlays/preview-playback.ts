@@ -1,4 +1,6 @@
 import { html, nothing, type ReactiveController } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
 import { graphics } from "../../overlay/graphics";
 import { previewData } from "../../overlay/preview-data";
 import type { OverlayPrinter } from "../../settings/overlay-api";
@@ -112,7 +114,8 @@ export function builderPreview(
 ) {
   const empty = !options.video && !options.fields.length;
   const frame = previewFrame(printer, options, playback);
-  return html`<section class="settings-card settings-page-card overlay-preview printers-streaming-overlays-stack">
+  return html`<section class="settings-card settings-page-card overlay-preview printers-streaming-overlays-stack"
+    id="overlay-preview" tabindex="-1" aria-label="Preview">
     <header class="settings-heading-row settings-page-heading-row">
       <h2 class="settings-page-card-title">Preview</h2>
       ${
@@ -121,6 +124,7 @@ export function builderPreview(
           : nothing
       }
     </header>
+    ${learnMore(settingsHelp["overlay-preview"])}
     ${links.output(frame)}
     <p class="quiet">${outputSize(options)}</p>
     <div class="overlay-choices printers-streaming-overlays-choices">

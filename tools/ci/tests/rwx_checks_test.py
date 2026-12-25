@@ -1,4 +1,4 @@
-"""Exercise the generated RWX checks against the actual Repository workflow without a runner."""
+"""Exercise the generated RWX checks without a runner."""
 
 import json
 import os
@@ -8,9 +8,12 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 from tools.ci.changes import FULL, Selection, select
-from tools.ci.rwx_checks import check_tasks, selected
+from tools.ci.check_inputs import CHECKS
+from tools.ci.check_steps import JOBS, selected_steps
+from tools.ci.rwx_checks import check_tasks, run_job
 from tools.process import ROOT, ToolError, run
 
 
@@ -44,9 +47,19 @@ class CheckTasks(unittest.TestCase):
         self.assertEqual(json.loads(lint["env"]["WEB_OWNERS"]), [])
         self.assertEqual(lint["env"]["HEAD_SHA"], "${{ init.head-sha }}")
 
-    def test_an_unrecognized_guard_cannot_silently_drop_a_check(self) -> None:
-        with self.assertRaises(ToolError):
-            selected("env.WEB_OWNERS != '[]' || unsupported()", set(), web=True)
+    def test_every_tool_check_selects_one_job_with_runnable_commands(self) -> None:
+        self.assertCountEqual([check for job in JOBS.values() for check in job], CHECKS - {"migrations", "docs"})
+        for check in CHECKS - {"migrations", "docs"}:
+            with self.subTest(check=check):
+                (task,) = check_tasks(Selection(checks=frozenset({check})))
+                steps = selected_steps(str(task["key"]), {check}, web=False)
+                for step in steps:
+                    run(["bash", "-n", "-c", step.command], cwd=ROOT / step.directory)
+
+    def test_missing_unrecognized_or_mismatched_selection_cannot_pass(self) -> None:
+        for env in ({}, {"CHECKS": '["python", "unknown"]'}, {"CHECKS": '["workflows"]'}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), self.assertRaises(ToolError):
+                run_job("scripts")
 
 
 # Only the task entry point and web path selector run real Python. Commands outside the
@@ -64,11 +77,10 @@ class CheckExecution(unittest.TestCase):
     def execute(self, task: dict[str, Any], *, fail: str = "") -> list[tuple[str, ...]]:
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            for tool in ("bash", "yq"):
-                path = shutil.which(tool)
-                if path is None:
-                    self.fail(f"missing {tool}")
-                (root / tool).symlink_to(path)
+            bash = shutil.which("bash")
+            if bash is None:
+                self.fail("missing bash")
+            (root / "bash").symlink_to(bash)
             for tool in ("sudo", "pipx", "bun", "bunx", "python3", "docker", "curl", "sha256sum", "tar"):
                 (root / tool).write_text(STAND_IN)
                 (root / tool).chmod(0o755)
@@ -98,6 +110,14 @@ class CheckExecution(unittest.TestCase):
             self.execute(lint),
             [(str(ROOT), "bunx", "--no-install", "biome", "ci", "--error-on-warnings", "apps/printers/web")],
         )
+
+    def test_mixed_lint_runs_actionlint_then_biome_once_before_tests(self) -> None:
+        paths = [".github/workflows/site.yml", "apps/printers/web/src/page.ts", "site/src/page.ts"]
+        lint = tasks(select(paths, {}))["lint"]
+        commands = self.execute(lint)
+        self.assertEqual([command[1] for command in commands], ["docker", "bunx", "bun", "bun", "python3"])
+        self.assertEqual(commands[1][-2:], ("apps/printers/web", "site"))
+        self.assertEqual(self.execute(lint, fail="docker"), commands[:1])
 
     def test_site_only_pr_checks_types_builds_then_tests_static_output(self) -> None:
         lint = tasks(select(["site/src/pages/index.astro"], {}))["lint"]

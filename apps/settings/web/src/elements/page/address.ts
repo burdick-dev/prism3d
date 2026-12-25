@@ -1,3 +1,4 @@
+import type { InstalledApp } from "@prism3d/shared/runtime";
 import { settingsHref } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
 
@@ -9,17 +10,33 @@ export const ownerCategories = [
 export const categories = [{ id: "general", label: "General" }, ...ownerCategories] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
-// Help links back by card bookmark, not the keys for individual setting descriptions.
-const cards = Object.entries(settingsHelp)
-  .filter(([, target]) => !target.includes("#"))
-  .map(([name]) => name);
+
+// Only whole-page entries are card bookmarks. Descriptions can point to a section instead.
+function cardBookmark(hash: string, entries: Readonly<Record<string, string>> = {}) {
+  return Object.entries(entries).find(([name, page]) => hash === `#${name}` && !page.includes("#"))?.[0];
+}
 
 export function categoryHref(ingressPath: string, category: Category) {
   return settingsHref(ingressPath, category === "general" ? "/settings" : `/settings?category=${category}`);
 }
 
-export function readSettingsAddress(url: URL) {
+function contributedCard(hash: string, installed: readonly InstalledApp[]) {
+  const owner = installed.find(({ help }) => cardBookmark(hash, help?.settingsHelp));
+  const category = ownerCategories.find(({ id }) => id === owner?.id)?.id;
+  if (!category) return;
+  const card = hash.slice(1);
+  const overlays = category === "printers" && card.startsWith("overlay-");
+  // A one-time browser source can't be reopened. Its recovery action lives on Overlay tokens.
+  const target = overlays && card === "overlay-browser-source" ? "overlay-tokens" : card;
+  return { category, overlays, target };
+}
+
+export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []) {
   const target = bookmark(url);
+  if (!target && url.hash) {
+    const card = contributedCard(url.hash, installed);
+    if (card) return card;
+  }
   const requested = target ? "general" : url.searchParams.get("category");
   return {
     category: categories.find(({ id }) => id === requested)?.id ?? "general",
@@ -35,7 +52,7 @@ function bookmark({ hash, searchParams }: URL) {
   ) {
     return "connected-accounts";
   }
-  return cards.find((card) => hash === `#${card}`);
+  return cardBookmark(hash, settingsHelp);
 }
 
 /** Capture the original URL first. Back and reload must not replay account notices. */
